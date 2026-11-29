@@ -199,7 +199,9 @@ def _transcribe_wav_words(
     except ImportError:
         return None
     except Exception as exc:
-        log.debug("Whisper clip-sync skipped (%s)", exc)
+        log.warning(
+            "Whisper clip-sync unavailable (%s); falling back to energy alignment", exc
+        )
         return None
 
 
@@ -240,7 +242,11 @@ def _detect_speech_intervals(wav_path: Path, frame_ms: int = 20) -> tuple[list[t
     for i in range(len(closed)):
         if closed[i]:
             if 0 < gap <= bridge_bins:
-                closed[i - gap : i] = True
+                # Slice assignment needs an iterable; ``= True`` raised
+                # "can only assign an iterable" (TypeError) on every clip whose
+                # audio had a short mid-sentence pause, which killed the whole
+                # energy-alignment sync path.
+                closed[i - gap : i] = [True] * gap
             gap = 0
         else:
             gap += 1

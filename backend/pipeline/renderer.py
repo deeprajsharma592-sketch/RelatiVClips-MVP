@@ -301,6 +301,40 @@ def _generate_fallback_still(task_id: str, clip_index: int) -> str:
     return str(out_path) if out_path.exists() else None
 
 
+_HYPERFRAMES_CLI_STATE: Dict[str, Optional[str]] = {"checked": None, "reason": None}
+
+
+def _hyperframes_cli_problem(cli: Optional[List[str]] = None) -> Optional[str]:
+    """Return a one-line reason the Hyperframes CLI cannot run, else ``None``.
+
+    Cached for the process lifetime: the CLI is resolved once (``npx`` may need
+    to fetch the pinned package), and a broken runtime (e.g. Node too old) is
+    reported once per clip instead of paying for an EDL and a render attempt
+    that is guaranteed to fail. A failed preflight degrades to the legacy
+    renderer, exactly like a failed bridge call.
+    """
+    if _HYPERFRAMES_CLI_STATE["checked"]:
+        return _HYPERFRAMES_CLI_STATE["reason"]
+    reason: Optional[str] = None
+    try:
+        if cli is None:
+            import engine_config
+            cli = list(engine_config.settings().hyperframes_cli)
+        proc = subprocess.run(
+            [*cli, "--version"], capture_output=True, text=True, timeout=120
+        )
+        if proc.returncode != 0:
+            detail = " ".join(((proc.stdout or "") + " " + (proc.stderr or "")).split())
+            reason = (detail[:160] or f"exit {proc.returncode}")
+    except Exception as exc:  # missing binary, timeout, bad config
+        reason = " ".join(str(exc).split())[:160] or type(exc).__name__
+    _HYPERFRAMES_CLI_STATE["checked"] = True
+    _HYPERFRAMES_CLI_STATE["reason"] = reason
+    if reason:
+        print(f"[Renderer] Hyperframes CLI preflight failed: {reason}")
+    return reason
+
+
 def _is_audio_only(path: str) -> bool:
     """Check if the given file has only an audio stream (no video)."""
     try:
@@ -636,20 +670,97 @@ def render_clip(
     edit_payload = clip.get("edit_engine") or {}
     edit_transcript = edit_payload.get("transcript") or {}
     edit_words = edit_transcript.get("words", []) if isinstance(edit_transcript, dict) else edit_transcript
-    if (os.getenv("HYPERFRAMES_ENABLED", "1") == "1" and not used_still_audio
-            and valid_video_file and duration >= 3.0 and edit_words
-            and not _is_audio_only(str(video_path))):
+
+    # Never skip the Hyperframes bridge silently: one concise line per reason.
+    bridge_skip = None
+    if os.getenv("HYPERFRAMES_ENABLED", "1") != "1":
+        bridge_skip = "HYPERFRAMES_ENABLED != 1"
+    elif used_still_audio:
+        bridge_skip = "audio-only input (still+audio compose)"
+    elif not valid_video_file:
+        bridge_skip = f"source is not a local video file ({video_path})"
+    elif duration < 3.0:
+        bridge_skip = f"clip too short ({duration:.1f}s < 3.0s)"
+    elif not edit_words:
+        if not edit_payload:
+            bridge_skip = "clip has no edit_engine payload"
+        else:
+            bridge_skip = (
+                "payload has no transcript words "
+                f"(keys={sorted(k for k in edit_payload if isinstance(k, str))})"
+            )
+    elif _is_audio_only(str(video_path)):
+        bridge_skip = "source has no video stream"
+    else:
+        cli_problem = _hyperframes_cli_problem()
+        if cli_problem:
+            bridge_skip = f"hyperframes CLI unavailable ({cli_problem})"
+
+    if bridge_skip:
+        print(f"[Renderer] Hyperframes bridge skipped for clip {clip_index}: {bridge_skip}")
+    else:
+        print(
+            f"[Renderer] Hyperframes bridge engaged for clip {clip_index}: "
+            f"{len(edit_words)} words "
+            f"({edit_payload.get('word_timing_source') or 'transcript'})"
+        )
         try:
             from .edit_engine_bridge import render_with_edit_engine
             edit_trim = TEMP_DIR / f"edit_trim_{task_id}_{clip_index}.mp4"
+            # Frame-accurate trim. Input-only `-ss` can land on an earlier
+            # keyframe, which shifts the clip against the word timings the EDL
+            # was authored from; trimming inside the filtergraph (the same
+            # pattern the framing engine uses below) makes PTS 0.000 == clip
+            # start.
+            pre_coarse = max(0.0, float(rel_start) - 5.0)
+            pre_fine = max(0.0, float(rel_start) - pre_coarse)
             trim = subprocess.run([
                 FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
-                "-ss", str(rel_start), "-i", str(video_path), "-t", str(duration),
-                "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "ultrafast",
+                "-ss", f"{pre_coarse:.3f}",
+                "-t", f"{pre_fine + duration + 2.0:.3f}",
+                "-i", str(video_path),
+                "-map", "0:v:0", "-map", "0:a:0?",
+                "-vf", f"trim=start={pre_fine:.3f}:duration={duration:.3f},setpts=PTS-STARTPTS",
+                "-af", (
+                    f"atrim=start={pre_fine:.3f}:duration={duration:.3f},"
+                    "asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0"
+                ),
+                "-avoid_negative_ts", "make_zero",
+                "-c:v", "libx264", "-preset", "ultrafast",
                 "-c:a", "aac", str(edit_trim),
             ], capture_output=True, timeout=120)
             if trim.returncode != 0 or not edit_trim.exists():
                 raise RuntimeError("Hyperframes source trim failed")
+
+            # Prefer audio-locked words for the bridge: transcribing the exact
+            # trimmed audio (or energy-aligning the caption words) is more
+            # accurate than payload-time estimation. Non-fatal — the estimated
+            # payload words stay in place when sync cannot run.
+            bridge_transcript = edit_transcript
+            try:
+                from ..captioning.sync import sync_clip_captions_to_audio
+                sync_mode = sync_clip_captions_to_audio(
+                    clip, edit_trim, task_id=task_id, clip_index=clip_index,
+                    start_s=0.0, duration_s=duration,
+                )
+                synced_words = clip.get("words") or []
+                if sync_mode != "original" and clip.get("caption_words_relative") and synced_words:
+                    locked = []
+                    for word in synced_words:
+                        text = str(word.get("w") or word.get("word") or "").strip()
+                        if not text:
+                            continue
+                        start = max(0.0, float(word.get("start", 0.0)))
+                        end = min(duration, max(start + 0.05, float(word.get("end", start + 0.2))))
+                        locked.append({"word": text, "start": round(start, 3), "end": round(end, 3)})
+                    if locked:
+                        bridge_transcript = {"words": locked}
+                        print(
+                            f"[Renderer] Hyperframes bridge transcript: {len(locked)} "
+                            f"audio-synced words ({sync_mode}) for clip {clip_index}"
+                        )
+            except Exception as sync_err:
+                print(f"[Renderer] Hyperframes bridge sync skipped: {sync_err}")
 
             # Critic hook: only attach when the judge stage is live-configured.
             # A mock critique would steer real re-renders on canned data.
@@ -666,7 +777,7 @@ def render_clip(
                     return result.to_dict()
 
             edit_result = render_with_edit_engine(
-                str(edit_trim), clip_id, edit_transcript, edit_payload.get("story_plan"),
+                str(edit_trim), clip_id, bridge_transcript, edit_payload.get("story_plan"),
                 out_dir=str(TEMP_DIR / f"edit_engine_{task_id}_{clip_index}"),
                 max_critic_rounds=int(os.getenv("HYPERFRAMES_CRITIC_ROUNDS", "2")),
                 critic_hook=critic_hook,
@@ -680,6 +791,12 @@ def render_clip(
             import shutil
             shutil.copyfile(edit_result.mp4_path, output_path)
             dynamic_rendered = True
+            rounds = (edit_result.critique or {}).get("verdict") if isinstance(edit_result.critique, dict) else None
+            print(
+                f"[Renderer] Hyperframes bridge rendered clip {clip_index} in "
+                f"{edit_result.elapsed_s:.1f}s"
+                + (f" (critic verdict: {rounds})" if rounds else " (critic not run)")
+            )
         except Exception as edit_error:
             print(f"[Renderer] Hyperframes failed: {edit_error}")
             if os.getenv("HYPERFRAMES_FALLBACK_ON_ERROR", "1") != "1":

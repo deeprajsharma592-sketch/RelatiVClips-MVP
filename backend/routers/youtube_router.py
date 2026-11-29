@@ -28,6 +28,7 @@ from ..utils.config import (
     MAX_SURGICAL_SEGMENTS, COOKIES_PATH, MIN_CLIPS, PIPELINE_VERSION,
 )
 from ..pipeline.transcript_fetcher import _download_audio
+from ..pipeline.edit_payload import build_edit_engine_payload
 from ..database.models import TaskModel, UserModel
 from ..database.session import get_session
 from ..database.repository import TaskRepository
@@ -781,88 +782,13 @@ def _build_edit_engine_payload(
 ) -> Optional[dict]:
     """Translate a product clip into the payload the edit-engine bridge reads.
 
-    Contract: docs/MULTI_AGENT_PLAN.md 2.3. Returns ``None`` when the clip has
-    no word timings, because the bridge must not run without words; Agent A
-    tolerates the key's absence and falls back to the legacy renderer.
+    Contract: docs/MULTI_AGENT_PLAN.md 2.3. Delegates to
+    ``backend.pipeline.edit_payload`` so the builder is importable (and testable)
+    without FastAPI. Caption-only transcripts get estimated word timings there,
+    clearly logged, instead of returning ``None`` and silently disabling the
+    Hyperframes bridge.
     """
-    duration = float(clip.get("duration_s") or 0)
-    clip_start = float(clip.get("start") or 0)
-    if duration < 3.0:
-        return None
-    segments = ((clip.get("transcript") or {}).get("segments") or []) if isinstance(clip.get("transcript"), dict) else []
-
-    words: List[Dict] = []
-    plan_segments: List[Dict] = []
-    for seg in segments:
-        if not isinstance(seg, dict):
-            continue
-        for word in seg.get("words") or []:
-            if not isinstance(word, dict):
-                continue
-            text = str(word.get("word") or word.get("w") or "").strip()
-            if not text:
-                continue
-            try:
-                start = float(word.get("start"))
-                end = float(word.get("end", start + 0.2))
-            except (TypeError, ValueError):
-                continue
-            start -= clip_start
-            end -= clip_start
-            if end <= 0 or start >= duration:
-                continue
-            start = max(0.0, start)
-            end = min(duration, max(start + 0.05, end))
-            words.append({"word": text, "start": round(start, 3), "end": round(end, 3)})
-
-    if not words:
-        return None
-
-    cursor = 0.0
-    for seg in segments:
-        if not isinstance(seg, dict):
-            continue
-        text = str(seg.get("text") or "").strip()
-        if not text:
-            continue
-        try:
-            start = max(cursor, max(0.0, float(seg.get("start", 0)) - clip_start))
-            end = min(duration, float(seg.get("end", start + 0.1)) - clip_start)
-        except (TypeError, ValueError):
-            continue
-        if end <= start:
-            continue
-        plan_segments.append({"start": round(start, 3), "end": round(end, 3), "text": text[:500]})
-        cursor = end
-
-    if not plan_segments:
-        plan_segments = [{"start": 0.0, "end": round(duration, 3), "text": clip.get("caption") or "clip"}]
-
-    last_index = len(plan_segments) - 1
-    for index, segment in enumerate(plan_segments):
-        if index == 0:
-            segment["role"] = "hook"
-        elif index == last_index:
-            segment["role"] = "cta"
-        elif index == last_index - 1 and len(plan_segments) >= 3:
-            segment["role"] = "rehook"
-        else:
-            segment["role"] = "info"
-
-    words.sort(key=lambda w: (w["start"], w["end"]))
-    return {
-        "transcript": {"words": words},
-        "story_plan": {
-            "clip_id": f"yt_{task_id[:8]}_{clip_index}_{int(clip_start)}",
-            "duration_s": round(duration, 3),
-            "segments": plan_segments,
-            "callbacks": [],
-            "schema_version": "1.0.0",
-        },
-        "niche": str(info.get("niche") or "livestream_comedy"),
-        "style_direction": "punchy",
-        "source_duration_s": round(duration, 3),
-    }
+    return build_edit_engine_payload(clip, info, task_id, clip_index)
 
 
 def _run_moment_pipeline(
@@ -1700,6 +1626,24 @@ def _run_moment_pipeline(
                 clip["video_source_start"] = _vsrc
                 clip["video_source_end"] = float(clip.get("source_end", clip.get("end", 0))) + SURGICAL_BUFFER_SECONDS
             seg_start = _vsrc  # video file starts at padded boundary
+            # Contract 2.3 — build the bridge payload BEFORE render. This used to
+            # run only after the render loop, so renderer.py's Hyperframes gate
+            # always read an empty clip["edit_engine"] and fell through to the
+            # legacy framing engine on every production run.
+            edit_payload = _build_edit_engine_payload(clip, info or {}, task_id, i + 1)
+            if edit_payload:
+                clip["edit_engine"] = edit_payload
+                _bridge(
+                    "render",
+                    f"  clip {i+1}: Hyperframes payload ready — "
+                    f"{len(edit_payload['transcript']['words'])} words "
+                    f"({edit_payload.get('word_timing_source')})",
+                )
+            else:
+                _bridge(
+                    "render",
+                    f"  clip {i+1}: no Hyperframes payload — clip has no usable word timings",
+                )
             # Pass absolute start/end to render_clip — it computes rel_start/rel_end internally.
             # Only set video_source_start so render_clip knows where the file actually starts.
             render_clip = dict(clip)
@@ -1781,10 +1725,10 @@ def _run_moment_pipeline(
     # Strip non-serializable / circular fields before returning
     clean_rendered = []
     for clip_index, c in enumerate(rendered):
-        # Contract 2.3: hand Agent A the word-timed transcript and a minimal
-        # StoryPlan so the Hyperframes bridge has real data. Absent when the
-        # clip has no word timings (the bridge tolerates that).
-        payload = _build_edit_engine_payload(c, info or {}, task_id, clip_index + 1)
+        # Contract 2.3: the payload was attached before render (see
+        # _process_clip). Prefer that exact payload so the API response and the
+        # render agree; rebuild only if a clip somehow arrived without one.
+        payload = c.get("edit_engine") or _build_edit_engine_payload(c, info or {}, task_id, clip_index + 1)
         clean = {k: v for k, v in c.items() if k not in ("face_data", "transcript")}
         if payload:
             clean["edit_engine"] = payload
