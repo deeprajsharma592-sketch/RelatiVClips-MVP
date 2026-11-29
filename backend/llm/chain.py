@@ -6,7 +6,8 @@ Goal: never let a single provider failure take down the pipeline.
 The production calibration order is fixed and cannot be configured:
   1. Claude Haiku 5.5 via Anthropic
   2. Claude Haiku 5.5 via OpenRouter
-  3. DeepSeek V4.1 Flash 1017 via OpenRouter
+  3. DeepSeek V4.1 Flash 1017 via Jarvislabs (the edit engine's own endpoint)
+  4. DeepSeek V4.1 Flash 1017 via OpenRouter
 
 No auto-router, latest alias, MiMo, Groq, MiniMax, or other model is allowed
 in this path.
@@ -15,8 +16,14 @@ On every LLM call failure we update a per-provider circuit breaker. If a
 provider has failed N times in a row (default 3), we skip it for the
 cooldown window (default 60s) and try the next one in the chain.
 
+Every provider speaks the same strict-JSON contract: the versioned
+RelatiVSauce system prompt plus one request-specific user prompt, with
+``response_format={"type": "json_object"}``. Anthropic gets its native
+Messages payload; the OpenAI-compatible providers get chat/completions.
+
 If all providers fail (or none are configured), we fall back to the
-energy-based heuristic via `taste.selector._fallback_selection`.
+energy-based heuristic via `taste.selector._fallback_selection` -- but the
+reason is logged loudly, never silently.
 """
 import logging
 import os
@@ -32,9 +39,15 @@ from ..utils.config import (
     LLM_CIRCUIT_BREAKER_RESET_S,
     ANTHROPIC_API_KEY,
     OPENROUTER_API_KEY,
+    JARVISLABS_BASE_URL,
+    JARVISLABS_API_KEY,
+    JARVISLABS_MODEL,
 )
 
 log = logging.getLogger(__name__)
+
+EMPTY_CHAIN_MESSAGE = "selection chain empty: no LLM key configured"
+JARVISLABS_PROVIDER = "jarvislabs_deepseek_v4_1_flash_1017"
 
 
 # --- Circuit breaker state (per-process, in-memory) ---
@@ -224,6 +237,79 @@ def _build_openrouter_haiku_callable() -> Optional[Callable[[str], str]]:
     return generate_haiku
 
 
+def _jarvislabs_reasoning_effort() -> str:
+    """Selection runs with reasoning off by default: taste needs no chain of thought."""
+    raw = (os.getenv("JARVISLABS_REASONING_EFFORT", "none") or "none").strip().lower()
+    return raw if raw in ("none", "minimal", "low", "medium", "high") else "none"
+
+
+def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
+    """DeepSeek V4.1 Flash on Jarvislabs' OpenAI-compatible endpoint.
+
+    Same strict-JSON contract as the OpenRouter transports: byte-stable
+    RelatiVSauce system prompt + request-specific user prompt. ``reasoning_effort``
+    is sent explicitly (default ``none``); the field is only ever sent to this
+    provider, never to Anthropic's native Messages API.
+    """
+    if not (JARVISLABS_API_KEY and JARVISLABS_BASE_URL and JARVISLABS_MODEL):
+        return None
+    from ..taste.icl import RELATIVSAUCE_SYSTEM_PROMPT
+
+    endpoint = JARVISLABS_BASE_URL.rstrip("/")
+    if not endpoint.endswith("/chat/completions"):
+        endpoint = f"{endpoint}/chat/completions"
+
+    def _call(prompt: str) -> str:
+        import httpx
+
+        from . import cost_control
+
+        payload = {
+            "model": JARVISLABS_MODEL,
+            "max_tokens": cost_control.LLM_MAX_OUTPUT_TOKENS,
+            "temperature": 0.2,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": RELATIVSAUCE_SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        effort = _jarvislabs_reasoning_effort()
+        payload["reasoning_effort"] = effort
+
+        headers = {
+            "Authorization": f"Bearer {JARVISLABS_API_KEY}",
+            "Content-Type": "application/json",
+        }
+        with httpx.Client(timeout=120.0, trust_env=False) as client:
+            response = client.post(endpoint, json=payload, headers=headers)
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Jarvislabs {JARVISLABS_MODEL} error {response.status_code}: {response.text[:300]}"
+            )
+        body = response.json()
+        try:
+            content = body["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise RuntimeError(f"Jarvislabs {JARVISLABS_MODEL} response missing content") from exc
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            )
+        content = str(content or "")
+        if not content.strip():
+            raise RuntimeError(f"Jarvislabs {JARVISLABS_MODEL} returned empty content")
+
+        usage = body.get("usage") or {}
+        input_tokens = int(usage.get("prompt_tokens") or 0)
+        output_tokens = int(usage.get("completion_tokens") or 0)
+        if input_tokens or output_tokens:
+            cost_control.record_call(JARVISLABS_MODEL, input_tokens, output_tokens)
+        return content
+
+    return _call
+
+
 def _build_openrouter_deepseek_callable() -> Optional[Callable[[str], str]]:
     if not OPENROUTER_API_KEY:
         return None
@@ -238,12 +324,15 @@ def _provider_chain(provider_override: Optional[str] = None) -> List[Tuple[str, 
     """Return the immutable approved chain; ``provider_override`` is ignored."""
     claude = _build_claude_callable()
     openrouter_haiku = _build_openrouter_haiku_callable()
+    jarvislabs_deepseek = _build_jarvislabs_callable()
     openrouter_deepseek = _build_openrouter_deepseek_callable()
     chain: List[Tuple[str, Callable[[str], str]]] = []
     if claude:
         chain.append(("anthropic_direct_haiku_5_5", claude))
     if openrouter_haiku:
         chain.append(("openrouter_haiku_5_5", openrouter_haiku))
+    if jarvislabs_deepseek:
+        chain.append((JARVISLABS_PROVIDER, jarvislabs_deepseek))
     if openrouter_deepseek:
         chain.append(("openrouter_deepseek_v4_1_flash_1017", openrouter_deepseek))
     return chain
@@ -253,11 +342,14 @@ def call_with_fallback(prompt: str, provider_override: Optional[str] = None) -> 
     """Try each provider in the chain until one succeeds.
 
     Returns (response_text, provider_name_used). Both are None on total
-    failure — caller must then use the energy-based fallback.
+    failure — caller must then use the energy-based fallback, and this
+    function has already logged why.
     """
     chain = _provider_chain(provider_override)
     if not chain:
-        log.info("LLM chain is empty (no provider configured)")
+        # One loud line: an unconfigured chain means the heuristic fallback is
+        # expected. A configured-but-failing chain never takes this path.
+        log.warning(EMPTY_CHAIN_MESSAGE)
         return None, None
 
     for name, fn in chain:
@@ -280,12 +372,16 @@ def call_with_fallback(prompt: str, provider_override: Optional[str] = None) -> 
 
 
 def available_providers() -> List[str]:
-    """Return the names of providers that are configured (ignoring breakers)."""
+    """Return the names of providers that are configured, in chain order."""
     names = []
     if ANTHROPIC_API_KEY:
         names.append("anthropic_direct_haiku_5_5")
     if OPENROUTER_API_KEY:
-        names.extend(["openrouter_haiku_5_5", "openrouter_deepseek_v4_1_flash_1017"])
+        names.append("openrouter_haiku_5_5")
+    if JARVISLABS_API_KEY and JARVISLABS_BASE_URL and JARVISLABS_MODEL:
+        names.append(JARVISLABS_PROVIDER)
+    if OPENROUTER_API_KEY:
+        names.append("openrouter_deepseek_v4_1_flash_1017")
     return names
 
 

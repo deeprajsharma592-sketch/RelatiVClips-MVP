@@ -69,11 +69,16 @@ Everything model-related is env-driven; nothing is hard-coded to a provider.
 | --- | --- | --- |
 | `EDIT_LLM_BASE_URL` | `https://models.jarvislabs.net/v1` | OpenAI-compatible base URL for the editor (Token Factory; DeepSeek native and OpenRouter also work) |
 | `EDIT_LLM_API_KEY` | falls back to `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY` | editor key |
-| `EDIT_LLM_MODEL` | `glm-5.3-flash` | editor model; also hosted: `deepseek-v4.1-flash-1017` |
-| `EDIT_JUDGE_BASE_URL` | `https://openrouter.ai/api/v1` | vision endpoint for the judge |
-| `EDIT_JUDGE_API_KEY` | falls back to `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` | judge key |
-| `EDIT_JUDGE_MODEL` | `anthropic/claude-haiku-5.5` | vision model name |
-| `EDIT_MOCK` | auto | `1` forces mock EDLs/reports; otherwise auto-mock when a stage has no key |
+| `EDIT_LLM_MODEL` | `deepseek-flash` for native, `deepseek-v4.1-flash-1017` on Jarvislabs | editor model (block selection only) |
+| `EDIT_LLM_REASONING_EFFORT` | `none` | editor reasoning budget: `none｜minimal｜low｜medium｜high`. The EDL author needs no chain of thought; reasoning tokens dominate the bill |
+| `EDIT_JUDGE_BASE_URL` | `https://models.jarvislabs.net/v1` | vision endpoint for the critic and judge |
+| `EDIT_JUDGE_API_KEY` | falls back to `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY` | critic/judge key |
+| `EDIT_JUDGE_MODEL` | `deepseek-v4.1-flash-1017` | vision model (6 frames at 512px) |
+| `EDIT_JUDGE_REASONING_EFFORT` | `low` | critic reasoning budget; `low` spends ~125 reasoning tokens and catches stacked panels. `EDIT_LLM_SEND_REASONING_EFFORT=0/1` forces the field on or off for non-Jarvislabs/OpenRouter endpoints |
+| `EDIT_JUDGE_MAX_TOKENS` | `2048` | completion headroom for 6 frames + up to 4 defects + 3 instructions (1200 truncated in live testing) |
+| `EDIT_CRITIC_PROMPT_VERSION` | `v1` | critic system prompt folder (`critic/prompts/`) |
+| `EDIT_CRITIC_TEMPERATURE` | `0.0` | critic sampling |
+| `EDIT_MOCK` | auto | `1` forces mock EDLs/reports/critiques; otherwise auto-mock when a stage has no key |
 | `EDIT_DB_URL` | `sqlite:///data/edit_engine.db` | SQLAlchemy URL (Postgres-ready) |
 | `EDIT_HYPERFRAMES_VERSION` | `0.9.104` | pinned CLI version for reproducible renders |
 | `EDIT_HYPERFRAMES_CLI` | `npx -y hyperframes@<version>` | override the whole CLI command |
@@ -89,6 +94,70 @@ Everything model-related is env-driven; nothing is hard-coded to a provider.
 | `EDIT_WEIGHTS_PATH` | `loop/weights.json` | selection weights |
 | `EDIT_REQUIRE_PRODUCTION_READY` | `1` | only pick production-ready winners when any exist |
 | `EDIT_NICHES_DIR` / `EDIT_DATA_DIR` / `EDIT_RENDERS_DIR` | repo dirs | path overrides for tests |
+
+### Product selection chain
+
+The product (not the edit engine) picks moments with the fixed chain in
+`backend/llm/chain.py`:
+
+| Order | Provider | Model | Reasoning |
+| --- | --- | --- | --- |
+| 1 | Anthropic direct | `claude-haiku-5-5` | none (native Messages API; no unknown fields sent) |
+| 2 | OpenRouter | `anthropic/claude-haiku-5.5` | none (`response_format: json_object`) |
+| 3 | Jarvislabs | `deepseek-v4.1-flash-1017` | `none` (`JARVISLABS_REASONING_EFFORT`) |
+| 4 | OpenRouter | `deepseek/deepseek-v4.1-flash-1017` | none |
+
+`JARVISLABS_BASE_URL` / `JARVISLABS_API_KEY` / `JARVISLABS_MODEL` configure link
+3. Unconfigured providers are skipped; if **none** are configured the chain logs
+one line — `selection chain empty: no LLM key configured` — and the deterministic
+energy/moment fallback runs (expected, not silent). `call_with_fallback` returns
+the provider name; `_run_moment_pipeline` logs it and stores `llm_provider` on
+the task result and on every clip.
+
+Before the LLM, `backend/taste/prefilter.py` snaps windows to word boundaries,
+drops mid-word cuts, windows with <6 words in the first 3 s, windows with >40%
+silence, and overlapping windows (IoU > 0.5, higher hook wins). Survivors are
+scored `0.35*hook_density(3s) + 0.25*payoff + 0.20*novelty + 0.10*energy +
+0.10*pause_quality` and the top 12 go to the V3 prompt
+(`backend/taste/icl.py:build_selection_prompt_v3`) with rule IDs `R1`-`R7` and
+candidate features (`hook_score`, `energy`, `replay`, `narrative_unit`,
+`words_per_second`, `pause_before`, `pause_after`).
+
+## The critic loop
+
+The old judge scores a clip; the critic decides. `critic/critic.py` samples six
+keyframes (0.3 s, 25%, 50%, 75%, last 0.3 s, and the highest-impact EDL effect)
+at 512 px on the long edge, sends them with the EDL, transcript and story plan to
+the vision model, and validates strict JSON:
+
+```bash
+.venv_edit/bin/python - <<'PY'
+from critic import critique, run_critique_loop
+result = critique("data/renders/demo_01/winner.mp4", edl, transcript, story_plan)
+print(result.verdict, result.weighted, result.to_dict()["tokens"])
+loop = run_critique_loop("data/renders/demo_01/winner.mp4", edl, transcript, story_plan,
+                         max_rounds=2, render_fn=my_render_fn)
+PY
+```
+
+Verdict rules (frozen in `critic/schema.py`):
+
+- `approve` only with **no blocker** and a weighted score ≥ 8.0
+  (hook .30, story .30, readability .20, technical .20).
+- `refine` hands the editor `editor_note`; `run_critique_loop` calls
+  `editor.generate_edl(..., refine_context=..., refine_edl=...)`, re-renders and
+  re-critiques until `max_rounds` (default 2 = one refinement).
+- `reject` means the moment cannot be saved; it must carry a `re_cut`
+  instruction for the next window. The loop never retries the same window.
+- Max 3 instructions, ordered by impact. Every defect names a timestamp.
+- Parse/validation failure retries once with the validator's exact errors, then
+  returns `verdict="reject"` with `error`. The loop never raises.
+
+Critiques are logged to `data/renders/critic_memory.jsonl` (verdict, scores,
+tokens, latency) and token usage is recorded in the `token_usage` table under
+stage `critic`. Duplicate/stacked panels are the first blocker class: the
+duplicate-panel repro is caught with `action="reframe", params={"layout":
+"portrait"}`.
 
 The DeepSeek endpoint is an assumption kept behind these vars: if the event
 hands you a different base URL or model, it is a config change, not a code change.
@@ -175,6 +244,7 @@ blocks/     block library: params.schema.json + fragment.html + anim.js + demo.h
 composer/   EDL -> Hyperframes project, safety rules, lint+render, media helpers
 editor/     LLM wrapper, prompt v1, niche/catalog/few-shot assembly, repair loop
 judge/      frame sampling, rubric v1, vision call, calibration, consistency
+critic/     decisive critique: schema + validator, 6-frame vision call, refine loop
 loop/       pipeline, selection, refine, memory, feedback, regression, export, CLI
 niches/     livestream_comedy.md + the examples memory file
 data/       fixtures, assets (manifest), renders, sqlite db, regression set

@@ -28,7 +28,7 @@ def load_dotenv(path: Path | None = None) -> None:
     env_path = path or REPO_ROOT / ".env"
     if not env_path.exists():
         return
-    allowed_prefixes = ("EDIT_", "DEEPSEEK_", "OPENROUTER_", "ANTHROPIC_")
+    allowed_prefixes = ("EDIT_", "DEEPSEEK_", "OPENROUTER_", "ANTHROPIC_", "JARVISLABS_")
     for raw in env_path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -114,7 +114,10 @@ def llm_config(stage: str = "editor") -> LLMConfig:
         key = env_first("EDIT_JUDGE_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY")
         model = env_first("EDIT_JUDGE_MODEL", default="anthropic/claude-haiku-5.5")
         timeout = env_float("EDIT_JUDGE_TIMEOUT_S", 120.0)
-        max_tokens = env_int("EDIT_JUDGE_MAX_TOKENS", 1500)
+        # 6 images + up to 4 defects + 3 instructions routinely exceed 1200
+        # completion tokens on DeepSeek V4.1 Flash (measured 2026-11-29); 2048
+        # leaves headroom for the JSON without paying for a reasoning model.
+        max_tokens = env_int("EDIT_JUDGE_MAX_TOKENS", 2048)
         temperature = env_float("EDIT_JUDGE_TEMPERATURE", 0.0)
     else:
         base = env_first(
@@ -144,6 +147,28 @@ def mock_mode(stage: str = "editor") -> bool:
     if env_bool(f"EDIT_{stage.upper()}_MOCK", False):
         return True
     return not llm_config(stage).configured
+
+
+_DEFAULT_REASONING = {"editor": "none", "judge": "low"}
+_VALID_REASONING = {"none", "minimal", "low", "medium", "high"}
+
+
+def reasoning_effort(stage: str = "editor") -> str:
+    """Resolve the reasoning budget for a stage.
+
+    Editor (EDL authoring) runs with reasoning off: it only picks blocks and
+    fills params, and reasoning tokens dominate the bill. The critic needs a
+    little deliberation to compare frames, so the judge default is ``low``.
+    Set ``EDIT_LLM_REASONING_EFFORT`` / ``EDIT_JUDGE_REASONING_EFFORT`` to
+    override; unknown values fall back to the stage default.
+    """
+    default = _DEFAULT_REASONING.get(stage, "none")
+    if stage == "judge":
+        raw = env("EDIT_JUDGE_REASONING_EFFORT", default)
+    else:
+        raw = env("EDIT_LLM_REASONING_EFFORT", default)
+    value = (raw or default).strip().lower()
+    return value if value in _VALID_REASONING else default
 
 
 @dataclass(frozen=True)

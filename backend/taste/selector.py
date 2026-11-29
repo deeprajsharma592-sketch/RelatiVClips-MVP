@@ -4,12 +4,24 @@ clip objects ready for the renderer.
 
 This is the glue between the LLM's edit commands and the renderer's
 input format. It also applies the quality floor and dedupes.
+
+The deterministic pre-filter (``backend/taste/prefilter.py``) runs before the
+LLM: it snaps windows to word boundaries, drops dead candidates, dedupes by
+IoU and ranks by hook density/payoff/novelty/energy/pause quality. The model
+then chooses taste from a clean shortlist of at most 12.
 """
 from typing import List, Dict, Optional, Tuple
 import logging
 import re
 
 from ..utils.config import CLIP_DURATION_HARD_MIN, CLIP_DURATION_HARD_MAX
+from .prefilter import (  # noqa: F401 — re-exported for the pipeline + tests
+    DEFAULT_TOP_K,
+    dedupe_overlapping,
+    iou,
+    prefilter_candidates,
+    snap_candidates_to_words,
+)
 
 log = logging.getLogger(__name__)
 
@@ -182,6 +194,21 @@ def rank_candidates(
         return _fallback_selection(candidates, video_duration, transcript=transcript)
 
     return final
+
+
+def prefilter_for_llm(
+    candidates: List[Dict],
+    transcript: Optional[Dict] = None,
+    *,
+    top_k: int = DEFAULT_TOP_K,
+) -> List[Dict]:
+    """Deterministic shortlist for the selection prompt (word-snapped, deduped).
+
+    This is the pipeline entry point for the C3 pre-filter: the LLM should
+    never see a candidate that starts mid-word, duplicates another window, or
+    has no words in its first three seconds.
+    """
+    return prefilter_candidates(candidates, transcript=transcript, top_k=top_k)
 
 
 def _fallback_selection(

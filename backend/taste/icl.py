@@ -489,7 +489,233 @@ def build_relativsauce_prompt(
     return "\n".join(parts)
 
 
+# ---------------------------------------------------------------------------
+# Selection prompt V3 (hard narrative rules + candidate features)
+#
+# V2 (RelatiVSauce.md + build_relativsauce_prompt) stays untouched: it is the
+# byte-stable system prompt every provider caches, and older callers still use
+# it. V3 is the request-specific user prompt that adds the hard rules the
+# selector was missing, and gives the model candidate features instead of a
+# bare timestamp list. Rule IDs are part of the contract: a golden test fails
+# if one is dropped.
+# ---------------------------------------------------------------------------
+
+SELECTION_PROMPT_VERSION = "v3"
+SELECTION_PROMPT_MARKER = "SELECTION_PROMPT_VERSION: selection-v3"
+SELECTION_RULE_IDS = (
+    "R1_HOOK_IN_1_5S",
+    "R2_SELF_CONTAINED",
+    "R3_SETUP_THEN_PAYOFF",
+    "R4_CONFLICT_FIRST",
+    "R5_PENALIZE_CONTEXT",
+    "R6_EXACT_QUOTES",
+    "R7_DIVERSITY_20_PCT",
+)
+CANDIDATE_FEATURES = (
+    "hook_score",
+    "energy",
+    "replay",
+    "narrative_unit",
+    "words_per_second",
+    "pause_before",
+    "pause_after",
+)
+
+_SELECTION_RULES = {
+    "R1_HOOK_IN_1_5S": (
+        "The first 1.5 s must contain a complete hook: a claim, a conflict, a reveal or a "
+        "question. No throat-clearing (\"so anyway\", \"um\"), no intro banter, no mid-sentence "
+        "start. If the hook arrives late, move the start forward — never keep dead air."
+    ),
+    "R2_SELF_CONTAINED": (
+        "The clip must be self-contained: a viewer with zero context understands who, what and "
+        "why. Reject windows whose first line depends on the previous 30 seconds."
+    ),
+    "R3_SETUP_THEN_PAYOFF": (
+        "Prefer setup -> payoff. A window that only sets up and never lands is a reject, even "
+        "if the opening line is strong."
+    ),
+    "R4_CONFLICT_FIRST": (
+        "Prefer conflict, reversal, confession, strong opinion, absurd specificity and emotional "
+        "spikes over calm explanation."
+    ),
+    "R5_PENALIZE_CONTEXT": (
+        "Penalize windows that need prior context, inside jokes, sponsor reads, intro banter, "
+        "and \"watch the full video\" endings. These are the cheapest clips to cut and the "
+        "fastest to lose a viewer."
+    ),
+    "R6_EXACT_QUOTES": (
+        "Return the hook and the payoff as exact quotes copied from the transcript, plus start/"
+        "end times snapped to the word boundaries shown in the candidate list. Never invent a "
+        "quote and never return a timestamp that is not a word edge."
+    ),
+    "R7_DIVERSITY_20_PCT": (
+        "Picks must be diverse: no two may overlap more than 20% in source time, and together "
+        "they should cover different beats of the video. Two picks from the same rant are one pick."
+    ),
+}
+
+_FEATURE_LABELS = {
+    "hook_score": "hook_score (0-1, opening-line strength)",
+    "energy": "energy (0-1, acoustic intensity)",
+    "replay": "replay (0-1, audience rewatch heat)",
+    "narrative_unit": "narrative_unit (0-1, completeness of the thought)",
+    "words_per_second": "words_per_second (speech rate)",
+    "pause_before": "pause_before (s of silence before the first word)",
+    "pause_after": "pause_after (s of silence after the last word)",
+}
+
+
+def _candidate_get(candidate: Any, name: str, default: Any = None) -> Any:
+    if isinstance(candidate, dict):
+        return candidate.get(name, default)
+    return getattr(candidate, name, default)
+
+
+def _format_feature_value(value: Any) -> str:
+    if value is None:
+        return "?"
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    if number.is_integer() and abs(number) >= 10:
+        return f"{int(number)}"
+    return f"{number:.2f}"
+
+
+def _format_candidate_v3(candidate: Any, index: int, video_duration_s: float) -> str:
+    start = float(_candidate_get(candidate, "start", 0.0) or 0.0)
+    end = float(_candidate_get(candidate, "end", start) or start)
+    duration = max(0.0, end - start)
+    position = ""
+    if video_duration_s > 0:
+        position = f", pos={int(100 * start / video_duration_s)}%"
+    snippet = str(
+        _candidate_get(candidate, "snippet")
+        or _candidate_get(candidate, "text")
+        or _candidate_get(candidate, "snapped_text")
+        or ""
+    ).strip()
+    if len(snippet) > 450:
+        snippet = snippet[:450] + "…"
+
+    feature_bits = []
+    for name in CANDIDATE_FEATURES:
+        value = _candidate_get(candidate, name)
+        if value is not None:
+            feature_bits.append(f"{name}={_format_feature_value(value)}")
+    features = " ".join(feature_bits) or "(no signal features supplied)"
+
+    lines = [
+        f"[{index}] t={start:.2f}-{end:.2f}s ({duration:.1f}s{position})",
+        f"    text: {snippet!r}",
+        f"    features: {features}",
+    ]
+    hook_quote = _candidate_get(candidate, "hook_quote")
+    payoff_quote = _candidate_get(candidate, "payoff_quote")
+    if hook_quote or payoff_quote:
+        hook_hint = str(hook_quote or "?")[:160]
+        payoff_hint = str(payoff_quote or "?")[:160]
+        lines.append(f"    hints: hook={hook_hint!r} payoff={payoff_hint!r}")
+    return "\n".join(lines)
+
+
+def build_selection_prompt_v3(
+    candidates: List[Any],
+    video_meta: Dict,
+    max_picks: int = 3,
+    *,
+    creator_profile: Optional[Dict] = None,
+    compressed_summary: Optional[str] = None,
+    hot_regions: Optional[List[Tuple[float, float, float]]] = None,
+) -> str:
+    """Build the V3 selection prompt: hard rules + candidate features.
+
+    Same strict-JSON output family as ``build_relativsauce_prompt`` (parsed by
+    ``parse_moment_response``), but the model now gets:
+
+    - seven named hard rules (``R1``..``R7``) that survive a golden test,
+    - one block per candidate with the signals the pipeline already computed,
+    - an explicit contract for exact quotes and word-boundary timestamps.
+    """
+    title = str(video_meta.get("title") or "(no title)")[:160]
+    duration = float(video_meta.get("duration_s") or video_meta.get("duration") or 0)
+    niche = str(video_meta.get("niche") or "general").strip().lower()
+    language = str(video_meta.get("language") or "unknown").strip()
+
+    parts: List[str] = [
+        SELECTION_PROMPT_MARKER,
+        "You are the taste editor for vertical clips. From the candidates below, pick the",
+        f"best {max_picks} self-contained story beats. You are choosing windows, not writing",
+        "the edit: the EDL author handles captions and effects.",
+        "",
+        f"NICHE: {niche}",
+        f"LANG: {language}",
+        f"TITLE: {title}",
+        f"DURATION_SECONDS: {duration:.2f}",
+        f"MAX_CLIPS: {max_picks}",
+    ]
+    if creator_profile:
+        parts.append(f"CREATOR_PROFILE: {json.dumps(creator_profile, separators=(',', ':'))}")
+    if compressed_summary:
+        parts.append(f"CONTEXT_OUTLINE: {compressed_summary.strip()}")
+
+    parts.extend(["", "HARD RULES (apply all; they are not suggestions):"])
+    for rule_id in SELECTION_RULE_IDS:
+        parts.append(f"- {rule_id}: {_SELECTION_RULES[rule_id]}")
+
+    parts.extend(
+        [
+            "",
+            "CANDIDATE FEATURES (already computed; use them, do not re-estimate from vibes):",
+            *[f"- {_FEATURE_LABELS[name]}" for name in CANDIDATE_FEATURES],
+        ]
+    )
+    if hot_regions:
+        parts.append(
+            "HEAT_REGIONS: "
+            + ", ".join(f"{s:.0f}-{e:.0f}s" for s, e, _v in hot_regions[:20])
+        )
+
+    if not candidates:
+        parts.append("\nCANDIDATES: none. Return {\"picks\": []}.")
+    else:
+        parts.append(f"\nCANDIDATES ({len(candidates)}):")
+        for index, candidate in enumerate(candidates, 1):
+            parts.append(_format_candidate_v3(candidate, index, duration))
+
+    parts.extend(
+        [
+            "",
+            "Return strict JSON only:",
+            "{\"status\": \"ok\", \"prompt_version\": \"selection-v3\", \"picks\": [",
+            "  {\"moment_index\": <int, 1-based from CANDIDATES>,",
+            "   \"start\": <float, a word-boundary time from that candidate>,",
+            "   \"end\": <float, a word-boundary time from that candidate>,",
+            "   \"hook_quote\": \"<exact words from the transcript, first 1.5 s>\",",
+            "   \"payoff_quote\": \"<exact words from the transcript where it lands>\",",
+            "   \"confidence\": <float 0.0-1.0>,",
+            "   \"title\": \"<3-6 words ALL CAPS>\",",
+            "   \"caption\": \"<max 100 chars, hooky>\",",
+            "   \"hashtags\": \"<max 5 space-separated>\",",
+            "   \"reason\": \"<max 120 chars: which rule this pick satisfies>\"}",
+            "]}",
+            "",
+            "Rules for the response:",
+            "- Pick only from CANDIDATES; never invent a window.",
+            "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
+            "- If fewer than the requested picks satisfy R1-R3, return fewer. Honest > padded.",
+            "- No prose, no markdown fences. JSON only.",
+        ]
+    )
+    return "\n".join(parts)
+
+
 def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> List[Dict]:
+
     """Translate the V2 line-id schema into timestamped pipeline candidates."""
     if not isinstance(clips, list) or transcript_segments is None:
         return []
@@ -894,6 +1120,14 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             "hashtags": str(p.get("hashtags", ""))[:200],
             "reason": reason_str,
         }
+        # V3 asks for exact transcript quotes; keep them when the model supplies
+        # them so recall/evals can check the model against the transcript.
+        for quote_key in ("hook_quote", "payoff_quote"):
+            quote_value = p.get(quote_key)
+            if isinstance(quote_value, str) and quote_value.strip():
+                item_dict[quote_key] = quote_value.strip()[:300]
+        if isinstance(p.get("scores"), dict):
+            item_dict["scores"] = p["scores"]
         if start_val is not None:
             try:
                 item_dict["start"] = float(start_val)

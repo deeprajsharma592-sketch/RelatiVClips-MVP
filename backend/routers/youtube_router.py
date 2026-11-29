@@ -688,7 +688,9 @@ async def run_youtube_orchestrator(
         filtered_moments.append(m)
 
     active_moments = filtered_moments if len(filtered_moments) >= 3 else moments
-    top_for_surgery = active_moments[:8]
+    # The LLM chooses from a richer shortlist than before: the deterministic
+    # pre-filter (added in _run_moment_pipeline) keeps at most 12 clean windows.
+    top_for_surgery = active_moments[:12]
     surgical_candidates = []
     for m in top_for_surgery:
         surgical_candidates.append({
@@ -741,9 +743,10 @@ async def run_youtube_orchestrator(
         _bridge("taste", f"RelatiVSauce prompt fallback: {e}")
         from ..taste.icl import build_moment_prompt
         prompt = build_moment_prompt(moments, video_meta, max_picks=target_clip_count)
-    # NOTE: the LLM key is INVALID in this env, so this will fail and the
-    # energy/moment fallback will be used. Once the key is rotated, the
-    # LLM call below activates and replaces the fallback picks.
+    # NOTE: selection runs on the fixed provider chain (Anthropic Haiku 5.5 ->
+    # OpenRouter Haiku 5.5 -> Jarvislabs DeepSeek -> OpenRouter DeepSeek). When
+    # no key is configured the chain logs one clear line and the energy/moment
+    # fallback below is used; the provider name is logged and stored either way.
 
     loop = asyncio.get_event_loop()
     final_clips = await loop.run_in_executor(
@@ -770,6 +773,98 @@ async def run_youtube_orchestrator(
     return final_clips
 
 
+def _build_edit_engine_payload(
+    clip: dict,
+    info: dict,
+    task_id: str,
+    clip_index: int,
+) -> Optional[dict]:
+    """Translate a product clip into the payload the edit-engine bridge reads.
+
+    Contract: docs/MULTI_AGENT_PLAN.md 2.3. Returns ``None`` when the clip has
+    no word timings, because the bridge must not run without words; Agent A
+    tolerates the key's absence and falls back to the legacy renderer.
+    """
+    duration = float(clip.get("duration_s") or 0)
+    clip_start = float(clip.get("start") or 0)
+    if duration < 3.0:
+        return None
+    segments = ((clip.get("transcript") or {}).get("segments") or []) if isinstance(clip.get("transcript"), dict) else []
+
+    words: List[Dict] = []
+    plan_segments: List[Dict] = []
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        for word in seg.get("words") or []:
+            if not isinstance(word, dict):
+                continue
+            text = str(word.get("word") or word.get("w") or "").strip()
+            if not text:
+                continue
+            try:
+                start = float(word.get("start"))
+                end = float(word.get("end", start + 0.2))
+            except (TypeError, ValueError):
+                continue
+            start -= clip_start
+            end -= clip_start
+            if end <= 0 or start >= duration:
+                continue
+            start = max(0.0, start)
+            end = min(duration, max(start + 0.05, end))
+            words.append({"word": text, "start": round(start, 3), "end": round(end, 3)})
+
+    if not words:
+        return None
+
+    cursor = 0.0
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        text = str(seg.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            start = max(cursor, max(0.0, float(seg.get("start", 0)) - clip_start))
+            end = min(duration, float(seg.get("end", start + 0.1)) - clip_start)
+        except (TypeError, ValueError):
+            continue
+        if end <= start:
+            continue
+        plan_segments.append({"start": round(start, 3), "end": round(end, 3), "text": text[:500]})
+        cursor = end
+
+    if not plan_segments:
+        plan_segments = [{"start": 0.0, "end": round(duration, 3), "text": clip.get("caption") or "clip"}]
+
+    last_index = len(plan_segments) - 1
+    for index, segment in enumerate(plan_segments):
+        if index == 0:
+            segment["role"] = "hook"
+        elif index == last_index:
+            segment["role"] = "cta"
+        elif index == last_index - 1 and len(plan_segments) >= 3:
+            segment["role"] = "rehook"
+        else:
+            segment["role"] = "info"
+
+    words.sort(key=lambda w: (w["start"], w["end"]))
+    return {
+        "transcript": {"words": words},
+        "story_plan": {
+            "clip_id": f"yt_{task_id[:8]}_{clip_index}_{int(clip_start)}",
+            "duration_s": round(duration, 3),
+            "segments": plan_segments,
+            "callbacks": [],
+            "schema_version": "1.0.0",
+        },
+        "niche": str(info.get("niche") or "livestream_comedy"),
+        "style_direction": "punchy",
+        "source_duration_s": round(duration, 3),
+    }
+
+
 def _run_moment_pipeline(
     url: str,
     task_id: str,
@@ -790,9 +885,11 @@ def _run_moment_pipeline(
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
-    LLM key is currently INVALID (per 2026-06-14 audit), so this falls
-    back to the moment-based heuristic when the LLM fails. The fallback
-    picks the top-N moments by score and synthesizes viral_title/caption.
+    Selection is: deterministic pre-filter (word snapping, IoU dedupe, hook
+    density/payoff/novelty/energy/pause scoring) -> V3 prompt -> provider chain.
+    When no provider is configured or every provider fails, the chain logs why
+    and this falls back to the top-N moments by score; the provider used is
+    stored as `llm_provider` on the task result and on every clip.
     """
     from ..pipeline import surgical as surgical_stage
     from ..pipeline import renderer as renderer_module
@@ -833,16 +930,33 @@ def _run_moment_pipeline(
     # Candidate selection is transcript-first. Do not download and analyze the
     # same moments as audio before the LLM: the full timestamped transcript is
     # already in the prompt and the video pass below supplies render media.
-    moment_dicts = [
-        {
+    #
+    # Candidates carry the signal-layer features the V3 prompt promises
+    # (hook_score, energy, replay, narrative_unit, words_per_second,
+    # pause_before/after) instead of a bare timestamp list.
+    def _words_per_second(text: str, duration: float) -> float:
+        words = [w for w in str(text or "").split() if w.strip()]
+        return round(len(words) / duration, 2) if duration > 0 else 0.0
+
+    moment_dicts = []
+    for m in top_for_surgery:
+        duration = max(0.001, float(m.end) - float(m.start))
+        moment_dicts.append({
+            "index": m.index,
             "start": m.start,
             "end": m.end,
             "hook_score": m.score,
+            "energy": m.score,
+            "replay": None,
+            "narrative_unit": 1.0 if "density" in str(m.signal_type or "") else 0.6,
+            "words_per_second": _words_per_second(m.snippet, duration),
+            "pause_before": None,
+            "pause_after": None,
+            "snippet": m.snippet,
+            "signal_type": m.signal_type,
             "components": {"signal": m.score, "type": m.signal_type},
             "reason": m.snippet,
-        }
-        for m in top_for_surgery
-    ]
+        })
     segments = []
     _bridge(
         "surgical",
@@ -867,9 +981,10 @@ def _run_moment_pipeline(
         run_clip_check_pass,
     )
     from ..taste.icl import (
-        build_relativsauce_prompt,
+        build_selection_prompt_v3,
         parse_moment_response_with_retry,
     )
+    from ..taste.prefilter import extract_words, prefilter_candidates
     from ..utils.config import LONG_VIDEO_THRESHOLD_S
 
     dur_s = float(video_duration_s or 0)
@@ -949,14 +1064,89 @@ def _run_moment_pipeline(
             f"{len(fusion_res.peaks)} peaks | Video <20m: 100% transcript sent to LLM",
         )
 
-    # 2d. Re-build RelatiVSauce prompt with heatmap hints & compressed summary
-    prompt = build_relativsauce_prompt(
-        transcript_segments=transcript_segs_for_prompt,
-        moments=moments,
-        video_meta=video_meta,
-        hot_regions=hot_regions,
-        compressed_summary=compressed_summary,
+    # 2d. Deterministic pre-filter, then the V3 selection prompt.
+    #
+    # The pre-filter snaps every window to word boundaries, drops mid-word
+    # cuts, dead/duplicate windows and windows with >40% silence, and ranks by
+    # 0.35*hook_density(3s) + 0.25*payoff + 0.20*novelty + 0.10*energy +
+    # 0.10*pause_quality. The LLM chooses taste from at most 12 clean windows.
+    prefilter_words = extract_words(orig_transcript)
+
+    def _boundary_pause(candidate: dict, before: bool) -> Optional[float]:
+        start = float(candidate.get("start", 0))
+        end = float(candidate.get("end", 0))
+        if before:
+            previous = [w for w in prefilter_words if float(w["end"]) <= start]
+            if previous:
+                return round(start - max(float(w["end"]) for w in previous), 2)
+        else:
+            upcoming = [w for w in prefilter_words if float(w["start"]) >= end]
+            if upcoming:
+                return round(min(float(w["start"]) for w in upcoming) - end, 2)
+        return None
+
+    def _narrative_unit_score(candidate: dict) -> float:
+        start = float(candidate.get("start", 0))
+        end = float(candidate.get("end", 0))
+        overlapping = [u for u in narrative_units if u.end > start and u.start < end]
+        if not overlapping:
+            return 0.0
+        fully_inside = [
+            u for u in overlapping
+            if u.start >= start - 0.05 and u.end <= end + 0.05
+        ]
+        return round(len(fully_inside) / len(overlapping), 3)
+
+    for cand in moment_dicts:
+        # Real boundary pauses and narrative completeness from the transcript;
+        # `hook_score`/`energy` come from the fused moment score (the only
+        # per-moment scalar the signal layer exposes today).
+        cand["pause_before"] = _boundary_pause(cand, before=True)
+        cand["pause_after"] = _boundary_pause(cand, before=False)
+        cand["narrative_unit"] = _narrative_unit_score(cand)
+        try:
+            heat_idx = min(
+                len(fusion_res.heat_scores) - 1,
+                max(0, int(float(cand.get("start", 0)) // 5.0)),
+            )
+            if fusion_res.heat_scores:
+                cand["replay"] = float(fusion_res.heat_scores[heat_idx])
+        except (TypeError, ValueError, IndexError):
+            pass
+
+    filtered_candidates = prefilter_candidates(
+        moment_dicts, words=prefilter_words, top_k=12
+    )
+    if moment_dicts and not filtered_candidates:
+        # Older transcripts without word timings can trip the 6-words-in-3s
+        # gate on short snippets. Keep the ranked/deduped set rather than send
+        # an empty prompt, and say so in the log.
+        filtered_candidates = prefilter_candidates(
+            moment_dicts,
+            words=prefilter_words,
+            top_k=12,
+            min_words_first_3s=1,
+            max_silence_ratio=1.0,
+        )
+        _bridge(
+            "taste",
+            "Pre-filter kept 0 strict candidates; relaxed the word/silence gate "
+            "(transcript has no usable word timings)",
+        )
+    _bridge(
+        "taste",
+        f"Pre-filter: {len(moment_dicts)} moments -> {len(filtered_candidates)} clean candidates "
+        f"(word-snapped, IoU<=0.5, scored)",
+        step=4,
+        sub_progress=0.82,
+    )
+
+    prompt = build_selection_prompt_v3(
+        filtered_candidates,
+        video_meta,
         max_picks=target_clip_count,
+        compressed_summary=compressed_summary,
+        hot_regions=hot_regions,
     )
 
     picks = []
@@ -972,6 +1162,21 @@ def _run_moment_pipeline(
 
     try:
         text, provider_used = call_with_fallback(prompt, provider_override=llm_provider_preference)
+        if provider_used:
+            _bridge(
+                "taste",
+                f"Selection provider: {provider_used}",
+                step=4,
+                sub_progress=0.86,
+            )
+        else:
+            _bridge(
+                "taste",
+                "Selection provider: none — heuristic fallback "
+                "(no LLM key configured, or all providers failed)",
+                step=4,
+                sub_progress=0.86,
+            )
         if text:
             picks = parse_moment_response_with_retry(
                 text,
@@ -1048,7 +1253,13 @@ def _run_moment_pipeline(
         key=lambda p: float(p.get("final_score", p.get("score", p.get("confidence", 0.0)))),
         reverse=True,
     )
+    # The prompt numbers candidates 1..N; map that position back to the
+    # original Moment so titles/signal types still resolve.
     moment_by_idx = {m.index: m for m in moments}
+    moment_by_prompt_index = {
+        position: moment_by_idx.get(int(candidate.get("index", 0)))
+        for position, candidate in enumerate(filtered_candidates, 1)
+    }
 
     final_clips: List[Dict] = []
     unverified_count = 0
@@ -1056,7 +1267,7 @@ def _run_moment_pipeline(
         for p in picks_sorted:
             if len(final_clips) >= target_clip_count:
                 break
-            m = moment_by_idx.get(int(p.get("moment_index", 0)))
+            m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
             if conf < 0.35 and not p.get("verified"):
                 unverified_count += 1
@@ -1085,7 +1296,9 @@ def _run_moment_pipeline(
                 p_s, p_e = prev["start"], prev["end"]
                 inter = max(0.0, min(clip_end, p_e) - max(clip_start, p_s))
                 min_len = min(clip_end - clip_start, p_e - p_s)
-                if min_len > 0 and (inter / min_len) > 0.30:
+                # Diversity rule R7: no two picks overlap more than 20% of the
+                # shorter window, so the set covers different beats.
+                if min_len > 0 and (inter / min_len) > 0.20:
                     is_overlapping = True
                     break
             if is_overlapping:
@@ -1131,7 +1344,7 @@ def _run_moment_pipeline(
                 "hashtags": p.get("hashtags", "#shorts #viral"),
                 "reason": p.get("reason", m.snippet[:60] if m else "Story-driven narrative arc"),
                 "signal_type": m.signal_type if m else "narrative_arc",
-                "llm_provider": provider_used or "claude",
+                "llm_provider": provider_used or "fallback",
                 "confidence": round(conf, 3),
                 "score": computed_score,
                 "hook_score": computed_score,
@@ -1158,7 +1371,7 @@ def _run_moment_pipeline(
         # (best-effort) so the user gets something to look at, not nothing.
         # Clearly mark it as "best effort" with confidence shown.
         p = picks_sorted[0]
-        m = moment_by_idx.get(int(p.get("moment_index", 0)))
+        m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
         if m:
             _bridge(
                 "filter",
@@ -1567,8 +1780,14 @@ def _run_moment_pipeline(
         )
     # Strip non-serializable / circular fields before returning
     clean_rendered = []
-    for c in rendered:
+    for clip_index, c in enumerate(rendered):
+        # Contract 2.3: hand Agent A the word-timed transcript and a minimal
+        # StoryPlan so the Hyperframes bridge has real data. Absent when the
+        # clip has no word timings (the bridge tolerates that).
+        payload = _build_edit_engine_payload(c, info or {}, task_id, clip_index + 1)
         clean = {k: v for k, v in c.items() if k not in ("face_data", "transcript")}
+        if payload:
+            clean["edit_engine"] = payload
         # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
         # All clips are the same universal 9:16 22-30s format.
         clean["platform"] = "universal"
