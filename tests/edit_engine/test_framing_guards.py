@@ -60,6 +60,23 @@ def test_same_subject_in_scene_prevents_context_stack():
     assert decision.mode == "portrait", f"Expected portrait, got {decision.mode}"
 
 
+def test_small_facecam_overlay_keeps_context_stack():
+    """A tiny gameplay facecam (< 5% coverage, scene not subject-dominated) is a
+    normal stream layout: the context stack is preserved, not treated as a duplicate."""
+    signals = ContextSignals(
+        landscape=True,
+        sampled_frames=9,
+        edge_density=0.12,
+        scene_change=0.11,
+        face_count=1,
+        face_coverage=0.02,
+        same_subject_in_scene=False,  # analyze_visual_context: median area < 0.05
+        distinct_identities_count=1,
+    )
+    decision = choose_layout("auto", "top", "gaming", signals)
+    assert decision.mode == "context", f"Expected context, got {decision.mode} (reason: {decision.reason})"
+
+
 def test_same_identity_id_tracks_choose_portrait_not_conversation():
     """Two tracks with the same identity_id => portrait, not conversation."""
     signals = ContextSignals(

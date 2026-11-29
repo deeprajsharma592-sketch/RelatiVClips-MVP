@@ -107,7 +107,6 @@ def analyze_visual_context(
 
     track_list = list(tracks)
     face_areas = []
-    face_boxes = []
     identity_ids = set()
     for track in track_list:
         ident = track.get("identity_id")
@@ -117,13 +116,14 @@ def analyze_visual_context(
             box = sample.get("box") or []
             if len(box) >= 4 and width > 0 and height > 0:
                 face_areas.append(float(box[2] * box[3]) / float(width * height))
-                face_boxes.append(box)
 
-    # For context mode: estimate whether tracked face is visible inside scene panel.
-    # In context mode, the scene panel displays the full frame (scaled to target_w, fitted_h).
-    # If the tracked face is present in the source frame, displaying the full frame in the scene
-    # panel naturally includes that same tracked face unless there is no face.
-    same_subject = len(face_boxes) > 0
+    # For context mode: estimate whether the tracked face would be visibly
+    # duplicated inside the scene panel. The scene panel always contains the
+    # tracked face's pixels (same source frame), so the question is whether it
+    # is PROMINENT: a talking head filling 5%+ of the frame duplicates itself
+    # offensively, while a small gameplay facecam overlay (< 5%) is a normal
+    # stream layout, not a defect.
+    same_subject = (float(np.median(face_areas)) if face_areas else 0.0) >= 0.05
 
     distinct_ids = len(identity_ids) if identity_ids else len({t.get("panel_label") for t in track_list if t.get("panel_label")})
 

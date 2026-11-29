@@ -366,11 +366,21 @@ def render_video(
                 else:
                     cx1, cy1, cw, ch = c[0], c[1], c[2] - c[0], c[3] - c[1]
 
-                # Guard: verify tracked face is not in the scene panel, or fall back to portrait
-                # If scene and tracked share same frame and face is present in both, fall back to portrait
+                # Guard: a PROMINENT tracked face would appear twice (once in the
+                # tracked panel, once inside the scene panel) - fall back to
+                # portrait. A small facecam overlay (< 5% of the frame) is a
+                # normal stream layout and keeps the context stack.
                 faces = plan.get("faces", [])
-                if faces and len(faces) > 0:
-                    # Fallback to single portrait crop to avoid showing same person in both panels
+                face_prominent = False
+                for fb in faces or []:
+                    try:
+                        fx, fy, fw, fh = fb
+                        if fw * fh >= 0.05 * float(src_w) * float(src_h):
+                            face_prominent = True
+                            break
+                    except (TypeError, ValueError):
+                        continue
+                if face_prominent:
                     final_frame = warp_crop_affine(
                         frame_for_render, cx1, cy1, cw, ch, target_w, target_h
                     )
