@@ -650,10 +650,26 @@ def render_clip(
             ], capture_output=True, timeout=120)
             if trim.returncode != 0 or not edit_trim.exists():
                 raise RuntimeError("Hyperframes source trim failed")
+
+            # Critic hook: only attach when the judge stage is live-configured.
+            # A mock critique would steer real re-renders on canned data.
+            critic_hook = None
+            import engine_config as _engine_config
+            if not _engine_config.mock_mode("judge"):
+                def critic_hook(mp4_path, edl, transcript, story_plan, _clip_id=clip_id):
+                    from critic.critic import critique as _critique
+                    result = _critique(
+                        mp4_path, edl, transcript, story_plan,
+                        clip_id=_clip_id,
+                        duration_s=None,
+                    )
+                    return result.to_dict()
+
             edit_result = render_with_edit_engine(
                 str(edit_trim), clip_id, edit_transcript, edit_payload.get("story_plan"),
                 out_dir=str(TEMP_DIR / f"edit_engine_{task_id}_{clip_index}"),
                 max_critic_rounds=int(os.getenv("HYPERFRAMES_CRITIC_ROUNDS", "2")),
+                critic_hook=critic_hook,
                 options={
                     "niche": edit_payload.get("niche"),
                     "style_direction": edit_payload.get("style_direction"),
