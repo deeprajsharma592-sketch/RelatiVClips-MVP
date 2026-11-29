@@ -1,7 +1,12 @@
 import os
 from pathlib import Path
 from typing import List, Optional, Dict
-from dotenv import load_dotenv
+
+try:  # pragma: no cover - dotenv is a product dependency, optional for the edit engine
+    from dotenv import load_dotenv
+except ImportError:  # the edit-engine venv does not install python-dotenv
+    def load_dotenv(*_args, **_kwargs):
+        return False
 
 load_dotenv()
 
@@ -39,8 +44,17 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # --- DeepSeek API (cheaper alternative to Claude, ~30x cheaper) ---
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-chat")  # also "deepseek-reasoner"
+# deepseek-chat/deepseek-reasoner were retired 2026-07-24; V4.1 Flash is current.
+DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4.1-flash-1017")
 DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
+
+# --- Jarvislabs Token Factory (OpenAI-compatible; DeepSeek V4.1 Flash) ---
+# Third link in the selection chain: same strict-JSON contract as OpenRouter,
+# native JSON + 1M context, and it stays alive when Anthropic/OpenRouter keys
+# are absent. Values live in the environment; never hard-code the key.
+JARVISLABS_BASE_URL = os.getenv("JARVISLABS_BASE_URL", "https://models.jarvislabs.net/v1").strip()
+JARVISLABS_API_KEY = os.getenv("JARVISLABS_API_KEY", "").strip()
+JARVISLABS_MODEL = os.getenv("JARVISLABS_MODEL", "deepseek-v4.1-flash-1017").strip()
 
 # Calibration routing is fixed in backend.llm.chain. These legacy values remain
 # readable only so older modules can import them; they do not choose a model.
@@ -48,6 +62,7 @@ LLM_PROVIDER = "strict"
 LLM_PROVIDER_PRIORITY = [
     "anthropic_direct_haiku_5_5",
     "openrouter_haiku_5_5",
+    "jarvislabs_deepseek_v4_1_flash_1017",
     "openrouter_deepseek_v4_1_flash_1017",
 ]
 

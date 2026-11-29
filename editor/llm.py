@@ -49,6 +49,18 @@ class LLMClient:
     def __init__(self, config: engine_config.LLMConfig | None = None, *, max_retries: int = 3):
         self.config = config or engine_config.llm_config("editor")
         self.max_retries = max_retries
+        # Editor: none (block selection only). Judge: low (compares frames).
+        self.reasoning_effort = engine_config.reasoning_effort(self.config.stage)
+        # ``reasoning_effort`` is a DeepSeek/Jarvislabs OpenAI-compatible field.
+        # OpenRouter and unknown gateways may reject it; skip it there so an
+        # existing judge/editor endpoint keeps working unchanged. Override with
+        # EDIT_LLM_SEND_REASONING_EFFORT=1|0.
+        override = engine_config.env("EDIT_LLM_SEND_REASONING_EFFORT")
+        self.send_reasoning_effort = (
+            override.lower() in {"1", "true", "yes", "on"}
+            if override
+            else "openrouter.ai" not in self.config.base_url.lower()
+        )
 
     def chat(
         self,
@@ -57,6 +69,7 @@ class LLMClient:
         temperature: float | None = None,
         max_tokens: int | None = None,
         json_mode: bool | None = None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         requests = _import_requests()
         if not self.config.api_key:
@@ -71,6 +84,12 @@ class LLMClient:
             "temperature": self.config.temperature if temperature is None else temperature,
             "max_tokens": max_tokens or self.config.max_tokens,
         }
+        effort = self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        if effort and self.send_reasoning_effort:
+            # OpenAI-compatible field; DeepSeek V4.1 Flash supports
+            # none/minimal/low/medium/high on Jarvislabs. Never sent to
+            # Anthropic's native Messages API (that path lives in backend/llm).
+            payload["reasoning_effort"] = str(effort)
         use_json = engine_config.env_bool("EDIT_LLM_JSON_MODE", True)
         if json_mode is not None:
             use_json = json_mode
@@ -177,7 +196,15 @@ class ScriptedClient:
             stage="scripted", base_url="http://localhost", api_key="test", model=model
         )
 
-    def chat(self, messages, *, temperature=None, max_tokens=None, json_mode=None) -> LLMResponse:
+    def chat(
+        self,
+        messages,
+        *,
+        temperature=None,
+        max_tokens=None,
+        json_mode=None,
+        reasoning_effort=None,
+    ) -> LLMResponse:
         self.calls.append(list(messages))
         text = self._texts.pop(0) if self._texts else ""
         return LLMResponse(

@@ -43,6 +43,8 @@ _COST_PER_MTOK = {
     "claude-haiku-5-5": (0.10, 0.50),
     "anthropic/claude-haiku-5.5": (0.10, 0.50),
     "deepseek/deepseek-v4.1-flash-1017": (0.036, 0.50),
+    # Jarvislabs serves the same model id without the vendor prefix.
+    "deepseek-v4.1-flash-1017": (0.036, 0.50),
 }
 
 _DEFAULT_COST = (0.10, 0.50)  # approved primary: Haiku 5.5
