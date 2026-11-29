@@ -654,6 +654,10 @@ def render_clip(
                 str(edit_trim), clip_id, edit_transcript, edit_payload.get("story_plan"),
                 out_dir=str(TEMP_DIR / f"edit_engine_{task_id}_{clip_index}"),
                 max_critic_rounds=int(os.getenv("HYPERFRAMES_CRITIC_ROUNDS", "2")),
+                options={
+                    "niche": edit_payload.get("niche"),
+                    "style_direction": edit_payload.get("style_direction"),
+                },
             )
             if not edit_result.ok:
                 raise RuntimeError(edit_result.error)

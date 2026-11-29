@@ -79,6 +79,22 @@ class AssetLibrary:
             raise KeyError(f"{kind} asset '{asset_id}' is not in the manifest; known: {known}")
         return asset
 
+    def fallback(self, kind: str, requested_id: str = "") -> Asset | None:
+        """Deterministic substitute when an EDL references an unknown asset id.
+
+        The editor occasionally invents ids like ``sfx_boom``. Rather than fail
+        the whole composition, substitute a same-kind asset, preferring one whose
+        tags overlap the requested id's words, else manifest order.
+        """
+        candidates = [a for a in self if a.type == kind]
+        if not candidates:
+            return None
+        wanted = {w for w in requested_id.replace("-", "_").lower().split("_") if w}
+        for candidate in candidates:
+            if wanted & set(candidate.tags):
+                return candidate
+        return candidates[0]
+
     def install(self, asset_id: str, kind: str, project_dir: Path) -> str:
         """Copy an asset into ``project_dir/assets/<kind>/`` and return its relative path."""
         asset = self.require(asset_id, kind)

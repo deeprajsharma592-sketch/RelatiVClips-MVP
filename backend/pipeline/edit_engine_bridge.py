@@ -28,10 +28,14 @@ class EditEngineResult:
 def render_with_edit_engine(source_mp4: str, clip_id: str, transcript: dict | list,
                             story_plan: dict | None = None, *, out_dir: str | None = None,
                             max_critic_rounds: int = 2,
-                            critic_hook: Callable[..., dict] | None = None) -> EditEngineResult:
+                            critic_hook: Callable[..., dict] | None = None,
+                            options: dict | None = None) -> EditEngineResult:
     started = time.monotonic()
     stage = "input"
     try:
+        opts = options or {}
+        niche = str(opts.get("niche") or "livestream_comedy")
+        style_direction = str(opts.get("style_direction") or "punchy")
         words = transcript.get("words", []) if isinstance(transcript, dict) else transcript
         transcript = {"words": list(words or [])}
         duration = media.duration_s(source_mp4)
@@ -55,7 +59,7 @@ def render_with_edit_engine(source_mp4: str, clip_id: str, transcript: dict | li
         note = ""
         for round_index in range(max(0, max_critic_rounds) + 1):
             stage = "editor"
-            edit = generate_edl(plan, transcript, niche="livestream_comedy", style_direction="punchy",
+            edit = generate_edl(plan, transcript, niche=niche, style_direction=style_direction,
                                 use_mock=False, refine_context=note, refine_edl=previous)
             if not edit.ok or not edit.edl or getattr(edit, "mock", False):
                 raise ValueError("; ".join(edit.errors) or "editor failed")

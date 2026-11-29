@@ -159,12 +159,28 @@ def compose(
     project_dir = _project_dir_for(raw, Path(out_dir) if out_dir else None)
 
     # Install assets only after validation succeeds, so a bad EDL leaves no mess.
+    # An unknown asset id is downgraded to a warning with a deterministic
+    # same-kind substitute: the editor inventing "sfx_boom" must not kill the
+    # whole render when a perfectly good boom exists under another id.
     def resolve_asset(asset_id: str, kind: str) -> str | None:
         try:
             return library.install(asset_id, kind, project_dir)
-        except (KeyError, FileNotFoundError) as exc:
-            errors.append(f"asset: {exc}")
-            return None
+        except (KeyError, FileNotFoundError):
+            sub = library.fallback(kind, str(asset_id))
+            if sub is None:
+                errors.append(
+                    f"asset: no '{kind}' asset in the manifest (requested '{asset_id}')"
+                )
+                return None
+            try:
+                rel = library.install(sub.id, kind, project_dir)
+            except (KeyError, FileNotFoundError) as exc:
+                errors.append(f"asset: {exc}")
+                return None
+            warnings.append(
+                f"asset: '{asset_id}' is not in the manifest; substituted '{sub.id}'"
+            )
+            return rel
 
     clamped_effects: list[dict[str, Any]] = []
     rendered: list[blocks.BlockResult] = []

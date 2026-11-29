@@ -24,6 +24,8 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from schemas.validate import validate
 
+import engine_config  # noqa: E402  (config only; no composer import — cycle)
+
 BLOCKS_DIR = Path(__file__).resolve().parent
 BLOCK_TYPES: tuple[str, ...] = ("shake", "caption_style", "popup", "sfx", "zoom")
 
@@ -125,6 +127,21 @@ def clamp_params(
     return merged, warnings, errors
 
 
+def _manifest_assets() -> dict[str, list[str]]:
+    """Asset ids per kind from data/assets/manifest.json (no composer import)."""
+    import json as _json
+
+    path = engine_config.settings().assets_dir / "manifest.json"
+    try:
+        data = _json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, list[str]] = {}
+    for item in data.get("assets", []):
+        out.setdefault(str(item.get("type", "")), []).append(str(item.get("id", "")))
+    return {k: v for k, v in out.items() if v}
+
+
 def catalog_text() -> str:
     """Markdown block catalog for the editor prompt, generated from the schemas."""
     lines = [
@@ -160,6 +177,13 @@ def catalog_text() -> str:
                 "- motion_blur in the EDL (`type: \"motion_blur\"`) renders through this block; "
                 "it reads the same params."
             )
+        lines.append("")
+    assets = _manifest_assets()
+    if assets:
+        lines.append("AVAILABLE ASSETS (asset_id MUST be one of these exact ids; anything else")
+        lines.append("is substituted and flagged, so always pick from this list):")
+        for kind, ids in assets.items():
+            lines.append(f"- {kind}: {' | '.join(ids)}")
         lines.append("")
     return "\n".join(lines).strip() + "\n"
 
