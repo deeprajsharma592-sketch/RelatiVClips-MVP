@@ -436,11 +436,16 @@ def run_pipeline(
     scene_h = context_scene_panel_height(src_w, src_h, output_w, output_h)
     subject_track = _build_subject_track(plan_frames, fps, output_w, output_h, scene_h)
     subject_safe_subtitles, caption_layout = _subject_safe_subtitle(subtitles_path, workdir, subject_track)
+    # Determine effective layout mode after plan inspection:
+    # If mode was context but CONTEXT_STACK frames were not generated or face was present, mode effectively collapsed
+    has_context_stack = any(f.get("state") == "CONTEXT_STACK" for f in plan_frames)
+    effective_layout_mode = "context" if (layout_decision.mode == "context" and has_context_stack) else ("portrait" if layout_decision.mode == "context" else layout_decision.mode)
+
     seam_y = scene_h if layout_decision.context_position == "top" else output_h - scene_h
     render_subtitles = _caption_safe_subtitle(
         subject_safe_subtitles,
         workdir,
-        layout_decision.mode,
+        effective_layout_mode,
         layout_decision.context_position,
         seam_y,
     )

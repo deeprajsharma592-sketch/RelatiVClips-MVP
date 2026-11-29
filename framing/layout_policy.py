@@ -35,6 +35,8 @@ class ContextSignals:
     scene_change: float
     face_count: int
     face_coverage: float
+    same_subject_in_scene: bool = False
+    distinct_identities_count: int = 1
 
 
 @dataclass(frozen=True)
@@ -105,11 +107,25 @@ def analyze_visual_context(
 
     track_list = list(tracks)
     face_areas = []
+    face_boxes = []
+    identity_ids = set()
     for track in track_list:
+        ident = track.get("identity_id")
+        if ident is not None:
+            identity_ids.add(ident)
         for sample in track.get("samples", []):
             box = sample.get("box") or []
             if len(box) >= 4 and width > 0 and height > 0:
                 face_areas.append(float(box[2] * box[3]) / float(width * height))
+                face_boxes.append(box)
+
+    # For context mode: estimate whether tracked face is visible inside scene panel.
+    # In context mode, the scene panel displays the full frame (scaled to target_w, fitted_h).
+    # If the tracked face is present in the source frame, displaying the full frame in the scene
+    # panel naturally includes that same tracked face unless there is no face.
+    same_subject = len(face_boxes) > 0
+
+    distinct_ids = len(identity_ids) if identity_ids else len({t.get("panel_label") for t in track_list if t.get("panel_label")})
 
     return ContextSignals(
         landscape=width > height * 1.15,
@@ -118,6 +134,8 @@ def analyze_visual_context(
         scene_change=round(float(np.mean(changes)) if changes else 0.0, 4),
         face_count=len({t.get("panel_label") for t in track_list if t.get("panel_label")}),
         face_coverage=round(float(np.median(face_areas)) if face_areas else 0.0, 4),
+        same_subject_in_scene=same_subject,
+        distinct_identities_count=distinct_ids,
     )
 
 
@@ -135,19 +153,28 @@ def choose_layout(
     if requested in {"portrait", "context", "conversation", "fit"}:
         return LayoutDecision(requested, position, "explicit layout request", signal_dict)
 
-    # 1. Explicit conversation hint with 2+ faces -> conversation stack
+    # 1. Explicit conversation hint with 2+ faces -> require distinct identities
     if any(token in hint for token in CONVERSATION_HINTS) and signals.face_count >= 2:
-        return LayoutDecision("conversation", position, "two-person conversation", signal_dict)
+        if signals.distinct_identities_count >= 2:
+            return LayoutDecision("conversation", position, f"two-person conversation (distinct_identities={signals.distinct_identities_count})", signal_dict)
+        else:
+            return LayoutDecision("portrait", position, f"single-subject portrait crop (same identity tracks, distinct_identities={signals.distinct_identities_count})", signal_dict)
 
     # 2. Content explicitly flagged as context (gaming, gameplay, motion graphics, tutorial, slides)
-    #    When at least 1 face is present in landscape, stack tracked face with gameplay/graphics
-    #    even if a secondary face (NPC/character/graphic) appears in the scene.
+    #    When at least 1 face is present in landscape:
+    #    If same_subject_in_scene is True, stacking full scene with tracked face duplicates the person!
+    #    Fallback to portrait (or fit if face_count == 0).
     if any(token in hint for token in CONTEXT_HINTS) and signals.landscape and signals.face_count >= 1:
+        if signals.same_subject_in_scene:
+            return LayoutDecision("portrait", position, f"single-subject portrait crop (same subject in scene, avoiding duplicate stack, hint={hint})", signal_dict)
         return LayoutDecision("context", position, f"content hint: {hint}", signal_dict)
 
     # 3. Multi-person conversation / podcast (2+ distinct tracked faces in landscape)
     if signals.landscape and signals.face_count >= 2:
-        return LayoutDecision("conversation", position, "two-person conversation", signal_dict)
+        if signals.distinct_identities_count >= 2:
+            return LayoutDecision("conversation", position, f"two-person conversation (distinct_identities={signals.distinct_identities_count})", signal_dict)
+        else:
+            return LayoutDecision("portrait", position, f"single-subject portrait crop (same identity tracks, distinct_identities={signals.distinct_identities_count})", signal_dict)
 
     # 4. Zero faces detected in landscape (gameplay, screencast, b-roll, demo) -> fullframe fit/blur
     if signals.landscape and signals.face_count == 0:
@@ -155,10 +182,15 @@ def choose_layout(
 
     # 5. UI/motion-graphics/text-heavy frames tend to exceed ~8% Canny edge coverage.
     #    Fast IRL or gameplay footage produces a larger inter-sample luminance delta.
-    #    Require a persistent face so the second panel has a meaningful tracked subject.
+    #    Tightened context mode: require face_coverage < 0.05 (small face in a larger scene, not < 0.14).
+    #    Also ensure same_subject_in_scene is False so we never duplicate the person.
     context_rich = signals.edge_density >= 0.08 or signals.scene_change >= 0.095
-    face_is_not_already_dominant = 0 < signals.face_coverage < 0.14
-    if signals.landscape and signals.face_count == 1 and context_rich and face_is_not_already_dominant:
-        return LayoutDecision("context", position, "visual context would be lost by portrait crop", signal_dict)
-    return LayoutDecision("portrait", position, "single-subject portrait crop", signal_dict)
+    face_is_small_in_scene = 0 < signals.face_coverage < 0.05
+    if signals.landscape and signals.face_count == 1 and context_rich and face_is_small_in_scene:
+        if not signals.same_subject_in_scene:
+            return LayoutDecision("context", position, f"visual context would be lost by portrait crop (coverage={signals.face_coverage})", signal_dict)
+        else:
+            return LayoutDecision("portrait", position, f"single-subject portrait crop (same subject in scene, avoiding duplicate stack, coverage={signals.face_coverage})", signal_dict)
+
+    return LayoutDecision("portrait", position, f"single-subject portrait crop (face_count={signals.face_count}, coverage={signals.face_coverage})", signal_dict)
 

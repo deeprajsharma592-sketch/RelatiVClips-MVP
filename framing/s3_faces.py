@@ -23,7 +23,7 @@ from .config import compute_config_hash, get_library_versions
 
 
 class Track:
-    def __init__(self, track_id: int, init_box: List[float], init_t: float, init_score: float, init_mar: float):
+    def __init__(self, track_id: int, init_box: List[float], init_t: float, init_score: float, init_mar: float, init_hist: Optional[np.ndarray] = None):
         self.track_id = track_id
         self.box = list(init_box)  # [x, y, w, h]
         self.cx = init_box[0] + init_box[2] / 2.0
@@ -34,6 +34,7 @@ class Track:
         self.vy = 0.0
         self.last_seen_t = init_t
         self.start_t = init_t
+        self.hist = init_hist
         self.samples: List[Dict[str, Any]] = [
             {"t": round(init_t, 4), "box": [round(v, 2) for v in init_box], "score": round(init_score, 3), "mar": round(init_mar, 4)}
         ]
@@ -43,7 +44,7 @@ class Track:
         self.cy += self.vy * dt
         self.box = [self.cx - self.w / 2.0, self.cy - self.h / 2.0, self.w, self.h]
 
-    def update(self, det_box: List[float], t: float, score: float, mar: float, dt: float):
+    def update(self, det_box: List[float], t: float, score: float, mar: float, dt: float, hist: Optional[np.ndarray] = None):
         det_cx = det_box[0] + det_box[2] / 2.0
         det_cy = det_box[1] + det_box[3] / 2.0
 
@@ -59,6 +60,11 @@ class Track:
         self.h = det_box[3]
         self.box = list(det_box)
         self.last_seen_t = t
+        if hist is not None:
+            if self.hist is None:
+                self.hist = hist
+            else:
+                self.hist = 0.8 * self.hist + 0.2 * hist
         self.samples.append({
             "t": round(t, 4),
             "box": [round(v, 2) for v in det_box],
@@ -74,6 +80,30 @@ class Track:
             "score": 0.0,
             "mar": 0.0
         })
+
+
+def compute_hsv_hist(face_crop: np.ndarray) -> Optional[np.ndarray]:
+    """Computes a normalized 2D HSV (H-S) histogram for appearance similarity."""
+    if face_crop is None or face_crop.shape[0] < 8 or face_crop.shape[1] < 8:
+        return None
+    try:
+        hsv = cv2.cvtColor(face_crop, cv2.COLOR_BGR2HSV)
+        hist = cv2.calcHist([hsv], [0, 1], None, [16, 16], [0, 180, 0, 256])
+        cv2.normalize(hist, hist, alpha=0, beta=1, norm_type=cv2.NORM_MINMAX)
+        return hist
+    except Exception:
+        return None
+
+
+def compare_hsv_hist(hist1: Optional[np.ndarray], hist2: Optional[np.ndarray]) -> float:
+    """Returns histogram correlation [0, 1]. Returns 0.0 if either is None."""
+    if hist1 is None or hist2 is None:
+        return 0.0
+    try:
+        sim = cv2.compareHist(hist1, hist2, cv2.HISTCMP_CORREL)
+        return float(max(0.0, sim))
+    except Exception:
+        return 0.0
 
 
 def compute_iou(boxA: List[float], boxB: List[float]) -> float:
@@ -218,6 +248,7 @@ def detect_and_track_faces(
                     cand_boxes = []
                     cand_scores = []
                     cand_mars = []
+                    cand_hists = []
 
                     if detections is not None:
                         for det in detections:
@@ -243,10 +274,12 @@ def detect_and_track_faces(
 
                             face_crop = frame[y1:y2, x1:x2]
                             mar = compute_mar_from_crop(face_crop, face_mesh)
+                            hist = compute_hsv_hist(face_crop)
 
                             cand_boxes.append([bx, by, bw, bh])
                             cand_scores.append(score)
                             cand_mars.append(mar)
+                            cand_hists.append(hist)
 
                     # Predict existing tracks
                     for trk in active_tracks:
@@ -270,7 +303,7 @@ def detect_and_track_faces(
                                 break
                             matched_trk_indices.add(ti)
                             matched_det_indices.add(di)
-                            active_tracks[ti].update(cand_boxes[di], curr_t, cand_scores[di], cand_mars[di], dt)
+                            active_tracks[ti].update(cand_boxes[di], curr_t, cand_scores[di], cand_mars[di], dt, cand_hists[di])
                             iou_matrix[ti, :] = -1
                             iou_matrix[:, di] = -1
 
@@ -291,7 +324,7 @@ def detect_and_track_faces(
                     # Handle unmatched detections (new tracks)
                     for di, box in enumerate(cand_boxes):
                         if di not in matched_det_indices:
-                            new_trk = Track(global_track_counter, box, curr_t, cand_scores[di], cand_mars[di])
+                            new_trk = Track(global_track_counter, box, curr_t, cand_scores[di], cand_mars[di], cand_hists[di])
                             global_track_counter += 1
                             active_tracks.append(new_trk)
 
@@ -309,33 +342,87 @@ def detect_and_track_faces(
             if not stable_tracks:
                 continue
 
+            # Merge track fragments into identity clusters.
+            # Two tracks share the same identity if:
+            # - They overlap in time and have high IoU (> 0.5), OR
+            # - Their appearance (HSV histogram) is very close (> 0.70) and temporal gap is short (<= 3.0s)
+            num_stable = len(stable_tracks)
+            parent = list(range(num_stable))
+
+            def find_p(i: int) -> int:
+                if parent[i] == i:
+                    return i
+                parent[i] = find_p(parent[i])
+                return parent[i]
+
+            def union_p(i: int, j: int):
+                pi, pj = find_p(i), find_p(j)
+                if pi != pj:
+                    parent[pi] = pj
+
+            for i in range(num_stable):
+                for j in range(i + 1, num_stable):
+                    t1, t2 = stable_tracks[i], stable_tracks[j]
+                    overlap = min(t1.last_seen_t, t2.last_seen_t) - max(t1.start_t, t2.start_t)
+                    if overlap > 0:
+                        # Overlap in time: check IoU
+                        # Sample IoU at overlapping times
+                        ious = []
+                        for s1 in t1.samples:
+                            for s2 in t2.samples:
+                                if abs(s1["t"] - s2["t"]) < 0.15:
+                                    ious.append(compute_iou(s1["box"], s2["box"]))
+                        if ious and np.median(ious) > 0.5:
+                            union_p(i, j)
+                    else:
+                        # Non-overlapping: check gap and appearance
+                        gap = max(0.0, max(t1.start_t, t2.start_t) - min(t1.last_seen_t, t2.last_seen_t))
+                        if gap <= 3.0:
+                            hist_sim = compare_hsv_hist(t1.hist, t2.hist)
+                            # Also check spatial distance so a stationary subject across a brief gap connects
+                            mean_x1 = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in t1.samples]))
+                            mean_x2 = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in t2.samples]))
+                            spatial_dist = abs(mean_x1 - mean_x2)
+                            if (hist_sim >= 0.70) or (hist_sim >= 0.40 and spatial_dist < 0.08 * src_w):
+                                union_p(i, j)
+
+            # Assign identity IDs
+            track_identities = {}
+            for i in range(num_stable):
+                p = find_p(i)
+                if p not in track_identities:
+                    track_identities[p] = len(track_identities) + 1
+            
             # Check if there are truly multiple distinct simultaneous subjects in this shot.
             # Two tracks represent distinct subjects ONLY IF:
-            # 1. They co-occur simultaneously in time (overlap duration >= 0.5s)
-            # 2. Their horizontal positions are significantly separated (delta_x >= 0.12 * src_w)
-            # If no pair co-occurs simultaneously with spatial separation, then ALL tracks
-            # in this shot belong to the SAME individual (P1) whose track broke temporarily.
+            # 1. They have DIFFERENT identity_ids
+            # 2. They co-occur simultaneously in time (overlap duration >= 0.5s)
+            # 3. Their horizontal positions are significantly separated (delta_x >= 0.12 * src_w)
             distinct_pairs = []
-            for i in range(len(stable_tracks)):
-                for j in range(i + 1, len(stable_tracks)):
+            for i in range(num_stable):
+                for j in range(i + 1, num_stable):
+                    id_i = track_identities[find_p(i)]
+                    id_j = track_identities[find_p(j)]
+                    if id_i == id_j:
+                        continue  # Same identity cannot be distinct panels!
+
                     t1, t2 = stable_tracks[i], stable_tracks[j]
                     overlap = min(t1.last_seen_t, t2.last_seen_t) - max(t1.start_t, t2.start_t)
                     if overlap >= 0.5:
                         mean_x1 = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in t1.samples]))
                         mean_x2 = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in t2.samples]))
                         if abs(mean_x1 - mean_x2) >= (0.12 * src_w):
-                            distinct_pairs.append((t1, t2, mean_x1, mean_x2, overlap))
+                            distinct_pairs.append((t1, t2, mean_x1, mean_x2, overlap, id_i, id_j))
 
             if distinct_pairs:
-                # We have at least 2 distinct simultaneous subjects!
-                # Pick the pair with the most simultaneous co-presence
+                # We have at least 2 distinct simultaneous subjects with separate identities!
                 distinct_pairs.sort(key=lambda p: -p[4])
-                best_t1, best_t2, x1, x2, _ = distinct_pairs[0]
+                best_t1, best_t2, x1, x2, _, id_left_or_right1, id_left_or_right2 = distinct_pairs[0]
                 left_x = min(x1, x2)
                 right_x = max(x1, x2)
 
-                # Cluster every stable track to P1 (left) or P2 (right) based on horizontal proximity
-                for trk in stable_tracks:
+                for i, trk in enumerate(stable_tracks):
+                    ident_id = track_identities[find_p(i)]
                     trk_mean_x = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in trk.samples]))
                     dist_to_left = abs(trk_mean_x - left_x)
                     dist_to_right = abs(trk_mean_x - right_x)
@@ -343,17 +430,20 @@ def detect_and_track_faces(
                     all_tracks_output.append({
                         "track_id": trk.track_id,
                         "shot_id": shot_id,
+                        "identity_id": ident_id,
                         "panel_label": panel_label,
                         "start_s": round(trk.start_t, 4),
                         "end_s": round(trk.last_seen_t, 4),
                         "samples": trk.samples
                     })
             else:
-                # Shot has only ONE person! All tracks belong to P1
-                for trk in stable_tracks:
+                # Shot has only ONE person or same identity! All tracks belong to P1
+                for i, trk in enumerate(stable_tracks):
+                    ident_id = track_identities[find_p(i)]
                     all_tracks_output.append({
                         "track_id": trk.track_id,
                         "shot_id": shot_id,
+                        "identity_id": ident_id,
                         "panel_label": "P1",
                         "start_s": round(trk.start_t, 4),
                         "end_s": round(trk.last_seen_t, 4),

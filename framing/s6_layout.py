@@ -92,23 +92,28 @@ def plan_layout(
 
         # Check which faces are present in this specific shot
         shot_faces = []
+        shot_identities = set()
         if tracks:
             for trk in tracks:
                 ts = float(trk.get("start_s", 0.0))
                 te = float(trk.get("end_s", 0.0))
                 lbl = trk.get("panel_label")
+                ident = trk.get("identity_id")
                 if te > shot_start and ts < shot_end and lbl:
                     if lbl not in shot_faces:
                         shot_faces.append(lbl)
+                    if ident is not None:
+                        shot_identities.add(ident)
 
-        # If tracks were provided and shot has only 1 face: never STACK, always SINGLE
-        if tracks is not None and len(shot_faces) == 1:
+        # If tracks were provided and shot has only 1 face or only 1 distinct identity: never STACK, always SINGLE
+        if tracks is not None and (len(shot_faces) == 1 or (shot_identities and len(shot_identities) <= 1)):
+            solo_lbl = shot_faces[0] if shot_faces else (stable_tracks[0] if stable_tracks else "P1")
             layout_segments.append({
                 "t_start": round(shot_start, 4),
                 "t_end": round(shot_end, 4),
                 "state": "SINGLE",
-                "track": shot_faces[0],
-                "tracks": [shot_faces[0]]
+                "track": solo_lbl,
+                "tracks": [solo_lbl]
             })
             continue
 
@@ -323,6 +328,15 @@ def generate_layout_artifact(
     for lbl in valid_labels:
         if lbl not in stable_track_labels:
             stable_track_labels.append(lbl)
+
+    # Check distinct identities across tracks: if all valid tracks share the same identity_id,
+    # reduce stable_track_labels to a single track so STACK is never planned.
+    distinct_identities = set()
+    for t in tracks:
+        if t.get("panel_label") in stable_track_labels and t.get("identity_id") is not None:
+            distinct_identities.add(t.get("identity_id"))
+    if distinct_identities and len(distinct_identities) <= 1:
+        stable_track_labels = stable_track_labels[:1]
 
     segments = plan_layout(
         turns=turns,

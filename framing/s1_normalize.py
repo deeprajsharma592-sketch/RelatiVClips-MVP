@@ -172,7 +172,7 @@ def normalize_media(
         "-i", str(clip_path),
         "-vf", ",".join(vf_filters),
         "-r", target_fps_str,
-        "-vsync", "cfr",
+        "-fps_mode", "cfr",
         "-c:v", "libx264",
         "-preset", "fast",
         "-crf", "18",

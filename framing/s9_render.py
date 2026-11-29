@@ -317,36 +317,75 @@ def render_video(
                 p1_c = panels[0]["crop"] if len(panels) > 0 else {"x1": 0, "y1": 0, "w": src_w, "h": src_h / 2}
                 p2_c = panels[1]["crop"] if len(panels) > 1 else {"x1": 0, "y1": src_h / 2, "w": src_w, "h": src_h / 2}
 
-                panel_h = target_h // 2  # 960
-                top_panel = warp_crop_affine(frame_for_render, p1_c["x1"], p1_c["y1"], p1_c["w"], p1_c["h"], target_w, panel_h)
-                bot_panel = warp_crop_affine(frame_for_render, p2_c["x1"], p2_c["y1"], p2_c["w"], p2_c["h"], target_w, panel_h)
+                # Guard against duplicate panels: check IoU between crops
+                def _to_box(c):
+                    if isinstance(c, dict):
+                        return [c["x1"], c["y1"], c["w"], c["h"]]
+                    return [c[0], c[1], c[2] - c[0], c[3] - c[1]]
+                b1 = _to_box(p1_c)
+                b2 = _to_box(p2_c)
+                # Compute IoU between the two crops
+                inter_x1 = max(b1[0], b2[0])
+                inter_y1 = max(b1[1], b2[1])
+                inter_x2 = min(b1[0] + b1[2], b2[0] + b2[2])
+                inter_y2 = min(b1[1] + b1[3], b2[1] + b2[3])
+                inter_w = max(0.0, inter_x2 - inter_x1)
+                inter_h = max(0.0, inter_y2 - inter_y1)
+                inter_area = inter_w * inter_h
+                union_area = (b1[2] * b1[3]) + (b2[2] * b2[3]) - inter_area
+                crop_iou = (inter_area / union_area) if union_area > 0 else 0.0
 
-                # Active speaker emphasis (AB8)
-                stack_emphasis = config.get("stack", {}).get("emphasis", "none")
-                if stack_emphasis == "dim_inactive":
-                    if active_speaker == "P1":
-                        bot_panel = (bot_panel.astype(np.float32) * 0.85).astype(np.uint8)
-                    elif active_speaker == "P2":
-                        top_panel = (top_panel.astype(np.float32) * 0.85).astype(np.uint8)
+                if crop_iou > 0.6:
+                    # Collapse to single panel (portrait) to avoid duplicate person!
+                    final_frame = warp_crop_affine(
+                        frame_for_render,
+                        p1_c["x1"] if isinstance(p1_c, dict) else p1_c[0],
+                        p1_c["y1"] if isinstance(p1_c, dict) else p1_c[1],
+                        p1_c["w"] if isinstance(p1_c, dict) else p1_c[2] - p1_c[0],
+                        p1_c["h"] if isinstance(p1_c, dict) else p1_c[3] - p1_c[1],
+                        target_w, target_h
+                    )
+                else:
+                    panel_h = target_h // 2  # 960
+                    top_panel = warp_crop_affine(frame_for_render, p1_c["x1"], p1_c["y1"], p1_c["w"], p1_c["h"], target_w, panel_h)
+                    bot_panel = warp_crop_affine(frame_for_render, p2_c["x1"], p2_c["y1"], p2_c["w"], p2_c["h"], target_w, panel_h)
 
-                final_frame = np.vstack([top_panel, bot_panel])
+                    # Active speaker emphasis (AB8)
+                    stack_emphasis = config.get("stack", {}).get("emphasis", "none")
+                    if stack_emphasis == "dim_inactive":
+                        if active_speaker == "P1":
+                            bot_panel = (bot_panel.astype(np.float32) * 0.85).astype(np.uint8)
+                        elif active_speaker == "P2":
+                            top_panel = (top_panel.astype(np.float32) * 0.85).astype(np.uint8)
+
+                    final_frame = np.vstack([top_panel, bot_panel])
             elif state == "CONTEXT_STACK":
                 c = plan.get("crop", [0, 0, src_w, src_h])
                 if isinstance(c, dict):
                     cx1, cy1, cw, ch = c["x1"], c["y1"], c["w"], c["h"]
                 else:
                     cx1, cy1, cw, ch = c[0], c[1], c[2] - c[0], c[3] - c[1]
-                scene_h = context_scene_panel_height(src_w, src_h, target_w, target_h)
-                tracked_h = target_h - scene_h
-                position = plan.get("context_position", "top")
-                scene_panel = render_scene_panel(frame_for_render, target_w, scene_h)
-                tracked_panel = warp_crop_affine(
-                    frame_for_render, cx1, cy1, cw, ch, target_w, tracked_h
-                )
-                if position == "bottom":
-                    final_frame = np.vstack([tracked_panel, scene_panel])
+
+                # Guard: verify tracked face is not in the scene panel, or fall back to portrait
+                # If scene and tracked share same frame and face is present in both, fall back to portrait
+                faces = plan.get("faces", [])
+                if faces and len(faces) > 0:
+                    # Fallback to single portrait crop to avoid showing same person in both panels
+                    final_frame = warp_crop_affine(
+                        frame_for_render, cx1, cy1, cw, ch, target_w, target_h
+                    )
                 else:
-                    final_frame = np.vstack([scene_panel, tracked_panel])
+                    scene_h = context_scene_panel_height(src_w, src_h, target_w, target_h)
+                    tracked_h = target_h - scene_h
+                    position = plan.get("context_position", "top")
+                    scene_panel = render_scene_panel(frame_for_render, target_w, scene_h)
+                    tracked_panel = warp_crop_affine(
+                        frame_for_render, cx1, cy1, cw, ch, target_w, tracked_h
+                    )
+                    if position == "bottom":
+                        final_frame = np.vstack([tracked_panel, scene_panel])
+                    else:
+                        final_frame = np.vstack([scene_panel, tracked_panel])
             else:
                 if fallback_style == "center_crop":
                     final_frame = render_center_crop_frame(frame_for_render, target_w, target_h)
