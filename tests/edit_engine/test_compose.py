@@ -150,12 +150,36 @@ def test_effect_past_the_end_is_rejected(tmp_path, all_blocks_edl, transcript, s
     assert any("past the clip duration" in e for e in result.errors)
 
 
-def test_missing_asset_is_a_clear_error(tmp_path, all_blocks_edl, transcript, sample_clip):
+def test_missing_asset_is_substituted_with_warning(tmp_path, all_blocks_edl, transcript, sample_clip):
+    """An invented asset id downgrades to a warning + deterministic substitute.
+
+    The editor occasionally writes ids like 'sfx_boom' that are not in the
+    manifest. Failing the whole render for that threw away an otherwise valid
+    edit; the composer now substitutes a same-kind asset and says so.
+    """
     edl = json.loads(json.dumps(all_blocks_edl))
     _effects(edl)["pop_reaction"]["params"]["asset_id"] = "not_real"
     result = compose(edl, sample_clip, transcript, out_dir=tmp_path / "asset")
+    assert result.ok, result.errors
+    joined = "\n".join(result.warnings)
+    assert "not_real" in joined and "substituted" in joined
+
+
+def test_missing_asset_kind_is_still_a_clear_error(
+    tmp_path, all_blocks_edl, transcript, sample_clip, monkeypatch
+):
+    """With no popup assets in the manifest at all, the error is explicit."""
+    from composer.assets import AssetLibrary
+
+    empty = AssetLibrary.load()
+    monkeypatch.setattr(empty, "fallback", lambda kind, requested_id="": None, raising=False)
+    edl = json.loads(json.dumps(all_blocks_edl))
+    _effects(edl)["pop_reaction"]["params"]["asset_id"] = "not_real"
+    result = compose(
+        edl, sample_clip, transcript, out_dir=tmp_path / "asset", asset_library=empty
+    )
     assert not result.ok
-    assert any("not_real" in e for e in result.errors)
+    assert any("no 'popup' asset" in e for e in result.errors)
 
 
 def test_caption_without_words_warns_but_still_composes(tmp_path, all_blocks_edl, sample_clip):
