@@ -165,12 +165,47 @@ async def _get_profile_for_role(session: AsyncSession, user_id: str, role: str):
     return None
 
 
+async def _user_from_session_token(token: str, session: AsyncSession) -> UserModel:
+    """Resolve a server-issued session cookie to its active user."""
+    claims = decode_access_token(token)
+    user_id = claims.get("sub")
+    jti = claims.get("jti")
+    if not user_id or not jti:
+        raise HTTPException(status_code=401, detail="Invalid token claims")
+
+    sess = (await session.execute(
+        select(SessionModel).where(SessionModel.jwt_jti == jti)
+    )).scalar_one_or_none()
+    if not sess or sess.revoked_at is not None:
+        raise HTTPException(status_code=401, detail="Session revoked")
+    user = (await session.execute(
+        select(UserModel).where(UserModel.id == user_id)
+    )).scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(status_code=401, detail="User inactive")
+    return user
+
+
 async def get_current_user(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> UserModel:
     """FastAPI dependency: extract the user from the session cookie. Returns
     the UserModel or raises 401. Used by protected endpoints."""
+    token = get_session_cookie(request)
+
+    # Admin passkey / recovery sessions are minted by the backend itself and
+    # must keep working when Supabase is the primary identity provider. They
+    # are explicitly marked with ``amr`` so ordinary legacy cookies still fail
+    # closed after a Supabase migration.
+    if token:
+        try:
+            claims = decode_access_token(token)
+        except HTTPException:
+            claims = None
+        if claims and claims.get("amr") in {"passkey", "admin_recovery"}:
+            return await _user_from_session_token(token, session)
+
     authorization = request.headers.get("authorization", "")
     scheme, _, bearer_token = authorization.partition(" ")
     if scheme.lower() == "bearer" and bearer_token.strip():
@@ -240,29 +275,9 @@ async def get_current_user(
         # after this deployment has switched its identity provider.
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    token = get_session_cookie(request)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    try:
-        claims = decode_access_token(token)
-    except HTTPException:
-        raise
-    user_id = claims.get("sub")
-    jti = claims.get("jti")
-    if not user_id or not jti:
-        raise HTTPException(status_code=401, detail="Invalid token claims")
-
-    sess = (await session.execute(
-        select(SessionModel).where(SessionModel.jwt_jti == jti)
-    )).scalar_one_or_none()
-    if not sess or sess.revoked_at is not None:
-        raise HTTPException(status_code=401, detail="Session revoked")
-    user = (await session.execute(
-        select(UserModel).where(UserModel.id == user_id)
-    )).scalar_one_or_none()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=401, detail="User inactive")
-    return user
+    return await _user_from_session_token(token, session)
 
 
 async def get_optional_user(

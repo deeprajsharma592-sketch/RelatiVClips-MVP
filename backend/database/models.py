@@ -566,9 +566,114 @@ class AdminPasskeyModel(Base):
     credential_id: Mapped[str] = mapped_column(String(512), unique=True, nullable=False, index=True)
     public_key_spki: Mapped[str] = mapped_column(Text, nullable=False)
     sign_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # WebAuthn relying-party ID (host/registrable domain) this credential was
+    # created for. Passkeys are origin-bound, so login must only offer
+    # credentials matching the host currently serving the admin console.
+    rp_id: Mapped[str] = mapped_column(String(255), nullable=False, default="relativclips.com", index=True)
     label: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 
+
+
+class OutreachCampaignModel(Base):
+    """A supervised outreach campaign owned by the founder workspace."""
+
+    __tablename__ = "outreach_campaigns"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    created_by: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    goal: Mapped[str] = mapped_column(Text, default="")
+    ideal_customer: Mapped[str] = mapped_column(Text, default="")
+    offer: Mapped[str] = mapped_column(Text, default="")
+    tone: Mapped[str] = mapped_column(String(40), default="direct, warm, specific")
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+
+class OutreachLeadModel(Base):
+    """A creator lead with public research fields and qualification state."""
+
+    __tablename__ = "outreach_leads"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    campaign_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("outreach_campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    platform: Mapped[str] = mapped_column(String(40), default="youtube")
+    channel_url: Mapped[str] = mapped_column(Text, default="")
+    subscriber_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    recent_video_title: Mapped[str] = mapped_column(Text, default="")
+    recent_video_url: Mapped[str] = mapped_column(Text, default="")
+    niche: Mapped[str] = mapped_column(String(120), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    fit_score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    fit_reasons: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    status: Mapped[str] = mapped_column(String(24), default="new", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_outreach_leads_campaign_email", "campaign_id", "email", unique=True),
+        Index("ix_outreach_leads_campaign_status", "campaign_id", "status"),
+    )
+
+
+class OutreachDraftModel(Base):
+    """A model-generated, human-reviewable outreach message."""
+
+    __tablename__ = "outreach_drafts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    lead_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("outreach_leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    campaign_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("outreach_campaigns.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    model: Mapped[str] = mapped_column(String(120), default="")
+    provider: Mapped[str] = mapped_column(String(80), default="deepseek")
+    prompt_version: Mapped[str] = mapped_column(String(40), default="outreach-v1")
+    risk_flags: Mapped[Optional[list]] = mapped_column(JSON, nullable=True, default=list)
+    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+
+class UserFeedbackRequestModel(Base):
+    """A personalized product-feedback request and its response."""
+
+    __tablename__ = "user_feedback_requests"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    token: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="queued", index=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    responded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    responses: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    score: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    comments: Mapped[str] = mapped_column(Text, default="")
+    context: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)

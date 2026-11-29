@@ -38,7 +38,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 
@@ -66,6 +66,7 @@ from .routers import (
     captions_router,
     editor_router,
     feedback_router,
+    outreach_router,
 )
 from .caching import cache_router
 from .utils.config import OUTPUTS_DIR, TEMP_DIR, FILE_RETENTION_HOURS
@@ -227,6 +228,8 @@ app.include_router(clips_router.router)
 app.include_router(verification_router.router)
 app.include_router(taste_router.router)
 app.include_router(admin_router.router)
+app.include_router(outreach_router.router)
+app.include_router(outreach_router.public_router)
 app.include_router(socials_router.router)
 app.include_router(credits_router.router)
 app.include_router(captions_router.router)
@@ -979,15 +982,55 @@ def stream_video_file(
 
 @app.api_route("/download/{clip_id}", methods=["GET", "HEAD"])
 @app.api_route("/api/v1/download/{clip_id}", methods=["GET", "HEAD"])
-async def download_clip(clip_id: str, request: Request, download: bool = False):
+async def download_clip(clip_id: str, request: Request, download: bool = False, t: Optional[str] = None):
     if not SAFE_CLIP_ID_REGEX.match(clip_id):
         raise HTTPException(status_code=400, detail="Invalid clip identifier")
+    # Signed-ticket access (direct-from-origin streaming). A bad token is a
+    # hard 403; requests without a ticket keep working through the edge proxy.
+    if t is not None:
+        from .services.download_tokens import verify_download_token
+
+        if not verify_download_token(t, clip_id=clip_id):
+            raise HTTPException(status_code=403, detail="This media link has expired. Refresh the page.")
 
     for ext in (".mp4", ".mov", ".m4v"):
         candidate = OUTPUTS_DIR / f"{clip_id}{ext}"
         if candidate.is_file():
             return stream_video_file(candidate, request, download=download)
     raise HTTPException(status_code=404, detail="Clip not found")
+
+
+@app.get("/api/v1/download-ticket/{clip_id}")
+async def download_ticket(
+    clip_id: str,
+    request: Request,
+    download: bool = False,
+    _user=Depends(auth_router.get_current_user),
+):
+    """Issue a short-lived signed URL so media streams direct from origin.
+
+    Browsers fetch this tiny JSON ticket through the Vercel proxy (bytes: ~0)
+    and then load the actual MP4 straight from the backend server. This keeps
+    Vercel Fast Origin Transfer (and Hobby-plan limits) out of the video path.
+    """
+    if not SAFE_CLIP_ID_REGEX.match(clip_id):
+        raise HTTPException(status_code=400, detail="Invalid clip identifier")
+    from .services.download_tokens import DOWNLOAD_TOKEN_TTL_SECONDS, backend_public_base, create_download_token
+
+    found = any(
+        (OUTPUTS_DIR / f"{clip_id}{ext}").is_file() for ext in (".mp4", ".mov", ".m4v")
+    )
+    if not found:
+        raise HTTPException(status_code=404, detail="Clip not found")
+
+    token = create_download_token(clip_id=clip_id, user_id=_user.id)
+    base = backend_public_base(request)
+    if not base:
+        # Fall back to the same-origin proxy path rather than failing.
+        url = f"/api/proxy/download/{clip_id}" + ("?download=1" if download else "")
+    else:
+        url = f"{base}/download/{clip_id}?t={token}" + ("&download=1" if download else "")
+    return {"url": url, "expires_in": DOWNLOAD_TOKEN_TTL_SECONDS, "direct": bool(base)}
 
 
 async def get_source_thumbnail(task_id: str):

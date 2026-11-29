@@ -92,8 +92,14 @@ def create_access_token(
     email: str,
     jti: Optional[str] = None,
     ttl_days: Optional[int] = None,
+    auth_method: Optional[str] = None,
 ) -> tuple[str, str, datetime]:
-    """Issue a new JWT. Returns (token, jti, expires_at)."""
+    """Issue a new JWT. Returns (token, jti, expires_at).
+
+    ``auth_method`` marks server-issued sessions that must remain usable even
+    when Supabase Auth is the primary identity provider (admin passkey and
+    admin recovery sessions). Ordinary legacy cookies never set it.
+    """
     secret = ensure_secret()
     jti = jti or secrets.token_urlsafe(24)
     # Use offset-naive UTC — DB columns are TIMESTAMP WITHOUT TIME ZONE
@@ -107,6 +113,8 @@ def create_access_token(
         "iat": int(now.replace(tzinfo=timezone.utc).timestamp()),
         "exp": int(exp.replace(tzinfo=timezone.utc).timestamp()),
     }
+    if auth_method:
+        payload["amr"] = auth_method
     token = jwt.encode(payload, secret, algorithm=JWT_ALGORITHM)
     return token, jti, exp
 

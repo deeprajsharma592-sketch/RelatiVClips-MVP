@@ -150,6 +150,13 @@ export async function resendSignupVerification(email: string) {
 }
 
 export async function logout(): Promise<void> {
+  // Clear the server-issued session too (admin passkey / recovery sessions are
+  // HttpOnly cookies that Supabase sign-out cannot remove).
+  try {
+    await fetch(apiPath("/api/v1/auth/logout"), { method: "POST", credentials: "include" });
+  } catch {
+    // Non-fatal: Supabase sign-out below still clears the identity session.
+  }
   const { error } = await getSupabaseBrowserClient().auth.signOut();
   if (error) throw new Error(error.message);
 }

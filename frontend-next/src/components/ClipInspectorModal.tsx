@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
+import { useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
 import DislikeFeedbackPopup, { type DislikeFeedbackData } from "./DislikeFeedbackPopup";
 
@@ -76,6 +77,10 @@ export default function ClipInspectorModal({
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleSuccess, setScheduleSuccess] = useState(false);
 
+  // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
+  // Called before any early return so hook order stays stable.
+  const directUrl = useDirectMediaUrl(clip?.clip_id ?? null);
+
   useEffect(() => {
     if (clip) {
       setScheduleTitle(clip.viral_title || `Clip #${index + 1}`);
@@ -107,13 +112,18 @@ export default function ClipInspectorModal({
   const valueGrade = score >= 85 ? "A-" : "B";
   const trendGrade = score >= 85 ? "A-" : "B";
 
-  const videoUrl = clip.download_url
+  // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
+  const videoUrl = directUrl
+    ? directUrl
+    : clip.download_url
     ? clip.download_url.startsWith("http")
       ? clip.download_url
       : apiPath(clip.download_url)
     : clip.file_path && clip.file_path.startsWith("http")
     ? clip.file_path
-    : apiPath(`/download/${clip.clip_id}`);
+    : clip.clip_id
+    ? apiPath(`/download/${clip.clip_id}`)
+    : undefined;
 
   const posterUrl = clip.thumbnail_url
     ? clip.thumbnail_url.startsWith("http")

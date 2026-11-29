@@ -143,13 +143,28 @@ function bufToB64url(buf: ArrayBuffer | null | undefined): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function fetchAdminPasskeyStatus(): Promise<{ configured: boolean; count: number }> {
+export async function fetchAdminPasskeyStatus(): Promise<{ configured: boolean; count: number; total?: number; rp_id?: string }> {
   const response = await fetch(apiPath("/api/v1/admin/passkey/status"), {
     credentials: "include",
     cache: "no-store",
   });
   if (!response.ok) {
     return { configured: false, count: 0 };
+  }
+  return response.json();
+}
+
+export async function startAdminRecovery(email: string, password: string): Promise<{ ok: boolean; email: string; next: string }> {
+  const response = await fetch(apiPath("/api/v1/admin/recovery/start"), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+  });
+  if (!response.ok) {
+    let message = "Could not start recovery sign-in.";
+    try { message = (await response.json()).detail || message; } catch {}
+    throw new AdminApiError(message, response.status);
   }
   return response.json();
 }

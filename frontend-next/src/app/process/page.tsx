@@ -34,6 +34,7 @@ import {
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
+import { getDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import { StageAnimation } from "@/components/StageAnimation";
 import { ActivityFeed, type FeedEvent } from "@/components/ActivityFeed";
@@ -477,7 +478,13 @@ function ProcessInner() {
         onClose={() => setInspectedClip(null)}
         onRequestDownload={(c) => {
           const clipId = c.clip_id || c.download_url?.split(/[/\\]/).pop();
-          if (clipId) window.location.assign(`/api/proxy/download/${encodeURIComponent(clipId)}?download=1`);
+          if (!clipId) return;
+          void getDirectMediaUrl(clipId, true)
+            .then((url) => { window.location.assign(url); })
+            .catch(() => {
+              // Fallback to the proxied path so the download never dead-ends.
+              window.location.assign(`/api/proxy/download/${encodeURIComponent(clipId)}?download=1`);
+            });
         }}
       />
 
@@ -508,7 +515,10 @@ function ClipCard({
   const clipId = clip.clip_id ||
     clip.download_url?.split(/[/\\]/).pop() ||
     clip.file_path?.split(/[/\\]/).pop()?.replace(/\.mp4$/i, "");
-  const videoUrl = clipId ? `/api/proxy/download/${encodeURIComponent(clipId)}` : null;
+  // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
+  const directUrl = useDirectMediaUrl(clipId);
+  const proxiedUrl = clipId ? `/api/proxy/download/${encodeURIComponent(clipId)}` : null;
+  const videoUrl = directUrl ?? proxiedUrl;
   const posterUrl = clipId ? `/api/proxy/thumbnail/${encodeURIComponent(clipId)}` : null;
 
   useEffect(() => {
@@ -518,7 +528,7 @@ function ClipCard({
   }, [index]);
 
   const handleDownload = async () => {
-    if (!videoUrl || !taskId || signingIn) return;
+    if (!clipId || !taskId || signingIn) return;
     setDownloadError(null);
     if (!user) {
       setSigningIn(true);
@@ -530,7 +540,13 @@ function ClipCard({
       }
       return;
     }
-    window.location.assign(`${videoUrl}?download=1`);
+    try {
+      // Signed ticket → the MP4 downloads straight from the backend server.
+      const direct = await getDirectMediaUrl(clipId, true);
+      window.location.assign(direct);
+    } catch (cause) {
+      setDownloadError(cause instanceof Error ? cause.message : "Could not start the download.");
+    }
   };
 
   const handleCopyCaption = useCallback(() => {

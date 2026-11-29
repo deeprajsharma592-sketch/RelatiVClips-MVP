@@ -1,0 +1,4 @@
+email,name,channel_url,subscriber_count,recent_video_title,recent_video_url,niche,notes
+creator@example.com,Alex Rivera,https://youtube.com/@alexinterviews,42000,Why founders burn out at year three,https://youtube.com/watch?v=dQw4w9WgXcQ,Founder interviews,Met at SaaStr
+second@example.com,Podcast Pro,https://youtube.com/@podcastpro,18000,Scaling a podcast past 10k subs,,Podcasting growth,Asked about clips in DMs
+third@example.com,Creative Coach,https://youtube.com/@creativecoach,65000,Portfolio reviews that actually help,,Design education,Long interviews 30+ min

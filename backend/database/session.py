@@ -97,6 +97,12 @@ async def init_db():
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_layout JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS subject_track JSONB"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS feedback_consent BOOLEAN NOT NULL DEFAULT true"))
+        await conn.execute(text(
+            "ALTER TABLE admin_passkeys ADD COLUMN IF NOT EXISTS rp_id VARCHAR(255) NOT NULL DEFAULT 'relativclips.com'"
+        ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_admin_passkeys_rp_id ON admin_passkeys(rp_id)"
+        ))
         await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS platform_account_id VARCHAR(120)"))
         await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS followers_text VARCHAR(80)"))
         await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS api_key TEXT"))

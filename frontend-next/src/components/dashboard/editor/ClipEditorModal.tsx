@@ -6,6 +6,7 @@ import { Captions, Crop, Loader2, Save, X } from "lucide-react";
 import type { Clip } from "@/types";
 import type { CaptionStyleConfig, ClipRemakePayload, EditorWord, FramingLayout } from "@/types/editor";
 import { apiPath } from "@/lib/apiBase";
+import { useDirectMediaUrl } from "@/lib/directMedia";
 import { remakeClip } from "@/lib/api";
 import CaptionStyleControls from "./CaptionStyleControls";
 import LayoutSelector from "./LayoutSelector";
@@ -44,7 +45,8 @@ function normalizeWords(clip: Clip, duration: number): EditorWord[] {
   return fallback.map((w, index) => ({ id: `${clip.clip_id}-fallback-${index}`, w, start: 0.2 + index * step, end: Math.min(duration, 0.2 + (index + 0.85) * step), emph: 0 }));
 }
 
-function videoUrl(clip: Clip) {
+function videoUrl(clip: Clip, directUrl: string | null) {
+  if (directUrl) return directUrl;
   if (clip.download_url) return clip.download_url.startsWith("http") ? clip.download_url : apiPath(clip.download_url);
   if (clip.file_path?.startsWith("http")) return clip.file_path;
   return apiPath(`/download/${clip.clip_id}`);
@@ -79,7 +81,8 @@ export default function ClipEditorModal({
   const [error, setError] = useState<string | null>(null);
 
   const poster = clip?.thumbnail_url ? (clip.thumbnail_url.startsWith("http") ? clip.thumbnail_url : apiPath(clip.thumbnail_url)) : clip ? apiPath(`/thumbnail/${clip.clip_id}`) : undefined;
-  const src = clip ? videoUrl(clip) : "";
+  const directVideoUrl = useDirectMediaUrl(clip?.clip_id);
+  const src = clip ? videoUrl(clip, directVideoUrl) : "";
 
   const seek = useCallback((time: number) => {
     const bounded = Math.max(trimStart, Math.min(trimEnd, time));

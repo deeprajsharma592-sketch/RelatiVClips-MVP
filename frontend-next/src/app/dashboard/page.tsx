@@ -46,6 +46,7 @@ import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
+import { getDirectMediaUrl } from "@/lib/directMedia";
 import {
   getStoredProjects,
   createNewProject,
@@ -351,15 +352,23 @@ function DashboardContent() {
     executeDownload(clip);
   };
 
-  const executeDownload = (clip: Clip) => {
+  const executeDownload = async (clip: Clip) => {
+    const clipId = clip.clip_id;
+    if (!clipId) return;
+    let downloadHref: string;
+    try {
+      // Signed ticket → MP4 streams straight from the backend, not via Vercel.
+      downloadHref = await getDirectMediaUrl(clipId, true);
+    } catch {
+      downloadHref = clip.download_url
+        ? clip.download_url.startsWith("http")
+          ? clip.download_url
+          : apiPath(clip.download_url)
+        : clip.file_path && clip.file_path.startsWith("http")
+        ? clip.file_path
+        : apiPath(`/download/${clip.clip_id}`);
+    }
     const a = document.createElement("a");
-    const downloadHref = clip.download_url
-      ? clip.download_url.startsWith("http")
-        ? clip.download_url
-        : apiPath(clip.download_url)
-      : clip.file_path && clip.file_path.startsWith("http")
-      ? clip.file_path
-      : apiPath(`/download/${clip.clip_id}`);
     a.href = downloadHref;
     a.download = `${clip.clip_id || "relativ_clip"}.mp4`;
     document.body.appendChild(a);

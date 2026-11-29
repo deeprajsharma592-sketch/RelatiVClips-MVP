@@ -95,13 +95,15 @@ async def test_send_with_status_reports_missing_provider():
 
 def test_admin_domain_lock_and_2fa_token():
     import backend.auth_utils as auth_utils
-    from backend.utils.admin_access import is_admin_email, is_allowed_admin_domain
+    from backend.utils.admin_access import is_admin_email, is_allowed_admin_domain, is_allowed_admin_identity
 
     assert is_allowed_admin_domain("deepraj@relativclips.com") is True
     assert is_allowed_admin_domain("siddharth@relativclips.com") is True
     assert is_allowed_admin_domain("deeprajsharma592@gmail.com") is False
     assert is_admin_email("deepraj@relativclips.com") is True
-    assert is_admin_email("deeprajsharma592@gmail.com") is False
+    assert is_admin_email("deeprajsharma592@gmail.com") is True
+    assert is_allowed_admin_identity("deeprajsharma592@gmail.com") is True
+    assert is_admin_email("random@gmail.com") is False
 
     with patch.object(auth_utils, "JWT_SECRET", "test-secret-for-2fa-at-least-32-bytes-long"):
         token = auth_utils.create_admin_2fa_token(user_id="u_1", email="deepraj@relativclips.com")

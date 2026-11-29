@@ -1,0 +1,20 @@
+.shell{min-height:100vh;display:grid;place-items:center;background:#f2ebdd;padding:28px;font-family:var(--font-sans),sans-serif}
+.card{width:min(640px,100%);background:#faf8f2;border:1px solid #e5ded2;border-radius:14px;padding:38px;box-shadow:0 16px 48px rgba(61,53,38,.07)}
+.brand{display:flex;align-items:center;gap:9px;font:650 14px var(--font-display),sans-serif;color:#25221f}.brand em{font:400 10px var(--font-sans),sans-serif;color:#898379;font-style:normal;margin-left:4px;letter-spacing:.6px;text-transform:uppercase}
+.logo{width:26px;height:26px;display:grid;place-items:center;background:#25221f;color:#fff;border-radius:7px;font:700 13px var(--font-display),sans-serif}
+.badge{width:44px;height:44px;display:grid;place-items:center;background:#e9f0fc;color:#4677c1;border-radius:12px;margin:22px 0 14px}
+.title{font:600 25px/1.22 var(--font-display),sans-serif;letter-spacing:-.8px;color:#25221f;margin:12px 0 8px}
+.eyebrow{font-size:10px;letter-spacing:1.2px;text-transform:uppercase;font-weight:700;color:#8b8478;margin:26px 0 0}
+.muted{color:#7d776d;font-size:12.5px;line-height:1.65;margin:8px 0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.scoreRow{margin:22px 0 6px}
+.scoreLabel{display:block;font-size:12px;font-weight:600;color:#555149;margin-bottom:9px}
+.scoreGrid{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+.scoreBtn{height:34px;border:1px solid #e4ded3;border-radius:7px;background:#fff;color:#7d776d;font-size:11px;cursor:pointer;padding:0}
+.scoreBtnOn{background:#3478e5;border-color:#3478e5;color:#fff;font-weight:700}
+.field{display:grid;gap:6px;margin:16px 0}
+.field span{font-size:12px;font-weight:600;color:#555149}
+.field textarea{width:100%;border:1px solid #e4ded3;border-radius:8px;background:#fff;padding:10px 12px;color:#25221f;font:13px/1.55 var(--font-sans),sans-serif;resize:vertical}
+.field textarea:focus{outline:3px solid rgba(52,120,229,.15);border-color:#83a7e1}
+.primary{margin-top:18px;width:100%;min-height:44px;border:0;border-radius:8px;background:#3478e5;color:#fff;font:600 13px var(--font-sans),sans-serif;cursor:pointer}
+.primary:disabled{opacity:.6;cursor:wait}
+@media (max-width:560px){.scoreGrid{grid-template-columns:repeat(5,1fr)}.card{padding:26px}}

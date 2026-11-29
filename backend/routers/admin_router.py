@@ -39,7 +39,7 @@ from ..database.models import (
 from ..database.session import get_session
 from ..routers.auth_router import get_current_user
 from ..services.email_service import OutgoingEmail, send_via_smtp, send_with_status
-from ..utils.admin_access import is_admin_email, is_allowed_admin_domain
+from ..utils.admin_access import is_admin_email, is_allowed_admin_identity
 from ..utils.audit import record_audit_event
 from ..utils.task_store import task_store
 from ..store import intake
@@ -48,8 +48,8 @@ router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 
 def _require_admin_identity(user: UserModel) -> None:
-    if not is_allowed_admin_domain(user.email):
-        raise HTTPException(status_code=403, detail="Admin access is restricted to relativclips.com accounts")
+    if not is_allowed_admin_identity(user.email):
+        raise HTTPException(status_code=403, detail="Admin access is restricted to authorized RelatiV founder accounts")
     if not user.is_admin and not is_admin_email(user.email):
         raise HTTPException(status_code=403, detail="Admin access is not enabled for this account")
     if not user.is_verified or not user.email_verified_at:
@@ -661,16 +661,116 @@ async def verify_admin_2fa_challenge(
     return {"ok": True}
 
 
+class AdminRecoveryRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=320)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+_recovery_attempts: dict[str, list[float]] = {}
+
+
+def _check_recovery_rate_limit(key: str) -> None:
+    now = datetime.utcnow().timestamp()
+    cutoff = now - 15 * 60
+    history = [stamp for stamp in _recovery_attempts.get(key, []) if stamp > cutoff]
+    if len(history) >= 5:
+        raise HTTPException(status_code=429, detail="Too many recovery attempts. Wait 15 minutes and try again.")
+    history.append(now)
+    _recovery_attempts[key] = history
+
+
+@router.post("/recovery/start")
+async def admin_recovery_start(
+    body: AdminRecoveryRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Password fallback for Touch ID lockouts.
+
+    Verifies the founder password and issues a short-lived, server-marked
+    session cookie. The caller must still complete the emailed 6-digit code
+    before ``require_admin`` grants access.
+    """
+    ip = request.client.host if request.client else "unknown"
+    _check_recovery_rate_limit(f"{body.email.strip().lower()}:{ip}")
+
+    try:
+        user = await _resolve_admin_from_credentials(session, body.email, body.password)
+    except HTTPException as exc:
+        await record_audit_event(
+            session,
+            action="admin.recovery_denied",
+            actor_email=body.email.strip().lower(),
+            resource_type="admin_recovery",
+            status="failure",
+            ip_address=request.client.host if request.client else None,
+            details={"reason": str(exc.detail)[:200]},
+        )
+        raise
+
+    now = datetime.utcnow()
+    token, jti, expires = create_access_token(
+        user_id=user.id,
+        role=user.role,
+        email=user.email,
+        ttl_days=1,
+        auth_method="admin_recovery",
+    )
+    session.add(
+        SessionModel(
+            id=secrets.token_urlsafe(32),
+            user_id=user.id,
+            jwt_jti=jti,
+            user_agent=request.headers.get("user-agent", "")[:500],
+            ip_hash=hash_ip(ip),
+            created_at=now,
+            expires_at=expires,
+        )
+    )
+    await session.commit()
+    set_session_cookie(response, token, ttl_days=1)
+    await record_audit_event(
+        session,
+        action="admin.recovery_started",
+        actor_user_id=user.id,
+        actor_email=user.email,
+        resource_type="admin_recovery",
+        status="success",
+        ip_address=request.client.host if request.client else None,
+    )
+    return {"ok": True, "email": user.email, "next": "email_code"}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Admin Passkeys (WebAuthn / Touch ID) — Passwordless & Email-free Login
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _request_host(request: Request) -> str:
+    forwarded = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+    host = forwarded.split(",", 1)[0].strip().lower()
+    return host.split(":", 1)[0]
+
+
+def _current_rp_id(request: Request) -> str:
+    """Pick a WebAuthn RP ID that matches the host serving this request.
+
+    Passkeys are origin-bound. Returning ``relativclips.com`` while the admin
+    console is open on localhost or a preview URL makes the browser reject the
+    ceremony before Touch ID can complete.
+    """
+    host = _request_host(request)
+    if not host:
+        return "relativclips.com"
+    if host == "relativclips.com" or host.endswith(".relativclips.com"):
+        return "relativclips.com"
+    return host
+
+
 def _allowed_rp_ids(request: Request) -> list[str]:
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":", 1)[0].strip().lower()
-    base = ["relativclips.com", "www.relativclips.com", "localhost", "127.0.0.1"]
-    if host and host not in base:
-        base.insert(0, host)
-    return base
+    rp_id = _current_rp_id(request)
+    host = _request_host(request)
+    return list(dict.fromkeys([rp_id, host])) if host else [rp_id]
 
 
 class PasskeyRegisterOptionsRequest(BaseModel):
@@ -697,10 +797,74 @@ class PasskeyLoginVerifyRequest(BaseModel):
 
 
 @router.get("/passkey/status")
-async def admin_passkey_status(session: AsyncSession = Depends(get_session)) -> dict:
-    """Return whether at least one admin passkey is registered."""
-    count = await _count(session, AdminPasskeyModel)
-    return {"configured": count > 0, "count": count}
+async def admin_passkey_status(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Return whether a passkey is registered for the current admin host."""
+    rp_id = _current_rp_id(request)
+    count = await _count(session, AdminPasskeyModel, AdminPasskeyModel.rp_id == rp_id)
+    total = await _count(session, AdminPasskeyModel)
+    return {"configured": count > 0, "count": count, "total": total, "rp_id": rp_id}
+
+
+async def _resolve_admin_from_credentials(
+    session: AsyncSession,
+    email: str,
+    password: str,
+) -> UserModel:
+    """Verify a founder password and return the linked admin user.
+
+    Supabase Auth is authoritative when configured; otherwise the local
+    bcrypt hash is used. The account must still pass the server-side admin
+    allowlist and email-verification checks.
+    """
+    clean_email = email.strip().lower()
+    if not is_allowed_admin_identity(clean_email):
+        raise HTTPException(status_code=403, detail="Admin access is restricted to authorized RelatiV founder accounts")
+
+    from ..services.supabase_auth import is_supabase_auth_configured, verify_supabase_password
+
+    if is_supabase_auth_configured():
+        identity = await verify_supabase_password(clean_email, password)
+        auth_user_id = str(identity["id"])
+        confirmed_at = identity.get("email_confirmed_at") or identity.get("confirmed_at")
+        candidate = (
+            await session.execute(select(UserModel).where(UserModel.auth_user_id == auth_user_id))
+        ).scalar_one_or_none()
+        if candidate is None:
+            candidate = (
+                await session.execute(select(UserModel).where(func.lower(UserModel.email) == clean_email))
+            ).scalar_one_or_none()
+        if candidate is None:
+            candidate = UserModel(
+                id=auth_user_id,
+                auth_user_id=auth_user_id,
+                email=clean_email,
+                hashed_password=None,
+                role="creator",
+                name=str((identity.get("user_metadata") or {}).get("name") or clean_email.split("@")[0]),
+                is_active=True,
+                is_verified=bool(confirmed_at),
+                is_admin=is_admin_email(clean_email),
+                created_at=datetime.utcnow(),
+                email_verified_at=datetime.utcnow() if confirmed_at else None,
+            )
+            session.add(candidate)
+            await session.flush()
+        elif not candidate.auth_user_id:
+            candidate.auth_user_id = auth_user_id
+        if not candidate.is_admin and is_admin_email(clean_email):
+            candidate.is_admin = True
+    else:
+        candidate = (
+            await session.execute(select(UserModel).where(func.lower(UserModel.email) == clean_email))
+        ).scalar_one_or_none()
+        if not candidate or not candidate.hashed_password or not verify_password(password, candidate.hashed_password):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    _require_admin_identity(candidate)
+    return candidate
 
 
 @router.post("/passkey/register/options")
@@ -712,7 +876,10 @@ async def admin_passkey_register_options(
     """Issue a WebAuthn creation challenge to bind a Mac Touch ID / hardware passkey."""
     from ..utils.webauthn import b64url_encode
 
-    existing_count = await _count(session, AdminPasskeyModel)
+    rp_id = _current_rp_id(request)
+    existing_count = await _count(
+        session, AdminPasskeyModel, AdminPasskeyModel.rp_id == rp_id
+    )
     user: Optional[UserModel] = None
 
     # Allow already-authenticated admin (with valid 2FA/passkey cookie) OR first-time setup via credentials.
@@ -734,49 +901,8 @@ async def admin_passkey_register_options(
         if existing_count > 0:
             raise HTTPException(status_code=403, detail="Sign in with your existing passkey to register another one.")
         if not body or not body.email or not body.password:
-            raise HTTPException(status_code=401, detail="Enter your @relativclips.com credentials once to bind your passkey.")
-
-        clean_email = body.email.strip().lower()
-        from ..services.supabase_auth import is_supabase_auth_configured, verify_supabase_password
-
-        if is_supabase_auth_configured():
-            identity = await verify_supabase_password(clean_email, body.password)
-            auth_user_id = str(identity["id"])
-            confirmed_at = identity.get("email_confirmed_at") or identity.get("confirmed_at")
-            candidate = (
-                await session.execute(select(UserModel).where(UserModel.auth_user_id == auth_user_id))
-            ).scalar_one_or_none()
-            if candidate is None:
-                candidate = (
-                    await session.execute(select(UserModel).where(func.lower(UserModel.email) == clean_email))
-                ).scalar_one_or_none()
-            if candidate is None:
-                candidate = UserModel(
-                    id=auth_user_id,
-                    auth_user_id=auth_user_id,
-                    email=clean_email,
-                    hashed_password=None,
-                    role="creator",
-                    name=str((identity.get("user_metadata") or {}).get("name") or clean_email.split("@")[0]),
-                    is_active=True,
-                    is_verified=bool(confirmed_at),
-                    is_admin=is_admin_email(clean_email),
-                    created_at=datetime.utcnow(),
-                    email_verified_at=datetime.utcnow() if confirmed_at else None,
-                )
-                session.add(candidate)
-                await session.flush()
-            elif not candidate.auth_user_id:
-                candidate.auth_user_id = auth_user_id
-        else:
-            candidate = (
-                await session.execute(select(UserModel).where(func.lower(UserModel.email) == clean_email))
-            ).scalar_one_or_none()
-            if not candidate or not candidate.hashed_password or not verify_password(body.password, candidate.hashed_password):
-                raise HTTPException(status_code=401, detail="Invalid email or password.")
-
-        _require_admin_identity(candidate)
-        user = candidate
+            raise HTTPException(status_code=401, detail="Enter your founder credentials once to bind your passkey.")
+        user = await _resolve_admin_from_credentials(session, body.email, body.password)
 
     challenge_bytes = secrets.token_bytes(32)
     challenge_b64 = b64url_encode(challenge_bytes)
@@ -796,8 +922,6 @@ async def admin_passkey_register_options(
     )
     await session.commit()
 
-    rp_ids = _allowed_rp_ids(request)
-    rp_id = "relativclips.com" if any("relativclips.com" in h for h in rp_ids) else rp_ids[0]
     return {
         "challenge_id": challenge_id,
         "challenge": challenge_b64,
@@ -842,6 +966,7 @@ async def admin_passkey_register_verify(
     _require_admin_identity(user)
 
     # Reconstruct expected challenge check via clientDataJSON
+    rp_id = _current_rp_id(request)
     try:
         client_raw = b64url_decode(body.client_data_json)
         import json as _json
@@ -856,7 +981,7 @@ async def admin_passkey_register_verify(
             body.client_data_json,
             expected_type="webauthn.create",
             expected_challenge=challenge_str,
-            allowed_rp_ids=_allowed_rp_ids(request),
+            allowed_rp_ids=[rp_id],
         )
         _, sign_count = parse_authenticator_data(body.authenticator_data, rp_id)
         spki_bytes = b64url_decode(body.public_key_spki)
@@ -873,6 +998,7 @@ async def admin_passkey_register_verify(
             credential_id=body.credential_id,
             public_key_spki=b64url_encode(spki_bytes),
             sign_count=sign_count,
+            rp_id=rp_id,
             label=(body.label or "Mac Touch ID")[:120],
             created_at=now,
             last_used_at=now,
@@ -882,7 +1008,7 @@ async def admin_passkey_register_verify(
     # Issue both session cookie and admin 2FA cookie so the user enters immediately
     session_ttl_days = 1
     token, jti, expires = create_access_token(
-        user_id=user.id, role=user.role, email=user.email, ttl_days=session_ttl_days
+        user_id=user.id, role=user.role, email=user.email, ttl_days=session_ttl_days, auth_method="passkey"
     )
     session.add(
         SessionModel(
@@ -920,9 +1046,17 @@ async def admin_passkey_login_options(
     """Issue a passwordless WebAuthn assertion challenge for registered admin passkeys."""
     from ..utils.webauthn import b64url_encode
 
-    creds = (await session.execute(select(AdminPasskeyModel))).scalars().all()
+    rp_id = _current_rp_id(request)
+    creds = (
+        await session.execute(
+            select(AdminPasskeyModel).where(AdminPasskeyModel.rp_id == rp_id)
+        )
+    ).scalars().all()
     if not creds:
-        raise HTTPException(status_code=404, detail="No admin passkey registered yet.")
+        raise HTTPException(
+            status_code=404,
+            detail=f"No admin passkey is registered for {rp_id}. Use email recovery or register a passkey on this browser.",
+        )
 
     challenge_b64 = b64url_encode(secrets.token_bytes(32))
     challenge_id = secrets.token_urlsafe(24)
@@ -940,8 +1074,6 @@ async def admin_passkey_login_options(
     )
     await session.commit()
 
-    rp_ids = _allowed_rp_ids(request)
-    rp_id = "relativclips.com" if any("relativclips.com" in h for h in rp_ids) else rp_ids[0]
     return {
         "challenge_id": challenge_id,
         "challenge": challenge_b64,
@@ -993,7 +1125,7 @@ async def admin_passkey_login_verify(
             body.client_data_json,
             expected_type="webauthn.get",
             expected_challenge=challenge_str,
-            allowed_rp_ids=_allowed_rp_ids(request),
+            allowed_rp_ids=[passkey.rp_id or "relativclips.com"],
         )
         auth_bytes, sign_count = parse_authenticator_data(body.authenticator_data, rp_id)
         signed_payload = auth_bytes + hashlib.sha256(client_bytes).digest()
@@ -1018,7 +1150,7 @@ async def admin_passkey_login_verify(
 
     session_ttl_days = 1
     token, jti, expires = create_access_token(
-        user_id=user.id, role=user.role, email=user.email, ttl_days=session_ttl_days
+        user_id=user.id, role=user.role, email=user.email, ttl_days=session_ttl_days, auth_method="passkey"
     )
     session.add(
         SessionModel(

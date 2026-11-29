@@ -7,6 +7,7 @@ import ClipCard from "./ClipCard";
 import BentoCard from "./BentoCard";
 import type { Clip } from "@/types";
 import { getDownloadUrl } from "@/lib/api";
+import { getDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
 
 interface OutputCanvasProps {
   clips: Clip[];
@@ -15,14 +16,16 @@ interface OutputCanvasProps {
 
 export default function OutputCanvas({ clips, onReset }: OutputCanvasProps) {
   const [selectedClip, setSelectedClip] = useState<Clip | null>(clips[0] ?? null);
+  const directSrc = useDirectMediaUrl(selectedClip?.clip_id);
 
   const handleSelect = useCallback((clip: Clip) => {
     setSelectedClip(clip);
   }, []);
 
-  const handleDownload = useCallback((clip: Clip) => {
+  const handleDownload = useCallback(async (clip: Clip) => {
     const a = document.createElement("a");
-    a.href = getDownloadUrl(clip.clip_id);
+    // Signed ticket → bytes stream straight from the backend, not via Vercel.
+    a.href = await getDirectMediaUrl(clip.clip_id, true);
     a.download = `${clip.clip_id}.mp4`;
     a.click();
   }, []);
@@ -60,7 +63,7 @@ export default function OutputCanvas({ clips, onReset }: OutputCanvasProps) {
         <div className="bento-grid">
           <BentoCard colSpan={7} glow="accent" className="min-h-[500px]">
             <VideoPlayer
-              src={selectedClip ? getDownloadUrl(selectedClip.clip_id) : undefined}
+              src={selectedClip ? (directSrc ?? getDownloadUrl(selectedClip.clip_id)) : undefined}
               label={selectedClip ? `Preview: ${selectedClip.viral_title}` : "Clip Preview"}
             />
           </BentoCard>
