@@ -632,7 +632,40 @@ def render_clip(
         and not str(video_path).startswith("http")
         and Path(str(video_path)).exists()
     )
-    if not used_still_audio and valid_video_file and not _is_audio_only(str(video_path)):
+    # Use a separately trimmed source, before either framing or ASS captions.
+    edit_payload = clip.get("edit_engine") or {}
+    edit_transcript = edit_payload.get("transcript") or {}
+    edit_words = edit_transcript.get("words", []) if isinstance(edit_transcript, dict) else edit_transcript
+    if (os.getenv("HYPERFRAMES_ENABLED", "1") == "1" and not used_still_audio
+            and valid_video_file and duration >= 3.0 and edit_words
+            and not _is_audio_only(str(video_path))):
+        try:
+            from .edit_engine_bridge import render_with_edit_engine
+            edit_trim = TEMP_DIR / f"edit_trim_{task_id}_{clip_index}.mp4"
+            trim = subprocess.run([
+                FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+                "-ss", str(rel_start), "-i", str(video_path), "-t", str(duration),
+                "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "ultrafast",
+                "-c:a", "aac", str(edit_trim),
+            ], capture_output=True, timeout=120)
+            if trim.returncode != 0 or not edit_trim.exists():
+                raise RuntimeError("Hyperframes source trim failed")
+            edit_result = render_with_edit_engine(
+                str(edit_trim), clip_id, edit_transcript, edit_payload.get("story_plan"),
+                out_dir=str(TEMP_DIR / f"edit_engine_{task_id}_{clip_index}"),
+                max_critic_rounds=int(os.getenv("HYPERFRAMES_CRITIC_ROUNDS", "2")),
+            )
+            if not edit_result.ok:
+                raise RuntimeError(edit_result.error)
+            import shutil
+            shutil.copyfile(edit_result.mp4_path, output_path)
+            dynamic_rendered = True
+        except Exception as edit_error:
+            print(f"[Renderer] Hyperframes failed: {edit_error}")
+            if os.getenv("HYPERFRAMES_FALLBACK_ON_ERROR", "1") != "1":
+                raise RuntimeError(f"Hyperframes failed: {edit_error}") from edit_error
+
+    if not dynamic_rendered and not used_still_audio and valid_video_file and not _is_audio_only(str(video_path)):
         try:
             import cv2
             cap = cv2.VideoCapture(str(video_path))
