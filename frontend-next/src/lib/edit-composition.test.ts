@@ -56,6 +56,24 @@ describe("crop keyframes", () => {
     expect(foreground.objectFit).toBe("contain");
     expect(foreground.width).toBe(1080);
   });
+
+  it("stacks a one-crop facecam with its scene panel", () => {
+    const panels = panelsForSegment({
+      t0: 0,
+      t1: 5,
+      type: "facecam_stack",
+      scene: { panel: "fit", position: "bottom" },
+      crops: [
+        {
+          track_id: 7,
+          keyframes: [{ t: 0, x: 0.6, y: 0.05, w: 0.3, h: 0.3 }],
+        },
+      ],
+    });
+    expect(panels).toHaveLength(2);
+    expect(panels[0]).toMatchObject({ fullFrame: true, y: 960, height: 960 });
+    expect(panels[1]).toMatchObject({ y: 0, height: 960, cropTrack: 0 });
+  });
 });
 
 describe("active segment", () => {

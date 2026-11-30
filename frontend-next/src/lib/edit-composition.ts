@@ -40,6 +40,8 @@ export interface PanelSpec {
   height: number;
   cropTrack: number;
   mode: "crop" | "contain" | "cover-blur";
+  /** Scene panel: use the full source frame, not a tracked crop. */
+  fullFrame?: boolean;
 }
 
 export interface PanelStyle {
@@ -176,9 +178,18 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
     ];
   }
   if (type === "facecam_stack") {
+    if (segment.crops.length >= 2) {
+      return [
+        { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H - 440, cropTrack: 0, mode: "crop" },
+        { slot: 1, x: STAGE_W - 360, y: STAGE_H - 400, width: 300, height: 340, cropTrack: 1, mode: "crop" },
+      ];
+    }
+    // Agent 1 emits one tracked facecrop + `scene`; draw the scene as the
+    // other half. Default: scene on top, facecam below.
+    const facecamTop = segment.scene?.position === "bottom";
     return [
-      { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H - 440, cropTrack: 0, mode: "crop" },
-      { slot: 1, x: STAGE_W - 360, y: STAGE_H - 400, width: 300, height: 340, cropTrack: 1, mode: "crop" },
+      { slot: 0, x: 0, y: facecamTop ? STAGE_H / 2 : 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "contain", fullFrame: true },
+      { slot: 1, x: 0, y: facecamTop ? 0 : STAGE_H / 2, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
     ];
   }
   if (type === "blur_fit") {
@@ -381,7 +392,9 @@ export function buildCompositionScene(
   const segmentIndex = activeSegmentIndex(doc, t);
   const segment = segmentIndex >= 0 ? doc.layout_segments[segmentIndex] : null;
   const panels = panelsForSegment(segment).map((spec) => {
-    const crop = cropForTrack(segment?.crops[spec.cropTrack], t, segment ?? undefined);
+    const crop = spec.fullFrame
+      ? { x: 0, y: 0, w: 1, h: 1 }
+      : cropForTrack(segment?.crops[spec.cropTrack], t, segment ?? undefined);
     return { spec, style: panelCropStyle(spec, crop) };
   });
   const captions = activeCaptions(doc, t).map((caption) => {

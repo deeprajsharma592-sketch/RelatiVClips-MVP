@@ -44,6 +44,8 @@ export interface EditLayoutSegment {
   t1: number;
   type: LayoutType;
   crops: EditCrop[];
+  /** Additive: facecam_stack scene placement (Agent 1). Default top. */
+  scene?: { panel: "fit"; position: "top" | "bottom" };
 }
 
 export interface EditWord {
@@ -97,6 +99,8 @@ export interface EditDocument {
   captions: EditCaption[];
   fx: EditFx[];
   sfx: EditSfx[];
+  /** Additive, non-render diagnostics from the layout engine. */
+  layout_diagnostics?: Record<string, unknown>;
   meta?: EditMeta;
 }
 
@@ -230,7 +234,10 @@ export function normalizeSegment(raw: unknown, warnings: string[]): EditLayoutSe
   const crops = Array.isArray(raw.crops)
     ? raw.crops.map((crop) => normalizeCrop(crop, warnings)).filter((crop): crop is EditCrop => crop !== null)
     : [];
-  return { t0: round(t0), t1: round(t1), type, crops };
+  const scene = isRecord(raw.scene)
+    ? { panel: "fit" as const, position: raw.scene.position === "bottom" ? ("bottom" as const) : ("top" as const) }
+    : undefined;
+  return { t0: round(t0), t1: round(t1), type, crops, ...(scene ? { scene } : {}) };
 }
 
 export function normalizeWord(raw: unknown): EditWord | null {
@@ -378,6 +385,9 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
     : undefined;
 
   const meta = isRecord(input.meta) ? ({ ...input.meta } as EditMeta) : undefined;
+  const layoutDiagnostics = isRecord(input.layout_diagnostics)
+    ? { ...input.layout_diagnostics }
+    : undefined;
 
   return {
     doc: {
@@ -390,6 +400,7 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
       captions,
       fx,
       sfx,
+      ...(layoutDiagnostics ? { layout_diagnostics: layoutDiagnostics } : {}),
       ...(meta ? { meta } : {}),
     },
     warnings,

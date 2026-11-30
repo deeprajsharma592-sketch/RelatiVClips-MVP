@@ -71,6 +71,27 @@ describe("edit.json reading", () => {
     expect(read.doc.fx[0].seed).toBe(1);
   });
 
+  it("keeps the layout engine's additive scene and diagnostics", () => {
+    const read = readEditDocument({
+      clip_id: "x",
+      duration: 4,
+      layout_segments: [
+        {
+          t0: 0,
+          t1: 4,
+          type: "facecam_stack",
+          scene: { panel: "fit", position: "bottom" },
+          crops: [{ track_id: 3, keyframes: [{ t: 0, x: 0.6, y: 0.05, w: 0.3, h: 0.3 }] }],
+        },
+      ],
+      captions: [],
+      fx: [],
+      layout_diagnostics: { min_dwell_s: 1.5, reasons: ["corner_facecam"] },
+    });
+    expect(read.doc.layout_segments[0].scene?.position).toBe("bottom");
+    expect(read.doc.layout_diagnostics).toMatchObject({ min_dwell_s: 1.5 });
+  });
+
   it("applies only the layer unlocked by a stage", () => {
     const base = DEMO_SINGLE_FACE;
     const patched = applyEditPatch(
