@@ -1,11 +1,12 @@
 """Final-render adapter for an approved edit document.
 
 The queue and cache own *when* a render happens; this module owns *how* the
-final MP4 is produced. It delegates to the product renderer when it is
-importable, and falls back to a deterministic ffmpeg 9:16 encode. The
-Hyperframes body that consumes ``edit.json`` directly lives in
-``backend/pipeline/renderer.py`` and is owned by the motion agent; this adapter
-is the single call site the queue uses, so wiring that body in is one change.
+final MP4 is produced. The primary path is the shared ``edit.json`` contract:
+the same document the browser preview read is compiled by
+:mod:`composer.edit_document` into one paused Hyperframes timeline and rendered
+once. The legacy product renderer and a plain ffmpeg encode remain as fallbacks
+so an approved clip is never lost, but a fallback is logged loudly because it
+drops the motion layer.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -22,6 +24,127 @@ log = logging.getLogger("relativ.edit_render")
 
 def _ffmpeg() -> str:
     return os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg") or "ffmpeg"
+
+
+def _probe_duration(path: Path) -> float:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=nw=1:nk=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        return float((result.stdout or "0").strip() or 0.0)
+    except Exception:
+        return 0.0
+
+
+def _trim_window(source: Path, start: float, duration: float, workdir: Path) -> Path:
+    """Cut the approved window out of the full source so clip-relative times hold.
+
+    ``edit.json`` captions, crops and fx are all relative to the selected clip,
+    while ``source_path`` is the full upload. Rendering the full file with
+    ``data-duration`` would silently use the first N seconds instead of the
+    approved window.
+    """
+    source_duration = _probe_duration(source)
+    if start <= 0.001 and (source_duration <= 0 or duration >= source_duration - 0.05):
+        return source
+    target = workdir / "window.mp4"
+    command = [
+        _ffmpeg(),
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{max(0.0, start):.4f}",
+        "-i",
+        str(source),
+        "-t",
+        f"{max(0.1, duration):.4f}",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "18",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-avoid_negative_ts",
+        "make_zero",
+        "-movflags",
+        "+faststart",
+        str(target),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0 or not target.is_file() or target.stat().st_size < 1024:
+        raise RuntimeError(f"source window trim failed: {(result.stderr or '')[-600:]}")
+    return target
+
+
+def _style_name(document: Mapping[str, Any]) -> str:
+    explicit = document.get("style")
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    for caption in document.get("captions") or []:
+        if isinstance(caption, Mapping) and isinstance(caption.get("style"), str):
+            return str(caption["style"])
+    return "hormozi"
+
+
+def _render_with_edit_document(
+    document: Mapping[str, Any],
+    *,
+    source_path: Path,
+    start: float,
+    end: float,
+    output: Path,
+    run_id: str,
+) -> Path:
+    from composer.edit_document import build_edit_project
+    from composer.render import render
+    from composer.style import load_style
+
+    duration = max(0.1, float(document.get("duration") or (end - start)))
+    workdir = Path(tempfile.mkdtemp(prefix=f"edit_render_{run_id[:12]}_"))
+    try:
+        window = _trim_window(source_path, start, duration, workdir)
+        doc = dict(document)
+        source = dict(doc.get("source") or {})
+        source["path"] = str(window)
+        doc["source"] = source
+        doc["duration"] = duration
+
+        project_dir = workdir / "project"
+        built = build_edit_project(
+            doc,
+            load_style(_style_name(doc)),
+            str(window),
+            out_dir=project_dir,
+            fps=int(doc.get("fps") or 30),
+            duration_s=duration,
+        )
+        if not built.ok:
+            raise RuntimeError("edit.json compose failed: " + "; ".join(built.errors))
+        rendered = render(built.project_dir, output, workers=1)
+        if not rendered.ok:
+            raise RuntimeError(f"Hyperframes render failed: {rendered.error}")
+        if not output.is_file() or output.stat().st_size <= 1024:
+            raise RuntimeError("Hyperframes render produced no usable MP4")
+        return output
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 def _fallback_ffmpeg(source: str, start: float, end: float, output: Path) -> Path:
@@ -62,6 +185,47 @@ def _fallback_ffmpeg(source: str, start: float, end: float, output: Path) -> Pat
     return output
 
 
+def _render_with_legacy_renderer(
+    document: Mapping[str, Any],
+    *,
+    source_path: str,
+    start: float,
+    end: float,
+    output: Path,
+    run_id: str,
+) -> Path:
+    from .renderer import render_clip  # heavy import: only on an approved render
+
+    clip_id = str(document.get("clip_id") or "clip")
+    clip = {
+        "start": float(start),
+        "end": float(end),
+        "source_start": 0.0,
+        "source_end": float(end),
+        "video_source_start": 0.0,
+        "video_source_end": float(end),
+        "caption": "",
+        "viral_title": "",
+        # The legacy path must not double-apply captions: edit.json already
+        # carries the caption groups, and Hyperframes owns them on the primary
+        # path. This is only a safety net.
+        "edl_override": None,
+    }
+    rendered = render_clip(
+        video_path=str(source_path),
+        clip=clip,
+        clip_index=1,
+        video_id=f"edit_{clip_id[:24]}",
+        task_id=f"edit_{run_id[:24]}",
+    )
+    if not rendered or not rendered.get("file_path"):
+        raise RuntimeError("renderer returned no output")
+    rendered_path = Path(rendered["file_path"])
+    if rendered_path.resolve() != output.resolve():
+        shutil.copy2(rendered_path, output)
+    return output
+
+
 def render_final_mp4(
     document: Mapping[str, Any],
     *,
@@ -71,39 +235,41 @@ def render_final_mp4(
     output_path: str | Path,
     run_id: str = "edit",
 ) -> Path:
-    """Render once to ``output_path``. Raises on failure (the queue never caches it)."""
+    """Render the approved ``edit.json`` once to ``output_path``.
+
+    Primary: shared edit document -> Hyperframes (one paused timeline).
+    Fallbacks: legacy product renderer, then a plain ffmpeg 9:16 encode.
+    Raises only when every path fails, so the queue never caches a bad render.
+    """
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    clip_id = str(document.get("clip_id") or "clip")
-    try:
-        from .renderer import render_clip  # heavy import: only on an approved render
+    source = Path(source_path)
 
-        clip = {
-            "start": float(start),
-            "end": float(end),
-            "source_start": 0.0,
-            "source_end": float(end),
-            "video_source_start": 0.0,
-            "video_source_end": float(end),
-            "caption": "",
-            "viral_title": "",
-        }
-        rendered = render_clip(
-            video_path=str(source_path),
-            clip=clip,
-            clip_index=1,
-            video_id=f"edit_{clip_id[:24]}",
-            task_id=f"edit_{run_id[:24]}",
+    try:
+        return _render_with_edit_document(
+            document,
+            source_path=source,
+            start=float(start),
+            end=float(end),
+            output=output,
+            run_id=run_id,
         )
-        if not rendered or not rendered.get("file_path"):
-            raise RuntimeError("renderer returned no output")
-        rendered_path = Path(rendered["file_path"])
-        if rendered_path.resolve() != output.resolve():
-            shutil.copy2(rendered_path, output)
-        return output
     except Exception as error:
-        log.warning("product renderer unavailable/failed (%s); using ffmpeg fallback", error)
-        return _fallback_ffmpeg(str(source_path), float(start), float(end), output)
+        log.warning("Hyperframes edit.json render failed (%s); trying legacy renderer", error)
+
+    try:
+        return _render_with_legacy_renderer(
+            document,
+            source_path=str(source),
+            start=float(start),
+            end=float(end),
+            output=output,
+            run_id=run_id,
+        )
+    except Exception as error:
+        log.warning("legacy renderer failed (%s); using ffmpeg fallback", error)
+
+    return _fallback_ffmpeg(str(source), float(start), float(end), output)
 
 
 __all__ = ["render_final_mp4"]
