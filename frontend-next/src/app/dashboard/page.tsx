@@ -32,7 +32,6 @@ import StudioHeader from "@/components/dashboard/StudioHeader";
 import StudioHero from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
-import ClipEditorModal from "@/components/dashboard/editor/ClipEditorModal";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import AnalyseView from "@/components/dashboard/AnalyseView";
 import SocialAccountsView from "@/components/dashboard/SocialAccountsView";
@@ -89,7 +88,6 @@ function DashboardContent() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip, setPendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
-  const [selectedEditClip, setSelectedEditClip] = useState<{ clip: Clip; index: number; projectId: string } | null>(null);
 
   // Projects State
   const [projects, setProjects] = useState<StoredProject[]>([]);
@@ -429,7 +427,7 @@ function DashboardContent() {
             onSelect={() => setInspectedClip({ clip, index })}
             onRequestDownload={() => handleRequestDownload(clip)}
             onSchedule={() => setInspectedClip({ clip, index })}
-            onEdit={showEditAction ? () => setSelectedEditClip({ clip, index, projectId: project.id }) : undefined}
+            onEdit={showEditAction ? () => router.push(`/editor/${encodeURIComponent(clip.clip_id)}`) : undefined}
           />
         ))}
       </div>
@@ -645,18 +643,7 @@ function DashboardContent() {
         isOpen={!!inspectedClip}
         onClose={() => setInspectedClip(null)}
         onRequestDownload={(c) => handleRequestDownload(c)}
-      />
-      <ClipEditorModal
-        clip={selectedEditClip?.clip || null}
-        index={selectedEditClip?.index || 0}
-        onClose={() => setSelectedEditClip(null)}
-        onSaveSuccess={(updated) => {
-          const project = getStoredProjects().find(({ id }) => id === selectedEditClip?.projectId);
-          if (!project) return;
-          const clips = (project.clips || []).map((item) => item.clip_id === updated.clip_id ? updated : item);
-          updateProjectStatus(project.id, "ready", clips, 100);
-          setProjects(getStoredProjects());
-        }}
+        onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
       />
     </div>
   );
