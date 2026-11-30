@@ -1,0 +1,126 @@
+{
+  "schema": "relativ-test-clips/1",
+  "created": "2026-12-01",
+  "owner": "agent1-vision-layout",
+  "notes": [
+    "Media lives in data/test_clips/*.mp4 and is gitignored (*.mp4). Only this manifest and the debug JSON are committed.",
+    "Several clips are deterministic derivations of real repo media because the required case does not exist as a separate file in this checkout. Every derivation is recorded in derived_from/method; nothing is claimed to be something it is not.",
+    "Probe used for face counts: framing.vision.YuNetFaceDetector at 640 px width, score >= 0.6."
+  ],
+  "clips": [
+    {
+      "id": "half_face",
+      "category": "half-face failure",
+      "path": "data/test_clips/half_face.mp4",
+      "derived_from": "clips-for-user/reels_clip3.mp4",
+      "method": "ffmpeg -ss 6 -t 10, crop=500:1080:108:0 then scale=608:1080 (face moved close to the horizontal edge)",
+      "synthetic": true,
+      "size": [
+        608,
+        1080
+      ],
+      "fps": 25.0,
+      "duration_s": 10.0,
+      "proves": "a face near the frame edge must stay fully inside the crop, or the segment must become blur_fit; zero half-face frames",
+      "observed_faces": {
+        "median_per_frame": 1,
+        "max": 2
+      }
+    },
+    {
+      "id": "no_face",
+      "category": "no face",
+      "path": "data/test_clips/no_face.mp4",
+      "derived_from": "cache/segments/33cea9870e9b3b92.mp4",
+      "method": "ffmpeg -ss 3 -t 10, crop=640:130:0:230 (dance-floor band with no faces in any frame)",
+      "synthetic": true,
+      "size": [
+        640,
+        130
+      ],
+      "fps": 24.0,
+      "duration_s": 10.5,
+      "proves": "blur_fit fills 1080x1920 with no black bars and no flicker",
+      "observed_faces": {
+        "median_per_frame": 0,
+        "max": 0
+      }
+    },
+    {
+      "id": "two_face",
+      "category": "2 faces",
+      "path": "data/test_clips/two_face.mp4",
+      "derived_from": "cache/segments/59dd0c9adb4b2143.mp4 (Gangnam-style two-dancer scene)",
+      "method": "ffmpeg -ss 4 -t 12 stream copy re-encode, no geometric change",
+      "synthetic": false,
+      "size": [
+        640,
+        360
+      ],
+      "fps": 24.0,
+      "duration_s": 12.01,
+      "proves": "stack_2 uses two different co-occurring identities (no duplicate panel) and holds >= 1.5 s",
+      "observed_faces": {
+        "median_per_frame": 2,
+        "max": 2
+      }
+    },
+    {
+      "id": "three_face",
+      "category": "3+ faces",
+      "path": "data/test_clips/three_face.mp4",
+      "derived_from": "cache/segments/33cea9870e9b3b92.mp4 (crowd dance scene, up to 10 faces)",
+      "method": "ffmpeg -ss 3 -t 12 stream copy re-encode",
+      "synthetic": false,
+      "size": [
+        640,
+        360
+      ],
+      "fps": 23.976,
+      "duration_s": 12.01,
+      "proves": "active-speaker pick or blur_fit for a crowd; no segment shorter than 1.5 s",
+      "observed_faces": {
+        "median_per_frame": 3,
+        "max": 10
+      }
+    },
+    {
+      "id": "facecam",
+      "category": "streamer with facecam overlay",
+      "path": "data/test_clips/facecam.mp4",
+      "derived_from": "cache/segments/33cea9870e9b3b92.mp4 (face-free dance-floor band, scale=640:130 -> 640:360) + data/test_clips/half_face.mp4 still (t=4.0, crop 400x400 -> 132x132)",
+      "method": "ffmpeg overlay: static 132x132 face inset in the bottom-right corner over a 640x360 face-free scene, 12 s",
+      "synthetic": true,
+      "size": [
+        640,
+        360
+      ],
+      "fps": 24.0,
+      "duration_s": 12.0,
+      "proves": "small corner facecam is stable; facecam_stack (scene + face panel) only when the face stays small and cornered",
+      "observed_faces": {
+        "median_per_frame": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "fast_motion",
+      "category": "fast motion",
+      "path": "data/test_clips/fast_motion.mp4",
+      "derived_from": "cache/segments/2ca0a03c9758a750.mp4",
+      "method": "ffmpeg setpts=0.25*PTS (4x speed) then re-encode at 25 fps",
+      "synthetic": true,
+      "size": [
+        640,
+        360
+      ],
+      "fps": 25.0,
+      "duration_s": 3.28,
+      "proves": "no half-face and crop lag below 2 frames during rapid movement",
+      "observed_faces": {
+        "median_per_frame": 1,
+        "max": 2
+      }
+    }
+  ]
+}

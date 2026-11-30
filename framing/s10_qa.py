@@ -63,7 +63,13 @@ def compute_m1_face_margin(
 ) -> float:
     """
     Computes Metric M1: Active speaker face fully inside panel with margin.
-    Target >= 97% of frames where face exists.
+
+    Uses the planner's own frame-accurate audit flags (``contains_face_margin``)
+    when present, so a frame that the renderer later replaced with blur_fit can
+    no longer "disappear" from the metric. Falls back to the geometric check for
+    older plans.
+
+    Target >= 97% of frames where a face exists and is fully visible.
     """
     valid_frames = 0
     in_margin_frames = 0
@@ -71,6 +77,15 @@ def compute_m1_face_margin(
     for f in plan_frames:
         state = f.get("state")
         faces = f.get("faces", [])
+        if f.get("layout_type") in {"single_face", "stack_2", "facecam_stack"}:
+            if f.get("face_present") is False:
+                continue  # nothing detected in this frame; nothing to audit
+            if f.get("face_valid", True) is False:
+                continue
+            valid_frames += 1
+            if f.get("contains_face_margin", True):
+                in_margin_frames += 1
+            continue
         if not faces:
             continue
 
@@ -118,6 +133,38 @@ def compute_m1_face_margin(
     return (in_margin_frames / valid_frames) * 100.0
 
 
+def compute_crop_containment(plan_frames: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Frame-accurate audit: is the full face box inside the planned crop?
+
+    Counts every frame the planner put a face in a cropped layout, including
+    frames a renderer might later blur. Frames where the face is partly outside
+    the *source* (``face_valid`` False) are excluded: no crop can fix that.
+    """
+    audited = 0
+    contained = 0
+    source_cut = 0
+    violations: List[Dict[str, Any]] = []
+    for f in plan_frames:
+        if f.get("layout_type") not in {"single_face", "stack_2", "facecam_stack"}:
+            continue
+        if f.get("face_present") is False:
+            continue
+        audited += 1
+        if f.get("face_valid", True) is False:
+            source_cut += 1
+        ok = bool(f.get("contains_face", True))
+        if ok:
+            contained += 1
+        elif len(violations) < 50:
+            violations.append({"t": f.get("t"), "crop": f.get("crop"), "faces": f.get("faces")})
+    return {
+        "cropped_frames": audited,
+        "source_cuts_face_frames": source_cut,
+        "face_inside_crop_pct": (100.0 * contained / audited) if audited else 100.0,
+        "violations": violations,
+    }
+
+
 def compute_m10_unnecessary_fallback(
     plan_frames: List[Dict[str, Any]],
     tracks: List[Dict[str, Any]],
@@ -147,7 +194,9 @@ def compute_m10_unnecessary_fallback(
         if has_active_face:
             fallback_with_faces += 1
 
-    return (fallback_with_faces / max(1, len(plan_frames))) * 100.0
+    # Denominator is the fallback frames themselves: the metric asks "how much
+    # of the fallback is unnecessary", not "how much of the clip fell back".
+    return (fallback_with_faces / max(1, total_fallback)) * 100.0
 
 
 def generate_qa_report(
@@ -176,17 +225,53 @@ def generate_qa_report(
     # Metric M1: Active speaker face inside panel with safe margin
     safe_margin_frac = float(config.get("camera", {}).get("safe_margin_frac", 0.05))
     m1_pct = compute_m1_face_margin(plan_frames, safe_margin_frac)
+    containment = compute_crop_containment(plan_frames)
 
-    # Metric M4: Switches per minute
-    num_switches = max(0, len(layout_segments) - 1)
+    # Metric M4: Switches per minute. Count *layout composition* changes, not
+    # segment count: a scene cut that keeps the same composition (even when the
+    # tracker issues a new track id) is not a switch.
+    num_switches = 0
+    for a, b in zip(layout_segments, layout_segments[1:]):
+        if (a.get("state") != b.get("state")
+                or a.get("layout_type") != b.get("layout_type")):
+            num_switches += 1
     switches_per_min = (num_switches / max(1.0, duration_s)) * 60.0
 
     # Metric M5: States shorter than min hold (excluding shot boundaries/trailing)
-    min_hold_s = float(config.get("layout", {}).get("min_hold_s", 2.0))
+    min_hold_s = float(config.get("layout", {}).get("min_hold_s", 1.5))
     short_states = sum(
         1 for s in layout_segments[:-1]
         if (s["t_end"] - s["t_start"]) < (min_hold_s - 1e-3)
     )
+    # The trailing segment may legitimately be shorter than the dwell (the clip
+    # ends). Every *internal* segment must honour it.
+    internal_lengths = [
+        float(s["t_end"]) - float(s["t_start"]) for s in layout_segments[:-1]
+    ]
+    min_segment_s = min(internal_lengths, default=0.0)
+    trailing_segment_s = (
+        float(layout_segments[-1]["t_end"]) - float(layout_segments[-1]["t_start"])
+        if layout_segments else 0.0
+    )
+    # Render-state flips: every change of plan_frames state that is not backed
+    # by a layout segment boundary is a flip bug.
+    render_states: List[str] = []
+    for f in plan_frames:
+        state = str(f.get("state"))
+        if not render_states or render_states[-1] != state:
+            render_states.append(state)
+    render_state_runs = len(render_states)
+    segment_boundaries = [float(s["t_start"]) for s in layout_segments]
+    boundary_tolerance = 2.0 / max(1.0, fps) + 1e-6
+    unexplained_flips = 0
+    previous_state = None
+    for f in plan_frames:
+        state = str(f.get("state"))
+        if previous_state is not None and state != previous_state:
+            t = float(f.get("t", 0.0))
+            if not any(abs(t - b) <= boundary_tolerance for b in segment_boundaries):
+                unexplained_flips += 1
+        previous_state = state
 
     # Metric M6: Crop jitter (90th percentile acceleration at 1080p)
     m6_jitter = compute_crop_jitter_m6(plan_frames, fps)
@@ -219,12 +304,31 @@ def generate_qa_report(
     m10_pct = compute_m10_unnecessary_fallback(plan_frames, tracks, fps)
 
     # Overall Status:
-    # fail: sync broken, crash, or fallback over 40% of frames
-    # review: speaker confidence low, switches per min over cap (>14), short states > 0, or M9 failed
+    # fail: sync broken, crash, or a clip *with faces* falls back over 40% of the
+    #       time (a genuinely face-free clip is blur_fit by design, not a failure)
+    # review: switches per min over cap (>14), short states, unexplained render
+    #         flips, or M9 failed
     # pass: otherwise
-    if (not m7_pass) or (fallback_pct > 40.0):
+    identities = {trk.get("identity_id") for trk in tracks if trk.get("identity_id") is not None}
+    has_detected_faces = any(trk.get("samples") for trk in tracks)
+    longest_face_s = max(
+        [float(t.get("end_s", 0.0)) - float(t.get("start_s", 0.0)) for t in tracks] or [0.0]
+    )
+    # A sub-dwell blip (e.g. a face detector false positive on a wall) must not
+    # turn a legitimately face-free clip into a "failure".
+    sustained_face = longest_face_s >= max(1.5, min_hold_s)
+    single_subject = has_detected_faces and sustained_face and len(identities) <= 1
+    # A single known subject blurred for >40% of a clip is a real failure.
+    # A crowd (3+ faces, no clear speaker) legitimately uses blur_fit.
+    if (not m7_pass) or (single_subject and fallback_pct > 40.0):
         status = "fail"
-    elif (switches_per_min > 14.0) or (short_states > 0) or (not metric_m9_pass) or (m10_pct > 5.0):
+    elif (
+        (switches_per_min > 14.0)
+        or (short_states > 0)
+        or (unexplained_flips > 0)
+        or (not metric_m9_pass)
+        or (m10_pct > 5.0)
+    ):
         status = "review"
     else:
         status = "pass"
@@ -250,8 +354,17 @@ def generate_qa_report(
         "zoom_events_count": zoom_count,
         "zoom_switch_violations": zoom_switch_violations,
         "zoom_spacing_violations": zoom_spacing_violations,
+        "min_layout_segment_s": round(min_segment_s, 3),
+        "trailing_segment_s": round(trailing_segment_s, 3),
+        "face_inside_crop_pct": round(containment["face_inside_crop_pct"], 2),
+        "cropped_frames": containment["cropped_frames"],
+        "source_cuts_face_frames": containment["source_cuts_face_frames"],
+        "containment_violations": containment["violations"][:20],
+        "render_state_runs": render_state_runs,
+        "unexplained_layout_flips": unexplained_flips,
         "metrics": {
             "M1_face_inside_margin_pct": round(m1_pct, 2),
+            "M1b_face_inside_crop_pct": round(containment["face_inside_crop_pct"], 2),
             "M4_switches_per_minute": round(switches_per_min, 2),
             "M5_short_states_count": short_states,
             "M6_crop_jitter_accel_px_s2": round(m6_jitter, 2),

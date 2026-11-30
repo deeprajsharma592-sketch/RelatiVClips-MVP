@@ -1,13 +1,17 @@
 """
 Debug Overlay mode for RelatiV Dynamic Framing (spec-0.1, Rule 10).
 Draws face boxes, track IDs, speaker state, layout state, and crop rects on frames.
+
+``draw_timeline_overlay`` is the debug-harness variant: it annotates the *source*
+frame with every detection, its track id, the planned crop window and the layout
+type for that frame.
 """
 
 from __future__ import annotations
 
 import cv2
 import numpy as np
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 def draw_debug_overlay(
@@ -93,3 +97,78 @@ def draw_debug_overlay(
         y_pos += 26
 
     return out_frame
+
+
+def _draw_box(frame: np.ndarray, box: Sequence[float], color: Tuple[int, int, int],
+              label: str, thickness: int = 2) -> None:
+    x, y, w, h = (int(round(float(v))) for v in box[:4])
+    cv2.rectangle(frame, (x, y), (x + w, y + h), color, thickness)
+    if label:
+        ty = max(16, y - 6)
+        cv2.putText(frame, label, (x, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+
+
+def draw_timeline_overlay(
+    frame: np.ndarray,
+    record: Dict[str, Any],
+    detections: Optional[Sequence[Dict[str, Any]]] = None,
+    time_scale: float = 1.0,
+) -> np.ndarray:
+    """Annotate a source frame with detections, track ids, crop windows and layout.
+
+    ``record`` is one frame of the harness timeline JSON:
+    ``{frame, t, layout_type, state, crops: [{track_id, crop_px, contains_face,
+    is_panel}], contains_face, face_valid, segment}``.
+    ``time_scale`` scales font/line thickness for small source frames.
+    """
+    out = frame.copy()
+    h, w = out.shape[:2]
+    scale = max(0.4, min(1.6, w / 640.0)) * time_scale
+
+    # 1. every detection, with the track id that owns it
+    for det in detections or []:
+        box = det.get("box") or []
+        if len(box) < 4:
+            continue
+        track_id = det.get("track_id", "?")
+        panel = bool(det.get("is_panel"))
+        color = (0, 220, 0) if panel else (0, 165, 255)
+        label = f"T{track_id} {float(det.get('score', 0.0)):.2f}" if det.get("score") else f"T{track_id}"
+        if det.get("bridge"):
+            label += " (bridge)"
+            color = (140, 140, 140)
+        _draw_box(out, box, color, label, max(1, int(round(1.5 * scale))))
+
+    # 2. planned crop window(s)
+    for crop in record.get("crops") or []:
+        box = crop.get("crop_px") or []
+        if len(box) < 4:
+            continue
+        ok = bool(crop.get("contains_face", True))
+        color = (255, 200, 0) if ok else (0, 0, 255)
+        label = f"CROP T{crop.get('track_id', '?')}" + ("" if ok else " FACE OUT")
+        _draw_box(out, box, color, label, max(2, int(round(2 * scale))))
+
+    # 3. HUD
+    seg = record.get("segment") or {}
+    lines = [
+        f"t={float(record.get('t', 0.0)):6.3f}s f={record.get('frame', 0)}",
+        f"layout={record.get('layout_type', '?')} state={record.get('state', '?')}",
+        f"segment={float(seg.get('t0', 0.0)):.2f}-{float(seg.get('t1', 0.0)):.2f}s",
+        f"reason={str(seg.get('reason', ''))[:28]}",
+        f"contain={record.get('contains_face')} visible={record.get('face_valid')}",
+    ]
+    pad = int(8 * scale)
+    line_h = int(18 * scale)
+    box_w = int(330 * scale)
+    box_h = pad * 2 + line_h * len(lines)
+    overlay = out.copy()
+    cv2.rectangle(overlay, (pad, pad), (pad + box_w, pad + box_h), (16, 16, 16), -1)
+    cv2.addWeighted(overlay, 0.72, out, 0.28, 0, out)
+    cv2.rectangle(out, (pad, pad), (pad + box_w, pad + box_h), (90, 90, 90), 1)
+    y = pad + line_h
+    for line in lines:
+        cv2.putText(out, line, (pad + int(6 * scale), y), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.45 * scale, (240, 240, 240), 1, cv2.LINE_AA)
+        y += line_h
+    return out
