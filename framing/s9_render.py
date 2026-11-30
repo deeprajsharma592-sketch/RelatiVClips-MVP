@@ -335,7 +335,23 @@ def render_video(
                 union_area = (b1[2] * b1[3]) + (b2[2] * b2[3]) - inter_area
                 crop_iou = (inter_area / union_area) if union_area > 0 else 0.0
 
-                if crop_iou > 0.6:
+                # Compare downscaled source crops before any speaker emphasis.
+                small1 = warp_crop_affine(frame_for_render, *b1, 96, 84)
+                small2 = warp_crop_affine(frame_for_render, *b2, 96, 84)
+                g1 = cv2.cvtColor(small1, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                g2 = cv2.cvtColor(small2, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                if g1.std() < 1e-6 or g2.std() < 1e-6:
+                    similarity = 1.0 if np.mean(np.abs(g1 - g2)) < 1.0 else 0.0
+                else:
+                    similarity = float(np.corrcoef(g1.ravel(), g2.ravel())[0, 1])
+                plan["panel_similarity_ssim"] = similarity
+                plan["crop_iou"] = crop_iou
+                if crop_iou >= 0.40 or similarity >= 0.85:
+                    plan["twin_panel_detected"] = True
+                    plan["stack_collapsed_reason"] = "crop_iou" if crop_iou >= 0.40 else "panel_similarity"
+                    plan["state"] = "SINGLE"
+                    plan["crop"] = p1_c
+                    plan["faces"] = [panels[0]["face_box"]] if panels and panels[0].get("face_box") else []
                     # Collapse to single panel (portrait) to avoid duplicate person!
                     final_frame = warp_crop_affine(
                         frame_for_render,
@@ -347,8 +363,8 @@ def render_video(
                     )
                 else:
                     panel_h = target_h // 2  # 960
-                    top_panel = warp_crop_affine(frame_for_render, p1_c["x1"], p1_c["y1"], p1_c["w"], p1_c["h"], target_w, panel_h)
-                    bot_panel = warp_crop_affine(frame_for_render, p2_c["x1"], p2_c["y1"], p2_c["w"], p2_c["h"], target_w, panel_h)
+                    top_panel = warp_crop_affine(frame_for_render, *b1, target_w, panel_h)
+                    bot_panel = warp_crop_affine(frame_for_render, *b2, target_w, panel_h)
 
                     # Active speaker emphasis (AB8)
                     stack_emphasis = config.get("stack", {}).get("emphasis", "none")

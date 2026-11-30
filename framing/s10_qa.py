@@ -75,7 +75,7 @@ def compute_m1_face_margin(
             continue
 
         face = faces[0]
-        fx1, fy1, fx2, fy2 = face[0], face[1], face[2], face[3]
+        fx1, fy1, fx2, fy2 = face[0], face[1], face[0] + face[2], face[1] + face[3]
 
         if state in {"SINGLE", "CONTEXT_STACK"} and "crop" in f:
             c = f["crop"]
@@ -108,8 +108,8 @@ def compute_m1_face_margin(
                     valid_frames += 1
                     mx = safe_margin_frac * cw
                     my = safe_margin_frac * ch
-                    if (pf[0] >= (cx1 + mx) and pf[2] <= (cx2 - mx) and
-                        pf[1] >= (cy1 + my) and pf[3] <= (cy2 - my)):
+                    if (pf[0] >= (cx1 + mx) and (pf[0] + pf[2]) <= (cx2 - mx) and
+                        pf[1] >= (cy1 + my) and (pf[1] + pf[3]) <= (cy2 - my)):
                         in_margin_frames += 1
 
     if valid_frames == 0:
@@ -231,6 +231,10 @@ def generate_qa_report(
 
     qa_artifact = {
         "status": status,
+        "panel_similarity_ssim": max((f["panel_similarity_ssim"] for f in plan_frames if "panel_similarity_ssim" in f), default=None),
+        "twin_panel_detected": any(f.get("twin_panel_detected", False) for f in plan_frames),
+        "stack_collapsed_reason": sorted({f["stack_collapsed_reason"] for f in plan_frames if f.get("stack_collapsed_reason")}),
+        "face_clipped_pct": round(100.0 - compute_m1_face_margin(plan_frames, 0.0), 2),
         "clip_duration_s": round(duration_s, 3),
         "total_source_frames": total_source_frames,
         "frames_rendered": frames_rendered,

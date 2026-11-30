@@ -1,12 +1,26 @@
 import { NextResponse } from "next/server";
+import { isIP } from "node:net";
 import { getBackendBase } from "@/lib/backend-base";
 
 export const dynamic = "force-dynamic";
 
+function publicHttpsOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (url.protocol !== "https:" || url.username || url.password || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return null;
+    const ip = isIP(host);
+    if (ip === 6) return null; // Avoid exposing private, mapped or link-local IPv6 addresses.
+    if (ip === 4) {
+      const [a, b] = host.split(".").map(Number);
+      if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return null;
+    }
+    return url.origin;
+  } catch { return null; }
+}
+
 export async function GET() {
-  const backendBase = getBackendBase();
-  // Return the direct backend upload endpoint so browsers bypass Vercel's 4.5MB payload limit
-  return NextResponse.json({
-    uploadUrl: backendBase ? `${backendBase.replace(/\/+$/, "")}/upload` : "/api/proxy/upload",
-  });
+  const direct = process.env.NEXT_PUBLIC_DIRECT_UPLOAD_URL;
+  const origin = publicHttpsOrigin(getBackendBase() || "");
+  return NextResponse.json({ uploadUrl: direct || (origin ? `${origin}/upload` : "/api/proxy/upload") });
 }

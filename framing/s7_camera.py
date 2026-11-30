@@ -168,7 +168,7 @@ def plan_panel_camera_path(
 ) -> List[Dict[str, Any]]:
     """Generates smoothed and clamped camera path for an individual panel."""
     cam_cfg = config.get("camera", {})
-    max_gap_s = float(cam_cfg.get("max_gap_s", 1.0))
+    max_gap_s = float(cam_cfg.get("max_gap_s", 0.25))
     n_frames = end_frame - start_frame
     if n_frames <= 0:
         return []
@@ -219,7 +219,7 @@ def plan_panel_camera_path(
         for i in range(n_frames):
             t = frame_times[i]
             # Check if within track time range + max_gap
-            if (sample_times[0] - max_gap_s) <= t <= (sample_times[-1] + max_gap_s):
+            if np.min(np.abs(sample_times - t)) <= max_gap_s:
                 face_boxes.append([
                     round(float(interp_cx[i] - interp_w[i] / 2.0), 2),
                     round(float(interp_cy[i] - interp_h[i] / 2.0), 2),
@@ -406,6 +406,8 @@ def plan_camera_stack_shot(
                 single_fallback = "P2"
             elif p2_off and not p1_off:
                 single_fallback = "P1"
+            elif p1_off and p2_off:
+                single_fallback = "none"
 
         stack_plans.append({
             "frame_idx": p1["frame_idx"],

@@ -170,6 +170,7 @@ def run_pipeline(
     layout_mode: str = "auto",
     context_position: str = "top",
     content_hint: str | None = None,
+    drop_secondary_track: bool = False,
 ) -> Dict[str, Any]:
     """Execute the framing pipeline end-to-end writing artifacts to workdir."""
     config = load_config(config_path)
@@ -202,6 +203,9 @@ def run_pipeline(
     # ── Stage 3: Face Detection & Tracking
     faces_res = detect_and_track_faces(norm_video, shots, workdir, config)
     tracks = faces_res if isinstance(faces_res, list) else faces_res.get("tracks", [])
+
+    if drop_secondary_track:
+        tracks = [track for track in tracks if track.get("panel_label") != "P2"]
 
     # ── Stage 4: Speech & Diarization
     speech_data = attribute_speech_pipeline(
@@ -242,9 +246,9 @@ def run_pipeline(
     )
 
     # Fallback to raw tracks[0] / tracks[1] if panel_label was not set
-    if not p1_samples and len(tracks) > 0:
+    if not p1_samples and len(tracks) > 0 and not any(t.get("panel_label") for t in tracks):
         p1_samples = tracks[0].get("samples", [])
-    if not p2_samples and len(tracks) > 1:
+    if not p2_samples and len(tracks) > 1 and not any(t.get("panel_label") for t in tracks) and not drop_secondary_track:
         p2_samples = tracks[1].get("samples", [])
 
     context_signals = analyze_visual_context(norm_video, tracks)
@@ -270,7 +274,7 @@ def run_pipeline(
         src_w,
         src_h,
         config,
-        allow_single_fallback=(layout_decision.mode != "conversation"),
+        allow_single_fallback=True,
     ) if has_two_distinct_subjects else []
 
     # ── Stage 8: Zoom Planner
@@ -345,8 +349,8 @@ def run_pipeline(
                 "zoom_scale": 1.0,
             })
         elif state == "SINGLE":
-            track_label = seg.get("track", "P1")
-            chosen_single = single_p2_plan if (track_label == "P2" and single_p2_plan) else single_p1_plan
+            track_label = seg.get("track", "P1") if seg else "P1"
+            chosen_single = single_p2_plan if (track_label == "P2" and single_p2_plan) or not single_p1_plan else single_p1_plan
             item = chosen_single[f_idx] if f_idx < len(chosen_single) else None
             crop = item["crop"] if item else [0, 0, src_w, src_h]
             is_unsafe = item["is_unsafe"] if item else False
@@ -378,7 +382,9 @@ def run_pipeline(
         elif state == "STACK" and stack_plan:
             item = stack_plan[f_idx] if f_idx < len(stack_plan) else None
             fallback_track = item.get("single_fallback") if item else None
-            if fallback_track:
+            if fallback_track == "none":
+                plan_frames.append({"frame_idx": f_idx, "t": round(t, 4), "state": "FIT_BLUR", "speaker": active_speaker, "faces": [], "is_unsafe": False, "zoom_scale": 1.0})
+            elif fallback_track:
                 # One person is offscreen: fallback seamlessly to SINGLE of the visible person
                 chosen_single = single_p2_plan if (fallback_track == "P2" and single_p2_plan) else single_p1_plan
                 s_item = chosen_single[f_idx] if f_idx < len(chosen_single) else None
@@ -457,6 +463,13 @@ def run_pipeline(
         debug_overlay=debug_overlay,
         subtitle_path=render_subtitles,
     )
+
+    # Persist any render-time stack collapses alongside the QA report.
+    with open(plan_json_path, "r", encoding="utf-8") as f:
+        rendered_plan = json.load(f)
+    rendered_plan["frames"] = plan_frames
+    with open(plan_json_path, "w", encoding="utf-8") as f:
+        json.dump(rendered_plan, f, indent=2)
 
     # ── Stage 10: Generate QA Report (Metrics M1-M10, Status pass/review/fail)
     qa_artifact = generate_qa_report(

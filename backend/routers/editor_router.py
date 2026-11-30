@@ -157,12 +157,10 @@ def _render(source: Path, destination: Path, ass_path: Path, layout: str) -> Non
             f"[base][front]overlay=(W-w)/2:(H-h)/2,{subtitle}[v]"
         )
     elif layout == "split_stack":
-        graph = (
-            "[0:v]split=2[top][bottom];"
-            "[top]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[t];"
-            "[bottom]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[b];"
-            f"[t][b]vstack=inputs=2,{subtitle}[v]"
-        )
+        from framing.run import run_pipeline
+
+        run_pipeline(source, destination, destination.parent / "framing", layout_mode="conversation", subtitles_path=ass_path)
+        return
     else:
         graph = f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,{subtitle}[v]"
     _run([

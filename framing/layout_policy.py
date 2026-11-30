@@ -37,6 +37,7 @@ class ContextSignals:
     face_coverage: float
     same_subject_in_scene: bool = False
     distinct_identities_count: int = 1
+    coexistence_fraction: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,7 @@ def analyze_visual_context(
         if previous is not None:
             changes.append(float(np.mean(cv2.absdiff(gray, previous))) / 255.0)
         previous = gray
+    cap_fps = cap.get(cv2.CAP_PROP_FPS)
     cap.release()
 
     track_list = list(tracks)
@@ -127,6 +129,13 @@ def analyze_visual_context(
 
     distinct_ids = len(identity_ids) if identity_ids else len({t.get("panel_label") for t in track_list if t.get("panel_label")})
 
+    fps = float(cap_fps) if cap_fps > 0 else 30.0
+    # Count simultaneous labeled tracks, not identities accumulated across cuts.
+    intervals = {label: [(float(t.get("start_s", 0)), float(t.get("end_s", 0))) for t in track_list if t.get("panel_label") == label] for label in ("P1", "P2")}
+    duration = frame_count / fps
+    points = np.linspace(0, duration, min(frame_count, 1000), endpoint=False)
+    coexistence = sum(all(any(a <= t <= b for a, b in intervals[label]) for label in ("P1", "P2")) for t in points) / max(1, len(points))
+
     return ContextSignals(
         landscape=width > height * 1.15,
         sampled_frames=sampled,
@@ -136,6 +145,7 @@ def analyze_visual_context(
         face_coverage=round(float(np.median(face_areas)) if face_areas else 0.0, 4),
         same_subject_in_scene=same_subject,
         distinct_identities_count=distinct_ids,
+        coexistence_fraction=coexistence,
     )
 
 
@@ -150,12 +160,14 @@ def choose_layout(
     hint = _normalise_hint(content_hint)
     signal_dict = asdict(signals)
 
+    if requested == "conversation" and (signals.face_count < 2 or signals.distinct_identities_count < 2 or signals.coexistence_fraction < 0.30):
+        return LayoutDecision("portrait", position, "insufficient simultaneous distinct subjects", signal_dict)
     if requested in {"portrait", "context", "conversation", "fit"}:
         return LayoutDecision(requested, position, "explicit layout request", signal_dict)
 
     # 1. Explicit conversation hint with 2+ faces -> require distinct identities
     if any(token in hint for token in CONVERSATION_HINTS) and signals.face_count >= 2:
-        if signals.distinct_identities_count >= 2:
+        if signals.distinct_identities_count >= 2 and signals.coexistence_fraction >= 0.30:
             return LayoutDecision("conversation", position, f"two-person conversation (distinct_identities={signals.distinct_identities_count})", signal_dict)
         else:
             return LayoutDecision("portrait", position, f"single-subject portrait crop (same identity tracks, distinct_identities={signals.distinct_identities_count})", signal_dict)
@@ -171,7 +183,7 @@ def choose_layout(
 
     # 3. Multi-person conversation / podcast (2+ distinct tracked faces in landscape)
     if signals.landscape and signals.face_count >= 2:
-        if signals.distinct_identities_count >= 2:
+        if signals.distinct_identities_count >= 2 and signals.coexistence_fraction >= 0.30:
             return LayoutDecision("conversation", position, f"two-person conversation (distinct_identities={signals.distinct_identities_count})", signal_dict)
         else:
             return LayoutDecision("portrait", position, f"single-subject portrait crop (same identity tracks, distinct_identities={signals.distinct_identities_count})", signal_dict)

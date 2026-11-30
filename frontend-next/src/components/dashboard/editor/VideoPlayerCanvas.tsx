@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useMemo } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { motion } from "framer-motion";
 import type { CaptionStyleConfig, EditorWord, FramingLayout } from "@/types/editor";
 
@@ -36,6 +36,24 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
   onTimeUpdate: (time: number) => void;
   onLoadedMetadata: (duration: number) => void;
 }>(({ videoUrl, posterUrl, currentTime, words, style, layout, onTimeUpdate, onLoadedMetadata }, ref) => {
+  const primary = useRef<HTMLVideoElement>(null);
+  const secondary = useRef<HTMLVideoElement>(null);
+  useImperativeHandle(ref, () => primary.current!);
+  useEffect(() => {
+    const main = primary.current;
+    const other = secondary.current;
+    if (!main || !other) return;
+    const sync = () => {
+      if (Math.abs(other.currentTime - main.currentTime) > 0.15) other.currentTime = main.currentTime;
+      other.playbackRate = main.playbackRate;
+      if (main.paused) other.pause();
+      else void other.play().catch(() => {});
+    };
+    const events = ["play", "pause", "seeking", "timeupdate", "ratechange"];
+    events.forEach((event) => main.addEventListener(event, sync));
+    sync();
+    return () => events.forEach((event) => main.removeEventListener(event, sync));
+  }, [layout, videoUrl]);
   const { phrase, activeId } = useMemo(
     () => activePhrase(words, currentTime, style.maxWordsPerScreen),
     [words, currentTime, style.maxWordsPerScreen],
@@ -43,7 +61,7 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
 
   const media = (
     <video
-      ref={ref}
+      ref={primary}
       src={videoUrl}
       poster={posterUrl}
       playsInline
@@ -51,7 +69,7 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
       crossOrigin="anonymous"
       onTimeUpdate={(event) => onTimeUpdate(event.currentTarget.currentTime)}
       onLoadedMetadata={(event) => onLoadedMetadata(event.currentTarget.duration)}
-      className="h-full w-full object-cover"
+      className={`h-full w-full object-cover ${layout === "split_stack" ? "object-left" : ""}`}
     />
   );
 
@@ -62,7 +80,7 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
           <video src={videoUrl} muted aria-hidden className="absolute inset-0 h-full w-full scale-125 object-cover blur-2xl opacity-55" />
           <div className="absolute inset-0 bg-black/25" />
           <video
-            ref={ref}
+            ref={primary}
             src={videoUrl}
             poster={posterUrl}
             playsInline
@@ -76,7 +94,7 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
       ) : layout === "split_stack" ? (
         <>
           <div className="absolute inset-x-0 top-0 h-1/2 overflow-hidden border-b border-black">{media}</div>
-          <video src={videoUrl} muted aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 w-full scale-[1.35] object-cover" />
+          <video ref={secondary} src={videoUrl} muted playsInline aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 w-full object-cover object-right" />
         </>
       ) : media}
 
