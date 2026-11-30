@@ -1602,6 +1602,15 @@ def _run_moment_pipeline(
     # Run all clips as independent streaming pipelines. as_completed yields
     # results in the order they finish — so the fastest clip's render can
     # complete and be returned before the slowest download even finishes.
+    # Guard: ThreadPoolExecutor rejects max_workers=0, which surfaced to users
+    # as "max_workers must be greater than 0" instead of the real problem
+    # (zero clips survived selection).
+    if not final_clips:
+        raise RuntimeError(
+            "No clips were extracted from this video. "
+            "Selection rejected every candidate segment — try a different video, "
+            "or check the download/transcript steps above for the root cause."
+        )
     pool = ThreadPoolExecutor(max_workers=min(3, len(final_clips)), thread_name_prefix="stream")
     try:
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
