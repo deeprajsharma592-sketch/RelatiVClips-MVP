@@ -75,9 +75,12 @@ fi
 ok "Runtime: $RUNTIME"
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "Not a git repository."
-if [[ -n "$(git status --porcelain)" ]]; then
-  fail "Working tree has local changes. Commit or stash them before deploying."
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  fail "Tracked files have local changes. Commit or stash them before deploying.
+  $(git status --short --untracked-files=no | head -5)"
 fi
+UNTRACKED="$(git status --porcelain --untracked-files=normal | grep -c '^??' || true)"
+[[ "$UNTRACKED" -gt 0 ]] && warn "$UNTRACKED untracked path(s) present (ignored by deploy)"
 ok "Git tree clean ($(git rev-parse --short HEAD) on $(git branch --show-current || echo detached))"
 
 if [[ -f .env.server ]]; then
