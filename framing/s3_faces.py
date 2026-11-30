@@ -217,6 +217,7 @@ def detect_and_track_faces(
 
     all_tracks_output: List[Dict[str, Any]] = []
     global_track_counter = 0
+    panel_hists: Dict[str, np.ndarray] = {}
 
     try:
         # Process shot by shot (Never track across shot boundaries)
@@ -230,6 +231,7 @@ def detect_and_track_faces(
 
             cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
             curr_frame = start_f
+            previous_gray = None
 
             while curr_frame < end_f:
                 ret, frame = cap.read()
@@ -281,9 +283,25 @@ def detect_and_track_faces(
                             cand_mars.append(mar)
                             cand_hists.append(hist)
 
-                    # Predict existing tracks
+                    # Optical flow bridges detector dropouts on profile turns while
+                    # last_seen_t still limits the bridge to max_gap_s.
+                    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
                     for trk in active_tracks:
+                        if previous_gray is not None:
+                            x, y, w, h = trk.box
+                            mask = np.zeros_like(previous_gray)
+                            cv2.rectangle(mask, (max(0, int(x)), max(0, int(y))), (min(src_w - 1, int(x+w)), min(src_h - 1, int(y+h))), 255, -1)
+                            pts = cv2.goodFeaturesToTrack(previous_gray, 40, 0.01, 4, mask=mask)
+                            if pts is not None and len(pts) >= 4:
+                                moved, status, _ = cv2.calcOpticalFlowPyrLK(previous_gray, gray, pts, None)
+                                if moved is not None and status is not None and np.count_nonzero(status) >= 4:
+                                    delta = np.median((moved - pts)[status.ravel() == 1], axis=0)
+                                    if np.linalg.norm(delta) < max(w, h):
+                                        trk.cx += float(delta[0]); trk.cy += float(delta[1])
+                                        trk.box = [trk.cx - trk.w / 2, trk.cy - trk.h / 2, trk.w, trk.h]
+                                        continue
                         trk.predict(dt)
+                    previous_gray = gray
 
                     # Match detections to active tracks via IoU
                     matched_det_indices = set()
@@ -408,10 +426,11 @@ def detect_and_track_faces(
 
                     t1, t2 = stable_tracks[i], stable_tracks[j]
                     overlap = min(t1.last_seen_t, t2.last_seen_t) - max(t1.start_t, t2.start_t)
-                    if overlap >= 0.5:
+                    if overlap >= min(1.5, 0.25 * ((end_f - start_f) / video_fps)):
                         mean_x1 = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in t1.samples]))
                         mean_x2 = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in t2.samples]))
-                        if abs(mean_x1 - mean_x2) >= (0.12 * src_w):
+                        paired_ious = [compute_iou(a["box"], b["box"]) for a in t1.samples for b in t2.samples if abs(a["t"] - b["t"]) < 0.06 and a["score"] > 0 and b["score"] > 0]
+                        if paired_ious and np.median(paired_ious) < 0.35 and abs(mean_x1 - mean_x2) >= (0.22 * src_w):
                             distinct_pairs.append((t1, t2, mean_x1, mean_x2, overlap, id_i, id_j))
 
             if distinct_pairs:
@@ -421,12 +440,16 @@ def detect_and_track_faces(
                 left_x = min(x1, x2)
                 right_x = max(x1, x2)
 
+                left_track, right_track = (best_t1, best_t2) if x1 < x2 else (best_t2, best_t1)
+                swap = (compare_hsv_hist(left_track.hist, panel_hists.get("P2")) + compare_hsv_hist(right_track.hist, panel_hists.get("P1")) > compare_hsv_hist(left_track.hist, panel_hists.get("P1")) + compare_hsv_hist(right_track.hist, panel_hists.get("P2")) + 0.25)
+                if left_track.hist is not None: panel_hists["P2" if swap else "P1"] = left_track.hist
+                if right_track.hist is not None: panel_hists["P1" if swap else "P2"] = right_track.hist
                 for i, trk in enumerate(stable_tracks):
                     ident_id = track_identities[find_p(i)]
                     trk_mean_x = float(np.mean([s["box"][0] + s["box"][2] / 2.0 for s in trk.samples]))
                     dist_to_left = abs(trk_mean_x - left_x)
                     dist_to_right = abs(trk_mean_x - right_x)
-                    panel_label = "P1" if dist_to_left <= dist_to_right else "P2"
+                    panel_label = ("P2" if swap else "P1") if dist_to_left <= dist_to_right else ("P1" if swap else "P2")
                     all_tracks_output.append({
                         "track_id": trk.track_id,
                         "shot_id": shot_id,
@@ -440,11 +463,16 @@ def detect_and_track_faces(
                 # Shot has only ONE person or same identity! All tracks belong to P1
                 for i, trk in enumerate(stable_tracks):
                     ident_id = track_identities[find_p(i)]
+                    sim1 = compare_hsv_hist(trk.hist, panel_hists.get("P1"))
+                    sim2 = compare_hsv_hist(trk.hist, panel_hists.get("P2"))
+                    label = "P2" if sim2 >= 0.5 and sim2 > sim1 + 0.15 else "P1"
+                    if label not in panel_hists and trk.hist is not None:
+                        panel_hists[label] = trk.hist
                     all_tracks_output.append({
                         "track_id": trk.track_id,
                         "shot_id": shot_id,
                         "identity_id": ident_id,
-                        "panel_label": "P1",
+                        "panel_label": label,
                         "start_s": round(trk.start_t, 4),
                         "end_s": round(trk.last_seen_t, 4),
                         "samples": trk.samples

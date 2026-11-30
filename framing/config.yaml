@@ -17,10 +17,10 @@ shots:
 
 faces:
   detector: yunet
-  detect_fps: 5
+  detect_fps: 8
   detect_width: 640
-  score_threshold: 0.50
-  min_face_height_frac: 0.03
+  score_threshold: 0.62
+  min_face_height_frac: 0.055
   min_track_persistence_s: 0.5
   max_gap_s: 2.5
   landmarks: mediapipe_facemesh

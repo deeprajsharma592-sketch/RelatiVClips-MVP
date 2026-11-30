@@ -54,14 +54,14 @@ def test_normal_talking_head_stays_portrait():
 
 def test_two_person_podcast_uses_conversation_policy():
     decision = choose_layout(
-        "auto", "top", "podcast", _signals(face_count=2)
+        "auto", "top", "podcast", _signals(face_count=2, distinct_identities_count=2, coexistence_fraction=0.5)
     )
     assert decision.mode == "conversation"
 
 
 def test_two_faces_without_hint_uses_conversation_stack():
     decision = choose_layout(
-        "auto", "top", None, _signals(face_count=2)
+        "auto", "top", None, _signals(face_count=2, distinct_identities_count=2, coexistence_fraction=0.5)
     )
     assert decision.mode == "conversation"
 
