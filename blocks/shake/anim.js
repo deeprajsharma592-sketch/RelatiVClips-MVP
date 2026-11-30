@@ -1,8 +1,9 @@
-// shake — screen shake on the source footage, with a motion-blur smear ramp.
-// Deterministic: the jitter is a seeded LCG, never Math.random().
-// The smear is two things working together: the framework's shutter pass
-// (root data-motion-blur, set by compose.py from the same param) and a small
-// scale squash that ramps with the shake intensity.
+// shake — screen shake on the source footage, with a seeded motion-blur ramp.
+//
+// Deterministic by contract: the jitter is a seeded LCG. The seed comes from
+// `fx.seed` (edit.json) or `params.seed`; if neither is set a stable seed is
+// derived from the effect id. There is no Math.random, no Date.now and no
+// timer, so two renders of the same input decode to identical frames.
 window.HF_BLOCKS = window.HF_BLOCKS || {};
 window.HF_BLOCKS.shake = function (tl, id, p, meta) {
   var target = meta.source;
@@ -13,9 +14,11 @@ window.HF_BLOCKS.shake = function (tl, id, p, meta) {
   var rot = p.rotation == null ? 0.6 : p.rotation;
   var smear = p.motion_blur == null ? 0 : p.motion_blur;
 
-  // Seeded LCG so two renders of the same EDL jitter identically.
-  var seed = 2166136261;
-  for (var c = 0; c < id.length; c++) seed = (seed ^ id.charCodeAt(c)) * 16777619 >>> 0;
+  var seed = Number(p.seed) >>> 0;
+  if (!seed) {
+    seed = 2166136261;
+    for (var c = 0; c < id.length; c++) seed = (seed ^ id.charCodeAt(c)) * 16777619 >>> 0;
+  }
   function rnd() {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967295;
@@ -40,6 +43,21 @@ window.HF_BLOCKS.shake = function (tl, id, p, meta) {
   }
   keyframes.push({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, duration: 0.001, ease: "none" });
 
-  tl.set(target, { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, transformOrigin: "50% 50%" }, meta.start);
+  tl.set(target, {
+    x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, filter: "blur(0px)",
+    transformOrigin: "50% 50%"
+  }, meta.start);
   tl.to(target, { keyframes: keyframes }, meta.start);
+
+  // Fake motion blur: ramp a small blur during the fastest part of the shake,
+  // then settle. Filter-only, so layout is never touched.
+  if (smear > 0) {
+    var blurDur = Math.min(0.16, dur * 0.35);
+    var peak = Math.max(1.5, smear * 7).toFixed(2) + "px";
+    tl.fromTo(target, { filter: "blur(0px)" },
+      { filter: "blur(" + peak + ")", duration: blurDur, ease: "power2.out", immediateRender: false },
+      meta.start);
+    tl.to(target, { filter: "blur(0px)", duration: Math.max(0.12, dur - blurDur), ease: "power2.inOut" },
+      meta.start + blurDur);
+  }
 };
