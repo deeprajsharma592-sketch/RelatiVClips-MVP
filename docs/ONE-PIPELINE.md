@@ -1,0 +1,123 @@
+# One pipeline — architecture & runbook
+
+Everything RelatiV needs to run is one Docker Compose stack on the server, plus
+one optional outbound step from the laptop (the Cloudflare tunnel). One command
+deploys it; one command checks it.
+
+```
+                        Internet
+                           │
+                     ┌─────▼─────┐
+                     │   Caddy   │  80/443, TLS, routing
+                     └──┬─────┬──┘
+        relativclips.com│     │ api.relativclips.com
+                  ┌─────▼──┐ ┌▼────────┐
+                  │frontend│ │ backend │  FastAPI
+                  │Next.js │ │ :9000   │
+                  │ :3000  │ └──┬───┬──┘
+                  └────────┘    │   │
+             /api/proxy ────────┘   │
+                                    ├── db (Postgres)      accounts, campaigns, outreach, feedback
+                                    ├── bgutil :4416       YouTube PO tokens
+                                    └── volumes           outputs/ temp/ cache/ chroma/
+```
+
+Inside the backend, the clip pipeline is one deterministic chain:
+
+```
+download → transcript → segment → moments → director/LLM selection → critic loop
+        → Hyperframes/render → captions burn-in → outputs/*.mp4 → signed ticket → viewer
+```
+
+## Deploy (one command)
+
+```bash
+make deploy          # or ./scripts/deploy.sh
+```
+
+It performs, in order: preflight (docker, compose v2, clean tree, secrets) →
+`git pull --ff-only` → build frontend+backend → `up -d` with health-gated
+startup (db → bgutil → backend → frontend → caddy) → health gate with log
+dump on failure → public smoke test → summary with the built commit.
+
+Useful variants:
+
+| Command | Purpose |
+|---|---|
+| `./scripts/deploy.sh --check` | preflight only, no changes |
+| `./scripts/deploy.sh --no-pull` | deploy the current checkout |
+| `./scripts/deploy.sh --frontend-only` | rebuild/restart just the Next.js app |
+| `./scripts/deploy.sh --skip-public` | skip DNS/TLS smoke checks |
+
+## Health (one command)
+
+```bash
+make health          # ./scripts/healthcheck.sh
+```
+
+Checks every container state + health, backend `/health`, frontend, public
+domains, disk pressure (>=90% fails), and that secret files exist. Exit code 0
+means safe to leave running; wire it to cron/Uptime Kuma if you want alerts:
+
+```
+*/10 * * * * cd /opt/relativ && ./scripts/healthcheck.sh --quiet || echo "RelatiV unhealthy" | mail -s "RelatiV" you@example.com
+```
+
+## Secrets — where each one lives
+
+| Secret | File | Used by | Rotation |
+|---|---|---|---|
+| `JARVISLABS_API_KEY`, `JWT_SECRET`, `DATABASE_URL`, SMTP, payments | `.env.server` (server only, gitignored) | backend container | edit + `docker compose up -d backend` |
+| `NEXT_PUBLIC_SUPABASE_*` (public keys) | `.env` (server, gitignored) | frontend **build** | edit + `docker compose build frontend && docker compose up -d frontend` |
+| `BACKEND_BASE_URL` | `.env` (server) | frontend **runtime** | edit + `docker compose up -d frontend`, no rebuild |
+| Outreach API keys | admin console → Outreach Agent (memory only, 12 h) | backend process | paste again after restart |
+
+Never put a key in `Caddyfile`, `docker-compose.yml`, source, or git.
+
+## The laptop uses a Cloudflare tunnel
+
+If the backend runs on the laptop and the VPS runs only the frontend, set
+`BACKEND_BASE_URL` (VPS `.env`) to the tunnel URL. Quick tunnels
+(`*.trycloudflare.com`) change on every restart, which breaks the frontend until
+you update `.env` and `docker compose up -d frontend`.
+
+**Make it stable (recommended):**
+
+```bash
+# on the laptop
+cloudflared tunnel login
+cloudflared tunnel create relativ-api
+cloudflared tunnel route dns relativ-api api.relativclips.com
+cloudflared tunnel run --url http://localhost:9000 relativ-api
+```
+
+Then on the VPS set `BACKEND_BASE_URL=https://api.relativclips.com` once. Run
+cloudflared as a systemd service on the laptop so it survives reboots:
+
+```bash
+cloudflared service install       # after `tunnel create` / config, per Cloudflare docs
+```
+
+If you keep quick tunnels, the deploy script still works — just update
+`.env` + restart `frontend` after each tunnel restart.
+
+## Failure playbook
+
+| Symptom | First check |
+|---|---|
+| Deploy aborts on compose | `docker compose version` → install `docker-compose-v2` |
+| Deploy aborts "working tree has local changes" | commit/stash on the server, then redeploy |
+| `api.relativclips.com` fails, site loads | `make logs-backend`; check `.env.server` and DB |
+| Site loads, API calls fail | `BACKEND_BASE_URL` wrong / tunnel down; `docker compose logs frontend` |
+| Admin panel stale | `docker compose exec frontend cat .next/BUILD_ID` vs `git rev-parse --short HEAD` |
+| Clip job fails fast | `make logs-backend`; error now names the failing stage (selection/download/etc.) |
+| Disk pressure | `make backup`, prune old deployments/images: `docker image prune -f` |
+
+## Backups
+
+```bash
+make backup        # backups/relativ-db-<UTC>.sql.gz
+```
+
+Keep the last N on another machine — a laptop/VPS disk failure otherwise takes
+accounts, campaigns, outreach drafts, and feedback with it.

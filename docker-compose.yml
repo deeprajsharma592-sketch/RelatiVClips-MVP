@@ -1,71 +1,105 @@
-version: '3.8'
+# RelatiV — one-stack production topology.
+#
+#   Internet ──▶ Caddy (80/443)
+#                 ├── relativclips.com, www  ──▶ frontend :3000 (Next.js + /api/proxy)
+#                 └── api.relativclips.com      ──▶ backend  :9000 (FastAPI)
+#
+# Deploy: ./scripts/deploy.sh   Health: ./scripts/healthcheck.sh   Logs: make logs
+# Secrets: .env.server (gitignored) and .env (gitignored). Never committed.
 networks:
   relativ_mesh:
     driver: bridge
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   caddy:
-    image: caddy:latest
+    image: caddy:2-alpine
     ports:
-    - 80:80
-    - 443:443
+      - "80:80"
+      - "443:443"
     volumes:
-    - ./Caddyfile:/etc/caddy/Caddyfile
-    - caddy_data:/data
-    - caddy_config:/config
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
     networks:
-    - relativ_mesh
+      - relativ_mesh
     restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   backend:
     image: relativ-backend:b8e
     build:
       context: ./backend
       dockerfile: Dockerfile
     ports:
-    - 9000:9000
+      - "9000:9000"
     environment:
-    - CHROMA_PERSIST_DIR=/app/chroma_data
-    # Secrets (JarvisLabs TokenFactory key, JWT_SECRET, DATABASE_URL, SMTP…)
-    # live only in .env.server on this machine — gitignored, never committed.
-    # Optional so local/dev runs without it still work.
+      - CHROMA_PERSIST_DIR=/app/chroma_data
+    # Secrets (JARVISLABS_API_KEY, JWT_SECRET, DATABASE_URL, SMTP…) live only in
+    # .env.server on the host — gitignored, never committed.
+    # Optional so dev runs without it still work.
     env_file:
-    - path: .env.server
-      required: false
+      - path: .env.server
+        required: false
     depends_on:
-    - db
-    - bgutil
+      db:
+        condition: service_healthy
+      bgutil:
+        condition: service_healthy
     volumes:
-    - ./backend/pipeline:/app/backend/pipeline
-    - ./backend/utils:/app/backend/utils
-    - ./backend/routers:/app/backend/routers
-    - ./backend/database:/app/backend/database
-    - ./backend/taste:/app/backend/taste
-    - ./backend/outreach:/app/backend/outreach
-    - ./outputs:/app/outputs
-    - ./temp:/app/temp
-    - ./cache:/app/cache
-    - ./cookies.txt:/app/cookies.txt
-    - ./chroma_data:/app/chroma_data
+      - ./backend/pipeline:/app/backend/pipeline
+      - ./backend/utils:/app/backend/utils
+      - ./backend/routers:/app/backend/routers
+      - ./backend/database:/app/backend/database
+      - ./backend/taste:/app/backend/taste
+      - ./backend/outreach:/app/backend/outreach
+      - ./outputs:/app/outputs
+      - ./temp:/app/temp
+      - ./cache:/app/cache
+      - ./cookies.txt:/app/cookies.txt
+      - ./chroma_data:/app/chroma_data
     networks:
-    - relativ_mesh
+      - relativ_mesh
     restart: unless-stopped
+    logging: *default-logging
+    # HEALTHCHECK is defined in backend/Dockerfile (curl /health).
+
   bgutil:
     image: brainicism/bgutil-ytdlp-pot-provider:latest
     init: true
     ports:
-    - 4416:4416
+      - "4416:4416"
     networks:
-    - relativ_mesh
+      - relativ_mesh
     restart: unless-stopped
+    logging: *default-logging
     healthcheck:
       test:
-      - CMD
-      - node
-      - -e
-      - 'require(''http'').get(''http://127.0.0.1:4416/ping'', r => process.exit(r.statusCode
-        === 200 ? 0 : 1)).on(''error'', () => process.exit(1))'
+        - CMD
+        - node
+        - -e
+        - 'require("http").get("http://127.0.0.1:4416/ping", r => process.exit(r.statusCode === 200 ? 0 : 1)).on("error", () => process.exit(1))'
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 10s
+
   frontend:
     image: relativ-frontend:latest
     build:
@@ -82,22 +116,38 @@ services:
       # Read per-request by /api/proxy — update without rebuilding:
       #   docker compose up -d frontend   (after editing .env)
       - BACKEND_BASE_URL=${BACKEND_BASE_URL}
-    restart: unless-stopped
     networks:
-    - relativ_mesh
+      - relativ_mesh
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
   db:
     image: postgres:15-alpine
     ports:
-    - "5432:5432"
+      - "5432:5432"
     environment:
-    - POSTGRES_USER=relativ_admin
-    - POSTGRES_PASSWORD=relativ_secure_pass
-    - POSTGRES_DB=relativ_db
+      - POSTGRES_USER=relativ_admin
+      - POSTGRES_PASSWORD=relativ_secure_pass
+      - POSTGRES_DB=relativ_db
     volumes:
-    - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     networks:
-    - relativ_mesh
+      - relativ_mesh
     restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relativ_admin -d relativ_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
 volumes:
   caddy_data: null
   caddy_config: null
