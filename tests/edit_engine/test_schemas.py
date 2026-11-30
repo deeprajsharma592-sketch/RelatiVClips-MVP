@@ -58,14 +58,24 @@ def test_judge_report_ready_rule():
 def test_schema_files_are_exported_and_current():
     write_schemas()
     manifest = json.loads((OUT_DIR / "manifest.json").read_text())
-    assert set(manifest["contracts"]) == {"StoryPlan", "EDL", "JudgeReport"}
+    assert set(manifest["contracts"]) == {
+        "StoryPlan",
+        "EDL",
+        "JudgeReport",
+        # Additive frozen edit.json contract (AGENTIC_EDIT 0.1).
+        "EditDocument",
+    }
     for name in manifest["contracts"]:
         path = schema_path(name)
         assert path.exists(), path
         schema = json.loads(path.read_text())
         assert schema["title"] == name
         assert schema["$schema"].endswith("2020-12/schema")
-        assert "schema_version" in schema["required"]
+        if name == "EditDocument":
+            # The frozen contract pins meta.schema_version, not a top-level field.
+            assert "schema_version" in schema["required"] or "const" in schema["$defs"]["Meta"]["properties"]["schema_version"]
+        else:
+            assert "schema_version" in schema["required"]
 
 
 def test_exported_schema_is_strict():

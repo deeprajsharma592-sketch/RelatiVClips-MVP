@@ -78,6 +78,18 @@ def _emit(progress: ProgressCallback, stage: str, msg: str) -> None:
         log.warning(f"progress callback failed: {e}")
 
 
+def _publish(task_id: Optional[str], stage: str, **payload) -> None:
+    """Publish a real completed-stage event for SSE; polling is unaffected."""
+    if not task_id:
+        return
+    try:
+        from .events import emit_stage
+
+        emit_stage(task_id, stage, **payload)
+    except Exception:
+        pass
+
+
 def _detect_source_type(source: str) -> str:
     if "youtube.com" in source or "youtu.be" in source:
         return "youtube"
@@ -691,6 +703,16 @@ def run_new_pipeline(
             if precomputed_transcript and precomputed_transcript.get("segments")
             else _stitch_transcripts(segments)
         )
+        _publish(
+            task_id,
+            "transcribed",
+            source="precomputed" if precomputed_transcript else "whisper",
+            segments=len((result.get("transcript") or {}).get("segments") or []),
+            words=sum(
+                len(segment.get("words") or [])
+                for segment in (result.get("transcript") or {}).get("segments") or []
+            ),
+        )
 
     # Stage 6: Taste/Niche select (LLM or fallback)
     final_clips: List[Dict] = []
@@ -743,6 +765,19 @@ def run_new_pipeline(
             if result.get("transcript"):
                 clip["transcript"] = result["transcript"]
         result["stages_run"].append(6)
+        _publish(
+            task_id,
+            "clip_selected",
+            clips=[
+                {
+                    "clip_id": clip.get("clip_id"),
+                    "start": clip.get("start"),
+                    "end": clip.get("end"),
+                }
+                for clip in final_clips
+            ],
+            count=len(final_clips),
+        )
 
     # Stage 7: Face detection
     if 7 in run_set and final_clips:
@@ -753,6 +788,13 @@ def run_new_pipeline(
         if detect_target:
             final_clips = _run_stage_7_face_data(detect_target, final_clips, progress)
         result["stages_run"].append(7)
+        _publish(
+            task_id,
+            "layout_ready",
+            clips=len(final_clips),
+            faces=sum(1 for clip in final_clips if clip.get("face_detected")),
+            source="face_detection",
+        )
 
     # Stage 8: Render — uses the LOCAL segment files downloaded in stage 4
     # (their audio_path), not the source URL. FFmpeg can't open a YouTube
@@ -767,6 +809,16 @@ def run_new_pipeline(
             task_id, progress,
         )
         result["stages_run"].append(8)
+        _publish(
+            task_id,
+            "render_done",
+            rendered=len(rendered_clips),
+            clips=[
+                {"clip_id": clip.get("clip_id"), "file_path": clip.get("file_path")}
+                for clip in rendered_clips
+            ],
+            reused=False,
+        )
 
     # Stage 9: Captions — applies to whatever we have (rendered if available,
     # else the unrendered final_clips with at least caption metadata attached).
@@ -781,6 +833,13 @@ def run_new_pipeline(
                 # still gets the caption metadata even if render failed.
                 final_clips = clips_to_caption
             result["stages_run"].append(9)
+            _publish(
+                task_id,
+                "captions_ready",
+                clips=len(clips_to_caption),
+                captions=sum(1 for clip in clips_to_caption if clip.get("caption")),
+                source="caption_pass",
+            )
 
     result["clips"] = rendered_clips or final_clips
     _emit(progress, "done", f"Pipeline complete: {len(result['clips'])} clip(s)")

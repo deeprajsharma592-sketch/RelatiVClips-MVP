@@ -11,15 +11,21 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .models import CONTRACTS, SCHEMA_VERSION, StrictModel
+from .edit import EDIT_CONTRACTS, edit_document_json_schema
+from .models import CONTRACTS as CORE_CONTRACTS, SCHEMA_VERSION, StrictModel
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "schemas" / "json"
+
+# Additive: EditDocument is the frozen edit.json contract (AGENTIC_EDIT 0.1).
+# StoryPlan/EDL/JudgeReport are untouched and still compile from models.py.
+CONTRACTS = {**CORE_CONTRACTS, **EDIT_CONTRACTS}
 
 _FILE_NAMES = {
     "StoryPlan": "story_plan.schema.json",
     "EDL": "edl.schema.json",
     "JudgeReport": "judge_report.schema.json",
+    "EditDocument": "edit_document.schema.json",
 }
 
 
@@ -28,6 +34,9 @@ def schema_file_name(name: str) -> str:
 
 
 def json_schema_for(model: type[StrictModel]) -> dict[str, Any]:
+    name = getattr(model, "__name__", "")
+    if name == "EditDocument":
+        return edit_document_json_schema()
     schema = model.model_json_schema(mode="validation")
     schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
     schema["title"] = model.__name__

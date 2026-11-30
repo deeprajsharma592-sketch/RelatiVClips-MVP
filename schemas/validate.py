@@ -19,6 +19,27 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from .models import SCHEMA_VERSION, model_for
 
+_EDIT_ALIASES = {
+    "edit": "EditDocument",
+    "edit_document": "EditDocument",
+    "editdocument": "EditDocument",
+    "edit_json": "EditDocument",
+    "editjson": "EditDocument",
+}
+
+
+def _model_for_contract(name: str) -> type:
+    """Resolve core contracts and the additive EditDocument contract."""
+    try:
+        return model_for(name)
+    except KeyError:
+        from .edit import EDIT_CONTRACTS
+
+        key = _EDIT_ALIASES.get(name.strip().lower(), name.strip())
+        if key in EDIT_CONTRACTS:
+            return EDIT_CONTRACTS[key]
+        raise
+
 ROOT = Path(__file__).resolve().parent.parent
 JSON_SCHEMA_DIR = ROOT / "schemas" / "json"
 
@@ -317,7 +338,7 @@ def load_schema(name: str) -> dict[str, Any]:
 
 def _coerce_schema(schema: str | Mapping[str, Any] | type) -> tuple[Mapping[str, Any], str]:
     if isinstance(schema, str):
-        model = model_for(schema)  # raises for unknown names
+        model = _model_for_contract(schema)  # raises for unknown names
         return load_schema(model.__name__), model.__name__
     if isinstance(schema, Mapping):
         name = str(schema.get("title") or "schema")
@@ -335,6 +356,17 @@ def validate(obj: Any, schema: str | Mapping[str, Any] | type) -> list[str]:
     errors: list[str] = []
     _validate(obj, resolved, "$", resolved, errors)
     semantic = _SEMANTIC_CHECKS.get(name)
+    if name == "EditDocument":
+        # EditDocument also owns arithmetic invariants (coverage, normalised
+        # bounds, overlap, emphasis indexes). Run them only once the structural
+        # pass is clean, otherwise the repair list is noisy.
+        if not errors and isinstance(obj, Mapping):
+            from .edit import edit_semantic_errors
+
+            for message in edit_semantic_errors(obj):
+                if message not in errors:
+                    errors.append(message)
+        return errors
     if semantic and isinstance(obj, Mapping):
         for message in semantic(obj):
             if message not in errors:
@@ -367,6 +399,11 @@ def check_schema_version(obj: Mapping[str, Any]) -> list[str]:
 def validate_document(obj: Any, schema: str) -> list[str]:
     """Validate a contract document including its ``schema_version`` pin."""
     errors = validate(obj, schema)
+    _, name = _coerce_schema(schema)
+    if name == "EditDocument":
+        # EditDocument pins meta.schema_version inside its JSON Schema; there is
+        # no top-level schema_version field (section 0.1).
+        return errors
     if isinstance(obj, Mapping):
         errors.extend(check_schema_version(obj))
     return errors

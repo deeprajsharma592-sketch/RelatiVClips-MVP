@@ -1,0 +1,468 @@
+{
+  "$defs": {
+    "Caption": {
+      "additionalProperties": false,
+      "properties": {
+        "t0": {
+          "minimum": 0,
+          "title": "T0",
+          "type": "number"
+        },
+        "t1": {
+          "exclusiveMinimum": 0,
+          "title": "T1",
+          "type": "number"
+        },
+        "words": {
+          "items": {
+            "$ref": "#/$defs/CaptionWord"
+          },
+          "minItems": 1,
+          "title": "Words",
+          "type": "array"
+        },
+        "emphasis": {
+          "description": "0-based word indexes.",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Emphasis",
+          "type": "array"
+        },
+        "anim": {
+          "enum": [
+            "swipe_up",
+            "swipe_down",
+            "swipe_left",
+            "swipe_right",
+            "bounce_scale",
+            "blur_scale",
+            "pop"
+          ],
+          "title": "Anim",
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Style"
+        }
+      },
+      "required": [
+        "t0",
+        "t1",
+        "words",
+        "anim"
+      ],
+      "title": "Caption",
+      "type": "object"
+    },
+    "CaptionWord": {
+      "additionalProperties": false,
+      "properties": {
+        "w": {
+          "minLength": 1,
+          "title": "W",
+          "type": "string"
+        },
+        "t0": {
+          "minimum": 0,
+          "title": "T0",
+          "type": "number"
+        },
+        "t1": {
+          "exclusiveMinimum": 0,
+          "title": "T1",
+          "type": "number"
+        }
+      },
+      "required": [
+        "w",
+        "t0",
+        "t1"
+      ],
+      "title": "CaptionWord",
+      "type": "object"
+    },
+    "Crop": {
+      "additionalProperties": false,
+      "description": "Crop window over time for one panel.",
+      "properties": {
+        "track_id": {
+          "description": "Tracker id from the face tracker.",
+          "minimum": 0,
+          "title": "Track Id",
+          "type": "integer"
+        },
+        "keyframes": {
+          "items": {
+            "$ref": "#/$defs/Keyframe"
+          },
+          "minItems": 1,
+          "title": "Keyframes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "track_id",
+        "keyframes"
+      ],
+      "title": "Crop",
+      "type": "object"
+    },
+    "Fx": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "type": {
+          "enum": [
+            "shake",
+            "punch_zoom"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "intensity": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Intensity",
+          "type": "number"
+        },
+        "dur": {
+          "minimum": 0.08,
+          "title": "Dur",
+          "type": "number"
+        },
+        "seed": {
+          "default": 0,
+          "description": "Required and non-zero for shake.",
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "type",
+        "intensity",
+        "dur"
+      ],
+      "title": "Fx",
+      "type": "object"
+    },
+    "Keyframe": {
+      "additionalProperties": false,
+      "description": "One normalised crop window, in source-frame coordinates.",
+      "properties": {
+        "t": {
+          "description": "Seconds, clip-relative.",
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "x": {
+          "description": "Crop top-left x, normalised 0..1.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "description": "Crop top-left y, normalised 0..1.",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        },
+        "w": {
+          "description": "Crop width, normalised 0..1.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "W",
+          "type": "number"
+        },
+        "h": {
+          "description": "Crop height, normalised 0..1.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "H",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "title": "Keyframe",
+      "type": "object"
+    },
+    "LayoutSegment": {
+      "additionalProperties": false,
+      "description": "One layout decision covering ``[t0, t1)``.",
+      "properties": {
+        "t0": {
+          "minimum": 0,
+          "title": "T0",
+          "type": "number"
+        },
+        "t1": {
+          "exclusiveMinimum": 0,
+          "title": "T1",
+          "type": "number"
+        },
+        "type": {
+          "enum": [
+            "single_face",
+            "blur_fit",
+            "stack_2",
+            "facecam_stack"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "crops": {
+          "items": {
+            "$ref": "#/$defs/Crop"
+          },
+          "title": "Crops",
+          "type": "array"
+        }
+      },
+      "required": [
+        "t0",
+        "t1",
+        "type"
+      ],
+      "title": "LayoutSegment",
+      "type": "object"
+    },
+    "Meta": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0",
+          "default": "1.0.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "hashes": {
+          "$ref": "#/$defs/MetaHashes"
+        }
+      },
+      "title": "Meta",
+      "type": "object"
+    },
+    "MetaHashes": {
+      "additionalProperties": false,
+      "description": "Content hashes of the heavy artefacts this document was built from.",
+      "properties": {
+        "transcript": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Transcript"
+        },
+        "detections": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detections"
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layout"
+        },
+        "render": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Render"
+        }
+      },
+      "title": "MetaHashes",
+      "type": "object"
+    },
+    "Sfx": {
+      "additionalProperties": false,
+      "properties": {
+        "t": {
+          "minimum": 0,
+          "title": "T",
+          "type": "number"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lufs": {
+          "default": -16.0,
+          "maximum": 0.0,
+          "minimum": -60.0,
+          "title": "Lufs",
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ],
+      "title": "Sfx",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Local source file for the clip.",
+      "properties": {
+        "path": {
+          "description": "Local path to the source file.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "sha256 of the source bytes.",
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "proxy_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional low-resolution preview proxy.",
+          "title": "Proxy Path"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Frozen edit JSON read by the browser preview and the final render (docs/AGENTIC_EDIT.md section 0.1).",
+  "properties": {
+    "clip_id": {
+      "minLength": 1,
+      "title": "Clip Id",
+      "type": "string"
+    },
+    "fps": {
+      "default": 30,
+      "maximum": 240,
+      "minimum": 1,
+      "title": "Fps",
+      "type": "integer"
+    },
+    "size": {
+      "items": {
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "title": "Size",
+      "type": "array"
+    },
+    "duration": {
+      "exclusiveMinimum": 0,
+      "title": "Duration",
+      "type": "number"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "layout_segments": {
+      "items": {
+        "$ref": "#/$defs/LayoutSegment"
+      },
+      "minItems": 1,
+      "title": "Layout Segments",
+      "type": "array"
+    },
+    "captions": {
+      "items": {
+        "$ref": "#/$defs/Caption"
+      },
+      "title": "Captions",
+      "type": "array"
+    },
+    "fx": {
+      "items": {
+        "$ref": "#/$defs/Fx"
+      },
+      "title": "Fx",
+      "type": "array"
+    },
+    "sfx": {
+      "items": {
+        "$ref": "#/$defs/Sfx"
+      },
+      "title": "Sfx",
+      "type": "array"
+    },
+    "meta": {
+      "$ref": "#/$defs/Meta"
+    }
+  },
+  "required": [
+    "clip_id",
+    "duration",
+    "source",
+    "layout_segments"
+  ],
+  "title": "EditDocument",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

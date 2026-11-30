@@ -67,6 +67,9 @@ from .routers import (
     editor_router,
     feedback_router,
     outreach_router,
+    # AGENT 3: additive SSE stage events; the polling /status route is untouched.
+    events_router,
+    edit_router,
 )
 from .caching import cache_router
 from .utils.config import OUTPUTS_DIR, TEMP_DIR, FILE_RETENTION_HOURS
@@ -241,6 +244,10 @@ app.include_router(editor_router.router)
 app.include_router(feedback_router.router)
 app.include_router(cache_router)
 app.include_router(cache_router, prefix="/api/v1")
+# AGENT 3: SSE stage events (GET /api/v1/events/{task_id}) + snapshot fallback.
+app.include_router(events_router.router)
+# AGENT 3: typed edit pipeline (analyze -> edit.json -> approve once -> render).
+app.include_router(edit_router.router)
 
 
 # ─── App identity ───────────────────────────────────────────────────────────

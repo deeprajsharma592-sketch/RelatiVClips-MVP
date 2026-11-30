@@ -1,0 +1,856 @@
+"""Cheap-first edit stage runner: cache, events, typed document.
+
+Order (each stage emits one event only after it has succeeded)::
+
+    clip_selected -> transcribed -> layout_ready -> captions_ready
+                  -> fx_ready -> preview_ready
+
+``transcribed`` and ``layout_ready`` are the heavy stages and are fully cached
+by content hash; captions/fx are deterministic derivations of them. ``preview``
+writes the same ``edit.json`` the final render later reads, plus a low-res proxy
+so the browser never downloads the full source. Final rendering is deliberately
+*not* here: it is gated in :mod:`backend.pipeline.render_queue`.
+
+The layout provider is the integration point with the vision agent. If no
+provider is supplied, the safe fallback is ``blur_fit`` (never a fabricated
+face crop). The model is never asked for coordinates.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+from schemas.edit import (
+    CAPTION_ANIMS,
+    EDIT_SCHEMA_VERSION,
+    EditValidationError,
+    parse_edit_document,
+)
+from schemas.edit_hash import sha256_json, sha256_text
+
+from .edit_cache import EditCache, edit_cache, source_sha256
+from .events import EventBus, emit_error, event_bus
+
+log = logging.getLogger("relativ.edit_stages")
+
+Progress = Callable[[str], None]
+TranscriptProvider = Callable[["ClipWindow", Progress], dict[str, Any]]
+LayoutProvider = Callable[["ClipWindow", Mapping[str, Any], Progress], Any]
+CaptionsProvider = Callable[["ClipWindow", Mapping[str, Any], str], list[dict[str, Any]]]
+FxProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], dict[str, Any]]
+
+PIPELINE_VERSION = "edit-v1"
+MIN_CAPTION_DISPLAY_S = 0.25
+MAX_CAPTION_WORDS = 3
+CAPTION_GAP_S = 0.55
+
+
+class EditStageError(RuntimeError):
+    def __init__(self, stage: str, message: str):
+        self.stage = stage
+        self.message = message
+        super().__init__(f"{stage}: {message}")
+
+
+@dataclass
+class ClipWindow:
+    clip_id: str
+    source_path: str
+    start: float = 0.0
+    end: float = 0.0
+    source_sha256: str | None = None
+    proxy_path: str | None = None
+    transcript: dict[str, Any] | None = None
+
+    @property
+    def duration(self) -> float:
+        if self.end > self.start:
+            return round(self.end - self.start, 6)
+        return 0.0
+
+
+@dataclass
+class StageTiming:
+    stage: str
+    seconds: float
+    compute_seconds: float = 0.0
+    cached: bool = False
+    key: str = ""
+    note: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "stage": self.stage,
+            "seconds": round(self.seconds, 4),
+            "compute_seconds": round(self.compute_seconds, 4),
+            "cached": self.cached,
+            "key": self.key,
+            "note": self.note,
+        }
+
+
+@dataclass
+class EditRunResult:
+    run_id: str
+    clip_id: str
+    ok: bool
+    document: dict[str, Any] | None = None
+    preview_path: str | None = None
+    proxy_path: str | None = None
+    timings: list[StageTiming] = field(default_factory=list)
+    hashes: dict[str, str] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+    def timing(self, stage: str) -> StageTiming | None:
+        return next((item for item in self.timings if item.stage == stage), None)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "run_id": self.run_id,
+            "clip_id": self.clip_id,
+            "ok": self.ok,
+            "document": self.document,
+            "preview_path": self.preview_path,
+            "proxy_path": self.proxy_path,
+            "timings": [item.as_dict() for item in self.timings],
+            "hashes": self.hashes,
+            "errors": self.errors,
+        }
+
+
+@dataclass
+class Providers:
+    transcript: TranscriptProvider | None = None
+    layout: LayoutProvider | None = None
+    captions: CaptionsProvider | None = None
+    fx: FxProvider | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Default providers (deterministic; replaceable)
+# --------------------------------------------------------------------------- #
+
+
+def _ffmpeg() -> str:
+    return os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg") or "ffmpeg"
+
+
+def _extract_audio(clip: ClipWindow, workdir: Path) -> Path:
+    target = workdir / f"{clip.clip_id}.wav"
+    command = [
+        _ffmpeg(),
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-ss",
+        f"{clip.start:.4f}",
+        "-t",
+        f"{clip.duration:.4f}",
+        "-i",
+        clip.source_path,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        str(target),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0 or not target.is_file():
+        raise EditStageError(
+            "transcribed",
+            f"audio extraction failed: {(result.stderr or 'no output')[-400:]}",
+        )
+    return target
+
+
+def default_transcript_provider(clip: ClipWindow, progress: Progress) -> dict[str, Any]:
+    if clip.transcript:
+        return copy.deepcopy(clip.transcript)
+    workdir = Path(tempfile.mkdtemp(prefix=f"edit3_{clip.clip_id[:12]}_"))
+    try:
+        progress("extracting audio")
+        audio = _extract_audio(clip, workdir)
+        progress("transcribing")
+        from .transcription import transcribe_audio
+
+        transcript = transcribe_audio(str(audio), task_id=f"edit3_{clip.clip_id[:12]}")
+        return transcript
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def default_layout_provider(
+    clip: ClipWindow, transcript: Mapping[str, Any], progress: Progress
+) -> dict[str, Any]:
+    """Safe fallback only. Agent 1's framing output should be injected here."""
+    progress("no layout provider; using blur_fit")
+    return {
+        "layout_segments": [
+            {"t0": 0.0, "t1": clip.duration, "type": "blur_fit", "crops": []}
+        ],
+        "detections": [],
+        "provenance": "fallback_blur_fit",
+    }
+
+
+def _transcript_words(transcript: Mapping[str, Any]) -> list[dict[str, Any]]:
+    words: list[dict[str, Any]] = []
+    segments = transcript.get("segments") or []
+    if isinstance(segments, list):
+        for segment in segments:
+            if not isinstance(segment, Mapping):
+                continue
+            raw_words = segment.get("words") or []
+            if raw_words:
+                for word in raw_words:
+                    text = str(word.get("word") or word.get("w") or "").strip()
+                    if not text:
+                        continue
+                    words.append(
+                        {
+                            "w": text,
+                            "t0": float(word.get("start", word.get("t0", 0.0)) or 0.0),
+                            "t1": float(word.get("end", word.get("t1", 0.0)) or 0.0),
+                        }
+                    )
+            elif segment.get("text"):
+                # Caption-only transcript: distribute the cue text across its cue.
+                tokens = str(segment["text"]).split()
+                if not tokens:
+                    continue
+                start = float(segment.get("start", 0.0) or 0.0)
+                end = float(segment.get("end", start) or start)
+                span = max(0.1, end - start)
+                weight = sum(max(2, len(token)) for token in tokens) or 1
+                cursor = start
+                for token in tokens:
+                    step = span * max(2, len(token)) / weight
+                    words.append({"w": token, "t0": cursor, "t1": min(end, cursor + step)})
+                    cursor += step
+    raw = transcript.get("words")
+    if isinstance(raw, list) and raw and not words:
+        for word in raw:
+            text = str(word.get("word") or word.get("w") or "").strip()
+            if text:
+                words.append(
+                    {
+                        "w": text,
+                        "t0": float(word.get("start", word.get("t0", 0.0)) or 0.0),
+                        "t1": float(word.get("end", word.get("t1", 0.0)) or 0.0),
+                    }
+                )
+    words.sort(key=lambda word: (word["t0"], word["t1"]))
+    return [word for word in words if word["t1"] > word["t0"]]
+
+
+def default_captions_provider(
+    clip: ClipWindow, transcript: Mapping[str, Any], style: str
+) -> list[dict[str, Any]]:
+    words = _transcript_words(transcript)
+    duration = clip.duration
+    groups: list[dict[str, Any]] = []
+    current: list[dict[str, Any]] = []
+
+    def flush() -> None:
+        nonlocal current
+        if not current:
+            return
+        t0 = current[0]["t0"]
+        t1 = max(word["t1"] for word in current)
+        if t1 - t0 < MIN_CAPTION_DISPLAY_S:
+            t1 = min(duration, t0 + MIN_CAPTION_DISPLAY_S)
+        if t1 - t0 >= MIN_CAPTION_DISPLAY_S - 1e-6:
+            emphasis: list[int] = []
+            if len(current) >= 2:
+                longest = max(range(len(current)), key=lambda i: len(current[i]["w"]))
+                emphasis = [longest]
+            seed = int(sha256_text(f"{clip.clip_id}:{t0:.2f}")[:8], 16)
+            groups.append(
+                {
+                    "t0": round(max(0.0, t0), 3),
+                    "t1": round(min(duration, t1), 3),
+                    "words": [
+                        {
+                            "w": word["w"],
+                            "t0": round(max(0.0, word["t0"]), 3),
+                            "t1": round(min(duration, word["t1"]), 3),
+                        }
+                        for word in current
+                    ],
+                    "emphasis": emphasis,
+                    "anim": "pop" if emphasis else CAPTION_ANIMS[seed % len(CAPTION_ANIMS)],
+                    "style": style,
+                }
+            )
+        current = []
+
+    for word in words:
+        if word["t0"] >= duration:
+            continue
+        if word["t1"] <= 0:
+            continue
+        word = dict(word)
+        word["t0"] = max(0.0, word["t0"])
+        word["t1"] = min(duration, word["t1"])
+        if word["t1"] <= word["t0"]:
+            continue
+        if current:
+            gap = word["t0"] - current[-1]["t1"]
+            span = word["t1"] - current[0]["t0"]
+            if gap > CAPTION_GAP_S or len(current) >= MAX_CAPTION_WORDS or span > 2.0:
+                flush()
+        current.append(word)
+    flush()
+    return groups
+
+
+def default_fx_provider(
+    clip: ClipWindow,
+    document: Mapping[str, Any],
+    captions: Sequence[Mapping[str, Any]],
+    style: str,
+) -> dict[str, Any]:
+    duration = float(document.get("duration") or clip.duration)
+    if duration < 0.5:
+        return {"fx": [], "sfx": []}
+    seed_bytes = sha256_text(f"{clip.clip_id}:{duration:.3f}:{style}")
+    seed = int(seed_bytes[:8], 16) % 2_000_000_000 + 1
+    shake_dur = round(min(0.35, max(0.08, duration - 0.2)), 3)
+    fx = [
+        {"t": 0.15, "type": "shake", "intensity": 0.5, "dur": shake_dur, "seed": seed}
+    ]
+    sfx = [{"t": 0.15, "id": "hit", "lufs": -16}]
+    punch_at = round(max(shake_dur + 0.3, min(duration * 0.35, duration - 0.35)), 3)
+    if punch_at + 0.3 <= duration:
+        fx.append(
+            {"t": punch_at, "type": "punch_zoom", "intensity": 0.35, "dur": 0.3, "seed": 0}
+        )
+        sfx.append({"t": punch_at, "id": "whoosh", "lufs": -18})
+    return {"fx": fx, "sfx": sfx}
+
+
+def ensure_proxy(clip: ClipWindow, cache: EditCache, *, target_height: int = 540) -> str | None:
+    """Low-res H.264 proxy, cached by source hash. Preview uses this, not the source."""
+    if clip.proxy_path and Path(clip.proxy_path).is_file():
+        return str(clip.proxy_path)
+    if not clip.source_path or not Path(clip.source_path).is_file():
+        return None
+    source_sha = clip.source_sha256 or source_sha256(clip.source_path)
+    key = cache.key(
+        "proxy",
+        source_sha=source_sha,
+        start=0.0,
+        end=clip.duration or 0.0,
+        params={"height": target_height, "codec": "h264", "crf": 28, "preset": "veryfast"},
+    )
+    cached = cache.get_file("proxy", key, "proxy.mp4")
+    if cached is not None:
+        return str(cached)
+    target = Path(tempfile.mkdtemp(prefix="edit3_proxy_")) / "proxy.mp4"
+    command = [
+        _ffmpeg(),
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        clip.source_path,
+        "-vf",
+        f"scale=-2:'min({target_height},ih)'",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "28",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "96k",
+        "-movflags",
+        "+faststart",
+        str(target),
+    ]
+    started = time.perf_counter()
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0 or not target.is_file():
+        shutil.rmtree(target.parent, ignore_errors=True)
+        log.warning("proxy generation failed: %s", (result.stderr or "")[-300:])
+        return None
+    entry = cache.put_file(
+        "proxy",
+        key,
+        target,
+        name="proxy.mp4",
+        elapsed_s=time.perf_counter() - started,
+        meta={"extra": {"clip_id": clip.clip_id, "height": target_height}},
+    )
+    shutil.rmtree(target.parent, ignore_errors=True)
+    return str(entry.root / "proxy.mp4") if entry.hit else None
+
+
+# --------------------------------------------------------------------------- #
+# Stage runner
+# --------------------------------------------------------------------------- #
+
+
+def _layout_payload(raw: Any) -> tuple[list[dict[str, Any]], Any]:
+    if isinstance(raw, Mapping):
+        segments = raw.get("layout_segments") or raw.get("segments") or []
+        return list(segments), raw.get("detections")
+    return list(raw or []), None
+
+
+def _reconcile_layout(
+    segments: Sequence[Mapping[str, Any]], duration: float, tolerance: float = 0.05
+) -> list[dict[str, Any]]:
+    """Snap frame-rounding at the clip edges without hiding real gaps/overlaps.
+
+    The framing pipeline normalizes to a constant cadence (e.g. 17.0417s) while
+    ffprobe reports 17.0587s for the same file. A 1-frame difference at the last
+    boundary is rounding, not a layout bug; anything larger is left for the
+    validator so the producer can fix it.
+    """
+    cleaned = [copy.deepcopy(dict(segment)) for segment in segments]
+    if not cleaned:
+        return [{"t0": 0.0, "t1": duration, "type": "blur_fit", "crops": []}]
+    cleaned.sort(key=lambda segment: float(segment.get("t0", 0.0)))
+    first_t0 = float(cleaned[0].get("t0", 0.0))
+    if 0 < first_t0 <= tolerance:
+        cleaned[0]["t0"] = 0.0
+    last = cleaned[-1]
+    last_t1 = float(last.get("t1", 0.0))
+    if abs(last_t1 - duration) <= tolerance:
+        last["t1"] = round(duration, 6)
+        for crop in last.get("crops") or []:
+            for frame in crop.get("keyframes") or []:
+                if float(frame.get("t", 0.0)) == last_t1 or float(frame.get("t", 0.0)) > duration:
+                    frame["t"] = round(duration, 6)
+    return cleaned
+
+
+def _timed(stage: str, started: float, *, compute: float = 0.0, cached: bool = False, key: str = "", note: str = "") -> StageTiming:
+    return StageTiming(
+        stage=stage,
+        seconds=time.perf_counter() - started,
+        compute_seconds=compute,
+        cached=cached,
+        key=key,
+        note=note,
+    )
+
+
+def run_edit_stages(
+    clip: ClipWindow,
+    *,
+    run_id: str | None = None,
+    cache: EditCache | None = None,
+    bus: EventBus | None = None,
+    providers: Providers | None = None,
+    style: str = "hormozi",
+    pipeline_version: str = PIPELINE_VERSION,
+    emit: bool = True,
+    raise_on_error: bool = False,
+) -> EditRunResult:
+    cache = cache or edit_cache()
+    bus = bus or event_bus()
+    providers = providers or Providers()
+    run_id = run_id or f"edit_{sha256_text(clip.clip_id + str(time.time()))[:12]}"
+    result = EditRunResult(run_id=run_id, clip_id=clip.clip_id, ok=False)
+
+    def publish(stage: str, payload: Mapping[str, Any]) -> None:
+        if emit:
+            try:
+                bus.emit(run_id, stage, dict(payload))
+            except Exception:
+                pass
+
+    def fail(stage: str, message: str) -> EditRunResult:
+        result.errors.append(f"{stage}: {message}")
+        if emit:
+            emit_error(run_id, stage, message)
+        if raise_on_error:
+            raise EditStageError(stage, message)
+        return result
+
+    # ---------------------------------------------------------- clip_selected
+    started = time.perf_counter()
+    try:
+        if not Path(clip.source_path).is_file():
+            return fail("clip_selected", f"source file missing: {clip.source_path}")
+        sha = clip.source_sha256 or source_sha256(clip.source_path)
+        clip.source_sha256 = sha
+    except Exception as error:
+        return fail("clip_selected", f"{type(error).__name__}: {error}")
+    if clip.duration <= 0:
+        # The caller owns the selected window; never probe a 40-minute source here.
+        return fail("clip_selected", "end must be greater than start")
+    timing = _timed("clip_selected", started)
+    result.timings.append(timing)
+    publish(
+        "clip_selected",
+        {
+            "clip_id": clip.clip_id,
+            "start": clip.start,
+            "end": clip.end,
+            "duration": clip.duration,
+            "source_sha256": sha,
+            "seconds": round(timing.seconds, 4),
+        },
+    )
+
+    # ------------------------------------------------------------- transcribed
+    started = time.perf_counter()
+    transcript_key = cache.key(
+        "transcript",
+        source_sha=sha,
+        start=clip.start,
+        end=clip.end,
+        params={
+            "provider": "faster-whisper",
+            "model": os.environ.get("WHISPER_MODEL", "turbo"),
+            "compute": os.environ.get("WHISPER_COMPUTE_TYPE", "float16"),
+            "vad": os.environ.get("WHISPER_VAD", "0"),
+            "language": os.environ.get("WHISPER_LANGUAGE", "en"),
+            "local_files_only": os.environ.get("WHISPER_LOCAL_ONLY", "0"),
+            "word_timestamps": True,
+        },
+        pipeline_version=pipeline_version,
+    )
+    try:
+        transcript, hit = cache.get_json("transcript", transcript_key)
+        if not hit:
+            compute_started = time.perf_counter()
+            transcript = (providers.transcript or default_transcript_provider)(
+                clip, lambda message: log.debug("%s: %s", run_id, message)
+            )
+            if transcript is None:
+                raise RuntimeError("transcript provider returned None")
+            compute_seconds = time.perf_counter() - compute_started
+            cache.put_json(
+                "transcript",
+                transcript_key,
+                transcript,
+                elapsed_s=compute_seconds,
+                meta={
+                    "source_sha256": sha,
+                    "range": [clip.start, clip.end],
+                    "extra": {"clip_id": clip.clip_id},
+                },
+            )
+        else:
+            compute_seconds = 0.0
+    except Exception as error:
+        return fail("transcribed", f"{type(error).__name__}: {error}")
+    result.hashes["transcript"] = transcript_key
+    timing = _timed(
+        "transcribed", started, compute=compute_seconds, cached=hit, key=transcript_key
+    )
+    result.timings.append(timing)
+    publish(
+        "transcribed",
+        {
+            "clip_id": clip.clip_id,
+            "hash": transcript_key,
+            "cached": hit,
+            "segments": len(transcript.get("segments") or []),
+            "seconds": round(timing.seconds, 4),
+            "compute_seconds": round(timing.compute_seconds, 4),
+            "source": transcript.get("word_timing_source") or "whisper",
+        },
+    )
+
+    # ------------------------------------------------------------- layout_ready
+    started = time.perf_counter()
+    layout_key = cache.key(
+        "layout",
+        source_sha=sha,
+        start=clip.start,
+        end=clip.end,
+        params={"policy": "edit-v1", "style": style},
+        deps={"transcript": transcript_key},
+        pipeline_version=pipeline_version,
+    )
+    try:
+        layout_payload, hit = cache.get_json("layout", layout_key)
+        if not hit:
+            compute_started = time.perf_counter()
+            raw = (providers.layout or default_layout_provider)(
+                clip, transcript, lambda message: log.debug("%s: %s", run_id, message)
+            )
+            segments, detections = _layout_payload(raw)
+            layout_payload = {"layout_segments": segments, "detections": detections}
+            compute_seconds = time.perf_counter() - compute_started
+            cache.put_json(
+                "layout",
+                layout_key,
+                layout_payload,
+                elapsed_s=compute_seconds,
+                meta={
+                    "source_sha256": sha,
+                    "range": [clip.start, clip.end],
+                    "extra": {
+                        "clip_id": clip.clip_id,
+                        "provenance": (raw or {}).get("provenance")
+                        if isinstance(raw, Mapping)
+                        else "provider",
+                    },
+                },
+            )
+        else:
+            compute_seconds = 0.0
+        segments = _reconcile_layout(
+            layout_payload.get("layout_segments") or [], clip.duration
+        )
+        detections = layout_payload.get("detections")
+    except Exception as error:
+        return fail("layout_ready", f"{type(error).__name__}: {error}")
+    result.hashes["layout"] = layout_key
+    if detections is not None:
+        result.hashes["detections"] = sha256_json(detections)
+    timing = _timed("layout_ready", started, compute=compute_seconds, cached=hit, key=layout_key)
+    result.timings.append(timing)
+    publish(
+        "layout_ready",
+        {
+            "clip_id": clip.clip_id,
+            "hash": layout_key,
+            "cached": hit,
+            "segments": len(segments),
+            "types": sorted({str(segment.get("type")) for segment in segments}),
+            "seconds": round(timing.seconds, 4),
+            "compute_seconds": round(timing.compute_seconds, 4),
+        },
+    )
+
+    # ---------------------------------------------------------- captions_ready
+    started = time.perf_counter()
+    captions_key = cache.key(
+        "captions",
+        source_sha=sha,
+        start=clip.start,
+        end=clip.end,
+        params={
+            "max_words": MAX_CAPTION_WORDS,
+            "min_display_s": MIN_CAPTION_DISPLAY_S,
+            "style": style,
+        },
+        deps={"transcript": transcript_key},
+        pipeline_version=pipeline_version,
+    )
+    try:
+        captions, hit = cache.get_json("captions", captions_key)
+        if not hit:
+            compute_started = time.perf_counter()
+            captions = (providers.captions or default_captions_provider)(
+                clip, transcript, style
+            )
+            compute_seconds = time.perf_counter() - compute_started
+            cache.put_json(
+                "captions",
+                captions_key,
+                captions,
+                elapsed_s=compute_seconds,
+                meta={
+                    "source_sha256": sha,
+                    "range": [clip.start, clip.end],
+                    "extra": {"clip_id": clip.clip_id, "groups": len(captions)},
+                },
+            )
+        else:
+            compute_seconds = 0.0
+    except Exception as error:
+        return fail("captions_ready", f"{type(error).__name__}: {error}")
+    result.hashes["captions"] = captions_key
+    timing = _timed("captions_ready", started, compute=compute_seconds, cached=hit, key=captions_key)
+    result.timings.append(timing)
+    publish(
+        "captions_ready",
+        {
+            "clip_id": clip.clip_id,
+            "hash": captions_key,
+            "cached": hit,
+            "groups": len(captions),
+            "words": sum(len(group.get("words") or []) for group in captions),
+            "seconds": round(timing.seconds, 4),
+            "compute_seconds": round(timing.compute_seconds, 4),
+        },
+    )
+
+    # ---------------------------------------------------------------- fx_ready
+    started = time.perf_counter()
+    fx_key = cache.key(
+        "fx",
+        source_sha=sha,
+        start=clip.start,
+        end=clip.end,
+        params={"style": style, "seed": "clip"},
+        deps={"layout": layout_key, "captions": captions_key},
+        pipeline_version=pipeline_version,
+    )
+    try:
+        fx_payload, hit = cache.get_json("fx", fx_key)
+        if not hit:
+            compute_started = time.perf_counter()
+            base_document = {
+                "clip_id": clip.clip_id,
+                "duration": clip.duration,
+                "layout_segments": segments,
+            }
+            fx_payload = (providers.fx or default_fx_provider)(
+                clip, base_document, captions, style
+            )
+            compute_seconds = time.perf_counter() - compute_started
+            fx_payload = {
+                "fx": list(fx_payload.get("fx") or []),
+                "sfx": list(fx_payload.get("sfx") or []),
+            }
+            cache.put_json(
+                "fx",
+                fx_key,
+                fx_payload,
+                elapsed_s=compute_seconds,
+                meta={
+                    "source_sha256": sha,
+                    "range": [clip.start, clip.end],
+                    "extra": {"clip_id": clip.clip_id, "style": style},
+                },
+            )
+        else:
+            compute_seconds = 0.0
+    except Exception as error:
+        return fail("fx_ready", f"{type(error).__name__}: {error}")
+    result.hashes["fx"] = fx_key
+    timing = _timed("fx_ready", started, compute=compute_seconds, cached=hit, key=fx_key)
+    result.timings.append(timing)
+    publish(
+        "fx_ready",
+        {
+            "clip_id": clip.clip_id,
+            "hash": fx_key,
+            "cached": hit,
+            "fx": len(fx_payload.get("fx") or []),
+            "sfx": len(fx_payload.get("sfx") or []),
+            "seconds": round(timing.seconds, 4),
+            "compute_seconds": round(timing.compute_seconds, 4),
+        },
+    )
+
+    # ----------------------------------------------------------- preview_ready
+    started = time.perf_counter()
+    proxy_path = ensure_proxy(clip, cache) if clip.source_path else None
+    document = {
+        "clip_id": clip.clip_id,
+        "fps": 30,
+        "size": [1080, 1920],
+        "duration": clip.duration,
+        "source": {
+            "path": clip.source_path,
+            "sha256": sha,
+            **({"proxy_path": proxy_path} if proxy_path else {}),
+        },
+        "layout_segments": segments,
+        "captions": captions,
+        "fx": fx_payload.get("fx") or [],
+        "sfx": fx_payload.get("sfx") or [],
+        "meta": {
+            "schema_version": EDIT_SCHEMA_VERSION,
+            "hashes": {
+                "transcript": transcript_key,
+                "detections": result.hashes.get("detections"),
+                "layout": layout_key,
+                "render": None,
+            },
+        },
+    }
+    # Pydantic rejects null hashes for optional fields? They are Optional[str],
+    # so drop None values to keep the document canonical.
+    document["meta"]["hashes"] = {
+        key: value for key, value in document["meta"]["hashes"].items() if value
+    }
+    try:
+        parsed = parse_edit_document(document, source=f"run:{run_id}")
+        document = parsed.model_dump(mode="json")
+    except EditValidationError as error:
+        return fail("preview_ready", "; ".join(error.errors))
+
+    try:
+        preview_key = cache.key(
+            "preview",
+            source_sha=sha,
+            start=clip.start,
+            end=clip.end,
+            params={"schema_version": EDIT_SCHEMA_VERSION, "proxy_height": 540},
+            deps={"edit": sha256_json(document)},
+            pipeline_version=pipeline_version,
+        )
+        entry = cache.get("preview", preview_key)
+        if entry.hit:
+            preview_path = str(entry.file("edit.json"))
+            hit = True
+        else:
+            entry = cache.put(
+                "preview",
+                preview_key,
+                json_data=document,
+                json_name="edit.json",
+                elapsed_s=time.perf_counter() - started,
+                meta={
+                    "source_sha256": sha,
+                    "range": [clip.start, clip.end],
+                    "extra": {"clip_id": clip.clip_id, "proxy_path": proxy_path},
+                },
+            )
+            preview_path = str(entry.file("edit.json") or entry.root / "edit.json")
+            hit = False
+    except Exception as error:
+        return fail("preview_ready", f"{type(error).__name__}: {error}")
+    result.hashes["preview"] = preview_key
+    timing = _timed("preview_ready", started, cached=hit, key=preview_key, note="proxy+edit.json")
+    result.timings.append(timing)
+    publish(
+        "preview_ready",
+        {
+            "clip_id": clip.clip_id,
+            "hash": preview_key,
+            "cached": hit,
+            "edit_path": preview_path,
+            "proxy_path": proxy_path,
+            "duration": clip.duration,
+            "captions": len(captions),
+            "fx": len(document["fx"]),
+            "seconds": round(timing.seconds, 4),
+        },
+    )
+
+    result.ok = True
+    result.document = document
+    result.preview_path = preview_path
+    result.proxy_path = proxy_path
+    return result
+
+
+__all__ = [
+    "ClipWindow",
+    "EditRunResult",
+    "EditStageError",
+    "Providers",
+    "StageTiming",
+    "default_captions_provider",
+    "default_fx_provider",
+    "default_layout_provider",
+    "default_transcript_provider",
+    "ensure_proxy",
+    "run_edit_stages",
+]

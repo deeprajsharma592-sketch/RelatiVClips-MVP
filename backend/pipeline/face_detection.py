@@ -231,6 +231,34 @@ def get_face_detection_for_clip(video_path: str, start_time: float, end_time: fl
     if progress_callback:
         progress_callback("Detecting faces with YOLO...")
 
+    # Content-hash cache: the same clip window is reused by preview and final
+    # render, and by re-runs. A raised detection is never cached.
+    cache = key = None
+    try:
+        from .edit_cache import edit_cache
+
+        cache = edit_cache()
+        key = cache.key(
+            "detections",
+            source=video_path,
+            start=start_time,
+            end=end_time,
+            params={
+                "detector": "yolov10n-face",
+                "available": YOLO_AVAILABLE,
+                "num_samples": 5,
+                "alpha": 0.3,
+                "min_confidence": 0.3,
+            },
+        )
+        cached, hit = cache.get_json("detections", key)
+        if hit:
+            if progress_callback:
+                progress_callback("Face detection cache hit (content hash)")
+            return cached
+    except Exception:
+        cache = key = None
+
     try:
         cap = cv2.VideoCapture(video_path)
         video_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -249,7 +277,18 @@ def get_face_detection_for_clip(video_path: str, start_time: float, end_time: fl
             start_time = 0
             end_time = video_duration
 
-        return track_face_smooth(video_path, start_time, end_time, num_samples=5, alpha=0.3)
+        result = track_face_smooth(video_path, start_time, end_time, num_samples=5, alpha=0.3)
+        if cache is not None and key is not None:
+            try:
+                cache.put_json(
+                    "detections",
+                    key,
+                    result,
+                    meta={"extra": {"video_path": video_path}},
+                )
+            except Exception:
+                pass
+        return result
     except Exception as e:
         return {"x_offset": 0, "face_detected": False, "smoothing_enabled": False, "frame_positions": []}
 
