@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { apiPath } from "./apiBase";
+import { normalizeMediaUrl } from "./media-url";
 
 interface TicketCacheEntry {
   url: string;
@@ -30,7 +31,7 @@ async function requestTicket(clipId: string, download: boolean): Promise<string>
   }
   const data = (await response.json()) as { url: string; expires_in: number };
   // Refresh 60s before expiry so seeking in a long session keeps working.
-  return data.url;
+  return normalizeMediaUrl(data.url, window.location.origin);
 }
 
 export async function getDirectMediaUrl(clipId: string, download = false): Promise<string> {

@@ -143,6 +143,11 @@ health() {
 case "${1:-}" in
   build)   build_frontend ;;
   start)   start_backend; start_frontend; health || true ;;
+  restart-frontend)
+    stop_one frontend "$FRONTEND_PID"
+    start_frontend
+    health || fail "stack unhealthy after frontend restart"
+    ;;
   stop)    stop_one frontend "$FRONTEND_PID"; stop_one backend "$BACKEND_PID" ;;
   restart)
     step "Restart (git $(git rev-parse --short HEAD 2>/dev/null || echo n/a))"
