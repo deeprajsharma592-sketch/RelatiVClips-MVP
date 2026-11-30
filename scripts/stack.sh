@@ -63,17 +63,24 @@ start_backend() {
   step "Start backend"
   if alive "$BACKEND_PID"; then ok "already running (pid $(cat "$BACKEND_PID"))"; return; fi
   [[ -x venv/bin/uvicorn ]] || fail "venv/bin/uvicorn missing — create the venv first."
+  # A stale process from a previous run can still hold the port.
+  if ss -tln 2>/dev/null | grep -q ":$BACKEND_PORT\b"; then
+    warn "port :$BACKEND_PORT busy — stopping untracked listener"
+    fuser -k "$BACKEND_PORT/tcp" 2>/dev/null || true
+    sleep 2
+  fi
   nohup venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port "$BACKEND_PORT" \
     >> "$LOG_DIR/backend.log" 2>&1 &
   echo $! > "$BACKEND_PID"
-  for _ in $(seq 1 30); do
+  # Torch/whisper imports make cold startup slow; 120s budget.
+  for _ in $(seq 1 120); do
     if curl -fsS -m 2 "http://127.0.0.1:$BACKEND_PORT/health" >/dev/null 2>&1; then
       ok "backend healthy on :$BACKEND_PORT (pid $(cat "$BACKEND_PID"))"; return
     fi
     alive "$BACKEND_PID" || break
     sleep 1
   done
-  tail -n 30 "$LOG_DIR/backend.log" || true
+  tail -n 40 "$LOG_DIR/backend.log" || true
   fail "backend failed to become healthy — see logs/backend.log"
 }
 
@@ -81,15 +88,24 @@ start_frontend() {
   step "Start frontend"
   if alive "$FRONTEND_PID"; then ok "already running (pid $(cat "$FRONTEND_PID"))"; return; fi
   [[ -d frontend-next/node_modules ]] || fail "frontend-next/node_modules missing — run npm ci in frontend-next."
+  [[ -x frontend-next/node_modules/.bin/next ]] || fail "next binary missing — run npm ci in frontend-next."
   load_frontend_env
-  ( cd frontend-next && nohup npm start >> "$LOG_DIR/frontend.log" 2>&1 & echo $! > "$FRONTEND_PID" )
-  for _ in $(seq 1 30); do
+  if ss -tln 2>/dev/null | grep -q ":$FRONTEND_PORT\b"; then
+    warn "port :$FRONTEND_PORT busy — stopping untracked listener"
+    fuser -k "$FRONTEND_PORT/tcp" 2>/dev/null || true
+    sleep 2
+  fi
+  # Run the server binary directly: npm would record the wrapper PID and leave
+  # an orphaned next-server behind on stop/restart.
+  ( cd frontend-next && nohup ./node_modules/.bin/next start -p "$FRONTEND_PORT" \
+      >> "$LOG_DIR/frontend.log" 2>&1 & echo $! > "$FRONTEND_PID" )
+  for _ in $(seq 1 60); do
     if curl -fsS -m 2 "http://127.0.0.1:$FRONTEND_PORT/" >/dev/null 2>&1; then
       ok "frontend healthy on :$FRONTEND_PORT (pid $(cat "$FRONTEND_PID"))"; return
     fi
     sleep 1
   done
-  tail -n 30 "$LOG_DIR/frontend.log" || true
+  tail -n 40 "$LOG_DIR/frontend.log" || true
   fail "frontend failed to become healthy — see logs/frontend.log"
 }
 
@@ -122,9 +138,9 @@ case "${1:-}" in
   stop)    stop_one frontend "$FRONTEND_PID"; stop_one backend "$BACKEND_PID" ;;
   restart)
     step "Restart (git $(git rev-parse --short HEAD 2>/dev/null || echo n/a))"
-    stop_one frontend "$FRONTEND_PID"
     stop_one backend "$BACKEND_PID"
-    start_backend
+    start_backend            # if this fails, the old frontend keeps serving
+    stop_one frontend "$FRONTEND_PID"
     start_frontend
     health || fail "stack unhealthy after restart"
     ;;

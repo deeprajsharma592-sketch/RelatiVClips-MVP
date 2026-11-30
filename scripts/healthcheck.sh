@@ -25,8 +25,13 @@ elif command -v docker-compose >/dev/null 2>&1; then COMPOSE="docker-compose"
 else COMPOSE=""; fi
 
 # Runtime auto-detect: a live bare-metal stack takes precedence over Docker.
+# Bare when supervisor PID files exist at all, or when a venv checkout is
+# present and no Docker containers are running (a dead pid must still report
+# bare-runtime failures, not docker noise).
 BARE=0
-if [[ -f logs/backend.pid && -f logs/frontend.pid ]] && kill -0 "$(cat logs/backend.pid)" 2>/dev/null; then
+if [[ -f logs/backend.pid || -f logs/frontend.pid ]]; then
+  BARE=1
+elif [[ -d venv && -f scripts/stack.sh ]] && { [[ -z "$COMPOSE" ]] || [[ -z "$($COMPOSE ps -q 2>/dev/null | head -1)" ]]; }; then
   BARE=1
 fi
 
