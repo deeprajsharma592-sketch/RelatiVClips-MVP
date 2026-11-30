@@ -82,6 +82,12 @@ class Track:
         })
 
 
+def optical_flow_delta(points, moved, status):
+    """Median motion for OpenCV's (N, 1, 2) point arrays."""
+    valid = (moved - points).reshape(-1, 2)[status.ravel() == 1]
+    return np.median(valid, axis=0)
+
+
 def compute_hsv_hist(face_crop: np.ndarray) -> Optional[np.ndarray]:
     """Computes a normalized 2D HSV (H-S) histogram for appearance similarity."""
     if face_crop is None or face_crop.shape[0] < 8 or face_crop.shape[1] < 8:
@@ -295,7 +301,9 @@ def detect_and_track_faces(
                             if pts is not None and len(pts) >= 4:
                                 moved, status, _ = cv2.calcOpticalFlowPyrLK(previous_gray, gray, pts, None)
                                 if moved is not None and status is not None and np.count_nonzero(status) >= 4:
-                                    delta = np.median((moved - pts)[status.ravel() == 1], axis=0)
+                                    # OpenCV returns (N, 1, 2), not (N, 2).
+                                    # Reduce valid points to one scalar dx/dy pair.
+                                    delta = optical_flow_delta(pts, moved, status)
                                     if np.linalg.norm(delta) < max(w, h):
                                         trk.cx += float(delta[0]); trk.cy += float(delta[1])
                                         trk.box = [trk.cx - trk.w / 2, trk.cy - trk.h / 2, trk.w, trk.h]

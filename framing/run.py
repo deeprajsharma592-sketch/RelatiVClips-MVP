@@ -55,7 +55,8 @@ def _face_to_output(face, crop, out_w, out_h, y_offset=0):
         cw = float(crop.get("w") or 0)
         ch = float(crop.get("h") or 0)
     elif len(crop) >= 4:
-        cx, cy, cw, ch = map(float, crop[:4])
+        cx, cy, x2, y2 = map(float, crop[:4])
+        cw, ch = x2 - cx, y2 - cy
     else:
         return None
 
@@ -424,6 +425,13 @@ def run_pipeline(
                 "is_unsafe": False,
                 "zoom_scale": 1.0,
             })
+
+    # Record the actual safe output state before subject placement and QA.
+    # No-face gaps and rejected crops preserve the complete source frame.
+    for item in plan_frames:
+        if item.get("is_unsafe") or (item["state"] == "SINGLE" and not item.get("faces")):
+            item.update(state="FIT_BLUR", is_unsafe=False, faces=[], zoom_scale=1.0,
+                        fallback_reason="unsafe_or_missing_face")
 
     plan_json_path = workdir / "plan.json"
     with open(plan_json_path, "w", encoding="utf-8") as f:

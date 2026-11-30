@@ -295,12 +295,13 @@ def render_video(
                 frame_for_render = frame
 
             # Render frame layout
+            # Never execute a crop already marked unsafe by the planner, or
+            # keep cropping an absent subject during a tracking gap.
+            if plan and (plan.get("is_unsafe") or (state == "SINGLE" and not plan.get("faces"))):
+                state = "FIT_BLUR"
             fallback_style = config.get("fallback", {}).get("style", "blur_fit")
             if state == "FIT_BLUR":
-                if fallback_style == "center_crop":
-                    final_frame = render_center_crop_frame(frame_for_render, target_w, target_h)
-                else:
-                    final_frame = render_fit_blur_frame(frame_for_render, target_w, target_h)
+                final_frame = render_fit_blur_frame(frame_for_render, target_w, target_h)
             elif state == "SINGLE":
                 c = plan["crop"]
                 if isinstance(c, dict):

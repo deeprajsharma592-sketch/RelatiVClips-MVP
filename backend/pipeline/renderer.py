@@ -439,23 +439,15 @@ def build_ffmpeg_command(
     if is_vertical:
         filters.append("scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2")
     else:
-        # Proper 9:16 vertical crop from landscape without stretching
-        target_crop_w = int(src_height * 9 / 16)
-        target_crop_w = min(src_width, (target_crop_w // 2) * 2)
-        target_crop_h = (src_height // 2) * 2
-
-        if x_offset and 0 < x_offset < src_width:
-            crop_x = int(x_offset - target_crop_w // 2)
-            crop_x = max(0, min(crop_x, src_width - target_crop_w))
-        else:
-            crop_x = (src_width - target_crop_w) // 2
-        crop_y = 0
-
-        crop_x = (crop_x // 2) * 2
-        print(f"[Renderer] 9:16 Crop: {target_crop_w}x{target_crop_h} from source {src_width}x{src_height} at ({crop_x},{crop_y})")
-        filters.append(f"crop={target_crop_w}:{target_crop_h}:{crop_x}:{crop_y}")
-        filters.append("scale=1080:1920:flags=lanczos+accurate_rnd")
-        filters.append("unsharp=lx=5:ly=5:la=1.0:cx=3:cy=3:ca=0.5")
+        # This is the emergency path after tracked framing failed. A stale
+        # x_offset cannot safely represent a moving subject or multiple faces.
+        filters.append(
+            "split=2[fit_bg][fit_fg];"
+            "[fit_bg]scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,gblur=sigma=30[blurred];"
+            "[fit_fg]scale=1080:1920:force_original_aspect_ratio=decrease[foreground];"
+            "[blurred][foreground]overlay=(W-w)/2:(H-h)/2,setsar=1"
+        )
 
     # Add subtitle if available
     subtitle_to_use = None
