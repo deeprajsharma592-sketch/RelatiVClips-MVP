@@ -1096,8 +1096,7 @@ def _run_moment_pipeline(
                 idx = min(len(fusion_res.heat_scores) - 1, max(0, int(c_start // 5.0)))
                 p["heat_score"] = float(fusion_res.heat_scores[idx]) if len(fusion_res.heat_scores) > 0 else 0.5
 
-                refined, rej_reason = refine_clip_candidate(p, narrative_units,
-                    llm_callable=lambda prompt: call_with_fallback(prompt, provider_override=llm_provider_preference)[0])
+                refined, rej_reason = refine_clip_candidate(p, narrative_units)
                 if not refined:
                     rejection_log.append(f"boundary ({rej_reason})")
                     continue
@@ -1115,7 +1114,7 @@ def _run_moment_pipeline(
             # Deduplication & composite ranking (0.30 standalone + 0.25 completeness + 0.25 hook + 0.20 heat)
             ranked_cands = dedup_and_rank_candidates(refined_cands)
 
-            # Pre-render Check Pass (fast heuristic rule validation — zero extra LLM cost)
+            # Pre-render Check Pass (runs once per surviving candidate after length/dedup)
             verified_cands = []
             for cand in ranked_cands:
                 passed, checked = run_clip_check_pass(
@@ -1133,6 +1132,7 @@ def _run_moment_pipeline(
     except Exception as e:
         _bridge("taste", f"LLM failed: {e} — using moment-based fallback",
                 step=4, sub_progress=0.95)
+        provider_used = None
 
     # Compute per-run LLM cost
     cost_after_usd = cost_before_usd
@@ -1268,8 +1268,14 @@ def _run_moment_pipeline(
             f"LLM filtered out {unverified_count} low-conf pick(s); "
             f"keeping {len(final_clips)} high-conf pick(s)",
         )
-    if not final_clips and not provider_used:
-        _bridge("taste", "No configured director result; using deterministic fallback")
+    if not final_clips:
+        _bridge(
+            "taste",
+            "No configured director result; using deterministic fallback"
+            if not provider_used
+            else f"Director ({provider_used}) yielded 0 approved clips; using deterministic fallback",
+        )
+        provider_used = None
         for m in moments:
             if len(final_clips) >= target_clip_count:
                 break

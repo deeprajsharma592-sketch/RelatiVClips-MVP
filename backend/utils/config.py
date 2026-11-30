@@ -8,9 +8,10 @@ except ImportError:  # the edit-engine venv does not install python-dotenv
     def load_dotenv(*_args, **_kwargs):
         return False
 
-load_dotenv()
-
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+load_dotenv(BASE_DIR / ".env")
+load_dotenv(BASE_DIR / ".env.server")
+load_dotenv()
 OUTPUTS_DIR = BASE_DIR / "outputs"
 TEMP_DIR = BASE_DIR / "temp"
 # NEW 2026-06-15: cache directory for URL-keyed result + segment caches.

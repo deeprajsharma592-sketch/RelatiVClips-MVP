@@ -87,3 +87,68 @@ def test_exact_payoff_trims_post_punch_spillover():
     result, error = refine_clip_candidate({'start': 0, 'end': 28,
         'payoff_text': 'The company finally made a million dollars.'}, units)
     assert error is None and result['end'] == 20
+
+
+def test_moment_pipeline_falls_back_when_llm_returns_truncated_json(monkeypatch, tmp_path):
+    from backend.pipeline.moment_detector import Moment
+    from backend.routers import youtube_router
+    import backend.signals as signals_mod
+    import backend.taste.selector as selector_mod
+    import backend.pipeline.cache as cache_mod
+    import backend.pipeline.critic as critic_mod
+
+    fake_video = tmp_path / "clip.mp4"
+    fake_video.write_bytes(b"mp4data")
+
+    monkeypatch.setattr(signals_mod, "fetch_youtube_replay_signal", lambda _url: None)
+    monkeypatch.setattr(selector_mod, "scout_transcript", lambda segs, **kw: [])
+    monkeypatch.setattr(
+        selector_mod,
+        "director_generate",
+        lambda _prompt, provider_override=None: ('{"status":"ok","clips":[{"start_line":', "anthropic_direct_haiku_5_5"),
+    )
+    monkeypatch.setattr(cache_mod, "get_cached_segment", lambda *_a, **_kw: fake_video)
+    monkeypatch.setattr(
+        critic_mod,
+        "run_critic_loop",
+        lambda **kw: {
+            "file_path": str(fake_video),
+            "duration_s": 25.0,
+            "start": kw["clip"]["start"],
+            "end": kw["clip"]["end"],
+        },
+    )
+
+    moments = [
+        Moment(index=1, start=10.0, end=35.0, signal_type="density", score=0.82, snippet="First moment in the talk with plenty of words."),
+        Moment(index=2, start=60.0, end=88.0, signal_type="density", score=0.79, snippet="Second distinct moment later in the video."),
+    ]
+    info = {
+        "duration_s": 120.0,
+        "source": "captions",
+        "transcript": {
+            "video_id": "vid123",
+            "title": "Test talk",
+            "language": "en",
+            "segments": [
+                {"start": 10.0, "end": 35.0, "text": "First moment in the talk with plenty of words."},
+                {"start": 60.0, "end": 88.0, "text": "Second distinct moment later in the video."},
+            ],
+        },
+    }
+
+    result = youtube_router._run_moment_pipeline(
+        url="https://youtu.be/test123",
+        task_id="task-fallback-test",
+        moments=moments,
+        top_for_surgery=moments,
+        prompt="unused",
+        video_meta={"title": "Test talk", "duration_s": 120.0},
+        video_duration_s=120.0,
+        callback=lambda *a, **kw: None,
+        info=info,
+        target_clip_count=2,
+    )
+    assert len(result["clips"]) == 2
+    assert result["llm_provider"] == "fallback"
+    assert result["best_effort_count"] == 2

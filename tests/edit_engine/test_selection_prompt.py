@@ -236,3 +236,20 @@ def test_v3_response_parses_with_quotes():
     assert picks[0]["hook_quote"].startswith("I found")
     assert picks[0]["payoff_quote"].startswith("But the second")
     assert picks[0]["title"] == "SECOND PUNCHLINE"
+
+
+def test_select_system_prompt_routes_each_contract():
+    from backend.taste.icl import (
+        CHECK_PASS_LLM_SYSTEM_PROMPT,
+        V3_SYSTEM_PROMPT,
+        select_system_prompt,
+    )
+
+    v3 = build_selection_prompt_v3([_candidate()], {"title": "T", "duration_s": 9.1})
+    assert select_system_prompt(v3) == V3_SYSTEM_PROMPT
+    assert "L0000" not in select_system_prompt(v3)
+
+    v2 = build_relativsauce_prompt([{"start": 0.0, "end": 2.0, "text": "hello"}], [], {"title": "T", "duration_s": 10})
+    assert select_system_prompt(v2) == RELATIVSAUCE_SYSTEM_PROMPT
+
+    assert select_system_prompt("CLIP TO CHECK:\n- Start: 0.00s") == CHECK_PASS_LLM_SYSTEM_PROMPT

@@ -16,6 +16,7 @@ from typing import Mapping
 REPO_ROOT = Path(__file__).resolve().parent
 
 _TRUE = {"1", "true", "yes", "on"}
+_DOTENV_LOADED = False
 
 
 def load_dotenv(path: Path | None = None) -> None:
@@ -25,21 +26,29 @@ def load_dotenv(path: Path | None = None) -> None:
     database and payment secrets, which the edit engine never needs. Only
     ``EDIT_*`` and provider keys are read, and real env vars always win.
     """
-    env_path = path or REPO_ROOT / ".env"
-    if not env_path.exists():
-        return
+    global _DOTENV_LOADED
+    if path is None:
+        if _DOTENV_LOADED:
+            return
+        _DOTENV_LOADED = True
+        paths = [REPO_ROOT / ".env", REPO_ROOT / ".env.server"]
+    else:
+        paths = [path]
     allowed_prefixes = ("CRITIC_", "SCOUT_", "EDIT_", "DEEPSEEK_", "OPENROUTER_", "ANTHROPIC_", "JARVISLABS_")
-    for raw in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    for env_path in paths:
+        if not env_path.exists():
             continue
-        key, _, value = line.partition("=")
-        key = key.strip()
-        if not key.startswith(allowed_prefixes):
-            continue
-        value = value.split(" #", 1)[0].strip().strip('"').strip("'")
-        if value:
-            os.environ.setdefault(key, value)
+        for raw in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            if not key.startswith(allowed_prefixes):
+                continue
+            value = value.split(" #", 1)[0].strip().strip('"').strip("'")
+            if value:
+                os.environ.setdefault(key, value)
 
 
 def env(name: str, default: str = "") -> str:
@@ -130,11 +139,22 @@ def llm_config(stage: str = "editor") -> LLMConfig:
         max_tokens = env_int("SCOUT_LLM_MAX_TOKENS", 4096)
         temperature = env_float("SCOUT_LLM_TEMPERATURE", 0.0)
     elif stage == "judge":
-        base = env_first(
-            "EDIT_JUDGE_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1"
-        )
-        key = env_first("EDIT_JUDGE_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY")
-        model = env_first("EDIT_JUDGE_MODEL", default="anthropic/claude-haiku-5.5")
+        if env("EDIT_JUDGE_API_KEY"):
+            base = env_first("EDIT_JUDGE_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
+            key = env("EDIT_JUDGE_API_KEY")
+            model = env_first("EDIT_JUDGE_MODEL", default="anthropic/claude-haiku-5.5")
+        elif env("OPENROUTER_API_KEY"):
+            base = env_first("EDIT_JUDGE_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
+            key = env("OPENROUTER_API_KEY")
+            model = env_first("EDIT_JUDGE_MODEL", default="anthropic/claude-haiku-5.5")
+        elif env("JARVISLABS_API_KEY"):
+            base = env_first("EDIT_JUDGE_BASE_URL", "JARVISLABS_BASE_URL", default="https://models.jarvislabs.net/v1")
+            key = env("JARVISLABS_API_KEY")
+            model = env_first("EDIT_JUDGE_MODEL", "JARVISLABS_MODEL", default="deepseek-v4.1-flash-1017")
+        else:
+            base = env_first("EDIT_JUDGE_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
+            key = env("ANTHROPIC_API_KEY")
+            model = env_first("EDIT_JUDGE_MODEL", default="anthropic/claude-haiku-5.5")
         timeout = env_float("EDIT_JUDGE_TIMEOUT_S", 120.0)
         # 6 images + up to 4 defects + 3 instructions routinely exceed 1200
         # completion tokens on DeepSeek V4.1 Flash (measured 2026-11-29); 2048
@@ -142,12 +162,30 @@ def llm_config(stage: str = "editor") -> LLMConfig:
         max_tokens = env_int("EDIT_JUDGE_MAX_TOKENS", 2048)
         temperature = env_float("EDIT_JUDGE_TEMPERATURE", 0.0)
     else:
-        base = env_first(
-            "EDIT_LLM_BASE_URL", "DEEPSEEK_BASE_URL", default="https://api.deepseek.com"
-        )
-        key = env_first("EDIT_LLM_API_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY")
-        # deepseek-flash is DeepSeek-V4.1-Flash; deepseek-chat/reasoner retired 2026-07-24.
-        model = env_first("EDIT_LLM_MODEL", "DEEPSEEK_MODEL", default="deepseek-flash")
+        if env("EDIT_LLM_API_KEY"):
+            base = env_first(
+                "EDIT_LLM_BASE_URL", "JARVISLABS_BASE_URL", "DEEPSEEK_BASE_URL",
+                default="https://models.jarvislabs.net/v1",
+            )
+            key = env("EDIT_LLM_API_KEY")
+            model = env_first("EDIT_LLM_MODEL", "JARVISLABS_MODEL", "DEEPSEEK_MODEL", default="deepseek-v4.1-flash-1017")
+        elif env("DEEPSEEK_API_KEY"):
+            base = env_first("EDIT_LLM_BASE_URL", "DEEPSEEK_BASE_URL", default="https://api.deepseek.com")
+            key = env("DEEPSEEK_API_KEY")
+            model = env_first("EDIT_LLM_MODEL", "DEEPSEEK_MODEL", default="deepseek-flash")
+        elif env("JARVISLABS_API_KEY"):
+            base = env_first("EDIT_LLM_BASE_URL", "JARVISLABS_BASE_URL", default="https://models.jarvislabs.net/v1")
+            key = env("JARVISLABS_API_KEY")
+            model = env_first("EDIT_LLM_MODEL", "JARVISLABS_MODEL", default="deepseek-v4.1-flash-1017")
+        elif env("OPENROUTER_API_KEY"):
+            base = env_first("EDIT_LLM_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
+            key = env("OPENROUTER_API_KEY")
+            model = env_first("EDIT_LLM_MODEL", default="deepseek/deepseek-v4.1-flash-1017")
+        else:
+            base = env_first("EDIT_LLM_BASE_URL", "DEEPSEEK_BASE_URL", default="https://api.deepseek.com")
+            key = ""
+            # deepseek-flash is DeepSeek-V4.1-Flash; deepseek-chat/reasoner retired 2026-07-24.
+            model = env_first("EDIT_LLM_MODEL", "DEEPSEEK_MODEL", default="deepseek-flash")
         timeout = env_float("EDIT_LLM_TIMEOUT_S", 120.0)
         max_tokens = env_int("EDIT_LLM_MAX_TOKENS", 4096)
         temperature = env_float("EDIT_LLM_TEMPERATURE", 0.7)

@@ -179,3 +179,58 @@ def test_deepseek_default_model_is_not_the_retired_one(monkeypatch):
     assert config_module.DEEPSEEK_MODEL != "deepseek-chat"
     assert config_module.DEEPSEEK_MODEL == "deepseek-v4.1-flash-1017"
     assert config_module.JARVISLABS_MODEL == "deepseek-v4.1-flash-1017"
+
+
+def test_v3_and_check_pass_prompts_do_not_receive_v2_relativsauce_schema(monkeypatch, fake_httpx):
+    from backend.taste.icl import (
+        CHECK_PASS_LLM_SYSTEM_PROMPT,
+        RELATIVSAUCE_SYSTEM_PROMPT,
+        SELECTION_PROMPT_MARKER,
+        V3_SYSTEM_PROMPT,
+    )
+
+    chain = _reload(monkeypatch, {"JARVISLABS_API_KEY": "placeholder-jarvislabs"})
+    chain.call_with_fallback(f"{SELECTION_PROMPT_MARKER}\nCANDIDATES (1):\n[1] t=0-20s")
+    assert fake_httpx.payloads[0]["json"]["messages"][0]["content"] == V3_SYSTEM_PROMPT
+
+    chain.call_with_fallback('CLIP TO CHECK:\n{"verdict": "pass", "suggested_start": null}')
+    assert fake_httpx.payloads[1]["json"]["messages"][0]["content"] == CHECK_PASS_LLM_SYSTEM_PROMPT
+
+    chain.call_with_fallback("NICHE: podcast\nTRANSCRIPT:\nL0000|0.000|A|Hello")
+    assert fake_httpx.payloads[2]["json"]["messages"][0]["content"] == RELATIVSAUCE_SYSTEM_PROMPT
+
+
+def test_editor_config_prefers_jarvislabs_over_openrouter_without_deepseek_url_mismatch(monkeypatch, tmp_path):
+    import engine_config
+
+    monkeypatch.setattr(engine_config, "_DOTENV_LOADED", True)
+    for key in (
+        "EDIT_LLM_API_KEY", "EDIT_LLM_BASE_URL", "EDIT_LLM_MODEL",
+        "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
+        "JARVISLABS_API_KEY", "JARVISLABS_BASE_URL", "JARVISLABS_MODEL",
+        "OPENROUTER_API_KEY", "OPENROUTER_BASE_URL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    monkeypatch.setenv("JARVISLABS_API_KEY", "jl-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    cfg = engine_config.llm_config("editor")
+    assert cfg.api_key == "jl-key"
+    assert cfg.base_url == "https://models.jarvislabs.net/v1"
+    assert cfg.model == "deepseek-v4.1-flash-1017"
+
+    monkeypatch.delenv("JARVISLABS_API_KEY")
+    cfg_or = engine_config.llm_config("editor")
+    assert cfg_or.api_key == "or-key"
+    assert cfg_or.base_url == "https://openrouter.ai/api/v1"
+    assert cfg_or.model == "deepseek/deepseek-v4.1-flash-1017"
+
+    env_file = tmp_path / ".env"
+    env_server = tmp_path / ".env.server"
+    env_file.write_text("JARVISLABS_MODEL=from-env\n", encoding="utf-8")
+    env_server.write_text("JARVISLABS_API_KEY=from-server\nJARVISLABS_MODEL=from-server\n", encoding="utf-8")
+    monkeypatch.delenv("JARVISLABS_MODEL", raising=False)
+    engine_config.load_dotenv(env_file)
+    engine_config.load_dotenv(env_server)
+    assert engine_config.os.environ["JARVISLABS_API_KEY"] == "from-server"
+    assert engine_config.os.environ["JARVISLABS_MODEL"] == "from-env"

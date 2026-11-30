@@ -165,26 +165,30 @@ def _build_claude_callable() -> Optional[Callable[[str], str]]:
         import httpx
         max_out = cost_control.LLM_MAX_OUTPUT_TOKENS
         # All approved providers share the exact stable calibration instructions.
-        from ..taste.icl import RELATIVSAUCE_SYSTEM_PROMPT
-        system_prompt = RELATIVSAUCE_SYSTEM_PROMPT
+        from ..taste.icl import select_system_prompt
+        system_prompt = select_system_prompt(prompt)
         candidate_models = ["claude-haiku-5-5"]
 
         last_error = None
         for current_model in candidate_models:
             try:
                 print(f"[Claude] Calling Anthropic API with model: {current_model}...")
+                system_payload = (
+                    [{
+                        "type": "text",
+                        "text": system_prompt,
+                        "cache_control": {"type": "ephemeral"},
+                    }]
+                    if len(system_prompt) >= 2000
+                    else system_prompt
+                )
                 with httpx.Client(timeout=90.0, trust_env=False) as client:
                     payload = {
                         "model": current_model,
                         "max_tokens": max_out,
-                        # The master V2 prompt is identical across videos. Mark
-                        # only this stable system block cacheable; the transcript
-                        # remains a normal request-specific user message.
-                        "system": [{
-                            "type": "text",
-                            "text": system_prompt,
-                            "cache_control": {"type": "ephemeral"},
-                        }],
+                        # Cache only the long V2 master prompt; short stage-specific
+                        # system prompts (V3 / check-pass) are sent as plain text.
+                        "system": system_payload,
                         "messages": [{"role": "user", "content": prompt}],
                     }
                     r = client.post(
@@ -253,7 +257,7 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
     """
     if not (JARVISLABS_API_KEY and JARVISLABS_BASE_URL and JARVISLABS_MODEL):
         return None
-    from ..taste.icl import RELATIVSAUCE_SYSTEM_PROMPT
+    from ..taste.icl import select_system_prompt
 
     endpoint = JARVISLABS_BASE_URL.rstrip("/")
     if not endpoint.endswith("/chat/completions"):
@@ -270,7 +274,7 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
             "messages": [
-                {"role": "system", "content": RELATIVSAUCE_SYSTEM_PROMPT},
+                {"role": "system", "content": select_system_prompt(prompt)},
                 {"role": "user", "content": prompt},
             ],
         }

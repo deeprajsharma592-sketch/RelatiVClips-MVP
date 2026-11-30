@@ -717,6 +717,41 @@ def build_selection_prompt_v3(
     return "\n".join(parts)
 
 
+V3_SYSTEM_PROMPT = (
+    "You are RelatiV's short-form clip taste selector. "
+    "Follow the hard rules and strict JSON output schema in the user prompt exactly. "
+    "Return valid, complete JSON only — no prose, no markdown fences, and keep text fields concise."
+)
+CHECK_PASS_LLM_SYSTEM_PROMPT = (
+    "You are a viral short-form video editor doing quality control. "
+    "Follow the JSON output schema in the user prompt exactly. "
+    "Return valid JSON only — no prose, no markdown fences."
+)
+GENERIC_JSON_SYSTEM_PROMPT = (
+    "You are RelatiV's short-form video editor. "
+    "Follow the instructions and JSON schema in the user prompt exactly. "
+    "Return valid JSON only — no prose, no markdown fences."
+)
+
+
+def select_system_prompt(user_prompt: str) -> str:
+    """Choose the system prompt whose JSON schema matches ``user_prompt``.
+
+    Prevents the V2 ``RelatiVSauce.md`` line-ID/clips contract from contradicting
+    V3 (``selection-v3`` ``picks``), check-pass (``verdict``), or legacy JSON prompts.
+    """
+    text = user_prompt or ""
+    if SELECTION_PROMPT_MARKER in text:
+        return V3_SYSTEM_PROMPT
+    if "CLIP TO CHECK:" in text or ('"verdict"' in text and '"suggested_start"' in text):
+        return CHECK_PASS_LLM_SYSTEM_PROMPT
+    if "TRANSCRIPT:\n" in text or re.search(r"^L\d{4}\|", text, re.MULTILINE):
+        return RELATIVSAUCE_SYSTEM_PROMPT
+    if any(marker in text for marker in ("Return JSON:", "Output JSON:", "Return STRICT JSON", "Return a JSON")):
+        return GENERIC_JSON_SYSTEM_PROMPT
+    return RELATIVSAUCE_SYSTEM_PROMPT
+
+
 def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> List[Dict]:
 
     """Translate the V2 line-id schema into timestamped pipeline candidates."""

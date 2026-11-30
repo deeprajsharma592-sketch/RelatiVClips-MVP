@@ -288,8 +288,8 @@ def director_generate(prompt, provider_override=None):
             return text, provider
     except Exception:
         log.warning("Taste providers unavailable; trying compatible endpoint")
-    from .icl import RELATIVSAUCE_SYSTEM_PROMPT
-    text = compatible_generate(RELATIVSAUCE_SYSTEM_PROMPT + "\n\n" + prompt)
+    from .icl import select_system_prompt
+    text = compatible_generate(select_system_prompt(prompt) + "\n\n" + prompt)
     return text, "scout-compatible" if text else None
 
 

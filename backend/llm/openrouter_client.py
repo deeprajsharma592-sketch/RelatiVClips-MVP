@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import httpx
 
-from ..taste.icl import RELATIVSAUCE_SYSTEM_PROMPT
+from ..taste.icl import select_system_prompt
 from ..utils.config import OPENROUTER_API_KEY, OPENROUTER_BASE_URL
 
 
@@ -21,19 +21,20 @@ def is_openrouter_available() -> bool:
     return bool(OPENROUTER_API_KEY)
 
 
-def _generate(prompt: str, *, model: str, max_tokens: int = 3000, timeout_s: float = 120.0) -> str:
+def _generate(prompt: str, *, model: str, max_tokens: int | None = None, timeout_s: float = 120.0) -> str:
     if not OPENROUTER_API_KEY:
         raise RuntimeError("OPENROUTER_API_KEY not set")
     if model not in ALLOWED_MODELS:
         raise RuntimeError(f"Unapproved OpenRouter model: {model}")
+    from . import cost_control
 
     payload = {
         "model": model,
-        "max_tokens": max_tokens,
+        "max_tokens": max_tokens or cost_control.LLM_MAX_OUTPUT_TOKENS,
         "temperature": 0.2,
         "response_format": {"type": "json_object"},
         "messages": [
-            {"role": "system", "content": RELATIVSAUCE_SYSTEM_PROMPT},
+            {"role": "system", "content": select_system_prompt(prompt)},
             {"role": "user", "content": prompt},
         ],
     }
@@ -68,10 +69,10 @@ def _generate(prompt: str, *, model: str, max_tokens: int = 3000, timeout_s: flo
     return content
 
 
-def generate_haiku(prompt: str, max_tokens: int = 3000) -> str:
+def generate_haiku(prompt: str, max_tokens: int | None = None) -> str:
     return _generate(prompt, model=OPENROUTER_HAIKU_MODEL, max_tokens=max_tokens)
 
 
-def generate_deepseek(prompt: str, max_tokens: int = 3000) -> str:
+def generate_deepseek(prompt: str, max_tokens: int | None = None) -> str:
     return _generate(prompt, model=OPENROUTER_DEEPSEEK_MODEL, max_tokens=max_tokens)
 
