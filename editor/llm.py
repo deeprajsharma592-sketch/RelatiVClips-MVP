@@ -50,7 +50,11 @@ class LLMClient:
         self.config = config or engine_config.llm_config("editor")
         self.max_retries = max_retries
         # Editor: none (block selection only). Judge: low (compares frames).
-        self.reasoning_effort = engine_config.reasoning_effort(self.config.stage)
+        self.reasoning_effort = (
+            engine_config.env("EDIT_LLM_REASONING_EFFORT", default="low")
+            if self.config.stage == "editor"
+            else engine_config.reasoning_effort(self.config.stage)
+        )
         # ``reasoning_effort`` is a DeepSeek/Jarvislabs OpenAI-compatible field.
         # OpenRouter and unknown gateways may reject it; skip it there so an
         # existing judge/editor endpoint keeps working unchanged. Override with
@@ -110,6 +114,12 @@ class LLMClient:
                     json=payload,
                     timeout=self.config.timeout_s,
                 )
+                if resp.status_code == 400 and "reasoning_effort" in payload:
+                    payload.pop("reasoning_effort")
+                    resp = requests.post(
+                        self.config.endpoint, headers=headers, json=payload,
+                        timeout=self.config.timeout_s,
+                    )
             except Exception as exc:  # network error
                 last_error = f"{type(exc).__name__}: {exc}"
                 time.sleep(min(8.0, 1.5 * attempt))

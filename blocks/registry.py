@@ -240,6 +240,7 @@ def render_block(effect: Mapping[str, Any], ctx: RenderContext) -> BlockResult:
     start = float(effect.get("start", 0.0))
     end = float(effect.get("end", start + 0.5))
     warnings: list[str] = []
+    duration = round(max(0.1, end - start), 4)
 
     common = {
         "ID": effect_id,
@@ -252,7 +253,7 @@ def render_block(effect: Mapping[str, Any], ctx: RenderContext) -> BlockResult:
         built = _render_captions(effect_id, params, start, end, ctx)
         return BlockResult(
             html=built["html"],
-            meta={"start": start, "groups": built["groups"], "source": SOURCE_SELECTOR},
+            meta={"duration": duration, "start": start, "groups": built["groups"], "source": SOURCE_SELECTOR},
             warnings=built["warnings"],
         )
 
@@ -263,11 +264,11 @@ def render_block(effect: Mapping[str, Any], ctx: RenderContext) -> BlockResult:
         # data-motion-blur), triggered from compose.py; no extra markup here.
         return BlockResult(
             html=fragment.strip(),
-            meta={"start": start, "source": SOURCE_SELECTOR},
+            meta={"duration": duration, "start": start, "source": "#a-roll-shake"},
         )
 
     if block == "zoom":
-        return BlockResult(html=fragment.strip(), meta={"start": start, "source": SOURCE_SELECTOR})
+        return BlockResult(html=fragment.strip(), meta={"duration": duration, "start": start, "source": "#a-roll-zoom"})
 
     if block == "sfx":
         asset_id = str(params.get("asset_id", ""))
@@ -283,7 +284,7 @@ def render_block(effect: Mapping[str, Any], ctx: RenderContext) -> BlockResult:
                 {**common, "ASSET": rel, "GAIN": _num(gain), "FADE_OUT": fade_out},
                 where=block,
             ),
-            meta={"start": start},
+            meta={"duration": duration, "start": start},
         )
 
     if block == "popup":
@@ -308,7 +309,7 @@ def render_block(effect: Mapping[str, Any], ctx: RenderContext) -> BlockResult:
                 },
                 where=block,
             ),
-            meta={"start": start},
+            meta={"duration": duration, "start": start},
         )
 
     raise KeyError(f"no renderer for block '{block}'")

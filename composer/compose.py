@@ -369,7 +369,7 @@ def _render_index(
         background: #000;
         font-family: Inter, sans-serif;
       }}
-      #a-roll {{
+      #a-roll-zoom, #a-roll-shake, #a-roll {{
         position: absolute;
         inset: 0;
         width: 100%;
@@ -389,6 +389,7 @@ def _render_index(
       data-height="{CANVAS_H}"
       data-fps="{fps}"{blur_attr}
     >
+      <div id="a-roll-zoom"><div id="a-roll-shake">
       <video
         id="a-roll"
         class="clip"
@@ -398,6 +399,7 @@ def _render_index(
         data-duration="{duration_attr}"
 {audio_attr}
       ></video>
+      </div></div>
 {_indent(markup, 6)}
     </div>
     <script>

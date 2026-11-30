@@ -6,7 +6,7 @@
 window.HF_BLOCKS = window.HF_BLOCKS || {};
 window.HF_BLOCKS.shake = function (tl, id, p, meta) {
   var target = meta.source;
-  var dur = Math.max(0.08, meta.duration);
+  var dur = Math.max(0.08, Number.isFinite(meta.duration) ? meta.duration : 0.5);
   var intensity = p.intensity == null ? 0.5 : p.intensity;
   var freq = p.frequency == null ? 6 : p.frequency;
   var decay = p.decay == null ? 0.6 : p.decay;
@@ -40,6 +40,6 @@ window.HF_BLOCKS.shake = function (tl, id, p, meta) {
   }
   keyframes.push({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, duration: 0.001, ease: "none" });
 
-  tl.set(target, { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, transformOrigin: "50% 50%" }, 0);
+  tl.set(target, { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, transformOrigin: "50% 50%" }, meta.start);
   tl.to(target, { keyframes: keyframes }, meta.start);
 };

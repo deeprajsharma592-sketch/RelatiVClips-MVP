@@ -188,3 +188,24 @@ def test_style_and_temperature_are_plumbed(story_plan, transcript):
     assert result.ok
     assert result.temperature == 1.1
     assert "STYLE DIRECTION: chaotic" in client.calls[0][1]["content"]
+
+
+def test_reasoning_effort_400_retries_without_field(monkeypatch):
+    from types import SimpleNamespace
+    import engine_config
+    from editor import llm
+    sent = []
+    def post(*args, **kwargs):
+        sent.append(dict(kwargs['json']))
+        if len(sent) == 1:
+            return SimpleNamespace(status_code=400, text='unsupported reasoning_effort')
+        return SimpleNamespace(status_code=200, json=lambda: {
+            'choices': [{'message': {'content': '{}'}}], 'usage': {}})
+    monkeypatch.setenv('EDIT_LLM_REASONING_EFFORT', 'low')
+    monkeypatch.setattr(llm, '_import_requests', lambda: SimpleNamespace(post=post))
+    client = llm.LLMClient(engine_config.LLMConfig(stage='editor', api_key='test',
+                           base_url='http://localhost', model='glm-5.3-flash'), max_retries=1)
+    assert client.chat([]).text == '{}'
+    assert sent[0]['reasoning_effort'] == 'low'
+    assert 'reasoning_effort' not in sent[1]
+    assert sent[0]['max_tokens'] == sent[1]['max_tokens']

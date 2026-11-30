@@ -35,7 +35,8 @@
       "enum": [
         "bottom",
         "top",
-        "center"
+        "center",
+        "seam"
       ],
       "default": "bottom"
     },
