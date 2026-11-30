@@ -67,7 +67,11 @@ if [[ -n "${DISK:-}" ]]; then
 fi
 
 # Secrets present (names only — never print values)
-[[ -f .env.server ]] && pass ".env.server present" || warn ".env.server missing"
+if (( BARE )); then
+  [[ -f .env ]] && pass ".env present (bare runtime)" || warn ".env missing"
+else
+  [[ -f .env.server ]] && pass ".env.server present" || warn ".env.server missing"
+fi
 [[ -f .env ]] && pass ".env present" || warn ".env missing"
 
 say "${DIM}────────────────────────────────────────${RESET}"

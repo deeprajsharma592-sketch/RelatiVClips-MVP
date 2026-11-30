@@ -17,7 +17,7 @@ import logging
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,6 +73,9 @@ async def get_optional_current_user(
 
 
 class FeedbackSubmissionIn(BaseModel):
+    # `model_version` is a domain field; silence pydantic's model_* namespace warning.
+    model_config = ConfigDict(protected_namespaces=())
+
     event_type: str = Field(
         ...,
         description="Event type: like | unlike | dislike | undislike | download | dismiss_popup",
