@@ -131,7 +131,9 @@ def _parse_response(text: str) -> list:
         if not isinstance(c, dict):
             continue
         try:
+            from ..taste.selector import story_metadata
             normalized.append({
+                **story_metadata(c),
                 "start": float(c.get("start", 0)),
                 "end": float(c.get("end", c.get("start", 0) + 15)),
                 "viral_title": str(c.get("viral_title", ""))[:100],
@@ -169,3 +171,13 @@ def select_clips_with_deepseek(
     except Exception as e:
         log.warning(f"DeepSeek API call failed: {e}")
     return None if fallback_to_energy else {"clips": []}
+
+
+def compatible_generate(prompt: str) -> str:
+    """Dynamic scout/DeepSeek/editor configuration; no key means offline mode."""
+    import engine_config
+    from judge.llm_vision import VisionClient
+    config = engine_config.llm_config("scout")
+    if not config.configured or engine_config.env_bool("EDIT_MOCK"):
+        return ""
+    return VisionClient(config).chat([{"role": "user", "content": prompt}]).text

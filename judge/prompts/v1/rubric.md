@@ -73,3 +73,11 @@ Higher is always better, including `overload` (10 means nothing is overloaded).
 - Never invent frames you were not shown. If a dimension cannot be judged from
   the frames, score it 5 and say what is missing.
 - Do not reward the presence of an effect. Reward the effect landing on a beat.
+
+Inspect framing QA and all supplied frames for twin/duplicate stacked panels,
+clipped foreheads/faces, black frames, subtitle/UI collisions and dead space.
+Repeated frames may indicate freezing but still images alone cannot prove it.
+Include concrete framing fixes in critique; penalize readability for collisions.
+Compare the story plan with the transcript: the first 0–2s must grab attention,
+cuts must preserve meaning, and the payoff must land without trailing filler.
+Judge EDL pacing by its relationship to actual spoken beats.

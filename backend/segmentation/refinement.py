@@ -162,9 +162,12 @@ def ensure_payoff_included(
         if u.start < start or (u.end - start) > max_duration_s:
             continue
         u_clean = re.sub(r"[^\w\s]", "", u.text.lower())
+        if clean_payoff in u_clean:
+            # Exact spoken payoff is the ending; discard post-punch spillover.
+            return u.end
         u_words = set(u_clean.split())
         match_count = sum(1 for w in payoff_words if w in u_words)
-        if match_count >= min(3, len(payoff_words)):
+        if match_count >= min(3, len(payoff_words)) and best_matching_unit_end is None:
             best_matching_unit_end = u.end
 
     if best_matching_unit_end and best_matching_unit_end > end:
@@ -176,6 +179,7 @@ def ensure_payoff_included(
 def refine_clip_candidate(
     candidate: Dict[str, Any],
     units: List[NarrativeUnit],
+    llm_callable=None,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """
     Runs complete boundary refinement pipeline on a candidate from LLM:
@@ -229,4 +233,9 @@ def refine_clip_candidate(
     refined["snapped_text"] = combined_text
     refined["included_units_count"] = len(included_units)
 
+    if llm_callable:
+        from .check_pass import run_clip_check_pass
+        passed, refined = run_clip_check_pass(refined, units, llm_callable=llm_callable)
+        if not passed:
+            return None, "LLM boundary verification failed"
     return refined, None

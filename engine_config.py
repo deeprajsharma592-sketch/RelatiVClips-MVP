@@ -28,7 +28,7 @@ def load_dotenv(path: Path | None = None) -> None:
     env_path = path or REPO_ROOT / ".env"
     if not env_path.exists():
         return
-    allowed_prefixes = ("EDIT_", "DEEPSEEK_", "OPENROUTER_", "ANTHROPIC_", "JARVISLABS_")
+    allowed_prefixes = ("CRITIC_", "SCOUT_", "EDIT_", "DEEPSEEK_", "OPENROUTER_", "ANTHROPIC_", "JARVISLABS_")
     for raw in env_path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -107,7 +107,23 @@ def llm_config(stage: str = "editor") -> LLMConfig:
     model. Both are plain OpenAI-compatible base URLs, so a different provider
     (vLLM, Together, Fireworks, a local llama.cpp server) is a config change.
     """
-    if stage == "judge":
+    if stage in {"critic", "scout"}:
+        prefix = stage.upper() + "_LLM_"
+        if stage == "scout" and env("DEEPSEEK_API_KEY"):
+            fallback_base = env("DEEPSEEK_BASE_URL") or "https://api.deepseek.com"
+            fallback_key = env("DEEPSEEK_API_KEY")
+            fallback_model = env("DEEPSEEK_MODEL") or "deepseek-flash"
+        else:
+            fallback_base = env("EDIT_LLM_BASE_URL") or "https://models.jarvislabs.net/v1"
+            fallback_key = env_first("EDIT_LLM_API_KEY", "JARVISLABS_API_KEY")
+            fallback_model = (env("EDIT_LLM_MODEL") if stage == "scout" else "") or "deepseek-v4.1-flash-1017"
+        base = env(prefix + "BASE_URL") or fallback_base
+        key = env(prefix + "API_KEY") or fallback_key
+        model = env(prefix + "MODEL") or fallback_model
+        timeout = env_float(prefix + "TIMEOUT_S", 120.0)
+        max_tokens = env_int(prefix + "MAX_TOKENS", 4096)
+        temperature = env_float(prefix + "TEMPERATURE", 0.0)
+    elif stage == "judge":
         base = env_first(
             "EDIT_JUDGE_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1"
         )
@@ -149,7 +165,7 @@ def mock_mode(stage: str = "editor") -> bool:
     return not llm_config(stage).configured
 
 
-_DEFAULT_REASONING = {"editor": "none", "judge": "low"}
+_DEFAULT_REASONING = {"editor": "none", "judge": "low", "critic": "low", "scout": "none"}
 _VALID_REASONING = {"none", "minimal", "low", "medium", "high"}
 
 
@@ -163,7 +179,9 @@ def reasoning_effort(stage: str = "editor") -> str:
     override; unknown values fall back to the stage default.
     """
     default = _DEFAULT_REASONING.get(stage, "none")
-    if stage == "judge":
+    if stage in {"critic", "scout"}:
+        raw = env(stage.upper() + "_LLM_REASONING_EFFORT", default)
+    elif stage == "judge":
         raw = env("EDIT_JUDGE_REASONING_EFFORT", default)
     else:
         raw = env("EDIT_LLM_REASONING_EFFORT", default)
@@ -185,6 +203,8 @@ class Settings:
     render_workers: int = 1
     default_variants: int = 6
     max_render_workers: int = 2
+    critic_enabled: bool = True
+    critic_max_loops: int = 2
     extra: Mapping[str, str] = field(default_factory=dict)
 
     def ensure_dirs(self) -> None:
@@ -215,6 +235,8 @@ def settings() -> Settings:
         render_workers=env_int("EDIT_RENDER_WORKERS", 1),
         default_variants=env_int("EDIT_DEFAULT_VARIANTS", 6),
         max_render_workers=env_int("EDIT_MAX_RENDER_WORKERS", 2),
+        critic_enabled=env_bool("CRITIC_ENABLED", True),
+        critic_max_loops=max(0, min(5, env_int("CRITIC_MAX_LOOPS", 2))),
     )
 
 
