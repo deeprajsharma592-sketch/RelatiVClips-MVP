@@ -377,12 +377,39 @@ const COLLECTIONS: Array<{ id: AdminCollection | "overview"; label: string; icon
 type AdminView = AdminCollection | "overview" | "outreach" | "feedback";
 
 const NAV_SECTIONS: Array<{ label: string; items: Array<{ id: AdminView; label: string; icon: typeof Gauge }> }> = [
-  { label: "PLATFORM DATA", items: COLLECTIONS.map(({ id, label, icon }) => ({ id: id as AdminView, label, icon })) },
+  {
+    label: "CONTROL ROOM",
+    items: [
+      { id: "overview", label: "Overview", icon: Gauge },
+      { id: "users", label: "Accounts", icon: Users },
+      { id: "system", label: "System & spend", icon: Cpu },
+      { id: "audit_logs", label: "Audit logs", icon: ShieldCheck },
+    ],
+  },
   {
     label: "GROWTH",
     items: [
-      { id: "outreach", label: "Outreach", icon: Send },
+      { id: "outreach", label: "Outreach Agent", icon: Send },
       { id: "feedback", label: "User feedback", icon: MessageSquareQuote },
+    ],
+  },
+  {
+    label: "PIPELINE",
+    items: [
+      { id: "jobs", label: "Processing jobs", icon: Activity },
+      { id: "clip_failures", label: "Failure reasons", icon: AlertTriangle },
+      { id: "clips", label: "Generated clips", icon: Film },
+      { id: "clip_ratings", label: "Clip ratings", icon: ThumbsUp },
+    ],
+  },
+  {
+    label: "MARKETPLACE",
+    items: [
+      { id: "campaigns", label: "Campaigns", icon: Layers3 },
+      { id: "submissions", label: "Clip submissions", icon: BriefcaseBusiness },
+      { id: "brand_contacts", label: "Brand contacts", icon: Mail },
+      { id: "quotes", label: "Campaign quotes", icon: WalletCards },
+      { id: "applications", label: "Clipper applications", icon: FileText },
     ],
   },
 ];
@@ -450,7 +477,7 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
       <div className={styles.sideBrand}><span className={styles.logoMark}>R</span><span>RelatiV<small>CONTROL ROOM</small></span></div>
       {NAV_SECTIONS.map((section) => <div key={section.label}>
         <div className={styles.sideSection}>{section.label}</div>
-        <nav className={styles.sideNav} aria-label={section.label === "GROWTH" ? "Growth sections" : "Admin sections"}>{section.items.map(({ id, label, icon: Icon }) => <button key={id} className={`${styles.navItem} ${activeView === id ? styles.navActive : ""}`} onClick={() => onView(id)}><Icon size={17} />{label}{id === "jobs" && data.jobs.active_now > 0 && <span className={styles.navCount}>{data.jobs.active_now}</span>}{id === "outreach" && <span className={styles.navCount}>new</span>}</button>)}</nav>
+        <nav className={styles.sideNav} aria-label={section.label === "GROWTH" ? "Growth sections" : "Admin sections"}>{section.items.map(({ id, label, icon: Icon }) => <button key={id} className={`${styles.navItem} ${activeView === id ? styles.navActive : ""}`} onClick={() => onView(id)}><Icon size={17} />{label}{id === "jobs" && data.jobs.active_now > 0 && <span className={styles.navCount}>{data.jobs.active_now}</span>}</button>)}</nav>
       </div>)}
       <div className={styles.sidebarBottom}>
         <Link className={styles.studioLink} href="/dashboard"><Film size={15} />Open creator studio<ArrowUpRight size={13} /></Link>

@@ -74,6 +74,7 @@ def _campaign_dict(campaign: OutreachCampaignModel) -> dict[str, Any]:
         "ideal_customer": campaign.ideal_customer,
         "offer": campaign.offer,
         "tone": campaign.tone,
+        "message_format": campaign.message_format,
         "status": campaign.status,
         "created_at": _iso(campaign.created_at),
         "updated_at": _iso(campaign.updated_at),
@@ -178,6 +179,7 @@ class CampaignIn(BaseModel):
     ideal_customer: str = Field(default="", max_length=4000)
     offer: str = Field(default="", max_length=4000)
     tone: str = Field(default="direct, warm, specific", max_length=40)
+    message_format: str = Field(default="", max_length=8000)
 
 
 class CampaignPatch(BaseModel):
@@ -186,6 +188,7 @@ class CampaignPatch(BaseModel):
     ideal_customer: Optional[str] = None
     offer: Optional[str] = None
     tone: Optional[str] = None
+    message_format: Optional[str] = None
     status: Optional[str] = None
 
 
@@ -215,6 +218,7 @@ async def create_campaign(
         ideal_customer=body.ideal_customer.strip(),
         offer=body.offer.strip(),
         tone=body.tone.strip() or "direct, warm, specific",
+        message_format=body.message_format.strip(),
     )
     session.add(campaign)
     await session.commit()
@@ -232,7 +236,7 @@ async def update_campaign(
     campaign = await session.get(OutreachCampaignModel, campaign_id)
     if not campaign:
         raise HTTPException(status_code=404, detail="Campaign not found")
-    for field in ("name", "goal", "ideal_customer", "offer", "tone", "status"):
+    for field in ("name", "goal", "ideal_customer", "offer", "tone", "message_format", "status"):
         value = getattr(body, field)
         if value is not None:
             setattr(campaign, field, value.strip() if isinstance(value, str) else value)

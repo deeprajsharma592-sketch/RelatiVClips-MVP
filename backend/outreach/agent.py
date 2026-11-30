@@ -21,6 +21,7 @@ Rules:
 - Write one concise cold email to the creator. 90-160 words.
 - Use only the facts supplied. Never invent a compliment, case study, metric, customer, or product capability.
 - Reference at most one specific recent video if it is supplied.
+- If a "message_format" is supplied in the facts, follow that exact structure (sections, order, CTA) while keeping every other rule.
 - Be direct, warm, and useful. No hype, no "I hope this finds you well", no emoji.
 - Offer a concrete next step: permission to send one sample clip.
 - Do not mention AI, automation, or that this email was generated.
@@ -72,6 +73,7 @@ def build_messages(campaign: dict[str, Any], lead: dict[str, Any]) -> list[dict[
             "ideal_customer": campaign.get("ideal_customer", ""),
             "offer": campaign.get("offer", ""),
             "tone": campaign.get("tone", ""),
+            "message_format": campaign.get("message_format", ""),
         },
         "creator": {
             "name": lead.get("name", ""),

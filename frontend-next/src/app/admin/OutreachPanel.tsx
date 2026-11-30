@@ -32,6 +32,7 @@ import {
   saveOutreachKeys,
   sendFeedbackRequests,
   testOutreachKeys,
+  updateCampaign,
   updateDraft,
   type FeedbackRequestRow,
   type OutreachCampaign,
@@ -132,7 +133,7 @@ function KeyVault({ status, onChange }: { status: OutreachKeysStatus | null; onC
 
   return <section className={styles.outreachCard}>
     <div className={styles.outreachCardHead}>
-      <div><p className={styles.eyebrow}>Runtime key vault</p><h2>DeepSeek fallback pool</h2><p>Paste 2–3 keys. They are tried in order and the next key takes over on failure. Keys live in backend memory for 12 hours — never in the database, files, or logs.</p></div>
+      <div><p className={styles.eyebrow}>Agent setup</p><h2>Model pool (DeepSeek / Claude / any OpenAI-compatible)</h2><p>Paste 2–3 keys. They are tried in order and the next key takes over on failure. Point Base URL + Model at any provider — e.g. a free Claude route via an OpenAI-compatible gateway. Keys live in backend memory for 12 hours — never in the database, files, or logs.</p></div>
       <span className={`${styles.outreachPill} ${status?.configured ? styles.outreachPillOk : ""}`}><KeyRound size={13} />{status?.configured ? `${status.keys.length} loaded` : "Not loaded"}</span>
     </div>
     <div className={styles.outreachGrid}>
@@ -189,8 +190,9 @@ export default function OutreachPanel({ section }: { section: "outreach" | "feed
   const [busy, setBusy] = useState(false);
 
   const [showCampaignForm, setShowCampaignForm] = useState(false);
-  const [campaignDraft, setCampaignDraft] = useState({ name: "", goal: "", ideal_customer: "", offer: "", tone: "direct, warm, specific" });
+  const [campaignDraft, setCampaignDraft] = useState({ name: "", goal: "", ideal_customer: "", offer: "", tone: "direct, warm, specific", message_format: "" });
   const [leadText, setLeadText] = useState("");
+  const [formatDraft, setFormatDraft] = useState<string | null>(null);
   const [feedbackEmails, setFeedbackEmails] = useState("");
   const [feedbackNote, setFeedbackNote] = useState("");
   const [feedbackAll, setFeedbackAll] = useState(true);
@@ -248,7 +250,7 @@ export default function OutreachPanel({ section }: { section: "outreach" | "feed
       const created = await createCampaign(campaignDraft);
       setCampaigns((current) => [created.campaign, ...current]);
       setSelectedCampaign(created.campaign.id);
-      setCampaignDraft({ name: "", goal: "", ideal_customer: "", offer: "", tone: "direct, warm, specific" });
+      setCampaignDraft({ name: "", goal: "", ideal_customer: "", offer: "", tone: "direct, warm, specific", message_format: "" });
       setShowCampaignForm(false);
       setNotice({ kind: "ok", text: "Campaign created." });
     });
@@ -345,7 +347,7 @@ export default function OutreachPanel({ section }: { section: "outreach" | "feed
 
   return <div className={styles.outreachShell}>
     <header className={styles.outreachHead}>
-      <div><p className={styles.eyebrow}>Founder-led growth</p><h1>Outreach</h1><p>Find creator fit, generate one specific email, review it, then export approved messages. Nothing sends without approval.</p></div>
+      <div><p className={styles.eyebrow}>Founder-led growth</p><h1>Outreach Agent</h1><p>Your DeepSeek (or any OpenAI-compatible) agent: load keys, define the format, import creators, review drafts. Nothing sends without approval.</p></div>
       <div className={styles.outreachStats}>
         <span><b>{overview?.counts.leads || 0}</b> leads</span>
         <span><b>{overview?.counts.drafts_pending || 0}</b> pending</span>
@@ -375,13 +377,19 @@ export default function OutreachPanel({ section }: { section: "outreach" | "feed
         <label className={styles.outreachField}><span>Ideal customer</span><textarea rows={2} value={campaignDraft.ideal_customer} onChange={(event) => setCampaignDraft({ ...campaignDraft, ideal_customer: event.target.value })} placeholder="English-speaking interview creators, 5K–100K subscribers, 20+ minute episodes, at least twice monthly." /></label>
         <label className={styles.outreachField}><span>Offer</span><textarea rows={2} value={campaignDraft.offer} onChange={(event) => setCampaignDraft({ ...campaignDraft, offer: event.target.value })} placeholder="We turn one recent episode into 5 ready-to-post clips. First sample is free." /></label>
         <label className={styles.outreachField}><span>Goal</span><input value={campaignDraft.goal} onChange={(event) => setCampaignDraft({ ...campaignDraft, goal: event.target.value })} placeholder="Book a 10-minute demo" /></label>
+        <label className={styles.outreachField}><span>Message format (the agent follows this structure)</span><textarea rows={4} value={campaignDraft.message_format} onChange={(event) => setCampaignDraft({ ...campaignDraft, message_format: event.target.value })} placeholder={"1. One-line hook referencing their latest video\n2. Why I'm emailing (one sentence)\n3. The offer: one episode → 5 clips, first sample free\n4. Ask: reply \"send one\" and it's yours\n5. Sign-off: — Deepraj, founder of RelatiV"} /></label>
         <div className={styles.outreachActions}><button className={styles.primaryButton} type="button" disabled={busy || campaignDraft.name.trim().length < 2} onClick={() => void handleCreateCampaign()}><Check size={15} />Create campaign</button></div>
       </div>}
       <div className={styles.outreachCampaignRow}>
-        {campaigns.map((campaign) => <button key={campaign.id} type="button" className={`${styles.outreachCampaignChip} ${campaign.id === selectedCampaign ? styles.outreachCampaignActive : ""}`} onClick={() => setSelectedCampaign(campaign.id)}><b>{campaign.name}</b><small>{campaign.status} · {campaign.tone}</small></button>)}
+        {campaigns.map((campaign) => <button key={campaign.id} type="button" className={`${styles.outreachCampaignChip} ${campaign.id === selectedCampaign ? styles.outreachCampaignActive : ""}`} onClick={() => { setFormatDraft(null); setSelectedCampaign(campaign.id); }}><b>{campaign.name}</b><small>{campaign.status} · {campaign.tone}</small></button>)}
         {!campaigns.length && <div className={styles.outreachEmpty}><Send size={18} />Create your first campaign to start.</div>}
       </div>
-      {selected && <div className={styles.outreachCampaignDetail}><p><b>Audience:</b> {selected.ideal_customer || "—"}</p><p><b>Offer:</b> {selected.offer || "—"}</p></div>}
+      {selected && <div className={styles.outreachCampaignDetail}>
+        <p><b>Audience:</b> {selected.ideal_customer || "—"}</p>
+        <p><b>Offer:</b> {selected.offer || "—"}</p>
+        <label className={styles.outreachField}><span>Message format (agent follows this structure)</span><textarea rows={4} value={formatDraft ?? selected.message_format ?? ""} onChange={(event) => setFormatDraft(event.target.value)} placeholder="1. Hook referencing their latest video&#10;2. Why I'm emailing&#10;3. Offer + ask&#10;4. Sign-off" /></label>
+        {formatDraft !== null && formatDraft !== (selected.message_format || "") && <div className={styles.outreachActions}><button className={styles.primaryButton} type="button" disabled={busy} onClick={() => void run(async () => { const updated = await updateCampaign(selected.id, { message_format: formatDraft }); setCampaigns((current) => current.map((c) => c.id === updated.campaign.id ? updated.campaign : c)); setFormatDraft(null); setNotice({ kind: "ok", text: "Message format saved." }); })}><Check size={15} />Save format</button><button className={styles.outlineButton} type="button" onClick={() => setFormatDraft(null)}>Discard</button></div>}
+      </div>}
     </section>
 
     {selectedCampaign && <>

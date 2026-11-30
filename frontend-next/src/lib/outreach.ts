@@ -54,6 +54,7 @@ export interface OutreachCampaign {
   ideal_customer: string;
   offer: string;
   tone: string;
+  message_format: string;
   status: string;
   created_at: string;
   updated_at: string;

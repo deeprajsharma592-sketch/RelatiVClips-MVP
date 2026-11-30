@@ -592,6 +592,8 @@ class OutreachCampaignModel(Base):
     ideal_customer: Mapped[str] = mapped_column(Text, default="")
     offer: Mapped[str] = mapped_column(Text, default="")
     tone: Mapped[str] = mapped_column(String(40), default="direct, warm, specific")
+    # Founder-authored structure the model must follow (hooks, sections, CTA).
+    message_format: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(20), default="draft", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
