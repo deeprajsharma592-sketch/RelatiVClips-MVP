@@ -156,6 +156,8 @@ def choose_layout(
     signals: ContextSignals,
 ) -> LayoutDecision:
     requested = str(requested_mode or "auto").strip().lower()
+    if requested in {"single", "single_subject", "single-subject"}:
+        requested = "portrait"
     position = "bottom" if str(context_position).lower() == "bottom" else "top"
     hint = _normalise_hint(content_hint)
     signal_dict = asdict(signals)

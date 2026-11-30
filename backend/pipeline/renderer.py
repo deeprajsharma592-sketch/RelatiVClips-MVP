@@ -520,7 +520,24 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
     else:
         words = normalize_words(transcript.get("words", []) if isinstance(transcript, dict) else transcript)
     transcript = {"words": words}
-    plan = clip.get("story_plan") or payload.get("story_plan")
+    raw_plan = clip.get("story_plan")
+    schema_plan = (
+        raw_plan
+        if isinstance(raw_plan, dict) and {"clip_id", "duration_s", "segments"}.issubset(raw_plan)
+        else None
+    )
+    story_notes = (
+        raw_plan
+        if isinstance(raw_plan, dict) and "segments" not in raw_plan
+        else (clip.get("story_notes") or {})
+    )
+    if isinstance(story_notes, dict) and story_notes:
+        clip["story_notes"] = story_notes
+        if story_notes.get("hook") and not clip.get("hook_text"):
+            clip["hook_text"] = story_notes["hook"]
+        if story_notes.get("payoff") and not clip.get("payoff_text"):
+            clip["payoff_text"] = story_notes["payoff"]
+    plan = schema_plan or payload.get("story_plan")
     if not plan:
         hook_end = min(3.0, duration / 2)
         plan = {
@@ -538,6 +555,11 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
     clip["story_plan"] = plan
     edl = clip.get("edl_override")
     if edl is None:
+        if not words:
+            raise RuntimeError("clip has no word timings for HyperFrames")
+        cli_problem = _hyperframes_cli_problem()
+        if cli_problem:
+            raise RuntimeError(f"hyperframes CLI unavailable ({cli_problem})")
         context = clip.get("refine_context") or ""
         edited = generate_edl(
             plan, transcript, niche=payload.get("niche") or clip.get("niche") or "livestream_comedy",
@@ -731,6 +753,13 @@ def render_clip(
         os.getenv("HYPERFRAMES_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         and bool(clip.get("enable_hyperframes", True))
     )
+    if not hyperframes_enabled:
+        print(f"[Renderer] Hyperframes skipped for clip {clip_index}: HYPERFRAMES_ENABLED disabled")
+    else:
+        cli_problem = _hyperframes_cli_problem()
+        if cli_problem:
+            print(f"[Renderer] Hyperframes skipped for clip {clip_index}: hyperframes CLI unavailable ({cli_problem})")
+            hyperframes_enabled = False
     clip["hyperframes_rendered"] = False
     clip["hyperframes_project_dir"] = None
     framed_path = TEMP_DIR / f"framed_{task_id}_{clip_index}.mp4"

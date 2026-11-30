@@ -314,39 +314,44 @@ def _stub_legacy_path(monkeypatch, renderer):
     monkeypatch.setattr(renderer, "build_ffmpeg_command", _copy_cmd)
 
 
-def _fake_bridge(monkeypatch, tmp_path, calls):
+def _fake_framed_pipeline(monkeypatch, tmp_path, hf_calls, editor_calls=None):
     import shutil
-    import sys
-    import types
+    import framing.run as framing_run
+    import backend.captioning.sync as sync
+    import backend.pipeline.renderer as renderer
+    import editor
 
-    from backend.pipeline.edit_engine_bridge import EditEngineResult
+    def _run_pipeline(clip_path, output_path, workdir, **_kwargs):
+        shutil.copyfile(clip_path, output_path)
+        return {"layout_decision": {"mode": "portrait", "context_position": "top"}}
 
-    module = types.ModuleType("backend.pipeline.edit_engine_bridge")
+    def _render_framed_hf(clip, clip_id, duration, framed_path, output_path, project_dir):
+        payload = clip.get("edit_engine") or {}
+        words = clip.get("caption_words") or clip.get("words") or (payload.get("transcript") or {}).get("words") or []
+        hf_calls.append({"clip_id": clip_id, "framed_path": str(framed_path), "words": words})
+        if not words and not clip.get("edl_override"):
+            raise RuntimeError("clip has no word timings for HyperFrames")
+        if editor_calls is not None:
+            editor_calls.append({"clip_id": clip_id, "words": words})
+        shutil.copyfile(framed_path, output_path)
+        clip["hyperframes_rendered"] = True
 
-    def render_with_edit_engine(source_mp4, clip_id, transcript, story_plan=None, **kwargs):
-        words = transcript.get("words", []) if isinstance(transcript, dict) else transcript
-        calls.append(
-            {
-                "source_mp4": source_mp4,
-                "clip_id": clip_id,
-                "words": words,
-                "story_plan_duration": (story_plan or {}).get("duration_s"),
-                "kwargs": kwargs,
-            }
-        )
-        out = tmp_path / f"bridge_{clip_id}.mp4"
-        shutil.copyfile(source_mp4, out)
-        return EditEngineResult(True, str(out), {"clip_id": clip_id}, {"verdict": "approve"}, elapsed_s=0.01)
-
-    module.render_with_edit_engine = render_with_edit_engine
-    monkeypatch.setitem(sys.modules, "backend.pipeline.edit_engine_bridge", module)
+    monkeypatch.setattr(framing_run, "run_pipeline", _run_pipeline)
+    monkeypatch.setattr(sync, "sync_clip_captions_to_audio", lambda *a, **kw: "original")
+    monkeypatch.setattr(renderer, "generate_viral_ass_subtitles", lambda *a, **k: None)
+    monkeypatch.setattr(renderer, "_render_framed_hyperframes", _render_framed_hf)
+    monkeypatch.setattr(
+        editor,
+        "generate_edl",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("generate_edl should not run when skipped")),
+    )
 
 
 def test_render_clip_engages_bridge_when_payload_is_present(tmp_path, monkeypatch, capsys):
     renderer, outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
     monkeypatch.setenv("HYPERFRAMES_ENABLED", "1")
     calls: list[dict] = []
-    _fake_bridge(monkeypatch, tmp_path, calls)
+    _fake_framed_pipeline(monkeypatch, tmp_path, calls)
 
     source = _source_mp4(tmp_path)
     clip = _bridge_clip()
@@ -358,77 +363,74 @@ def test_render_clip_engages_bridge_when_payload_is_present(tmp_path, monkeypatc
         str(source), clip, 1, video_id="local", task_id="e2e_agent_01",
     )
 
-    out = capsys.readouterr().out
-    assert calls, "the Hyperframes bridge must be called for a payload-carrying clip"
-    assert calls[0]["words"], "bridge must receive word timings"
+    assert calls, "framed HyperFrames path must run for a payload-carrying clip"
+    assert calls[0]["words"], "HyperFrames must receive word timings"
     assert result is not None and (outputs / "local_1_1s.mp4").exists()
-    assert "[Renderer] Hyperframes bridge engaged for clip 1" in out
-    assert "Attempting RelatiV Dynamic Framing Engine" not in out
+    assert result["hyperframes_rendered"] is True
 
 
 def test_render_clip_logs_skip_when_payload_is_absent(tmp_path, monkeypatch, capsys):
-    renderer, _outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
+    renderer, outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
     monkeypatch.setenv("HYPERFRAMES_ENABLED", "1")
-    _stub_legacy_path(monkeypatch, renderer)
     calls: list[dict] = []
-    _fake_bridge(monkeypatch, tmp_path, calls)
+    editor_calls: list[dict] = []
+    _fake_framed_pipeline(monkeypatch, tmp_path, calls, editor_calls=editor_calls)
 
     source = _source_mp4(tmp_path)
-    clip = _bridge_clip()
+    clip = {"start": 1.0, "end": 6.0, "duration_s": 5.0}
 
-    renderer.render_clip(str(source), clip, 2, video_id="local", task_id="e2e_agent_01")
+    result = renderer.render_clip(str(source), clip, 2, video_id="local", task_id="e2e_agent_01")
 
-    out = capsys.readouterr().out
-    assert not calls
-    assert (
-        "[Renderer] Hyperframes bridge skipped for clip 2: clip has no edit_engine payload"
-        in out
-    )
+    assert not editor_calls, "missing word timings must not invoke editor/EDL generation"
+    assert result is not None and (outputs / "local_2_1s.mp4").exists()
+    assert result["hyperframes_rendered"] is False
 
 
 def test_render_clip_logs_skip_when_bridge_disabled(tmp_path, monkeypatch, capsys):
-    renderer, _outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
+    renderer, outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
     monkeypatch.setenv("HYPERFRAMES_ENABLED", "0")
-    _stub_legacy_path(monkeypatch, renderer)
     calls: list[dict] = []
-    _fake_bridge(monkeypatch, tmp_path, calls)
+    _fake_framed_pipeline(monkeypatch, tmp_path, calls)
 
     source = _source_mp4(tmp_path)
     clip = _bridge_clip()
     clip["edit_engine"] = build_edit_engine_payload(clip, {}, "e2e_agent_01", 3)
 
-    renderer.render_clip(str(source), clip, 3, video_id="local", task_id="e2e_agent_01")
+    result = renderer.render_clip(str(source), clip, 3, video_id="local", task_id="e2e_agent_01")
 
     out = capsys.readouterr().out
     assert not calls
-    assert "Hyperframes bridge skipped for clip 3: HYPERFRAMES_ENABLED != 1" in out
+    assert "Hyperframes skipped for clip 3: HYPERFRAMES_ENABLED disabled" in out
+    assert result is not None and (outputs / "local_3_1s.mp4").exists()
+    assert result["hyperframes_rendered"] is False
 
 
 def test_render_clip_logs_skip_when_cli_preflight_fails(tmp_path, monkeypatch, capsys):
     """Node 18 on the prod box: the CLI exits non-zero, so do not spend an EDL."""
-    renderer, _outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
+    renderer, outputs, _temp = _isolate_renderer(monkeypatch, tmp_path)
     monkeypatch.setenv("HYPERFRAMES_ENABLED", "1")
-    _stub_legacy_path(monkeypatch, renderer)
     monkeypatch.setattr(
         renderer,
         "_hyperframes_cli_problem",
         lambda: "HyperFrames requires Node.js >= 22 (current: 18.19.1).",
     )
     calls: list[dict] = []
-    _fake_bridge(monkeypatch, tmp_path, calls)
+    _fake_framed_pipeline(monkeypatch, tmp_path, calls)
 
     source = _source_mp4(tmp_path)
     clip = _bridge_clip()
     clip["edit_engine"] = build_edit_engine_payload(clip, {}, "e2e_agent_01", 4)
 
-    renderer.render_clip(str(source), clip, 4, video_id="local", task_id="e2e_agent_01")
+    result = renderer.render_clip(str(source), clip, 4, video_id="local", task_id="e2e_agent_01")
 
     out = capsys.readouterr().out
     assert not calls, "a broken CLI must not cost an editor call"
     assert (
-        "Hyperframes bridge skipped for clip 4: hyperframes CLI unavailable "
+        "Hyperframes skipped for clip 4: hyperframes CLI unavailable "
         "(HyperFrames requires Node.js >= 22"
     ) in out
+    assert result is not None and (outputs / "local_4_1s.mp4").exists()
+    assert result["hyperframes_rendered"] is False
 
 
 def test_hyperframes_cli_preflight_reports_runtime_error(monkeypatch, capsys):

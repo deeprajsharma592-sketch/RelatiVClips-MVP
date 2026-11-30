@@ -140,12 +140,32 @@ def top_effect_timestamp(
 def critic_timestamps(
     edl: Mapping[str, Any], duration_s: float
 ) -> list[tuple[float, str]]:
-    """Six samples: opening, 20/40/60/80 percent, and closing beat."""
+    """Six samples: opening, 4 interior anchors (with top EDL effect when present), close."""
     duration = max(0.1, float(duration_s))
-    times = [min(0.5, duration * .1), duration*.2, duration*.4,
-             duration*.6, duration*.8, max(duration*.9, duration-.5)]
-    return [(min(duration-.01, t), label) for t, label in zip(
-        times, ("open", "20pct", "40pct", "60pct", "80pct", "close"))]
+    open_ts = min(duration - 0.01, min(0.5, duration * 0.1))
+    close_ts = min(duration - 0.01, max(duration * 0.9, duration - 0.5))
+    interior = [
+        (min(duration - 0.01, duration * 0.2), "20pct"),
+        (min(duration - 0.01, duration * 0.4), "40pct"),
+        (min(duration - 0.01, duration * 0.6), "60pct"),
+        (min(duration - 0.01, duration * 0.8), "80pct"),
+    ]
+    effect_point = top_effect_timestamp(edl or {}, duration)
+    if effect_point is not None:
+        peak_ts, effect_label = effect_point
+        if peak_ts <= open_ts:
+            peak_ts = round(min(close_ts - 0.05, open_ts + 0.1), 2)
+        elif peak_ts >= close_ts:
+            peak_ts = round(max(open_ts + 0.05, close_ts - 0.1), 2)
+        closest_idx = min(range(len(interior)), key=lambda i: abs(interior[i][0] - peak_ts))
+        existing = {round(t, 2) for idx, (t, _) in enumerate(interior) if idx != closest_idx} | {round(open_ts, 2), round(close_ts, 2)}
+        if round(peak_ts, 2) not in existing:
+            interior[closest_idx] = (peak_ts, effect_label)
+        else:
+            # Nudge 0.05s inside (open_ts, close_ts) so six distinct frames stay unique.
+            interior[closest_idx] = (round(min(close_ts - 0.05, peak_ts + 0.05), 2), effect_label)
+        interior.sort(key=lambda item: item[0])
+    return [(open_ts, "open"), *interior, (close_ts, "close")]
 
 
 def extract_frames_at(

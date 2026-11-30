@@ -14,6 +14,7 @@ def test_hard_qa_precedes_llm(qa):
     decision = critique_clip({'framing_qa': qa}, client=object())
     assert decision.action == 'reframe'
     assert decision.reframe_params['drop_secondary_track']
+    assert decision.reframe_params['layout_mode'] == 'portrait'
 
 
 @pytest.mark.parametrize('action', ['reframe', 're_edit', 're_cut'])
@@ -88,3 +89,40 @@ def test_out_of_source_recut_is_rejected():
         render_fn=lambda **_: {'file_path': 'x'}, enabled=True,
         critique_fn=lambda *_: CriticDecision('re_cut', re_cut_params={'start': -1, 'end': 10}))
     assert result is None
+
+
+def test_critic_config_falls_back_to_edit_judge_and_recut_clears_stale_plan(monkeypatch):
+    import engine_config
+    for key in ('CRITIC_LLM_BASE_URL', 'CRITIC_LLM_API_KEY', 'CRITIC_LLM_MODEL', 'CRITIC_LLM_REASONING_EFFORT'):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv('EDIT_JUDGE_BASE_URL', 'https://judge.example/v1')
+    monkeypatch.setenv('EDIT_JUDGE_API_KEY', 'judge-key')
+    monkeypatch.setenv('EDIT_JUDGE_MODEL', 'deepseek-v4.1-flash-1017')
+    monkeypatch.setenv('EDIT_JUDGE_REASONING_EFFORT', 'minimal')
+    cfg = engine_config.llm_config('critic')
+    assert cfg.base_url == 'https://judge.example/v1'
+    assert cfg.api_key == 'judge-key'
+    assert engine_config.reasoning_effort('critic') == 'minimal'
+
+    calls = []
+    def render(**kwargs):
+        calls.append(dict(kwargs['clip']))
+        return {
+            'file_path': 'missing.mp4',
+            'framed_video_path': 'framed.mp4',
+            'story_plan': {'clip_id': 'c1', 'duration_s': 20, 'segments': []},
+        }
+    decisions = iter([CriticDecision('re_cut', re_cut_params={'start': 12, 'end': 28}), CriticDecision('approve', score=88)])
+    clip = {
+        'start': 10, 'end': 30, 'video_source_start': 5, 'video_source_end': 35,
+        'story_notes': {'payoff': 'Punchline'},
+        'caption_words_relative': True,
+        'words': [{'w': 'old', 'start': 0.1, 'end': 0.5}],
+        'edit_engine': {'story_plan': {'clip_id': 'c1', 'duration_s': 20, 'segments': []}},
+    }
+    res = run_critic_loop('src', clip, 1, 'v', 't', render_fn=render, critique_fn=lambda *_: next(decisions))
+    assert res['critic_report']['score'] == 88
+    assert 'edit_engine' not in calls[1]
+    assert 'story_plan' not in calls[1]
+    assert 'caption_words_relative' not in calls[1]
+    assert calls[1]['story_notes'] == {'payoff': 'Punchline'}

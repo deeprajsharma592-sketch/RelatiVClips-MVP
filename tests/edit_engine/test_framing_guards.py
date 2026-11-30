@@ -108,6 +108,7 @@ def test_two_distinct_identities_choose_conversation():
         face_coverage=0.04,
         same_subject_in_scene=False,
         distinct_identities_count=2,  # Two distinct people
+        coexistence_fraction=0.5,
     )
     decision = choose_layout("auto", "top", "interview", signals)
     assert decision.mode == "conversation", f"Expected conversation, got {decision.mode}"

@@ -107,22 +107,28 @@ def llm_config(stage: str = "editor") -> LLMConfig:
     model. Both are plain OpenAI-compatible base URLs, so a different provider
     (vLLM, Together, Fireworks, a local llama.cpp server) is a config change.
     """
-    if stage in {"critic", "scout"}:
-        prefix = stage.upper() + "_LLM_"
-        if stage == "scout" and env("DEEPSEEK_API_KEY"):
+    if stage == "critic":
+        base = env_first("CRITIC_LLM_BASE_URL", "EDIT_JUDGE_BASE_URL", "EDIT_LLM_BASE_URL", default="https://models.jarvislabs.net/v1")
+        key = env_first("CRITIC_LLM_API_KEY", "EDIT_JUDGE_API_KEY", "EDIT_LLM_API_KEY", "JARVISLABS_API_KEY")
+        model = env_first("CRITIC_LLM_MODEL", "EDIT_JUDGE_MODEL", default="deepseek-v4.1-flash-1017")
+        timeout = env_float("CRITIC_LLM_TIMEOUT_S", env_float("EDIT_JUDGE_TIMEOUT_S", 120.0))
+        max_tokens = env_int("CRITIC_LLM_MAX_TOKENS", env_int("EDIT_JUDGE_MAX_TOKENS", 4096))
+        temperature = env_float("CRITIC_LLM_TEMPERATURE", env_float("EDIT_JUDGE_TEMPERATURE", 0.0))
+    elif stage == "scout":
+        if env("DEEPSEEK_API_KEY"):
             fallback_base = env("DEEPSEEK_BASE_URL") or "https://api.deepseek.com"
             fallback_key = env("DEEPSEEK_API_KEY")
             fallback_model = env("DEEPSEEK_MODEL") or "deepseek-flash"
         else:
             fallback_base = env("EDIT_LLM_BASE_URL") or "https://models.jarvislabs.net/v1"
             fallback_key = env_first("EDIT_LLM_API_KEY", "JARVISLABS_API_KEY")
-            fallback_model = (env("EDIT_LLM_MODEL") if stage == "scout" else "") or "deepseek-v4.1-flash-1017"
-        base = env(prefix + "BASE_URL") or fallback_base
-        key = env(prefix + "API_KEY") or fallback_key
-        model = env(prefix + "MODEL") or fallback_model
-        timeout = env_float(prefix + "TIMEOUT_S", 120.0)
-        max_tokens = env_int(prefix + "MAX_TOKENS", 4096)
-        temperature = env_float(prefix + "TEMPERATURE", 0.0)
+            fallback_model = env("EDIT_LLM_MODEL") or "deepseek-v4.1-flash-1017"
+        base = env("SCOUT_LLM_BASE_URL") or fallback_base
+        key = env("SCOUT_LLM_API_KEY") or fallback_key
+        model = env("SCOUT_LLM_MODEL") or fallback_model
+        timeout = env_float("SCOUT_LLM_TIMEOUT_S", 120.0)
+        max_tokens = env_int("SCOUT_LLM_MAX_TOKENS", 4096)
+        temperature = env_float("SCOUT_LLM_TEMPERATURE", 0.0)
     elif stage == "judge":
         base = env_first(
             "EDIT_JUDGE_BASE_URL", "OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1"
@@ -179,8 +185,10 @@ def reasoning_effort(stage: str = "editor") -> str:
     override; unknown values fall back to the stage default.
     """
     default = _DEFAULT_REASONING.get(stage, "none")
-    if stage in {"critic", "scout"}:
-        raw = env(stage.upper() + "_LLM_REASONING_EFFORT", default)
+    if stage == "critic":
+        raw = env_first("CRITIC_LLM_REASONING_EFFORT", "EDIT_JUDGE_REASONING_EFFORT", default=default)
+    elif stage == "scout":
+        raw = env("SCOUT_LLM_REASONING_EFFORT", default)
     elif stage == "judge":
         raw = env("EDIT_JUDGE_REASONING_EFFORT", default)
     else:

@@ -47,7 +47,7 @@ def critique_clip(clip, rendered=None, *, client=None):
         pass
     if issues:
         return CriticDecision("reframe", 25, reasons=issues, visual_issues=issues,
-                              reframe_params={"force_reframe": True, "drop_secondary_track": True, "layout_mode": "single"})
+                              reframe_params={"force_reframe": True, "drop_secondary_track": True, "layout_mode": "portrait"})
     config = engine_config.llm_config("critic")
     if client is None and (not config.configured or engine_config.env_bool("EDIT_MOCK")):
         return CriticDecision(warnings=["Critic LLM unavailable; deterministic QA only"])
@@ -66,7 +66,7 @@ def critique_clip(clip, rendered=None, *, client=None):
                 content.extend({"type": "image_url", "image_url": {"url": frame.data_url()}} for frame in frames.frames)
             except Exception:
                 warnings.append("Keyframes unavailable; only supplied narrative and QA context assessed")
-            metadata = {key: context.get(key) for key in ("start", "end", "transcript", "story_plan", "content_type", "niche", "edl", "framing_qa")}
+            metadata = {key: context.get(key) for key in ("start", "end", "transcript", "story_plan", "story_notes", "content_type", "niche", "edl", "framing_qa")}
             content.insert(0, {"type": "text", "text": json.dumps(metadata, default=str)})
             instruction = ('Review visual framing and story/edit quality: twin panels, clipped faces, black/frozen frames, '
                            'subtitle/UI collisions, dead space, first 0-2s hook, clean cuts, payoff and EDL pacing. '
@@ -97,6 +97,11 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
     source_start = float(clip.get("video_source_start", clip.get("start", 0)))
     source_end = float(clip.get("video_source_end", clip.get("end", 0)))
     original_transcript = clip.get("transcript") or {}
+    original_words = (
+        list(clip["words"])
+        if isinstance(clip.get("words"), list) and not clip.get("caption_words_relative")
+        else None
+    )
     for attempt in range(loops + 1):
         out = render_fn(video_path=video_path, clip=clip, clip_index=clip_index,
                         video_id=video_id, task_id=task_id, progress_callback=progress_callback)
@@ -133,7 +138,14 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
             if isinstance(original_transcript, dict):
                 clip["transcript"] = {**original_transcript, "segments": [s for s in original_transcript.get("segments", [])
                                       if float(s.get("end", 0)) > start and float(s.get("start", 0)) < end]}
-            clip.pop("edl_override", None)
-            clip.pop("edl", None)
+            if original_words is not None:
+                clip["words"] = [w for w in original_words
+                                 if float(w.get("end", 0)) > start and float(w.get("start", 0)) < end]
+            else:
+                clip.pop("words", None)
+            for stale_key in ("caption_words", "caption_words_relative", "edit_engine", "edl_override", "edl"):
+                clip.pop(stale_key, None)
+            if isinstance(clip.get("story_plan"), dict) and "segments" in clip["story_plan"]:
+                clip.pop("story_plan", None)
         clip.pop("framed_video_path", None)
         clip["force_reframe"] = True

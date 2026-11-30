@@ -83,9 +83,15 @@ def test_motion_graphics_and_gameplay_stack_face_even_with_secondary_face():
         decision = choose_layout("auto", "top", hint, _signals(face_count=2))
         assert decision.mode == "context"
 
-    # Auto visual signal without hint catches motion graphics / gameplay HUDs
+    # Auto visual signal without hint catches tight facecam gameplay / HUDs
     auto_mg = choose_layout(
-        "auto", "bottom", None, _signals(edge_density=0.085, face_coverage=0.13)
+        "auto", "bottom", None, _signals(edge_density=0.085, face_coverage=0.04)
     )
     assert auto_mg.mode == "context"
     assert auto_mg.context_position == "bottom"
+
+    # Larger talking-head faces stay portrait to avoid duplicating the same speaker
+    auto_talking_head = choose_layout(
+        "auto", "bottom", None, _signals(edge_density=0.085, face_coverage=0.13)
+    )
+    assert auto_talking_head.mode == "portrait"
