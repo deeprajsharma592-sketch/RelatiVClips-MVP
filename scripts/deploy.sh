@@ -25,14 +25,16 @@ warn()  { echo "  ${YELLOW}!${RESET} $*"; }
 fail()  { echo "  ${RED}✗ $*${RESET}" >&2; exit 1; }
 info()  { echo "  ${DIM}$*${RESET}"; }
 
-MODE="full"; DO_PULL=1; SKIP_PUBLIC=0
+MODE="full"; DO_PULL=1; SKIP_PUBLIC=0; RUNTIME_FLAG=""
 for arg in "$@"; do
   case "$arg" in
     --check) MODE="check" ;;
     --no-pull) DO_PULL=0 ;;
     --frontend-only) MODE="frontend" ;;
     --skip-public) SKIP_PUBLIC=1 ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --bare) RUNTIME_FLAG="bare" ;;
+    --docker) RUNTIME_FLAG="docker" ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "Unknown flag: $arg (try --help)" ;;
   esac
 done
@@ -57,6 +59,20 @@ else
   (Docker's official repo equivalent: docker-compose-plugin)"
 fi
 ok "Compose: $($COMPOSE version --short 2>/dev/null || echo present)"
+
+# Runtime auto-detection: use Docker when a compose stack is actually running,
+# otherwise fall back to the bare-metal supervisor (venv + Next).
+RUNTIME="${RUNTIME_FLAG:-}"
+if [[ -z "$RUNTIME" ]]; then
+  if docker info >/dev/null 2>&1 && [[ -n "$($COMPOSE ps -q 2>/dev/null | head -1)" ]]; then
+    RUNTIME="docker"
+  elif [[ -x ./scripts/stack.sh && -d venv ]]; then
+    RUNTIME="bare"
+  else
+    RUNTIME="docker"
+  fi
+fi
+ok "Runtime: $RUNTIME"
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || fail "Not a git repository."
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -101,8 +117,10 @@ if [[ "$DO_PULL" == "1" && "$MODE" == "full" ]]; then
 fi
 
 # ── 3. Build ────────────────────────────────────────────────────────────────
-step "Build images"
-if [[ "$MODE" == "frontend" ]]; then
+step "Build"
+if [[ "$RUNTIME" == "bare" ]]; then
+  ./scripts/stack.sh build
+elif [[ "$MODE" == "frontend" ]]; then
   $COMPOSE build frontend
 else
   $COMPOSE build frontend backend
@@ -111,15 +129,24 @@ ok "Build complete"
 
 # ── 4. Up ───────────────────────────────────────────────────────────────────
 step "Start stack"
-if [[ "$MODE" == "frontend" ]]; then
+if [[ "$RUNTIME" == "bare" ]]; then
+  ./scripts/stack.sh restart
+elif [[ "$MODE" == "frontend" ]]; then
   $COMPOSE up -d --no-deps frontend
 else
   $COMPOSE up -d --remove-orphans
 fi
-ok "Containers started"
+ok "Stack started"
 
 # ── 5. Health gate ──────────────────────────────────────────────────────────
 step "Health gate"
+if [[ "$RUNTIME" == "bare" ]]; then
+  if ! ./scripts/stack.sh health; then
+    echo "${RED}Health gate failed.${RESET}"
+    tail -n 40 logs/backend.log logs/frontend.log 2>/dev/null || true
+    fail "Deploy incomplete — fix the failing service and re-run."
+  fi
+else
 
 wait_for() { # name, command, attempts
   local name="$1" cmd="$2" attempts="${3:-60}" i=0
@@ -143,6 +170,7 @@ if (( FAILED )); then
   $COMPOSE logs --tail=40 --no-color backend frontend caddy || true
   fail "Deploy incomplete — fix the failing service and re-run."
 fi
+fi  # end docker health gate
 
 # ── 6. Smoke test ───────────────────────────────────────────────────────────
 if [[ "$SKIP_PUBLIC" == "0" ]]; then
@@ -161,8 +189,13 @@ fi
 
 # ── 7. Summary ──────────────────────────────────────────────────────────────
 step "Deployed"
-BUILD_ID="$($COMPOSE exec -T frontend sh -c 'cat .next/BUILD_ID 2>/dev/null' | tr -d '\r' || true)"
+if [[ "$RUNTIME" == "bare" ]]; then
+  BUILD_ID="$(cat frontend-next/.next/BUILD_ID 2>/dev/null || true)"
+else
+  BUILD_ID="$($COMPOSE exec -T frontend sh -c 'cat .next/BUILD_ID 2>/dev/null' | tr -d '\r' || true)"
+fi
 echo "  commit:   $(git rev-parse --short HEAD)  ($(date -u +%FT%TZ))"
+echo "  runtime:  $RUNTIME"
 echo "  frontend: ${BUILD_ID:-unknown build}"
 echo "  site:     https://relativclips.com"
 echo "  api:      https://api.relativclips.com/health"

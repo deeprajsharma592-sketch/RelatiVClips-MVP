@@ -48,3 +48,24 @@ backup:
 	@docker compose exec -T db pg_dump -U relativ_admin -d relativ_db \
 		| gzip > "backups/relativ-db-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
 	@ls -lh backups | tail -3
+
+# ── bare-metal (no Docker) ────────────────────────────────────────────────
+.PHONY: start stop stack-status stack-logs deploy-bare autostart
+
+start:
+	./scripts/stack.sh start
+
+stop:
+	./scripts/stack.sh stop
+
+stack-status:
+	./scripts/stack.sh status
+
+stack-logs:
+	./scripts/stack.sh logs
+
+deploy-bare:
+	./scripts/deploy.sh --bare
+
+autostart:
+	./scripts/stack.sh install-cron

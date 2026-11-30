@@ -6,6 +6,8 @@ node_modules/
 .next/
 *.egg-info/
 
+logs/
+
 # Local env + secrets
 .env
 .env.server
