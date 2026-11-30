@@ -196,6 +196,13 @@ function ProcessInner() {
           if (status.step_times) setStepTimes(status.step_times);
 
           if (status.status === "complete") {
+            if (!status.clips?.length) {
+              const message = "No clips were produced. Please retry or try a different video.";
+              setError(message);
+              setState("error");
+              pushEvent(message, undefined, "error");
+              return;
+            }
             setProgress(100);
             setStepNumber(STEPS.length);
             setClips(status.clips ?? []);

@@ -638,15 +638,10 @@ async def run_youtube_orchestrator(
                 "Please re-export cookies from your browser (EditThisCookie or browser dev tools) "
                 "and save to /app/RelatiV/cookies.txt, then restart the backend."
             )
-        callback("No candidate moments found — pipeline will not render", step=2, sub_progress=0.0)
-        return {
-            "clips": [],
-            "hooks": [],
-            "transcript": info.get("transcript"),
-            "video_meta": info,
-            "stages_run": [1, 2],
-            "task_id": task_id,
-        }
+        raise RuntimeError(
+            "No usable speech or clip moments could be extracted from this video. "
+            "Please retry or try a different video."
+        )
 
     from ..pipeline.clip_count import resolve_target_clip_count
     target_clip_count = resolve_target_clip_count(

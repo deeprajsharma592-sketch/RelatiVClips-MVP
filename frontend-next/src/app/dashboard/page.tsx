@@ -226,10 +226,12 @@ function DashboardContent() {
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
             router.replace("/dashboard");
-          } else if (status.status === "failed") {
+          } else if (status.status === "failed" || status.status === "complete") {
             if (pollInterval) clearInterval(pollInterval);
             setIsGenerating(false);
-            setGenerationError(status.error || "Generation could not be completed.");
+            setGenerationError(status.error || (status.status === "complete"
+              ? "No clips were produced. Please retry or try a different video."
+              : "Generation could not be completed."));
             updateProjectStatus(newProj.id, "failed", [], 0);
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
@@ -247,13 +249,13 @@ function DashboardContent() {
               setCurrentStepName(status.step_name || status.current_step || "Analyzing video stream...");
             }
           }
-        } catch {
+        } catch (err) {
           consecutiveErrors++;
           if (consecutiveErrors > 15) {
             if (pollInterval) clearInterval(pollInterval);
             setIsGenerating(false);
             setGenerationError(
-              "Backend unreachable (502 / Host not found). Please verify your processing backend is running."
+              err instanceof Error ? err.message : "Could not retrieve job status. Please try again."
             );
             updateProjectStatus(newProj.id, "failed", [], 0);
             setProjects(getStoredProjects());

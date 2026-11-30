@@ -827,6 +827,11 @@ async def get_active_processing_tasks(request: Request):
 async def get_status(task_id: str):
     status = task_store.get_task_status(task_id)
     if not status:
+        try:
+            status = await task_store.get_persisted_status(task_id)
+        except Exception:
+            raise HTTPException(status_code=503, detail="Task status is temporarily unavailable. Please retry.")
+    if not status:
         raise HTTPException(status_code=404, detail="Task not found")
 
     # Sanitize clips: strip raw host filesystem paths from public response

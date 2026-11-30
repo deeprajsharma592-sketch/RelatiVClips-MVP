@@ -156,6 +156,34 @@ class TaskStore:
         """Retrieve task by ID."""
         return self._tasks.get(task_id)
 
+    async def get_persisted_status(self, task_id: str) -> Optional[dict]:
+        """Read durable task state after a worker restart without caching it."""
+        from ..database.session import async_session
+        from ..database.repository import TaskRepository, ClipRepository
+
+        async with async_session() as session:
+            task = await TaskRepository.get(session, task_id)
+            if task is None:
+                return None
+            clips = await ClipRepository.get_by_task(session, task_id)
+            return {
+                "task_id": task.task_id,
+                "status": task.status,
+                "current_step": task.current_step,
+                "progress": task.progress,
+                "step_number": task.step_number,
+                "step_name": task.step_name,
+                "total_steps": 6,
+                "error": task.error,
+                "started_at": task.created_at.isoformat(),
+                "clips": [
+                    {column.name: getattr(clip, column.name)
+                     for column in clip.__table__.columns
+                     if column.name not in {"file_path", "created_at"}}
+                    for clip in clips
+                ] if task.status == TaskStatus.COMPLETE else [],
+            }
+
     def update_task(self, task_id: str, **kwargs) -> Optional[dict]:
         """Update task fields.
 

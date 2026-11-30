@@ -427,23 +427,34 @@ def _try_whisper_transcript(audio_path: str, task_id: str, log: Callable) -> Opt
             model = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute_type)
         except Exception as init_err:
             log(f"  Whisper {device} init failed ({init_err}), running on CPU...")
+            device = "cpu"
             model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-        try:
+
+        def transcribe(vad_filter):
             segments, info = model.transcribe(
                 audio_path,
                 beam_size=5,
                 word_timestamps=True,
-                vad_filter=True,
+                vad_filter=vad_filter,
                 vad_parameters=dict(min_silence_duration_ms=500),
             )
-        except Exception as vad_err:
-            log(f"  Whisper VAD failed ({vad_err}), retrying without VAD filter...")
-            segments, info = model.transcribe(
-                audio_path,
-                beam_size=5,
-                word_timestamps=True,
-                vad_filter=False,
-            )
+            # Inference is lazy: CUDA can fail when consuming the generator.
+            return list(segments), info
+
+        try:
+            try:
+                segments, info = transcribe(True)
+            except Exception as vad_err:
+                log(f"  Whisper attempt failed ({vad_err}), retrying without VAD...")
+                segments, info = transcribe(False)
+        except Exception:
+            if device != "cuda":
+                raise
+            log("  Whisper GPU inference failed, retrying transcription on CPU...")
+            del model
+            clear_gpu()
+            model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+            segments, info = transcribe(False)
 
         segment_list = []
         for seg in segments:

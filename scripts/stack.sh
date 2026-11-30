@@ -63,6 +63,11 @@ start_backend() {
   step "Start backend"
   if alive "$BACKEND_PID"; then ok "already running (pid $(cat "$BACKEND_PID"))"; return; fi
   [[ -x venv/bin/uvicorn ]] || fail "venv/bin/uvicorn missing — create the venv first."
+  # CTranslate2 needs CUDA 12 even when PyTorch ships CUDA 13. Keep its
+  # runtime isolated: pip install --target .runtime/cuda12 nvidia-cublas-cu12 nvidia-cudnn-cu12
+  if [[ -d "$ROOT/.runtime/cuda12/nvidia" ]]; then
+    export LD_LIBRARY_PATH="$ROOT/.runtime/cuda12/nvidia/cublas/lib:$ROOT/.runtime/cuda12/nvidia/cudnn/lib:$ROOT/.runtime/cuda12/nvidia/cuda_nvrtc/lib:${LD_LIBRARY_PATH:-}"
+  fi
   # A stale process from a previous run can still hold the port.
   if ss -tln 2>/dev/null | grep -q ":$BACKEND_PORT\b"; then
     warn "port :$BACKEND_PORT busy — stopping untracked listener"
