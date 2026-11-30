@@ -27,6 +27,7 @@ from schemas.validate import validate
 import engine_config  # noqa: E402  (config only; no composer import — cycle)
 
 BLOCKS_DIR = Path(__file__).resolve().parent
+SHARED_ANIM_PATH = BLOCKS_DIR / "animation" / "presets.js"
 BLOCK_TYPES: tuple[str, ...] = ("shake", "caption_style", "popup", "sfx", "zoom")
 
 #: EDL effect types the contract allows, mapped onto the block that renders them.
@@ -66,7 +67,19 @@ def load_fragment(block_type: str) -> str:
 
 @lru_cache(maxsize=None)
 def load_anim(block_type: str) -> str:
-    return (block_dir(block_type) / "anim.js").read_text(encoding="utf-8")
+    text = (block_dir(block_type) / "anim.js").read_text(encoding="utf-8")
+    if canonical_type(block_type) == "caption_style":
+        # The caption block dispatches through the shared text-preset registry;
+        # ship the two together so any consumer (renderer or a Node test) gets
+        # the same runtime without a second script tag.
+        return load_shared_anim() + "\n" + text
+    return text
+
+
+@lru_cache(maxsize=None)
+def load_shared_anim() -> str:
+    """The text-preset registry shared by captions, preview and renderer."""
+    return SHARED_ANIM_PATH.read_text(encoding="utf-8")
 
 
 def default_params(block_type: str) -> dict[str, Any]:
@@ -348,6 +361,7 @@ def _render_captions(
     position = str(params.get("position", "bottom"))
     font = params.get("font_size", 72)
     uppercase = bool(params.get("uppercase", True))
+    emphasis = [int(i) for i in (params.get("emphasis") or []) if isinstance(i, (int, float))]
 
     supplied = normalize_words(params.get("words") or [])
     words = supplied or [
@@ -413,7 +427,13 @@ def _render_captions(
         )
         group_html.append(block_html)
         groups.append(
-            {"id": gid, "start": round(g_start, 3), "duration": round(g_dur, 3), "words": word_meta}
+            {
+                "id": gid,
+                "start": round(g_start, 3),
+                "duration": round(g_dur, 3),
+                "words": word_meta,
+                "emphasis": [i for i in emphasis if 0 <= i < len(chunk)],
+            }
         )
 
     return {"html": style_html + "\n" + "\n".join(group_html), "groups": groups, "warnings": warnings}

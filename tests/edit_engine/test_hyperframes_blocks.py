@@ -7,7 +7,13 @@ from blocks.registry import RenderContext, render_block
 
 
 def test_caption_motion_variants_fit_short_groups():
-    script = Path('blocks/caption_style/anim.js').read_text()
+    # Mirror blocks.registry.load_anim(): the shared preset registry ships with
+    # the caption block, so the test exercises the same runtime as a render.
+    script = (
+        Path('blocks/animation/presets.js').read_text()
+        + '\n'
+        + Path('blocks/caption_style/anim.js').read_text()
+    )
     js = 'global.window = {};\n' + script + '''
     const calls = [];
     const tl = Object.fromEntries(['set', 'to', 'fromTo'].map(k => [k, (...args) => calls.push({k,args})]));

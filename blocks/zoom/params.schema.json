@@ -5,11 +5,24 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "mode": {
+      "type": "string",
+      "enum": ["punch_zoom", "slow_push", "motion_blur"],
+      "default": "punch_zoom",
+      "description": "punch_zoom: quick in/hold/out. slow_push: gentle push for the whole window. motion_blur: blur ramp only."
+    },
     "scale": {
       "type": "number",
       "minimum": 1.0,
       "maximum": 2.0,
       "default": 1.12
+    },
+    "motion_blur": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0,
+      "description": "Fake motion blur ramp during the fast part of the move."
     },
     "easing": {
       "type": "string",

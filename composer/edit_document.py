@@ -1,0 +1,986 @@
+"""Build a Hyperframes project directly from the shared ``edit.json`` contract.
+
+This is the single consumer of ``docs/AGENTIC_EDIT.md`` section 0.1 on the
+motion side. The same file drives the browser preview and the final render:
+
+* ``layout_segments`` -> timed layout layers with normalised crop keyframes and
+  crossfaded transitions (single_face / stack_2 / blur_fit / facecam_stack);
+* ``captions`` -> word-level captions whose entrance is dispatched by name from
+  the shared preset registry;
+* ``fx`` -> seeded camera moves (punch_zoom, slow_push, shake, motion_blur);
+* ``sfx`` -> local sound cues with a density cap.
+
+Nothing here invents HTML for an LLM. The output depends only on the edit, the
+style and the source bytes: same inputs -> byte-identical ``index.html``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import math
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from string import Template
+from typing import Any, Mapping, Sequence
+
+import engine_config
+from blocks import registry as blocks
+from composer import media
+from composer.assets import AssetLibrary, copy_source_video
+from composer.presets import (
+    CANVAS_H,
+    CANVAS_W,
+    SAFE_BOTTOM_PCT,
+    caption_center_y,
+    caption_safe_zone,
+    resolve_fx_preset,
+    resolve_text_preset,
+    sfx_for_fx,
+    sfx_for_text_preset,
+)
+from composer.style import font_file, load_style
+
+FPS_DEFAULT = 30
+CLIP_NAME = "source.mp4"
+TRANSITION_TYPES = ("single_face", "blur_fit", "stack_2", "facecam_stack")
+
+_LAYOUT_CSS = """
+  html, body {
+    margin: 0; padding: 0;
+    width: ${WIDTH}px; height: ${HEIGHT}px;
+    overflow: hidden; background: #000;
+    font-family: $FONT_FAMILY, Inter, sans-serif;
+  }
+  #root { position: relative; width: ${WIDTH}px; height: ${HEIGHT}px; overflow: hidden; background: #000; }
+  #stage { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .layout-seg { position: absolute; inset: 0; overflow: hidden; }
+  .layout-panel { position: absolute; overflow: hidden; background: transparent; }
+  .panel-inner { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
+  .panel-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .blur-bg { position: absolute; inset: 0; overflow: hidden; }
+  .blur-bg .panel-inner { filter: blur(${BLUR_SIGMA}px) brightness(${BLUR_DIM}); }
+  .blur-bg .panel-video { width: 26%; height: 26%; left: 37%; top: 37%; object-fit: cover; }
+  .blur-fg { position: absolute; inset: 0; }
+  .blur-fg .panel-video { object-fit: contain; }
+  .panel-dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, rgba(0,0,0,0) 35%, rgba(0,0,0,.42) 100%); }
+  .demo-bg {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(circle at 50% 28%, rgba(73,103,232,.30), rgba(12,12,14,.98) 62%),
+      linear-gradient(180deg, #111318, #050506);
+  }
+  .demo-grid {
+    position: absolute; inset: 0; opacity: .22;
+    background-image: linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+    background-size: 90px 90px;
+  }
+  #cap-layer { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+  .hf-cap {
+    position: absolute; left: 0; right: 0;
+    display: flex; justify-content: center; align-items: center;
+    pointer-events: none;
+  }
+  .hf-cap-inner {
+    display: flex; flex-wrap: wrap; gap: 0.18em;
+    justify-content: center; align-items: baseline;
+    text-align: center; transform-origin: 50% 50%;
+    line-height: $LINE_HEIGHT;
+    letter-spacing: $LETTER_SPACING;
+    max-width: ${CAP_MAX_WIDTH}px;
+    font-weight: $FONT_WEIGHT;
+  }
+  .hf-cap-w {
+    display: inline-block; color: $TEXT_FILL;
+    -webkit-text-stroke: ${STROKE_WIDTH}px $STROKE_COLOR;
+    paint-order: stroke fill;
+    text-shadow: $TEXT_SHADOW;
+    will-change: transform, opacity;
+  }
+  .audio-carrier { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+"""
+
+_INDEX = Template(
+    """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=$WIDTH, height=$HEIGHT" />
+  <title>$CLIP_ID</title>
+  <style>
+@font-face {
+  font-family: "$FONT_FAMILY";
+  src: url("$FONT_SRC") format("truetype");
+  font-weight: $FONT_WEIGHT;
+  font-style: normal;
+}
+$LAYOUT_CSS
+  </style>
+</head>
+<body>
+  <div id="root"
+       data-composition-id="main"
+       data-start="0"
+       data-duration="$DURATION"
+       data-width="$WIDTH"
+       data-height="$HEIGHT"
+       data-fps="$FPS">
+    <div id="stage">
+$LAYOUT_HTML
+    </div>
+    <div id="cap-layer">
+$CAPTION_HTML
+    </div>
+$AUDIO_HTML
+  </div>
+  <script src="$GSAP_SRC"></script>
+  <script>
+    window.__timelines = window.__timelines || {};
+    window.HF_BLOCKS = window.HF_BLOCKS || {};
+$ANIM_JS
+
+    var tl = gsap.timeline({ paused: true });
+$TIMELINE_JS
+    window.__timelines["main"] = tl;
+  </script>
+</body>
+</html>
+"""
+)
+
+
+@dataclass
+class EditProjectResult:
+    ok: bool
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    project_dir: str = ""
+    html_path: str = ""
+    duration_s: float = 0.0
+    fps: int = FPS_DEFAULT
+    style_name: str = ""
+    layout_segments: int = 0
+    caption_groups: int = 0
+    fx_count: int = 0
+    sfx_count: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "errors": self.errors,
+            "warnings": self.warnings,
+            "project_dir": self.project_dir,
+            "html_path": self.html_path,
+            "duration_s": round(self.duration_s, 3),
+            "fps": self.fps,
+            "style_name": self.style_name,
+            "layout_segments": self.layout_segments,
+            "caption_groups": self.caption_groups,
+            "fx_count": self.fx_count,
+            "sfx_count": self.sfx_count,
+        }
+
+
+def _num(value: float, digits: int = 3) -> str:
+    return f"{round(float(value), digits):g}"
+
+
+def _esc(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def _as_list(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else []
+
+
+def edit_sha(edit: Mapping[str, Any]) -> str:
+    payload = json.dumps(edit, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _duration(edit: Mapping[str, Any], duration_s: float | None) -> float:
+    if duration_s and duration_s > 0:
+        return float(duration_s)
+    try:
+        value = float(edit.get("duration") or 0)
+        if value > 0:
+            return value
+    except (TypeError, ValueError):
+        pass
+    ends: list[float] = []
+    for seg in _as_list(edit.get("layout_segments")):
+        try:
+            ends.append(float(seg.get("t1")))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    for cap in _as_list(edit.get("captions")):
+        try:
+            ends.append(float(cap.get("t1")))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return max(ends) if ends else 1.0
+
+
+def _normalise_segments(
+    edit: Mapping[str, Any], duration: float
+) -> tuple[list[dict[str, Any]], list[str]]:
+    warnings: list[str] = []
+    raw = [s for s in _as_list(edit.get("layout_segments")) if isinstance(s, Mapping)]
+    segments: list[dict[str, Any]] = []
+    for index, seg in enumerate(raw):
+        try:
+            t0 = float(seg.get("t0", 0.0))
+            t1 = float(seg.get("t1", t0 + 0.1))
+        except (TypeError, ValueError):
+            warnings.append(f"layout_segments[{index}]: non-numeric bounds skipped")
+            continue
+        t0 = max(0.0, min(duration, t0))
+        t1 = max(t0 + 0.05, min(duration, t1))
+        kind = str(seg.get("type") or "single_face")
+        if kind not in TRANSITION_TYPES:
+            warnings.append(f"layout_segments[{index}]: unknown type '{kind}' -> blur_fit")
+            kind = "blur_fit"
+        segments.append({"t0": t0, "t1": t1, "type": kind, "crops": _as_list(seg.get("crops"))})
+
+    segments.sort(key=lambda s: (s["t0"], s["t1"]))
+    if not segments:
+        warnings.append("layout_segments: empty; using single_face for the whole clip")
+        return [
+            {
+                "t0": 0.0,
+                "t1": duration,
+                "type": "single_face",
+                "crops": [{"track_id": 1, "keyframes": [_full_crop()]}],
+            }
+        ], warnings
+
+    # Gap-free, non-overlapping coverage: the earlier segment wins at a boundary.
+    if segments[0]["t0"] > 0:
+        segments.insert(
+            0,
+            {
+                "t0": 0.0,
+                "t1": segments[0]["t0"],
+                "type": "single_face",
+                "crops": [{"track_id": 1, "keyframes": [_full_crop()]}],
+            },
+        )
+    fixed: list[dict[str, Any]] = []
+    for index, seg in enumerate(segments):
+        if fixed and seg["t0"] < fixed[-1]["t1"] - 1e-6:
+            warnings.append(
+                f"layout_segments[{index}]: overlaps the previous segment; trimmed to start at {fixed[-1]['t1']:.3f}s"
+            )
+            seg = {**seg, "t0": fixed[-1]["t1"]}
+        if seg["t1"] <= seg["t0"]:
+            continue
+        fixed.append(seg)
+    if fixed and fixed[-1]["t1"] < duration - 1e-6:
+        fixed.append(
+            {
+                "t0": fixed[-1]["t1"],
+                "t1": duration,
+                "type": fixed[-1]["type"],
+                "crops": fixed[-1]["crops"],
+            }
+        )
+    return fixed, warnings
+
+
+def _full_crop() -> dict[str, Any]:
+    return {"t": 0.0, "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
+
+
+def _keyframes(crop: Mapping[str, Any], fallback: Sequence[float]) -> list[dict[str, float]]:
+    frames: list[dict[str, float]] = []
+    for item in _as_list(crop.get("keyframes")):
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            frames.append(
+                {
+                    "t": float(item.get("t", 0.0)),
+                    "x": max(0.0, min(1.0, float(item.get("x", fallback[0])))),
+                    "y": max(0.0, min(1.0, float(item.get("y", fallback[1])))),
+                    "w": max(0.01, min(1.0, float(item.get("w", fallback[2])))),
+                    "h": max(0.01, min(1.0, float(item.get("h", fallback[3])))),
+                }
+            )
+        except (TypeError, ValueError):
+            continue
+    frames.sort(key=lambda f: f["t"])
+    if not frames:
+        frames.append({"t": 0.0, "x": fallback[0], "y": fallback[1], "w": fallback[2], "h": fallback[3]})
+    return frames
+
+
+def _panel_transform(
+    frame: Mapping[str, float], panel_w: float = CANVAS_W, panel_h: float = CANVAS_H
+) -> tuple[float, float, float]:
+    w = max(0.01, float(frame["w"]))
+    h = max(0.01, float(frame["h"]))
+    scale = max(1.0 / w, 1.0 / h)
+    cx = float(frame["x"]) + w / 2.0
+    cy = float(frame["y"]) + h / 2.0
+    tx = (0.5 - cx) * panel_w * scale
+    ty = (0.5 - cy) * panel_h * scale
+    return tx, ty, scale
+
+
+def _panel_dims(kind: str, panel_index: int, role: str) -> tuple[float, float]:
+    if role == "corner":
+        return CANVAS_W * 0.33, CANVAS_H * 0.26
+    if kind == "stack_2":
+        return CANVAS_W, CANVAS_H / 2.0
+    return CANVAS_W, CANVAS_H
+
+
+def _panel_html(
+    *,
+    seg_index: int,
+    panel_index: int,
+    crop: Mapping[str, Any],
+    kind: str,
+    video_src: str | None,
+    style: Mapping[str, Any],
+    fallback: Sequence[float],
+    role: str = "main",
+    video_duration: float = 0.0,
+    video_start: float = 0.0,
+) -> str:
+    ident = f"seg-{seg_index}-p{panel_index}"
+    if role == "corner":
+        panel_style = "right:4.4%; bottom:26%; width:33%; height:26%; border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55);"
+    elif kind == "stack_2" and panel_index == 0:
+        panel_style = "left:0; top:0; width:100%; height:50%;"
+    elif kind == "stack_2" and panel_index == 1:
+        panel_style = "left:0; top:50%; width:100%; height:50%;"
+    else:
+        panel_style = "inset:0; width:100%; height:100%;"
+
+    # HyperFrames times the media element itself, never a wrapper. Each panel
+    # video is the timed .clip; .panel-inner only carries the crop transform.
+    if video_src:
+        video = (
+            f'<video id="{ident}-video" class="clip panel-video" src="{_esc(video_src)}" '
+            f'data-start="{_num(video_start)}" data-duration="{_num(video_duration)}" '
+            f'muted playsinline></video>'
+        )
+    else:
+        video = (
+            f'<div id="{ident}-video" class="clip panel-video demo-bg" '
+            f'data-start="{_num(video_start)}" data-duration="{_num(video_duration)}">'
+            f'<div class="demo-grid"></div></div>'
+        )
+
+    if role == "blur-bg":
+        inner = f'<div class="blur-bg"><div class="panel-inner" id="{ident}-in">{video}</div></div>'
+        return (
+            f'<div class="layout-panel" style="{panel_style}">{inner}'
+            f'<div class="panel-dim"></div></div>'
+        )
+    if role == "blur-fg":
+        inner = f'<div class="blur-fg"><div class="panel-inner" id="{ident}-in">{video}</div></div>'
+        return (
+            f'<div class="layout-panel" style="{panel_style}">{inner}</div>'
+        )
+    inner = f'<div class="panel-inner" id="{ident}-in">{video}</div>'
+    return f'<div class="layout-panel" style="{panel_style}">{inner}</div>'
+
+
+def _layout_segment_html(
+    index: int,
+    seg: Mapping[str, Any],
+    *,
+    duration: float,
+    video_src: str | None,
+    style: Mapping[str, Any],
+    fade: float,
+    extend: bool = False,
+) -> tuple[str, list[dict[str, Any]]]:
+    kind = str(seg["type"])
+    t0, t1 = float(seg["t0"]), float(seg["t1"])
+    clip_duration = max(0.1, t1 - t0 + (fade if extend else 0.0))
+    crops = _as_list(seg.get("crops"))
+    crop0 = crops[0] if crops and isinstance(crops[0], Mapping) else {"keyframes": [_full_crop()]}
+    crop1 = crops[1] if len(crops) > 1 and isinstance(crops[1], Mapping) else crop0
+    panels: list[str] = []
+    panel_meta: list[dict[str, Any]] = []
+
+    if kind == "stack_2":
+        specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "main", (0.0, 0.0, 1.0, 1.0))]
+    elif kind == "facecam_stack":
+        specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "corner", (0.63, 0.07, 0.30, 0.30))]
+    elif kind == "blur_fit":
+        fg_crop = crop0 if crops else crop0
+        panels.append(
+            _panel_html(
+                seg_index=index, panel_index=0, crop=fg_crop, kind=kind,
+                video_src=video_src, style=style, fallback=(0.0, 0.0, 1.0, 1.0), role="blur-bg", video_duration=clip_duration, video_start=t0,
+            )
+        )
+        panels.append(
+            _panel_html(
+                seg_index=index, panel_index=1, crop=fg_crop, kind=kind,
+                video_src=video_src, style=style, fallback=(0.0, 0.0, 1.0, 1.0), role="blur-fg", video_duration=clip_duration, video_start=t0,
+            )
+        )
+        panel_meta.append({"id": f"seg-{index}-p1-in", "panel": 1, "keyframes": _keyframes(fg_crop, (0, 0, 1, 1)), "w": CANVAS_W, "h": CANVAS_H})
+        specs = []
+    else:
+        specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0))]
+
+    for panel_index, (crop, role, fallback) in enumerate(specs):
+        panel_index = panel_index
+        panels.append(
+            _panel_html(
+                seg_index=index, panel_index=panel_index, crop=crop, kind=kind,
+                video_src=video_src, style=style, fallback=fallback, role=role, video_duration=clip_duration, video_start=t0,
+            )
+        )
+        panel_meta.append(
+            {
+                "id": f"seg-{index}-p{panel_index}-in",
+                "panel": panel_index,
+                "keyframes": _keyframes(crop, fallback),
+                "w": _panel_dims(kind, panel_index, role)[0],
+                "h": _panel_dims(kind, panel_index, role)[1],
+            }
+        )
+
+    html_out = (
+        f'<div id="layout-{index}" class="layout-seg">'
+        + "".join(panels)
+        + "</div>"
+    )
+    return html_out, panel_meta
+
+
+def _fit_font_size(style: Mapping[str, Any], words: Sequence[Mapping[str, Any]]) -> int:
+    size = float((style.get("font") or {}).get("size") or 104)
+    max_chars = int(((style.get("words_per_group") or {}).get("max_chars") or 18))
+    text = " ".join(str(w.get("w") or "") for w in words)
+    if len(text) > max_chars and text:
+        size *= max(0.62, max_chars / float(len(text)))
+    zone = caption_safe_zone(style)
+    max_size = max(36.0, zone.height * 0.28)
+    return int(round(min(size, max_size)))
+
+
+def _caption_html(
+    index: int,
+    caption: Mapping[str, Any],
+    *,
+    style: Mapping[str, Any],
+    emphasis_color: str,
+) -> tuple[str, dict[str, Any]]:
+    t0 = float(caption.get("t0", 0.0))
+    t1 = float(caption.get("t1", t0 + 0.5))
+    words_raw = [w for w in _as_list(caption.get("words")) if isinstance(w, Mapping)]
+    emphasis = [int(i) for i in _as_list(caption.get("emphasis")) if isinstance(i, (int, float))]
+    if not words_raw:
+        return "", {}
+    text = " ".join(str(w.get("w") or "") for w in words_raw)
+    if not text.strip():
+        return "", {}
+    uppercase = bool((style.get("font") or {}).get("uppercase", True))
+    font_size = _fit_font_size(style, words_raw)
+    y_center = caption_center_y(style)
+    zone = caption_safe_zone(style)
+    max_width = int(CANVAS_W * float(((style.get("position") or {}).get("max_width_pct", 88)) / 100.0))
+    gid = f"cap-{index}"
+    spans: list[str] = []
+    word_meta: list[dict[str, Any]] = []
+    for wi, word in enumerate(words_raw):
+        wid = f"{gid}-w{wi}"
+        label = str(word.get("w") or "")
+        if uppercase:
+            label = label.upper()
+        hot = ' style="color:%s"' % emphasis_color if wi in emphasis else ""
+        spans.append(f'<span class="hf-cap-w" id="{wid}"{hot}>{_esc(label)}</span>')
+        word_meta.append(
+            {
+                "id": wid,
+                "start": round(float(word.get("t0", t0)), 3),
+                "end": round(float(word.get("t1", t1)), 3),
+                "text": label,
+            }
+        )
+    html_out = (
+        f'<div id="{gid}" class="clip hf-cap" data-start="{_num(t0)}" '
+        f'data-duration="{_num(max(0.25, t1 - t0))}" '
+        f'style="top:{y_center}px; transform:translateY(-50%); left:{zone.left}px; right:{CANVAS_W - zone.right}px;">'
+        f'<div id="{gid}-in" class="hf-cap-inner" '
+        f'style="font-size:{font_size}px; max-width:{max_width}px;'
+        f'{" text-transform:uppercase;" if uppercase else ""}">'
+        + "".join(spans)
+        + "</div></div>"
+    )
+    meta = {
+        "id": gid,
+        "start": round(t0, 3),
+        "duration": round(max(0.25, t1 - t0), 3),
+        "words": word_meta,
+        "emphasis": emphasis,
+        "anim": str(caption.get("anim") or (style.get("anim") or {}).get("in") or "pop"),
+        "emphasis_color": emphasis_color,
+    }
+    return html_out, meta
+
+
+def _crop_motion_js(seg_index: int, panel_meta: Mapping[str, Any], seg: Mapping[str, Any]) -> list[str]:
+    frames = panel_meta.get("keyframes") or []
+    if not frames:
+        return []
+    panel_w = float(panel_meta.get("w") or CANVAS_W)
+    panel_h = float(panel_meta.get("h") or CANVAS_H)
+    sel = "#" + str(panel_meta["id"])
+    tx, ty, scale = _panel_transform(frames[0], panel_w, panel_h)
+    out = [
+        f"tl.set({json.dumps(sel)}, {{x:{_num(tx)}, y:{_num(ty)}, scale:{_num(scale)}}}, {_num(float(seg['t0']))});"
+    ]
+    for prev, nxt in zip(frames, frames[1:]):
+        if float(nxt["t"]) <= float(prev["t"]):
+            continue
+        tx, ty, scale = _panel_transform(nxt, panel_w, panel_h)
+        dur = max(0.05, float(nxt["t"]) - float(prev["t"]))
+        out.append(
+            f"tl.to({json.dumps(sel)}, {{x:{_num(tx)}, y:{_num(ty)}, scale:{_num(scale)}, "
+            f"duration:{_num(dur)}, ease:'power1.inOut'}}, {_num(float(prev['t']))});"
+        )
+    return out
+
+
+def _sfx_plan(
+    edit: Mapping[str, Any],
+    style: Mapping[str, Any],
+    caption_meta: Sequence[Mapping[str, Any]],
+    fx: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    style_sfx = style.get("sfx") or {}
+    auto = bool(style_sfx.get("auto_cues", True))
+    cues: list[dict[str, Any]] = []
+
+    def add(t: float, asset_id: str, lufs: float, source: str) -> None:
+        asset_id = str(asset_id or "").strip()
+        if not asset_id:
+            return
+        cues.append({"t": round(max(0.0, float(t)), 3), "id": asset_id, "lufs": float(lufs), "source": source})
+
+    for cue in _as_list(edit.get("sfx")):
+        if not isinstance(cue, Mapping):
+            continue
+        add(cue.get("t", 0.0), cue.get("id", ""), cue.get("lufs", style_sfx.get("hook_lufs", -16)), "explicit")
+
+    if auto:
+        for meta in caption_meta:
+            asset = sfx_for_text_preset(meta.get("anim"))
+            if asset:
+                add(meta.get("start", 0.0), asset, style_sfx.get("hook_lufs", -16), "caption")
+        for effect in fx:
+            asset = sfx_for_fx(effect.get("type"))
+            if asset:
+                add(effect.get("t", 0.0), asset, style_sfx.get("hook_lufs", -16), "fx")
+        if style_sfx.get("whoosh_on_layout_change"):
+            # One whoosh at each layout boundary after the first, if the map
+            # already carries whoosh.
+            for seg in _as_list(edit.get("layout_segments"))[1:]:
+                if isinstance(seg, Mapping):
+                    add(seg.get("t0", 0.0), "whoosh", style_sfx.get("hook_lufs", -16) - 4, "layout")
+
+    cues.sort(key=lambda c: (c["t"], c["id"]))
+    # Keep explicit cues; thin out auto cues so the mix never sounds cheap.
+    max_per_sec = float(style_sfx.get("max_per_sec", 0.7) or 0)
+    min_gap = 1.0 / max_per_sec if max_per_sec > 0 else 0.0
+    kept: list[dict[str, Any]] = []
+    for cue in cues:
+        if any(abs(cue["t"] - other["t"]) < 0.05 and cue["id"] == other["id"] for other in kept):
+            continue
+        if cue["source"] != "explicit" and any(
+            other["source"] == "explicit" and abs(cue["t"] - other["t"]) < 0.05 for other in kept
+        ):
+            continue
+        if cue["source"] != "explicit" and min_gap > 0 and any(
+            abs(cue["t"] - other["t"]) < min_gap for other in kept
+        ):
+            continue
+        kept.append(cue)
+    return kept
+
+
+def _gain_for_lufs(lufs: float) -> float:
+    return max(0.2, min(1.0, (float(lufs) + 28.0) / 15.0))
+
+
+def _write_project_files(project_dir: Path, clip_id: str) -> None:
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "hyperframes.json").write_text(
+        json.dumps(
+            {
+                "$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
+                "registry": "https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry",
+                "paths": {"blocks": "compositions", "components": "compositions/components", "assets": "assets"},
+                "media": {"autoProxy": False},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (project_dir / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "relativ-edit",
+                "private": True,
+                "type": "module",
+                "scripts": {"render": "npx --yes hyperframes@0.9.104 render"},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (project_dir / "meta.json").write_text(json.dumps({"id": f"relativ-{clip_id}"}, indent=2) + "\n", encoding="utf-8")
+
+
+def build_edit_project(
+    edit: Mapping[str, Any],
+    style: Mapping[str, Any] | str | None = "hormozi",
+    video_path: str | Path | None = None,
+    *,
+    out_dir: str | Path | None = None,
+    fps: int | None = None,
+    duration_s: float | None = None,
+) -> EditProjectResult:
+    """Compile ``edit.json`` + a style into a renderable Hyperframes project."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    resolved_style = load_style(style) if isinstance(style, (str, Path)) or style is None else dict(style)
+
+    if not isinstance(edit, Mapping):
+        return EditProjectResult(ok=False, errors=["edit.json must be a JSON object"])
+    duration = _duration(edit, duration_s)
+    if duration <= 0:
+        return EditProjectResult(ok=False, errors=["edit.json has no positive duration"])
+    resolved_fps = int(fps or edit.get("fps") or FPS_DEFAULT)
+    clip_id = str(edit.get("clip_id") or "clip")
+
+    src: Path | None = None
+    source = edit.get("source") if isinstance(edit.get("source"), Mapping) else {}
+    candidate = video_path or (source or {}).get("path")
+    if candidate:
+        src = Path(str(candidate)).expanduser()
+        if not src.is_file():
+            warnings.append(f"source video not found: {src}")
+            src = None
+    if src is not None:
+        try:
+            probed = media.duration_s(src)
+            if abs(probed - duration) > 0.25:
+                warnings.append(
+                    f"source duration {probed:.2f}s differs from edit duration {duration:.2f}s"
+                )
+        except media.MediaError as exc:
+            warnings.append(f"could not probe source: {exc}")
+
+    segments, seg_warnings = _normalise_segments(edit, duration)
+    warnings.extend(seg_warnings)
+    layout_style = resolved_style.get("layout") or {}
+    fade = float(layout_style.get("fade_dur", 0.28))
+
+    project_dir = (
+        Path(out_dir)
+        if out_dir is not None
+        else engine_config.settings().renders_dir / clip_id / f"edit_{edit_sha(edit)}"
+    )
+    _write_project_files(project_dir, clip_id)
+
+    video_src: str | None = None
+    if src is not None:
+        video_src = copy_source_video(src, project_dir, name=CLIP_NAME)
+        try:
+            has_audio = media.has_audio(src)
+        except media.MediaError:
+            has_audio = False
+        audio_html = ""
+        if has_audio:
+            audio_html = (
+                f'<video id="a-roll" class="clip audio-carrier" src="{_esc(video_src)}" '
+                f'data-start="0" data-duration="{_num(duration)}" data-has-audio="true" '
+                f'playsinline></video>'
+            )
+        else:
+            audio_html = (
+                f'<video id="a-roll" class="clip audio-carrier" src="{_esc(video_src)}" '
+                f'data-start="0" data-duration="{_num(duration)}" muted playsinline></video>'
+            )
+    else:
+        audio_html = ""
+
+    layout_parts: list[str] = []
+    panel_meta: list[list[dict[str, Any]]] = []
+    for index, seg in enumerate(segments):
+        part, panels = _layout_segment_html(
+            index, seg, duration=duration, video_src=video_src, style=resolved_style, fade=fade,
+            extend=index < len(segments) - 1,
+        )
+        layout_parts.append(part)
+        panel_meta.append(panels)
+
+    caption_parts: list[str] = []
+    caption_meta: list[dict[str, Any]] = []
+    colors = list((resolved_style.get("emphasis") or {}).get("colors") or ["#FFE600"])
+    for index, caption in enumerate(_as_list(edit.get("captions"))):
+        if not isinstance(caption, Mapping):
+            continue
+        color = colors[index % len(colors)] if colors else "#FFE600"
+        part, meta = _caption_html(index, caption, style=resolved_style, emphasis_color=color)
+        if part:
+            caption_parts.append(part)
+            caption_meta.append(meta)
+
+    fx = [f for f in _as_list(edit.get("fx")) if isinstance(f, Mapping)]
+    # Heavy camera moves never overlap: keep the earliest, skip the rest.
+    heavy = {"shake", "punch_zoom", "slow_push", "motion_blur"}
+    accepted_fx: list[dict[str, Any]] = []
+    for effect in fx:
+        kind = str(effect.get("type") or "")
+        if kind not in heavy:
+            warnings.append(f"fx: unknown type '{kind}' skipped")
+            continue
+        start = float(effect.get("t", 0.0))
+        dur = max(0.08, float(effect.get("dur", 0.3)))
+        clash = next(
+            (
+                other
+                for other in accepted_fx
+                if start < float(other["t"]) + float(other.get("dur", 0.3))
+                and float(other["t"]) < start + dur
+            ),
+            None,
+        )
+        if clash:
+            warnings.append(
+                f"fx: '{kind}' at {start:.2f}s overlaps '{clash.get('type')}' at {clash.get('t'):.2f}s; skipped"
+            )
+            continue
+        accepted_fx.append({**effect, "t": start, "dur": dur})
+
+    font = font_file(resolved_style)
+    font_src = ""
+    if font is not None:
+        rel = Path("assets") / "fonts" / font.name
+        dst = project_dir / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists() or dst.stat().st_size != font.stat().st_size:
+            shutil.copy2(font, dst)
+        font_src = rel.as_posix()
+    else:
+        warnings.append("style font file not found; falling back to system sans-serif")
+
+    sfx_plan = _sfx_plan(edit, resolved_style, caption_meta, accepted_fx)
+    library = AssetLibrary.load()
+    sfx_html: list[str] = []
+    installed_sfx: list[dict[str, Any]] = []
+    for index, cue in enumerate(sfx_plan):
+        asset_id = str(cue["id"])
+        if asset_id not in library_by_id(library):
+            mapped = {"whoosh": "whoosh_soft", "hit": "impact_boom", "pop": "pop_tick"}.get(asset_id)
+            if mapped:
+                asset_id = mapped
+        try:
+            rel = library.install(asset_id, "sfx", project_dir)
+        except (KeyError, FileNotFoundError) as exc:
+            warnings.append(f"sfx: {cue['id']} not installed ({exc})")
+            continue
+        gain = _gain_for_lufs(cue.get("lufs", -16))
+        sfx_html.append(
+            f'<audio id="sfx-{index}" class="clip" src="{_esc(rel)}" '
+            f'data-start="{_num(cue["t"])}" data-duration="0.6" data-volume="{_num(gain)}"></audio>'
+        )
+        installed_sfx.append({**cue, "asset_id": asset_id, "gain": round(gain, 3)})
+
+    # --- timeline ---------------------------------------------------------
+    js: list[str] = []
+    js.append("tl.set('#layout-0', { opacity: 1 }, 0);")
+    for index, seg in enumerate(segments):
+        if index == 0:
+            continue
+        js.append(f"tl.set('#layout-{index}', {{ opacity: 0 }}, 0);")
+        t0 = float(seg["t0"])
+        if str(style_transition(resolved_style)) == "slide":
+            js.append(
+                f"tl.fromTo('#layout-{index}', {{ opacity: 0, y: 42 }}, "
+                f"{{ opacity: 1, y: 0, duration: {_num(fade)}, ease: 'power2.out', immediateRender: false }}, {_num(t0)});"
+            )
+            js.append(
+                f"tl.to('#layout-{index - 1}', {{ opacity: 0, y: -30, duration: {_num(fade)}, ease: 'power2.in' }}, {_num(t0)});"
+            )
+        else:
+            js.append(
+                f"tl.fromTo('#layout-{index}', {{ opacity: 0 }}, "
+                f"{{ opacity: 1, duration: {_num(fade)}, ease: 'power2.out', immediateRender: false }}, {_num(t0)});"
+            )
+            js.append(
+                f"tl.to('#layout-{index - 1}', {{ opacity: 0, duration: {_num(fade)}, ease: 'power2.in' }}, {_num(t0)});"
+            )
+    for index, seg in enumerate(segments):
+        for panel in panel_meta[index]:
+            js.extend(_crop_motion_js(index, panel, seg))
+
+    for meta in caption_meta:
+        payload = {
+            "anim": meta["anim"],
+            "highlight_color": meta["emphasis_color"],
+            "emphasis": meta["emphasis"],
+        }
+        call_meta = {
+            "start": meta["start"],
+            "duration": meta["duration"],
+            "groups": [
+                {
+                    "id": meta["id"],
+                    "start": meta["start"],
+                    "duration": meta["duration"],
+                    "words": meta["words"],
+                    "emphasis": meta["emphasis"],
+                }
+            ],
+            "emphasis": meta["emphasis"],
+        }
+        js.append(
+            f"HF_BLOCKS['caption_style'](tl, {json.dumps(meta['id'])}, "
+            f"{json.dumps(payload, sort_keys=True)}, {json.dumps(call_meta, sort_keys=True)});"
+        )
+
+    for index, effect in enumerate(accepted_fx):
+        kind = str(effect.get("type"))
+        preset = resolve_fx_preset(kind)
+        params = {k: v for k, v in preset.items() if k not in ("block", "sfx")}
+        params["scale"] = float(effect.get("scale") or preset.get("scale", 1.08))
+        params["seed"] = int(effect.get("seed") or preset.get("seed", 1) or 1)
+        if "intensity" in effect:
+            params["intensity"] = float(effect["intensity"])
+        params["motion_blur"] = float(effect.get("motion_blur") or preset.get("motion_blur", 0) or 0)
+        block = str(preset.get("block") or ("shake" if kind == "shake" else "zoom"))
+        target = "#stage"
+        meta_js = {"start": round(float(effect["t"]), 3), "duration": round(float(effect["dur"]), 3), "source": target}
+        js.append(
+            f"HF_BLOCKS[{json.dumps(block)}](tl, {json.dumps('fx-' + str(index) + '-' + kind)}, "
+            f"{json.dumps(params, sort_keys=True)}, {json.dumps(meta_js, sort_keys=True)});"
+        )
+
+    anim_js = "\n".join(
+        [
+            blocks.load_shared_anim(),
+            blocks.load_anim("caption_style"),
+            blocks.load_anim("shake"),
+            blocks.load_anim("zoom"),
+            blocks.load_anim("sfx"),
+        ]
+    )
+
+    lay = resolved_style.get("layout") or {}
+    css = Template(_LAYOUT_CSS).substitute(
+        WIDTH=CANVAS_W,
+        HEIGHT=CANVAS_H,
+        FONT_FAMILY=_esc((resolved_style.get("font") or {}).get("family", "Montserrat")),
+        FONT_WEIGHT=int((resolved_style.get("font") or {}).get("weight", 800)),
+        LINE_HEIGHT=float((resolved_style.get("font") or {}).get("line_height", 1.05)),
+        LETTER_SPACING=str((resolved_style.get("font") or {}).get("letter_spacing", "-0.01em")),
+        CAP_MAX_WIDTH=int(CANVAS_W * float(((resolved_style.get("position") or {}).get("max_width_pct", 88)) / 100)),
+        TEXT_FILL=str((resolved_style.get("text") or {}).get("fill", "#FFFFFF")),
+        STROKE_WIDTH=int((resolved_style.get("text") or {}).get("stroke_width", 10)),
+        STROKE_COLOR=str((resolved_style.get("text") or {}).get("stroke", "#000000")),
+        TEXT_SHADOW=str((resolved_style.get("text") or {}).get("shadow", "none")),
+        BLUR_SIGMA=float(lay.get("blur_sigma", 28)),
+        BLUR_DIM=float(lay.get("blur_dim", 0.55)),
+    )
+
+    gsap = _gsap_rel(project_dir)
+    index_html = _INDEX.substitute(
+        WIDTH=CANVAS_W,
+        HEIGHT=CANVAS_H,
+        CLIP_ID=_esc(clip_id),
+        FONT_FAMILY=_esc((resolved_style.get("font") or {}).get("family", "Montserrat")),
+        FONT_SRC=font_src or "assets/fonts/Montserrat-ExtraBold.ttf",
+        FONT_WEIGHT=int((resolved_style.get("font") or {}).get("weight", 800)),
+        LAYOUT_CSS=css,
+        DURATION=_num(duration),
+        FPS=resolved_fps,
+        LAYOUT_HTML="\n".join(layout_parts),
+        CAPTION_HTML="\n".join(caption_parts),
+        AUDIO_HTML="\n".join([audio_html, *sfx_html]),
+        GSAP_SRC=gsap,
+        ANIM_JS=_indent(anim_js, 4),
+        TIMELINE_JS=_indent("\n".join(js), 4),
+    )
+    html_path = project_dir / "index.html"
+    html_path.write_text(index_html, encoding="utf-8")
+
+    (project_dir / "render.config.json").write_text(
+        json.dumps(
+            {
+                "clip_id": clip_id,
+                "edit_sha256": edit_sha(edit),
+                "style": resolved_style.get("name", "custom"),
+                "duration_s": round(duration, 3),
+                "fps": resolved_fps,
+                "layout_segments": len(segments),
+                "caption_groups": len(caption_meta),
+                "fx": [{"type": f.get("type"), "t": f.get("t"), "dur": f.get("dur")} for f in accepted_fx],
+                "sfx": installed_sfx,
+                "warnings": warnings,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    return EditProjectResult(
+        ok=True,
+        errors=errors,
+        warnings=warnings,
+        project_dir=str(project_dir),
+        html_path=str(html_path),
+        duration_s=duration,
+        fps=resolved_fps,
+        style_name=str(resolved_style.get("name", "custom")),
+        layout_segments=len(segments),
+        caption_groups=len(caption_meta),
+        fx_count=len(accepted_fx),
+        sfx_count=len(installed_sfx),
+    )
+
+
+def style_transition(style: Mapping[str, Any]) -> str:
+    return str(((style.get("layout") or {}).get("transition") or "crossfade")).lower()
+
+
+def library_by_id(library: AssetLibrary) -> set[str]:
+    return {asset.id for asset in library}
+
+
+def _gsap_rel(project_dir: Path) -> str:
+    rel = Path("assets") / "vendor" / "gsap.min.js"
+    dst = project_dir / rel
+    for candidate in (
+        engine_config.REPO_ROOT / "hyperframes" / "node_modules" / "gsap" / "dist" / "gsap.min.js",
+        engine_config.REPO_ROOT / "blocks" / "_sandbox" / "node_modules" / "gsap" / "dist" / "gsap.min.js",
+    ):
+        if candidate.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists() or dst.stat().st_size != candidate.stat().st_size:
+                shutil.copy2(candidate, dst)
+            return rel.as_posix()
+    return "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
+
+
+def _indent(text: str, spaces: int) -> str:
+    pad = " " * spaces
+    return "\n".join(pad + line if line.strip() else line for line in text.splitlines())

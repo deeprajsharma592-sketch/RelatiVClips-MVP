@@ -493,24 +493,77 @@ def build_ffmpeg_command(
 
 
 def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path, project_dir):
-    """Apply an EDL to already framed media; retain inputs for Critic retries."""
+    """Apply an edit to already framed media; retain inputs for Critic retries.
+
+    Two consumers live here, in order:
+
+    1. ``clip["edit_document"]`` (the shared edit.json contract) is compiled
+       directly by :func:`composer.edit_document.build_edit_project`. This is
+       the path the preview and the final render must share.
+    2. the legacy EDL path (editor LLM -> blocks) is kept for clips that have no
+       edit document yet.
+
+    Both render through the one paused timeline and the same pinned CLI.
+    """
     from composer import compose
     from composer.render import render
     from editor import generate_edl
     from blocks.registry import normalize_words
     from schemas.validate import validate_document
 
+    edit_document = clip.get("edit_document") or clip.get("edit_json")
+    if isinstance(edit_document, dict) and edit_document:
+        from composer.edit_document import build_edit_project
+        from composer.style import load_style
+
+        style_name = clip.get("style_name") or "hormozi"
+        style_payload = clip.get("style") if isinstance(clip.get("style"), dict) else {}
+        style_name = style_payload.get("preset") or style_name
+        built = build_edit_project(
+            edit_document,
+            load_style(style_name),
+            framed_path,
+            out_dir=project_dir,
+            fps=int(edit_document.get("fps") or engine_config.settings().fps),
+            duration_s=duration,
+        )
+        if not built.ok:
+            raise RuntimeError("Edit document compose failed: " + "; ".join(built.errors))
+        clip["hyperframes_project_dir"] = built.project_dir
+        clip["edit_document_result"] = built.to_dict()
+        rendered = render(built.project_dir, output_path, workers=1)
+        if not rendered.ok:
+            raise RuntimeError(rendered.error)
+        clip["hyperframes_rendered"] = True
+        return
+
     payload = clip.get("edit_engine") or {}
     transcript = payload.get("transcript") or {}
-    raw_words = (clip.get("words") or clip.get("caption_words")) if clip.get("caption_words_relative") else (clip.get("caption_words") or clip.get("words"))
-    if raw_words:
-        words = normalize_words(raw_words)
-        offset = 0 if clip.get("caption_words_relative") else float(clip.get("start", 0))
-        words = [{**w, "start": max(0, w["start"] - offset),
-                  "end": min(duration, w["end"] - offset)} for w in words]
-        words = [w for w in words if w["end"] > w["start"]]
+    payload_words = normalize_words(
+        transcript.get("words", []) if isinstance(transcript, dict) else transcript
+    )
+    clip_words = normalize_words(clip.get("words") or clip.get("caption_words") or [])
+    if clip_words and clip.get("caption_words_relative"):
+        # Audio-synced words are already clip-relative: the best timing source.
+        words = [
+            {**w, "start": max(0.0, w["start"]), "end": min(duration, w["end"])}
+            for w in clip_words
+            if w["end"] > w["start"]
+        ]
+    elif payload_words:
+        # The bridge payload is built before render and survives the ASS caption
+        # builder overwriting clip["caption_words"] with []. Prefer it over the
+        # mutated clip fields so HyperFrames is not silently skipped.
+        words = payload_words
+    elif clip_words:
+        offset = float(clip.get("start", 0))
+        words = [
+            {**w, "start": max(0.0, w["start"] - offset), "end": min(duration, w["end"] - offset)}
+            for w in clip_words
+            if w["end"] - offset > w["start"] - offset
+        ]
     else:
-        words = normalize_words(transcript.get("words", []) if isinstance(transcript, dict) else transcript)
+        words = []
     transcript = {"words": words}
     raw_plan = clip.get("story_plan")
     schema_plan = (

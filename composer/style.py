@@ -1,0 +1,106 @@
+"""Style presets: every tunable of a look lives in ``templates/<id>/style.json``.
+
+The renderer reads a style by name (or by path) and the builder never hard-codes
+a font size, colour or zoom cadence. Adding a new look (Theo Von, a user preset)
+is therefore a JSON file plus a name, not a Python change.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Mapping
+
+import engine_config
+
+REPO_ROOT = engine_config.REPO_ROOT
+TEMPLATES_DIR = REPO_ROOT / "templates"
+FONT_DIR = REPO_ROOT / "backend" / "assets" / "fonts"
+
+DEFAULT_STYLE: dict[str, Any] = {
+    "name": "default",
+    "canvas": [1080, 1920],
+    "font": {
+        "family": "Montserrat",
+        "file": "Montserrat-ExtraBold.ttf",
+        "weight": 800,
+        "uppercase": True,
+        "size": 104,
+        "line_height": 1.05,
+        "letter_spacing": "-0.01em",
+    },
+    "text": {
+        "fill": "#FFFFFF",
+        "stroke": "#000000",
+        "stroke_width": 10,
+        "shadow": "0 6px 0 rgba(0,0,0,.35)",
+    },
+    "emphasis": {"colors": ["#FFE600", "#00E676"], "scale": 1.08},
+    "words_per_group": {"min": 1, "max": 3, "max_chars": 18},
+    "position": {
+        "y_center_pct": 62,
+        "max_width_pct": 88,
+        "safe_bottom_pct": 22,
+        "safe_side_pct": 6,
+        "safe_top_pct": 6,
+    },
+    "anim": {"in": "pop", "in_dur": 0.18, "ease": "back.out(1.7)", "out": "cut", "stagger": 0.0},
+    "zoom": {"punch_scale": 1.08, "dur": 0.2, "ease": "power3.out", "every_sec": [2.5, 4.5]},
+    "shake": {"hook_only": True, "intensity": 0.5, "dur": 0.25, "decay": "expo.out"},
+    "layout": {"transition": "crossfade", "fade_dur": 0.28, "blur_sigma": 28, "blur_dim": 0.55},
+    "sfx": {
+        "auto_cues": True,
+        "pop_gain_db": -22,
+        "whoosh_on_layout_change": True,
+        "max_per_sec": 0.7,
+        "hook_lufs": -16,
+    },
+}
+
+
+def _deep_merge(base: Mapping[str, Any], override: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {k: (dict(v) if isinstance(v, Mapping) else v) for k, v in base.items()}
+    for key, value in override.items():
+        if isinstance(value, Mapping) and isinstance(out.get(key), Mapping):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def style_path(name_or_path: str | Path) -> Path:
+    candidate = Path(str(name_or_path)).expanduser()
+    if candidate.is_file():
+        return candidate
+    name = str(name_or_path).strip()
+    if name.endswith(".json"):
+        name = Path(name).stem
+    return TEMPLATES_DIR / name / "style.json"
+
+
+def load_style(name_or_path: str | Path = "hormozi") -> dict[str, Any]:
+    """Load a style preset and merge it over the built-in defaults."""
+    path = style_path(name_or_path)
+    if not path.is_file():
+        merged = json.loads(json.dumps(DEFAULT_STYLE))
+        merged["name"] = path.parent.name or "default"
+        return merged
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    merged = _deep_merge(DEFAULT_STYLE, raw)
+    merged.setdefault("name", path.parent.name)
+    return merged
+
+
+def available_styles() -> list[str]:
+    if not TEMPLATES_DIR.is_dir():
+        return []
+    return sorted(p.parent.name for p in TEMPLATES_DIR.glob("*/style.json"))
+
+
+def font_file(style: Mapping[str, Any]) -> Path | None:
+    """Resolve the style's font file inside backend/assets/fonts, if present."""
+    name = str((style.get("font") or {}).get("file") or "").strip()
+    if not name:
+        return None
+    candidate = FONT_DIR / name
+    return candidate if candidate.is_file() else None
