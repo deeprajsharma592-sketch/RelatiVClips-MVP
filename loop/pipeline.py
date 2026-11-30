@@ -280,6 +280,7 @@ def run(
                 variant.edl,
                 clip.transcript,
                 clip_id=clip.clip_id,
+                story_plan=clip.story_plan,
                 duration_s=clip.duration_s or None,
                 use_mock=use_mock,
             )

@@ -1,0 +1,89 @@
+import json
+from backend.taste.icl import transcript_windows, build_relativsauce_prompt, _parse_v2_clips
+from backend.taste.selector import scout_transcript, story_metadata
+from backend.segmentation.length_policy import apply_length_policy
+
+
+def segments(n=1001):
+    return [dict(start=i*3, end=i*3+3, text=f'Speaker tells complete story {i}.', speaker='B') for i in range(n)]
+
+
+def test_all_segments_reach_scout():
+    seen = set()
+    def generate(prompt):
+        window = json.loads(prompt.split('\n', 1)[1])
+        seen.update(s['start'] for s in window)
+        return '{"clips": []}'
+    scout_transcript(segments(), generate)
+    assert seen == {s['start'] for s in segments()}
+
+
+def test_windows_overlap_and_late_lines_parse():
+    windows = list(transcript_windows(segments()))
+    assert windows[0][-1] in windows[1]
+    prompt = build_relativsauce_prompt(segments(), [], {})
+    assert 'L1000|3000.000|B|' in prompt
+    clips = _parse_v2_clips([{'start_line': 'L0994', 'end_line': 'L1000', 'niche': 'science',
+                             'content_type': 'explanation', 'story_plan': {'payoff': 'answer'}}], segments())
+    assert clips[0]['end'] == 3003
+    assert clips[0]['niche'] == 'science'
+    assert clips[0]['story_plan']['payoff'] == 'answer'
+
+
+def test_short_complete_clip_is_not_padded():
+    clip, error = apply_length_policy({'start': 50, 'end': 70})
+    assert error is None and clip['duration_s'] == 20
+
+
+def test_offline_scout_and_metadata():
+    result = scout_transcript(segments(20), lambda _: '')
+    assert result and result[-1]['end'] == 60
+    assert set(story_metadata({})['story_plan']) == {'hook', 'arc', 'payoff', 'speaker_focus', 'visual_style'}
+
+
+def test_scout_uses_configured_editor_endpoint(monkeypatch):
+    import engine_config
+    monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
+    monkeypatch.setenv('EDIT_LLM_API_KEY', 'test')
+    monkeypatch.setenv('EDIT_LLM_BASE_URL', 'https://example.test/v1')
+    monkeypatch.setenv('EDIT_LLM_MODEL', 'test-model')
+    config = engine_config.llm_config('scout')
+    assert config.model == 'test-model' and config.base_url == 'https://example.test/v1'
+    assert engine_config.llm_config('critic').model == 'deepseek-v4.1-flash-1017'
+
+
+def test_picks_preserve_score_and_story_plan():
+    from backend.taste.icl import parse_moment_response
+    result = parse_moment_response(json.dumps({'picks': [{'moment_index': 1, 'start': 10, 'end': 30,
+        'score': 32, 'niche': 'founders', 'content_type': 'confession',
+        'hook_quote': 'I lost everything', 'payoff_quote': 'I rebuilt it',
+        'story_plan': {'arc': 'loss then recovery'}}]}))
+    assert result[0]['score'] == 32
+    assert result[0]['story_plan']['arc'] == 'loss then recovery'
+    assert result[0]['payoff_text'] == 'I rebuilt it'
+
+
+def test_check_pass_calls_model_and_falls_back_on_failure():
+    from backend.segmentation.check_pass import run_clip_check_pass
+    candidate = {'start': 0, 'end': 20, 'snippet': 'Building this company taught me how to handle failure and finally make a product customers love.'}
+    seen = []
+    def verify(prompt):
+        seen.append(prompt)
+        return '{"verdict":"pass","issues":[]}'
+    passed, _ = run_clip_check_pass(dict(candidate), [], verify)
+    assert passed and len(seen) == 1
+    def broken(prompt):
+        raise OSError('offline')
+    passed, _ = run_clip_check_pass(dict(candidate), [], broken)
+    assert passed
+
+
+def test_exact_payoff_trims_post_punch_spillover():
+    from backend.segmentation.refinement import refine_clip_candidate
+    from backend.segmentation.units import NarrativeUnit
+    units = [NarrativeUnit(0, 0, 10, 'I made a huge bet on this business.'),
+             NarrativeUnit(1, 10, 20, 'The company finally made a million dollars.'),
+             NarrativeUnit(2, 20, 28, 'Anyway let us talk about the weather.')]
+    result, error = refine_clip_candidate({'start': 0, 'end': 28,
+        'payoff_text': 'The company finally made a million dollars.'}, units)
+    assert error is None and result['end'] == 20

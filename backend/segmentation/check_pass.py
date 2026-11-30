@@ -142,7 +142,12 @@ def run_clip_check_pass(
             refined_retry, _ = refine_clip_candidate(retry_candidate, units)
 
             if refined_retry:
-                second_check = _heuristic_check(refined_retry)
+                if llm_callable:
+                    # No units on the second pass: bounded retry, no recursive re-snap.
+                    _, retried = run_clip_check_pass(refined_retry, [], llm_callable)
+                    second_check = retried["check_pass"]
+                else:
+                    second_check = _heuristic_check(refined_retry)
                 if second_check.get("verdict") == "pass":
                     refined_retry["check_pass"] = second_check
                     refined_retry["check_pass_resnapped"] = True

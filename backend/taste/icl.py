@@ -39,6 +39,9 @@ class Moment:
     snippet: str = ""
     source: str = ""
     story_position: float = 0.0
+    content_type: str = "story"
+    niche: str = "general"
+    story_plan: Dict = field(default_factory=dict)
 
     def to_prompt_line(self) -> str:
         dur = self.end - self.start
@@ -463,7 +466,7 @@ def build_relativsauce_prompt(
         {"start": m.start, "end": m.end, "text": m.snippet} for m in moments[:40]
     ]
 
-    for line_index, seg in enumerate(segs[:800]):
+    for line_index, seg in enumerate(segs):
         s = float(seg.get("start", 0))
         e = float(seg.get("end", 0))
         txt = seg.get("text", "").strip()
@@ -599,8 +602,6 @@ def _format_candidate_v3(candidate: Any, index: int, video_duration_s: float) ->
         or _candidate_get(candidate, "snapped_text")
         or ""
     ).strip()
-    if len(snippet) > 450:
-        snippet = snippet[:450] + "…"
 
     feature_bits = []
     for name in CANDIDATE_FEATURES:
@@ -613,6 +614,7 @@ def _format_candidate_v3(candidate: Any, index: int, video_duration_s: float) ->
         f"[{index}] t={start:.2f}-{end:.2f}s ({duration:.1f}s{position})",
         f"    text: {snippet!r}",
         f"    features: {features}",
+        "    story_metadata: " + json.dumps({k: _candidate_get(candidate, k) for k in ("content_type", "niche", "story_plan")}),
     ]
     hook_quote = _candidate_get(candidate, "hook_quote")
     payoff_quote = _candidate_get(candidate, "payoff_quote")
@@ -690,6 +692,7 @@ def build_selection_prompt_v3(
     parts.extend(
         [
             "",
+            "Include score (calibrated 0-100), content_type, niche, and story_plan with hook, arc, payoff, speaker_focus, visual_style in each pick.",
             "Return strict JSON only:",
             "{\"status\": \"ok\", \"prompt_version\": \"selection-v3\", \"picks\": [",
             "  {\"moment_index\": <int, 1-based from CANDIDATES>,",
@@ -722,10 +725,11 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
 
     line_map: Dict[str, Dict] = {
         f"L{index:04d}": segment
-        for index, segment in enumerate(transcript_segments[:800])
+        for index, segment in enumerate(transcript_segments)
         if str(segment.get("text") or "").strip()
     }
     confidence_map = {"high": 0.9, "medium": 0.7, "low": 0.5}
+    from .selector import story_metadata
     parsed: List[Dict] = []
     for clip in clips:
         if not isinstance(clip, dict):
@@ -749,6 +753,7 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
         parsed.append({
             "start": round(start, 3),
             "end": round(end, 3),
+            **story_metadata(clip),
             "arc_type": str(clip.get("category") or "story"),
             "hook_text": str(clip.get("hook_text") or ""),
             "payoff_text": str(payoff_segment.get("text") or ""),
@@ -959,7 +964,10 @@ def validate_candidate_schema(candidate: Dict) -> Tuple[bool, Optional[Dict], Op
 
     reason = str(candidate.get("reason", "")).strip()
 
+    from .selector import story_metadata
     sanitized = {
+        **story_metadata(candidate),
+        **{k: candidate[k] for k in ("score", "confidence", "scores") if k in candidate},
         "start": round(start_f, 2),
         "end": round(end_f, 2),
         "arc_type": arc,
@@ -1022,7 +1030,9 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
         title = suggested_title.upper()
         conf = max(0.0, min(1.0, score / 100.0))
 
+        from .selector import story_metadata
         valid.append({
+            **story_metadata(c),
             "moment_index": i + 1,
             "start": round(start_s, 2),
             "end": round(end_s, 2),
@@ -1104,7 +1114,12 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             or hook[:60]
         )[:100].upper()
         reason_str = str(p.get("reason") or "")[:500]
+        from .selector import story_metadata
         item_dict = {
+            "hook_text": p.get("hook_text") or p.get("hook_quote") or "",
+            "payoff_text": p.get("payoff_text") or p.get("payoff_quote") or "",
+            **story_metadata(p),
+            **{k: p[k] for k in ("score",) if k in p},
             "moment_index": idx,
             "trim_start": float(p.get("trim_start", 0)),
             "trim_end": float(p.get("trim_end", 0)),
@@ -1287,3 +1302,13 @@ def parse_response(llm_output: str) -> List[Dict]:
             "viral_title": str(item.get("viral_title", ""))[:100],
         })
     return valid
+
+
+def transcript_windows(segments, *, window_size=160, overlap=24):
+    """Bounded overlapping windows, with no loss of late transcript segments."""
+    size = max(2, int(window_size))
+    step = size - max(0, min(int(overlap), size - 1))
+    for start in range(0, len(segments), step):
+        yield segments[start:start + size]
+        if start + size >= len(segments):
+            break

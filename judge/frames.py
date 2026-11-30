@@ -1,7 +1,7 @@
 """Frame sampling for the judge and the critic.
 
-The judge samples the hook, effect peaks, midpoint and the last second; the
-critic samples a fixed six-point spread (open, 25/50/75%, close, top effect).
+The judge and critic sample a fixed six-point spread across the rendered clip.
+The legacy effect-aware timestamp planner remains available to callers.
 Frames are downscaled to keep vision tokens (and cost) low; the transcript is
 attached at the same timestamps so a model can connect a frame to a line.
 """
@@ -40,7 +40,10 @@ class Frame:
     path: Path
 
     def data_url(self, mime: str = "image/jpeg") -> str:
-        payload = base64.b64encode(self.path.read_bytes()).decode("ascii")
+        data = self.path.read_bytes()
+        if len(data) > 1024 * 1024:
+            raise ValueError("Frame exceeds 1 MiB vision budget")
+        payload = base64.b64encode(data).decode("ascii")
         return f"data:{mime};base64,{payload}"
 
 
@@ -137,34 +140,12 @@ def top_effect_timestamp(
 def critic_timestamps(
     edl: Mapping[str, Any], duration_s: float
 ) -> list[tuple[float, str]]:
-    """The critic's fixed spread: open, 25/50/75%, close, top effect.
-
-    Six points at most. Duplicate timestamps (a 5 s clip where 25% is 1.25 s
-    and the effect lands at 1.20 s) collapse to the first label so the model
-    never gets two identical frames.
-    """
-    duration = max(0.5, float(duration_s))
-    points: list[tuple[float, str]] = [
-        (min(CRITIC_EDGE_OFFSET, duration - 0.05), "open"),
-        (round(duration * 0.25, 2), "quarter"),
-        (round(duration * 0.50, 2), "middle"),
-        (round(duration * 0.75, 2), "three_quarter"),
-        (max(0.0, duration - CRITIC_EDGE_OFFSET), "close"),
-    ]
-    effect_point = top_effect_timestamp(edl, duration)
-    if effect_point is not None:
-        points.append(effect_point)
-
-    seen: set[float] = set()
-    unique: list[tuple[float, str]] = []
-    for ts, label in sorted(points, key=lambda item: item[0]):
-        ts = max(0.0, min(duration - 0.05, float(ts)))
-        key = round(ts, 1)
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append((round(ts, 2), label))
-    return unique
+    """Six samples: opening, 20/40/60/80 percent, and closing beat."""
+    duration = max(0.1, float(duration_s))
+    times = [min(0.5, duration * .1), duration*.2, duration*.4,
+             duration*.6, duration*.8, max(duration*.9, duration-.5)]
+    return [(min(duration-.01, t), label) for t, label in zip(
+        times, ("open", "20pct", "40pct", "60pct", "80pct", "close"))]
 
 
 def extract_frames_at(
@@ -184,7 +165,7 @@ def extract_frames_at(
         safe = label.replace(":", "_").replace("@", "_").replace(".", "_")
         path = target / f"{ts:06.2f}_{safe}.jpg"
         if not path.exists():
-            media.extract_frame(mp4_path, ts, path, width=width)
+            media.extract_frame(mp4_path, ts, path, width=min(768, max(64, width)))
         frame = Frame(ts=ts, label=label, path=path)
         frames.append(frame)
         aligned[label] = transcript_snippet(transcript, ts)
@@ -203,7 +184,7 @@ def extract_frames(
     """Write JPEG frames and return them with aligned transcript text."""
     return extract_frames_at(
         mp4_path,
-        plan_timestamps(edl, duration_s),
+        critic_timestamps(edl, duration_s),
         out_dir=out_dir,
         transcript=transcript,
         width=width,

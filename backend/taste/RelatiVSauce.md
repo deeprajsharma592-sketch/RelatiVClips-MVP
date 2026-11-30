@@ -341,3 +341,8 @@ cfg.standalone_min: 6
 [ ] Scores honest (anchors), all gates passed, checks all true
 [ ] Output is valid JSON only
 If any box fails, fix the clip or drop it. Fewer, stronger, complete clips always win.
+
+Return content_type, niche, and story_plan (hook, arc, payoff, speaker_focus,
+visual_style) for every choice. A complete 15–25 second thought is valid; never
+stretch it to hit 30 seconds. End at the payoff. Scores are calibrated evidence,
+not a quota: preserve weak scores and return fewer clips when necessary.

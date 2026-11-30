@@ -57,7 +57,7 @@ def _cacheable_render_settings(
     literal word ``studio`` as cacheable made normal requests permanently
     bypass both cache reads and writes.
     """
-    if is_remake or tail_buffer_seconds != 5.0 or thumbnail_outro_seconds != 4.0:
+    if is_remake or tail_buffer_seconds != 0.0 or thumbnail_outro_seconds != 4.0:
         return False
     if caption_font not in {"studio", "impact"}:
         return False
@@ -571,7 +571,7 @@ async def run_youtube_orchestrator(
     requested_clip_count: Optional[int] = None,
     max_source_duration_s: Optional[int] = None,
     llm_provider_preference: Optional[str] = None,
-    tail_buffer_seconds: float = 5.0,
+    tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
@@ -710,6 +710,9 @@ async def run_youtube_orchestrator(
         "title": info.get("transcript", {}).get("title") if info.get("transcript") else None,
         "duration_s": info.get("duration_s", 0),
         "source": info.get("source", "unknown"),
+        "niche": info.get("niche", "general"),
+        "content_type": info.get("content_type", "story"),
+        "story_plan": info.get("story_plan") or {},
     }
     # Build the prompt. Use the new archetype-aware prompt (2026-06-15) when
     # we have enough moments to give the LLM context. Fall back to the legacy
@@ -805,7 +808,7 @@ def _run_moment_pipeline(
     caption_font: str = "studio",
     caption_style: Optional[dict] = None,
     target_clip_count: int = 2,
-    tail_buffer_seconds: float = 5.0,
+    tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
     llm_provider_preference: Optional[str] = None,
 ) -> dict:
@@ -824,7 +827,9 @@ def _run_moment_pipeline(
         apply_finishing_window, style_caption, limit_hashtags,
     )
     from datetime import datetime
-    from ..llm.chain import call_with_fallback
+    from ..taste.selector import director_generate as call_with_fallback
+    from ..taste.selector import scout_transcript, story_metadata
+    import engine_config
     from ..taste.icl import parse_moment_response
 
     # SIMPLIFIED 2026-06-15: All platforms (TikTok/Reels/Shorts) now share the
@@ -886,7 +891,7 @@ def _run_moment_pipeline(
     segments = []
     _bridge(
         "surgical",
-        "Transcript candidates ready — skipped redundant audio/librosa pass",
+        "Transcript candidates ready; optional audio cues run in the signal stage",
         step=4,
         sub_progress=0.8,
     )
@@ -923,72 +928,31 @@ def _run_moment_pipeline(
         "youtube_replay": fetch_youtube_replay_signal(url),
         "transcript_density": extract_transcript_density_signal(orig_transcript, dur_s),
     }
+    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", False) and info.get("audio_path"):
+        try:
+            from ..signals.audio_energy import extract_audio_energy_signal
+            raw_signals["audio_energy"] = extract_audio_energy_signal(info["audio_path"])
+        except Exception as exc:
+            _bridge("signals", f"Optional audio cues unavailable: {type(exc).__name__}")
     fusion_res = fuse_signals(raw_signals, dur_s)
     sig_elapsed_s = time.time() - sig_start_t
 
     # 2b. Build narrative units
     narrative_units = build_narrative_units(orig_transcript)
 
-    # 2c. Long video Stage A filter (peaks ±90s, <=35% of video) + compressed summary of rest
-    is_long_video = (dur_s >= LONG_VIDEO_THRESHOLD_S)
-    hot_regions = fusion_res.hot_regions if is_long_video else None
+    # Stage 1 scouts every overlapping window, including quiet middle/late stories.
+    is_long_video = dur_s >= LONG_VIDEO_THRESHOLD_S
+    hot_regions = None
     compressed_summary = None
     transcript_segs_for_prompt = all_orig_segs
-
-    if is_long_video and hot_regions and all_orig_segs:
-        # Filter segments to those overlapping hot regions
-        hot_segs = []
-        non_hot_segs = []
-        for s in all_orig_segs:
-            s_start = float(s.get("start", 0))
-            s_end = float(s.get("end", 0))
-            in_hot = any(hr_s <= s_end and s_start <= hr_e for hr_s, hr_e, _ in hot_regions)
-            if in_hot:
-                hot_segs.append(s)
-            else:
-                non_hot_segs.append(s)
-
-        transcript_segs_for_prompt = hot_segs if hot_segs else all_orig_segs
-        pct_sent = round((len(transcript_segs_for_prompt) / max(1, len(all_orig_segs))) * 100.0, 1)
-
-        # Build 1-line-per-30s compressed summary of non-hot sections
-        summary_lines = []
-        bucket_s = 30.0
-        current_bucket = -1
-        current_bucket_text = []
-
-        for s in non_hot_segs:
-            s_s = float(s.get("start", 0))
-            b_idx = int(s_s // bucket_s)
-            if b_idx != current_bucket:
-                if current_bucket >= 0 and current_bucket_text:
-                    m_s = int((current_bucket * bucket_s) // 60)
-                    sec_s = int((current_bucket * bucket_s) % 60)
-                    summary_lines.append(f"[{m_s:02d}:{sec_s:02d}] {' '.join(current_bucket_text)[:90]}…")
-                current_bucket = b_idx
-                current_bucket_text = [s.get("text", "").strip()]
-            else:
-                current_bucket_text.append(s.get("text", "").strip())
-
-        if current_bucket >= 0 and current_bucket_text:
-            m_s = int((current_bucket * bucket_s) // 60)
-            sec_s = int((current_bucket * bucket_s) % 60)
-            summary_lines.append(f"[{m_s:02d}:{sec_s:02d}] {' '.join(current_bucket_text)[:90]}…")
-
-        compressed_summary = "\n".join(summary_lines[:50])
-
-        _bridge(
-            "signals",
-            f"Signals: {fusion_res.signals_used or ['baseline']} ({sig_elapsed_s:.2f}s) | "
-            f"{len(fusion_res.peaks)} peaks | Long video Stage A filter: {pct_sent}% transcript sent to LLM "
-            f"({len(transcript_segs_for_prompt)}/{len(all_orig_segs)} segments)",
-        )
-    else:
-        _bridge(
-            "signals",
-            f"Signals: {fusion_res.signals_used or ['baseline']} ({sig_elapsed_s:.2f}s) | "
-            f"{len(fusion_res.peaks)} peaks | Video <20m: 100% transcript sent to LLM",
-        )
+    scouts = scout_transcript(all_orig_segs,
+        window_size=engine_config.env_int("SCOUT_WINDOW_SEGMENTS", 160),
+        overlap=engine_config.env_int("SCOUT_OVERLAP_SEGMENTS", 24))
+    if scouts:
+        moment_dicts = [{**c, "index": i + 1, "hook_score": c.get("score", .4),
+                        "reason": c.get("snippet", ""), "signal_type": "narrative"}
+                       for i, c in enumerate(scouts)]
+    _bridge("taste", f"Scout covered {len(all_orig_segs)} segments; {len(scouts)} story candidates")
 
     # 2d. Deterministic pre-filter, then the V3 selection prompt.
     #
@@ -1118,11 +1082,22 @@ def _run_moment_pipeline(
             rejection_log = []
 
             for p in picks:
+                if p.get("chosen") is False and not p.get("is_experiment"):
+                    continue
+                candidate_index = int(p.get("moment_index", 0)) - 1
+                if 0 <= candidate_index < len(filtered_candidates):
+                    candidate = filtered_candidates[candidate_index]
+                    p.setdefault("start", float(candidate["start"]) + float(p.get("trim_start", 0)))
+                    p.setdefault("end", float(candidate["end"]) + float(p.get("trim_end", 0)))
+                    for key, value in story_metadata(candidate).items():
+                        if not p.get(key) or p[key] in ("general", "story"):
+                            p[key] = value
                 c_start = float(p.get("start", 0))
                 idx = min(len(fusion_res.heat_scores) - 1, max(0, int(c_start // 5.0)))
                 p["heat_score"] = float(fusion_res.heat_scores[idx]) if len(fusion_res.heat_scores) > 0 else 0.5
 
-                refined, rej_reason = refine_clip_candidate(p, narrative_units)
+                refined, rej_reason = refine_clip_candidate(p, narrative_units,
+                    llm_callable=lambda prompt: call_with_fallback(prompt, provider_override=llm_provider_preference)[0])
                 if not refined:
                     rejection_log.append(f"boundary ({rej_reason})")
                     continue
@@ -1146,7 +1121,7 @@ def _run_moment_pipeline(
                 passed, checked = run_clip_check_pass(
                     cand,
                     narrative_units,
-                    llm_callable=None,
+                    llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
                 )
                 if passed:
                     verified_cands.append(checked)
@@ -1154,11 +1129,7 @@ def _run_moment_pipeline(
                     issues = checked.get("check_pass", {}).get("issues", [])
                     _bridge("taste", f"Check pass dropped candidate: issues={issues}")
 
-            if verified_cands:
-                picks = verified_cands
-            elif ranked_cands:
-                # If all failed check pass, keep top 1 best-effort candidate
-                picks = ranked_cands[:1]
+            picks = verified_cands
     except Exception as e:
         _bridge("taste", f"LLM failed: {e} — using moment-based fallback",
                 step=4, sub_progress=0.95)
@@ -1181,9 +1152,10 @@ def _run_moment_pipeline(
     )
     # The prompt numbers candidates 1..N; map that position back to the
     # original Moment so titles/signal types still resolve.
-    moment_by_idx = {m.index: m for m in moments}
+    from types import SimpleNamespace
     moment_by_prompt_index = {
-        position: moment_by_idx.get(int(candidate.get("index", 0)))
+        position: SimpleNamespace(**{**candidate, "snippet": candidate.get("snippet", ""),
+                                      "signal_type": candidate.get("signal_type", "narrative")})
         for position, candidate in enumerate(filtered_candidates, 1)
     }
 
@@ -1191,6 +1163,9 @@ def _run_moment_pipeline(
     unverified_count = 0
     if picks_sorted:
         for p in picks_sorted:
+            idx = int(p.get("moment_index", 0)) - 1
+            if 0 <= idx < len(filtered_candidates):
+                p = {**story_metadata(filtered_candidates[idx]), **p}
             if len(final_clips) >= target_clip_count:
                 break
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
@@ -1251,9 +1226,9 @@ def _run_moment_pipeline(
                 s for s in all_orig_segs
                 if float(s.get("end", 0)) >= clip_start and float(s.get("start", 0)) <= clip_end
             ]
-            raw_score = p.get("final_score") or p.get("score") or conf
+            raw_score = p.get("score", p.get("final_score", conf))
             computed_score = int(round(raw_score * 100)) if raw_score <= 1.0 else int(round(raw_score))
-            computed_score = min(98, max(70, computed_score))
+            computed_score = min(100, max(0, computed_score))
 
             final_clips.append({
                 "start": round(clip_start, 2),
@@ -1279,6 +1254,7 @@ def _run_moment_pipeline(
                 "is_experiment": bool(p.get("is_experiment", False)),
                 "hook_type": p.get("hook_type", "none"),
                 "broad_angle": p.get("broad_angle", "none"),
+                **story_metadata(p),
                 "arc_type": p.get("arc_type", "story"),
                 "hook_text": p.get("hook_text", ""),
                 "payoff_text": p.get("payoff_text", ""),
@@ -1292,53 +1268,8 @@ def _run_moment_pipeline(
             f"LLM filtered out {unverified_count} low-conf pick(s); "
             f"keeping {len(final_clips)} high-conf pick(s)",
         )
-    if not final_clips and picks_sorted:
-        # ALL picks had confidence < 0.4 — fallback: take the top 1
-        # (best-effort) so the user gets something to look at, not nothing.
-        # Clearly mark it as "best effort" with confidence shown.
-        p = picks_sorted[0]
-        m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
-        if m:
-            _bridge(
-                "filter",
-                f"All {len(picks_sorted)} picks had low confidence; "
-                f"returning top 1 (best effort) so user sees SOMETHING",
-            )
-            matching_seg = max(
-                (
-                    s for s in segments
-                    if min(m.end, float(s.get("source_end", -1)))
-                    > max(m.start, float(s.get("source_start", -1)))
-                ),
-                key=lambda s: min(m.end, float(s.get("source_end", m.end)))
-                - max(m.start, float(s.get("source_start", m.start))),
-                default=None,
-            )
-            final_clips.append({
-                "start": round(m.start, 2),
-                "end": round(m.end, 2),
-                "source_start": matching_seg.get("source_start") if matching_seg else m.start,
-                "source_end": matching_seg.get("source_end") if matching_seg else m.end,
-                "audio_path": matching_seg.get("audio_path") if matching_seg else None,
-                "viral_title": p.get("viral_title", m.snippet[:40]),
-                "caption": p.get("caption", ""),
-                "hashtags": p.get("hashtags", "#shorts #viral"),
-                "reason": p.get("reason", m.snippet[:60]),
-                "signal_type": m.signal_type,
-                "llm_provider": provider_used or "fallback",
-                "confidence": round(float(p.get("confidence", 0.0)), 3),
-                "verified": False,
-                "best_effort": True,
-            })
-    if len(final_clips) < target_clip_count:
-        # A strict check pass can leave only one excellent clip. Backfill from
-        # distinct high-signal moments instead of duplicating that source range.
-        # These remain explicitly unverified/best-effort in the result metadata.
-        _bridge(
-            "taste",
-            f"Only {len(final_clips)} verified clip(s) survived — "
-            f"backfilling the best distinct moments up to {target_clip_count}",
-        )
+    if not final_clips and not provider_used:
+        _bridge("taste", "No configured director result; using deterministic fallback")
         for m in moments:
             if len(final_clips) >= target_clip_count:
                 break
@@ -1387,8 +1318,7 @@ def _run_moment_pipeline(
             # Compute dynamic differentiated score for each fallback moment
             m_score = getattr(m, "score", 0.85)
             base_score = int(round(m_score * 100)) if m_score <= 1.0 else int(round(m_score))
-            rank_offset = max(0, len(final_clips) * 4)
-            computed_hook = min(94, max(72, base_score - rank_offset))
+            computed_hook = min(100, max(0, base_score))
 
             final_clips.append({
                 "start": round(m.start, 2),
@@ -1429,27 +1359,15 @@ def _run_moment_pipeline(
             c_start = float(clip.get("start", 0))
             c_end = float(clip.get("end", 0))
 
-            # If clip is short, naturally extend to next complete sentence ending after 30s
-            if (c_end - c_start) < 30.0 and all_orig_segs:
-                for seg in all_orig_segs:
-                    s_end = float(seg.get("end", 0))
-                    text = (seg.get("text") or "").strip()
-                    if s_end >= c_start + 30.0:
-                        c_end = s_end
-                        if any(text.endswith(p) for p in (".", "!", "?")):
-                            break
-
-            new_start, new_end, reason = adjust_clip_for_platform(
-                c_start,
-                c_end,
-                video_duration=float(video_duration_s),
-            )
+            new_start, new_end = max(0.0, c_start), min(float(video_duration_s), c_end)
+            reason = "Narrative boundaries preserved"
+            clip.update(story_metadata(clip))
             calibrated_end = new_end
             new_end, applied_tail = apply_finishing_window(
                 new_start,
                 calibrated_end,
                 video_duration=float(video_duration_s),
-                tail_buffer_s=tail_buffer_seconds,
+                tail_buffer_s=0.0,
             )
             if applied_tail:
                 reason = f"{reason}; +{applied_tail:.1f}s natural tail"
@@ -1646,7 +1564,7 @@ def _run_moment_pipeline(
                 )
             # Pass absolute start/end to render_clip — it computes rel_start/rel_end internally.
             # Only set video_source_start so render_clip knows where the file actually starts.
-            render_clip = dict(clip)
+            render_clip = {**clip, **story_metadata(clip)}
             render_clip["caption_font"] = caption_font
             render_clip["style"] = caption_style or {"preset": caption_font, "overrides": {}}
             render_clip["video_path"] = str(source_for_renderer)
@@ -1658,22 +1576,24 @@ def _run_moment_pipeline(
             source_lang = (info.get("language") or (info.get("transcript") or {}).get("language") or "").strip().lower()
             if source_lang and not render_clip.get("language"):
                 render_clip["language"] = source_lang
-            out = renderer_module.render_clip(
+            from ..pipeline.critic import run_critic_loop
+            out = run_critic_loop(
                 video_path=source_for_renderer,
                 clip=render_clip,
                 clip_index=i + 1,
                 video_id=video_id or "local",
                 task_id=task_id,
                 progress_callback=lambda m: _bridge("render", m),
+                render_fn=renderer_module.render_clip,
             )
             if out:
                 for caption_key in ("caption_words", "caption_style", "caption_layout", "subject_track"):
                     if render_clip.get(caption_key) is not None:
                         out[caption_key] = render_clip[caption_key]
-                out["start"] = clip.get("start")
-                out["end"] = clip.get("end")
-                out["source_start"] = clip.get("source_start")
-                out["source_end"] = clip.get("source_end")
+                out["start"] = render_clip.get("start")
+                out["end"] = render_clip.get("end")
+                out["source_start"] = render_clip.get("source_start")
+                out["source_end"] = render_clip.get("source_end")
                 return {**clip, **out}
         except Exception as e:
             _bridge("render", f"  clip {i+1} failed: {e}")
@@ -1769,7 +1689,7 @@ async def run_youtube_pipeline_async(
     is_remake: bool = False,
     max_source_duration_s: Optional[int] = None,
     llm_provider_preference: Optional[str] = None,
-    tail_buffer_seconds: float = 5.0,
+    tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
 ):
     async def settle_credits(output_clips: int = 0, *, failed: bool = False):
@@ -2037,7 +1957,7 @@ async def process_youtube_url(
     caption_style = raw_caption_style or {"preset": caption_font, "overrides": {}}
     is_remake = bool(request.get("is_remake", False))
     try:
-        tail_buffer_seconds = min(5.0, max(0.0, float(request.get("tail_buffer_seconds", 5.0))))
+        tail_buffer_seconds = min(5.0, max(0.0, float(request.get("tail_buffer_seconds", 0.0))))
         thumbnail_outro_seconds = min(4.0, max(0.0, float(request.get("thumbnail_outro_seconds", 4.0))))
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="Finishing durations must be numeric") from None

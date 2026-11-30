@@ -95,11 +95,13 @@ def build_messages(
     duration_s: float,
     rubric: str,
     repairs: Sequence[str] | None = None,
+    framing_qa=None, story_plan=None, transcript=None,
 ) -> list[dict[str, Any]]:
     header = [
         f"Clip: {clip_id}",
         f"Duration: {duration_s:.2f}s",
         "",
+        "Context: " + json.dumps(dict(framing_qa=framing_qa, story_plan=story_plan, transcript=transcript), default=str),
         "EDL (what the editor claims to have done):",
         json.dumps(edl, indent=2, ensure_ascii=False),
         "",
@@ -176,6 +178,7 @@ def judge_clip(
     temperature: float | None = None,
     max_attempts: int = MAX_ATTEMPTS,
     keep_frames: bool = False,
+    framing_qa=None, story_plan=None,
 ) -> JudgeResult:
     mp4 = Path(mp4_path)
     version = prompt_version()
@@ -215,7 +218,8 @@ def judge_clip(
 
     rubric = load_rubric(version)
     messages = build_messages(
-        frame_set, edl, clip_id=resolved_clip, duration_s=duration_s, rubric=rubric
+        frame_set, edl, clip_id=resolved_clip, duration_s=duration_s, rubric=rubric,
+        framing_qa=framing_qa, story_plan=story_plan, transcript=transcript
     )
 
     attempts: list[JudgeAttempt] = []

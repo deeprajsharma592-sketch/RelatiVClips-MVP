@@ -26,7 +26,7 @@ from .prefilter import (  # noqa: F401 — re-exported for the pipeline + tests
 log = logging.getLogger(__name__)
 
 # Duration bounds: sweet spot for viral short-form (Shorts / Reels / TikTok: 30s - 90s)
-CLIP_DURATION_MIN = max(30.0, float(CLIP_DURATION_HARD_MIN))
+CLIP_DURATION_MIN = float(CLIP_DURATION_HARD_MIN)
 CLIP_DURATION_MAX = min(90.0, float(CLIP_DURATION_HARD_MAX))
 QUALITY_FLOOR = 0.7  # per PIPELINE-VISION.md: never ship < 0.7
 
@@ -183,7 +183,9 @@ def rank_candidates(
             "start": round(start, 3),
             "end": round(end, 3),
             "hook_score": cand.get("hook_score", 0),
+            **story_metadata(cand),
             "edit_reason": edit_reason,
+            **story_metadata({**cand, **sel}),
             "caption": caption,
             "hashtags": hashtags,
             "viral_title": sel.get("viral_title", "") or _default_viral_title(edit_reason),
@@ -239,6 +241,7 @@ def _fallback_selection(
             "start": round(start, 3),
             "end": round(end, 3),
             "hook_score": cand.get("hook_score", 0),
+            **story_metadata(cand),
             "edit_reason": f"Fallback: top hook (score {cand.get('hook_score', 0):.2f})",
             "caption": "Highlight from the video",
             "hashtags": "#shorts #viral",
@@ -258,3 +261,77 @@ def _default_viral_title(edit_reason: str) -> str:
     words = re.findall(r"\b[A-Za-z]{3,}\b", edit_reason or "")
     picks = [w for w in words if w.lower() not in stop][:3]
     return " ".join(p.upper() for p in picks) if picks else "WATCH THIS"
+
+
+def story_metadata(candidate):
+    """Stable renderer metadata, including offline candidates."""
+    plan = candidate.get("story_plan")
+    plan = plan if isinstance(plan, dict) else {}
+    return {
+        "content_type": candidate.get("content_type") or candidate.get("arc_type") or candidate.get("category") or "story",
+        "niche": candidate.get("niche") or "general",
+        "story_plan": {key: plan.get(key, candidate.get(key + "_text", ""))
+                       for key in ("hook", "arc", "payoff", "speaker_focus", "visual_style")},
+    }
+
+
+def director_generate(prompt, provider_override=None):
+    """Keep taste-provider priority; use the compatible scout endpoint as fallback."""
+    import engine_config
+    if engine_config.env_bool("EDIT_MOCK"):
+        return "", None
+    from ..llm.chain import call_with_fallback
+    from ..llm.deepseek_client import compatible_generate
+    try:
+        text, provider = call_with_fallback(prompt, provider_override=provider_override)
+        if text:
+            return text, provider
+    except Exception:
+        log.warning("Taste providers unavailable; trying compatible endpoint")
+    from .icl import RELATIVSAUCE_SYSTEM_PROMPT
+    text = compatible_generate(RELATIVSAUCE_SYSTEM_PROMPT + "\n\n" + prompt)
+    return text, "scout-compatible" if text else None
+
+
+def scout_transcript(segments, llm_callable=None, *, window_size=160, overlap=24):
+    """Visit every transcript window; preserve absolute times and speaker labels."""
+    import json
+    from ..llm.deepseek_client import compatible_generate
+    from .icl import transcript_windows
+    generate = llm_callable or compatible_generate
+    candidates = []
+    for window in transcript_windows(segments, window_size=window_size, overlap=overlap):
+        prompt = ('Find complete, distinct story windows. Quality outranks quota. Return JSON '
+                  '{"clips":[{"start":0,"end":20,"score":50,"snippet":"source words",'
+                  '"content_type":"story","niche":"general","story_plan":'
+                  '{"hook":"","arc":"","payoff":"","speaker_focus":"","visual_style":""}}]}. '
+                  'Use absolute transcript timestamps; include setup and payoff, no invented dialogue.\n'
+                  + json.dumps(window, ensure_ascii=False))
+        found = None
+        try:
+            raw = generate(prompt)
+            if raw:
+                found = json.loads(raw).get("clips", [])
+        except Exception:
+            log.warning("Scout window failed; using deterministic candidates")
+        if found is None:
+            found = []
+            for offset in range(0, len(window), 8):
+                group = window[offset:offset+8]
+                if group:
+                    found.append(dict(start=group[0]["start"], end=group[-1]["end"],
+                                      snippet=" ".join(s.get("text", "") for s in group), score=0.4))
+        for candidate in found:
+            try:
+                start, end = float(candidate["start"]), float(candidate["end"])
+                if not (float(window[0]["start"]) <= start < end <= float(window[-1]["end"])):
+                    continue
+                if any(abs(c["start"]-start) < 1 and abs(c["end"]-end) < 1 for c in candidates):
+                    continue
+                candidates.append({**candidate, "start": start, "end": end,
+                                   "snippet": " ".join(s.get("text", "") for s in window
+                                                       if float(s["end"]) > start and float(s["start"]) < end),
+                                   **story_metadata(candidate)})
+            except (KeyError, TypeError, ValueError):
+                continue
+    return candidates
