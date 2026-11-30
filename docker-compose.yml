@@ -24,6 +24,12 @@ services:
     - 9000:9000
     environment:
     - CHROMA_PERSIST_DIR=/app/chroma_data
+    # Secrets (JarvisLabs TokenFactory key, JWT_SECRET, DATABASE_URL, SMTP…)
+    # live only in .env.server on this machine — gitignored, never committed.
+    # Optional so local/dev runs without it still work.
+    env_file:
+    - path: .env.server
+      required: false
     - CHROMA_PERSIST_DIR=/app/chroma_data
     depends_on:
     - db
