@@ -1,0 +1,424 @@
+/**
+ * Deterministic edit.json -> composition plan.
+ *
+ * This is the browser-side half of the shared HTML/GSAP contract: it maps the
+ * frozen edit document (§0.1) onto the same building blocks the Python composer
+ * uses (1080x1920 stage, crop windows, caption safe zone at bottom:250px,
+ * seeded shake, punch zoom). Pure functions only — no DOM, no React — so the
+ * plan is unit-testable and identical between calls.
+ */
+
+import type {
+  CaptionAnim,
+  EditCaption,
+  EditCrop,
+  EditDocument,
+  EditFx,
+  EditKeyframe,
+  EditLayoutSegment,
+  LayoutType,
+} from "./edit-document";
+
+export const STAGE_W = 1080;
+export const STAGE_H = 1920;
+export const CAPTION_BOTTOM_PX = 250;
+export const CAPTION_SIDE_PX = 48;
+
+export interface CropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PanelSpec {
+  /** Video element slot. Slot 0 is the audible master; slots 1-2 are muted. */
+  slot: 0 | 1 | 2;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cropTrack: number;
+  mode: "crop" | "contain" | "cover-blur";
+}
+
+export interface PanelStyle {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  objectFit: "cover" | "contain";
+  filter?: string;
+  opacity?: number;
+}
+
+export interface CaptionStyle {
+  id: string;
+  name: string;
+  fontFamily: string;
+  fontWeight: number;
+  fontSize: number;
+  uppercase: boolean;
+  color: string;
+  emphasisColor: string;
+  stroke: string;
+  textShadow: string;
+}
+
+export const CAPTION_STYLES: Record<string, CaptionStyle> = {
+  hormozi: {
+    id: "hormozi",
+    name: "Hormozi",
+    fontFamily: '"Montserrat ExtraBold", "Montserrat Black", Inter, sans-serif',
+    fontWeight: 900,
+    fontSize: 92,
+    uppercase: true,
+    color: "#FFFFFF",
+    emphasisColor: "#FFE600",
+    stroke: "8px #000000",
+    textShadow: "0 6px 0 rgba(0,0,0,.35)",
+  },
+  clean: {
+    id: "clean",
+    name: "Clean",
+    fontFamily: '"Inter ExtraBold", Inter, sans-serif',
+    fontWeight: 900,
+    fontSize: 72,
+    uppercase: true,
+    color: "#F5F5F5",
+    emphasisColor: "#FFE45E",
+    stroke: "0px transparent",
+    textShadow: "0 6px 0 rgba(0,0,0,.55), 0 14px 30px rgba(0,0,0,.65)",
+  },
+  karaoke: {
+    id: "karaoke",
+    name: "Karaoke",
+    fontFamily: '"Inter ExtraBold", Inter, sans-serif',
+    fontWeight: 900,
+    fontSize: 78,
+    uppercase: true,
+    color: "#FFFFFF",
+    emphasisColor: "#4FD1C5",
+    stroke: "4px #000000",
+    textShadow: "0 0 18px rgba(79,209,197,.35)",
+  },
+};
+
+export const DEFAULT_CAPTION_STYLE = "clean";
+
+export function captionStyleFor(group: EditCaption | null, projectStyleId?: string): CaptionStyle {
+  const id = group?.style || projectStyleId || DEFAULT_CAPTION_STYLE;
+  return CAPTION_STYLES[id] || CAPTION_STYLES[DEFAULT_CAPTION_STYLE];
+}
+
+export function captionStyleIds(): string[] {
+  return Object.keys(CAPTION_STYLES);
+}
+
+/** Linear interpolation between crop keyframes; the crop planner emits sparse keys. */
+export function interpolateCrop(keyframes: EditKeyframe[], t: number): CropRect | null {
+  if (keyframes.length === 0) return null;
+  if (keyframes.length === 1 || t <= keyframes[0].t) {
+    const first = keyframes[0];
+    return { x: first.x, y: first.y, w: first.w, h: first.h };
+  }
+  const last = keyframes[keyframes.length - 1];
+  if (t >= last.t) return { x: last.x, y: last.y, w: last.w, h: last.h };
+  for (let index = 1; index < keyframes.length; index += 1) {
+    const previous = keyframes[index - 1];
+    const next = keyframes[index];
+    if (t <= next.t) {
+      const span = next.t - previous.t;
+      const ratio = span <= 0 ? 0 : (t - previous.t) / span;
+      return {
+        x: previous.x + (next.x - previous.x) * ratio,
+        y: previous.y + (next.y - previous.y) * ratio,
+        w: previous.w + (next.w - previous.w) * ratio,
+        h: previous.h + (next.h - previous.h) * ratio,
+      };
+    }
+  }
+  return { x: last.x, y: last.y, w: last.w, h: last.h };
+}
+
+export function cropForTrack(crop: EditCrop | undefined, t: number, segment?: EditLayoutSegment): CropRect {
+  if (crop && crop.keyframes.length > 0) return interpolateCrop(crop.keyframes, t) as CropRect;
+  if (segment && segment.crops[0]) {
+    const fallback = interpolateCrop(segment.crops[0].keyframes, t);
+    if (fallback) return fallback;
+  }
+  return { x: 0, y: 0, w: 1, h: 1 };
+}
+
+export function activeSegmentIndex(doc: EditDocument, t: number): number {
+  if (doc.layout_segments.length === 0) return -1;
+  const clamped = Math.max(0, t);
+  for (let index = 0; index < doc.layout_segments.length; index += 1) {
+    const segment = doc.layout_segments[index];
+    if (clamped >= segment.t0 && clamped < segment.t1) return index;
+  }
+  return clamped < doc.layout_segments[0].t0 ? 0 : doc.layout_segments.length - 1;
+}
+
+export function activeSegment(doc: EditDocument, t: number): EditLayoutSegment | null {
+  const index = activeSegmentIndex(doc, t);
+  return index < 0 ? null : doc.layout_segments[index];
+}
+
+/** Panel geometry in stage pixels. Mirrors the four §0.1 layout types. */
+export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[] {
+  if (!segment) return [{ slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "contain" }];
+  const type: LayoutType = segment.type;
+  if (type === "stack_2") {
+    return [
+      { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
+      { slot: 1, x: 0, y: STAGE_H / 2, width: STAGE_W, height: STAGE_H / 2, cropTrack: 1, mode: "crop" },
+    ];
+  }
+  if (type === "facecam_stack") {
+    return [
+      { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H - 440, cropTrack: 0, mode: "crop" },
+      { slot: 1, x: STAGE_W - 360, y: STAGE_H - 400, width: 300, height: 340, cropTrack: 1, mode: "crop" },
+    ];
+  }
+  if (type === "blur_fit") {
+    return [
+      { slot: 2, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "cover-blur" },
+      { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "contain" },
+    ];
+  }
+  return [{ slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "crop" }];
+}
+
+/**
+ * Map a normalised source crop onto a panel. The source is scaled so that the
+ * crop rectangle exactly fills the panel; no other scaling is applied.
+ */
+export function panelCropStyle(panel: PanelSpec, crop: CropRect): PanelStyle {
+  if (panel.mode === "contain") {
+    return {
+      left: panel.x,
+      top: panel.y,
+      width: panel.width,
+      height: panel.height,
+      objectFit: "contain",
+    };
+  }
+  if (panel.mode === "cover-blur") {
+    return {
+      left: panel.x,
+      top: panel.y,
+      width: panel.width,
+      height: panel.height,
+      objectFit: "cover",
+      filter: "blur(32px) brightness(0.55) saturate(0.9)",
+      opacity: 0.9,
+    };
+  }
+  const w = Math.max(0.001, crop.w);
+  const h = Math.max(0.001, crop.h);
+  return {
+    left: panel.x - crop.x * (panel.width / w),
+    top: panel.y - crop.y * (panel.height / h),
+    width: panel.width / w,
+    height: panel.height / h,
+    objectFit: "cover",
+  };
+}
+
+export interface CaptionMotion {
+  from: Record<string, number | string>;
+  inDuration: number;
+  outDuration: number;
+  ease: string;
+}
+
+/** Preset timing copied from blocks/caption_style/anim.js so preview and render agree. */
+export function captionMotion(anim: CaptionAnim, groupDuration: number): CaptionMotion {
+  const inDuration = Math.min(0.32, Math.max(0.12, groupDuration * 0.4));
+  const outDuration = Math.min(0.14, Math.max(0.06, groupDuration * 0.2));
+  const base: CaptionMotion = { from: { opacity: 0 }, inDuration, outDuration, ease: "power4.out" };
+  switch (anim) {
+    case "swipe_up":
+      return { ...base, from: { opacity: 0, x: 0, y: 48, scale: 1, filter: "blur(0px)" } };
+    case "swipe_down":
+      return { ...base, from: { opacity: 0, x: 0, y: -48, scale: 1, filter: "blur(0px)" } };
+    case "swipe_left":
+      return { ...base, from: { opacity: 0, x: 64, y: 0, scale: 1, filter: "blur(0px)" } };
+    case "swipe_right":
+      return { ...base, from: { opacity: 0, x: -64, y: 0, scale: 1, filter: "blur(0px)" } };
+    case "bounce_scale":
+      return {
+        ...base,
+        from: { opacity: 0, x: 0, y: 0, scale: 0.76, filter: "blur(0px)" },
+        ease: "back.out(1.4)",
+      };
+    case "blur_scale":
+      return { ...base, from: { opacity: 0, x: 0, y: 0, scale: 0.88, filter: "blur(8px)" } };
+    case "pop":
+    default:
+      return {
+        ...base,
+        from: { opacity: 0, x: 0, y: 12, scale: 0.86, filter: "blur(0px)" },
+        ease: "back.out(1.7)",
+      };
+  }
+}
+
+export interface ShakeStep {
+  at: number;
+  x: number;
+  y: number;
+  rotation: number;
+  duration: number;
+  ease: string;
+}
+
+/**
+ * Seeded LCG jitter. Same fx.seed + intensity + dur => same steps, always.
+ * Amplitudes follow blocks/shake/anim.js (34px x / 26px y at intensity 1).
+ */
+export function shakeSteps(seedValue: number, intensity: number, duration: number): ShakeStep[] {
+  let seed = (seedValue || 1) >>> 0;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967295;
+  };
+  const dur = Math.max(0.08, duration);
+  const steps = Math.max(2, Math.round(dur * 6 * 2));
+  const stepDuration = dur / steps;
+  const out: ShakeStep[] = [];
+  for (let index = 0; index < steps; index += 1) {
+    const progress = index / steps;
+    const falloff = Math.pow(1 - progress, 1.2);
+    out.push({
+      at: index * stepDuration,
+      x: (random() * 2 - 1) * intensity * 34 * falloff,
+      y: (random() * 2 - 1) * intensity * 26 * falloff,
+      rotation: (random() * 2 - 1) * 0.6 * intensity * falloff,
+      duration: stepDuration,
+      ease: "none",
+    });
+  }
+  return out;
+}
+
+export function punchZoomScale(intensity: number): number {
+  return 1 + Math.min(1, Math.max(0, intensity)) * 0.16;
+}
+
+export function activeCaptions(doc: EditDocument, t: number): EditCaption[] {
+  return doc.captions.filter((caption) => t >= caption.t0 - 0.001 && t < caption.t1);
+}
+
+export function activeFx(doc: EditDocument, t: number): EditFx[] {
+  return doc.fx.filter((effect) => t >= effect.t - 0.001 && t < effect.t + effect.dur);
+}
+
+export interface CueMarker {
+  t: number;
+  id: string;
+  lufs: number;
+}
+
+export function sfxCues(doc: EditDocument): CueMarker[] {
+  return doc.sfx.map((cue) => ({ t: cue.t, id: cue.id, lufs: cue.lufs }));
+}
+
+export interface TimelineBand {
+  kind: "layout" | "caption" | "fx" | "sfx";
+  t0: number;
+  t1: number;
+  label: string;
+}
+
+/** Compact rail data for the editor timeline. Pure and testable. */
+export function timelineBands(doc: EditDocument): TimelineBand[] {
+  const bands: TimelineBand[] = [];
+  for (const segment of doc.layout_segments) {
+    bands.push({ kind: "layout", t0: segment.t0, t1: segment.t1, label: segment.type });
+  }
+  for (const caption of doc.captions) {
+    bands.push({ kind: "caption", t0: caption.t0, t1: caption.t1, label: caption.anim });
+  }
+  for (const effect of doc.fx) {
+    bands.push({ kind: "fx", t0: effect.t, t1: effect.t + effect.dur, label: effect.type });
+  }
+  for (const cue of doc.sfx) {
+    bands.push({ kind: "sfx", t0: cue.t, t1: cue.t + 0.06, label: cue.id });
+  }
+  return bands;
+}
+
+export interface CompositionScene {
+  clipId: string;
+  duration: number;
+  activeSegment: number;
+  panels: Array<{ spec: PanelSpec; style: PanelStyle }>;
+  captions: Array<{
+    index: number;
+    t0: number;
+    t1: number;
+    anim: CaptionAnim;
+    motion: CaptionMotion;
+    style: CaptionStyle;
+    words: Array<{ text: string; t0: number; t1: number; emphasis: boolean; color: string }>;
+  }>;
+  fx: EditFx[];
+  cues: CueMarker[];
+  bands: TimelineBand[];
+}
+
+/**
+ * JSON -> DOM plan. This is the builder the React composition renders and the
+ * unit test asserts: every crop keyframe becomes an exact pixel transform.
+ */
+export function buildCompositionScene(
+  doc: EditDocument,
+  t = 0,
+  options: { styleId?: string } = {},
+): CompositionScene {
+  const segmentIndex = activeSegmentIndex(doc, t);
+  const segment = segmentIndex >= 0 ? doc.layout_segments[segmentIndex] : null;
+  const panels = panelsForSegment(segment).map((spec) => {
+    const crop = cropForTrack(segment?.crops[spec.cropTrack], t, segment ?? undefined);
+    return { spec, style: panelCropStyle(spec, crop) };
+  });
+  const captions = activeCaptions(doc, t).map((caption) => {
+    const style = captionStyleFor(caption, options.styleId);
+    const motion = captionMotion(caption.anim, Math.max(0.1, caption.t1 - caption.t0));
+    return {
+      index: doc.captions.indexOf(caption),
+      t0: caption.t0,
+      t1: caption.t1,
+      anim: caption.anim,
+      motion,
+      style,
+      words: caption.words.map((word, wordIndex) => {
+        const emphasis = caption.emphasis.includes(wordIndex);
+        return {
+          text: word.w,
+          t0: word.t0,
+          t1: word.t1,
+          emphasis,
+          color: emphasis ? style.emphasisColor : style.color,
+        };
+      }),
+    };
+  });
+  return {
+    clipId: doc.clip_id,
+    duration: doc.duration,
+    activeSegment: segmentIndex,
+    panels,
+    captions,
+    fx: activeFx(doc, t),
+    cues: sfxCues(doc),
+    bands: timelineBands(doc),
+  };
+}
+
+/** Stage px -> CSS px scaling for a responsive preview. */
+export function stageScale(containerWidth: number): number {
+  return Math.max(0.05, Math.min(1, containerWidth / STAGE_W));
+}

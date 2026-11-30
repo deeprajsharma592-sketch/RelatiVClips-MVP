@@ -1,0 +1,680 @@
+"use client";
+
+/**
+ * Studio editor shell: proxy-first player, live stage feed, layer toggles,
+ * style presets and the one-shot export button.
+ *
+ * All edits happen on the in-memory edit.json handed to the preview and to the
+ * export call. Layer toggles are view state; style changes rewrite
+ * captions[].style in that document.
+ */
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  CircleAlert,
+  Download,
+  Layers,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+  Signal,
+  Type,
+} from "lucide-react";
+import type { Clip } from "@/types";
+import { apiPath } from "@/lib/apiBase";
+import { useDirectMediaUrl } from "@/lib/directMedia";
+import {
+  captionStyleIds,
+  timelineBands,
+  CAPTION_STYLES,
+  type TimelineBand,
+} from "@/lib/edit-composition";
+import {
+  documentLayers,
+  formatEditTime,
+  type EditDocument,
+  type EditLayer,
+} from "@/lib/edit-document";
+import { exportEditRender, idempotencyKeyFor } from "@/lib/edit-api";
+import { useEditFeed, type LayerStatus } from "@/hooks/useEditFeed";
+import {
+  enqueuePreference,
+  flushPreferenceQueue,
+  readPreferenceQueue,
+} from "@/lib/preferences";
+import { transportLabel } from "@/lib/stage-events";
+import CompositionPreview, { type CompositionHandle } from "./CompositionPreview";
+
+const LAYER_COPY: Record<EditLayer, { title: string; body: string }> = {
+  layout: { title: "Layout", body: "Crop, stack and blur-fit panels" },
+  captions: { title: "Captions", body: "Word groups, emphasis and animation" },
+  fx: { title: "Camera FX", body: "Seeded shake and punch zoom" },
+  sfx: { title: "SFX cues", body: "Timed sound cues from the edit" },
+};
+
+const BAND_STYLE: Record<TimelineBand["kind"], string> = {
+  layout: "bg-sky-400/70",
+  caption: "bg-amber-300/80",
+  fx: "bg-rose-400/70",
+  sfx: "bg-emerald-400/70",
+};
+
+const STATUS_COPY: Record<LayerStatus | "demo", string> = {
+  live: "from server",
+  draft: "local draft",
+  missing: "not received",
+  demo: "in document",
+};
+
+interface ExportRecord {
+  jobId: string;
+  endpoint: string;
+  fallback: boolean;
+  at: number;
+}
+
+function normalizeAssetUrl(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  if (/^https?:\/\//i.test(value)) return value;
+  return value.startsWith("/api/proxy/") ? value : apiPath(value.startsWith("/") ? value : `/${value}`);
+}
+
+function readStoredExport(clipId: string): ExportRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`relativ:edit-export:${clipId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ExportRecord;
+    return parsed && typeof parsed.jobId === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export default function EditStudio({
+  clip,
+  demoDoc,
+  demoSource,
+  initialTime = 0,
+  initialPaused = false,
+}: {
+  clip: Clip;
+  demoDoc?: EditDocument;
+  demoSource?: string;
+  initialTime?: number;
+  initialPaused?: boolean;
+}) {
+  const isDemo = Boolean(demoDoc);
+  const directUrl = useDirectMediaUrl(isDemo ? null : clip.clip_id);
+  const proxyUrl = normalizeAssetUrl(clip.download_url) || (clip.clip_id ? apiPath(`/download/${clip.clip_id}`) : null);
+  const sourceUrl = isDemo ? demoSource || null : directUrl || proxyUrl;
+  const feedClip = useMemo(
+    () => (isDemo && demoDoc ? { ...clip, clip_id: demoDoc.clip_id, duration_s: demoDoc.duration } : clip),
+    [clip, demoDoc, isDemo],
+  );
+  const feed = useEditFeed(feedClip, { sourceUrl, enabled: !isDemo });
+  const [demoEdit, setDemoEdit] = useState<EditDocument | null>(demoDoc || null);
+  const liveDoc = (isDemo ? demoEdit : feed.doc) as EditDocument;
+
+  const [styleOverride, setStyleOverride] = useState<string | null>(null);
+  const [layers, setLayers] = useState<Record<EditLayer, boolean>>({
+    layout: true,
+    captions: true,
+    fx: true,
+    sfx: true,
+  });
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(Math.max(0.5, liveDoc.duration));
+  const [playing, setPlaying] = useState(false);
+  const [preferenceCount, setPreferenceCount] = useState(0);
+  const [queued, setQueued] = useState(false);
+  const [exportRecord, setExportRecord] = useState<ExportRecord | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const previewRef = useRef<CompositionHandle>(null);
+  const didSeekInitial = useRef(false);
+
+  const posterUrl = normalizeAssetUrl(clip.thumbnail_url) || (clip.clip_id ? apiPath(`/thumbnail/${clip.clip_id}`) : undefined);
+
+  const displayDoc = useMemo<EditDocument>(() => {
+    if (!liveDoc) return liveDoc;
+    if (!styleOverride) return liveDoc;
+    return {
+      ...liveDoc,
+      captions: liveDoc.captions.map((caption) => ({ ...caption, style: styleOverride })),
+    };
+  }, [liveDoc, styleOverride]);
+
+  const activeStyle =
+    styleOverride ||
+    displayDoc?.captions.find((caption) => caption.style)?.style ||
+    "clean";
+
+  const bandList = useMemo(() => (displayDoc ? timelineBands(displayDoc) : []), [displayDoc]);
+  const effectiveDuration = Math.max(0.5, duration || displayDoc?.duration || 1);
+
+  useEffect(() => {
+    if (!displayDoc) return;
+    setDuration(Math.max(0.5, displayDoc.duration));
+    setCurrentTime(0);
+    previewRef.current?.seek(0);
+  }, [displayDoc?.clip_id]);
+
+  useEffect(() => {
+    setPreferenceCount(readPreferenceQueue().length);
+    void flushPreferenceQueue().then((result) => setPreferenceCount(result.remaining));
+    const onOnline = () => void flushPreferenceQueue().then((result) => setPreferenceCount(result.remaining));
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+
+  useEffect(() => {
+    setExportRecord(readStoredExport(clip.clip_id));
+  }, [clip.clip_id]);
+
+  useEffect(() => {
+    if (didSeekInitial.current || !displayDoc || initialTime <= 0) return;
+    const timer = window.setTimeout(() => {
+      if (!previewRef.current) return;
+      didSeekInitial.current = true;
+      previewRef.current.seek(initialTime);
+      if (initialPaused) previewRef.current.pause();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [displayDoc, initialPaused, initialTime]);
+
+  const seek = useCallback((time: number) => {
+    previewRef.current?.seek(time);
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    previewRef.current?.toggle();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.matches("input, textarea, select, button[contenteditable=true]")) return;
+      if (event.code === "Space") {
+        event.preventDefault();
+        togglePlay();
+      } else if (event.key === "ArrowLeft" || event.key.toLowerCase() === "j") {
+        previewRef.current?.seekRelative(-1);
+      } else if (event.key === "ArrowRight" || event.key.toLowerCase() === "l") {
+        previewRef.current?.seekRelative(1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [togglePlay]);
+
+  const logPreference = useCallback(
+    (signal: Parameters<typeof enqueuePreference>[0]) => {
+      enqueuePreference(signal);
+      setPreferenceCount(readPreferenceQueue().length);
+      void flushPreferenceQueue().then((result) => setPreferenceCount(result.remaining));
+    },
+    [],
+  );
+
+  const toggleLayer = useCallback(
+    (layer: EditLayer) => {
+      const next = !layers[layer];
+      setLayers((previous) => ({ ...previous, [layer]: next }));
+      logPreference({
+        clip_id: clip.clip_id,
+        kind: "layer_toggle",
+        target: layer,
+        enabled: next,
+      });
+      // A toggle is instant: rebuild the paused timeline and keep the frame.
+      previewRef.current?.seek(previewRef.current.getTime());
+    },
+    [clip.clip_id, layers, logPreference],
+  );
+
+  const chooseStyle = useCallback(
+    (styleId: string) => {
+      setStyleOverride(styleId);
+      if (isDemo) {
+        setDemoEdit((previous) =>
+          previous
+            ? { ...previous, captions: previous.captions.map((caption) => ({ ...caption, style: styleId })) }
+            : previous,
+        );
+      }
+      logPreference({
+        clip_id: clip.clip_id,
+        kind: "style_change",
+        target: "caption_style",
+        value: styleId,
+      });
+      previewRef.current?.seek(previewRef.current.getTime());
+    },
+    [clip.clip_id, isDemo, logPreference],
+  );
+
+  const handleExport = useCallback(async () => {
+    if (queued || exportRecord || !displayDoc) return;
+    setQueued(true);
+    setExportError(null);
+    try {
+      const result = await exportEditRender(clip, displayDoc, {
+        styleId: activeStyle,
+        idempotencyKey: idempotencyKeyFor(clip.clip_id, displayDoc),
+      });
+      const record: ExportRecord = {
+        jobId: result.jobId,
+        endpoint: result.endpoint,
+        fallback: result.fallback,
+        at: Date.now(),
+      };
+      setExportRecord(record);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(`relativ:edit-export:${clip.clip_id}`, JSON.stringify(record));
+      }
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "The final render could not be queued.");
+    } finally {
+      setQueued(false);
+    }
+  }, [activeStyle, clip, displayDoc, exportRecord, queued]);
+
+  const resetExport = useCallback(() => {
+    setExportRecord(null);
+    setExportError(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(`relativ:edit-export:${clip.clip_id}`);
+    }
+  }, [clip.clip_id]);
+
+  const layerStatusFor = useCallback(
+    (layer: EditLayer): LayerStatus | "demo" => {
+      if (isDemo) return documentLayers(liveDoc).includes(layer) ? "demo" : "missing";
+      return feed.layerStatus[layer];
+    },
+    [feed.layerStatus, isDemo, liveDoc],
+  );
+
+  const editSource = isDemo
+    ? "edit.json · demo"
+    : feed.serverDoc
+      ? "edit.json · server"
+      : "edit.json · local draft";
+
+  const transport = isDemo ? "offline" : feed.transport;
+  const warnings = feed.warnings;
+
+  return (
+    <div className="min-h-screen bg-[#08090C] text-[#F4F1E8]">
+      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0A0B0E]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
+          <Link
+            href="/dashboard"
+            className="grid size-9 place-items-center rounded-lg border border-white/10 text-[#9A9CA3] transition hover:bg-white/5 hover:text-white"
+            aria-label="Back to dashboard"
+          >
+            <ArrowLeft className="size-4" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-sm font-semibold sm:text-base">
+                {clip.viral_title || `Clip ${clip.clip_id}`}
+              </h1>
+              <span className="rounded border border-amber-300/25 bg-amber-300/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-amber-200">
+                preview = edit.json
+              </span>
+            </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[9px] uppercase tracking-[0.14em] text-[#71737B]">
+              <span>{editSource}</span>
+              <span aria-hidden>·</span>
+              <span>{effectiveDuration.toFixed(2)}s</span>
+              <span aria-hidden>·</span>
+              <span>{displayDoc?.fps || 30} fps</span>
+              <span aria-hidden>·</span>
+              <span>{displayDoc?.size?.join("×") || "1080×1920"}</span>
+            </div>
+          </div>
+          <span className="hidden items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8B8D95] sm:flex">
+            <Signal className="size-3 text-emerald-400" />
+            {transportLabel(transport)}
+          </span>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={queued || Boolean(exportRecord) || !displayDoc}
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#E7B84B] px-3 text-xs font-bold text-black transition hover:bg-[#F0C96A] disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {queued ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+            {queued ? "Queueing render…" : exportRecord ? `Job ${exportRecord.jobId.slice(0, 10)}` : "Export final render"}
+          </button>
+        </div>
+      </header>
+
+      <main className="mx-auto grid max-w-[1500px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+        <section className="min-w-0 space-y-4">
+          <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#101116] p-4 sm:p-6">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(231,184,75,.08),transparent_62%)]"
+            />
+            <div className="relative">
+              {displayDoc ? (
+                <CompositionPreview
+                  ref={previewRef}
+                  doc={displayDoc}
+                  sourceUrl={sourceUrl}
+                  posterUrl={posterUrl}
+                  styleId={activeStyle}
+                  layers={layers}
+                  autoPlay={!initialPaused && initialTime <= 0}
+                  onTimeUpdate={setCurrentTime}
+                  onPlayingChange={setPlaying}
+                  onDuration={setDuration}
+                />
+              ) : (
+                <div className="mx-auto aspect-[9/16] w-full max-w-[420px] animate-pulse rounded-[20px] border border-white/10 bg-white/[0.03]" />
+              )}
+            </div>
+
+            <div className="relative mx-auto mt-5 max-w-[560px]">
+              <div className="mb-2 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="grid size-9 place-items-center rounded-lg border border-white/12 bg-white/[0.04] text-white transition hover:bg-white/[0.09]"
+                  aria-label={playing ? "Pause preview" : "Play preview"}
+                >
+                  {playing ? <Pause className="size-4" /> : <Play className="ml-0.5 size-4 fill-current" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => previewRef.current?.seekRelative(-1)}
+                  className="grid h-8 place-items-center rounded-md border border-white/10 px-2 font-mono text-[10px] text-[#9A9CA3] hover:bg-white/5 hover:text-white"
+                  aria-label="Back one second"
+                >
+                  −1s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => previewRef.current?.seekRelative(1)}
+                  className="grid h-8 place-items-center rounded-md border border-white/10 px-2 font-mono text-[10px] text-[#9A9CA3] hover:bg-white/5 hover:text-white"
+                  aria-label="Forward one second"
+                >
+                  +1s
+                </button>
+                <span className="ml-auto font-mono text-[10px] tracking-[0.08em] text-[#8B8D95]">
+                  {formatEditTime(currentTime)} / {formatEditTime(effectiveDuration)}
+                </span>
+              </div>
+
+              <div className="relative mb-1 h-2 overflow-hidden rounded-sm bg-white/[0.05]">
+                {bandList.map((band, index) => (
+                  <span
+                    key={`${band.kind}-${band.t0}-${index}`}
+                    title={`${band.kind}: ${band.label} @ ${band.t0.toFixed(2)}s`}
+                    className={`absolute top-0 h-full ${BAND_STYLE[band.kind]}`}
+                    style={{
+                      left: `${Math.max(0, Math.min(100, (band.t0 / effectiveDuration) * 100))}%`,
+                      width: `${Math.max(0.35, Math.min(100, ((band.t1 - band.t0) / effectiveDuration) * 100))}%`,
+                    }}
+                  />
+                ))}
+                <span
+                  className="absolute top-0 z-10 h-full w-px bg-white"
+                  style={{ left: `${Math.max(0, Math.min(100, (currentTime / effectiveDuration) * 100))}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={effectiveDuration}
+                step={0.01}
+                value={Math.min(currentTime, effectiveDuration)}
+                onChange={(event) => seek(Number(event.target.value))}
+                aria-label="Seek preview"
+                className="h-2 w-full cursor-pointer appearance-none rounded-sm bg-transparent accent-[#E7B84B]"
+              />
+              <div className="mt-1 flex flex-wrap gap-3 font-mono text-[9px] uppercase tracking-[0.12em] text-[#66686F]">
+                <span className="flex items-center gap-1"><i className="size-1.5 bg-sky-400" /> layout</span>
+                <span className="flex items-center gap-1"><i className="size-1.5 bg-amber-300" /> captions</span>
+                <span className="flex items-center gap-1"><i className="size-1.5 bg-rose-400" /> fx</span>
+                <span className="flex items-center gap-1"><i className="size-1.5 bg-emerald-400" /> sfx</span>
+              </div>
+            </div>
+          </div>
+
+          <details className="group rounded-xl border border-white/[0.08] bg-[#0E0F13] px-4 py-3 text-xs text-[#9A9CA3]">
+            <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-[#C9CAD0]">
+              <ChevronRight className="size-3.5 transition group-open:rotate-90" />
+              What this preview is, and where it can differ from the final render
+            </summary>
+            <div className="mt-3 space-y-2 leading-5">
+              <p>
+                The stage is a browser composition driven by the same <code className="text-amber-200">edit.json</code>:
+                1080×1920, crop windows from <code>layout_segments</code>, captions in the bottom safe zone, and one
+                paused GSAP timeline for caption presets and FX. No server render is used for preview.
+              </p>
+              <p>
+                Parity gap: the Python composer remains the renderer of record. The browser builder replicates its
+                caption block timing, seeded shake amplitudes and punch-zoom curve, but it is not the same HTML file.
+                Fonts are local (<code>Montserrat ExtraBold</code>, <code>Inter ExtraBold</code>); SFX assets are not
+                served to the browser, so the SFX layer shows cue markers instead of playing the final mix.
+              </p>
+              {displayDoc?.source?.proxy_path ? (
+                <p className="font-mono text-[10px] text-[#71737B]">source: {displayDoc.source.proxy_path}</p>
+              ) : null}
+            </div>
+          </details>
+        </section>
+
+        <aside className="space-y-4">
+          <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
+            <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+              <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">
+                <Layers className="size-3.5 text-amber-200" /> Layers
+              </h2>
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#66686F]">
+                {preferenceCount} prefs queued
+              </span>
+            </div>
+            <div className="divide-y divide-white/[0.06]">
+              {(Object.keys(LAYER_COPY) as EditLayer[]).map((layer) => {
+                const status = layerStatusFor(layer);
+                const enabled = layers[layer];
+                const unavailable = status === "missing";
+                return (
+                  <div key={layer} className="flex items-center gap-3 px-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-[#E8E6DF]">{LAYER_COPY[layer].title}</span>
+                        <span
+                          className={`rounded border px-1 py-0.5 font-mono text-[8px] uppercase tracking-[0.12em] ${
+                            status === "live" || status === "demo"
+                              ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
+                              : status === "draft"
+                                ? "border-amber-300/25 bg-amber-300/10 text-amber-200"
+                                : "border-white/10 text-[#66686F]"
+                          }`}
+                        >
+                          {STATUS_COPY[status]}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-4 text-[#71737B]">{LAYER_COPY[layer].body}</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={enabled}
+                      aria-label={`Toggle ${LAYER_COPY[layer].title}`}
+                      disabled={unavailable}
+                      onClick={() => toggleLayer(layer)}
+                      className={`relative h-5 w-9 shrink-0 rounded-full border transition ${
+                        enabled && !unavailable
+                          ? "border-amber-300/40 bg-amber-300/80"
+                          : "border-white/15 bg-white/[0.06]"
+                      } disabled:opacity-40`}
+                    >
+                      <span
+                        className={`absolute top-0.5 size-3.5 rounded-full bg-black/80 transition-all ${
+                          enabled ? "left-[18px]" : "left-0.5"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
+            <div className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-3">
+              <Type className="size-3.5 text-amber-200" />
+              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">Caption style</h2>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 p-3">
+              {captionStyleIds().map((styleId) => {
+                const style = CAPTION_STYLES[styleId];
+                const active = activeStyle === styleId;
+                return (
+                  <button
+                    key={styleId}
+                    type="button"
+                    onClick={() => chooseStyle(styleId)}
+                    aria-pressed={active}
+                    className={`rounded-lg border px-2 py-2 text-left transition ${
+                      active
+                        ? "border-amber-300/40 bg-amber-300/10"
+                        : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]"
+                    }`}
+                  >
+                    <span className="block text-[11px] font-semibold text-[#E8E6DF]">{style.name}</span>
+                    <span
+                      className="mt-1 block truncate text-[10px]"
+                      style={{ color: style.emphasisColor, fontFamily: style.fontFamily, fontWeight: style.fontWeight }}
+                    >
+                      WORD
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="px-4 pb-3 text-[10px] leading-4 text-[#71737B]">
+              Writes <code className="text-amber-200/80">captions[].style</code> into the in-memory edit.json and seeks
+              the paused timeline to the current frame.
+            </p>
+          </section>
+
+          <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
+            <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+              <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">
+                <Signal className="size-3.5 text-emerald-300" /> Stage feed
+              </h2>
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[#66686F]">{transportLabel(transport)}</span>
+            </div>
+            <div className="px-4 py-3">
+              {isDemo ? (
+                <p className="text-[11px] leading-5 text-[#71737B]">
+                  Demo edit document. No backend stages are shown because none were received.
+                </p>
+              ) : feed.stages.length === 0 ? (
+                <p className="text-[11px] leading-5 text-[#71737B]">
+                  No stage events received yet. Polling the edit document every 3s; SSE is used when
+                  <code className="mx-1 text-amber-200/80">/api/v1/edit/&lt;clip&gt;/events</code>
+                  is available.
+                </p>
+              ) : (
+                <ol className="space-y-2">
+                  {feed.stages.map((stage) => (
+                    <li key={stage.name} className="flex items-center gap-2">
+                      <span className="grid size-4 place-items-center rounded-full border border-emerald-300/30 bg-emerald-300/10">
+                        <Check className="size-2.5 text-emerald-300" />
+                      </span>
+                      <span className="font-mono text-[10px] text-[#E8E6DF]">{stage.name}</span>
+                      <span className="ml-auto font-mono text-[9px] text-[#66686F]">
+                        {new Date(stage.at).toLocaleTimeString()} · {stage.source}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {!isDemo && feed.observed.length > 0 && (
+                <div className="mt-4 border-t border-white/[0.06] pt-3">
+                  <p className="mb-1.5 font-mono text-[8px] uppercase tracking-[0.14em] text-[#66686F]">
+                    latest backend steps (verbatim)
+                  </p>
+                  <ul className="space-y-1">
+                    {feed.observed.map((step) => (
+                      <li key={`${step.name}-${step.at}`} className="truncate font-mono text-[9px] text-[#8B8D95]">
+                        {step.name}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {feed.error && (
+                <p className="mt-3 flex items-start gap-1.5 text-[10px] leading-4 text-rose-300">
+                  <CircleAlert className="mt-0.5 size-3 shrink-0" /> {feed.error}
+                </p>
+              )}
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13] p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">Final render</h2>
+              {exportRecord && (
+                <button
+                  type="button"
+                  onClick={resetExport}
+                  className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.1em] text-[#8B8D95] hover:text-white"
+                >
+                  <RotateCcw className="size-3" /> render again
+                </button>
+              )}
+            </div>
+            {exportRecord ? (
+              <div className="mt-3 space-y-1.5">
+                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-300">queued</p>
+                <p className="break-all font-mono text-[11px] text-[#E8E6DF]">job {exportRecord.jobId}</p>
+                <p className="text-[10px] leading-4 text-[#71737B]">
+                  endpoint <span className="font-mono">{exportRecord.endpoint}</span>
+                  {exportRecord.fallback
+                    ? " · edit-engine render route absent, used the existing clips/remake endpoint"
+                    : ""}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 text-[11px] leading-5 text-[#71737B]">
+                One render per export. The button is disabled while the request is in flight and after a job id is
+                returned.
+              </p>
+            )}
+            {exportError && (
+              <p className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-rose-300">
+                <CircleAlert className="mt-0.5 size-3 shrink-0" /> {exportError}
+              </p>
+            )}
+          </section>
+
+          {warnings.length > 0 && (
+            <details className="rounded-xl border border-white/[0.08] bg-[#0E0F13] px-4 py-3 text-[10px] text-[#9A9CA3]">
+              <summary className="cursor-pointer text-[11px] font-medium text-[#C9CAD0]">
+                edit.json warnings ({warnings.length})
+              </summary>
+              <ul className="mt-2 list-disc space-y-1 pl-4 leading-4">
+                {warnings.slice(0, 8).map((warning, index) => (
+                  <li key={`${warning}-${index}`}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </aside>
+      </main>
+    </div>
+  );
+}
