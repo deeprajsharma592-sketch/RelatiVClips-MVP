@@ -66,7 +66,7 @@ RUNTIME="${RUNTIME_FLAG:-}"
 if [[ -z "$RUNTIME" ]]; then
   if docker info >/dev/null 2>&1 && [[ -n "$($COMPOSE ps -q 2>/dev/null | head -1)" ]]; then
     RUNTIME="docker"
-  elif [[ -x ./scripts/stack.sh && -d venv ]]; then
+  elif [[ -f ./scripts/stack.sh && -d venv ]]; then
     RUNTIME="bare"
   else
     RUNTIME="docker"
@@ -83,7 +83,14 @@ UNTRACKED="$(git status --porcelain --untracked-files=normal | grep -c '^??' || 
 [[ "$UNTRACKED" -gt 0 ]] && warn "$UNTRACKED untracked path(s) present (ignored by deploy)"
 ok "Git tree clean ($(git rev-parse --short HEAD) on $(git branch --show-current || echo detached))"
 
-if [[ -f .env.server ]]; then
+if [[ "$RUNTIME" == "bare" ]]; then
+  if [[ -f .env ]]; then
+    grep -q '^JARVISLABS_API_KEY=' .env && ok "JarvisLabs key configured (.env)" \
+      || warn "JARVISLABS_API_KEY not set in .env — critique/outreach LLM calls will fall back or fail"
+  else
+    warn ".env missing — backend has no secrets (JARVISLABS_API_KEY, JWT_SECRET, DATABASE_URL)"
+  fi
+elif [[ -f .env.server ]]; then
   ok ".env.server present (backend secrets)"
   grep -q '^JARVISLABS_API_KEY=' .env.server && ok "JarvisLabs key configured" \
     || warn "JARVISLABS_API_KEY not set in .env.server — critique/outreach LLM calls will fall back or fail"
@@ -122,7 +129,7 @@ fi
 # ── 3. Build ────────────────────────────────────────────────────────────────
 step "Build"
 if [[ "$RUNTIME" == "bare" ]]; then
-  ./scripts/stack.sh build
+  bash ./scripts/stack.sh build
 elif [[ "$MODE" == "frontend" ]]; then
   $COMPOSE build frontend
 else
@@ -133,7 +140,7 @@ ok "Build complete"
 # ── 4. Up ───────────────────────────────────────────────────────────────────
 step "Start stack"
 if [[ "$RUNTIME" == "bare" ]]; then
-  ./scripts/stack.sh restart
+  bash ./scripts/stack.sh restart
 elif [[ "$MODE" == "frontend" ]]; then
   $COMPOSE up -d --no-deps frontend
 else
@@ -144,7 +151,7 @@ ok "Stack started"
 # ── 5. Health gate ──────────────────────────────────────────────────────────
 step "Health gate"
 if [[ "$RUNTIME" == "bare" ]]; then
-  if ! ./scripts/stack.sh health; then
+  if ! bash ./scripts/stack.sh health; then
     echo "${RED}Health gate failed.${RESET}"
     tail -n 40 logs/backend.log logs/frontend.log 2>/dev/null || true
     fail "Deploy incomplete — fix the failing service and re-run."
