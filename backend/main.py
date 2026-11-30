@@ -138,6 +138,10 @@ async def lifespan(app: FastAPI):
                 break
             except Exception as exc:
                 print(f"[SocialScheduler] Tick error: {exc}")
+                try:
+                    await session.rollback()
+                except Exception:
+                    pass
 
     social_scheduler_task = asyncio.create_task(_social_publish_loop())
 

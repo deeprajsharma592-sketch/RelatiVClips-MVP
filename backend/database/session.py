@@ -41,7 +41,18 @@ if "sslmode" in _database_query and "ssl" not in _database_query:
     _database_url = _database_url.set(query=_database_query)
 DATABASE_URL = _database_url.render_as_string(hide_password=False)
 
-engine = create_async_engine(DATABASE_URL, echo=False, pool_size=5, max_overflow=10)
+# Supabase's pooler drops idle server-side connections (seen as asyncpg
+# ConnectionDoesNotExistError mid-query). Pre-ping revalidates pooled
+# connections and recycling keeps them younger than the pooler idle timeout.
+engine = create_async_engine(
+    DATABASE_URL,
+    echo=False,
+    pool_size=5,
+    max_overflow=10,
+    pool_pre_ping=True,
+    pool_recycle=240,
+    pool_timeout=30,
+)
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 _DB_AVAILABLE = False
