@@ -500,6 +500,67 @@ def build_ffmpeg_command(
     return cmd
 
 
+def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path, project_dir):
+    """Apply an EDL to already framed media; retain inputs for Critic retries."""
+    from composer import compose
+    from composer.render import render
+    from editor import generate_edl
+    from blocks.registry import normalize_words
+    from schemas.validate import validate_document
+
+    payload = clip.get("edit_engine") or {}
+    transcript = payload.get("transcript") or {}
+    raw_words = (clip.get("words") or clip.get("caption_words")) if clip.get("caption_words_relative") else (clip.get("caption_words") or clip.get("words"))
+    if raw_words:
+        words = normalize_words(raw_words)
+        offset = 0 if clip.get("caption_words_relative") else float(clip.get("start", 0))
+        words = [{**w, "start": max(0, w["start"] - offset),
+                  "end": min(duration, w["end"] - offset)} for w in words]
+        words = [w for w in words if w["end"] > w["start"]]
+    else:
+        words = normalize_words(transcript.get("words", []) if isinstance(transcript, dict) else transcript)
+    transcript = {"words": words}
+    plan = clip.get("story_plan") or payload.get("story_plan")
+    if not plan:
+        hook_end = min(3.0, duration / 2)
+        plan = {
+            "clip_id": clip_id, "duration_s": duration, "schema_version": "1.0.0",
+            "segments": [
+                {"start": 0, "end": hook_end, "role": "hook",
+                 "text": str(clip.get("hook_text") or clip.get("caption") or "Opening hook")},
+                {"start": hook_end, "end": duration, "role": "info",
+                 "text": str(clip.get("payoff_text") or " ".join(w["w"] for w in words) or "Main story and payoff")},
+            ],
+        }
+    errors = validate_document(plan, "StoryPlan")
+    if errors:
+        raise ValueError("Invalid StoryPlan: " + "; ".join(errors))
+    clip["story_plan"] = plan
+    edl = clip.get("edl_override")
+    if edl is None:
+        context = clip.get("refine_context") or ""
+        edited = generate_edl(
+            plan, transcript, niche=payload.get("niche") or clip.get("niche") or "livestream_comedy",
+            style_direction=payload.get("style_direction") or "punchy",
+            use_mock=clip.get("use_mock"),
+            refine_context=context if isinstance(context, str) else json.dumps(context),
+            refine_edl=clip.get("edl") if context else None,
+        )
+        if not edited.ok:
+            raise RuntimeError("EDL failed: " + "; ".join(edited.errors))
+        edl = edited.edl
+    clip["edl"] = edl
+    composed = compose(edl, framed_path, transcript, out_dir=project_dir, duration_s=duration)
+    if not composed.ok:
+        raise RuntimeError("Compose failed: " + "; ".join(composed.errors))
+    clip["hyperframes_project_dir"] = composed.project_dir
+    rendered = render(composed.project_dir, output_path, workers=1)
+    if not rendered.ok:
+        raise RuntimeError(rendered.error)
+    clip["edl"] = composed.edl
+    clip["hyperframes_rendered"] = True
+
+
 def render_clip(
     video_path: str,
     clip: dict,
@@ -666,150 +727,24 @@ def render_clip(
         and not str(video_path).startswith("http")
         and Path(str(video_path)).exists()
     )
-    # Use a separately trimmed source, before either framing or ASS captions.
-    edit_payload = clip.get("edit_engine") or {}
-    edit_transcript = edit_payload.get("transcript") or {}
-    edit_words = edit_transcript.get("words", []) if isinstance(edit_transcript, dict) else edit_transcript
-
-    # Never skip the Hyperframes bridge silently: one concise line per reason.
-    bridge_skip = None
-    if os.getenv("HYPERFRAMES_ENABLED", "1") != "1":
-        bridge_skip = "HYPERFRAMES_ENABLED != 1"
-    elif used_still_audio:
-        bridge_skip = "audio-only input (still+audio compose)"
-    elif not valid_video_file:
-        bridge_skip = f"source is not a local video file ({video_path})"
-    elif duration < 3.0:
-        bridge_skip = f"clip too short ({duration:.1f}s < 3.0s)"
-    elif not edit_words:
-        if not edit_payload:
-            bridge_skip = "clip has no edit_engine payload"
-        else:
-            bridge_skip = (
-                "payload has no transcript words "
-                f"(keys={sorted(k for k in edit_payload if isinstance(k, str))})"
-            )
-    elif _is_audio_only(str(video_path)):
-        bridge_skip = "source has no video stream"
-    else:
-        cli_problem = _hyperframes_cli_problem()
-        if cli_problem:
-            bridge_skip = f"hyperframes CLI unavailable ({cli_problem})"
-
-    if bridge_skip:
-        print(f"[Renderer] Hyperframes bridge skipped for clip {clip_index}: {bridge_skip}")
-    else:
-        print(
-            f"[Renderer] Hyperframes bridge engaged for clip {clip_index}: "
-            f"{len(edit_words)} words "
-            f"({edit_payload.get('word_timing_source') or 'transcript'})"
-        )
+    hyperframes_enabled = (
+        os.getenv("HYPERFRAMES_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
+        and bool(clip.get("enable_hyperframes", True))
+    )
+    clip["hyperframes_rendered"] = False
+    clip["hyperframes_project_dir"] = None
+    framed_path = TEMP_DIR / f"framed_{task_id}_{clip_index}.mp4"
+    cached_frame = clip.get("framed_video_path")
+    reuse_frame = bool(cached_frame and Path(cached_frame).is_file() and not clip.get("force_reframe"))
+    if reuse_frame:
+        framed_path = Path(cached_frame)
+    if not used_still_audio and (reuse_frame or valid_video_file):
         try:
-            from .edit_engine_bridge import render_with_edit_engine
-            edit_trim = TEMP_DIR / f"edit_trim_{task_id}_{clip_index}.mp4"
-            # Frame-accurate trim. Input-only `-ss` can land on an earlier
-            # keyframe, which shifts the clip against the word timings the EDL
-            # was authored from; trimming inside the filtergraph (the same
-            # pattern the framing engine uses below) makes PTS 0.000 == clip
-            # start.
-            pre_coarse = max(0.0, float(rel_start) - 5.0)
-            pre_fine = max(0.0, float(rel_start) - pre_coarse)
-            trim = subprocess.run([
-                FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
-                "-ss", f"{pre_coarse:.3f}",
-                "-t", f"{pre_fine + duration + 2.0:.3f}",
-                "-i", str(video_path),
-                "-map", "0:v:0", "-map", "0:a:0?",
-                "-vf", f"trim=start={pre_fine:.3f}:duration={duration:.3f},setpts=PTS-STARTPTS",
-                "-af", (
-                    f"atrim=start={pre_fine:.3f}:duration={duration:.3f},"
-                    "asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0"
-                ),
-                "-avoid_negative_ts", "make_zero",
-                "-c:v", "libx264", "-preset", "ultrafast",
-                "-c:a", "aac", str(edit_trim),
-            ], capture_output=True, timeout=120)
-            if trim.returncode != 0 or not edit_trim.exists():
-                raise RuntimeError("Hyperframes source trim failed")
-
-            # Prefer audio-locked words for the bridge: transcribing the exact
-            # trimmed audio (or energy-aligning the caption words) is more
-            # accurate than payload-time estimation. Non-fatal — the estimated
-            # payload words stay in place when sync cannot run.
-            bridge_transcript = edit_transcript
-            try:
-                from ..captioning.sync import sync_clip_captions_to_audio
-                sync_mode = sync_clip_captions_to_audio(
-                    clip, edit_trim, task_id=task_id, clip_index=clip_index,
-                    start_s=0.0, duration_s=duration,
-                )
-                synced_words = clip.get("words") or []
-                if sync_mode != "original" and clip.get("caption_words_relative") and synced_words:
-                    locked = []
-                    for word in synced_words:
-                        text = str(word.get("w") or word.get("word") or "").strip()
-                        if not text:
-                            continue
-                        start = max(0.0, float(word.get("start", 0.0)))
-                        end = min(duration, max(start + 0.05, float(word.get("end", start + 0.2))))
-                        locked.append({"word": text, "start": round(start, 3), "end": round(end, 3)})
-                    if locked:
-                        bridge_transcript = {"words": locked}
-                        print(
-                            f"[Renderer] Hyperframes bridge transcript: {len(locked)} "
-                            f"audio-synced words ({sync_mode}) for clip {clip_index}"
-                        )
-            except Exception as sync_err:
-                print(f"[Renderer] Hyperframes bridge sync skipped: {sync_err}")
-
-            # Critic hook: only attach when the judge stage is live-configured.
-            # A mock critique would steer real re-renders on canned data.
-            critic_hook = None
-            import engine_config as _engine_config
-            if not _engine_config.mock_mode("judge"):
-                def critic_hook(mp4_path, edl, transcript, story_plan, _clip_id=clip_id):
-                    from critic.critic import critique as _critique
-                    result = _critique(
-                        mp4_path, edl, transcript, story_plan,
-                        clip_id=_clip_id,
-                        duration_s=None,
-                    )
-                    return result.to_dict()
-
-            edit_result = render_with_edit_engine(
-                str(edit_trim), clip_id, bridge_transcript, edit_payload.get("story_plan"),
-                out_dir=str(TEMP_DIR / f"edit_engine_{task_id}_{clip_index}"),
-                max_critic_rounds=int(os.getenv("HYPERFRAMES_CRITIC_ROUNDS", "2")),
-                critic_hook=critic_hook,
-                options={
-                    "niche": edit_payload.get("niche"),
-                    "style_direction": edit_payload.get("style_direction"),
-                },
-            )
-            if not edit_result.ok:
-                raise RuntimeError(edit_result.error)
             import shutil
-            shutil.copyfile(edit_result.mp4_path, output_path)
-            dynamic_rendered = True
-            rounds = (edit_result.critique or {}).get("verdict") if isinstance(edit_result.critique, dict) else None
-            print(
-                f"[Renderer] Hyperframes bridge rendered clip {clip_index} in "
-                f"{edit_result.elapsed_s:.1f}s"
-                + (f" (critic verdict: {rounds})" if rounds else " (critic not run)")
-            )
-        except Exception as edit_error:
-            print(f"[Renderer] Hyperframes failed: {edit_error}")
-            if os.getenv("HYPERFRAMES_FALLBACK_ON_ERROR", "1") != "1":
-                raise RuntimeError(f"Hyperframes failed: {edit_error}") from edit_error
-
-    if not dynamic_rendered and not used_still_audio and valid_video_file and not _is_audio_only(str(video_path)):
-        try:
-            import cv2
-            cap = cv2.VideoCapture(str(video_path))
-            ret, _ = cap.read()
-            cap.release()
-            if ret:
-                print(f"[Renderer] Attempting RelatiV Dynamic Framing Engine for clip {clip_index}...")
+            import inspect
+            if reuse_frame:
+                subtitle_path = _build_synced_subtitles(framed_path)
+            else:
                 pretrim_path = TEMP_DIR / f"pretrim_{task_id}_{clip_index}.mp4"
                 pre_coarse = max(0.0, float(rel_start) - 5.0)
                 pre_fine = max(0.0, float(rel_start) - pre_coarse)
@@ -822,39 +757,61 @@ def render_clip(
                     "-avoid_negative_ts", "make_zero",
                     "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac", str(pretrim_path)
                 ]
-                subprocess.run(trim_cmd, capture_output=True, timeout=120)
-                used_pretrim = pretrim_path.exists() and pretrim_path.stat().st_size > 1024
+                trimmed = subprocess.run(trim_cmd, capture_output=True, timeout=120)
+                used_pretrim = trimmed.returncode == 0 and pretrim_path.exists() and pretrim_path.stat().st_size > 1024
                 input_for_framing = str(pretrim_path) if used_pretrim else str(video_path)
                 subtitle_path = _build_synced_subtitles(
                     input_for_framing,
                     sync_start_s=0.0 if used_pretrim else rel_start,
                 )
-
+                if not used_pretrim:
+                    raise RuntimeError("Frame-accurate source trim failed")
                 from framing.run import run_pipeline
-                framing_workdir = TEMP_DIR / f"framing_{task_id}_{clip_index}"
-                framing_result = run_pipeline(
+                kwargs = dict(
                     clip_path=input_for_framing,
-                    output_path=str(output_path),
-                    workdir=framing_workdir,
-                    subtitles_path=str(subtitle_path) if (subtitle_path and Path(subtitle_path).exists()) else None,
-                    debug_overlay=False,
-                    layout_mode=layout_mode,
-                    context_position=context_position,
-                    content_hint=content_hint,
+                    output_path=str(framed_path),
+                    workdir=TEMP_DIR / f"framing_{task_id}_{clip_index}",
+                    subtitles_path=None if hyperframes_enabled else subtitle_path,
+                    debug_overlay=False, layout_mode=layout_mode,
+                    context_position=context_position, content_hint=content_hint,
                 )
-                decision = framing_result.get("layout_decision", {}) if framing_result else {}
-                if framing_result and framing_result.get("subject_track"):
-                    clip["subject_track"] = framing_result["subject_track"]
-                if framing_result and framing_result.get("caption_layout"):
-                    clip["caption_layout"] = framing_result["caption_layout"]
-                resolved_layout_mode = str(decision.get("mode") or layout_mode)
-                context_position = str(decision.get("context_position") or context_position)
-                if output_path.exists() and output_path.stat().st_size > 1024:
-                    print(f"[Renderer] Dynamic framing engine produced {output_path} ({output_path.stat().st_size // 1024} KB)")
-                    dynamic_rendered = True
-        except Exception as dynamic_err:
-            print(f"[Renderer] Dynamic framing engine fallback to legacy ffmpeg: {dynamic_err}")
-            dynamic_rendered = False
+                if "drop_secondary_track" in inspect.signature(run_pipeline).parameters:
+                    kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
+                framing_result = run_pipeline(**kwargs) or {}
+                clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
+                clip["framing_qa"] = framing_result
+                for key in ("subject_track", "caption_layout"):
+                    if framing_result.get(key):
+                        clip[key] = framing_result[key]
+            if not framed_path.is_file() or framed_path.stat().st_size <= 1024:
+                raise RuntimeError("Framing produced no usable video")
+            clip["framed_video_path"] = str(framed_path)
+            decision = (clip.get("framing_qa") or {}).get("layout_decision", {})
+            resolved_layout_mode = str(decision.get("mode") or layout_mode)
+            context_position = str(decision.get("context_position") or context_position)
+            if hyperframes_enabled and not clip.get("framed_has_subtitles"):
+                try:
+                    _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
+                                              TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")
+                except Exception as exc:
+                    print(f"[Renderer] HyperFrames fallback: {exc}")
+            if not clip["hyperframes_rendered"]:
+                # Newly framed disabled-path footage already has its ASS captions.
+                if subtitle_path and not clip.get("framed_has_subtitles"):
+                    escaped = str(subtitle_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+                    burned = subprocess.run([
+                        FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+                        "-i", str(framed_path), "-vf", f"ass='{escaped}'",
+                        "-c:v", "libx264", "-preset", "fast", "-crf", str(FFMPEG_CQ),
+                        "-c:a", "copy", str(output_path),
+                    ], capture_output=True, timeout=240)
+                    if burned.returncode != 0:
+                        shutil.copyfile(framed_path, output_path)
+                else:
+                    shutil.copyfile(framed_path, output_path)
+            dynamic_rendered = True
+        except Exception as exc:
+            print(f"[Renderer] Framing fallback to legacy FFmpeg: {exc}")
 
     if not dynamic_rendered:
         if subtitle_path is None:
@@ -1023,6 +980,10 @@ def render_clip(
             "context_position": context_position,
             "caption_font": caption_font,
             "caption_font_family": clip.get("caption_font_family"),
+            **{key: clip.get(key) for key in (
+                "framed_video_path", "framing_qa", "edl", "hyperframes_rendered",
+                "hyperframes_project_dir", "story_plan", "framed_has_subtitles",
+            )},
             "render_version": RENDER_VERSION,
             "created_at": datetime.now().isoformat()
         }

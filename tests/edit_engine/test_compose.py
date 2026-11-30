@@ -223,3 +223,15 @@ def test_motion_blur_alias_renders_through_shake(tmp_path, sample_clip, transcri
     assert result.ok, result.errors
     assert result.blocks[0]["block"] == "shake"
     assert "data-motion-blur" in Path(result.html_path).read_text()
+
+
+def test_composed_animation_metadata_and_transform_layers(tmp_path, all_blocks_edl, transcript, sample_clip):
+    import re
+    result = compose(all_blocks_edl, sample_clip, transcript, out_dir=tmp_path / 'layers')
+    assert result.ok, result.errors
+    html = Path(result.html_path).read_text()
+    assert '<div id="a-roll-zoom"><div id="a-roll-shake">' in html
+    calls = re.findall(r'^\s*HF_BLOCKS\[.*?\]\(tl, .*?, (\{.*\}), (\{.*\})\);$', html, re.M)
+    assert len(calls) == len(all_blocks_edl['effects'])
+    for _, meta in calls:
+        assert json.loads(meta)['duration'] > 0
