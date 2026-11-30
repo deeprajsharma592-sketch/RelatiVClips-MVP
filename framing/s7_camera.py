@@ -1,7 +1,12 @@
 """
-RelatiV Dynamic Framing: Stage S7 - Camera Path and Smoothing.
-Pure functional camera planner with subpixel coordinates, Gaussian smoothing,
-dead zone filtering, velocity clamping, and safe margin boundary verification.
+RelatiV Dynamic Framing: Stage S7 - Camera Path and Smoothing (legacy).
+
+``run_pipeline`` now plans crops with :mod:`framing.crop_planner`, which adds
+per-frame containment repair, a scene-cut reset and a lag-free EMA. The helpers
+here are kept because tests and older callers import them; they still use the
+non-causal Gaussian (``gaussian_sigma_s``) and the old clamp-then-flag logic, so
+do not extend this module.
+
 Supports SINGLE (9:16) and STACK (9:8 panels for P1 and P2).
 """
 

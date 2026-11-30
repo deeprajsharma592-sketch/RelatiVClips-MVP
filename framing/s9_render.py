@@ -345,21 +345,36 @@ def render_video(
                     similarity = 1.0 if np.mean(np.abs(g1 - g2)) < 1.0 else 0.0
                 else:
                     similarity = float(np.corrcoef(g1.ravel(), g2.ravel())[0, 1])
+                # The layout planner only ever pairs co-occurring, disjoint faces
+                # (different identities). Two *different* people can still sit in
+                # overlapping 9:8 windows, which is not a duplicate panel - so the
+                # guard now requires both a near-identical face box AND a
+                # near-identical window. Same person twice => collapse.
+                f1 = panels[0].get("face_box") if panels else None
+                f2 = panels[1].get("face_box") if len(panels) > 1 else None
+                face_iou = 0.0
+                if f1 and f2:
+                    fx1 = max(f1[0], f2[0]); fy1 = max(f1[1], f2[1])
+                    fx2 = min(f1[0] + f1[2], f2[0] + f2[2])
+                    fy2 = min(f1[1] + f1[3], f2[1] + f2[3])
+                    fi = max(0.0, fx2 - fx1) * max(0.0, fy2 - fy1)
+                    fu = f1[2] * f1[3] + f2[2] * f2[3] - fi
+                    face_iou = (fi / fu) if fu > 0 else 0.0
+                plan["panel_face_iou"] = round(face_iou, 4)
                 plan["panel_similarity_ssim"] = similarity
                 plan["crop_iou"] = crop_iou
-                if crop_iou >= 0.40 or similarity >= 0.85:
+                duplicate_panel = (face_iou >= 0.60 and crop_iou >= 0.85) or (face_iou >= 0.60 and similarity >= 0.92)
+                if duplicate_panel:
                     plan["twin_panel_detected"] = True
-                    plan["stack_collapsed_reason"] = "crop_iou" if crop_iou >= 0.40 else "panel_similarity"
+                    plan["stack_collapsed_reason"] = "same_face_same_window"
                     plan["state"] = "SINGLE"
-                    plan["crop"] = p1_c
+                    # keep the legacy list format [x1, y1, x2, y2] for downstream
+                    plan["crop"] = [b1[0], b1[1], b1[0] + b1[2], b1[1] + b1[3]]
                     plan["faces"] = [panels[0]["face_box"]] if panels and panels[0].get("face_box") else []
                     # Collapse to single panel (portrait) to avoid duplicate person!
                     final_frame = warp_crop_affine(
                         frame_for_render,
-                        p1_c["x1"] if isinstance(p1_c, dict) else p1_c[0],
-                        p1_c["y1"] if isinstance(p1_c, dict) else p1_c[1],
-                        p1_c["w"] if isinstance(p1_c, dict) else p1_c[2] - p1_c[0],
-                        p1_c["h"] if isinstance(p1_c, dict) else p1_c[3] - p1_c[1],
+                        b1[0], b1[1], b1[2], b1[3],
                         target_w, target_h
                     )
                 else:

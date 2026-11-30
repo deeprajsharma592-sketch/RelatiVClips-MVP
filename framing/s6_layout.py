@@ -1,8 +1,15 @@
 """
 RelatiV Dynamic Framing: Stage S6 - Layout Planner.
-Pure functional state machine for SINGLE, STACK, and FIT_BLUR layouts.
-Supports speaker hold hysteresis, backchannel filtering, min hold enforcement,
-lead-time scheduling, and word-boundary snapping.
+
+``generate_layout_artifact`` is the product entry point and delegates to
+:mod:`framing.layout_engine` (shot-level state machine with a 1.5 s dwell and
+real co-occurring-identity counting).
+
+``plan_layout`` is the legacy per-shot planner kept for backwards compatibility
+with older tests/callers. It is **not** used by ``run_pipeline`` any more: it
+keys STACK off panel labels (P1/P2) rather than co-occurring identities and has
+no global dwell enforcement. Do not add features here.
+
 Outputs layout.json to workdir.
 """
 
@@ -296,67 +303,62 @@ def generate_layout_artifact(
     tracks: List[Dict[str, Any]],
     words: List[Dict[str, Any]],
     workdir: Path,
-    config: Dict[str, Any]
+    config: Dict[str, Any],
+    src_w: int | None = None,
+    src_h: int | None = None,
+    fps: float | None = None,
+    speech_frames: List[Dict[str, Any]] | None = None,
+    scene_position: str = "top",
 ) -> List[Dict[str, Any]]:
-    """Generates layout.json artifact in workdir."""
+    """Plan layout segments and write ``layout.json``.
+
+    Product path: delegated to :mod:`framing.layout_engine`, which decides per
+    shot with hysteresis, counts real co-occurring identities (never duplicate
+    panels) and plans contained crop keyframes.
+
+    The returned list keeps the legacy shape
+    ``{t_start, t_end, state, track, tracks}`` (+ ``layout_type``/``reason``/
+    ``shot_id``) so s10_qa, backend/main.py and the renderer are unaffected.
+    """
+    from .layout_engine import build_edit_segments
+
     workdir = Path(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
 
-    # Aggregate duration per panel label across tracks to filter fleeting detections
-    label_durations: Dict[str, float] = {}
-    for t in tracks:
-        lbl = t.get("panel_label")
-        if not lbl:
-            continue
-        dur = float(t.get("end_s", 0.0)) - float(t.get("start_s", 0.0))
-        label_durations[lbl] = label_durations.get(lbl, 0.0) + max(0.0, dur)
+    if src_w is None or src_h is None:
+        # vision.write_tracks stores the real source size in tracks.json meta.
+        meta = {}
+        try:
+            with open(workdir / "tracks.json", "r", encoding="utf-8") as f:
+                meta = (json.load(f).get("_meta") or {})
+        except (OSError, json.JSONDecodeError):
+            meta = {}
+        src_w = int(src_w or meta.get("source_width") or 1920)
+        src_h = int(src_h or meta.get("source_height") or 1080)
+    if fps is None:
+        fps = 30.0
 
-    # Minimum duration for a face to be considered a stable conversational subject
-    total_clip_dur = max(1.0, sum(float(s.get("end_s", s.get("t_end", 0.0))) - float(s.get("start_s", s.get("t_start", 0.0))) for s in shots)) if shots else 1.0
-    min_face_persistence_s = float(config.get("face", {}).get("min_track_persistence_s", 1.5))
-    valid_labels = [
-        lbl for lbl, dur in sorted(label_durations.items(), key=lambda item: -item[1])
-        if dur >= min_face_persistence_s and (dur / total_clip_dur >= 0.15 or dur >= 3.0)
-    ]
-
-    # If no labels met the persistence threshold, fallback to top label if any
-    if not valid_labels and label_durations:
-        valid_labels = [max(label_durations.items(), key=lambda item: item[1])[0]]
-
-    # Stable tracks is strictly unique labels
-    stable_track_labels: List[str] = []
-    for lbl in valid_labels:
-        if lbl not in stable_track_labels:
-            stable_track_labels.append(lbl)
-
-    # Check distinct identities across tracks: if all valid tracks share the same identity_id,
-    # reduce stable_track_labels to a single track so STACK is never planned.
-    distinct_identities = set()
-    for t in tracks:
-        if t.get("panel_label") in stable_track_labels and t.get("identity_id") is not None:
-            distinct_identities.add(t.get("identity_id"))
-    if distinct_identities and len(distinct_identities) <= 1:
-        stable_track_labels = stable_track_labels[:1]
-
-    segments = plan_layout(
-        turns=turns,
-        shots=shots,
-        stable_tracks=stable_track_labels,
-        words=words,
-        config=config,
+    result = build_edit_segments(
         tracks=tracks,
+        shots=shots,
+        src_w=int(src_w),
+        src_h=int(src_h),
+        fps=float(fps),
+        config=config,
+        speech_frames=speech_frames or [],
+        scene_position=scene_position,
     )
 
     output_payload = {
         "_meta": {
             "config_hash": compute_config_hash(config),
             "versions": get_library_versions(),
+            "planner": "layout_engine",
+            "diagnostics": result.get("diagnostics", {}),
         },
-        "layout_segments": segments,
+        "layout_segments": result.get("legacy", []),
     }
-
-    out_file = workdir / "layout.json"
-    with open(out_file, "w", encoding="utf-8") as f:
+    with open(workdir / "layout.json", "w", encoding="utf-8") as f:
         json.dump(output_payload, f, indent=2)
 
-    return segments
+    return result.get("legacy", [])

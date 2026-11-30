@@ -155,6 +155,15 @@ def choose_layout(
     content_hint: Optional[str],
     signals: ContextSignals,
 ) -> LayoutDecision:
+    """Coarse content hint.
+
+    Since Agent 1's layout engine landed, this no longer drives rendering: the
+    actual layout is decided per shot from tracked, temporally-gated faces
+    (framing/layout_engine.py). ``context`` mode in particular is retired from
+    the product path because it stacked the full scene plus a panel containing
+    the *same* person (the duplicate-panel bug); the only scene composition the
+    planner emits now is ``facecam_stack`` for a small stable corner face.
+    """
     requested = str(requested_mode or "auto").strip().lower()
     if requested in {"single", "single_subject", "single-subject"}:
         requested = "portrait"

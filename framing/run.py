@@ -7,13 +7,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import bisect
+import hashlib
 import json
-import os
-import sys
 import re
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 from .config import load_config
 from .s1_normalize import normalize_media, rebase_timestamps
@@ -21,8 +21,8 @@ from .s2_shots import detect_shots
 from .s3_faces import detect_and_track_faces
 from .s4_speech import attribute_speech_pipeline
 from .s5_turns import compute_turns
-from .s6_layout import generate_layout_artifact
-from .s7_camera import plan_camera_context_shot, plan_camera_single_shot, plan_camera_stack_shot
+from .layout_engine import build_edit_document, build_edit_segments
+from .crop_planner import box_inside
 from .layout_policy import analyze_visual_context, choose_layout
 from .s8_zoom import (
     validate_impact_words,
@@ -33,6 +33,21 @@ from .s8_zoom import (
 )
 from .s9_render import context_scene_panel_height, render_video
 from .s10_qa import generate_qa_report
+
+
+def compute_source_sha256(path: str | Path) -> str:
+    """Content hash of the source clip (used by edit.json + the artefact cache)."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _stable_hash(value: Any) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
 
 
 def _face_to_output(face, crop, out_w, out_h, y_offset=0):
@@ -225,33 +240,10 @@ def run_pipeline(
         config=config,
     )
 
-    # ── Stage 6: Layout Planner
-    layout_segments = generate_layout_artifact(
-        turns=turns_data,
-        shots=shots,
-        tracks=tracks,
-        words=words_rebased,
-        workdir=workdir,
-        config=config,
-    )
-
-    # ── Stage 7: Camera Paths
-    # Aggregate samples by panel label across all track chunks
-    p1_samples = sorted(
-        [s for t in tracks if t.get("panel_label") == "P1" for s in t.get("samples", [])],
-        key=lambda s: s["t"]
-    )
-    p2_samples = sorted(
-        [s for t in tracks if t.get("panel_label") == "P2" for s in t.get("samples", [])],
-        key=lambda s: s["t"]
-    )
-
-    # Fallback to raw tracks[0] / tracks[1] if panel_label was not set
-    if not p1_samples and len(tracks) > 0 and not any(t.get("panel_label") for t in tracks):
-        p1_samples = tracks[0].get("samples", [])
-    if not p2_samples and len(tracks) > 1 and not any(t.get("panel_label") for t in tracks) and not drop_secondary_track:
-        p2_samples = tracks[1].get("samples", [])
-
+    # ── Stage 6: Layout Planner (single source of truth)
+    # Profile: choose_layout is only a coarse content hint now (captions/QA use
+    # it); the actual layout is decided per shot by layout_engine with real
+    # co-occurring identities and a 1.5 s dwell.
     context_signals = analyze_visual_context(norm_video, tracks)
     layout_decision = choose_layout(
         requested_mode=layout_mode,
@@ -260,25 +252,40 @@ def run_pipeline(
         signals=context_signals,
     )
 
-    single_p1_plan = plan_camera_single_shot(p1_samples, 0, total_frames, fps, src_w, src_h, config) if p1_samples else []
-    single_p2_plan = plan_camera_single_shot(p2_samples, 0, total_frames, fps, src_w, src_h, config) if p2_samples else []
-    context_plan = plan_camera_context_shot(p1_samples, 0, total_frames, fps, src_w, src_h, config) if p1_samples else []
-    
-    # STACK is possible if both P1 and P2 exist AND either layout_decision is conversation OR a layout segment called for STACK
-    has_two_distinct_subjects = bool(p1_samples and p2_samples and (layout_decision.mode == "conversation" or any(seg.get("state") == "STACK" for seg in layout_segments)))
-    stack_plan = plan_camera_stack_shot(
-        p1_samples,
-        p2_samples,
-        0,
-        total_frames,
-        fps,
-        src_w,
-        src_h,
-        config,
-        allow_single_fallback=True,
-    ) if has_two_distinct_subjects else []
+    plan_result = build_edit_segments(
+        tracks=tracks,
+        shots=shots,
+        src_w=src_w,
+        src_h=src_h,
+        fps=fps,
+        config=config,
+        speech_frames=speech_data.get("frames", []),
+        scene_position=layout_decision.context_position,
+    )
+    planned = plan_result.get("planned", [])
+    layout_segments = plan_result.get("legacy", [])
+    layout_diagnostics = plan_result.get("diagnostics", {})
+    for seg in layout_segments:
+        seg.setdefault("t_start", seg.get("t0", 0.0))
+        seg.setdefault("t_end", seg.get("t1", 0.0))
+        seg.setdefault("state", "FIT_BLUR")
+        seg["t_start"] = round(float(seg["t_start"]), 4)
+        seg["t_end"] = round(float(seg["t_end"]), 4)
 
-    # ── Stage 8: Zoom Planner
+    # Keep the historical layout.json artefact for older tooling/tests. The
+    # authoritative document is edit.json (written below).
+    with open(workdir / "layout.json", "w", encoding="utf-8") as f:
+        json.dump({
+            "_meta": {
+                "config_hash": config.get("_meta", {}).get("config_hash"),
+                "versions": config.get("_meta", {}).get("versions"),
+                "planner": "layout_engine",
+                "diagnostics": layout_diagnostics,
+            },
+            "layout_segments": layout_segments,
+        }, f, indent=2)
+
+    # ── Stage 8: Zoom Planner (impact words / loudness peaks)
     impact_candidates = []
     if impact_path and Path(impact_path).exists():
         with open(impact_path, "r", encoding="utf-8") as f:
@@ -314,146 +321,262 @@ def run_pipeline(
     with open(workdir / "zoom_events.json", "w", encoding="utf-8") as f:
         json.dump(zoom_events, f, indent=2)
 
-    plan_frames = []
+    # ── Stage 7: per-frame plan from the edit segments
+    # Frames are derived from the segments, never re-classified per frame: that
+    # is what caused the old SINGLE/STACK/FIT_BLUR flashing every 1-2 frames.
+    safe_margin_frac = float(config.get("camera", {}).get("safe_margin_frac", 0.05))
+    min_source_h_frac = float(config.get("camera", {}).get("min_source_height_frac", 0.90))
+    output_cfg = config.get("output", {})
+    output_w = int(output_cfg.get("width", 1080))
+    output_h = int(output_cfg.get("height", 1920))
+
+    seg_starts = [float(item["segment"].t0) for item in planned]
+
+    def _segment_for(t: float) -> Dict[str, Any]:
+        if not planned:
+            return {}
+        # 1e-6 tolerance: segment starts are frame-snapped, frame times come
+        # from f_idx/fps, so the two can differ by float representation error.
+        idx = max(0, min(len(planned) - 1, bisect.bisect_right(seg_starts, t + 1e-6) - 1))
+        return planned[idx]
+
+    def _panel_frame(panel: Optional[Dict[str, Any]], local_idx: int) -> Optional[Dict[str, Any]]:
+        if not panel:
+            return None
+        frames = panel.get("frames") or []
+        if not frames:
+            return None
+        return frames[max(0, min(len(frames) - 1, local_idx))]
+
+    def _last_face_box(panel: Optional[Dict[str, Any]], local_idx: int) -> Optional[List[float]]:
+        """Nearest known face box so the renderer never sees an empty face list
+        inside a single/stack segment (that used to trigger a blur flash)."""
+        if not panel:
+            return None
+        frames = panel.get("frames") or []
+        if not frames:
+            return None
+        local_idx = max(0, min(len(frames) - 1, local_idx))
+        if frames[local_idx].get("face_box"):
+            return frames[local_idx]["face_box"]
+        for offset in range(1, len(frames)):
+            for j in (local_idx - offset, local_idx + offset):
+                if 0 <= j < len(frames) and frames[j].get("face_box"):
+                    return frames[j]["face_box"]
+        return None
+
+    plan_frames: List[Dict[str, Any]] = []
+    all_norm_crops: List[Dict[str, Any]] = []
     for f_idx in range(total_frames):
         t = f_idx / fps
-        seg = next((s for s in layout_segments if s["t_start"] <= t <= s["t_end"]), None)
-        state = seg["state"] if seg else "FIT_BLUR"
-        active_speaker = speech_data["frames"][f_idx]["speaker"] if f_idx < len(speech_data.get("frames", [])) else "unknown"
+        item = _segment_for(t)
+        seg = item.get("segment") if item else None
+        layout_type = seg.type if seg else "blur_fit"
+        local_idx = int(round((t - seg.t0) * fps)) if seg else f_idx
+        active_speaker = (
+            speech_data["frames"][f_idx]["speaker"]
+            if f_idx < len(speech_data.get("frames", [])) else "unknown"
+        )
 
-        if layout_decision.mode == "fit":
-            state = "FIT_BLUR"
-        elif layout_decision.mode == "context" and context_plan:
-            # Gameplay, motion graphics, and screen-context clips keep the tracked face
-            # stacked with the scene panel continuously without flashing FIT_BLUR or STACK.
-            state = "CONTEXT_STACK"
-        elif layout_decision.mode == "conversation" and stack_plan:
-            # Podcast/interview clips keep both participants visible. Speaker
-            # detection still drives emphasis, but does not hide the listener.
-            state = "STACK"
-        elif layout_decision.mode == "portrait" and state == "FIT_BLUR" and (single_p1_plan or single_p2_plan):
-            # Avoid flashing full-frame FIT_BLUR mid-clip on brief face-track gaps
-            state = "SINGLE"
-
-        if state == "CONTEXT_STACK" and context_plan:
-            item = context_plan[f_idx] if f_idx < len(context_plan) else None
-            crop = item["crop"] if item else [0, 0, src_w, src_h]
-            plan_frames.append({
-                "frame_idx": f_idx,
-                "t": round(t, 4),
-                "state": "CONTEXT_STACK",
-                "crop": crop,
-                "context_position": layout_decision.context_position,
-                "speaker": active_speaker,
-                "is_unsafe": item["is_unsafe"] if item else False,
-                "faces": [item["face_box"]] if (item and item.get("face_box")) else [],
-                "zoom_scale": 1.0,
-            })
-        elif state == "SINGLE":
-            track_label = seg.get("track", "P1") if seg else "P1"
-            chosen_single = single_p2_plan if (track_label == "P2" and single_p2_plan) or not single_p1_plan else single_p1_plan
-            item = chosen_single[f_idx] if f_idx < len(chosen_single) else None
-            crop = item["crop"] if item else [0, 0, src_w, src_h]
-            is_unsafe = item["is_unsafe"] if item else False
-            faces = [item["face_box"]] if (item and item.get("face_box")) else []
-
-            # Stage 8: Punch-in zoom on impact
+        if layout_type == "single_face" and item.get("panels"):
+            panel = item["panels"][0]
+            pf = _panel_frame(panel, local_idx) or {}
+            face_box = _last_face_box(panel, local_idx)
+            _cx, _cy, _cw, _ch = (float(v) for v in (pf.get("crop") or [0, 0, src_w, src_h]))
+            # plan_frames/s9_render use the legacy [x1, y1, x2, y2] crop format.
+            crop = [_cx, _cy, _cx + _cw, _cy + _ch]
             zoom_scale = compute_frame_zoom_scale(t, zoom_events)
-            if zoom_scale > 1.0001:
-                crop, zoom_unsafe = apply_zoom_to_crop(
+            if zoom_scale > 1.0001 and face_box:
+                zoomed, _zoom_unsafe = apply_zoom_to_crop(
                     crop=crop,
                     zoom_scale=zoom_scale,
-                    face_box=faces[0] if faces else None,
+                    face_box=face_box,
                     src_w=src_w,
                     src_h=src_h,
-                    safe_margin_frac=float(config.get("camera", {}).get("safe_margin_frac", 0.05)),
+                    safe_margin_frac=safe_margin_frac,
+                    min_source_height_frac=min_source_h_frac,
                 )
-                is_unsafe = is_unsafe or zoom_unsafe
-
+                # Only keep the punch-in when it still contains the full face and
+                # stays 9:16 (the edit document is the geometry source of truth).
+                zoomed_xywh = [zoomed[0], zoomed[1], zoomed[2] - zoomed[0], zoomed[3] - zoomed[1]]
+                if not box_inside(zoomed_xywh, face_box):
+                    zoom_scale = 1.0
+                else:
+                    crop = zoomed
             plan_frames.append({
                 "frame_idx": f_idx,
-                "t": round(t, 4),
+                "t": round(t, 6),
                 "state": "SINGLE",
-                "crop": crop,
+                "layout_type": "single_face",
+                "crop": [round(float(v), 3) for v in crop],
                 "speaker": active_speaker,
-                "is_unsafe": is_unsafe,
-                "faces": faces,
+                "is_unsafe": False,
+                "contains_face": bool(pf.get("contains_face", True)),
+                "contains_face_margin": bool(pf.get("contains_margin", True)),
+                "face_valid": bool(pf.get("face_fully_visible", True)),
+                "face_present": bool(pf.get("face_present", bool(face_box))),
+                "faces": [face_box] if face_box else [],
+                "track_id": panel.get("track_id"),
                 "zoom_scale": round(zoom_scale, 4),
             })
-        elif state == "STACK" and stack_plan:
-            item = stack_plan[f_idx] if f_idx < len(stack_plan) else None
-            fallback_track = item.get("single_fallback") if item else None
-            if fallback_track == "none":
-                plan_frames.append({"frame_idx": f_idx, "t": round(t, 4), "state": "FIT_BLUR", "speaker": active_speaker, "faces": [], "is_unsafe": False, "zoom_scale": 1.0})
-            elif fallback_track:
-                # One person is offscreen: fallback seamlessly to SINGLE of the visible person
-                chosen_single = single_p2_plan if (fallback_track == "P2" and single_p2_plan) else single_p1_plan
-                s_item = chosen_single[f_idx] if f_idx < len(chosen_single) else None
-                crop = s_item["crop"] if s_item else [0, 0, src_w, src_h]
-                is_unsafe = s_item["is_unsafe"] if s_item else False
-                faces = [s_item["face_box"]] if (s_item and s_item.get("face_box")) else []
-                plan_frames.append({
-                    "frame_idx": f_idx,
-                    "t": round(t, 4),
-                    "state": "SINGLE",
-                    "crop": crop,
-                    "speaker": active_speaker,
-                    "is_unsafe": is_unsafe,
-                    "faces": faces,
-                    "zoom_scale": 1.0,
+
+        elif layout_type == "stack_2" and len(item.get("panels") or []) >= 2:
+            panels_out = []
+            faces_out = []
+            contains = True
+            margin_ok = True
+            any_present = False
+            all_visible = True
+            for panel, name in zip(item["panels"][:2], ("top", "bottom")):
+                pf = _panel_frame(panel, local_idx) or {}
+                face_box = _last_face_box(panel, local_idx)
+                crop = pf.get("crop") or [0, 0, src_w, src_h]
+                panels_out.append({
+                    "panel": name,
+                    "track": f"T{panel.get('track_id')}",
+                    "track_id": panel.get("track_id"),
+                    "crop": {
+                        "x1": round(float(crop[0]), 3),
+                        "y1": round(float(crop[1]), 3),
+                        "w": round(float(crop[2]), 3),
+                        "h": round(float(crop[3]), 3),
+                    },
+                    "face_box": face_box,
+                    "is_unsafe": False,
                 })
-            else:
-                panels = item["panels"] if item else []
-                is_unsafe = item["is_unsafe"] if item else False
-                plan_frames.append({
-                    "frame_idx": f_idx,
-                    "t": round(t, 4),
-                    "state": "STACK",
-                    "panels": panels,
-                    "speaker": active_speaker,
-                    "is_unsafe": is_unsafe,
-                    "faces": [p["face_box"] for p in panels if p.get("face_box")],
-                    "zoom_scale": 1.0,
-                })
+                if face_box:
+                    faces_out.append(face_box)
+                contains = contains and bool(pf.get("contains_face", True))
+                margin_ok = margin_ok and bool(pf.get("contains_margin", True))
+                any_present = any_present or bool(pf.get("face_present", bool(face_box)))
+                all_visible = all_visible and bool(pf.get("face_fully_visible", True))
+            plan_frames.append({
+                "frame_idx": f_idx,
+                "t": round(t, 6),
+                "state": "STACK",
+                "layout_type": "stack_2",
+                "panels": panels_out,
+                "speaker": active_speaker,
+                "is_unsafe": False,
+                "contains_face": contains,
+                "contains_face_margin": margin_ok,
+                "face_valid": all_visible,
+                "face_present": any_present,
+                "faces": faces_out,
+                "zoom_scale": 1.0,
+            })
+
+        elif layout_type == "facecam_stack" and item.get("panels"):
+            panel = item["panels"][0]
+            pf = _panel_frame(panel, local_idx) or {}
+            face_box = _last_face_box(panel, local_idx)
+            _cx, _cy, _cw, _ch = (float(v) for v in (pf.get("crop") or [0, 0, src_w, src_h]))
+            crop = [_cx, _cy, _cx + _cw, _cy + _ch]
+            plan_frames.append({
+                "frame_idx": f_idx,
+                "t": round(t, 6),
+                "state": "CONTEXT_STACK",
+                "layout_type": "facecam_stack",
+                "crop": [round(float(v), 3) for v in crop],
+                "context_position": seg.scene_position if seg else "top",
+                "speaker": active_speaker,
+                "is_unsafe": False,
+                "contains_face": bool(pf.get("contains_face", True)),
+                "contains_face_margin": bool(pf.get("contains_margin", True)),
+                "face_valid": bool(pf.get("face_fully_visible", True)),
+                "face_present": bool(pf.get("face_present", bool(face_box))),
+                "faces": [face_box] if face_box else [],
+                "track_id": panel.get("track_id"),
+                "zoom_scale": 1.0,
+            })
+
         else:
             plan_frames.append({
                 "frame_idx": f_idx,
-                "t": round(t, 4),
+                "t": round(t, 6),
                 "state": "FIT_BLUR",
+                "layout_type": "blur_fit",
                 "speaker": active_speaker,
                 "faces": [],
                 "is_unsafe": False,
+                "contains_face": True,
+                "contains_face_margin": True,
+                "face_valid": True,
                 "zoom_scale": 1.0,
             })
 
-    # Record the actual safe output state before subject placement and QA.
-    # No-face gaps and rejected crops preserve the complete source frame.
-    for item in plan_frames:
-        if item.get("is_unsafe") or (item["state"] == "SINGLE" and not item.get("faces")):
-            item.update(state="FIT_BLUR", is_unsafe=False, faces=[], zoom_scale=1.0,
-                        fallback_reason="unsafe_or_missing_face")
+    # ── Edit document (§0.1): the single source of truth for preview + render
+    try:
+        source_sha = compute_source_sha256(clip_path)
+    except OSError:
+        source_sha = ""
+    edit_document = build_edit_document(
+        clip_id=Path(clip_path).stem,
+        fps=fps,
+        duration_s=duration_s,
+        source={
+            "path": str(clip_path),
+            "sha256": source_sha,
+            "hashes": {
+                "transcript": _stable_hash(words_rebased),
+                "detections": _stable_hash(tracks),
+                "layout": _stable_hash([s.get("layout_type") for s in layout_segments]),
+            },
+        },
+        planned=planned,
+        src_w=src_w,
+        src_h=src_h,
+        out_size=(output_w, output_h),
+        extra={
+            "layout_diagnostics": layout_diagnostics,
+        },
+    )
+    with open(workdir / "edit.json", "w", encoding="utf-8") as f:
+        json.dump(edit_document, f, indent=2)
+    edit_json_path = workdir / "edit.json"
+
+    # Frame-accurate containment audit (honest, before any renderer fallback).
+    audited = [
+        f for f in plan_frames
+        if f.get("faces") and f.get("face_present", True)
+        and f.get("layout_type") in {"single_face", "stack_2", "facecam_stack"}
+    ]
+    source_cut = [f for f in audited if f.get("face_valid", True) is False]
+    contained = [f for f in audited if f.get("contains_face")]
+    margin_contained = [f for f in audited if f.get("contains_face_margin")]
+    face_audit = {
+        "cropped_frames": len(audited),
+        "face_inside_crop_pct": round(100.0 * len(contained) / max(1, len(audited)), 3),
+        "face_inside_margin_pct": round(100.0 * len(margin_contained) / max(1, len(audited)), 3),
+        "source_cuts_face_frames": len(source_cut),
+        "violations": [
+            {"t": f["t"], "layout_type": f.get("layout_type"), "crop": f.get("crop") or [p["crop"] for p in f.get("panels", [])], "faces": f.get("faces")}
+            for f in audited if not f.get("contains_face")
+        ][:20],
+    }
 
     plan_json_path = workdir / "plan.json"
     with open(plan_json_path, "w", encoding="utf-8") as f:
         json.dump({
             "frames": plan_frames,
+            "layout_segments": layout_segments,
+            "edit_json_path": str(edit_json_path),
             "layout_decision": asdict(layout_decision),
+            "layout_diagnostics": layout_diagnostics,
+            "face_audit": face_audit,
             "zoom_events": zoom_events,
             "config_hash": config.get("_meta", {}).get("config_hash"),
             "versions": config.get("_meta", {}).get("versions"),
         }, f, indent=2)
 
     # ── Stage 9: Render Output
-    output_cfg = config.get("output", {})
-    output_w = int(output_cfg.get("width", 1080))
-    output_h = int(output_cfg.get("height", 1920))
     scene_h = context_scene_panel_height(src_w, src_h, output_w, output_h)
     subject_track = _build_subject_track(plan_frames, fps, output_w, output_h, scene_h)
     subject_safe_subtitles, caption_layout = _subject_safe_subtitle(subtitles_path, workdir, subject_track)
-    # Determine effective layout mode after plan inspection:
-    # If mode was context but CONTEXT_STACK frames were not generated or face was present, mode effectively collapsed
+    # The effective layout mode now comes from the planned frames, not from the
+    # coarse hint: facecam_stack is the only context composition this planner emits.
     has_context_stack = any(f.get("state") == "CONTEXT_STACK" for f in plan_frames)
-    effective_layout_mode = "context" if (layout_decision.mode == "context" and has_context_stack) else ("portrait" if layout_decision.mode == "context" else layout_decision.mode)
+    effective_layout_mode = "context" if has_context_stack else "portrait"
 
     seam_y = scene_h if layout_decision.context_position == "top" else output_h - scene_h
     render_subtitles = _caption_safe_subtitle(
@@ -497,6 +620,10 @@ def run_pipeline(
     qa_artifact["layout_decision"] = asdict(layout_decision)
     qa_artifact["subject_track"] = subject_track
     qa_artifact["caption_layout"] = caption_layout
+    qa_artifact["edit_document"] = edit_document
+    qa_artifact["edit_json_path"] = str(edit_json_path)
+    qa_artifact["face_audit"] = face_audit
+    qa_artifact["layout_diagnostics"] = layout_diagnostics
     with open(workdir / "qa.json", "w", encoding="utf-8") as f:
         json.dump(qa_artifact, f, indent=2)
 
