@@ -75,7 +75,7 @@ start_backend() {
     sleep 2
   fi
   nohup venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port "$BACKEND_PORT" \
-    >> "$LOG_DIR/backend.log" 2>&1 &
+    >> "$LOG_DIR/backend.log" 2>&1 < /dev/null &
   echo $! > "$BACKEND_PID"
   # Torch/whisper imports make cold startup slow; 120s budget.
   for _ in $(seq 1 120); do
@@ -102,8 +102,11 @@ start_frontend() {
   fi
   # Run the server binary directly: npm would record the wrapper PID and leave
   # an orphaned next-server behind on stop/restart.
-  ( cd frontend-next && nohup ./node_modules/.bin/next start -p "$FRONTEND_PORT" \
-      >> "$LOG_DIR/frontend.log" 2>&1 & echo $! > "$FRONTEND_PID" )
+  (
+    cd frontend-next
+    exec nohup ./node_modules/.bin/next start -p "$FRONTEND_PORT"
+  ) >> "$LOG_DIR/frontend.log" 2>&1 < /dev/null &
+  echo $! > "$FRONTEND_PID"
   for _ in $(seq 1 60); do
     if curl -fsS -m 2 "http://127.0.0.1:$FRONTEND_PORT/" >/dev/null 2>&1; then
       ok "frontend healthy on :$FRONTEND_PORT (pid $(cat "$FRONTEND_PID"))"; return

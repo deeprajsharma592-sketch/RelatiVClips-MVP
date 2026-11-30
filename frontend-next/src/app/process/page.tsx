@@ -42,10 +42,10 @@ import VideoIntake from "@/components/VideoIntake";
 import { useAuth } from "@/lib/AuthContext";
 import { signInWithGoogle } from "@/lib/auth";
 import { submitYouTubeUrl, checkProcessingStatus } from "@/lib/api";
+import { canRetryTaskStatus } from "@/lib/task-status";
 import type { ProcessState, Clip, PipelineStep, StatusResponse } from "@/types";
 
 const POLL_INTERVAL_MS = 2000;
-const MAX_POLL_DURATION_MS = 5 * 60 * 1000; // 5 min hard cap
 
 // Mirrors backend PIPELINE_STEPS so the UI shows the same step names the
 // orchestrator reports. step_number is 1-indexed. The `vibe` field
@@ -126,6 +126,8 @@ function ProcessInner() {
   const eventCounterRef = useRef(0);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(initialTaskId || null);
   const startedAtRef = useRef<number>(0);
+  const pollingGeneration = useRef(0);
+  useEffect(() => () => { pollingGeneration.current++; }, []);
 
   const pushEvent = useCallback((msg: string, step?: number, kind: FeedEvent["kind"] = "sub") => {
     if (msg === lastStepMsgRef.current) return; // dedupe rapid dupes
@@ -136,6 +138,7 @@ function ProcessInner() {
 
   const startPollingTask = useCallback(
     async (taskId: string) => {
+      const generation = ++pollingGeneration.current;
       setError(null);
       setClips([]);
       setProgress(0);
@@ -159,10 +162,19 @@ function ProcessInner() {
       pushEvent(`Connected to pipeline · task ${taskId.slice(0, 8)}`, undefined, "info");
 
       try {
-        const deadline = Date.now() + MAX_POLL_DURATION_MS;
-        while (Date.now() < deadline) {
+        while (generation === pollingGeneration.current) {
           await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
-          const status = await checkProcessingStatus(taskId);
+          if (generation !== pollingGeneration.current) return;
+          let status: StatusResponse;
+          try {
+            status = await checkProcessingStatus(taskId);
+          } catch (err) {
+            if (generation !== pollingGeneration.current) return;
+            if (!canRetryTaskStatus(err)) throw err;
+            setCurrentStepMsg("Reconnecting to your job… Processing may still be running.");
+            continue;
+          }
+          if (generation !== pollingGeneration.current) return;
 
           if (typeof status.progress === "number") {
             setProgress((prev) => Math.max(prev, Math.min(100, status.progress ?? 0)));
@@ -217,8 +229,6 @@ function ProcessInner() {
             return;
           }
         }
-        setError("Timed out. Try a shorter video or come back later.");
-        setState("error");
       } catch (err) {
         setError(err instanceof Error ? err.message : "An unexpected error occurred");
         setState("error");
