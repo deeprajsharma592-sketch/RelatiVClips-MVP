@@ -30,7 +30,6 @@ services:
     env_file:
     - path: .env.server
       required: false
-    - CHROMA_PERSIST_DIR=/app/chroma_data
     depends_on:
     - db
     - bgutil
@@ -40,6 +39,7 @@ services:
     - ./backend/routers:/app/backend/routers
     - ./backend/database:/app/backend/database
     - ./backend/taste:/app/backend/taste
+    - ./backend/outreach:/app/backend/outreach
     - ./outputs:/app/outputs
     - ./temp:/app/temp
     - ./cache:/app/cache
