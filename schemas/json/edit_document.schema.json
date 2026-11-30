@@ -239,6 +239,18 @@
           },
           "title": "Crops",
           "type": "array"
+        },
+        "scene": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenePanel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Additive facecam_stack scene placement."
         }
       },
       "required": [
@@ -260,6 +272,35 @@
         },
         "hashes": {
           "$ref": "#/$defs/MetaHashes"
+        },
+        "producer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Producer"
+        },
+        "source_size": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Size"
         }
       },
       "title": "Meta",
@@ -272,7 +313,7 @@
         "transcript": {
           "anyOf": [
             {
-              "pattern": "^[0-9a-fA-F]{64}$",
+              "pattern": "^[0-9a-fA-F]{16,128}$",
               "type": "string"
             },
             {
@@ -285,7 +326,7 @@
         "detections": {
           "anyOf": [
             {
-              "pattern": "^[0-9a-fA-F]{64}$",
+              "pattern": "^[0-9a-fA-F]{16,128}$",
               "type": "string"
             },
             {
@@ -298,7 +339,7 @@
         "layout": {
           "anyOf": [
             {
-              "pattern": "^[0-9a-fA-F]{64}$",
+              "pattern": "^[0-9a-fA-F]{16,128}$",
               "type": "string"
             },
             {
@@ -311,7 +352,7 @@
         "render": {
           "anyOf": [
             {
-              "pattern": "^[0-9a-fA-F]{64}$",
+              "pattern": "^[0-9a-fA-F]{16,128}$",
               "type": "string"
             },
             {
@@ -323,6 +364,29 @@
         }
       },
       "title": "MetaHashes",
+      "type": "object"
+    },
+    "ScenePanel": {
+      "additionalProperties": false,
+      "description": "Optional scene placement for ``facecam_stack`` (additive, §0.1).\n\nAgent 1's layout engine emits one tracked facecrop plus this scene panel.\nAbsent means the scene sits on top; the tracked facecam sits below.",
+      "properties": {
+        "panel": {
+          "const": "fit",
+          "default": "fit",
+          "title": "Panel",
+          "type": "string"
+        },
+        "position": {
+          "default": "top",
+          "enum": [
+            "top",
+            "bottom"
+          ],
+          "title": "Position",
+          "type": "string"
+        }
+      },
+      "title": "ScenePanel",
       "type": "object"
     },
     "Sfx": {
@@ -451,6 +515,19 @@
       },
       "title": "Sfx",
       "type": "array"
+    },
+    "layout_diagnostics": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Layout Diagnostics"
     },
     "meta": {
       "$ref": "#/$defs/Meta"

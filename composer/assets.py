@@ -132,12 +132,53 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def _remux_faststart(src: Path, dst: Path) -> bool:
+    """Remux with the moov atom first.
+
+    Chrome/Hyperframes seeks video elements constantly; a file whose moov atom
+    sits at the end renders the first ~1 s (and the first ~0.9 s of every newly
+    activated video) as black while the browser loads the index. Remuxing is a
+    stream copy, so it costs a fraction of a second and does not touch pixels.
+    """
+    try:
+        import subprocess
+
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            return False
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(src),
+                "-c",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(dst),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        return result.returncode == 0 and dst.is_file() and dst.stat().st_size > 1024
+    except Exception:
+        return False
+
+
 def copy_source_video(src: Path, project_dir: Path, *, name: str = "source.mp4") -> str:
-    """Place the source footage inside the project and return its relative path."""
+    """Place fast-start source footage inside the project and return its path."""
     rel = Path("assets") / name
     dst = project_dir / rel
     dst.parent.mkdir(parents=True, exist_ok=True)
-    _link_or_copy(src, dst)
+    if dst.exists():
+        dst.unlink()
+    if not _remux_faststart(Path(src), dst):
+        _link_or_copy(src, dst)
     return rel.as_posix()
 
 

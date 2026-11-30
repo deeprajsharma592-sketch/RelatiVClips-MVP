@@ -52,6 +52,7 @@ produces (`layout_segments`), Agent 2 consumes (`captions`, `fx`, `sfx`,
 | `layout_segments[].t0/t1` | float | Segment bounds, seconds. |
 | `layout_segments[].type` | enum | `single_face`, `blur_fit`, `stack_2`, `facecam_stack`. |
 | `layout_segments[].crops` | array | One entry per panel, in **panel order** (top→bottom for `stack_2`). |
+| `layout_segments[].scene` | object? | Additive: only `facecam_stack`. `{"panel":"fit","position":"top"\|"bottom"}`. Absent ⇒ scene on top; the tracked facecam fills the other half. |
 | `crops[].track_id` | int | Tracker id from the face tracker. |
 | `crops[].keyframes` | array | Crop window over time. |
 | `keyframes[].t` | float | Seconds, clip-relative. |
@@ -71,7 +72,10 @@ produces (`layout_segments`), Agent 2 consumes (`captions`, `fx`, `sfx`,
 | `sfx[].id` | string | Asset id (`whoosh`, `hit`, `pop`, …). |
 | `sfx[].lufs` | float | Target loudness, default `-16` for the hook, quieter elsewhere. |
 | `meta.schema_version` | string | `"1.0.0"` for this contract. |
-| `meta.hashes` | object | `{"transcript","detections","layout","render"}` content hashes. |
+| `meta.hashes` | object | `{"transcript","detections","layout","render"}` content hashes; any hex string (md5 or sha256) so producers are not forced to re-hash. |
+| `meta.producer` | string? | Additive provenance, e.g. `agent1-vision-layout`. |
+| `meta.source_size` | `[int,int]`? | Additive source dimensions, used by the crop planner. |
+| `layout_diagnostics` | object? | Additive, non-render: dwell, dropped-infeasible count, reasons. |
 
 **Invariants**
 
@@ -157,6 +161,13 @@ That is **stale**: the product renderer now calls it.
 6. **The edit engine's contracts are separate** (`schemas/models.py`:
    StoryPlan/EDL/JudgeReport). The new `EditDocument` in §0.1 is additive; do not
    delete the existing contracts.
+7. **Black frames in rendered MP4s are a source-container bug, not an animation
+   bug.** If the source MP4 has its `moov` atom at the end, Chrome captures the
+   first ~1 s black and re-captures ~0.9 s black whenever a new `<video>` becomes
+   active. Remuxing the project copy with `-c copy -movflags +faststart`
+   (`composer/assets.py::copy_source_video`) removes **all** black frames on the
+   12 s two-face repro (135 black frames → 0). Keep this remux in any future
+   asset path, including browser proxies.
 
 ### 1.1 Environment (this checkout)
 

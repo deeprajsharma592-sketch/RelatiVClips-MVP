@@ -62,6 +62,8 @@ EPS = 1e-6
 # Word timings and caption bounds are allowed to disagree by one frame-ish.
 TIMING_EPS = 0.05
 HEX64 = r"^[0-9a-fA-F]{64}$"
+# Content-cache keys may be md5 (32) or sha256 (64); both are opaque hashes.
+CONTENT_HASH = r"^[0-9a-fA-F]{16,128}$"
 
 
 class EditModel(BaseModel):
@@ -97,6 +99,17 @@ class Crop(EditModel):
     keyframes: List[Keyframe] = Field(min_length=1)
 
 
+class ScenePanel(EditModel):
+    """Optional scene placement for ``facecam_stack`` (additive, §0.1).
+
+    Agent 1's layout engine emits one tracked facecrop plus this scene panel.
+    Absent means the scene sits on top; the tracked facecam sits below.
+    """
+
+    panel: Literal["fit"] = Field(default="fit")
+    position: Literal["top", "bottom"] = Field(default="top")
+
+
 class LayoutSegment(EditModel):
     """One layout decision covering ``[t0, t1)``."""
 
@@ -104,6 +117,9 @@ class LayoutSegment(EditModel):
     t1: float = Field(gt=0)
     type: LayoutType
     crops: List[Crop] = Field(default_factory=list)
+    scene: Optional[ScenePanel] = Field(
+        default=None, description="Additive facecam_stack scene placement."
+    )
 
 
 class CaptionWord(EditModel):
@@ -138,15 +154,19 @@ class Sfx(EditModel):
 class MetaHashes(EditModel):
     """Content hashes of the heavy artefacts this document was built from."""
 
-    transcript: Optional[str] = Field(default=None, pattern=HEX64)
-    detections: Optional[str] = Field(default=None, pattern=HEX64)
-    layout: Optional[str] = Field(default=None, pattern=HEX64)
-    render: Optional[str] = Field(default=None, pattern=HEX64)
+    transcript: Optional[str] = Field(default=None, pattern=CONTENT_HASH)
+    detections: Optional[str] = Field(default=None, pattern=CONTENT_HASH)
+    layout: Optional[str] = Field(default=None, pattern=CONTENT_HASH)
+    render: Optional[str] = Field(default=None, pattern=CONTENT_HASH)
 
 
 class Meta(EditModel):
     schema_version: Literal["1.0.0"] = EDIT_SCHEMA_VERSION
     hashes: MetaHashes = Field(default_factory=MetaHashes)
+    # Additive provenance fields announced by the layout agent; optional so a
+    # minimal document from any producer still validates.
+    producer: Optional[str] = None
+    source_size: Optional[List[int]] = Field(default=None, min_length=2, max_length=2)
 
 
 class EditDocument(EditModel):
@@ -161,6 +181,9 @@ class EditDocument(EditModel):
     captions: List[Caption] = Field(default_factory=list)
     fx: List[Fx] = Field(default_factory=list)
     sfx: List[Sfx] = Field(default_factory=list)
+    # Additive, announced by Agent 1: dwell/drop reasons from the layout engine.
+    # Consumers may ignore it; it is diagnostics, not render input.
+    layout_diagnostics: Optional[Dict[str, Any]] = None
     meta: Meta = Field(default_factory=Meta)
 
     def segment_at(self, t: float) -> LayoutSegment | None:
@@ -174,6 +197,17 @@ class EditDocument(EditModel):
         from .edit_hash import sha256_json
 
         return sha256_json(self.model_dump(mode="json"))
+
+    def model_dump(self, *args, **kwargs):  # type: ignore[override]
+        """Serialise without optional-null noise.
+
+        Additive fields (``scene``, ``style``, ``layout_diagnostics``) must not
+        appear as ``None`` in the canonical document: the preview and renderer
+        compare/produce byte-identical JSON, and the LLM repair loop treats an
+        absent optional field differently from an explicit null.
+        """
+        kwargs.setdefault("exclude_none", True)
+        return super().model_dump(*args, **kwargs)
 
 
 EDIT_CONTRACTS: dict[str, type[EditModel]] = {"EditDocument": EditDocument}
@@ -369,8 +403,16 @@ def _crop_errors(segment: Mapping[str, Any], index: int, errors: list[str]) -> N
     crops = segment.get("crops")
     if not isinstance(crops, list):
         return
-    expected = {"single_face": 1, "stack_2": 2, "facecam_stack": 2}.get(str(kind))
-    if expected is not None and len(crops) != expected:
+    expected = {"single_face": 1, "stack_2": 2}.get(str(kind))
+    if kind == "facecam_stack":
+        # Agent 1 emits one tracked facecrop plus `scene`; legacy documents
+        # emitted two crops (scene + corner overlay). Both are valid.
+        if len(crops) not in (1, 2):
+            errors.append(
+                f"{base}.crops: facecam_stack needs 1 tracked crop plus a scene panel "
+                f"(or 2 explicit panels); got {len(crops)}"
+            )
+    elif expected is not None and len(crops) != expected:
         errors.append(
             f"{base}.crops: {kind} needs exactly {expected} crop panel(s) in panel order "
             f"(got {len(crops)})"

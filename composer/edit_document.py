@@ -61,8 +61,12 @@ _LAYOUT_CSS = """
   .panel-inner { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
   .panel-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .blur-bg { position: absolute; inset: 0; overflow: hidden; }
-  .blur-bg .panel-inner { filter: blur(${BLUR_SIGMA}px) brightness(${BLUR_DIM}); }
-  .blur-bg .panel-video { width: 26%; height: 26%; left: 37%; top: 37%; object-fit: cover; }
+  .blur-bg .panel-inner {
+    filter: blur(${BLUR_SIGMA}px) brightness(${BLUR_DIM});
+    transform: scale(1.14);
+    transform-origin: 50% 50%;
+  }
+  .blur-bg .panel-video { width: 100%; height: 100%; object-fit: cover; }
   .blur-fg { position: absolute; inset: 0; }
   .blur-fg .panel-video { object-fit: contain; }
   .panel-dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, rgba(0,0,0,0) 35%, rgba(0,0,0,.42) 100%); }
@@ -333,7 +337,12 @@ def _panel_transform(
 def _panel_dims(kind: str, panel_index: int, role: str) -> tuple[float, float]:
     if role == "corner":
         return CANVAS_W * 0.33, CANVAS_H * 0.26
-    if kind == "stack_2":
+    if kind == "stack_2" or role in {
+        "scene_top",
+        "scene_bottom",
+        "facecam_top",
+        "facecam_bottom",
+    }:
         return CANVAS_W, CANVAS_H / 2.0
     return CANVAS_W, CANVAS_H
 
@@ -354,6 +363,9 @@ def _panel_html(
     ident = f"seg-{seg_index}-p{panel_index}"
     if role == "corner":
         panel_style = "right:4.4%; bottom:26%; width:33%; height:26%; border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55);"
+    elif role in {"scene_top", "scene_bottom", "facecam_top", "facecam_bottom"}:
+        top = "0" if role.endswith("_top") else "50%"
+        panel_style = f"left:0; top:{top}; width:100%; height:50%;"
     elif kind == "stack_2" and panel_index == 0:
         panel_style = "left:0; top:0; width:100%; height:50%;"
     elif kind == "stack_2" and panel_index == 1:
@@ -413,7 +425,17 @@ def _layout_segment_html(
     if kind == "stack_2":
         specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "main", (0.0, 0.0, 1.0, 1.0))]
     elif kind == "facecam_stack":
-        specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "corner", (0.63, 0.07, 0.30, 0.30))]
+        # Agent 1 emits one tracked facecrop plus a full-scene panel, with the
+        # placement in `scene.position`. Legacy documents emitted two crops
+        # (full scene + corner overlay); keep that shape working too.
+        scene_position = str((seg.get("scene") or {}).get("position") or "top")
+        full = {"keyframes": [_full_crop()]}
+        if len(crops) >= 2:
+            specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "corner", (0.63, 0.07, 0.30, 0.30))]
+        elif scene_position == "bottom":
+            specs = [(crop0, "facecam_top", (0.0, 0.0, 1.0, 1.0)), (full, "scene_bottom", (0.0, 0.0, 1.0, 1.0))]
+        else:
+            specs = [(full, "scene_top", (0.0, 0.0, 1.0, 1.0)), (crop0, "facecam_bottom", (0.0, 0.0, 1.0, 1.0))]
     elif kind == "blur_fit":
         fg_crop = crop0 if crops else crop0
         panels.append(

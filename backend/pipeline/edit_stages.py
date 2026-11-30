@@ -465,7 +465,17 @@ def run_edit_stages(
 ) -> EditRunResult:
     cache = cache or edit_cache()
     bus = bus or event_bus()
-    providers = providers or Providers()
+    if providers is None:
+        # Production default: the same vision/layout engine the framing renderer
+        # uses. Tests and callers that pass Providers() explicitly keep the
+        # deterministic blur_fit fallback.
+        try:
+            from .framing_layout import framing_layout_provider
+
+            providers = Providers(layout=framing_layout_provider)
+        except Exception as exc:  # missing OpenCV model / optional dep
+            log.warning("framing layout provider unavailable (%s); using blur_fit", exc)
+            providers = Providers()
     run_id = run_id or f"edit_{sha256_text(clip.clip_id + str(time.time()))[:12]}"
     result = EditRunResult(run_id=run_id, clip_id=clip.clip_id, ok=False)
 
