@@ -141,7 +141,7 @@ case "${1:-}" in
   install-cron)
     step "Install @reboot autostart (user crontab)"
     ENTRY="@reboot cd \"$ROOT\" && ./scripts/stack.sh start >> logs/boot.log 2>&1"
-    ( crontab -l 2>/dev/null | grep -vF "scripts/stack.sh start"; echo "$ENTRY" ) | crontab -
+    { crontab -l 2>/dev/null | grep -vF "scripts/stack.sh start" || true; echo "$ENTRY"; } | crontab -
     ok "crontab entry installed"
     crontab -l | grep -F "stack.sh start" || true
     ;;
