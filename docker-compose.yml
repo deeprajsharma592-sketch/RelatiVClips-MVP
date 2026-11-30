@@ -60,6 +60,25 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+  frontend:
+    image: relativ-frontend:latest
+    build:
+      context: ./frontend-next
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+    expose:
+      - "3000"
+    environment:
+      - NODE_ENV=production
+      # Read per-request by /api/proxy — update without rebuilding:
+      #   docker compose up -d frontend   (after editing .env)
+      - BACKEND_BASE_URL=${BACKEND_BASE_URL}
+    restart: unless-stopped
+    networks:
+    - relativ_mesh
   db:
     image: postgres:15-alpine
     ports:

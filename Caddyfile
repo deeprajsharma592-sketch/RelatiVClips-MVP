@@ -1,4 +1,4 @@
-# RelatiV API Server
+# RelatiV API Server (backend on the same VPS)
 # Port 443 = HTTPS (api.relativclips.com)
 # Port 80 = HTTP (ACME challenges + all HTTP traffic)
 # Port 8080 = HTTP (backup for tools that need direct IP)
@@ -7,12 +7,17 @@ api.relativclips.com {
     reverse_proxy backend:9000
 }
 
+# Self-hosted frontend (Next.js, /api/proxy/* included)
+relativclips.com, www.relativclips.com {
+    reverse_proxy frontend:3000
+}
+
 :443 {
-    reverse_proxy backend:9000
+    reverse_proxy frontend:3000
 }
 
 :80 {
-    reverse_proxy backend:9000
+    reverse_proxy frontend:3000
 }
 
 :8080 {
