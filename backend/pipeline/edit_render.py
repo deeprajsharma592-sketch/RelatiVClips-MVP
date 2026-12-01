@@ -11,6 +11,8 @@ drops the motion layer.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import shutil
@@ -20,6 +22,46 @@ from pathlib import Path
 from typing import Any, Mapping
 
 log = logging.getLogger("relativ.edit_render")
+
+# Bump when the composition/encode behaviour changes so old MP4s are ignored.
+RENDER_CACHE_VERSION = "edit-render-v2"
+
+
+def _render_cache_dir() -> Path:
+    return Path(os.environ.get("EDIT_RENDER_CACHE_DIR") or "cache/edit_render")
+
+
+def _render_cache_path(
+    document: Mapping[str, Any],
+    source_path: Path,
+    start: float,
+    end: float,
+) -> Path:
+    payload = {
+        "version": RENDER_CACHE_VERSION,
+        "document": document,
+        "source": str(source_path.resolve()),
+        "start": round(float(start), 4),
+        "end": round(float(end), 4),
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    return _render_cache_dir() / f"{digest}.mp4"
+
+
+def _cache_lookup(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 1024
+
+
+def _cache_store(source: Path, target: Path) -> None:
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp.mp4")
+        shutil.copy2(source, tmp)
+        tmp.replace(target)
+    except Exception as error:  # a cache miss must never fail a render
+        log.warning("render cache store failed: %s", error)
 
 
 def _ffmpeg() -> str:
@@ -111,6 +153,7 @@ def _render_with_edit_document(
     end: float,
     output: Path,
     run_id: str,
+    workers: int = 1,
 ) -> Path:
     from composer.edit_document import build_edit_project
     from composer.render import render
@@ -137,7 +180,7 @@ def _render_with_edit_document(
         )
         if not built.ok:
             raise RuntimeError("edit.json compose failed: " + "; ".join(built.errors))
-        rendered = render(built.project_dir, output, workers=1)
+        rendered = render(built.project_dir, output, workers=max(1, int(workers)))
         if not rendered.ok:
             raise RuntimeError(f"Hyperframes render failed: {rendered.error}")
         if not output.is_file() or output.stat().st_size <= 1024:
