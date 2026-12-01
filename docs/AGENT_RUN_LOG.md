@@ -21,6 +21,22 @@ landed, what was measured, and what is still open.
 | `6c44cd7` | Agent 4: browser edit studio (proxy-first, stage feed, toggles, one-shot export) |
 | `6f1ad87` | Merge Agent 4 |
 | `50b4b74` | Frontend reads additive `scene` + `layout_diagnostics` |
+| `b327bde` | Agent 2 follow-up: motion tests, style templates, Hormozi default gating, docs |
+
+## Agent 2 diagnosis (second pass)
+
+- “Paused timelines not registered” — **false**; `compose.py` and `builder.mjs`
+  register `window.__timelines["main"]`.
+- “EDL has no shake/zoom” — **false**; a live editor call returns `zoom`,
+  `popup`, `sfx`, `caption_style`, and fixtures contain `shake`/`zoom`.
+- Wrong fps / seek — **false**.
+- Fonts — **partly true** for the old block (`Inter` had no local `@font-face`);
+  the new builder ships Montserrat locally.
+- Residual cache path: on a reused `framed_video_path`, `framed_has_subtitles`
+  is not reset, so a cached `True` can skip HyperFrames. Left documented because
+  forcing a reframe could double-burn captions; the cache key needs the caption
+  mode added.
+
 
 ## Confirmed root causes
 
@@ -69,7 +85,9 @@ landed, what was measured, and what is still open.
 
 ## Tests
 
-- Backend fast suite: `193 passed, 17 deselected`.
+- Backend fast suite: `209 passed, 18 deselected`.
+- Slow motion render + determinism suites: pass (`test_motion_render.py`,
+  `test_render_determinism.py`).
 - Frontend: `51 passed` (8 files), `npm run build` clean.
 - New cross-agent tests: schema additive fields, strict unknown fields,
   facecam one-crop → two panels, faststart source copy.
@@ -83,6 +101,9 @@ landed, what was measured, and what is still open.
 - Browser-preview parity on 5 clips has not been re-shot after the final schema
   changes; the shared builder/contract are tested, but a real-clip browser pass
   is still worth doing.
+- Reused `framed_video_path` can carry a stale `framed_has_subtitles=True` and
+  skip HyperFrames; the cache key needs the caption/HF mode before this is
+  closed.
 - `facecam_stack` scene placement is a two-panel stack; a corner overlay remains
   a renderer change.
 - `graphify` is not installed in this checkout, so `graphify update .` was not
