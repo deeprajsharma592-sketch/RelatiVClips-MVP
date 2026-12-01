@@ -513,6 +513,7 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
 
     edit_document = clip.get("edit_document") or clip.get("edit_json")
     if isinstance(edit_document, dict) and edit_document:
+        import engine_config
         from composer.edit_document import build_edit_project
         from composer.style import load_style
 
