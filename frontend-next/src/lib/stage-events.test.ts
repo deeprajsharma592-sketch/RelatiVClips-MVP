@@ -42,7 +42,8 @@ describe("stage payload parsing", () => {
     expect(layersForStage("layout_ready")).toEqual(["layout"]);
     expect(layersForStage("captions_ready")).toEqual(["captions"]);
     expect(layersForStage("fx_ready")).toEqual(["fx", "sfx"]);
-    expect(layersForStage("preview_ready")).toEqual(["layout", "captions", "fx", "sfx"]);
+    expect(layersForStage("matte_ready")).toEqual(["hero"]);
+    expect(layersForStage("preview_ready")).toEqual(["layout", "captions", "hero", "fx", "sfx"]);
     expect(layersFromStages([
       { name: "layout_ready", at: 1, source: "sse" },
       { name: "captions_ready", at: 2, source: "sse" },

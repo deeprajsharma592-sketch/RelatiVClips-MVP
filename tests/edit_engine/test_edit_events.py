@@ -81,3 +81,14 @@ def test_sse_encoding_has_id_event_and_json_data():
     assert "event: preview_ready\n" in encoded
     assert '"edit_path":"cache/edit/x/edit.json"' in encoded
     assert encoded.endswith("\n\n")
+
+
+def test_hero_and_matte_events_emit_without_altering_core_stage_names():
+    bus = EventBus()
+    for name in ("hero_text_ready", "matte_started", "matte_ready"):
+        assert bus.emit("run-hero", name, {"ok": True}) is not None
+    assert [e.stage for e in bus.history("run-hero")] == [
+        "hero_text_ready",
+        "matte_started",
+        "matte_ready",
+    ]

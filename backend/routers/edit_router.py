@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import threading
 import uuid
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from ..database.models import UserModel
@@ -147,6 +148,9 @@ def _run_payload(run: RunState) -> dict[str, Any]:
                 "transcribed",
                 "layout_ready",
                 "captions_ready",
+                "matte_started",
+                "hero_text_ready",
+                "matte_ready",
                 "fx_ready",
                 "preview_ready",
             ],
@@ -240,6 +244,22 @@ async def cache_stats(user: UserModel = Depends(get_current_user)):
         **edit_cache().stats(),
         "render_queue": final_render_queue().stats(),
     }
+
+
+@router.get("/matte/{content_hash}/{filename}")
+async def get_matte_asset(
+    content_hash: str,
+    filename: str,
+    user: UserModel = Depends(get_current_user),
+):
+    if len(content_hash) != 64 or not all(ch in "0123456789abcdef" for ch in content_hash.lower()):
+        raise HTTPException(status_code=404, detail="matte asset not found")
+    if Path(filename).name != filename or re.fullmatch(r"cutout_\d+_proxy\.webm", filename) is None:
+        raise HTTPException(status_code=404, detail="matte asset not found")
+    asset = edit_cache().get_file("matte", content_hash, filename)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="matte asset not found")
+    return FileResponse(asset, media_type="video/webm", filename=filename)
 
 
 __all__ = ["router"]

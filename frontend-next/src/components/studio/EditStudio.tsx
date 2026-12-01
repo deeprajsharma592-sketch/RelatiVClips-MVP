@@ -53,6 +53,7 @@ import CompositionPreview, { type CompositionHandle } from "./CompositionPreview
 const LAYER_COPY: Record<EditLayer, { title: string; body: string }> = {
   layout: { title: "Layout", body: "Crop, stack and blur-fit panels" },
   captions: { title: "Captions", body: "Word groups, emphasis and animation" },
+  hero: { title: "Text behind", body: "Hero words and QC-approved subject matte" },
   fx: { title: "Camera FX", body: "Seeded shake and punch zoom" },
   sfx: { title: "SFX cues", body: "Timed sound cues from the edit" },
 };
@@ -60,6 +61,7 @@ const LAYER_COPY: Record<EditLayer, { title: string; body: string }> = {
 const BAND_STYLE: Record<TimelineBand["kind"], string> = {
   layout: "bg-sky-400/70",
   caption: "bg-amber-300/80",
+  hero: "bg-fuchsia-400/80",
   fx: "bg-rose-400/70",
   sfx: "bg-emerald-400/70",
 };
@@ -125,6 +127,7 @@ export default function EditStudio({
   const [layers, setLayers] = useState<Record<EditLayer, boolean>>({
     layout: true,
     captions: true,
+    hero: true,
     fx: true,
     sfx: true,
   });
@@ -142,12 +145,16 @@ export default function EditStudio({
 
   const displayDoc = useMemo<EditDocument>(() => {
     if (!liveDoc) return liveDoc;
-    if (!styleOverride) return liveDoc;
     return {
       ...liveDoc,
-      captions: liveDoc.captions.map((caption) => ({ ...caption, style: styleOverride })),
+      captions: styleOverride
+        ? liveDoc.captions.map((caption) => ({ ...caption, style: styleOverride }))
+        : liveDoc.captions,
+      // The effect switch changes edit JSON only. Preview updates instantly;
+      // the final MP4 is still rendered once, on approve/download.
+      hero_text: liveDoc.hero_text.map((hero) => ({ ...hero, enabled: layers.hero && hero.enabled })),
     };
-  }, [liveDoc, styleOverride]);
+  }, [layers.hero, liveDoc, styleOverride]);
 
   const activeStyle =
     styleOverride ||

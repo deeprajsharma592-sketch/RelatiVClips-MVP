@@ -21,6 +21,7 @@ from schemas.edit import (
     EDIT_SCHEMA_VERSION,
     EditDocument,
     EditValidationError,
+    HeroText,
     edit_document_json_schema,
     parse_edit_document,
 )
@@ -109,6 +110,146 @@ def build_edit_prompt(context: Mapping[str, Any], *, repair_errors: Sequence[str
     return "\n".join(lines)
 
 
+def build_hero_text_prompt(
+    context: Mapping[str, Any], *, repair_errors: Sequence[str] = ()
+) -> str:
+    """Narrow JSON-only prompt for hero-word selection.
+
+    Placement and matte paths remain deterministic pipeline concerns; the LLM
+    returns exactly the five editorial fields requested by the contract.
+    """
+    lines = [
+        "Select giant hero words for a 9:16 talking-head short.",
+        'Return JSON only as {"hero_text":[{"t0":0,"t1":0,"word":"WORD","anim":"slam_scale","color_idx":0}]}.',
+        "Every item must have exactly t0, t1, word, anim, color_idx.",
+        "Use one strong noun, number, or verb from the transcript (two words maximum).",
+        "Use at most one item every 3-6 seconds; the hook is always eligible.",
+        "Only select words inside single_face layout segments; never stack_2 or blur_fit.",
+        "t0 must match the selected spoken word within one frame.",
+        "anim must be slam_scale, swipe_up, swipe_down, swipe_left, swipe_right, bounce_scale, or blur_scale.",
+        "Transcript words:",
+        json.dumps(context.get("transcript") or {}, ensure_ascii=False)[:12000],
+        "Layout segments:",
+        json.dumps(context.get("layout_segments") or [], ensure_ascii=False),
+    ]
+    if repair_errors:
+        lines.extend(
+            [
+                "",
+                "Your previous answer was rejected. Fix these issues and return JSON only:",
+                *[f"- {error}" for error in repair_errors],
+            ]
+        )
+    return "\n".join(lines)
+
+
+def parse_hero_text_response(raw: str) -> list[dict[str, Any]]:
+    data = json.loads(_strip_fences(raw))
+    if not isinstance(data, Mapping) or set(data) != {"hero_text"} or not isinstance(data["hero_text"], list):
+        raise ValueError('hero response must be exactly {"hero_text": [...]}')
+    out: list[dict[str, Any]] = []
+    required = {"t0", "t1", "word", "anim", "color_idx"}
+    for index, item in enumerate(data["hero_text"]):
+        if not isinstance(item, Mapping) or set(item) != required:
+            raise ValueError(f"hero_text[{index}] must contain exactly {sorted(required)}")
+        model = HeroText.model_validate(item)
+        out.append({key: value for key, value in model.model_dump(mode="json").items() if key in required})
+    return out
+
+
+def generate_hero_text(
+    request_fn: RequestFn,
+    context: Mapping[str, Any],
+    *,
+    fps: int = 30,
+    max_attempts: int = MAX_EDIT_ATTEMPTS,
+) -> list[dict[str, Any]] | None:
+    """Ask ``request_fn`` for hero_text JSON with validation + repair retries.
+
+    Enforces Step 3 rules (1-2 words, transcript word alignment within +/-1
+    frame, single_face coverage, >=3s spacing unless hook, valid anim/bounds).
+    Returns validated hero dicts with editorial defaults, or None if exhausted.
+    """
+    transcript = context.get("transcript") or {}
+    segments = list(context.get("layout_segments") or [])
+    duration = float(context.get("duration") or max((float(s.get("t1", 0.0)) for s in segments), default=0.0))
+    word_times: list[tuple[str, float]] = []
+    raw_words = list(transcript.get("words") or [])
+    if not raw_words:
+        for seg in transcript.get("segments") or []:
+            if isinstance(seg, Mapping):
+                raw_words.extend(seg.get("words") or [])
+    for w in raw_words:
+        if not isinstance(w, Mapping):
+            continue
+        token = str(w.get("word") or w.get("w") or "").strip(" \t\n.,!?;:\"'()[]{}").upper()
+        try:
+            wt0 = float(w.get("start", w.get("t0", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if token:
+            word_times.append((token, wt0))
+
+    def single_face_covers(t0: float, t1: float) -> bool:
+        cursor = t0
+        for seg in segments:
+            if not isinstance(seg, Mapping) or seg.get("type") != "single_face":
+                continue
+            s0, s1 = float(seg.get("t0", 0.0)), float(seg.get("t1", 0.0))
+            if s0 <= cursor + 1e-6 and s1 > cursor:
+                cursor = min(t1, s1)
+                if cursor >= t1 - 1e-6:
+                    return True
+        return False
+
+    errors: list[str] = []
+    frame_tol = 1.0 / max(1, fps) + 1e-4
+    for _ in range(max(1, max_attempts)):
+        prompt = build_hero_text_prompt(context, repair_errors=errors)
+        try:
+            raw = request_fn(prompt)
+            items = parse_hero_text_response(raw)
+        except Exception as exc:
+            errors = [str(exc)]
+            continue
+
+        errs: list[str] = []
+        prev_t0: float | None = None
+        for idx, item in enumerate(items):
+            t0, t1 = float(item["t0"]), float(item["t1"])
+            words_split = [tok for tok in str(item["word"]).strip().upper().split() if tok]
+            if not words_split or len(words_split) > 2:
+                errs.append(f"hero_text[{idx}]: word must have 1-2 words")
+            if t1 <= t0 or (duration > 0 and t1 > duration + 1e-4):
+                errs.append(f"hero_text[{idx}]: invalid time range [{t0}, {t1}]")
+            if segments and not single_face_covers(t0, t1):
+                errs.append(f"hero_text[{idx}]: must stay inside single_face layout_segments")
+            if prev_t0 is not None:
+                if t0 < prev_t0 - 1e-6:
+                    errs.append(f"hero_text[{idx}]: must be ordered by t0")
+                elif t0 - prev_t0 < 3.0 - 1e-4:
+                    errs.append(f"hero_text[{idx}]: spaced closer than 3.0s to prior hero word")
+            prev_t0 = t0
+            if word_times:
+                first_tok = words_split[0].strip(" \t\n.,!?;:\"'()[]{}") if words_split else ""
+                if not any(abs(wt0 - t0) <= frame_tol and (not first_tok or wtok == first_tok or first_tok in wtok) for wtok, wt0 in word_times):
+                    errs.append(f"hero_text[{idx}]: t0={t0} must match spoken word '{first_tok}' within 1 frame")
+        if not errs:
+            return [
+                {
+                    **item,
+                    "word": str(item["word"]).strip().upper(),
+                    "enabled": True,
+                    "x_pct": 50.0,
+                    "y_pct": 28.0,
+                    "width_pct": 90.0,
+                }
+                for item in items
+            ]
+        errors = errs
+    return None
+
+
 def _fill_defaults(document: dict[str, Any], base: Mapping[str, Any] | None) -> dict[str, Any]:
     """Fill only optional, non-visual defaults; never invent geometry."""
     merged = copy.deepcopy(document)
@@ -189,5 +330,8 @@ __all__ = [
     "EditLLMResult",
     "MAX_EDIT_ATTEMPTS",
     "build_edit_prompt",
+    "build_hero_text_prompt",
     "generate_edit_document",
+    "generate_hero_text",
+    "parse_hero_text_response",
 ]

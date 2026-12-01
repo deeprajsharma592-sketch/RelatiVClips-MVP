@@ -23,6 +23,14 @@ export type CaptionAnim =
   | "bounce_scale"
   | "blur_scale"
   | "pop";
+export type HeroAnim =
+  | "slam_scale"
+  | "swipe_up"
+  | "swipe_down"
+  | "swipe_left"
+  | "swipe_right"
+  | "bounce_scale"
+  | "blur_scale";
 
 export interface EditKeyframe {
   /** Seconds, clip-relative. */
@@ -63,6 +71,45 @@ export interface EditCaption {
   style?: string;
 }
 
+export interface EditMatteQC {
+  accepted: boolean;
+  reason: string;
+  mean_iou?: number;
+  min_iou?: number;
+  mean_area_ratio?: number;
+  edge_touch_ratio?: number;
+  side_top_edge_ratio?: number;
+  face_coverage?: number;
+  mask_to_face_ratio?: number;
+  model?: string;
+  sampled_frames: number;
+  processing_seconds: number;
+}
+
+export interface EditMatteRange {
+  t0: number;
+  t1: number;
+  enabled: boolean;
+  matte_path?: string;
+  cutout_path?: string;
+  proxy_path?: string;
+  content_hash?: string;
+  qc: EditMatteQC;
+}
+
+export interface EditHeroText {
+  t0: number;
+  t1: number;
+  word: string;
+  anim: HeroAnim;
+  color_idx: number;
+  enabled: boolean;
+  x_pct: number;
+  y_pct: number;
+  width_pct: number;
+  occlusion?: number;
+}
+
 export interface EditFx {
   t: number;
   type: FxType;
@@ -97,6 +144,8 @@ export interface EditDocument {
   source?: EditSource;
   layout_segments: EditLayoutSegment[];
   captions: EditCaption[];
+  matte_ranges: EditMatteRange[];
+  hero_text: EditHeroText[];
   fx: EditFx[];
   sfx: EditSfx[];
   /** Additive, non-render diagnostics from the layout engine. */
@@ -104,7 +153,7 @@ export interface EditDocument {
   meta?: EditMeta;
 }
 
-export type EditLayer = "layout" | "captions" | "fx" | "sfx";
+export type EditLayer = "layout" | "captions" | "hero" | "fx" | "sfx";
 
 export const LAYOUT_TYPES: LayoutType[] = ["single_face", "blur_fit", "stack_2", "facecam_stack"];
 export const CAPTION_ANIMS: CaptionAnim[] = [
@@ -116,6 +165,15 @@ export const CAPTION_ANIMS: CaptionAnim[] = [
   "blur_scale",
   "pop",
 ];
+export const HERO_ANIMS: HeroAnim[] = [
+  "slam_scale",
+  "swipe_up",
+  "swipe_down",
+  "swipe_left",
+  "swipe_right",
+  "bounce_scale",
+  "blur_scale",
+];
 
 /** Stage names the backend may emit (docs/AGENTIC_EDIT.md §4). */
 export const STAGE_NAMES = [
@@ -123,6 +181,9 @@ export const STAGE_NAMES = [
   "transcribed",
   "layout_ready",
   "captions_ready",
+  "matte_started",
+  "hero_text_ready",
+  "matte_ready",
   "fx_ready",
   "preview_ready",
   "render_done",
@@ -141,11 +202,14 @@ export function layersForStage(stage: StageName): EditLayer[] {
       return ["layout"];
     case "captions_ready":
       return ["captions"];
+    case "hero_text_ready":
+    case "matte_ready":
+      return ["hero"];
     case "fx_ready":
       return ["fx", "sfx"];
     case "preview_ready":
     case "render_done":
-      return ["layout", "captions", "fx", "sfx"];
+      return ["layout", "captions", "hero", "fx", "sfx"];
     default:
       return [];
   }
@@ -277,6 +341,75 @@ export function normalizeCaption(raw: unknown, warnings: string[]): EditCaption 
   };
 }
 
+export function normalizeMatteRange(raw: unknown, warnings: string[]): EditMatteRange | null {
+  if (!isRecord(raw)) return null;
+  const t0 = Math.max(0, num(raw.t0, NaN));
+  const t1 = Math.max(0, num(raw.t1, NaN));
+  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) {
+    warnings.push("matte: dropped a range with a non-positive time span");
+    return null;
+  }
+  const qcRaw = isRecord(raw.qc) ? raw.qc : {};
+  const optionalMetric = (value: unknown): number | undefined => {
+    const parsed = num(value, NaN);
+    return Number.isFinite(parsed) ? round(clamp(parsed, 0, 1)) : undefined;
+  };
+  const maskToFace = num(qcRaw.mask_to_face_ratio, NaN);
+  const modelName = asString(qcRaw.model).trim() || undefined;
+  const qc: EditMatteQC = {
+    accepted: bool(qcRaw.accepted, false),
+    reason: asString(qcRaw.reason, "not_processed") || "not_processed",
+    sampled_frames: Math.max(0, Math.round(num(qcRaw.sampled_frames, 0))),
+    processing_seconds: Math.max(0, round(num(qcRaw.processing_seconds, 0))),
+    ...(optionalMetric(qcRaw.mean_iou) !== undefined ? { mean_iou: optionalMetric(qcRaw.mean_iou) } : {}),
+    ...(optionalMetric(qcRaw.min_iou) !== undefined ? { min_iou: optionalMetric(qcRaw.min_iou) } : {}),
+    ...(optionalMetric(qcRaw.mean_area_ratio) !== undefined ? { mean_area_ratio: optionalMetric(qcRaw.mean_area_ratio) } : {}),
+    ...(optionalMetric(qcRaw.edge_touch_ratio) !== undefined ? { edge_touch_ratio: optionalMetric(qcRaw.edge_touch_ratio) } : {}),
+    ...(optionalMetric(qcRaw.side_top_edge_ratio) !== undefined ? { side_top_edge_ratio: optionalMetric(qcRaw.side_top_edge_ratio) } : {}),
+    ...(optionalMetric(qcRaw.face_coverage) !== undefined ? { face_coverage: optionalMetric(qcRaw.face_coverage) } : {}),
+    ...(Number.isFinite(maskToFace) && maskToFace >= 0 ? { mask_to_face_ratio: round(maskToFace) } : {}),
+    ...(modelName ? { model: modelName } : {}),
+  };
+  const path = (key: string) => asString(raw[key]).trim() || undefined;
+  const enabled = bool(raw.enabled, true) && qc.accepted && Boolean(path("cutout_path"));
+  if (bool(raw.enabled, true) && !enabled) warnings.push(`matte: range at ${t0.toFixed(2)}s failed closed`);
+  return {
+    t0: round(t0),
+    t1: round(t1),
+    enabled,
+    ...(path("matte_path") ? { matte_path: path("matte_path") } : {}),
+    ...(path("cutout_path") ? { cutout_path: path("cutout_path") } : {}),
+    ...(path("proxy_path") ? { proxy_path: path("proxy_path") } : {}),
+    ...(path("content_hash") ? { content_hash: path("content_hash") } : {}),
+    qc,
+  };
+}
+
+export function normalizeHeroText(raw: unknown, warnings: string[]): EditHeroText | null {
+  if (!isRecord(raw)) return null;
+  const t0 = Math.max(0, num(raw.t0, NaN));
+  const t1 = Math.max(0, num(raw.t1, NaN));
+  const word = asString(raw.word).trim();
+  if (!word || word.split(/\s+/).length > 2 || !Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) {
+    warnings.push("hero: dropped invalid text or timing");
+    return null;
+  }
+  const anim = HERO_ANIMS.includes(raw.anim as HeroAnim) ? (raw.anim as HeroAnim) : "slam_scale";
+  const occlusion = num(raw.occlusion, NaN);
+  return {
+    t0: round(t0),
+    t1: round(t1),
+    word,
+    anim,
+    color_idx: Math.max(0, Math.round(num(raw.color_idx, 0))),
+    enabled: bool(raw.enabled, true),
+    x_pct: clamp(num(raw.x_pct, 50), 5, 95),
+    y_pct: clamp(num(raw.y_pct, 35), 10, 62),
+    width_pct: clamp(num(raw.width_pct, 90), 40, 95),
+    ...(Number.isFinite(occlusion) ? { occlusion: round(clamp(occlusion, 0, 1)) } : {}),
+  };
+}
+
 export function normalizeFx(raw: unknown, warnings: string[]): EditFx | null {
   if (!isRecord(raw)) return null;
   const type = raw.type === "shake" || raw.type === "punch_zoom" ? raw.type : null;
@@ -349,6 +482,20 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
         .sort((a, b) => a.t0 - b.t0)
     : [];
 
+  const matteRanges = Array.isArray(input.matte_ranges)
+    ? input.matte_ranges
+        .map((range) => normalizeMatteRange(range, warnings))
+        .filter((range): range is EditMatteRange => range !== null)
+        .sort((a, b) => a.t0 - b.t0)
+    : [];
+
+  const heroText = Array.isArray(input.hero_text)
+    ? input.hero_text
+        .map((hero) => normalizeHeroText(hero, warnings))
+        .filter((hero): hero is EditHeroText => hero !== null)
+        .sort((a, b) => a.t0 - b.t0)
+    : [];
+
   const fx = Array.isArray(input.fx)
     ? input.fx
         .map((effect) => normalizeFx(effect, warnings))
@@ -367,6 +514,8 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
     num(input.duration, 0),
     ordered.length ? ordered[ordered.length - 1].t1 : 0,
     captions.length ? captions[captions.length - 1].t1 : 0,
+    matteRanges.length ? matteRanges[matteRanges.length - 1].t1 : 0,
+    heroText.length ? heroText[heroText.length - 1].t1 : 0,
     fx.length ? Math.max(...fx.map((effect) => effect.t + effect.dur)) : 0,
     sfx.length ? Math.max(...sfx.map((cue) => cue.t)) : 0,
   ];
@@ -398,6 +547,8 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
       ...(source ? { source } : {}),
       layout_segments: ordered,
       captions,
+      matte_ranges: matteRanges,
+      hero_text: heroText,
       fx,
       sfx,
       ...(layoutDiagnostics ? { layout_diagnostics: layoutDiagnostics } : {}),
@@ -508,6 +659,8 @@ export function buildDraftEditDocument(clip: Clip, options: DraftOptions = {}): 
       },
     ],
     captions,
+    matte_ranges: [],
+    hero_text: [],
     fx: [],
     sfx: [],
     meta: { schema_version: EDIT_SCHEMA_VERSION, hashes: {} },
@@ -522,6 +675,8 @@ const CONTRACT_KEYS = [
   "source",
   "layout_segments",
   "captions",
+  "matte_ranges",
+  "hero_text",
   "fx",
   "sfx",
   "meta",
@@ -542,11 +697,11 @@ export function applyEditPatch(
   const merged: Record<string, unknown> = { ...base };
   for (const key of Object.keys(raw)) {
     if (!(CONTRACT_KEYS as readonly string[]).includes(key)) continue;
-    if (allowed && key !== "layout_segments" && key !== "captions" && key !== "fx" && key !== "sfx") {
+    if (allowed && key !== "layout_segments" && key !== "captions" && key !== "matte_ranges" && key !== "hero_text" && key !== "fx" && key !== "sfx") {
       // Structural fields always flow through; layer fields only when unlocked.
       if (key !== "meta" && key !== "duration") continue;
     }
-    const layerKey = key === "layout_segments" ? "layout" : key === "captions" ? "captions" : key === "fx" || key === "sfx" ? "fx" : null;
+    const layerKey = key === "layout_segments" ? "layout" : key === "captions" ? "captions" : key === "matte_ranges" || key === "hero_text" ? "hero" : key === "fx" || key === "sfx" ? "fx" : null;
     if (allowed && layerKey && !allowed.has(layerKey)) continue;
     merged[key] = raw[key];
   }
@@ -601,6 +756,13 @@ export function validateEditDocument(doc: EditDocument): string[] {
     if (effect.dur < 0.08) errors.push(`fx[${index}]: dur below 0.08s`);
     if (effect.type === "shake" && effect.seed === 0) errors.push(`fx[${index}]: shake seed must be non-zero`);
   });
+  doc.hero_text.forEach((hero, index) => {
+    if (hero.word.split(/\s+/).length > 2) errors.push(`hero_text[${index}]: more than two words`);
+    if (hero.t1 > duration + 0.001) errors.push(`hero_text[${index}]: ends past duration`);
+    if (hero.enabled && hero.occlusion !== undefined && hero.occlusion > 0.4) {
+      errors.push(`hero_text[${index}]: occlusion exceeds 40%`);
+    }
+  });
   return errors;
 }
 
@@ -609,6 +771,7 @@ export function documentLayers(doc: EditDocument): EditLayer[] {
   const layers: EditLayer[] = [];
   if (doc.layout_segments.length > 0) layers.push("layout");
   if (doc.captions.length > 0) layers.push("captions");
+  if (doc.hero_text.length > 0 || doc.matte_ranges.length > 0) layers.push("hero");
   if (doc.fx.length > 0) layers.push("fx");
   if (doc.sfx.length > 0) layers.push("sfx");
   return layers;
@@ -627,7 +790,7 @@ export function normalizeCaptionHex(value: unknown, fallback: string): string {
 
 /** Small helper so tests can assert defaults without importing the UI. */
 export function defaultLayerVisibility(): Record<EditLayer, boolean> {
-  return { layout: true, captions: true, fx: true, sfx: true };
+  return { layout: true, captions: true, hero: true, fx: true, sfx: true };
 }
 
 export function layerEnabled(visibility: Record<EditLayer, boolean>, layer: EditLayer): boolean {

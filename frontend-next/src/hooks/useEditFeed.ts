@@ -66,6 +66,8 @@ function withoutLayers(doc: EditDocument): EditDocument {
     ...doc,
     layout_segments: [],
     captions: [],
+    matte_ranges: [],
+    hero_text: [],
     fx: [],
     sfx: [],
   };
@@ -241,6 +243,9 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
         "transcribed",
         "layout_ready",
         "captions_ready",
+        "matte_started",
+        "hero_text_ready",
+        "matte_ready",
         "fx_ready",
         "preview_ready",
         "render_done",
@@ -301,10 +306,16 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
     serverStarted.current = false;
   }, [clip.clip_id]);
 
-  const layerStatus = (["layout", "captions", "fx", "sfx"] as EditLayer[]).reduce(
+  const layerStatus = (["layout", "captions", "hero", "fx", "sfx"] as EditLayer[]).reduce(
     (acc, layer) => {
       if (receivedLayers.current.has(layer)) acc[layer] = "live";
-      else if (snapshot.doc[layer === "layout" ? "layout_segments" : layer].length > 0) acc[layer] = "draft";
+      else if (
+        (layer === "layout" && snapshot.doc.layout_segments.length > 0) ||
+        (layer === "captions" && snapshot.doc.captions.length > 0) ||
+        (layer === "hero" && (snapshot.doc.hero_text.length > 0 || snapshot.doc.matte_ranges.length > 0)) ||
+        (layer === "fx" && snapshot.doc.fx.length > 0) ||
+        (layer === "sfx" && snapshot.doc.sfx.length > 0)
+      ) acc[layer] = "draft";
       else acc[layer] = "missing";
       return acc;
     },

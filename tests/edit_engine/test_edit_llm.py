@@ -5,7 +5,12 @@ from __future__ import annotations
 import copy
 import json
 
-from backend.pipeline.edit_llm import generate_edit_document
+from backend.pipeline.edit_llm import (
+    build_hero_text_prompt,
+    generate_edit_document,
+    generate_hero_text,
+    parse_hero_text_response,
+)
 from tests.edit_engine.test_edit_document import valid_document
 
 
@@ -96,3 +101,64 @@ def test_attempts_exhausted_returns_errors_and_no_document():
     assert calls["n"] == 2
     assert len(result.attempts) == 2
     assert all("invalid JSON" in attempt.errors[0] for attempt in result.attempts)
+
+
+def test_hero_prompt_and_parser_are_json_only_and_exact():
+    prompt = build_hero_text_prompt({"transcript": {"words": []}, "layout_segments": []})
+    assert "Return JSON only" in prompt
+    raw = '{"hero_text":[{"t0":0.1,"t1":1.0,"word":"BUILD","anim":"slam_scale","color_idx":0}]}'
+    assert parse_hero_text_response(raw) == [
+        {"t0": 0.1, "t1": 1.0, "word": "BUILD", "anim": "slam_scale", "color_idx": 0}
+    ]
+
+    try:
+        parse_hero_text_response('{"hero_text":[{"t0":0.1,"t1":1,"word":"BUILD","anim":"slam_scale","color_idx":0,"html":"<b>"}]}')
+    except ValueError as error:
+        assert "exactly" in str(error)
+    else:
+        raise AssertionError("extra LLM fields must be rejected")
+
+
+def test_generate_hero_text_repairs_layout_timing_and_spacing_violations():
+    context = {
+        "duration": 6.0,
+        "layout_segments": [
+            {"t0": 0.0, "t1": 4.2, "type": "single_face"},
+            {"t0": 4.2, "t1": 6.0, "type": "stack_2"},
+        ],
+        "transcript": {
+            "words": [
+                {"word": "Build", "start": 0.20, "end": 0.45},
+                {"word": "faster", "start": 1.50, "end": 1.80},
+                {"word": "Scale", "start": 3.30, "end": 3.60},
+                {"word": "stack", "start": 4.50, "end": 4.90},
+            ]
+        },
+    }
+    bad = {
+        "hero_text": [
+            {"t0": 0.80, "t1": 1.40, "word": "Build", "anim": "slam_scale", "color_idx": 0},
+            {"t0": 4.50, "t1": 5.20, "word": "stack", "anim": "swipe_up", "color_idx": 1},
+        ]
+    }
+    good = {
+        "hero_text": [
+            {"t0": 0.20, "t1": 1.00, "word": "Build", "anim": "slam_scale", "color_idx": 0},
+            {"t0": 3.30, "t1": 4.10, "word": "Scale", "anim": "blur_scale", "color_idx": 1},
+        ]
+    }
+    prompts: list[str] = []
+    answers = [json.dumps(bad), json.dumps(good)]
+
+    def request(prompt: str) -> str:
+        prompts.append(prompt)
+        return answers.pop(0)
+
+    heroes = generate_hero_text(request, context, fps=30, max_attempts=3)
+    assert len(prompts) == 2
+    assert "previous answer was rejected" in prompts[1]
+    assert heroes is not None
+    assert [h["word"] for h in heroes] == ["BUILD", "SCALE"]
+    assert all(h["enabled"] is True and h["width_pct"] == 90.0 for h in heroes)
+
+    assert generate_hero_text(lambda _: "not json", context, max_attempts=2) is None

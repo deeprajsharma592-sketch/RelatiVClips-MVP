@@ -52,7 +52,7 @@ class _FileHasher:
     """sha256_file memoised on (path, mtime_ns, size); large files are hashed once."""
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._memo: dict[str, tuple[int, int, str]] = {}
 
     def hash(self, path: str | Path) -> str:
@@ -127,7 +127,7 @@ class EditCache:
     def __init__(self, root: str | Path | None = None) -> None:
         self.root = Path(root) if root is not None else default_cache_root()
         self.root.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._stats: dict[str, dict[str, int]] = {}
 
     # ------------------------------------------------------------------ keys
@@ -222,12 +222,12 @@ class EditCache:
     ) -> CacheEntry:
         """Atomically commit a successful stage result. Never called on failure."""
         final_dir = self.stage_dir(key)
-        if final_dir.exists():
-            existing = self.get(stage, key)
-            if existing.hit:
-                return existing
-            # A half-written directory with no valid manifest: rebuild it.
-            shutil.rmtree(final_dir, ignore_errors=True)
+        with self._lock:
+            if final_dir.exists():
+                existing = self.get(stage, key)
+                if existing.hit:
+                    return existing
+                shutil.rmtree(final_dir, ignore_errors=True)
 
         tmp_dir = self.root / f".tmp-{uuid.uuid4().hex}"
         tmp_dir.mkdir(parents=True, exist_ok=False)
@@ -270,15 +270,19 @@ class EditCache:
             (tmp_dir / MANIFEST_NAME).write_text(
                 json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
             )
-            try:
-                os.rename(tmp_dir, final_dir)
-            except FileExistsError:
-                # Another worker won the race; keep its entry.
-                shutil.rmtree(tmp_dir, ignore_errors=True)
-            except OSError:
-                # Cross-device or non-empty target: copy then drop the temp dir.
-                shutil.copytree(tmp_dir, final_dir, dirs_exist_ok=True)
-                shutil.rmtree(tmp_dir, ignore_errors=True)
+            with self._lock:
+                existing = self.get(stage, key) if final_dir.exists() else None
+                if existing is not None and existing.hit:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+                    return existing
+                if final_dir.exists():
+                    shutil.rmtree(final_dir, ignore_errors=True)
+                try:
+                    os.rename(tmp_dir, final_dir)
+                except OSError:
+                    if not (final_dir.exists() and self.get(stage, key).hit):
+                        shutil.copytree(tmp_dir, final_dir, dirs_exist_ok=True)
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
         except Exception:
             shutil.rmtree(tmp_dir, ignore_errors=True)
             raise

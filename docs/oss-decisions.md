@@ -48,9 +48,16 @@ compatible path in that case.
 
 - No Google Fonts, no CDN GSAP, no `Math.random`, no `Date.now`, no
   `setTimeout`/intervals in any composition script.
-- No third-party caption/animation code was copied; all seven presets live in
-  `composer/presets.py` (Python metadata) and
-  `blocks/animation/presets.js` (GSAP runtime).
+- No third-party caption/animation code was copied; the seven caption presets live in
+  `composer/presets.py` (`TEXT_PRESETS`) and `blocks/animation/presets.js`, with
+  `HERO_PRESETS` extending them with `slam_scale` for behind-speaker hero words.
+- `.agents/skills/hormozi-style/SKILL.md` and `.agents/skills/text-behind-head/SKILL.md`
+  are registered alongside the installed HyperFrames and GSAP skills.
+- External reference tools named in `docs/AGENTIC_EDIT.md` for Agents 1/3/4
+  (`ClippyMe`, `AutoClip`, `FynCut`, `AutoFlip`, `auto-editor`, `Demucs`, `Kinocut`,
+  `OpenChatCut`, `SynthCut`) remain study-only concepts (compose-on-demand preview,
+  shot-first framing, quiet fail-closed gates); no external code or weights from
+  those repositories were imported.
 
 ---
 
@@ -75,15 +82,15 @@ weights unless the upstream project said that it did.
 
 | Candidate | Code licence | Weight licence evidence | Hosted-SaaS decision |
 |---|---|---|---|
-| MediaPipe Selfie Segmentation | Apache-2.0 (`google-ai-edge/mediapipe/LICENSE`) | The selfie segmentation graphs/model loader are distributed in the Apache-2.0 MediaPipe repository and no narrower model licence is declared there. Production already pins `mediapipe>=0.10.14,<0.10.20`. | **Primary optional backend.** It is the smallest integration and compatible with the product licence. Python 3.14 has no reliable wheel in the local edit venv, so absence of the runtime must produce a QC fallback, not a broken render. Production Python must stay on a supported MediaPipe wheel. |
-| MODNet | Apache-2.0 | Its README states: “The code, models, and demos in this repository … are released under the Apache License 2.0.” | Permissive backup candidate. Not selected for this iteration because it is frame-based and would require explicit temporal smoothing and another runtime/weight download. |
+| MediaPipe Selfie Segmentation | Apache-2.0 (`google-ai-edge/mediapipe/LICENSE`) | The selfie segmentation graphs/model loader are distributed in the Apache-2.0 MediaPipe repository and no narrower model licence is declared there. Production already pins `mediapipe>=0.10.14,<0.10.20`. | **Secondary optional backend.** Supported when `mediapipe` is installed (Python <=3.12). Python 3.14 lacks a compatible `mediapipe` wheel locally, so MediaPipe falls back cleanly when unavailable. |
+| MODNet (`ZHKKKe/MODNet` + `Xenova/modnet` ONNX) | Apache-2.0 | `ZHKKKe/MODNet` README states: “The code, models, and demos in this repository … are released under the Apache License 2.0.” The Hugging Face `Xenova/modnet` ONNX conversion card also declares `license: apache-2.0`. | **Selected active backend.** Runs across Python 3.12 and 3.14 via `onnxruntime` (`CUDA`/`CoreML`/`CPUExecutionProvider`) with temporal EMA smoothing, 1–2px edge feathering, and YuNet face-box QC. Weights reside locally in gitignored `temp/models/modnet.onnx` (or `RELATIV_MODNET_ONNX`) and are never fetched at request time. |
 | Robust Video Matting (RVM) | GPL-3.0 (`PeterL1n/RobustVideoMatting/LICENSE`) | The README announces the source and pretrained models together and says the code was re-released under GPL-3.0; it provides no permissive exception for the published weights. | **Rejected.** Do not ship its code, runtime integration, converted weights, or published checkpoints in RelatiV’s hosted SaaS. |
 | SAM 2 / SAM 2.1 | Apache-2.0 | The upstream README explicitly says the model checkpoints, demo code, and training code are Apache-2.0; the Hugging Face `facebook/sam2.1-hiera-tiny` model card also reports `apache-2.0`. | Permissive hard-case candidate, but not the default: it is substantially heavier and prompt/tracking orchestration is unnecessary for normal single-speaker clips. A future opt-in GPU worker may use it after profiling. |
 
 Sources checked:
 
 - `https://github.com/google-ai-edge/mediapipe` (`LICENSE`, selfie segmentation tree)
-- `https://github.com/ZHKKKe/MODNet` (`LICENSE`, README licence section)
+- `https://github.com/ZHKKKe/MODNet` (`LICENSE`, README licence section) and `https://huggingface.co/Xenova/modnet` (`license: apache-2.0`)
 - `https://github.com/PeterL1n/RobustVideoMatting` (`LICENSE`, README release note)
 - `https://github.com/facebookresearch/sam2` (`LICENSE`, README model/licence section)
 - `https://huggingface.co/facebook/sam2.1-hiera-tiny`
@@ -104,6 +111,8 @@ Sources checked:
   carries a QC result. Missing runtime/model, bad mask, excess flicker, unsafe
   edge contact, or unreadable occlusion disables that range and leaves normal
   captions intact.
-- MediaPipe is optional at import time. No model or weight is downloaded by
-  application code. This keeps local Python 3.14 usable and prevents an
-  unlicensed or surprise network fallback.
+- `MODNet` (`onnxruntime`) and `MediaPipe` are both optional at import time, and no
+  model or weight is downloaded by application code at runtime. Missing runtime/model,
+  bad mask, excess flicker, unsafe side/top edge contact, missing head/face coverage,
+  or unreadable occlusion (> 40%) fails closed per range and leaves normal Hormozi
+  captions intact.

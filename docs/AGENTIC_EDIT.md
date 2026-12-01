@@ -28,6 +28,8 @@ EDIT JSON (single source of truth, read by preview and final render):
   "layout_segments": [{"t0":0,"t1":0,"type":"single_face|blur_fit|stack_2|facecam_stack",
      "crops":[{"track_id":1,"keyframes":[{"t":0,"x":0,"y":0,"w":0,"h":0}]}]}],
   "captions": [{"t0":0,"t1":0,"words":[],"emphasis":[],"anim":"swipe_up"}],
+  "matte_ranges": [{"t0":0,"t1":0,"enabled":true,"matte_path":"...","cutout_path":"...","proxy_path":"...","content_hash":"...","qc":{"accepted":true,"reason":"ok"}}],
+  "hero_text": [{"t0":0,"t1":0,"word":"BUILD","anim":"slam_scale","color_idx":0}],
   "fx": [{"t":0,"type":"shake|punch_zoom","intensity":0.5,"dur":0.3,"seed":1}],
   "sfx": [{"t":0,"id":"whoosh","lufs":-16}]
 }
@@ -63,6 +65,10 @@ produces (`layout_segments`), Agent 2 consumes (`captions`, `fx`, `sfx`,
 | `captions[].emphasis` | int[] | Indexes into `words` (0-based) that get the emphasis colour. |
 | `captions[].anim` | string | Preset name: `swipe_up`, `swipe_down`, `swipe_left`, `swipe_right`, `bounce_scale`, `blur_scale`, `pop`. |
 | `captions[].style` | string? | Optional style preset id (default: project style). |
+| `matte_ranges` | array? | Optional cached person-matte intervals. Absent/empty preserves legacy rendering. Enabled entries require a QC-approved alpha cutout and `single_face` coverage. |
+| `matte_ranges[].qc` | object | Fail-closed measurements: accepted/reason, temporal IoU, mask area, edge contact, sample count and processing seconds. |
+| `hero_text` | array? | Optional transcript-aligned giant hero words. Absent/empty preserves legacy rendering. |
+| `hero_text[]` | object | `{t0,t1,word,anim,color_idx}` plus pipeline-computed enable/placement/occlusion fields. One or two words maximum; enabled items require `single_face`. |
 | `fx` | array | Timed camera effects. |
 | `fx[].type` | enum | `shake`, `punch_zoom`. (`slow_push`, `motion_blur` are additive later.) |
 | `fx[].intensity` | float | `0..1`. |
@@ -85,11 +91,14 @@ produces (`layout_segments`), Agent 2 consumes (`captions`, `fx`, `sfx`,
 2. A crop keyframe window must contain the **full face box plus margin**. If it
    cannot, the segment type becomes `blur_fit`; never emit an unsafe crop.
 3. `captions` never overlap; minimum display time 0.25 s; emphasis indexes are valid.
-4. `fx` never overlaps two heavy camera moves on the same source transform; shake
+4. Enabled `hero_text`/`matte_ranges` stay wholly inside `single_face` layout
+   segments. A failed matte or occlusion gate disables the hero item and leaves
+   ordinary captions unchanged.
+5. `fx` never overlaps two heavy camera moves on the same source transform; shake
    only in the first 2 s and only on a seeded value from `fx.seed`.
-5. Every render/preview reads the **same file**. No side channel. LLMs only emit
+6. Every render/preview reads the **same file**. No side channel. LLMs only emit
    JSON; deterministic code emits HTML/GSAP.
-6. Heavy artefacts are cached by content hash (`transcript`, `detections`, `masks`,
+7. Heavy artefacts are cached by content hash (`transcript`, `detections`, `masks`,
    `layout`, `render`); preview and final render reuse the same cache entries.
 
 Example (one clip, two shots):

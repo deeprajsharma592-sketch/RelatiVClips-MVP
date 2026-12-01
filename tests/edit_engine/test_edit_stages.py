@@ -8,7 +8,7 @@ import pytest
 
 from backend.pipeline.edit_cache import EditCache
 from backend.pipeline.edit_stages import ClipWindow, Providers, run_edit_stages
-from backend.pipeline.events import EventBus
+from backend.pipeline.events import STAGE_NAMES, EventBus
 from schemas.edit import validate_edit_document
 
 FIXTURE = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "sample_5s.mp4"
@@ -84,7 +84,8 @@ def test_stage_order_cache_hits_and_valid_document(tmp_path, clip, providers):
     cold = run_edit_stages(clip, run_id="cold", cache=cache, bus=bus, providers=providers)
     assert cold.ok is True, cold.errors
     assert validate_edit_document(cold.document) == []
-    assert [event.stage for event in bus.history("cold")] == [
+    emitted = [event.stage for event in bus.history("cold")]
+    assert [stage for stage in emitted if stage in STAGE_NAMES] == [
         "clip_selected",
         "transcribed",
         "layout_ready",
@@ -92,6 +93,9 @@ def test_stage_order_cache_hits_and_valid_document(tmp_path, clip, providers):
         "fx_ready",
         "preview_ready",
     ]
+    assert emitted.index("layout_ready") < emitted.index("hero_text_ready") < emitted.index("matte_started")
+    assert emitted.index("matte_started") < emitted.index("captions_ready") < emitted.index("fx_ready")
+    assert "matte_ready" in emitted and emitted.index("matte_ready") < emitted.index("preview_ready")
     assert cold.document["meta"]["hashes"]["transcript"]
     assert cold.document["meta"]["hashes"]["layout"]
     assert cold.document["meta"]["hashes"]["detections"]

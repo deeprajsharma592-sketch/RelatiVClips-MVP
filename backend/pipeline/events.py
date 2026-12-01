@@ -31,8 +31,13 @@ STAGE_NAMES: tuple[str, ...] = (
     "preview_ready",
     "render_done",
 )
+HERO_EVENT_NAMES: tuple[str, ...] = (
+    "hero_text_ready",
+    "matte_started",
+    "matte_ready",
+)
 ERROR_EVENT = "error"
-EVENT_NAMES: tuple[str, ...] = STAGE_NAMES + (ERROR_EVENT,)
+EVENT_NAMES: tuple[str, ...] = STAGE_NAMES + HERO_EVENT_NAMES + (ERROR_EVENT,)
 
 
 @dataclass(frozen=True)

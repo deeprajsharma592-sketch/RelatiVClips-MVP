@@ -14,8 +14,11 @@ import type {
   EditCrop,
   EditDocument,
   EditFx,
+  EditHeroText,
   EditKeyframe,
   EditLayoutSegment,
+  EditMatteRange,
+  HeroAnim,
   LayoutType,
 } from "./edit-document";
 
@@ -107,6 +110,128 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
 };
 
 export const DEFAULT_CAPTION_STYLE = "clean";
+
+export interface HeroStyleConfig {
+  fontFamily: string;
+  fontWeight: number;
+  maxFontSize: number;
+  uppercase: boolean;
+  fill: string[];
+  outline: string;
+  outlineWidth: number;
+  glow: string;
+  inDur: number;
+  exitDur: number;
+  parallaxPx: number;
+  subjectShadow: string;
+  maxOcclusion: number;
+}
+
+export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
+  "text-behind": {
+    fontFamily: '"Montserrat ExtraBold", Montserrat, Inter, sans-serif',
+    fontWeight: 800,
+    maxFontSize: 380,
+    uppercase: true,
+    fill: ["#FFE600", "#FFFFFF", "#00E676", "#FF4D6D"],
+    outline: "#080808",
+    outlineWidth: 2,
+    glow: "0 10px 42px rgba(0,0,0,.48)",
+    inDur: 0.32,
+    exitDur: 0.16,
+    parallaxPx: 8,
+    subjectShadow: "0 18px 36px rgba(0,0,0,.30)",
+    maxOcclusion: 0.4,
+  },
+  hormozi: {
+    fontFamily: '"Montserrat ExtraBold", Montserrat, Inter, sans-serif',
+    fontWeight: 800,
+    maxFontSize: 360,
+    uppercase: true,
+    fill: ["#FFE600", "#FFFFFF", "#00E676", "#FF4D6D"],
+    outline: "#000000",
+    outlineWidth: 0,
+    glow: "0 10px 36px rgba(0,0,0,.42)",
+    inDur: 0.32,
+    exitDur: 0.16,
+    parallaxPx: 8,
+    subjectShadow: "0 18px 36px rgba(0,0,0,.30)",
+    maxOcclusion: 0.4,
+  },
+};
+
+export function heroStyleFor(styleId?: string): HeroStyleConfig {
+  return HERO_STYLE_DEFAULTS[styleId || ""] || HERO_STYLE_DEFAULTS.hormozi;
+}
+
+export function matchingMatteForHero(doc: EditDocument, hero: EditHeroText): EditMatteRange | null {
+  if (!hero.enabled) return null;
+  const tol = 1 / Math.max(1, doc.fps) + 0.001;
+  return (
+    doc.matte_ranges.find(
+      (range) =>
+        range.enabled &&
+        range.qc.accepted &&
+        Boolean(range.proxy_path) &&
+        Math.abs(range.t0 - hero.t0) <= tol,
+    ) || null
+  );
+}
+
+export interface HeroMotion {
+  from: { opacity: number; scale: number; x: number; y: number; filter: string };
+  exit: { opacity: number; filter: string };
+  inDuration: number;
+  outDuration: number;
+  ease: string;
+}
+
+export function heroMotion(anim: HeroAnim, spanSeconds: number, style: HeroStyleConfig): HeroMotion {
+  const span = Math.max(0.1, spanSeconds);
+  const inDuration = Math.min(style.inDur, span * 0.45);
+  const outDuration = Math.min(style.exitDur, span * 0.25);
+  switch (anim) {
+    case "swipe_up":
+      return { from: { opacity: 0, scale: 1, x: 0, y: 64, filter: "blur(0px)" }, exit: { opacity: 0, filter: "blur(4px)" }, inDuration, outDuration, ease: "power3.out" };
+    case "swipe_down":
+      return { from: { opacity: 0, scale: 1, x: 0, y: -64, filter: "blur(0px)" }, exit: { opacity: 0, filter: "blur(4px)" }, inDuration, outDuration, ease: "power3.out" };
+    case "swipe_left":
+      return { from: { opacity: 0, scale: 1, x: 72, y: 0, filter: "blur(0px)" }, exit: { opacity: 0, filter: "blur(4px)" }, inDuration, outDuration, ease: "power3.out" };
+    case "swipe_right":
+      return { from: { opacity: 0, scale: 1, x: -72, y: 0, filter: "blur(0px)" }, exit: { opacity: 0, filter: "blur(4px)" }, inDuration, outDuration, ease: "power3.out" };
+    case "bounce_scale":
+      return { from: { opacity: 0, scale: 0.7, x: 0, y: 0, filter: "blur(0px)" }, exit: { opacity: 0, filter: "blur(4px)" }, inDuration, outDuration, ease: "back.out(2.2)" };
+    case "blur_scale":
+      return { from: { opacity: 0, scale: 0.9, x: 0, y: 0, filter: "blur(10px)" }, exit: { opacity: 0, filter: "blur(4px)" }, inDuration, outDuration, ease: "expo.out" };
+    case "slam_scale":
+    default:
+      return { from: { opacity: 0, scale: 1.4, x: 0, y: 0, filter: "blur(14px)" }, exit: { opacity: 0, filter: "blur(8px)" }, inDuration, outDuration, ease: "expo.out" };
+  }
+}
+
+export function heroFontSizePx(word: string, widthPct: number, maxFontSize = 360): number {
+  return Math.min(maxFontSize, Math.floor((STAGE_W * widthPct) / 100 / Math.max(1, word.length * 0.62)));
+}
+
+export function heroParallaxScale(doc: EditDocument, t: number, style: HeroStyleConfig): number {
+  if (!style.parallaxPx) return 1;
+  for (const hero of doc.hero_text) {
+    if (!matchingMatteForHero(doc, hero)) continue;
+    if (t < hero.t0 || t >= hero.t1) continue;
+    const fxClash = doc.fx.some((effect) => hero.t0 < effect.t + effect.dur && effect.t < hero.t1);
+    if (fxClash) continue;
+    const span = Math.max(0.1, hero.t1 - hero.t0);
+    const progress = (t - hero.t0) / span;
+    const ramp = progress < 0.85 ? progress / 0.85 : (1 - progress) / 0.15;
+    return 1 + 0.022 * Math.max(0, Math.min(1, ramp));
+  }
+  return 1;
+}
+
+export interface HeroStyleTarget {
+  text: EditHeroText;
+  matte: EditMatteRange;
+}
 
 export function captionStyleFor(group: EditCaption | null, projectStyleId?: string): CaptionStyle {
   const id = group?.style || projectStyleId || DEFAULT_CAPTION_STYLE;
@@ -337,7 +462,7 @@ export function sfxCues(doc: EditDocument): CueMarker[] {
 }
 
 export interface TimelineBand {
-  kind: "layout" | "caption" | "fx" | "sfx";
+  kind: "layout" | "caption" | "hero" | "fx" | "sfx";
   t0: number;
   t1: number;
   label: string;
@@ -351,6 +476,9 @@ export function timelineBands(doc: EditDocument): TimelineBand[] {
   }
   for (const caption of doc.captions) {
     bands.push({ kind: "caption", t0: caption.t0, t1: caption.t1, label: caption.anim });
+  }
+  for (const hero of doc.hero_text) {
+    bands.push({ kind: "hero", t0: hero.t0, t1: hero.t1, label: hero.word });
   }
   for (const effect of doc.fx) {
     bands.push({ kind: "fx", t0: effect.t, t1: effect.t + effect.dur, label: effect.type });

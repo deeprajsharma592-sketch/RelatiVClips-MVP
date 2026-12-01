@@ -8,6 +8,7 @@ fallback from drifting apart.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -257,3 +258,38 @@ def test_edit_document_path_is_used_when_present(tmp_path, monkeypatch):
     assert seen["rendered"] is True
     assert seen["edit"]["clip_id"] == "motion_test"
     assert clip["hyperframes_rendered"] is True
+
+
+def test_hero_presets_js_and_text_behind_parallax_composition(tmp_path):
+    assert "slam_scale" in presets.HERO_PRESETS
+    for name in presets.HERO_PRESET_NAMES:
+        assert name in presets.HERO_PRESETS
+    assert presets.resolve_hero_preset("slam_scale").ease == "expo.out"
+
+    js = blocks.load_shared_anim()
+    assert "HERO_PRESETS" in js and "heroPresetFor" in js and "slam_scale:" in js
+
+    cutout = tmp_path / "cutout.webm"
+    cutout.write_bytes(b"cutout")
+    dummy_vid = tmp_path / "src.mp4"
+    dummy_vid.write_bytes(b"video")
+    doc = _edit("pop")
+    doc["fx"] = []
+    doc["hero_text"] = [
+        {"t0": 0.2, "t1": 1.1, "word": "LOUD", "anim": "slam_scale", "color_idx": 0}
+    ]
+    doc["matte_ranges"] = [
+        {
+            "t0": 0.2,
+            "t1": 1.1,
+            "cutout_path": str(cutout),
+            "content_hash": "c" * 64,
+            "qc": {"accepted": True, "reason": "ok", "sampled_frames": 27, "processing_seconds": 0.2},
+        }
+    ]
+    built = build_edit_project(doc, "text-behind", dummy_vid, out_dir=tmp_path / "tb")
+    assert built.ok
+    html = Path(built.html_path).read_text(encoding="utf-8")
+    assert 'id="hero-0-text"' in html
+    assert "#layout-0" in html and "#hero-0-cutout" in html and "1.022" in html
+    assert 'id="seg-1-p0-video"' in html and 'data-media-start="1.5"' in html

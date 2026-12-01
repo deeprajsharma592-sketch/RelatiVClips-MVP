@@ -2,8 +2,9 @@
 
 Order (each stage emits one event only after it has succeeded)::
 
-    clip_selected -> transcribed -> layout_ready -> captions_ready
-                  -> fx_ready -> preview_ready
+    clip_selected -> transcribed -> layout_ready -> hero_text_ready
+                  -> matte_started (parallel with captions/fx) -> matte_ready
+                  -> preview_ready
 
 ``transcribed`` and ``layout_ready`` are the heavy stages and are fully cached
 by content hash; captions/fx are deterministic derivations of them. ``preview``
@@ -19,6 +20,7 @@ face crop). The model is never asked for coordinates.
 from __future__ import annotations
 
 import copy
+import concurrent.futures
 import logging
 import os
 import shutil
@@ -39,6 +41,13 @@ from schemas.edit_hash import sha256_json, sha256_text
 
 from .edit_cache import EditCache, edit_cache, source_sha256
 from .events import EventBus, emit_error, event_bus
+from .text_behind import (
+    active_matte_model_name,
+    apply_occlusion_gate,
+    build_matte_ranges,
+    requested_matte_ranges,
+    select_hero_text,
+)
 
 log = logging.getLogger("relativ.edit_stages")
 
@@ -46,6 +55,7 @@ Progress = Callable[[str], None]
 TranscriptProvider = Callable[["ClipWindow", Progress], dict[str, Any]]
 LayoutProvider = Callable[["ClipWindow", Mapping[str, Any], Progress], Any]
 CaptionsProvider = Callable[["ClipWindow", Mapping[str, Any], str], list[dict[str, Any]]]
+HeroTextProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], list[dict[str, Any]]]
 FxProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], dict[str, Any]]
 
 PIPELINE_VERSION = "edit-v1"
@@ -132,6 +142,7 @@ class Providers:
     transcript: TranscriptProvider | None = None
     layout: LayoutProvider | None = None
     captions: CaptionsProvider | None = None
+    hero_text: HeroTextProvider | None = None
     fx: FxProvider | None = None
 
 
@@ -478,6 +489,7 @@ def run_edit_stages(
             providers = Providers()
     run_id = run_id or f"edit_{sha256_text(clip.clip_id + str(time.time()))[:12]}"
     result = EditRunResult(run_id=run_id, clip_id=clip.clip_id, ok=False)
+    matte_executor: concurrent.futures.ThreadPoolExecutor | None = None
 
     def publish(stage: str, payload: Mapping[str, Any]) -> None:
         if emit:
@@ -487,6 +499,8 @@ def run_edit_stages(
                 pass
 
     def fail(stage: str, message: str) -> EditRunResult:
+        if matte_executor is not None:
+            matte_executor.shutdown(wait=False, cancel_futures=True)
         result.errors.append(f"{stage}: {message}")
         if emit:
             emit_error(run_id, stage, message)
@@ -644,6 +658,66 @@ def run_edit_stages(
         },
     )
 
+    # -------------------------------------------------------- hero_text_ready
+    # Selection is cheap and deterministic. Start the optional GPU matte work
+    # immediately so it overlaps caption and FX derivation below.
+    started = time.perf_counter()
+    hero_key = cache.key(
+        "hero_text",
+        source_sha=sha,
+        start=clip.start,
+        end=clip.end,
+        params={"selector": "provider" if providers.hero_text else "transcript-strong-word-v2", "fps": 30, "style": style},
+        deps={"transcript": transcript_key, "layout": layout_key},
+        pipeline_version=pipeline_version,
+    )
+    hero_text, hero_hit = cache.get_json("hero_text", hero_key)
+    if not hero_hit:
+        hero_compute_started = time.perf_counter()
+        if providers.hero_text is not None:
+            hero_text = list(providers.hero_text(clip, transcript, segments, style))
+        else:
+            hero_text = select_hero_text(transcript, segments, duration=clip.duration, fps=30)
+        hero_compute_seconds = time.perf_counter() - hero_compute_started
+        cache.put_json(
+            "hero_text", hero_key, hero_text, elapsed_s=hero_compute_seconds,
+            meta={"source_sha256": sha, "range": [clip.start, clip.end], "extra": {"clip_id": clip.clip_id}},
+        )
+    else:
+        hero_compute_seconds = 0.0
+    result.hashes["hero_text"] = hero_key
+    timing = _timed("hero_text_ready", started, compute=hero_compute_seconds, cached=hero_hit, key=hero_key)
+    result.timings.append(timing)
+    publish(
+        "hero_text_ready",
+        {
+            "clip_id": clip.clip_id,
+            "hash": hero_key,
+            "cached": hero_hit,
+            "items": len(hero_text),
+            "edit": {"hero_text": hero_text},
+            "seconds": round(timing.seconds, 4),
+            "compute_seconds": round(timing.compute_seconds, 4),
+        },
+    )
+
+    matte_started_at = time.perf_counter()
+    matte_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="edit-matte")
+    publish(
+        "matte_started",
+        {"clip_id": clip.clip_id, "ranges": len(hero_text), "model": active_matte_model_name()},
+    )
+    matte_future = matte_executor.submit(
+        build_matte_ranges,
+        clip.source_path,
+        requested_matte_ranges(hero_text),
+        segments,
+        clip_start=clip.start,
+        source_sha=sha,
+        cache=cache,
+        fps=30,
+    )
+
     # ---------------------------------------------------------- captions_ready
     started = time.perf_counter()
     captions_key = cache.key(
@@ -757,9 +831,68 @@ def run_edit_stages(
         },
     )
 
+    # Overlap proxy transcode with asynchronous matting before joining matte_future.
+    proxy_path = ensure_proxy(clip, cache) if clip.source_path else None
+
+    # ------------------------------------------------------------- matte_ready
+    try:
+        matte_ranges, matte_key, matte_hit = matte_future.result()
+    except Exception as error:
+        matte_executor.shutdown(wait=False, cancel_futures=True)
+        matte_key = sha256_text(f"matte-failed:{sha}:{hero_key}")
+        matte_hit = False
+        matte_ranges = [
+            {
+                "t0": float(item["t0"]),
+                "t1": float(item["t1"]),
+                "enabled": False,
+                "qc": {
+                    "accepted": False,
+                    "reason": f"worker_error:{type(error).__name__}",
+                    "sampled_frames": 0,
+                    "processing_seconds": 0.0,
+                },
+            }
+            for item in requested_matte_ranges(hero_text)
+        ]
+        log.warning("%s: matte worker failed closed: %s", run_id, error)
+    matte_executor.shutdown(wait=True)
+    matte_executor = None
+    for item in matte_ranges:
+        if item.get("enabled") and item.get("proxy_path") and item.get("content_hash"):
+            item["proxy_path"] = (
+                f"/api/v1/edit/matte/{item['content_hash']}/{Path(str(item['proxy_path'])).name}"
+            )
+    try:
+        from composer.style import load_style
+        tb_cfg = load_style(style).get("text_behind") or {}
+        max_occ = float(tb_cfg.get("max_occlusion", 0.40) or 0.40)
+        cfg_size = int((tb_cfg.get("font") or {}).get("size", 360) or 360)
+    except Exception:
+        max_occ, cfg_size = 0.40, 360
+    hero_text = apply_occlusion_gate(
+        hero_text, matte_ranges, max_occlusion=max_occ, configured_size=cfg_size, cache=cache
+    )
+    result.hashes["matte"] = matte_key
+    matte_compute = sum(float((item.get("qc") or {}).get("processing_seconds", 0.0)) for item in matte_ranges)
+    timing = _timed("matte_ready", matte_started_at, compute=matte_compute, cached=matte_hit, key=matte_key)
+    result.timings.append(timing)
+    publish(
+        "matte_ready",
+        {
+            "clip_id": clip.clip_id,
+            "hash": matte_key,
+            "cached": matte_hit,
+            "accepted": sum(1 for item in matte_ranges if item.get("enabled")),
+            "skipped": sum(1 for item in matte_ranges if not item.get("enabled")),
+            "edit": {"matte_ranges": matte_ranges, "hero_text": hero_text},
+            "seconds": round(timing.seconds, 4),
+            "compute_seconds": round(timing.compute_seconds, 4),
+        },
+    )
+
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
-    proxy_path = ensure_proxy(clip, cache) if clip.source_path else None
     document = {
         "clip_id": clip.clip_id,
         "fps": 30,
@@ -772,6 +905,8 @@ def run_edit_stages(
         },
         "layout_segments": segments,
         "captions": captions,
+        "matte_ranges": matte_ranges,
+        "hero_text": hero_text,
         "fx": fx_payload.get("fx") or [],
         "sfx": fx_payload.get("sfx") or [],
         "meta": {
@@ -839,6 +974,7 @@ def run_edit_stages(
             "proxy_path": proxy_path,
             "duration": clip.duration,
             "captions": len(captions),
+            "hero_text": sum(1 for item in hero_text if item.get("enabled")),
             "fx": len(document["fx"]),
             "seconds": round(timing.seconds, 4),
         },

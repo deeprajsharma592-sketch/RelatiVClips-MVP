@@ -168,6 +168,38 @@ def resolve_text_preset(name: str | None) -> TextPreset:
     return TEXT_PRESETS.get(key, TEXT_PRESETS["pop"])
 
 
+HERO_PRESET_NAMES: tuple[str, ...] = (
+    "slam_scale",
+    "swipe_up",
+    "swipe_down",
+    "swipe_left",
+    "swipe_right",
+    "bounce_scale",
+    "blur_scale",
+)
+
+#: Hero text presets for text-behind-head: reuses shared text presets plus slam_scale.
+HERO_PRESETS: dict[str, TextPreset] = {
+    "slam_scale": _preset(
+        "slam_scale",
+        enter={"opacity": 0, "x": 0, "y": 0, "scale": 1.4, "filter": "blur(14px)"},
+        ease="expo.out",
+        in_dur=0.32,
+        exit={"opacity": 0, "filter": "blur(8px)"},
+        out_dur=0.16,
+        sfx="hit",
+    ),
+    **{k: TEXT_PRESETS[k] for k in ("swipe_up", "swipe_down", "swipe_left", "swipe_right", "bounce_scale", "blur_scale")},
+}
+
+
+def resolve_hero_preset(name: str | None) -> TextPreset:
+    """Return a hero-text entrance preset from the shared registry."""
+    key = (name or "").strip().lower()
+    key = LEGACY_MOTION_ALIASES.get(key, key)
+    return HERO_PRESETS.get(key, HERO_PRESETS["slam_scale"])
+
+
 #: Named camera effects and the block that renders each one.
 FX_PRESETS: dict[str, dict[str, Any]] = {
     "punch_zoom": {

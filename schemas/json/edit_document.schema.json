@@ -160,6 +160,95 @@
       "title": "Fx",
       "type": "object"
     },
+    "HeroText": {
+      "additionalProperties": false,
+      "description": "One transcript-aligned hero word placed behind the subject.",
+      "properties": {
+        "t0": {
+          "minimum": 0,
+          "title": "T0",
+          "type": "number"
+        },
+        "t1": {
+          "exclusiveMinimum": 0,
+          "title": "T1",
+          "type": "number"
+        },
+        "word": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Word",
+          "type": "string"
+        },
+        "anim": {
+          "enum": [
+            "slam_scale",
+            "swipe_up",
+            "swipe_down",
+            "swipe_left",
+            "swipe_right",
+            "bounce_scale",
+            "blur_scale"
+          ],
+          "title": "Anim",
+          "type": "string"
+        },
+        "color_idx": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Color Idx",
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "x_pct": {
+          "default": 50.0,
+          "maximum": 95,
+          "minimum": 5,
+          "title": "X Pct",
+          "type": "number"
+        },
+        "y_pct": {
+          "default": 35.0,
+          "maximum": 62,
+          "minimum": 10,
+          "title": "Y Pct",
+          "type": "number"
+        },
+        "width_pct": {
+          "default": 90.0,
+          "maximum": 95,
+          "minimum": 40,
+          "title": "Width Pct",
+          "type": "number"
+        },
+        "occlusion": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Occlusion"
+        }
+      },
+      "required": [
+        "t0",
+        "t1",
+        "word",
+        "anim"
+      ],
+      "title": "HeroText",
+      "type": "object"
+    },
     "Keyframe": {
       "additionalProperties": false,
       "description": "One normalised crop window, in source-frame coordinates.",
@@ -259,6 +348,224 @@
         "type"
       ],
       "title": "LayoutSegment",
+      "type": "object"
+    },
+    "MatteQC": {
+      "additionalProperties": false,
+      "description": "Measured gate for one selectively-matted range.",
+      "properties": {
+        "accepted": {
+          "default": false,
+          "title": "Accepted",
+          "type": "boolean"
+        },
+        "reason": {
+          "default": "not_processed",
+          "title": "Reason",
+          "type": "string"
+        },
+        "mean_iou": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mean Iou"
+        },
+        "min_iou": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Iou"
+        },
+        "mean_area_ratio": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mean Area Ratio"
+        },
+        "edge_touch_ratio": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Edge Touch Ratio"
+        },
+        "side_top_edge_ratio": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Side Top Edge Ratio"
+        },
+        "face_coverage": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Face Coverage"
+        },
+        "mask_to_face_ratio": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mask To Face Ratio"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "sampled_frames": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Sampled Frames",
+          "type": "integer"
+        },
+        "processing_seconds": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Processing Seconds",
+          "type": "number"
+        }
+      },
+      "title": "MatteQC",
+      "type": "object"
+    },
+    "MatteRange": {
+      "additionalProperties": false,
+      "description": "Cached alpha artefacts for a hero-word interval.\n\nFailed ranges remain in the document with ``enabled=false`` and a QC\nreason, allowing the UI to explain the quiet caption fallback without\ninventing an asset path.",
+      "properties": {
+        "t0": {
+          "minimum": 0,
+          "title": "T0",
+          "type": "number"
+        },
+        "t1": {
+          "exclusiveMinimum": 0,
+          "title": "T1",
+          "type": "number"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "matte_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Matte Path"
+        },
+        "cutout_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cutout Path"
+        },
+        "proxy_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proxy Path"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-fA-F]{16,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Hash"
+        },
+        "qc": {
+          "$ref": "#/$defs/MatteQC"
+        }
+      },
+      "required": [
+        "t0",
+        "t1"
+      ],
+      "title": "MatteRange",
       "type": "object"
     },
     "Meta": {
@@ -500,6 +807,20 @@
         "$ref": "#/$defs/Caption"
       },
       "title": "Captions",
+      "type": "array"
+    },
+    "matte_ranges": {
+      "items": {
+        "$ref": "#/$defs/MatteRange"
+      },
+      "title": "Matte Ranges",
+      "type": "array"
+    },
+    "hero_text": {
+      "items": {
+        "$ref": "#/$defs/HeroText"
+      },
+      "title": "Hero Text",
       "type": "array"
     },
     "fx": {

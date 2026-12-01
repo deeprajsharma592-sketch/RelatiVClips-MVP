@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { gsap } from "gsap";
+import { apiPath } from "@/lib/apiBase";
 import type { EditDocument, EditLayer } from "@/lib/edit-document";
 import {
   CAPTION_BOTTOM_PX,
@@ -28,6 +29,11 @@ import {
   buildCompositionScene,
   captionMotion,
   captionStyleFor,
+  heroFontSizePx,
+  heroMotion,
+  heroParallaxScale,
+  heroStyleFor,
+  matchingMatteForHero,
   punchZoomScale,
   shakeSteps,
   type PanelStyle,
@@ -96,6 +102,9 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
     const shakeRef = useRef<HTMLDivElement>(null);
     const videoRefs = useRef<Array<HTMLVideoElement | null>>([null, null, null]);
     const captionRefs = useRef<Array<HTMLDivElement | null>>([]);
+    const heroRefs = useRef<Array<HTMLDivElement | null>>([]);
+    const heroTextRefs = useRef<Array<HTMLSpanElement | null>>([]);
+    const cutoutRefs = useRef<Array<HTMLVideoElement | null>>([]);
     const timelineRef = useRef<gsap.core.Timeline | null>(null);
     const timeRef = useRef(0);
     const playingRef = useRef(false);
@@ -108,6 +117,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
     const [segmentIndex, setSegmentIndex] = useState(0);
     const [duration, setDuration] = useState(Math.max(0.5, doc.duration));
     const [activeCueKey, setActiveCueKey] = useState("");
+    const [supportsAlphaWebm, setSupportsAlphaWebm] = useState(true);
     const activeCueKeyRef = useRef("");
     const didAutoplay = useRef(false);
 
@@ -125,6 +135,10 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
         const scene = buildCompositionScene(doc, time, { styleId });
         const used = new Set<number>();
 
+        const heroStyle = heroStyleFor(styleId);
+        const pushScale = layers.hero && supportsAlphaWebm ? heroParallaxScale(doc, time, heroStyle) : 1;
+        const pushTransform = pushScale !== 1 ? `scale(${pushScale.toFixed(4)})` : "";
+
         if (layers.layout) {
           scene.panels.forEach((panel, panelIndex) => {
             const video = videoRefs.current[panel.spec.slot];
@@ -133,7 +147,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
             if (panel.spec.mode === "cover-blur") {
               styleElement(video, panel.style, 0, "scale(1.08)");
             } else {
-              styleElement(video, panel.style, panelIndex + 1);
+              styleElement(video, panel.style, panelIndex + 1, pushTransform);
             }
           });
         } else {
@@ -156,6 +170,24 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
           }
         }
 
+        doc.matte_ranges.forEach((range, index) => {
+          const cutout = cutoutRefs.current[index];
+          if (!cutout) return;
+          const active = Boolean(layers.hero && supportsAlphaWebm && range.enabled && range.qc.accepted && time >= range.t0 && time < range.t1);
+          cutout.style.display = active ? "block" : "none";
+          cutout.style.transform = active ? pushTransform : "";
+          cutout.style.transformOrigin = "50% 42%";
+          if (!active) {
+            cutout.pause();
+            return;
+          }
+          const localTime = Math.max(0, time - range.t0);
+          if (Math.abs(cutout.currentTime - localTime) > 0.1) {
+            try { cutout.currentTime = localTime; } catch {}
+          }
+          if (playingRef.current && cutout.paused) void cutout.play().catch(() => {});
+        });
+
         if (scene.activeSegment !== lastSegmentRef.current) {
           lastSegmentRef.current = scene.activeSegment;
           setSegmentIndex(scene.activeSegment);
@@ -177,8 +209,17 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
           onTimeUpdate?.(time);
         }
       },
-      [doc, layers.layout, layers.sfx, onTimeUpdate, styleId],
+      [doc, layers.hero, layers.layout, layers.sfx, onTimeUpdate, styleId, supportsAlphaWebm],
     );
+
+    // Safari/iOS do not reliably decode VP9-alpha. Omit the preview effect on
+    // those browsers; the final Chromium/HyperFrames render is unaffected.
+    useEffect(() => {
+      const ua = navigator.userAgent;
+      const safari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg/i.test(ua);
+      const probe = document.createElement("video").canPlayType('video/webm; codecs="vp9"');
+      setSupportsAlphaWebm(!safari && probe !== "");
+    }, []);
 
     // Responsive stage scale.
     useEffect(() => {
@@ -289,6 +330,37 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
         });
       }
 
+      if (layers.hero && supportsAlphaWebm) {
+        const heroStyle = heroStyleFor(styleId);
+        doc.hero_text.forEach((hero, index) => {
+          if (!matchingMatteForHero(doc, hero)) return;
+          const element = heroRefs.current[index];
+          const text = heroTextRefs.current[index];
+          if (!element || !text) return;
+          const span = Math.max(0.1, hero.t1 - hero.t0);
+          const motion = heroMotion(hero.anim, span, heroStyle);
+          timeline.fromTo(
+            element,
+            { ...motion.from },
+            { opacity: 1, scale: 1, x: 0, y: 0, filter: "blur(0px)", duration: motion.inDuration, ease: motion.ease, immediateRender: false },
+            hero.t0,
+          );
+          if (heroStyle.parallaxPx) {
+            timeline.fromTo(
+              text,
+              { x: heroStyle.parallaxPx },
+              { x: -heroStyle.parallaxPx, duration: span, ease: "none", immediateRender: false },
+              hero.t0,
+            );
+          }
+          timeline.to(
+            element,
+            { ...motion.exit, duration: motion.outDuration, ease: "power3.in" },
+            Math.max(hero.t0 + motion.inDuration, hero.t1 - motion.outDuration),
+          );
+        });
+      }
+
       if (layers.fx) {
         doc.fx.forEach((effect) => {
           if (effect.type === "shake" && shakeRef.current) {
@@ -339,7 +411,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
         timeline.kill();
         if (timelineRef.current === timeline) timelineRef.current = null;
       };
-    }, [applyFrame, doc, layers.captions, layers.fx, styleId]);
+    }, [applyFrame, doc, layers.captions, layers.fx, layers.hero, styleId, supportsAlphaWebm]);
 
     // Propagate the document duration (fall back to real video metadata).
     useEffect(() => {
@@ -499,6 +571,63 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
                       }}
                     />
                   ))}
+                  {layers.hero && supportsAlphaWebm && doc.hero_text.map((hero, index) => {
+                    if (!matchingMatteForHero(doc, hero)) return null;
+                    const heroStyle = heroStyleFor(styleId);
+                    const displayWord = heroStyle.uppercase ? hero.word.toUpperCase() : hero.word;
+                    const heroFontSize = heroFontSizePx(displayWord, hero.width_pct, heroStyle.maxFontSize);
+                    return (
+                      <div
+                        key={`hero-${hero.t0}-${index}`}
+                        className="pointer-events-none absolute z-10 flex justify-center"
+                        style={{
+                          left: `${hero.x_pct - hero.width_pct / 2}%`,
+                          top: `${hero.y_pct}%`,
+                          width: `${hero.width_pct}%`,
+                          transformOrigin: "50% 50%",
+                          opacity: 0,
+                        }}
+                        ref={(element) => { heroRefs.current[index] = element; }}
+                        data-start={hero.t0}
+                        data-duration={hero.t1 - hero.t0}
+                      >
+                        <span
+                          ref={(element) => { heroTextRefs.current[index] = element; }}
+                          className="block whitespace-nowrap text-center leading-[.82]"
+                          style={{
+                            color: heroStyle.fill[hero.color_idx % heroStyle.fill.length],
+                            fontFamily: heroStyle.fontFamily,
+                            fontWeight: heroStyle.fontWeight,
+                            fontSize: heroFontSize,
+                            WebkitTextStroke: heroStyle.outlineWidth > 0 ? `${heroStyle.outlineWidth}px ${heroStyle.outline}` : undefined,
+                            paintOrder: "stroke fill",
+                            textShadow: heroStyle.glow,
+                          }}
+                        >
+                          {displayWord}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {layers.hero && supportsAlphaWebm && doc.matte_ranges.map((range, index) => {
+                    if (!range.enabled || !range.qc.accepted || !range.proxy_path) return null;
+                    const heroStyle = heroStyleFor(styleId);
+                    const url = /^https?:\/\//i.test(range.proxy_path) ? range.proxy_path : apiPath(range.proxy_path);
+                    return (
+                      <video
+                        key={`cutout-${range.t0}-${index}`}
+                        ref={(element) => { cutoutRefs.current[index] = element; }}
+                        src={url}
+                        muted
+                        playsInline
+                        preload="auto"
+                        className="pointer-events-none absolute inset-0 z-20 size-full"
+                        style={{ objectFit: "fill", display: "none", filter: `drop-shadow(${heroStyle.subjectShadow})` }}
+                        data-start={range.t0}
+                        data-duration={range.t1 - range.t0}
+                      />
+                    );
+                  })}
                 </div>
               </div>
 
@@ -530,7 +659,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
                         <div
                           className="flex max-w-[980px] flex-wrap items-baseline justify-center text-center"
                           style={{
-                            gap: 16,
+                            gap: 32,
                             fontFamily: style.fontFamily,
                             fontWeight: style.fontWeight,
                             fontSize: style.fontSize,

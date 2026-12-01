@@ -6,6 +6,13 @@ import {
   validateEditDocument,
   type EditDocument,
 } from "./edit-document";
+import {
+  heroFontSizePx,
+  heroMotion,
+  heroParallaxScale,
+  heroStyleFor,
+  matchingMatteForHero,
+} from "./edit-composition";
 import type { Clip } from "@/types";
 import { DEMO_SINGLE_FACE, DEMO_STACK } from "./demo-edits";
 
@@ -114,6 +121,36 @@ describe("edit.json reading", () => {
     expect(patched.captions).toEqual([]);
   });
 
+  it("applies matte and hero data as one live preview layer", () => {
+    const patched = applyEditPatch(
+      DEMO_SINGLE_FACE,
+      {
+        hero_text: [{ t0: 0.5, t1: 1.4, word: "BUILD", anim: "slam_scale", color_idx: 0 }],
+        matte_ranges: [{
+          t0: 0.5,
+          t1: 1.4,
+          enabled: true,
+          proxy_path: "/api/v1/edit/matte/hash/cutout_0_proxy.webm",
+          cutout_path: "/tmp/cutout.webm",
+          qc: {
+            accepted: true,
+            reason: "ok",
+            model: "modnet-onnx",
+            sampled_frames: 27,
+            processing_seconds: 0.4,
+            side_top_edge_ratio: 0.05,
+            face_coverage: 0.92,
+            mask_to_face_ratio: 3.8,
+          },
+        }],
+      },
+      "matte_ready",
+    );
+    expect(patched.hero_text[0]).toMatchObject({ word: "BUILD", anim: "slam_scale", enabled: true });
+    expect(patched.matte_ranges[0].qc.accepted).toBe(true);
+    expect(patched.matte_ranges[0].qc.model).toBe("modnet-onnx");
+  });
+
   it("reports the frozen contract violations with JSON paths", () => {
     const bad: EditDocument = {
       ...DEMO_SINGLE_FACE,
@@ -128,5 +165,92 @@ describe("edit.json reading", () => {
     };
     const errors = validateEditDocument(bad);
     expect(errors.some((error) => error.includes("w/h must be > 0"))).toBe(true);
+  });
+});
+
+describe("hero text-behind composition helpers", () => {
+  it("fails closed when matching matte is unaccepted or lacks proxy_path", () => {
+    const hero = {
+      t0: 0.5,
+      t1: 1.5,
+      word: "BUILD",
+      anim: "slam_scale" as const,
+      color_idx: 0,
+      enabled: true,
+      x_pct: 50,
+      y_pct: 28,
+      width_pct: 90,
+    };
+    const accepted = {
+      t0: 0.5,
+      t1: 1.5,
+      enabled: true,
+      proxy_path: "/api/v1/edit/matte/hash/cutout_0_proxy.webm",
+      qc: { accepted: true, reason: "ok", sampled_frames: 30, processing_seconds: 0.5 },
+    };
+    const withAccepted: EditDocument = { ...DEMO_SINGLE_FACE, hero_text: [hero], matte_ranges: [accepted] };
+    expect(matchingMatteForHero(withAccepted, hero)).toEqual(accepted);
+
+    const noProxy: EditDocument = {
+      ...DEMO_SINGLE_FACE,
+      hero_text: [hero],
+      matte_ranges: [{ ...accepted, proxy_path: "" }],
+    };
+    expect(matchingMatteForHero(noProxy, hero)).toBeNull();
+
+    const rejected: EditDocument = {
+      ...DEMO_SINGLE_FACE,
+      hero_text: [hero],
+      matte_ranges: [
+        { ...accepted, qc: { accepted: false, reason: "temporal_flicker", sampled_frames: 30, processing_seconds: 0.5 } },
+      ],
+    };
+    expect(matchingMatteForHero(rejected, hero)).toBeNull();
+  });
+
+  it("resolves text-behind style tokens, motion presets, and locked parallax", () => {
+    const style = heroStyleFor("text-behind");
+    expect(style.maxFontSize).toBe(380);
+    expect(style.outlineWidth).toBe(2);
+    expect(style.uppercase).toBe(true);
+    expect(style.parallaxPx).toBeGreaterThan(0);
+
+    const slam = heroMotion("slam_scale", 1.0, style);
+    expect(slam.from.scale).toBeCloseTo(1.4);
+    expect(slam.from.filter).toBe("blur(14px)");
+    expect(slam.ease).toBe("expo.out");
+    expect(heroFontSizePx("BUILD", 90, style.maxFontSize)).toBeGreaterThan(120);
+
+    const hero = {
+      t0: 0.5,
+      t1: 1.5,
+      word: "BUILD",
+      anim: "slam_scale" as const,
+      color_idx: 0,
+      enabled: true,
+      x_pct: 50,
+      y_pct: 28,
+      width_pct: 90,
+    };
+    const doc: EditDocument = {
+      ...DEMO_SINGLE_FACE,
+      fx: [],
+      hero_text: [hero],
+      matte_ranges: [
+        {
+          t0: 0.5,
+          t1: 1.5,
+          enabled: true,
+          proxy_path: "/api/v1/edit/matte/hash/cutout_0_proxy.webm",
+          qc: { accepted: true, reason: "ok", sampled_frames: 30, processing_seconds: 0.5 },
+        },
+      ],
+    };
+    expect(heroParallaxScale(doc, 1.0, style)).toBeGreaterThan(1);
+    const withFxClash: EditDocument = {
+      ...doc,
+      fx: [{ t: 0.4, type: "punch_zoom", intensity: 0.5, dur: 0.8, seed: 1 }],
+    };
+    expect(heroParallaxScale(withFxClash, 1.0, style)).toBe(1);
   });
 });

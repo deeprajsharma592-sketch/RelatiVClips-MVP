@@ -65,5 +65,24 @@
     "whoosh_on_layout_change": true,
     "max_per_sec": 0.7,
     "hook_lufs": -16
+  },
+  "text_behind": {
+    "font": {
+      "family": "Montserrat",
+      "weight": 800,
+      "uppercase": true,
+      "size": 360
+    },
+    "fill": ["#FFE600", "#FFFFFF", "#00E676", "#FF4D6D"],
+    "outline": "#000000",
+    "outline_width": 0,
+    "glow": "0 10px 36px rgba(0,0,0,.42)",
+    "entrance": "slam_scale",
+    "in_dur": 0.32,
+    "hold": 0.8,
+    "exit_dur": 0.16,
+    "parallax_px": 8,
+    "subject_shadow": "0 18px 36px rgba(0,0,0,.30)",
+    "max_occlusion": 0.4
   }
 }

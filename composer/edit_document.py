@@ -37,6 +37,7 @@ from composer.presets import (
     caption_center_y,
     caption_safe_zone,
     resolve_fx_preset,
+    resolve_hero_preset,
     resolve_text_preset,
     sfx_for_fx,
     sfx_for_text_preset,
@@ -71,6 +72,12 @@ _LAYOUT_CSS = """
   .blur-fg { position: absolute; inset: 0; }
   .blur-fg .panel-video { width: 100%; height: auto; top: 50%; transform: translateY(-50%); object-fit: fill; }
   .panel-dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, rgba(0,0,0,0) 35%, rgba(0,0,0,.42) 100%); }
+  #hero-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; }
+  #cutout-layer { position: absolute; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; }
+  .hero-word { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; }
+  .hero-word-in { position: absolute; display: flex; justify-content: center; transform-origin: 50% 50%; will-change: transform, opacity, filter; }
+  .hero-word-text { display: block; white-space: nowrap; line-height: .82; text-align: center; will-change: transform; }
+  .hero-cutout { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; filter: drop-shadow($SUBJECT_SHADOW); }
   .demo-bg {
     position: absolute; inset: 0;
     background:
@@ -90,7 +97,7 @@ _LAYOUT_CSS = """
     pointer-events: none;
   }
   .hf-cap-inner {
-    display: flex; flex-wrap: wrap; gap: 0.18em;
+    display: flex; flex-wrap: wrap; gap: 0.34em;
     justify-content: center; align-items: baseline;
     text-align: center; transform-origin: 50% 50%;
     line-height: $LINE_HEIGHT;
@@ -99,7 +106,7 @@ _LAYOUT_CSS = """
     font-weight: $FONT_WEIGHT;
   }
   .hf-cap-w {
-    display: inline-block; color: $TEXT_FILL;
+    display: inline-block; color: $TEXT_FILL; padding: 0 0.04em;
     -webkit-text-stroke: ${STROKE_WIDTH}px $STROKE_COLOR;
     paint-order: stroke fill;
     text-shadow: $TEXT_SHADOW;
@@ -135,6 +142,12 @@ $LAYOUT_CSS
        data-fps="$FPS">
     <div id="stage">
 $LAYOUT_HTML
+      <div id="hero-layer">
+$HERO_HTML
+      </div>
+      <div id="cutout-layer">
+$CUTOUT_HTML
+      </div>
     </div>
     <div id="cap-layer">
 $CAPTION_HTML
@@ -412,9 +425,10 @@ def _panel_html(
         k0 = _panel_scale(base_pw, base_ph, src_w, src_h, base)
         video_style = f' style="width:{_num(src_w * k0)}px;height:{_num(src_h * k0)}px"'
     if video_src:
+        media_start_attr = f' data-media-start="{_num(video_start)}"' if video_start > 0 else ""
         video = (
             f'<video id="{ident}-video" class="{video_class}"{video_style} src="{_esc(video_src)}" '
-            f'data-start="{_num(video_start)}" data-duration="{_num(video_duration)}" '
+            f'data-start="{_num(video_start)}"{media_start_attr} data-duration="{_num(video_duration)}" '
             f'muted playsinline></video>'
         )
     else:
@@ -627,6 +641,7 @@ def _sfx_plan(
     style: Mapping[str, Any],
     caption_meta: Sequence[Mapping[str, Any]],
     fx: Sequence[Mapping[str, Any]],
+    hero_meta: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     style_sfx = style.get("sfx") or {}
     auto = bool(style_sfx.get("auto_cues", True))
@@ -652,6 +667,10 @@ def _sfx_plan(
             asset = sfx_for_fx(effect.get("type"))
             if asset:
                 add(effect.get("t", 0.0), asset, style_sfx.get("hook_lufs", -16), "fx")
+        for hero in hero_meta:
+            anim = str(hero.get("anim") or "slam_scale")
+            asset = "impact_boom" if anim in {"slam_scale", "bounce_scale", "blur_scale"} else "whoosh_soft"
+            add(hero.get("start", 0.0), asset, style_sfx.get("hook_lufs", -16), "hero")
         if style_sfx.get("whoosh_on_layout_change"):
             # One whoosh at each layout boundary after the first, if the map
             # already carries whoosh.
@@ -817,6 +836,79 @@ def build_edit_project(
             caption_parts.append(part)
             caption_meta.append(meta)
 
+    # Text-behind sandwich: layout video (already above), giant word, then a
+    # range-local VP9-alpha cutout. A hero without a matching accepted matte is
+    # intentionally omitted; ordinary captions remain untouched.
+    hero_style = resolved_style.get("text_behind") or {}
+    hero_font = hero_style.get("font") or {}
+    hero_colors = list(hero_style.get("fill") or colors or ["#FFE600"])
+    matte_ranges = [item for item in _as_list(edit.get("matte_ranges")) if isinstance(item, Mapping)]
+    hero_parts: list[str] = []
+    cutout_parts: list[str] = []
+    hero_meta: list[dict[str, Any]] = []
+    for index, raw in enumerate(_as_list(edit.get("hero_text"))):
+        if not isinstance(raw, Mapping) or not raw.get("enabled", True):
+            continue
+        t0 = float(raw.get("t0", 0.0))
+        t1 = float(raw.get("t1", t0))
+        matching = next(
+            (
+                item for item in matte_ranges
+                if item.get("enabled", True)
+                and abs(float(item.get("t0", -99.0)) - t0) <= 1.0 / max(1, resolved_fps) + 1e-6
+                and (item.get("qc") or {}).get("accepted")
+            ),
+            None,
+        )
+        cutout_source = Path(str((matching or {}).get("cutout_path") or "")).expanduser()
+        if matching is None or not cutout_source.is_file():
+            warnings.append(f"hero_text[{index}]: no QC-approved cutout; normal captions retained")
+            continue
+        duration_hero = max(0.1, t1 - t0)
+        asset_rel = Path("assets") / "mattes" / f"cutout_{index}.webm"
+        asset_dst = project_dir / asset_rel
+        asset_dst.parent.mkdir(parents=True, exist_ok=True)
+        if not asset_dst.exists() or asset_dst.stat().st_size != cutout_source.stat().st_size:
+            shutil.copy2(cutout_source, asset_dst)
+        word = str(raw.get("word") or "").strip()
+        if bool(hero_font.get("uppercase", True)):
+            word = word.upper()
+        x_pct = float(raw.get("x_pct", 50.0))
+        y_pct = float(raw.get("y_pct", 35.0))
+        width_pct = float(raw.get("width_pct", 90.0))
+        configured_size = int(hero_font.get("size") or 360)
+        # Deterministic font-metric guard: keep the complete word inside its
+        # authored width. Browser font fitting would add an async layout pass.
+        font_size = min(
+            configured_size,
+            int(CANVAS_W * width_pct / 100.0 / max(1.0, len(word) * 0.62)),
+        )
+        color_idx = int(raw.get("color_idx", 0))
+        color = hero_colors[color_idx % len(hero_colors)] if hero_colors else "#FFE600"
+        hid = f"hero-{index}"
+        left_pct = max(0.0, x_pct - width_pct / 2.0)
+        outline_width = float(hero_style.get("outline_width", 0) or 0)
+        hero_parts.append(
+            f'<div id="{hid}" class="clip hero-word" data-start="{_num(t0)}" data-duration="{_num(duration_hero)}">'
+            f'<div id="{hid}-in" class="hero-word-in" style="left:{_num(left_pct)}%;top:{_num(y_pct)}%;width:{_num(width_pct)}%;">'
+            f'<span id="{hid}-text" class="hero-word-text" style="font-family:{_esc(hero_font.get("family", (resolved_style.get("font") or {}).get("family", "Montserrat")))};'
+            f'font-weight:{int(hero_font.get("weight", 800))};font-size:{font_size}px;color:{_esc(color)};'
+            f'-webkit-text-stroke:{_num(outline_width)}px {_esc(hero_style.get("outline", "#000000"))};'
+            f'paint-order:stroke fill;text-shadow:{_esc(hero_style.get("glow", "none"))};">{_esc(word)}</span></div></div>'
+        )
+        cutout_parts.append(
+            f'<video id="{hid}-cutout" class="clip hero-cutout" src="{_esc(asset_rel.as_posix())}" '
+            f'data-start="{_num(t0)}" data-duration="{_num(duration_hero)}" muted playsinline data-layout-allow-occlusion></video>'
+        )
+        hero_meta.append(
+            {
+                "id": hid,
+                "start": t0,
+                "duration": duration_hero,
+                "anim": str(raw.get("anim") or hero_style.get("entrance") or "slam_scale"),
+            }
+        )
+
     fx = [f for f in _as_list(edit.get("fx")) if isinstance(f, Mapping)]
     # Heavy camera moves never overlap: keep the earliest, skip the rest.
     heavy = {"shake", "punch_zoom", "slow_push", "motion_blur"}
@@ -856,7 +948,7 @@ def build_edit_project(
     else:
         warnings.append("style font file not found; falling back to system sans-serif")
 
-    sfx_plan = _sfx_plan(edit, resolved_style, caption_meta, accepted_fx)
+    sfx_plan = _sfx_plan(edit, resolved_style, caption_meta, accepted_fx, hero_meta)
     library = AssetLibrary.load()
     sfx_html: list[str] = []
     installed_sfx: list[dict[str, Any]] = []
@@ -905,6 +997,54 @@ def build_edit_project(
     for index, seg in enumerate(segments):
         for panel in panel_meta[index]:
             js.extend(_crop_motion_js(index, panel, seg))
+
+    hero_in_dur = float(hero_style.get("in_dur", 0.32) or 0.32)
+    hero_exit_dur = float(hero_style.get("exit_dur", 0.16) or 0.16)
+    hero_parallax = float(hero_style.get("parallax_px", 0) or 0)
+    for meta in hero_meta:
+        preset = resolve_hero_preset(str(meta["anim"]))
+        start = float(meta["start"])
+        span = float(meta["duration"])
+        incoming = min(hero_in_dur if meta["anim"] == "slam_scale" else preset.in_dur, max(0.1, span * 0.45))
+        outgoing = min(hero_exit_dur if meta["anim"] == "slam_scale" else preset.out_dur, max(0.08, span * 0.25))
+        target = f"#{meta['id']}-in"
+        text_target = f"#{meta['id']}-text"
+        cutout_target = f"#{meta['id']}-cutout"
+        from_state = dict(preset.enter)
+        exit_state = {**dict(preset.exit), "duration": round(outgoing, 3), "ease": "power3.in"}
+        js.append(
+            f"tl.fromTo({json.dumps(target)}, {json.dumps(from_state, sort_keys=True)}, "
+            f"{{opacity:1,scale:1,x:0,y:0,filter:'blur(0px)',duration:{_num(incoming)},ease:{json.dumps(preset.ease)},immediateRender:false}}, {_num(start)});"
+        )
+        if hero_parallax:
+            js.append(
+                f"tl.fromTo({json.dumps(text_target)}, {{x:{_num(hero_parallax)}}}, "
+                f"{{x:{_num(-hero_parallax)},duration:{_num(span)},ease:'none',immediateRender:false}}, {_num(start)});"
+            )
+            fx_clashes = any(
+                start < float(f["t"]) + float(f.get("dur", 0.3)) and float(f["t"]) < start + span
+                for f in accepted_fx
+            )
+            seg_idx = next(
+                (i for i, s in enumerate(segments) if float(s["t0"]) <= start < float(s["t1"])),
+                0,
+            )
+            if not fx_clashes and span >= 0.4:
+                push_dur = max(0.2, span - outgoing)
+                for layer_sel in (f"#layout-{seg_idx}", cutout_target):
+                    js.append(
+                        f"tl.set({json.dumps(layer_sel)}, {{transformOrigin:'50% 42%'}}, {_num(start)});"
+                    )
+                    js.append(
+                        f"tl.fromTo({json.dumps(layer_sel)}, {{scale:1}}, "
+                        f"{{scale:1.022,duration:{_num(push_dur)},ease:'power1.out',immediateRender:false}}, {_num(start)});"
+                    )
+                    js.append(
+                        f"tl.to({json.dumps(layer_sel)}, {{scale:1,duration:{_num(outgoing)},ease:'power1.inOut'}}, {_num(start + push_dur)});"
+                    )
+        js.append(
+            f"tl.to({json.dumps(target)}, {json.dumps(exit_state, sort_keys=True)}, {_num(max(start + incoming, start + span - outgoing))});"
+        )
 
     for meta in caption_meta:
         payload = {
@@ -972,6 +1112,7 @@ def build_edit_project(
         TEXT_SHADOW=str((resolved_style.get("text") or {}).get("shadow", "none")),
         BLUR_SIGMA=float(lay.get("blur_sigma", 28)),
         BLUR_DIM=float(lay.get("blur_dim", 0.55)),
+        SUBJECT_SHADOW=str(hero_style.get("subject_shadow", "0 18px 36px rgba(0,0,0,.30)")),
     )
 
     gsap = _gsap_rel(project_dir)
@@ -986,6 +1127,8 @@ def build_edit_project(
         DURATION=_num(duration),
         FPS=resolved_fps,
         LAYOUT_HTML="\n".join(layout_parts),
+        HERO_HTML="\n".join(hero_parts),
+        CUTOUT_HTML="\n".join(cutout_parts),
         CAPTION_HTML="\n".join(caption_parts),
         AUDIO_HTML="\n".join([audio_html, *sfx_html]),
         GSAP_SRC=gsap,

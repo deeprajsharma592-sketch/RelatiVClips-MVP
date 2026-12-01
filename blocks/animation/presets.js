@@ -225,9 +225,39 @@ window.HF_ANIM = window.HF_ANIM || {};
     });
   }
 
+  var HERO_PRESETS = Object.assign(
+    {
+      slam_scale: {
+        enter: { opacity: 0, x: 0, y: 0, scale: 1.4, filter: "blur(14px)" },
+        exit: { opacity: 0, filter: "blur(8px)" },
+        inDur: 0.32,
+        outDur: 0.16,
+        ease: "expo.out",
+        emphasisScale: 1.0,
+        sfx: "hit"
+      }
+    },
+    {
+      swipe_up: TEXT_PRESETS.swipe_up,
+      swipe_down: TEXT_PRESETS.swipe_down,
+      swipe_left: TEXT_PRESETS.swipe_left,
+      swipe_right: TEXT_PRESETS.swipe_right,
+      bounce_scale: TEXT_PRESETS.bounce_scale,
+      blur_scale: TEXT_PRESETS.blur_scale
+    }
+  );
+
+  function heroPresetFor(name) {
+    var key = String(name || "").toLowerCase();
+    key = ALIASES[key] || key;
+    return HERO_PRESETS[key] || HERO_PRESETS.slam_scale;
+  }
+
   window.HF_ANIM.TEXT_PRESETS = TEXT_PRESETS;
+  window.HF_ANIM.HERO_PRESETS = HERO_PRESETS;
   window.HF_ANIM.ORDER = ORDER;
   window.HF_ANIM.presetFor = presetFor;
+  window.HF_ANIM.heroPresetFor = heroPresetFor;
   window.HF_ANIM.presetName = presetName;
   window.HF_ANIM.animateGroup = animateGroup;
   window.HF_ANIM.applyEmphasis = applyEmphasis;

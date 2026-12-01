@@ -39,6 +39,15 @@ CaptionAnim = Literal[
     "blur_scale",
     "pop",
 ]
+HeroAnim = Literal[
+    "slam_scale",
+    "swipe_up",
+    "swipe_down",
+    "swipe_left",
+    "swipe_right",
+    "bounce_scale",
+    "blur_scale",
+]
 FxType = Literal["shake", "punch_zoom"]
 
 LAYOUT_TYPES: tuple[str, ...] = (
@@ -55,6 +64,15 @@ CAPTION_ANIMS: tuple[str, ...] = (
     "bounce_scale",
     "blur_scale",
     "pop",
+)
+HERO_ANIMS: tuple[str, ...] = (
+    "slam_scale",
+    "swipe_up",
+    "swipe_down",
+    "swipe_left",
+    "swipe_right",
+    "bounce_scale",
+    "blur_scale",
 )
 FX_TYPES: tuple[str, ...] = ("shake", "punch_zoom")
 
@@ -137,6 +155,58 @@ class Caption(EditModel):
     style: Optional[str] = None
 
 
+class MatteQC(EditModel):
+    """Measured gate for one selectively-matted range."""
+
+    accepted: bool = False
+    reason: str = "not_processed"
+    mean_iou: Optional[float] = Field(default=None, ge=0, le=1)
+    min_iou: Optional[float] = Field(default=None, ge=0, le=1)
+    mean_area_ratio: Optional[float] = Field(default=None, ge=0, le=1)
+    edge_touch_ratio: Optional[float] = Field(default=None, ge=0, le=1)
+    side_top_edge_ratio: Optional[float] = Field(default=None, ge=0, le=1)
+    face_coverage: Optional[float] = Field(default=None, ge=0, le=1)
+    mask_to_face_ratio: Optional[float] = Field(default=None, ge=0)
+    model: Optional[str] = None
+    sampled_frames: int = Field(default=0, ge=0)
+    processing_seconds: float = Field(default=0.0, ge=0)
+
+
+class MatteRange(EditModel):
+    """Cached alpha artefacts for a hero-word interval.
+
+    Failed ranges remain in the document with ``enabled=false`` and a QC
+    reason, allowing the UI to explain the quiet caption fallback without
+    inventing an asset path.
+    """
+
+    t0: float = Field(ge=0)
+    t1: float = Field(gt=0)
+    enabled: bool = True
+    matte_path: Optional[str] = None
+    cutout_path: Optional[str] = None
+    proxy_path: Optional[str] = None
+    content_hash: Optional[str] = Field(default=None, pattern=CONTENT_HASH)
+    qc: MatteQC = Field(default_factory=MatteQC)
+
+
+class HeroText(EditModel):
+    """One transcript-aligned hero word placed behind the subject."""
+
+    t0: float = Field(ge=0)
+    t1: float = Field(gt=0)
+    word: str = Field(min_length=1, max_length=32)
+    anim: HeroAnim
+    color_idx: int = Field(default=0, ge=0)
+    enabled: bool = True
+    # Placement is computed after selection. Defaults keep the LLM response
+    # exactly the five requested fields while giving both renderers one plan.
+    x_pct: float = Field(default=50.0, ge=5, le=95)
+    y_pct: float = Field(default=35.0, ge=10, le=62)
+    width_pct: float = Field(default=90.0, ge=40, le=95)
+    occlusion: Optional[float] = Field(default=None, ge=0, le=1)
+
+
 class Fx(EditModel):
     t: float = Field(ge=0)
     type: FxType
@@ -179,6 +249,8 @@ class EditDocument(EditModel):
     source: Source
     layout_segments: List[LayoutSegment] = Field(min_length=1)
     captions: List[Caption] = Field(default_factory=list)
+    matte_ranges: List[MatteRange] = Field(default_factory=list)
+    hero_text: List[HeroText] = Field(default_factory=list)
     fx: List[Fx] = Field(default_factory=list)
     sfx: List[Sfx] = Field(default_factory=list)
     # Additive, announced by Agent 1: dwell/drop reasons from the layout engine.
@@ -543,6 +615,75 @@ def _caption_errors(doc: Mapping[str, Any], errors: list[str]) -> None:
                     )
 
 
+def _text_behind_errors(doc: Mapping[str, Any], errors: list[str]) -> None:
+    duration = _num(doc.get("duration"))
+    segments = doc.get("layout_segments")
+    heroes = doc.get("hero_text")
+    mattes = doc.get("matte_ranges")
+
+    def single_face_covers(t0: float, t1: float) -> bool:
+        if not isinstance(segments, list):
+            return False
+        cursor = t0
+        for segment in segments:
+            if not isinstance(segment, Mapping) or segment.get("type") != "single_face":
+                continue
+            start, end = _num(segment.get("t0")), _num(segment.get("t1"))
+            if start is None or end is None:
+                continue
+            if start <= cursor + EPS and end > cursor:
+                cursor = min(t1, end)
+                if cursor >= t1 - EPS:
+                    return True
+        return False
+
+    if isinstance(mattes, list):
+        previous_end: Optional[float] = None
+        for index, matte in enumerate(mattes):
+            if not isinstance(matte, Mapping):
+                continue
+            base = f"$.matte_ranges[{index}]"
+            t0, t1 = _num(matte.get("t0")), _num(matte.get("t1"))
+            if t0 is None or t1 is None:
+                continue
+            if t1 <= t0:
+                errors.append(f"{base}.t1: must be greater than t0 ({t0:g}) (got {t1:g})")
+            if duration is not None and t1 > duration + EPS:
+                errors.append(f"{base}.t1: {t1:g} is past duration ({duration:g})")
+            if previous_end is not None and t0 < previous_end - EPS:
+                errors.append(f"{base}.t0: matte ranges must not overlap")
+            previous_end = max(previous_end or t1, t1)
+            if matte.get("enabled") and not single_face_covers(t0, t1):
+                errors.append(f"{base}: enabled matte ranges require single_face layout coverage")
+            qc = matte.get("qc")
+            if matte.get("enabled") and isinstance(qc, Mapping) and not qc.get("accepted"):
+                errors.append(f"{base}.qc.accepted: enabled matte range must pass QC")
+            if matte.get("enabled") and not matte.get("cutout_path"):
+                errors.append(f"{base}.cutout_path: enabled matte range needs an alpha cutout")
+
+    if isinstance(heroes, list):
+        previous_start: Optional[float] = None
+        for index, hero in enumerate(heroes):
+            if not isinstance(hero, Mapping):
+                continue
+            base = f"$.hero_text[{index}]"
+            t0, t1 = _num(hero.get("t0")), _num(hero.get("t1"))
+            word = str(hero.get("word") or "").strip()
+            if len(word.split()) > 2:
+                errors.append(f"{base}.word: hero text must contain one word (two maximum)")
+            if t0 is None or t1 is None:
+                continue
+            if t1 <= t0:
+                errors.append(f"{base}.t1: must be greater than t0 ({t0:g}) (got {t1:g})")
+            if duration is not None and t1 > duration + EPS:
+                errors.append(f"{base}.t1: {t1:g} is past duration ({duration:g})")
+            if hero.get("enabled") and not single_face_covers(t0, t1):
+                errors.append(f"{base}: enabled hero text requires single_face layout coverage")
+            if previous_start is not None and t0 < previous_start - EPS:
+                errors.append(f"{base}.t0: hero_text must be ordered by start time")
+            previous_start = t0
+
+
 def _fx_errors(doc: Mapping[str, Any], errors: list[str]) -> None:
     duration = _num(doc.get("duration"))
     fx = doc.get("fx")
@@ -628,6 +769,7 @@ def edit_semantic_errors(doc: Mapping[str, Any]) -> list[str]:
             if isinstance(segment, Mapping):
                 _crop_errors(segment, index, errors)
     _caption_errors(doc, errors)
+    _text_behind_errors(doc, errors)
     _fx_errors(doc, errors)
     _sfx_errors(doc, errors)
     # Preserve first occurrence order, drop duplicates.
@@ -738,12 +880,17 @@ __all__ = [
     "EDIT_SCHEMA_VERSION",
     "EditDocument",
     "EditModel",
+    "HERO_ANIMS",
+    "HeroAnim",
+    "HeroText",
     "EditValidationError",
     "Fx",
     "FxType",
     "LAYOUT_TYPES",
     "LayoutSegment",
     "LayoutType",
+    "MatteQC",
+    "MatteRange",
     "Keyframe",
     "Meta",
     "MetaHashes",
