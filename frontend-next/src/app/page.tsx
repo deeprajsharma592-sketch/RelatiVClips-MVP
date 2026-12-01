@@ -2,7 +2,7 @@
 
 import FloatingAirship from "@/components/FloatingAirship";
 import HeroStudio from "@/components/HeroStudio";
-import TasteTimeline from "@/components/TasteTimeline";
+import TasteVideo from "@/components/TasteVideo";
 import StickyInputBar from "@/components/StickyInputBar";
 import SolutionsSection from "@/components/SolutionsSection";
 import StudioTower from "@/components/StudioTower";
@@ -29,7 +29,7 @@ export default function HomePage() {
       {/* ── HERO: Kinetic Long-Form In -> Short-Form Out (Client Spec) ── */}
       <HeroStudio />
 
-      <TasteTimeline />
+      <TasteVideo />
 
       {/* ── SECTION: SOLUTIONS FOR EVERY CREATOR & TEAM ── */}
       <SolutionsSection />
