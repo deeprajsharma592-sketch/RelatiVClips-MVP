@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Bell, ExternalLink, Zap } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
+import { getAccountPlan } from "@/lib/account-plan";
 import { useAuth } from "@/lib/AuthContext";
 
 
@@ -28,7 +29,8 @@ const updates = [
 ];
 
 export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const isFree = !loading && !user?.profile_pending && getAccountPlan(user?.plan_tier)?.isFree;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const panelId = useId();
   const panelRef = useRef<HTMLElement>(null);
@@ -60,7 +62,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
     <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-black/55 backdrop-blur-xl">
       <div className="flex min-h-14 items-center gap-3 px-4 py-2 lg:px-7">
         <div className="flex items-center gap-3 lg:hidden"><BrandLogo iconWidth={28} wordmarkClassName="text-sm font-semibold text-white" /></div>
-        <div className="hidden min-w-0 flex-1 items-center justify-center gap-3 px-2 text-center sm:flex lg:gap-5">
+        {isFree && <div className="hidden min-w-0 flex-1 items-center justify-center gap-3 px-2 text-center sm:flex lg:gap-5">
           <span className="min-w-0 text-base font-medium leading-snug text-zinc-200 lg:text-lg">Export without watermarks and keep every clip on-brand.</span>
           <button
             type="button"
@@ -69,7 +71,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
           >
             View plans
           </button>
-        </div>
+        </div>}
         <div className="relative ml-auto flex shrink-0 items-center gap-2 sm:pl-4">
           <button
             ref={bellRef}
@@ -102,7 +104,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
             </div>
           </section>
           <span className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-white"><Zap size={13} className="fill-[#E7B84B] text-[#E7B84B]" />{user && !user.profile_pending ? user.credit_balance : "—"}</span>
-          <button onClick={onOpenUpgrade} className="h-8 rounded-md border border-white/[0.08] bg-[#242529] px-3 text-xs font-medium text-white hover:bg-[#2d2e32]">Add credits</button>
+          {isFree && <button onClick={onOpenUpgrade} className="h-8 rounded-md border border-white/[0.08] bg-[#242529] px-3 text-xs font-medium text-white hover:bg-[#2d2e32]">Add credits</button>}
         </div>
       </div>
     </header>

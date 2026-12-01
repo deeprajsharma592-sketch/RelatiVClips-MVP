@@ -6,6 +6,7 @@ import {
   Home, FolderOpen, Calendar, BarChart2, Share2, Zap, HelpCircle,
   Key, Layers, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound,
 } from "lucide-react";
+import { getAccountPlan } from "@/lib/account-plan";
 import { useAuth } from "@/lib/AuthContext";
 import BrandLogo from "@/components/BrandLogo";
 
@@ -33,6 +34,7 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
   const [collapsed, setCollapsed] = useState(false);
   const ToggleIcon = collapsed ? ChevronsRight : ChevronsLeft;
   const name = user?.name || "Creator";
+  const plan = user?.profile_pending ? null : getAccountPlan(user?.plan_tier);
   const initial = name.charAt(0).toUpperCase();
 
   const group = (label: string, items: NavItem[]) => (
@@ -89,6 +91,7 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
             <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[#111214] text-base font-bold text-white">{initial}</span>
             <span className={collapsed ? "sr-only" : "min-w-0 flex-1"}>
               <span className="block truncate text-base font-bold text-white">{name}</span>
+              {plan && !plan.isFree && <span className="block truncate text-xs text-zinc-400">{plan.name}</span>}
             </span>
             {!collapsed && <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-zinc-400 rotate-180 transition-transform group-open/profile:rotate-0" />}
           </summary>
