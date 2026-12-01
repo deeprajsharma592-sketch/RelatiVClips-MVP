@@ -519,7 +519,14 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
 
         style_name = clip.get("style_name") or "hormozi"
         style_payload = clip.get("style") if isinstance(clip.get("style"), dict) else {}
-        style_name = style_payload.get("preset") or style_name
+        # The product's caption preset ("impact", "studio", …) is not a motion
+        # style. Only honour it when a matching templates/<name>/style.json
+        # exists; otherwise the edit document renders in Hormozi.
+        from composer.style import available_styles
+
+        preset = style_payload.get("preset")
+        if preset and preset in available_styles():
+            style_name = preset
         built = build_edit_project(
             edit_document,
             load_style(style_name),
