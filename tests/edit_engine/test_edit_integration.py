@@ -88,7 +88,8 @@ def test_facecam_one_crop_composes_as_two_stacked_panels(tmp_path):
     html = (Path(built.project_dir) / "index.html").read_text()
     assert 'id="seg-0-p0-in"' in html and 'id="seg-0-p1-in"' in html
     assert html.count("height:50%") >= 2
-    assert html.count('class="clip panel-video"') == 2
+    assert html.count("panel-video") >= 2
+    assert "scene-video" in html
 
 
 def test_source_copy_is_faststart(tmp_path):

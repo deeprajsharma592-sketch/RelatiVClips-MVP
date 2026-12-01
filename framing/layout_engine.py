@@ -172,7 +172,13 @@ def _classify(
         # music video / wide shot is not a facecam, however cornered it is.
         speed = _centre_speed(trk, t, 0.6)
         stable = speed <= facecam_speed_frac * src_w
-        if landscape and area_frac <= facecam_area and _corner_face(box, src_w, src_h) and stable:
+        if (
+            bool(_cfg(config, "layout", "facecam_stack_enabled", False))
+            and landscape
+            and area_frac <= facecam_area
+            and _corner_face(box, src_w, src_h)
+            and stable
+        ):
             return "facecam_stack", [int(trk["track_id"])], "corner_facecam"
         return "single_face", [int(trk["track_id"])], "one_face"
 

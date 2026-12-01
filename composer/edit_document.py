@@ -58,8 +58,9 @@ _LAYOUT_CSS = """
   #stage { position: absolute; inset: 0; transform-origin: 50% 50%; }
   .layout-seg { position: absolute; inset: 0; overflow: hidden; }
   .layout-panel { position: absolute; overflow: hidden; background: transparent; }
-  .panel-inner { position: absolute; inset: 0; transform-origin: 50% 50%; will-change: transform; }
-  .panel-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .panel-inner { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; will-change: transform; }
+  .panel-video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: fill; }
+  .scene-video { width: 100%; height: 100%; object-fit: contain; }
   .blur-bg { position: absolute; inset: 0; overflow: hidden; }
   .blur-bg .panel-inner {
     filter: blur(${BLUR_SIGMA}px) brightness(${BLUR_DIM});
@@ -68,7 +69,7 @@ _LAYOUT_CSS = """
   }
   .blur-bg .panel-video { width: 100%; height: 100%; object-fit: cover; }
   .blur-fg { position: absolute; inset: 0; }
-  .blur-fg .panel-video { object-fit: contain; }
+  .blur-fg .panel-video { width: 100%; height: auto; top: 50%; transform: translateY(-50%); object-fit: fill; }
   .panel-dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, rgba(0,0,0,0) 35%, rgba(0,0,0,.42) 100%); }
   .demo-bg {
     position: absolute; inset: 0;
@@ -321,16 +322,41 @@ def _keyframes(crop: Mapping[str, Any], fallback: Sequence[float]) -> list[dict[
     return frames
 
 
+def _panel_scale(panel_w: float, panel_h: float, src_w: float, src_h: float, frame: Mapping[str, float]) -> float:
+    """Display scale for a crop, capped so the video layer stays <=4096 px."""
+    w = max(0.01, float(frame["w"]))
+    return min(
+        panel_w / max(1.0, w * src_w),
+        4096.0 / max(1.0, src_w),
+        4096.0 / max(1.0, src_h),
+    )
+
+
 def _panel_transform(
-    frame: Mapping[str, float], panel_w: float = CANVAS_W, panel_h: float = CANVAS_H
+    frame: Mapping[str, float],
+    base: Mapping[str, float],
+    panel_w: float,
+    panel_h: float,
+    src_w: float,
+    src_h: float,
 ) -> tuple[float, float, float]:
+    """Map a normalised crop onto a panel with the full source as the layer.
+
+    The video element is the full source at ``k0`` px per source pixel (chosen
+    from the first keyframe), then scaled/translated per keyframe. ``k`` is
+    capped so the layer never exceeds Chrome's 4096 px texture limit; a larger
+    layer paints black. Crops that would exceed the cap leave a small centred
+    gap instead of failing.
+    """
+    k0 = _panel_scale(panel_w, panel_h, src_w, src_h, base)
+    k = _panel_scale(panel_w, panel_h, src_w, src_h, frame)
+    scale = k / max(1e-6, k0)
     w = max(0.01, float(frame["w"]))
     h = max(0.01, float(frame["h"]))
-    scale = max(1.0 / w, 1.0 / h)
-    cx = float(frame["x"]) + w / 2.0
-    cy = float(frame["y"]) + h / 2.0
-    tx = (0.5 - cx) * panel_w * scale
-    ty = (0.5 - cy) * panel_h * scale
+    disp_w = w * src_w * k
+    disp_h = h * src_h * k
+    tx = -float(frame["x"]) * src_w * k + (panel_w - disp_w) / 2.0
+    ty = -float(frame["y"]) * src_h * k + (panel_h - disp_h) / 2.0
     return tx, ty, scale
 
 
@@ -359,6 +385,8 @@ def _panel_html(
     role: str = "main",
     video_duration: float = 0.0,
     video_start: float = 0.0,
+    src_w: float = CANVAS_W,
+    src_h: float = CANVAS_H,
 ) -> str:
     ident = f"seg-{seg_index}-p{panel_index}"
     if role == "corner":
@@ -375,15 +403,23 @@ def _panel_html(
 
     # HyperFrames times the media element itself, never a wrapper. Each panel
     # video is the timed .clip; .panel-inner only carries the crop transform.
+    scene_roles = {"scene_top", "scene_bottom"}
+    video_class = "clip panel-video scene-video" if role in scene_roles else "clip panel-video"
+    video_style = ""
+    if role not in scene_roles and role not in {"blur-bg", "blur-fg"}:
+        base = _keyframes(crop, fallback)[0]
+        base_pw, base_ph = _panel_dims(kind, panel_index, role)
+        k0 = _panel_scale(base_pw, base_ph, src_w, src_h, base)
+        video_style = f' style="width:{_num(src_w * k0)}px;height:{_num(src_h * k0)}px"'
     if video_src:
         video = (
-            f'<video id="{ident}-video" class="clip panel-video" src="{_esc(video_src)}" '
+            f'<video id="{ident}-video" class="{video_class}"{video_style} src="{_esc(video_src)}" '
             f'data-start="{_num(video_start)}" data-duration="{_num(video_duration)}" '
             f'muted playsinline></video>'
         )
     else:
         video = (
-            f'<div id="{ident}-video" class="clip panel-video demo-bg" '
+            f'<div id="{ident}-video" class="{video_class} demo-bg"{video_style} '
             f'data-start="{_num(video_start)}" data-duration="{_num(video_duration)}">'
             f'<div class="demo-grid"></div></div>'
         )
@@ -412,6 +448,8 @@ def _layout_segment_html(
     style: Mapping[str, Any],
     fade: float,
     extend: bool = False,
+    src_w: float = CANVAS_W,
+    src_h: float = CANVAS_H,
 ) -> tuple[str, list[dict[str, Any]]]:
     kind = str(seg["type"])
     t0, t1 = float(seg["t0"]), float(seg["t1"])
@@ -441,16 +479,16 @@ def _layout_segment_html(
         panels.append(
             _panel_html(
                 seg_index=index, panel_index=0, crop=fg_crop, kind=kind,
-                video_src=video_src, style=style, fallback=(0.0, 0.0, 1.0, 1.0), role="blur-bg", video_duration=clip_duration, video_start=t0,
+                video_src=video_src, style=style, fallback=(0.0, 0.0, 1.0, 1.0), role="blur-bg", video_duration=clip_duration, video_start=t0, src_w=src_w, src_h=src_h,
             )
         )
         panels.append(
             _panel_html(
                 seg_index=index, panel_index=1, crop=fg_crop, kind=kind,
-                video_src=video_src, style=style, fallback=(0.0, 0.0, 1.0, 1.0), role="blur-fg", video_duration=clip_duration, video_start=t0,
+                video_src=video_src, style=style, fallback=(0.0, 0.0, 1.0, 1.0), role="blur-fg", video_duration=clip_duration, video_start=t0, src_w=src_w, src_h=src_h,
             )
         )
-        panel_meta.append({"id": f"seg-{index}-p1-in", "panel": 1, "keyframes": _keyframes(fg_crop, (0, 0, 1, 1)), "w": CANVAS_W, "h": CANVAS_H})
+        panel_meta.append({"id": f"seg-{index}-p1-in", "panel": 1, "keyframes": _keyframes(fg_crop, (0, 0, 1, 1)), "w": CANVAS_W, "h": CANVAS_H, "src_w": src_w, "src_h": src_h, "full": True})
         specs = []
     else:
         specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0))]
@@ -459,7 +497,7 @@ def _layout_segment_html(
         panels.append(
             _panel_html(
                 seg_index=index, panel_index=panel_index, crop=crop, kind=kind,
-                video_src=video_src, style=style, fallback=fallback, role=role, video_duration=clip_duration, video_start=t0,
+                video_src=video_src, style=style, fallback=fallback, role=role, video_duration=clip_duration, video_start=t0, src_w=src_w, src_h=src_h,
             )
         )
         panel_meta.append(
@@ -469,6 +507,10 @@ def _layout_segment_html(
                 "keyframes": _keyframes(crop, fallback),
                 "w": _panel_dims(kind, panel_index, role)[0],
                 "h": _panel_dims(kind, panel_index, role)[1],
+                "src_w": src_w,
+                "src_h": src_h,
+                "base": _keyframes(crop, fallback)[0],
+                "full": role in {"scene_top", "scene_bottom"},
             }
         )
 
@@ -553,20 +595,25 @@ def _caption_html(
 
 
 def _crop_motion_js(seg_index: int, panel_meta: Mapping[str, Any], seg: Mapping[str, Any]) -> list[str]:
+    if panel_meta.get("full"):
+        return []
     frames = panel_meta.get("keyframes") or []
     if not frames:
         return []
     panel_w = float(panel_meta.get("w") or CANVAS_W)
     panel_h = float(panel_meta.get("h") or CANVAS_H)
+    src_w = float(panel_meta.get("src_w") or CANVAS_W)
+    src_h = float(panel_meta.get("src_h") or CANVAS_H)
+    base = panel_meta.get("base") or frames[0]
     sel = "#" + str(panel_meta["id"])
-    tx, ty, scale = _panel_transform(frames[0], panel_w, panel_h)
+    tx, ty, scale = _panel_transform(frames[0], base, panel_w, panel_h, src_w, src_h)
     out = [
         f"tl.set({json.dumps(sel)}, {{x:{_num(tx)}, y:{_num(ty)}, scale:{_num(scale)}}}, {_num(float(seg['t0']))});"
     ]
     for prev, nxt in zip(frames, frames[1:]):
         if float(nxt["t"]) <= float(prev["t"]):
             continue
-        tx, ty, scale = _panel_transform(nxt, panel_w, panel_h)
+        tx, ty, scale = _panel_transform(nxt, base, panel_w, panel_h, src_w, src_h)
         dur = max(0.05, float(nxt["t"]) - float(prev["t"]))
         out.append(
             f"tl.to({json.dumps(sel)}, {{x:{_num(tx)}, y:{_num(ty)}, scale:{_num(scale)}, "
@@ -720,7 +767,14 @@ def build_edit_project(
     _write_project_files(project_dir, clip_id)
 
     video_src: str | None = None
+    src_w, src_h = CANVAS_W, CANVAS_H
     if src is not None:
+        try:
+            probed_w, probed_h = media.video_size(src)
+            if probed_w > 0 and probed_h > 0:
+                src_w, src_h = probed_w, probed_h
+        except media.MediaError:
+            pass
         video_src = copy_source_video(src, project_dir, name=CLIP_NAME)
         try:
             has_audio = media.has_audio(src)
@@ -746,7 +800,7 @@ def build_edit_project(
     for index, seg in enumerate(segments):
         part, panels = _layout_segment_html(
             index, seg, duration=duration, video_src=video_src, style=resolved_style, fade=fade,
-            extend=index < len(segments) - 1,
+            extend=index < len(segments) - 1, src_w=src_w, src_h=src_h,
         )
         layout_parts.append(part)
         panel_meta.append(panels)

@@ -54,6 +54,7 @@ layout:
   switch_lead_s: 0.12
   snap_to_word_boundary: true
   transition: hard_cut # hard_cut | crossfade_4f
+  facecam_stack_enabled: false # optional phase 2: only when a producer opts in
   facecam_max_area_frac: 0.08 # corner facecam panel threshold (132px inset in 640x360 ~= 3.2%)
   facecam_max_speed_frac: 0.05 # a facecam overlay is static: <= 5% of frame width per second
   active_speaker_margin: 1.8 # 3+ faces: mouth-motion lead needed to pick a speaker
