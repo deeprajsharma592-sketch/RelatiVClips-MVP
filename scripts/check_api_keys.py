@@ -3,7 +3,7 @@
 
 Usage (local or over SSH on the server):
 
-    cd ~/relativ\ server
+    cd "~/relativ server"
     ./venv/bin/python scripts/check_api_keys.py
     # or
     .venv_edit/bin/python scripts/check_api_keys.py
@@ -132,9 +132,9 @@ def main() -> int:
     judge_base = env("EDIT_JUDGE_BASE_URL", "JARVISLABS_BASE_URL", default="https://models.jarvislabs.net/v1")
     judge_key = env("EDIT_JUDGE_API_KEY", "JARVISLABS_API_KEY")
     judge_model = env("EDIT_JUDGE_MODEL", default="deepseek-v4.1-flash-1017")
-    if judge_key and not (judge_key == edit_key and judge_base == edit_base and judge_model == edit_model):
+    if judge_key:
         checks.append(check_openai_compatible("edit-judge", judge_base, judge_key, judge_model))
-    elif not judge_key:
+    else:
         skipped.append("edit-judge (EDIT_JUDGE_API_KEY)")
 
     jarvis_key = env("JARVISLABS_API_KEY")

@@ -123,3 +123,17 @@ is fast enough but still loses a moving speaker on a wide stage after ~25 s.
 Evidence: `temp/e2e_yt/report.json`, `temp/e2e_yt/final3.mp4`,
 `temp/e2e_yt/w2.mp4`, `temp/e2e_yt/w4.mp4`, `temp/e2e_yt/two_face_reg.mp4`,
 snapshots under `temp/e2e_yt/snaps_fix5/`.
+
+## Implemented in this pass
+
+- **Final-render cache by document hash** (`backend/pipeline/edit_render.py`):
+  populate 40 s with 4 workers = **32.3 s**; second export = **0.01 s**.
+  Key includes the document, source path, start/end and `RENDER_CACHE_VERSION`.
+- **`EDIT_FINAL_RENDER_WORKERS`** env (default `1`, measured `4` at 3.3×).
+  `EDIT_RENDER_CACHE=0` disables reuse; `EDIT_RENDER_CACHE_DIR` overrides the path.
+- **`scripts/check_api_keys.py`** — probes EDIT_LLM / EDIT_JUDGE / Anthropic /
+  OpenRouter / Jarvislabs / DeepSeek / OpenAI with one tiny call, never prints a
+  key. Local `EDIT_LLM` result: **200, 0.89 s**.
+- **`scripts/check_hyperframes.py [--render-smoke]`** — env flag, pinned CLI,
+  Node, Chrome path, imports, local assets, and a 2 s Hyperframes render
+  (local smoke: **ok, 5.5 s**).

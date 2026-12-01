@@ -98,3 +98,25 @@ def test_source_copy_is_faststart(tmp_path):
     moov, mdat = data.find(b"moov"), data.find(b"mdat")
     assert moov >= 0 and mdat >= 0
     assert moov < mdat, "moov must precede mdat or Hyperframes captures black frames"
+
+
+def test_render_cache_reuses_unchanged_document(tmp_path, monkeypatch):
+    from backend.pipeline import edit_render
+
+    monkeypatch.setenv("EDIT_RENDER_CACHE_DIR", str(tmp_path / "render_cache"))
+    monkeypatch.setenv("EDIT_RENDER_CACHE", "1")
+    calls = {"n": 0}
+
+    def fake_render(document, *, source_path, start, end, output, run_id, workers=1):
+        calls["n"] += 1
+        Path(output).write_bytes(b"rendered" * 1024)
+        return Path(output)
+
+    monkeypatch.setattr(edit_render, "_render_with_edit_document", fake_render)
+    doc = {"clip_id": "cache", "duration": 2.0, "source": {"path": "/tmp/source.mp4", "sha256": "b" * 64}}
+    first = edit_render.render_final_mp4(doc, source_path="/tmp/source.mp4", start=0.0, end=2.0, output_path=tmp_path / "a.mp4")
+    second = edit_render.render_final_mp4(doc, source_path="/tmp/source.mp4", start=0.0, end=2.0, output_path=tmp_path / "b.mp4")
+    assert calls["n"] == 1
+    assert first.read_bytes() == second.read_bytes()
+    edit_render.render_final_mp4(doc, source_path="/tmp/source.mp4", start=0.0, end=2.0, output_path=tmp_path / "c.mp4", use_cache=False)
+    assert calls["n"] == 2
