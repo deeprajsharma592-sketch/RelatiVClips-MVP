@@ -213,8 +213,9 @@ window.HF_ANIM = window.HF_ANIM || {};
     var emphasis = (meta && meta.emphasis) || [];
     if (!emphasis.length || !color) return;
     groups.forEach(function (group) {
+      var active = (group.emphasis && group.emphasis.length) ? group.emphasis : emphasis;
       (group.words || []).forEach(function (word, wordIndex) {
-        if (emphasis.indexOf(wordIndex) < 0) return;
+        if (active.indexOf(wordIndex) < 0) return;
         var sel = "#" + word.id;
         var start = Number(word.start || group.start || 0);
         var end = Number(word.end || (start + 0.2));

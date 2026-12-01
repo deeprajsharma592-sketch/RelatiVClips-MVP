@@ -103,7 +103,7 @@ def build_contact_sheet(edit: dict, style: dict, out_png: Path, workdir: Path) -
     rows = []
     for index, name in enumerate(TEXT_PRESETS):
         start = index * SLOT + LEAD
-        timestamps = (start + 0.03, start + 0.62, start + 1.0)
+        timestamps = (start + 0.03, start + 0.62, start + 0.88)
         frames = [_frame(mp4, ts) for ts in timestamps]
         row = np.hstack([_labelled(name, FRAME_H), *frames])
         rows.append(row)

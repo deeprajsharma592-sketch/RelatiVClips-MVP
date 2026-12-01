@@ -456,7 +456,6 @@ def _layout_segment_html(
         specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0))]
 
     for panel_index, (crop, role, fallback) in enumerate(specs):
-        panel_index = panel_index
         panels.append(
             _panel_html(
                 seg_index=index, panel_index=panel_index, crop=crop, kind=kind,
@@ -897,7 +896,6 @@ def build_edit_project(
 
     anim_js = "\n".join(
         [
-            blocks.load_shared_anim(),
             blocks.load_anim("caption_style"),
             blocks.load_anim("shake"),
             blocks.load_anim("zoom"),
