@@ -51,3 +51,59 @@ compatible path in that case.
 - No third-party caption/animation code was copied; all seven presets live in
   `composer/presets.py` (Python metadata) and
   `blocks/animation/presets.js` (GSAP runtime).
+
+---
+
+# OSS decisions — text behind head
+
+Date: 2026-12-01 · Scope: the text-behind-head survey requested before feature
+implementation. Checks below were made against the linked upstream sources on
+this date. A repository licence was not assumed to cover separately hosted
+weights unless the upstream project said that it did.
+
+## Skills and registry survey
+
+| Candidate | Verification | Decision |
+|---|---|---|
+| HyperFrames `embedded-captions` / `motion-graphics` skills | The `heygen-com/hyperframes` `skills/` tree was queried through the GitHub API. Neither name exists in the published tree; caption and motion guidance currently lives in `hyperframes/references/captions.md`, `motion.md`, and the registry. | No missing package is fabricated or installed. Use the installed core skills and registry at the pinned CLI version. |
+| HyperFrames registry | `0.9.104 catalog` returned 448 searchable items. Relevant results included `caption-parallax-layers` (behind-subject 3D text), `mk-emphasis-type` (oversized background word), `per-word-rise`, `blur-in`, and `freeze-frame-dressing`. | Use the motion ideas, not the source wholesale: the product needs 1080×1920, edit.json-driven timing, its existing local font/SFX assets, QC fallback, and an alpha cutout tied to cached matte ranges. `caption-parallax-layers` is the closest visual reference. |
+| Community `camera-3d-captions` | `npx skills find "camera 3d captions"` resolved `heygen-com/hyperframes-community-skills@camera-3d-captions`; the GitHub repository reports Apache-2.0. Its description explicitly includes hero words behind a speaker through an alpha matte. | Reference only. It covers 3D camera moves and rings that are out of scope. No source is copied. |
+| GreenSock `greensock/gsap-skills` | `npx skills add greensock/gsap-skills --all -a codex -y` installed eight local, gitignored skills. Upstream `LICENSE` is MIT. The runtime remains the already-pinned local GSAP `3.15.1`; installing instructions did not alter product dependencies. | Keep the skills as agent guidance only. Continue to use one paused, seekable GSAP timeline; transform/opacity/filter only; no clock or unseeded randomness. |
+| Zinc | Searches of GitHub repositories and public web results for a uniquely identifiable “Zinc” text-behind-person implementation did not resolve a source repository or licence from the name supplied in the task. | Treat Zinc as a visual reference only. Do not copy code/assets or add a dependency until an exact source and licence are supplied. |
+
+## Matting candidates: code and weights
+
+| Candidate | Code licence | Weight licence evidence | Hosted-SaaS decision |
+|---|---|---|---|
+| MediaPipe Selfie Segmentation | Apache-2.0 (`google-ai-edge/mediapipe/LICENSE`) | The selfie segmentation graphs/model loader are distributed in the Apache-2.0 MediaPipe repository and no narrower model licence is declared there. Production already pins `mediapipe>=0.10.14,<0.10.20`. | **Primary optional backend.** It is the smallest integration and compatible with the product licence. Python 3.14 has no reliable wheel in the local edit venv, so absence of the runtime must produce a QC fallback, not a broken render. Production Python must stay on a supported MediaPipe wheel. |
+| MODNet | Apache-2.0 | Its README states: “The code, models, and demos in this repository … are released under the Apache License 2.0.” | Permissive backup candidate. Not selected for this iteration because it is frame-based and would require explicit temporal smoothing and another runtime/weight download. |
+| Robust Video Matting (RVM) | GPL-3.0 (`PeterL1n/RobustVideoMatting/LICENSE`) | The README announces the source and pretrained models together and says the code was re-released under GPL-3.0; it provides no permissive exception for the published weights. | **Rejected.** Do not ship its code, runtime integration, converted weights, or published checkpoints in RelatiV’s hosted SaaS. |
+| SAM 2 / SAM 2.1 | Apache-2.0 | The upstream README explicitly says the model checkpoints, demo code, and training code are Apache-2.0; the Hugging Face `facebook/sam2.1-hiera-tiny` model card also reports `apache-2.0`. | Permissive hard-case candidate, but not the default: it is substantially heavier and prompt/tracking orchestration is unnecessary for normal single-speaker clips. A future opt-in GPU worker may use it after profiling. |
+
+Sources checked:
+
+- `https://github.com/google-ai-edge/mediapipe` (`LICENSE`, selfie segmentation tree)
+- `https://github.com/ZHKKKe/MODNet` (`LICENSE`, README licence section)
+- `https://github.com/PeterL1n/RobustVideoMatting` (`LICENSE`, README release note)
+- `https://github.com/facebookresearch/sam2` (`LICENSE`, README model/licence section)
+- `https://huggingface.co/facebook/sam2.1-hiera-tiny`
+- `https://github.com/greensock/gsap-skills` (`LICENSE`)
+- `https://github.com/heygen-com/hyperframes-community-skills`
+
+## Architecture decision before implementation
+
+- Use **browser/HyperFrames sandwich compositing** for both preview and final:
+  base cropped video → hero word → VP9-alpha cutout video. The alpha asset is
+  a deterministic cached stage output and both video layers share the same
+  composition time. This keeps preview and final stacking equivalent.
+- Safari/iOS cannot be assumed to decode VP9-alpha WebM. The browser preview
+  feature-detects WebM support and quietly omits the cutout/hero effect when it
+  is unavailable; final rendering still uses Chromium/HyperFrames and is not
+  degraded.
+- Matte only accepted `hero_text` ranges on `single_face` layouts. Every range
+  carries a QC result. Missing runtime/model, bad mask, excess flicker, unsafe
+  edge contact, or unreadable occlusion disables that range and leaves normal
+  captions intact.
+- MediaPipe is optional at import time. No model or weight is downloaded by
+  application code. This keeps local Python 3.14 usable and prevents an
+  unlicensed or surprise network fallback.
