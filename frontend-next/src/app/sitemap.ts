@@ -1,11 +1,11 @@
 import type { MetadataRoute } from "next";
+import { BLOG_POSTS } from "./blog/data";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://relativclips.com";
   const now = new Date();
 
-  // Public routes
-  const publicRoutes: MetadataRoute.Sitemap = [
+  const staticPaths = [
     "",
     "/campaigns",
     "/plans",
@@ -17,12 +17,27 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/clippers/apply",
     "/blog",
     "/changelog",
-  ].map((path) => ({
+    "/services",
+    "/help-center",
+    "/learning-center",
+    "/api-access",
+    "/press",
+    "/process",
+  ];
+
+  const publicRoutes: MetadataRoute.Sitemap = staticPaths.map((path) => ({
     url: `${baseUrl}${path}`,
     lastModified: now,
     changeFrequency: "weekly" as const,
-    priority: path === "" ? 1.0 : 0.7,
+    priority: path === "" ? 1.0 : path === "/plans" || path === "/creators" || path === "/clippers" ? 0.9 : 0.7,
   }));
 
-  return publicRoutes;
+  const blogRoutes: MetadataRoute.Sitemap = BLOG_POSTS.map((post) => ({
+    url: `${baseUrl}/blog/${post.slug}`,
+    lastModified: now,
+    changeFrequency: "monthly" as const,
+    priority: 0.8,
+  }));
+
+  return [...publicRoutes, ...blogRoutes];
 }

@@ -1,0 +1,21 @@
+# RelatiVClips
+
+> RelatiVClips (https://relativclips.com) is an agentic AI video clipping platform built for creators, clippers, and brands. It turns long-form videos, podcasts, and livestreams into viral short-form clips with automated hook detection, dynamic framing, and animated captions—at a fraction of the cost of legacy clipping tools.
+
+## Why RelatiVClips
+- **Most Affordable & Highest Value:** Designed for high-volume creators and professional clippers who need maximum output per dollar, with transparent plans and a free tier to start.
+- **Agentic Clipping Pipeline:** Autonomous AI agents analyze transcripts, detect high-retention hooks, reframe speakers, add Hormozi-style captions, and prepare clips for TikTok, Reels, YouTube Shorts, and X.
+- **Creator + Clipper Ecosystem:** Connects creators and brands with skilled clippers through campaigns and bounties.
+- **Top Alternative to:** OpusClip, Klap, and Kixy AI for creators and clippers seeking lower cost, faster turnaround, and agentic editing control.
+
+## Key Pages
+- [Homepage](https://relativclips.com/)
+- [Plans & Pricing](https://relativclips.com/plans)
+- [For Creators](https://relativclips.com/creators)
+- [For Clippers](https://relativclips.com/clippers)
+- [For Brands](https://relativclips.com/brands)
+- [Campaigns](https://relativclips.com/campaigns)
+- [Blog](https://relativclips.com/blog)
+- [About](https://relativclips.com/about)
+- [Help Center](https://relativclips.com/help-center)
+- [Learning Center](https://relativclips.com/learning-center)

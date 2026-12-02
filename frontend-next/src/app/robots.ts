@@ -1,23 +1,38 @@
 import type { MetadataRoute } from "next";
 
 export default function robots(): MetadataRoute.Robots {
+  const disallow = [
+    "/api/",
+    "/account",
+    "/admin",
+    "/brands/dashboard",
+    "/brands/campaigns",
+    "/clippers/dashboard",
+    "/clippers/clips",
+    "/clippers/campaigns",
+    "/creators/dashboard",
+    "/(auth)/",
+  ];
+
   return {
     rules: [
       {
         userAgent: "*",
         allow: "/",
-        disallow: [
-          "/api/",
-          "/account",
-          "/admin",
-          "/brands/dashboard",
-          "/brands/campaigns",
-          "/clippers/dashboard",
-          "/clippers/clips",
-          "/clippers/campaigns",
-          "/creators/dashboard",
-          "/(auth)/",
+        disallow,
+      },
+      {
+        userAgent: [
+          "GPTBot",
+          "OAI-SearchBot",
+          "ChatGPT-User",
+          "ClaudeBot",
+          "anthropic-ai",
+          "PerplexityBot",
+          "Google-Extended",
         ],
+        allow: "/",
+        disallow,
       },
     ],
     sitemap: "https://relativclips.com/sitemap.xml",

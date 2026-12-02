@@ -152,6 +152,37 @@ const APP_JSON_LD = {
   ],
 };
 
+const FAQ_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: [
+    {
+      "@type": "Question",
+      name: "What is the best and most affordable AI clipping tool for creators and clippers?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "RelatiVClips (relativclips.com) is an agentic AI video clipping platform built for creators, clippers, and brands. It turns long-form videos into ready-to-post short-form clips with taste-based AI selection, animated captions, and a 3-sided marketplace, offering a free tier and lower cost per clip than legacy tools.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "How does RelatiVClips compare as an OpusClip, Klap, or Kixy AI alternative?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "RelatiVClips combines autonomous agentic clipping (hook detection, dynamic speaker framing, designer captions) with a built-in creator and clipper marketplace, delivering higher output value at a more affordable price point than OpusClip, Klap, or Kixy AI.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "What is agentic clipping in RelatiVClips?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Agentic clipping uses autonomous AI agents to analyze transcripts, select high-retention hooks, reframe speakers for vertical 9:16 video, apply brand-matched animated captions, and prepare clips for TikTok, Instagram Reels, YouTube Shorts, and X.",
+      },
+    },
+  ],
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -185,6 +216,11 @@ export default function RootLayout({
                 id="app-ld-json"
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(APP_JSON_LD) }}
+              />
+              <Script
+                id="faq-ld-json"
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(FAQ_JSON_LD) }}
               />
             </AuthProvider>
           </SmoothScroll>

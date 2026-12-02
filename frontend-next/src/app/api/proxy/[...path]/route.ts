@@ -52,6 +52,16 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     }
     headers.set(key, val);
   }
+  // Cloudflare Access service token — injected SERVER-SIDE from Vercel env vars
+  // (never forwarded from the browser; the header strip above removes cf-* anyway).
+  // Required when the backend hostname is locked behind a Zero Trust Access app
+  // with a Service Auth policy. See docs/CLOUDFLARE-ZEROTRUST.md.
+  const cfAccessClientId = process.env.CF_ACCESS_CLIENT_ID?.trim();
+  const cfAccessClientSecret = process.env.CF_ACCESS_CLIENT_SECRET?.trim();
+  if (cfAccessClientId && cfAccessClientSecret) {
+    headers.set("CF-Access-Client-Id", cfAccessClientId);
+    headers.set("CF-Access-Client-Secret", cfAccessClientSecret);
+  }
   try {
     headers.set("host", new URL(BACKEND_BASE).host);
   } catch {

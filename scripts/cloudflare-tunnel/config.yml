@@ -1,0 +1,29 @@
+# RelatiV — locally-managed cloudflared tunnel config (LOQ laptop, dev backend).
+#
+# This file is only needed if you run the tunnel LOCALLY-MANAGED
+# (dashboard token method = recommended, config lives in Zero Trust and this file is unused).
+#
+# Locally-managed usage on the LOQ:
+#   cloudflared tunnel login
+#   cloudflared tunnel create relativ-loq
+#   cloudflared tunnel route dns relativ-loq loq.relativclips.com
+#   cloudflared --config scripts\cloudflare-tunnel\config.yml tunnel run relativ-loq
+
+tunnel: relativ-loq
+credentials-file: C:\Users\%USERNAME%\.cloudflared\relativ-loq.json
+
+ingress:
+  # FastAPI backend
+  - hostname: loq.relativclips.com
+    service: http://localhost:9000
+    originRequest:
+      noTLSVerify: true
+      # Long-running video jobs: don't let the proxy time out mid-render
+      connectTimeout: 30s
+      tcpKeepAlive: 30s
+      noHappyEyeballs: true
+  # Optional: expose the Next.js dev server too (frontend:3000)
+  # - hostname: loq-frontend.relativclips.com
+  #   service: http://localhost:3000
+  # Catch-all — required
+  - service: http_status:404
