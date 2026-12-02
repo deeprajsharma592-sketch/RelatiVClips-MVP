@@ -151,3 +151,43 @@ def test_cadence_override_is_additive_and_seeded():
     assert punch_times(12., changed, "clip") == [3., 6., 9.]
     assert load_style("p1")["zoom"]["every_sec"] == [2.5, 4.]
     assert punch_times(20, original, "clip") == punch_times(20, original, "clip")
+
+
+def test_deepseek_preferred_and_shared_chain_fallback(monkeypatch):
+    from backend.llm import chain
+    from backend.pipeline.edit_llm import _request_style_selection
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("RELATIV_EDIT_OFFLINE", raising=False)
+    monkeypatch.setattr(chain, "available_providers", lambda: [chain.JARVISLABS_PROVIDER])
+    monkeypatch.setattr(chain, "_is_breaker_open", lambda _: False)
+    calls = []
+    monkeypatch.setattr(chain, "_record_success", lambda name: calls.append(name))
+    monkeypatch.setattr(chain, "_record_failure", lambda *args: calls.append("failed"))
+    monkeypatch.setattr(chain, "_build_jarvislabs_callable", lambda: lambda _: "deepseek-json")
+    monkeypatch.setattr(chain, "call_with_fallback", lambda _: ("fallback-json", "fallback"))
+    assert _request_style_selection("Return STRICT JSON") == "deepseek-json"
+    assert calls == [chain.JARVISLABS_PROVIDER]
+    def fail(_):
+        raise RuntimeError("offline")
+    monkeypatch.setattr(chain, "_build_jarvislabs_callable", lambda: fail)
+    assert _request_style_selection("Return STRICT JSON") == "fallback-json"
+    assert calls[-1] == "failed"
+    monkeypatch.setattr(chain, "available_providers", lambda: [])
+    assert _request_style_selection("Return STRICT JSON") is None
+
+
+def test_p2_focus_requires_accepted_matte_and_safe_occlusion(tmp_path):
+    cutout = tmp_path / "alpha.webm"
+    cutout.write_bytes(b"test-alpha")
+    doc = document("p2")
+    doc["hero_text"] = [{"t0": 1., "t1": 2., "word": "BUILD", "anim": "slam_scale", "color_idx": 0, "occlusion": .2}]
+    doc["matte_ranges"] = [{"t0": 1., "t1": 2., "enabled": True, "cutout_path": str(cutout), "qc": {"accepted": True}}]
+    built = build_edit_project(doc, out_dir=tmp_path / "ok")
+    html = Path(built.html_path).read_text()
+    assert 'id="hero-0-cutout"' in html
+    assert "blur(3.0px) brightness(0.72)" in html
+    doc["hero_text"][0]["occlusion"] = .6
+    built = build_edit_project(doc, out_dir=tmp_path / "rejected")
+    html = Path(built.html_path).read_text()
+    assert 'id="hero-0-cutout"' not in html
+    assert 'fx-0-punch_zoom' in html

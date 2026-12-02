@@ -111,6 +111,8 @@ def load_style(
     cadence = overrides.get("cadence") or {}
     if isinstance(cadence, Mapping) and "punch_every_sec" in cadence:
         overrides["zoom"] = {**dict(overrides.get("zoom") or {}), "every_sec": cadence["punch_every_sec"]}
+    if isinstance(overrides.get("zoom"), Mapping) and "every_sec" in overrides["zoom"]:
+        overrides["zoom"] = {"enabled": True, **overrides["zoom"]}
     return _deep_merge(merged, overrides)
 
 

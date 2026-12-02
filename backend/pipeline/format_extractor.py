@@ -399,13 +399,17 @@ def _jump_cut(track: _Track, i: int) -> bool:
 
 
 def _is_fade(track: _Track, i: int) -> bool:
+    """A dip to black/white between two brighter sides, not a cut in dark footage."""
     radius = max(2, int(round(track.fps * 0.35)))
+    left = track.luma[max(0, i - radius):max(0, i)]
+    right = track.luma[i + 1:min(track.n, i + 1 + radius)]
     window = track.luma[max(0, i - radius):min(track.n, i + radius + 1)]
-    if window.size == 0:
+    if window.size == 0 or left.size == 0 or right.size == 0:
         return False
-    baseline = float(np.percentile(track.luma, 50))
-    dark_floor = min(12.0, baseline * 0.4)
-    return bool(window.min() < dark_floor or window.max() > 248.0)
+    side = min(float(np.median(left)), float(np.median(right)))
+    dark = window.min() < max(6.0, side * 0.5) and window.min() < 20.0
+    bright = window.max() > 240.0 and window.max() > side + 40.0
+    return bool(dark or bright)
 
 
 def _detect_boundaries(track: _Track) -> list[tuple[int, str]]:

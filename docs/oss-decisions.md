@@ -158,5 +158,5 @@ triggers an ML download, an LLM call or an automatic render.
 
 ## Verification speed (local)
 
-- `temp/spike_talk_5s.mp4`: ~0.2 s
-- `temp/yt_1GD5Od42DFI/clip_60s.mp4`: ~2.2 s (well under the 8 s cap)
+- `temp/spike_talk_5s.mp4`: ~0.2-0.3 s
+- `temp/yt_1GD5Od42DFI/clip_60s.mp4`: ~2-3 s (well under the 8 s cap)

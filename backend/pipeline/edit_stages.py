@@ -908,7 +908,7 @@ def run_edit_stages(
     try:
         from composer.style import load_style
         tb_cfg = load_style(style, style_overrides).get("text_behind") or {}
-        max_occ = float(tb_cfg.get("max_occlusion", 0.40) or 0.40)
+        max_occ = min(0.40, float(tb_cfg.get("max_occlusion", 0.40) or 0.40))
         cfg_size = int((tb_cfg.get("font") or {}).get("size", 360) or 360)
     except Exception:
         max_occ, cfg_size = 0.40, 360

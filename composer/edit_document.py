@@ -579,7 +579,7 @@ def _caption_html(
             label = label.upper()
         hot = ' style="color:%s"' % _esc(emphasis_color) if wi in emphasis else ""
         if wi in emphasis and (style.get("emphasis") or {}).get("pill"):
-            hot = f' style="color:#111318;background:{_esc(emphasis_color)};border-radius:10px;padding:0 .14em;text-shadow:none;"' 
+            hot = f' style="color:#111318;background:{_esc(emphasis_color)};border-radius:10px;padding:0 .14em;text-shadow:none;"'
         spans.append(f'<span class="hf-cap-w" id="{wid}"{hot}>{_esc(label)}</span>')
         word_meta.append(
             {
@@ -867,7 +867,7 @@ def build_edit_project(
             None,
         )
         cutout_source = Path(str((matching or {}).get("cutout_path") or "")).expanduser()
-        if not raw.get("enabled", True) or float(raw.get("occlusion", 0) or 0) > float(hero_style.get("max_occlusion", .4)) or matching is None or not cutout_source.is_file():
+        if not raw.get("enabled", True) or float(raw.get("occlusion", 0) or 0) > min(.4, float(hero_style.get("max_occlusion", .4))) or matching is None or not cutout_source.is_file():
             if hero_style.get("fallback") == "foreground_punch":
                 fallback_fx.append({"t": t0, "dur": min(.3, t1-t0), "type": "punch_zoom", "intensity": .35, "seed": 0})
             warnings.append(f"hero_text[{index}]: no QC-approved cutout; normal captions retained")

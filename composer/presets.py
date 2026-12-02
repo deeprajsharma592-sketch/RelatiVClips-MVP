@@ -15,6 +15,7 @@ Design rules (docs/AGENTIC_EDIT.md sections 3 and 9):
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -339,7 +340,7 @@ def punch_times(duration: float, style: Mapping[str, Any], seed: str = "") -> li
         raw = [raw, raw]
     try:
         low, high = sorted(float(v) for v in raw)
-        if not all(__import__("math").isfinite(v) for v in (low, high)):
+        if not all(math.isfinite(v) for v in (low, high)):
             return []
     except (TypeError, ValueError):
         return []

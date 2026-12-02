@@ -917,7 +917,7 @@ export async function applyCopiedFormatToRun(
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      ...(payload.taskId ? { task_id: payload.taskId } : {}),
+      ...(payload.taskId ? { format_task_id: payload.taskId, task_id: payload.taskId } : {}),
       ...(payload.blueprint ? { blueprint: payload.blueprint } : {}),
       ...(payload.clipId ? { clip_id: payload.clipId } : {}),
     }),

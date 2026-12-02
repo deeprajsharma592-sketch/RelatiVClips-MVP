@@ -17,6 +17,7 @@ Format analyses deliberately live in ``_FORMAT_TASKS`` instead of the GPU
 from __future__ import annotations
 
 import asyncio
+import copy
 import threading
 import time
 import uuid
@@ -270,8 +271,12 @@ async def analyze_reference(request: Request):
             upload = form.get("file")
             if not isinstance(upload, StarletteUploadFile):
                 raise HTTPException(status_code=400, detail="multipart request requires a 'file' field")
-            sync = _as_bool(form.get("sync"), True)
+            sync_raw = form.get("sync")
+            if sync_raw is None:
+                sync_raw = request.query_params.get("sync")
+            sync = _as_bool(sync_raw, True)
             path = await _save_upload(upload, task_id)
+            owns_file = True
         else:
             try:
                 payload = await request.json()
@@ -279,7 +284,8 @@ async def analyze_reference(request: Request):
                 raise HTTPException(status_code=400, detail="expected multipart form-data or a JSON body") from None
             if not isinstance(payload, dict):
                 raise HTTPException(status_code=400, detail="JSON body must be an object")
-            sync = _as_bool(payload.get("sync"), True)
+            sync_raw = payload.get("sync") if "sync" in payload else request.query_params.get("sync")
+            sync = _as_bool(sync_raw, True)
             source_path = payload.get("source_path")
             reference_url = str(payload.get("reference_url") or "").strip()
             if source_path:
@@ -295,15 +301,18 @@ async def analyze_reference(request: Request):
         # ffprobe validation before any analysis work (also rejects non-video uploads).
         await asyncio.to_thread(probe_video, path)
     except HTTPException as error:
-        _unlink_quietly(path)
+        if owns_file:
+            _unlink_quietly(path)
         _update_task(task_id, status="failed", error=str(error.detail))
         raise
     except MediaError as error:
-        _unlink_quietly(path)
+        if owns_file:
+            _unlink_quietly(path)
         _update_task(task_id, status="failed", error=str(error))
         raise HTTPException(status_code=400, detail=str(error)) from None
     except Exception as error:
-        _unlink_quietly(path)
+        if owns_file:
+            _unlink_quietly(path)
         _update_task(task_id, status="failed", error=f"{type(error).__name__}: {error}")
         raise HTTPException(status_code=500, detail=f"reference analysis failed: {error}") from None
 
@@ -339,11 +348,17 @@ async def get_format_task(task_id: str):
 
 class ApplyFormatRequest(BaseModel):
     format_task_id: str | None = None
+    task_id: str | None = None
+    clip_id: str | None = None
     blueprint: FormatBlueprint | None = None
+
+    @property
+    def resolved_task_id(self) -> str | None:
+        return self.format_task_id or self.task_id
 
     @model_validator(mode="after")
     def _one_source(self):
-        if self.blueprint is None and not self.format_task_id:
+        if self.blueprint is None and not self.resolved_task_id:
             raise ValueError("provide format_task_id or blueprint")
         return self
 
@@ -363,18 +378,22 @@ def style_overrides_payload(blueprint: FormatBlueprint) -> dict[str, Any]:
     """Nested overrides shape consumed by ``composer.style.load_style``."""
     grade: GradeTokens = blueprint.style_overrides.grade or blueprint.grade
     zoom_range = _zoom_range(blueprint)
-    punch_scale = blueprint.style_overrides.punch_scale or 1.0
+    punch = blueprint.style_overrides.punch_scale
+    punch_scale = 1.0 if punch is None else punch
+    zoom_cfg: dict[str, Any] = {
+        "every_sec": zoom_range,
+        "punch_scale": punch_scale,
+        "dur": 0.2,
+    }
+    if blueprint.recommended_style == "p3" and punch_scale <= 1.0:
+        zoom_cfg["enabled"] = False
     return {
         "grade": {
             "brightness": grade.css_brightness,
             "contrast": grade.css_contrast,
             "saturate": grade.css_saturate,
         },
-        "zoom": {
-            "every_sec": zoom_range,
-            "punch_scale": punch_scale,
-            "dur": 0.2,
-        },
+        "zoom": zoom_cfg,
         "cadence": {"punch_every_sec": list(zoom_range)},
     }
 
@@ -400,7 +419,7 @@ def apply_blueprint_to_document(document: dict[str, Any], blueprint: FormatBluep
 def _resolve_blueprint(payload: ApplyFormatRequest) -> FormatBlueprint:
     if payload.blueprint is not None:
         return payload.blueprint
-    record = _get_task(str(payload.format_task_id))
+    record = _get_task(str(payload.resolved_task_id))
     if record["status"] != "complete" or not record.get("blueprint"):
         raise HTTPException(status_code=409, detail=f"format task is {record['status']}")
     return FormatBlueprint.model_validate(record["blueprint"])
@@ -411,12 +430,14 @@ def _apply_to_run(run_id: str, payload: ApplyFormatRequest) -> dict[str, Any]:
 
     run = _get_run(run_id)
     blueprint = _resolve_blueprint(payload)
+    overrides = style_overrides_payload(blueprint)
     with run.lock:
         result = run.result
         if result is None or not result.ok or result.document is None:
             raise HTTPException(status_code=409, detail=run.error or "document is not ready")
         apply_blueprint_to_document(result.document, blueprint)
         reason = blueprint.match_reason
+        doc_snapshot = copy.deepcopy(result.document)
 
     try:
         event_bus().emit(
@@ -434,7 +455,9 @@ def _apply_to_run(run_id: str, payload: ApplyFormatRequest) -> dict[str, Any]:
         "status": "applied",
         "style": blueprint.recommended_style,
         "style_reason": reason,
-        "style_overrides": style_overrides_payload(blueprint),
+        "style_overrides": overrides,
+        "blueprint": blueprint.model_dump(mode="json"),
+        "document": doc_snapshot,
         "render_queued": False,
     }
 

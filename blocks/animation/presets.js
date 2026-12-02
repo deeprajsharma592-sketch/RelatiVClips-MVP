@@ -110,6 +110,7 @@ window.HF_ANIM = window.HF_ANIM || {};
   // stagger), hold, then the whole group exits together. The timed element
   // itself is never tweened; only its children.
   function animateGroup(tl, id, params, meta) {
+    params = params || {};
     var groups = (meta && meta.groups) || [];
     var emphasis = (meta && meta.emphasis) || [];
     var emphasisSet = {};

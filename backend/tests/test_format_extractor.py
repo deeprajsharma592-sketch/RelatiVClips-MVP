@@ -355,3 +355,106 @@ def test_unknown_format_task_is_404():
     app.include_router(format_router.router)
     client = TestClient(app)
     assert client.get("/api/v1/format/tasks/fmt_missing").status_code == 404
+
+
+def test_router_paths_are_mounted_with_the_frozen_names():
+    from fastapi import FastAPI
+
+    from backend.routers import format_router
+
+    app = FastAPI()
+    app.include_router(format_router.router)
+    app.include_router(format_router.edit_alias_router)
+    paths = set(app.openapi()["paths"])
+    assert "/api/v1/format/analyze" in paths
+    assert "/api/v1/format/tasks/{task_id}" in paths
+    assert "/api/v1/format/runs/{run_id}/apply" in paths
+    assert "/api/v1/edit/runs/{run_id}/next-step/copy-format" in paths
+
+
+def test_save_upload_writes_inside_temp_and_rejects_bad_suffix(tmp_path, monkeypatch):
+    import asyncio
+    import io
+
+    from fastapi import HTTPException
+    from starlette.datastructures import Headers, UploadFile
+
+    from backend.routers import format_router
+
+    monkeypatch.setattr(format_router, "TEMP_DIR", tmp_path)
+    upload = UploadFile(
+        file=io.BytesIO(b"fake mp4 bytes"),
+        filename="reference.mp4",
+        headers=Headers({"content-type": "video/mp4"}),
+    )
+    saved = asyncio.run(format_router._save_upload(upload, "fmt_unit"))
+    assert saved.parent == tmp_path / "format_uploads"
+    assert saved.read_bytes() == b"fake mp4 bytes"
+    saved.unlink()
+
+    bad = UploadFile(
+        file=io.BytesIO(b"nope"),
+        filename="reference.txt",
+        headers=Headers({"content-type": "text/plain"}),
+    )
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(format_router._save_upload(bad, "fmt_bad"))
+    assert error.value.status_code == 400
+
+
+def test_apply_format_accepts_task_id_alias_returns_doc_and_preserves_p3_zoom(monkeypatch):
+    import sys
+    import threading
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.routers import format_router
+    from composer.style import load_style
+
+    p3_bp = _blueprint(
+        recommended_style="p3",
+        style_overrides=StyleOverride(
+            style="p3",
+            zoom_every_sec=[4.0],
+            punch_scale=1.0,
+            caption_anim="swipe_up",
+            grade=_grade(sat=0.12),
+        ),
+    )
+    task = format_router._new_task("unit")
+    format_router._update_task(
+        task["task_id"],
+        status="complete",
+        progress=100,
+        blueprint=p3_bp.model_dump(mode="json"),
+    )
+
+    fake_doc = {
+        "clip_id": "c_int",
+        "style": "p1",
+        "captions": [{"t0": 0.0, "t1": 1.0, "words": [{"w": "HELLO", "t0": 0.0, "t1": 0.5}], "emphasis": [], "anim": "pop", "style": "p1"}],
+        "meta": {"schema_version": "1.0.0"},
+    }
+    fake_run = SimpleNamespace(
+        run_id="edit_int",
+        lock=threading.Lock(),
+        error="",
+        result=SimpleNamespace(ok=True, document=fake_doc),
+    )
+    fake_edit_router = SimpleNamespace(_get_run=lambda rid: fake_run)
+    monkeypatch.setitem(sys.modules, "backend.routers.edit_router", fake_edit_router)
+
+    app = FastAPI()
+    app.include_router(format_router.router)
+    client = TestClient(app)
+    res = client.post("/api/v1/format/runs/edit_int/apply", json={"task_id": task["task_id"]})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["style"] == "p3"
+    assert body["blueprint"]["recommended_style"] == "p3"
+    assert body["document"]["style"] == "p3"
+    assert body["render_queued"] is False
+    merged_style = load_style("p3", body["style_overrides"])
+    assert merged_style["zoom"]["enabled"] is False
+
