@@ -46,6 +46,7 @@ import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
+import { canRetryTaskStatus } from "@/lib/task-status";
 import { getDirectMediaUrl } from "@/lib/directMedia";
 import {
   getStoredProjects,
@@ -209,12 +210,13 @@ function DashboardContent() {
       if (taskIdParam !== tid) {
         router.replace(`/dashboard?taskId=${encodeURIComponent(tid)}`);
       }
-      let consecutiveErrors = 0;
+      let polling = false;
       const pollOnce = async () => {
+        if (!isMounted || polling) return;
+        polling = true;
         try {
           const status = await checkProcessingStatus(tid);
           if (!isMounted) return;
-          consecutiveErrors = 0;
           updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url);
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
@@ -250,8 +252,10 @@ function DashboardContent() {
             }
           }
         } catch (err) {
-          consecutiveErrors++;
-          if (consecutiveErrors > 15) {
+          if (!isMounted) return;
+          if (canRetryTaskStatus(err)) {
+            setCurrentStepName("Reconnecting to your job… Processing may still be running.");
+          } else {
             if (pollInterval) clearInterval(pollInterval);
             setIsGenerating(false);
             setGenerationError(
@@ -260,6 +264,8 @@ function DashboardContent() {
             updateProjectStatus(newProj.id, "failed", [], 0);
             setProjects(getStoredProjects());
           }
+        } finally {
+          polling = false;
         }
       };
       void pollOnce();

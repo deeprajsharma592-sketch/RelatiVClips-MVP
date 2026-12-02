@@ -47,17 +47,12 @@ def verify_download_token(token: Optional[str], *, clip_id: str) -> bool:
 def backend_public_base(request) -> str:
     """The origin URL browsers should use to reach this backend directly.
 
-    PUBLIC_BACKEND_URL wins when set (recommended behind tunnels whose URL
-    changes). Otherwise derive from the request's forwarded proto + host —
-    the Vercel edge proxy already forwards the tunnel host as `Host`.
+    Only an explicitly configured public origin is safe. Forwarded host
+    headers identify the frontend, whose /download route does not exist.
     """
     import os
 
     env_base = (os.getenv("PUBLIC_BACKEND_URL") or "").strip().rstrip("/")
     if env_base.startswith(("http://", "https://")):
         return env_base
-    proto = (request.headers.get("x-forwarded-proto") or "https").split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
-    if not host:
-        return ""
-    return f"{proto}://{host}"
+    return ""

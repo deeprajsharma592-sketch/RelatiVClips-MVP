@@ -2,6 +2,7 @@ import type { ProcessInitResponse, StatusResponse } from "@/types";
 import type { ClipRemakePayload } from "@/types/editor";
 
 import { apiPath } from "./apiBase";
+import { TaskStatusError } from "./task-status";
 import {
   requestPasswordReset as requestSupabasePasswordReset,
   setNewPassword,
@@ -205,13 +206,15 @@ export async function submitLocalVideo(filePath: string, fileName?: string): Pro
 export async function checkProcessingStatus(
   taskId: string
 ): Promise<StatusResponse> {
-  const res = await fetch(apiPath(`/api/v1/status/${encodeURIComponent(taskId)}`), { cache: "no-store" });
+  const res = await fetch(apiPath(`/api/v1/status/${encodeURIComponent(taskId)}`), {
+    cache: "no-store", signal: AbortSignal.timeout(30_000),
+  });
 
   if (!res.ok) {
     if (res.status === 404) {
-      throw new Error("Task not found. It may have expired.");
+      throw new TaskStatusError("Task not found. It may have expired.", res.status);
     }
-    throw new Error(`Status check failed: ${res.status}`);
+    throw new TaskStatusError(`Status check failed: ${res.status}`, res.status);
   }
 
   return res.json();

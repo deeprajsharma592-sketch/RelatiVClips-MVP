@@ -8,6 +8,11 @@
     "style"
   ],
   "properties": {
+    "motion": {
+      "type": "string",
+      "enum": ["mixed", "swipe_up", "swipe_down", "swipe_left", "swipe_right", "bounce_scale", "blur_scale"],
+      "default": "mixed"
+    },
     "style": {
       "type": "string",
       "enum": [
