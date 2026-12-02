@@ -21,15 +21,46 @@ def editorial_callouts(captions: Sequence[Mapping[str, Any]], style: Mapping[str
     # At least 3:1 against the ordinary caption size, never scale it down to fit.
     size = max(float(cfg.get("font_size", 192)), 3 * float(style["font"]["size"]))
     stop = {"I", "A", "The", "This", "That", "You", "We", "It", "My", "And", "But"}
+    acronyms = {
+        "ai", "api", "gpu", "cpu", "llm", "roi", "arr", "mrr", "kpi", "saas",
+        "b2b", "b2c", "usa", "uk", "eu", "gdp", "cpi", "etf", "ceo", "cfo",
+        "cto", "ipo", "vc", "vr", "ar", "ml", "sdk",
+    }
+    domain_terms = {
+        "revenue", "profit", "margin", "growth", "market", "capital", "climate",
+        "science", "energy", "research", "design", "system", "model", "strategy",
+        "founder", "startup", "creator", "brand", "future", "signal", "metric",
+        "scale", "leverage", "framework", "workshop", "workshops",
+    }
+
+    def _clean_token(word_obj: Mapping[str, Any]) -> str:
+        raw = str(word_obj.get("w", "")).strip()
+        return re.sub(r"^[^A-Za-z0-9%$€£+\-]+|[^A-Za-z0-9%+\-]+$", "", raw)
+
     for cap in captions:
         words = [w for w in cap.get("words") or [] if isinstance(w, Mapping)]
-        candidates = [w for w in words if re.search(r"\d", str(w.get("w", "")))]
-        if not candidates:
-            candidates = [w for w in words if re.match(r"^[A-Z][A-Za-z]{1,17}$", str(w.get("w", ""))) and w["w"] not in stop]
-        if not candidates:
+        cleaned = [(w, _clean_token(w)) for w in words]
+        picked: tuple[Mapping[str, Any], str] | None = None
+        for w, tok in cleaned:
+            if tok and re.search(r"\d", tok):
+                picked = (w, tok)
+                break
+        if picked is None:
+            for w, tok in cleaned:
+                if tok.lower() in acronyms:
+                    picked = (w, tok.upper())
+                    break
+                if re.match(r"^[A-Z][A-Za-z]{1,17}$", tok) and tok not in stop:
+                    picked = (w, tok)
+                    break
+        if picked is None:
+            for w, tok in cleaned:
+                if tok.lower() in domain_terms:
+                    picked = (w, tok.upper())
+                    break
+        if picked is None:
             continue
-        word = candidates[0]
-        label = str(word["w"]).strip()
+        word, label = picked
         start = max(0., float(word.get("t0", cap.get("t0", 0))))
         end = min(duration, float(cap.get("t1", start)), start + float(cfg.get("max_duration", 1.8)))
         if start < next_at or end - start < .25 or len(label) > 18:

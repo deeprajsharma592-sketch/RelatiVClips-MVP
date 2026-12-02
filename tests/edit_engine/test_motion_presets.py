@@ -94,6 +94,7 @@ def test_js_registry_matches_python_registry():
     assert "Math.random(" not in js
     assert "Date.now(" not in js
     assert "setTimeout(" not in js
+    assert "tl.set(sel, { opacity: 0 }, 0)" in js
 
 
 def test_caption_block_ships_registry_and_animates_word_stagger():

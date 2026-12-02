@@ -172,6 +172,9 @@ window.HF_ANIM = window.HF_ANIM || {};
         // never later than a quarter of the group so a slow word still reads.
         wordStart = Math.min(wordStart, groupStart + Math.min(0.28, 0.07 * wordIndex + 0.08));
         var startFrom = Object.assign({}, enterFrom);
+        // Keep words invisible before their stagger cue so CSS opacity: 1 does
+        // not leak upcoming words alongside an animating first word.
+        tl.set(sel, { opacity: 0 }, 0);
         tl.fromTo(
           sel,
           startFrom,

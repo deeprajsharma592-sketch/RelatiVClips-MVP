@@ -143,6 +143,13 @@ def test_editorial_callouts_never_overlap_and_use_spoken_content():
     assert html.count('class="clip editorial-callout"') == 1
     assert "42%" in html and len(js) == 2
 
+    lowercase_caps = [
+        {"t0": 0.2, "t1": 1.6, "words": [{"w": "talking", "t0": 0.2, "t1": 0.6}, {"w": "ai,", "t0": 0.6, "t1": 1.0}]},
+        {"t0": 4.2, "t1": 5.5, "words": [{"w": "climate", "t0": 4.2, "t1": 4.8}, {"w": "change", "t0": 4.8, "t1": 5.4}]},
+    ]
+    lc_html, _ = editorial_callouts(lowercase_caps, load_style("p3"), 6.0)
+    assert ">AI<" in lc_html and ">CLIMATE<" in lc_html
+
 
 def test_cadence_override_is_additive_and_seeded():
     original = load_style("p1")

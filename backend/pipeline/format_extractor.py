@@ -539,9 +539,9 @@ def _grade_tokens(measured: dict[str, float]) -> GradeTokens:
         mean_b=round(measured["mean_b"], 3),
         look=look,
         tone=tone,
-        css_brightness=round(_clamp(measured["mean_l"] / 50.0, 0.55, 1.45), 3),
-        css_contrast=round(_clamp(0.55 + measured["contrast"] * 2.2, 0.75, 1.6), 3),
-        css_saturate=round(_clamp(0.45 + measured["sat"] * 1.6, 0.5, 1.9), 3),
+        css_brightness=round(_clamp(1.0 + (measured["mean_l"] - 42.0) / 140.0, 0.88, 1.15), 3),
+        css_contrast=round(_clamp(0.84 + measured["contrast"] * 0.9, 0.88, 1.25), 3),
+        css_saturate=round(_clamp(0.78 + measured["sat"] * 0.9, 0.80, 1.32), 3),
     )
 
 

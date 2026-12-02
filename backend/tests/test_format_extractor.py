@@ -458,3 +458,21 @@ def test_apply_format_accepts_task_id_alias_returns_doc_and_preserves_p3_zoom(mo
     merged_style = load_style("p3", body["style_overrides"])
     assert merged_style["zoom"]["enabled"] is False
 
+
+def test_grade_tokens_keep_dark_clips_balanced():
+    grade = fx._grade_tokens(
+        {
+            "sat": 0.22,
+            "contrast": 0.25,
+            "black": 0.05,
+            "white": 0.8,
+            "mean_l": 21.913,
+            "mean_b": 0.0,
+            "shadow_b": 0.0,
+            "highlight_b": 0.0,
+        }
+    )
+    assert 0.88 <= grade.css_brightness <= 1.15
+    assert 0.88 <= grade.css_contrast <= 1.25
+    assert 0.80 <= grade.css_saturate <= 1.32
+
