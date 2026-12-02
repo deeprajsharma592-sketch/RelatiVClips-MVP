@@ -42,7 +42,7 @@ window.HF_BLOCKS.zoom = function (tl, id, p, meta) {
     tl.to(target, { scale: 1, filter: "blur(0px)", duration: Math.max(0.12, dur * 0.5),
       ease: "power2.inOut" }, start + Math.min(0.14, dur * 0.5));
   } else {
-    var inDur = Math.min(0.34, dur * 0.45);
+    var inDur = Math.min(p.dur == null ? 0.34 : Math.max(0.05, Number(p.dur)), dur * 0.45);
     var outDur = Math.min(0.32, dur * 0.35);
     var outStart = Math.min(end - outDur, Math.max(start + inDur, start + hold));
     tl.fromTo(target, { scale: 1 },

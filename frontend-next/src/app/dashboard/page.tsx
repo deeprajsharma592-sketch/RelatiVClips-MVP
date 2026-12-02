@@ -32,6 +32,7 @@ import StudioHeader from "@/components/dashboard/StudioHeader";
 import StudioHero from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
+import CopyFormatModal from "@/components/CopyFormatModal";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import AnalyseView from "@/components/dashboard/AnalyseView";
 import SocialAccountsView from "@/components/dashboard/SocialAccountsView";
@@ -88,6 +89,7 @@ function DashboardContent() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip, setPendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
+  const [copyFormatTarget, setCopyFormatTarget] = useState<{ clip: Clip; runId?: string } | null>(null);
 
   // Projects State
   const [projects, setProjects] = useState<StoredProject[]>([]);
@@ -428,6 +430,7 @@ function DashboardContent() {
             onRequestDownload={() => handleRequestDownload(clip)}
             onSchedule={() => setInspectedClip({ clip, index })}
             onEdit={showEditAction ? () => router.push(`/editor/${encodeURIComponent(clip.clip_id)}`) : undefined}
+            onCopyFormat={() => setCopyFormatTarget({ clip, runId: clip.task_id || project.taskId })}
           />
         ))}
       </div>
@@ -645,6 +648,14 @@ function DashboardContent() {
         onRequestDownload={(c) => handleRequestDownload(c)}
         onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
       />
+
+      <CopyFormatModal
+        isOpen={!!copyFormatTarget}
+        onClose={() => setCopyFormatTarget(null)}
+        clip={copyFormatTarget?.clip || null}
+        runId={copyFormatTarget?.runId || copyFormatTarget?.clip.clip_id}
+        onOpenStudio={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
+      />
     </div>
   );
 }
@@ -659,6 +670,7 @@ function ClipCard({
   onRequestDownload,
   onSchedule,
   onEdit,
+  onCopyFormat,
 }: {
   clip: Clip;
   index: number;
@@ -666,6 +678,7 @@ function ClipCard({
   onRequestDownload: () => void;
   onSchedule: () => void;
   onEdit?: () => void;
+  onCopyFormat?: () => void;
 }) {
   const score =
     typeof clip.hook_score === "number" && clip.hook_score > 0
@@ -680,10 +693,16 @@ function ClipCard({
   const secs = Math.floor(durationSec % 60).toString().padStart(2, "0");
 
   const title = clip.viral_title || `Clip #${index + 1}`;
-  const actions = [
+  const actions: Array<{
+    label: string;
+    badge?: string;
+    icon: React.ComponentType<{ className?: string }>;
+    run: () => void;
+  }> = [
     { label: "Schedule clip", icon: Calendar, run: onSchedule },
     { label: "Download clip", icon: Download, run: onRequestDownload },
     ...(onEdit ? [{ label: "Edit clip", icon: Pencil, run: onEdit }] : []),
+    ...(onCopyFormat ? [{ label: "Copy format", badge: "Next step", icon: Sparkles, run: onCopyFormat }] : []),
   ];
 
   return (
@@ -735,8 +754,8 @@ function ClipCard({
           >
             <EllipsisVertical className="h-5 w-5" aria-hidden="true" />
           </summary>
-          <div className="absolute right-0 top-full mt-1 w-40 rounded-xl border border-white/10 bg-[#1b1c20] p-1 shadow-xl">
-            {actions.map(({ label, icon: Icon, run }) => (
+          <div className="absolute right-0 top-full mt-1 w-48 rounded-xl border border-white/10 bg-[#1b1c20] p-1 shadow-xl">
+            {actions.map(({ label, badge, icon: Icon, run }) => (
               <button
                 key={label}
                 type="button"
@@ -750,8 +769,13 @@ function ClipCard({
                 }}
                 className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 hover:bg-white/10 focus-visible:bg-white/10"
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                {label}
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{label}</span>
+                {badge && (
+                  <span className="ml-auto rounded bg-amber-300/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-200">
+                    {badge}
+                  </span>
+                )}
               </button>
             ))}
           </div>

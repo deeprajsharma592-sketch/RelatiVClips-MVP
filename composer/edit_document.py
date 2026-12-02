@@ -37,6 +37,7 @@ from composer.presets import (
     caption_center_y,
     caption_safe_zone,
     resolve_fx_preset,
+    punch_times,
     resolve_hero_preset,
     resolve_text_preset,
     sfx_for_fx,
@@ -576,7 +577,9 @@ def _caption_html(
         label = str(word.get("w") or "")
         if uppercase:
             label = label.upper()
-        hot = ' style="color:%s"' % emphasis_color if wi in emphasis else ""
+        hot = ' style="color:%s"' % _esc(emphasis_color) if wi in emphasis else ""
+        if wi in emphasis and (style.get("emphasis") or {}).get("pill"):
+            hot = f' style="color:#111318;background:{_esc(emphasis_color)};border-radius:10px;padding:0 .14em;text-shadow:none;"' 
         spans.append(f'<span class="hf-cap-w" id="{wid}"{hot}>{_esc(label)}</span>')
         word_meta.append(
             {
@@ -662,7 +665,7 @@ def _sfx_plan(
         for meta in caption_meta:
             asset = sfx_for_text_preset(meta.get("anim"))
             if asset:
-                add(meta.get("start", 0.0), asset, style_sfx.get("hook_lufs", -16), "caption")
+                add(meta.get("start", 0.0), asset, style_sfx.get("pop_gain_db", -22), "caption")
         for effect in fx:
             asset = sfx_for_fx(effect.get("type"))
             if asset:
@@ -735,7 +738,7 @@ def _write_project_files(project_dir: Path, clip_id: str) -> None:
 
 def build_edit_project(
     edit: Mapping[str, Any],
-    style: Mapping[str, Any] | str | None = "hormozi",
+    style: Mapping[str, Any] | str | None = None,
     video_path: str | Path | None = None,
     *,
     out_dir: str | Path | None = None,
@@ -745,10 +748,12 @@ def build_edit_project(
     """Compile ``edit.json`` + a style into a renderable Hyperframes project."""
     errors: list[str] = []
     warnings: list[str] = []
-    resolved_style = load_style(style) if isinstance(style, (str, Path)) or style is None else dict(style)
 
     if not isinstance(edit, Mapping):
         return EditProjectResult(ok=False, errors=["edit.json must be a JSON object"])
+    overrides = (edit.get("meta") or {}).get("style_overrides") or {}
+    chosen_style = style or edit.get("style") or next((c.get("style") for c in edit.get("captions") or [] if c.get("style")), "hormozi")
+    resolved_style = load_style(chosen_style, overrides)
     duration = _duration(edit, duration_s)
     if duration <= 0:
         return EditProjectResult(ok=False, errors=["edit.json has no positive duration"])
@@ -846,8 +851,9 @@ def build_edit_project(
     hero_parts: list[str] = []
     cutout_parts: list[str] = []
     hero_meta: list[dict[str, Any]] = []
-    for index, raw in enumerate(_as_list(edit.get("hero_text"))):
-        if not isinstance(raw, Mapping) or not raw.get("enabled", True):
+    fallback_fx: list[dict[str, Any]] = []
+    for index, raw in enumerate(_as_list(edit.get("hero_text")) if hero_style.get("enabled", True) else []):
+        if not isinstance(raw, Mapping):
             continue
         t0 = float(raw.get("t0", 0.0))
         t1 = float(raw.get("t1", t0))
@@ -861,7 +867,9 @@ def build_edit_project(
             None,
         )
         cutout_source = Path(str((matching or {}).get("cutout_path") or "")).expanduser()
-        if matching is None or not cutout_source.is_file():
+        if not raw.get("enabled", True) or float(raw.get("occlusion", 0) or 0) > float(hero_style.get("max_occlusion", .4)) or matching is None or not cutout_source.is_file():
+            if hero_style.get("fallback") == "foreground_punch":
+                fallback_fx.append({"t": t0, "dur": min(.3, t1-t0), "type": "punch_zoom", "intensity": .35, "seed": 0})
             warnings.append(f"hero_text[{index}]: no QC-approved cutout; normal captions retained")
             continue
         duration_hero = max(0.1, t1 - t0)
@@ -910,6 +918,12 @@ def build_edit_project(
         )
 
     fx = [f for f in _as_list(edit.get("fx")) if isinstance(f, Mapping)]
+    if "zoom" in overrides or "cadence" in overrides:
+        # Format Copy can change cadence on an already-generated edit document.
+        fx = [f for f in fx if f.get("type") != "punch_zoom"]
+        fx.extend({"t": t, "dur": .3, "type": "punch_zoom", "intensity": .35, "seed": 0}
+                  for t in punch_times(duration, resolved_style, clip_id))
+    fx.extend(fallback_fx)
     # Heavy camera moves never overlap: keep the earliest, skip the rest.
     heavy = {"shake", "punch_zoom", "slow_push", "motion_blur"}
     accepted_fx: list[dict[str, Any]] = []
@@ -1016,6 +1030,12 @@ def build_edit_project(
             f"tl.fromTo({json.dumps(target)}, {json.dumps(from_state, sort_keys=True)}, "
             f"{{opacity:1,scale:1,x:0,y:0,filter:'blur(0px)',duration:{_num(incoming)},ease:{json.dumps(preset.ease)},immediateRender:false}}, {_num(start)});"
         )
+        if resolved_style.get("name") == "p2":
+            seg_idx = next((i for i, segment in enumerate(segments) if float(segment["t0"]) <= start < float(segment["t1"])), 0)
+            focus_target = json.dumps(f"#layout-{seg_idx}")
+            focus = f"blur({float(hero_style.get('focus_blur_px', 3))}px) brightness({float(hero_style.get('focus_dim', .72))})"
+            js.append(f"tl.fromTo({focus_target}, {{filter:'blur(0px) brightness(1)'}}, {{filter:{json.dumps(focus)},duration:{_num(incoming)},ease:'power3.out',immediateRender:false}}, {_num(start)});")
+            js.append(f"tl.to({focus_target}, {{filter:'blur(0px) brightness(1)',duration:{_num(outgoing)},ease:'power2.in'}}, {_num(start+span-outgoing)});")
         if hero_parallax:
             js.append(
                 f"tl.fromTo({json.dumps(text_target)}, {{x:{_num(hero_parallax)}}}, "
@@ -1046,8 +1066,16 @@ def build_edit_project(
             f"tl.to({json.dumps(target)}, {json.dumps(exit_state, sort_keys=True)}, {_num(max(start + incoming, start + span - outgoing))});"
         )
 
+    from blocks.editorial import editorial_callouts
+    callout_html, callout_js = editorial_callouts(_as_list(edit.get("captions")), resolved_style, duration)
+    caption_parts.append(callout_html)
+    js.extend(callout_js)
+
     for meta in caption_meta:
         payload = {
+            **({key: value for key, value in (resolved_style.get("anim") or {}).items() if key in {"in_dur", "out_dur", "ease"}} if resolved_style.get("name") in {"p1", "p2", "p3"} or "anim" in overrides else {}),
+            "base_color": (resolved_style.get("text") or {}).get("fill", "#FFFFFF"),
+            "pill": bool((resolved_style.get("emphasis") or {}).get("pill")),
             "anim": meta["anim"],
             "highlight_color": meta["emphasis_color"],
             "emphasis": meta["emphasis"],
@@ -1075,7 +1103,10 @@ def build_edit_project(
         kind = str(effect.get("type"))
         preset = resolve_fx_preset(kind)
         params = {k: v for k, v in preset.items() if k not in ("block", "sfx")}
-        params["scale"] = float(effect.get("scale") or preset.get("scale", 1.08))
+        params["scale"] = float(effect.get("scale") or (resolved_style.get("zoom") or {}).get("punch_scale", preset.get("scale", 1.08)))
+        if kind == "punch_zoom":
+            params["dur"] = float((resolved_style.get("zoom") or {}).get("dur", .2))
+            params["easing"] = (resolved_style.get("zoom") or {}).get("ease", "power3.out")
         params["seed"] = int(effect.get("seed") or preset.get("seed", 1) or 1)
         if "intensity" in effect:
             params["intensity"] = float(effect["intensity"])
@@ -1115,6 +1146,16 @@ def build_edit_project(
         SUBJECT_SHADOW=str(hero_style.get("subject_shadow", "0 18px 36px rgba(0,0,0,.30)")),
     )
 
+    grade = resolved_style.get("grade") or {}
+    def grade_value(key: str) -> float:
+        try:
+            value = float(grade.get(key, 1))
+            return max(0., min(4., value)) if math.isfinite(value) else 1.
+        except (TypeError, ValueError):
+            return 1.
+    css += "\n:root {" + ";".join(f"--grade-{key}:{grade_value(key):.4f}" for key in ("brightness", "contrast", "saturate")) + ";}\n"
+    css += ".panel-video {filter:brightness(var(--grade-brightness)) contrast(var(--grade-contrast)) saturate(var(--grade-saturate));}\n"
+    css += ".hero-cutout {filter:brightness(var(--grade-brightness)) contrast(var(--grade-contrast)) saturate(var(--grade-saturate)) drop-shadow(" + str(hero_style.get("subject_shadow", "0 18px 36px rgba(0,0,0,.30)")) + ");}\n"
     gsap = _gsap_rel(project_dir)
     index_html = _INDEX.substitute(
         WIDTH=CANVAS_W,

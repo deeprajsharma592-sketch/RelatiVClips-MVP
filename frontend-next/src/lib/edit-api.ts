@@ -5,12 +5,31 @@
  * the backend lands the new routes.
  */
 
-import type { Clip } from "@/types";
+import type {
+  Clip,
+  FormatAnalyzeResponse,
+  FormatApplyResponse,
+  FormatBlueprint,
+  FormatTaskStatusResponse,
+} from "@/types";
 import type { ClipRemakePayload } from "@/types/editor";
 import { apiPath } from "./apiBase";
-import { remakeClip } from "./api";
-import { captionStyleFor, captionStyleIds } from "./edit-composition";
+import {
+  analyzeReferenceFormat,
+  applyCopiedFormatToRun,
+  getFormatTaskStatus,
+  remakeClip,
+} from "./api";
+import { captionStyleFor } from "./edit-composition";
 import type { EditDocument } from "./edit-document";
+
+export type {
+  FormatAnalyzeResponse,
+  FormatApplyResponse,
+  FormatBlueprint,
+  FormatTaskStatusResponse,
+};
+export { analyzeReferenceFormat, applyCopiedFormatToRun, getFormatTaskStatus };
 
 const EDIT_DOC_PATHS = (clipId: string) => [
   `/api/v1/edit/${encodeURIComponent(clipId)}`,
@@ -87,24 +106,45 @@ function renderLayoutFor(doc: EditDocument): ClipRemakePayload["layout"] {
   return "auto_face";
 }
 
+function legacyPresetForStyle(styleId?: string): ClipRemakePayload["caption_style"]["preset"] {
+  switch (styleId) {
+    case "p1":
+    case "hormozi":
+      return "hormozi";
+    case "p2":
+    case "karaoke":
+      return "karaoke";
+    case "p3":
+    case "clean":
+      return "minimal";
+    case "beast":
+    case "minimal":
+    case "neon":
+      return styleId;
+    default:
+      return "hormozi";
+  }
+}
+
 /**
  * Fallback payload for the existing POST /api/v1/clips/{id}/remake endpoint.
  * It is only used when the edit-engine render route returns 404/405/501.
  */
 export function deriveRemakePayload(doc: EditDocument, styleId?: string): ClipRemakePayload {
-  const style = captionStyleFor(null, styleId);
-  const preset = captionStyleIds().includes(styleId || "") ? (styleId as ClipRemakePayload["caption_style"]["preset"]) : "hormozi";
+  const effectiveId = styleId || doc.meta?.style_overrides?.style || doc.style;
+  const style = captionStyleFor(null, effectiveId);
+  const preset = legacyPresetForStyle(effectiveId);
   return {
     start: 0,
     end: Math.max(0.5, doc.duration),
     caption_style: {
       preset,
-      font: style.id === "hormozi" ? "Montserrat" : "Inter",
+      font: style.id === "hormozi" || style.id === "p1" ? "Montserrat" : "Inter",
       font_size: Math.min(64, Math.max(24, Math.round(style.fontSize * 0.55))),
       primary_color: style.color,
       highlight_color: style.emphasisColor,
       stroke_color: "#000000",
-      stroke_width: style.id === "clean" ? 0 : 4,
+      stroke_width: style.id === "clean" || style.id === "p3" ? 0 : 4,
       position: "bottom",
       uppercase: style.uppercase,
       max_words_per_screen: 3,

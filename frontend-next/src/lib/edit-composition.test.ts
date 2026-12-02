@@ -2,15 +2,25 @@ import { describe, expect, it } from "vitest";
 import {
   activeSegment,
   buildCompositionScene,
+  CAPTION_STYLES,
   captionMotion,
+  captionStyleFor,
+  gradeFilter,
+  gradeFilterForDocument,
+  HERO_STYLE_DEFAULTS,
+  heroStyleFor,
   interpolateCrop,
   panelCropStyle,
   panelsForSegment,
+  PRIMARY_STYLE_IDS,
+  PRIMARY_STYLE_META,
   punchZoomScale,
+  resolveStyleMeta,
   shakeSteps,
   timelineBands,
 } from "./edit-composition";
 import { DEMO_BLUR_FIT, DEMO_SINGLE_FACE, DEMO_STACK } from "./demo-edits";
+import type { EditDocument } from "./edit-document";
 
 describe("crop keyframes", () => {
   it("interpolates linearly between keyframes", () => {
@@ -150,5 +160,93 @@ describe("timeline bands", () => {
     expect(bands.filter((band) => band.kind === "caption")).toHaveLength(4);
     expect(bands.filter((band) => band.kind === "fx")).toHaveLength(3);
     expect(bands.filter((band) => band.kind === "sfx")).toHaveLength(3);
+  });
+});
+
+describe("flagship p1/p2/p3 styles and legacy aliases", () => {
+  it("exports PRIMARY_STYLE_IDS and human labels for p1, p2, p3", () => {
+    expect(PRIMARY_STYLE_IDS).toEqual(["p1", "p2", "p3"]);
+    expect(PRIMARY_STYLE_META.p1.label).toBe("Punchy Kinetic");
+    expect(PRIMARY_STYLE_META.p2.label).toBe("Hero Depth");
+    expect(PRIMARY_STYLE_META.p3.label).toBe("Editorial Callout");
+  });
+
+  it("resolves p1/p2/p3 and keeps legacy caption/hero aliases intact", () => {
+    for (const id of ["p1", "p2", "p3", "hormozi", "clean", "karaoke"]) {
+      expect(CAPTION_STYLES[id]?.id).toBe(id);
+      expect(captionStyleFor(null, id).id).toBe(id);
+    }
+    for (const id of ["p1", "p2", "p3", "text-behind", "hormozi"]) {
+      expect(HERO_STYLE_DEFAULTS[id]).toBeTruthy();
+      expect(heroStyleFor(id)).toEqual(HERO_STYLE_DEFAULTS[id]);
+    }
+    expect(resolveStyleMeta("hormozi").id).toBe("p1");
+    expect(resolveStyleMeta("text-behind").id).toBe("p2");
+    expect(resolveStyleMeta("clean").id).toBe("p3");
+  });
+
+  it("uses doc.style and meta.style_overrides.style in buildCompositionScene", () => {
+    const base: EditDocument = {
+      ...DEMO_SINGLE_FACE,
+      style: "p3",
+      captions: DEMO_SINGLE_FACE.captions.map(({ style: _unused, ...rest }) => rest),
+    };
+    const aiScene = buildCompositionScene(base, 1.3);
+    expect(aiScene.captions[0].style.id).toBe("p3");
+
+    const overridden: EditDocument = {
+      ...base,
+      meta: {
+        ...base.meta,
+        style_overrides: { style: "p2" },
+      },
+    };
+    const overrideScene = buildCompositionScene(overridden, 1.3);
+    expect(overrideScene.captions[0].style.id).toBe("p2");
+  });
+});
+
+describe("gradeFilter extraction", () => {
+  it("returns undefined when no numeric grade overrides exist", () => {
+    expect(gradeFilter(undefined)).toBeUndefined();
+    expect(gradeFilter({})).toBeUndefined();
+    expect(gradeFilter({ look: "neutral", tone: "balanced" })).toBeUndefined();
+    expect(gradeFilterForDocument(DEMO_SINGLE_FACE)).toBeUndefined();
+  });
+
+  it("computes CSS brightness/contrast/saturate from css_* or T1 flat keys", () => {
+    expect(
+      gradeFilter({
+        css_brightness: 1.06,
+        css_contrast: 1.14,
+        css_saturate: 1.2,
+      }),
+    ).toBe("brightness(1.06) contrast(1.14) saturate(1.2)");
+
+    expect(
+      gradeFilter({
+        brightness: 0.94,
+        contrast: 1.1,
+        css_brightness: 1.5,
+      }),
+    ).toBe("brightness(0.94) contrast(1.1) saturate(1)");
+  });
+
+  it("clamps extreme values and applies gradeFilter onto composition panels", () => {
+    expect(gradeFilter({ brightness: 9, saturate: -1 })).toBe("brightness(2.5) contrast(1) saturate(0)");
+
+    const gradedDoc: EditDocument = {
+      ...DEMO_BLUR_FIT,
+      meta: {
+        style_overrides: {
+          style: "p1",
+          grade: { css_brightness: 1.04, css_contrast: 1.08, css_saturate: 1.12 },
+        },
+      },
+    };
+    const scene = buildCompositionScene(gradedDoc, 0.5);
+    expect(scene.panels[0].style.filter).toContain("blur(32px)");
+    expect(scene.panels[0].style.filter).toContain("brightness(1.04) contrast(1.08) saturate(1.12)");
+    expect(scene.panels[1].style.filter).toBe("brightness(1.04) contrast(1.08) saturate(1.12)");
   });
 });

@@ -14,12 +14,14 @@ import type {
   EditCrop,
   EditDocument,
   EditFx,
+  EditGradeOverrides,
   EditHeroText,
   EditKeyframe,
   EditLayoutSegment,
   EditMatteRange,
   HeroAnim,
   LayoutType,
+  PrimaryStyleId,
 } from "./edit-document";
 
 export const STAGE_W = 1080;
@@ -70,7 +72,93 @@ export interface CaptionStyle {
   textShadow: string;
 }
 
+export const PRIMARY_STYLE_IDS = ["p1", "p2", "p3"] as const;
+
+export interface PrimaryStyleMeta {
+  id: PrimaryStyleId;
+  badge: string;
+  label: string;
+  description: string;
+}
+
+export const PRIMARY_STYLE_META: Record<PrimaryStyleId, PrimaryStyleMeta> = {
+  p1: {
+    id: "p1",
+    badge: "P1",
+    label: "Punchy Kinetic",
+    description: "High-impact 1–3 word pops, punch-in zooms, and bold emphasis highlights.",
+  },
+  p2: {
+    id: "p2",
+    badge: "P2",
+    label: "Hero Depth",
+    description: "Subject-occluded hero words behind the speaker with crisp depth parallax.",
+  },
+  p3: {
+    id: "p3",
+    badge: "P3",
+    label: "Editorial Callout",
+    description: "Clean editorial pacing with refined gold callouts and calm legibility.",
+  },
+};
+
+export function resolvePrimaryStyleId(styleId?: string): PrimaryStyleId {
+  switch ((styleId || "").toLowerCase()) {
+    case "p2":
+    case "text-behind":
+    case "karaoke":
+      return "p2";
+    case "p3":
+    case "clean":
+      return "p3";
+    case "p1":
+    case "hormozi":
+    default:
+      return "p1";
+  }
+}
+
+export function resolveStyleMeta(styleId?: string): PrimaryStyleMeta {
+  return PRIMARY_STYLE_META[resolvePrimaryStyleId(styleId)];
+}
+
 export const CAPTION_STYLES: Record<string, CaptionStyle> = {
+  p1: {
+    id: "p1",
+    name: "Punchy Kinetic",
+    fontFamily: '"Montserrat ExtraBold", "Montserrat Black", Inter, sans-serif',
+    fontWeight: 900,
+    fontSize: 90,
+    uppercase: true,
+    color: "#FFFFFF",
+    emphasisColor: "#FFE600",
+    stroke: "8px #000000",
+    textShadow: "0 6px 0 rgba(0,0,0,.38)",
+  },
+  p2: {
+    id: "p2",
+    name: "Hero Depth",
+    fontFamily: '"Inter ExtraBold", Inter, sans-serif',
+    fontWeight: 900,
+    fontSize: 78,
+    uppercase: true,
+    color: "#FFFFFF",
+    emphasisColor: "#4FD1C5",
+    stroke: "4px #000000",
+    textShadow: "0 6px 24px rgba(0,0,0,.55)",
+  },
+  p3: {
+    id: "p3",
+    name: "Editorial Callout",
+    fontFamily: '"Inter ExtraBold", Inter, sans-serif',
+    fontWeight: 800,
+    fontSize: 72,
+    uppercase: false,
+    color: "#F5F5F5",
+    emphasisColor: "#E7B84B",
+    stroke: "0px transparent",
+    textShadow: "0 6px 0 rgba(0,0,0,.55), 0 14px 30px rgba(0,0,0,.65)",
+  },
   hormozi: {
     id: "hormozi",
     name: "Hormozi",
@@ -128,6 +216,51 @@ export interface HeroStyleConfig {
 }
 
 export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
+  p1: {
+    fontFamily: '"Montserrat ExtraBold", Montserrat, Inter, sans-serif',
+    fontWeight: 800,
+    maxFontSize: 360,
+    uppercase: true,
+    fill: ["#FFE600", "#FFFFFF", "#00E676", "#FF4D6D"],
+    outline: "#000000",
+    outlineWidth: 0,
+    glow: "0 10px 36px rgba(0,0,0,.42)",
+    inDur: 0.32,
+    exitDur: 0.16,
+    parallaxPx: 8,
+    subjectShadow: "0 18px 36px rgba(0,0,0,.30)",
+    maxOcclusion: 0.4,
+  },
+  p2: {
+    fontFamily: '"Montserrat ExtraBold", Montserrat, Inter, sans-serif',
+    fontWeight: 800,
+    maxFontSize: 380,
+    uppercase: true,
+    fill: ["#FFE600", "#FFFFFF", "#4FD1C5", "#FF4D6D"],
+    outline: "#080808",
+    outlineWidth: 2,
+    glow: "0 10px 42px rgba(0,0,0,.48)",
+    inDur: 0.32,
+    exitDur: 0.16,
+    parallaxPx: 10,
+    subjectShadow: "0 18px 36px rgba(0,0,0,.32)",
+    maxOcclusion: 0.4,
+  },
+  p3: {
+    fontFamily: '"Inter ExtraBold", Inter, sans-serif',
+    fontWeight: 800,
+    maxFontSize: 320,
+    uppercase: false,
+    fill: ["#E7B84B", "#F5F5F5", "#4FD1C5", "#FFFFFF"],
+    outline: "#080808",
+    outlineWidth: 1,
+    glow: "0 8px 30px rgba(0,0,0,.40)",
+    inDur: 0.28,
+    exitDur: 0.16,
+    parallaxPx: 6,
+    subjectShadow: "0 14px 28px rgba(0,0,0,.28)",
+    maxOcclusion: 0.4,
+  },
   "text-behind": {
     fontFamily: '"Montserrat ExtraBold", Montserrat, Inter, sans-serif',
     fontWeight: 800,
@@ -508,6 +641,26 @@ export interface CompositionScene {
   bands: TimelineBand[];
 }
 
+export function gradeFilter(grade?: Partial<EditGradeOverrides> | null): string | undefined {
+  if (!grade) return undefined;
+  const pickFactor = (primary: unknown, legacy: unknown, min: number, max: number): number | undefined => {
+    const raw = primary !== undefined && primary !== null ? primary : legacy;
+    if (raw === undefined || raw === null) return undefined;
+    const parsed = typeof raw === "number" ? raw : Number(raw);
+    if (!Number.isFinite(parsed)) return undefined;
+    return Math.round(Math.min(max, Math.max(min, parsed)) * 1000) / 1000;
+  };
+  const b = pickFactor(grade.brightness, grade.css_brightness, 0.2, 2.5);
+  const c = pickFactor(grade.contrast, grade.css_contrast, 0.2, 2.5);
+  const s = pickFactor(grade.saturate, grade.css_saturate, 0, 3);
+  if (b === undefined && c === undefined && s === undefined) return undefined;
+  return `brightness(${b ?? 1}) contrast(${c ?? 1}) saturate(${s ?? 1})`;
+}
+
+export function gradeFilterForDocument(doc?: Pick<EditDocument, "meta"> | null): string | undefined {
+  return gradeFilter(doc?.meta?.style_overrides?.grade);
+}
+
 /**
  * JSON -> DOM plan. This is the builder the React composition renders and the
  * unit test asserts: every crop keyframe becomes an exact pixel transform.
@@ -519,14 +672,19 @@ export function buildCompositionScene(
 ): CompositionScene {
   const segmentIndex = activeSegmentIndex(doc, t);
   const segment = segmentIndex >= 0 ? doc.layout_segments[segmentIndex] : null;
+  const activeGradeFilter = gradeFilterForDocument(doc);
   const panels = panelsForSegment(segment).map((spec) => {
     const crop = spec.fullFrame
       ? { x: 0, y: 0, w: 1, h: 1 }
       : cropForTrack(segment?.crops[spec.cropTrack], t, segment ?? undefined);
-    return { spec, style: panelCropStyle(spec, crop) };
+    const baseStyle = panelCropStyle(spec, crop);
+    if (!activeGradeFilter) return { spec, style: baseStyle };
+    const filter = baseStyle.filter ? `${baseStyle.filter} ${activeGradeFilter}` : activeGradeFilter;
+    return { spec, style: { ...baseStyle, filter } };
   });
+  const effectiveStyleId = options.styleId || doc.meta?.style_overrides?.style || doc.style;
   const captions = activeCaptions(doc, t).map((caption) => {
-    const style = captionStyleFor(caption, options.styleId);
+    const style = captionStyleFor(caption, effectiveStyleId);
     const motion = captionMotion(caption.anim, Math.max(0.1, caption.t1 - caption.t0));
     return {
       index: doc.captions.indexOf(caption),

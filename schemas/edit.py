@@ -235,6 +235,9 @@ class Meta(EditModel):
     hashes: MetaHashes = Field(default_factory=MetaHashes)
     # Additive provenance fields announced by the layout agent; optional so a
     # minimal document from any producer still validates.
+    niche: Optional[str] = None
+    style_reason: Optional[str] = None
+    style_overrides: Optional[Dict[str, Any]] = None
     producer: Optional[str] = None
     source_size: Optional[List[int]] = Field(default=None, min_length=2, max_length=2)
 
@@ -242,6 +245,7 @@ class Meta(EditModel):
 class EditDocument(EditModel):
     """The frozen edit contract read by preview and final render."""
 
+    style: Optional[Literal["p1", "p2", "p3", "hormozi", "clean", "karaoke", "text-behind"]] = None
     clip_id: str = Field(min_length=1)
     fps: int = Field(default=DEFAULT_FPS, ge=1, le=240)
     size: List[int] = Field(default_factory=lambda: list(PRODUCT_SIZE), min_length=2, max_length=2)

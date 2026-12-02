@@ -13,6 +13,53 @@ import type { Clip } from "@/types";
 export const EDIT_SCHEMA_VERSION = "1.0.0";
 export const EDIT_CANVAS: [number, number] = [1080, 1920];
 
+export type PrimaryStyleId = "p1" | "p2" | "p3";
+export type LegacyStyleId = "hormozi" | "clean" | "karaoke" | "text-behind";
+export type EditStyleId = PrimaryStyleId | LegacyStyleId;
+
+export const PRIMARY_STYLE_IDS: readonly PrimaryStyleId[] = ["p1", "p2", "p3"] as const;
+export const EDIT_STYLE_IDS: readonly EditStyleId[] = [
+  "p1",
+  "p2",
+  "p3",
+  "hormozi",
+  "clean",
+  "karaoke",
+  "text-behind",
+] as const;
+
+export interface EditGradeOverrides {
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  css_brightness?: number;
+  css_contrast?: number;
+  css_saturate?: number;
+  sat?: number;
+  black?: number;
+  white?: number;
+  mean_l?: number;
+  mean_b?: number;
+  look?: string;
+  tone?: string;
+}
+
+export interface EditStyleOverrides {
+  style?: PrimaryStyleId;
+  zoom_every_sec?: number[];
+  punch_scale?: number;
+  caption_anim?: string;
+  grade?: EditGradeOverrides;
+  zoom?: {
+    every_sec?: [number, number] | number[];
+    punch_scale?: number;
+    dur?: number;
+  };
+  cadence?: {
+    punch_every_sec?: [number, number] | number[];
+  };
+}
+
 export type LayoutType = "single_face" | "blur_fit" | "stack_2" | "facecam_stack";
 export type FxType = "shake" | "punch_zoom";
 export type CaptionAnim =
@@ -133,6 +180,9 @@ export interface EditSource {
 export interface EditMeta {
   schema_version?: string;
   hashes?: Record<string, string>;
+  niche?: string;
+  style_reason?: string;
+  style_overrides?: EditStyleOverrides;
   [key: string]: unknown;
 }
 
@@ -141,6 +191,7 @@ export interface EditDocument {
   fps: number;
   size: [number, number];
   duration: number;
+  style?: EditStyleId;
   source?: EditSource;
   layout_segments: EditLayoutSegment[];
   captions: EditCaption[];
@@ -533,6 +584,10 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
       }
     : undefined;
 
+  const rawStyle = asString(input.style).trim();
+  const style = (EDIT_STYLE_IDS as readonly string[]).includes(rawStyle)
+    ? (rawStyle as EditStyleId)
+    : undefined;
   const meta = isRecord(input.meta) ? ({ ...input.meta } as EditMeta) : undefined;
   const layoutDiagnostics = isRecord(input.layout_diagnostics)
     ? { ...input.layout_diagnostics }
@@ -544,6 +599,7 @@ export function readEditDocument(raw: unknown, fallbackClipId = "clip"): ReadEdi
       fps: Math.max(1, Math.round(num(input.fps, 30))),
       size,
       duration: round(duration),
+      ...(style ? { style } : {}),
       ...(source ? { source } : {}),
       layout_segments: ordered,
       captions,
@@ -672,6 +728,7 @@ const CONTRACT_KEYS = [
   "fps",
   "size",
   "duration",
+  "style",
   "source",
   "layout_segments",
   "captions",
@@ -699,7 +756,7 @@ export function applyEditPatch(
     if (!(CONTRACT_KEYS as readonly string[]).includes(key)) continue;
     if (allowed && key !== "layout_segments" && key !== "captions" && key !== "matte_ranges" && key !== "hero_text" && key !== "fx" && key !== "sfx") {
       // Structural fields always flow through; layer fields only when unlocked.
-      if (key !== "meta" && key !== "duration") continue;
+      if (key !== "meta" && key !== "duration" && key !== "style") continue;
     }
     const layerKey = key === "layout_segments" ? "layout" : key === "captions" ? "captions" : key === "matte_ranges" || key === "hero_text" ? "hero" : key === "fx" || key === "sfx" ? "fx" : null;
     if (allowed && layerKey && !allowed.has(layerKey)) continue;

@@ -15,7 +15,7 @@
  */
 
 import { Suspense, useState, useEffect, useCallback, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Loader2,
@@ -30,11 +30,14 @@ import {
   CheckCircle2,
   Calendar,
   Play,
+  Sparkles,
 } from "lucide-react";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
+import CopyFormatModal from "@/components/CopyFormatModal";
 import { getDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
+import { getStoredProjects, saveProject } from "@/lib/projectStorage";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import { StageAnimation } from "@/components/StageAnimation";
 import { ActivityFeed, type FeedEvent } from "@/components/ActivityFeed";
@@ -96,6 +99,7 @@ function getYouTubeThumbnail(url: string): string | null {
 }
 
 function ProcessInner() {
+  const router = useRouter();
   const params = useSearchParams();
 
   const initialUrl = params.get("url") || "";
@@ -105,6 +109,7 @@ function ProcessInner() {
   const [state, setState] = useState<ProcessState>(initialUrl || initialTaskId ? "processing" : "idle");
   const [clips, setClips] = useState<Clip[]>([]);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
+  const [copyFormatClip, setCopyFormatClip] = useState<Clip | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Backend-driven progress fields (replaces the old 1.4s rotation timer)
   const [progress, setProgress] = useState(0);
@@ -459,6 +464,7 @@ function ProcessInner() {
                           index={i}
                           taskId={activeTaskId}
                           onSelect={() => setInspectedClip({ clip, index: i })}
+                          onCopyFormat={() => setCopyFormatClip(clip)}
                         />
                       </div>
                     ))}
@@ -505,6 +511,32 @@ function ProcessInner() {
         }}
       />
 
+      <CopyFormatModal
+        isOpen={!!copyFormatClip}
+        onClose={() => setCopyFormatClip(null)}
+        clip={copyFormatClip}
+        runId={copyFormatClip?.task_id || activeTaskId || copyFormatClip?.clip_id}
+        onOpenStudio={(targetClip) => {
+          const existing = getStoredProjects().some((project) =>
+            (project.clips || []).some((item) => item.clip_id === targetClip.clip_id),
+          );
+          if (!existing) {
+            const now = Date.now();
+            saveProject({
+              id: `proj-${activeTaskId || targetClip.clip_id}`,
+              title: targetClip.viral_title || "Processed Clips",
+              createdAt: now,
+              expiresAt: now + 7 * 24 * 60 * 60 * 1000,
+              status: "ready",
+              progress: 100,
+              taskId: activeTaskId || targetClip.task_id,
+              clips: clips.length > 0 ? clips : [targetClip],
+            });
+          }
+          router.push(`/editor/${encodeURIComponent(targetClip.clip_id)}`);
+        }}
+      />
+
       <Footer />
     </>
   );
@@ -518,11 +550,13 @@ function ClipCard({
   index,
   taskId,
   onSelect,
+  onCopyFormat,
 }: {
   clip: Clip;
   index: number;
   taskId: string | null;
   onSelect?: () => void;
+  onCopyFormat?: () => void;
 }) {
   const { user, loading } = useAuth();
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -661,7 +695,7 @@ function ClipCard({
         {downloadError && <p role="alert" className="text-xs text-rose-500">{downloadError}</p>}
 
         {/* Export & Schedule Buttons */}
-        <div className="pt-2 flex items-center gap-2">
+        <div className="pt-2 flex flex-wrap items-center gap-2">
           {onSelect && (
             <button
               onClick={onSelect}
@@ -676,7 +710,7 @@ function ClipCard({
           <button
             onClick={handleDownload}
             disabled={loading || signingIn || !videoUrl}
-            className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-cyan-600 hover:opacity-95 shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all"
+            className="min-w-[130px] flex-1 inline-flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-cyan-600 hover:opacity-95 shadow-md shadow-blue-500/20 active:scale-[0.98] transition-all"
           >
             <Download className="h-3.5 w-3.5" />
             <span>{signingIn ? "Opening Google…" : user ? "Download MP4" : "Sign in with Google to download"}</span>
@@ -695,6 +729,21 @@ function ClipCard({
             )}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
+
+          {onCopyFormat && (
+            <button
+              type="button"
+              onClick={onCopyFormat}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 transition-all cursor-pointer"
+              title="Next step: Copy video format from a reference clip"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Copy format</span>
+              <span className="rounded bg-amber-300/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-200">
+                Next step
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </motion.div>

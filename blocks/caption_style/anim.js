@@ -10,12 +10,12 @@
 window.HF_BLOCKS = window.HF_BLOCKS || {};
 window.HF_BLOCKS.caption_style = function (tl, id, p, meta) {
   var groups = (meta && meta.groups) || [];
-  var base = "#F5F5F5";
+  var base = p.base_color || "#F5F5F5";
   var hot = p.highlight_color || p.emphasis_color || "#FFE45E";
 
   if (window.HF_ANIM && window.HF_ANIM.animateGroup) {
     window.HF_ANIM.animateGroup(tl, id, p, meta);
-    if (window.HF_ANIM.applyEmphasis) {
+    if (window.HF_ANIM.applyEmphasis && !p.pill) {
       window.HF_ANIM.applyEmphasis(tl, meta, hot, base);
     }
     return;

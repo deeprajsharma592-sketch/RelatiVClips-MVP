@@ -85,3 +85,78 @@ export interface PipelineStep {
   /** Visual "vibe" key — drives the per-stage animation */
   vibe: "fetch" | "audio" | "transcribe" | "llm" | "face" | "render";
 }
+
+export type FormatStyleId = "p1" | "p2" | "p3";
+
+export interface FormatGrade {
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  sat?: number;
+  black?: number;
+  white?: number;
+  mean_l?: number;
+  mean_b?: number;
+  look?: string;
+  tone?: string;
+  css_brightness?: number;
+  css_contrast?: number;
+  css_saturate?: number;
+}
+
+export interface FormatPacing {
+  shots_per_min?: number;
+  cuts_per_min?: number;
+  shot_count?: number;
+  avg_shot_s?: number;
+  median_shot_s?: number;
+  zoom_every_sec?: number[];
+  [key: string]: unknown;
+}
+
+export interface FormatStyleOverrides {
+  style?: FormatStyleId;
+  zoom_every_sec?: number[];
+  punch_scale?: number;
+  caption_anim?: string;
+  grade?: FormatGrade;
+  zoom?: {
+    every_sec?: [number, number] | number[];
+    punch_scale?: number;
+    dur?: number;
+  };
+  cadence?: {
+    punch_every_sec?: [number, number] | number[];
+  };
+}
+
+export interface FormatBlueprint {
+  duration_s: number;
+  pacing: FormatPacing;
+  grade: FormatGrade;
+  recommended_style: FormatStyleId;
+  match_reason: string;
+  style_overrides: FormatStyleOverrides;
+}
+
+export interface FormatAnalyzeResponse {
+  task_id: string;
+  status: string;
+  blueprint?: FormatBlueprint | null;
+}
+
+export interface FormatTaskStatusResponse {
+  task_id: string;
+  status: string;
+  progress?: number | null;
+  blueprint?: FormatBlueprint | null;
+  error?: string | null;
+}
+
+export interface FormatApplyResponse {
+  run_id: string;
+  style: FormatStyleId;
+  style_overrides: FormatStyleOverrides;
+  blueprint: FormatBlueprint;
+  document: Record<string, unknown>;
+}

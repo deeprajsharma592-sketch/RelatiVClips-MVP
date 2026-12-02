@@ -116,3 +116,47 @@ Sources checked:
   bad mask, excess flicker, unsafe side/top edge contact, missing head/face coverage,
   or unreadable occlusion (> 40%) fails closed per range and leaves normal Hormozi
   captions intact.
+
+# OSS decisions — `rea-video` evidence for "Copy Video Format" (T0)
+
+Date: 2026-12-02 · Scope: `backend/pipeline/format_extractor.py`,
+`backend/routers/format_router.py`, `schemas/format_blueprint.py`.
+
+## Licence
+
+`rea-video` — Apache License 2.0 (`temp/oss_survey/rea-video/LICENSE`,
+copyright retained in that checkout). No GPL/AGPL component and no model
+weights are involved in the adapted subset. The adapted code lives in this
+repository under the project's own licence and keeps the attribution below.
+
+## Adapted components (self-contained, pure OpenCV/FFmpeg)
+
+`temp/` is gitignored and is not deployed, so the analyser does **not** import
+`rea_video` at runtime. Instead the small pure-CV routines were adapted into
+`backend/pipeline/format_extractor.py` so imports work in `.venv_edit` and in
+deployment with only `ffmpeg`, `ffprobe`, OpenCV and NumPy:
+
+| Source module | Adapted into | What was kept |
+|---|---|---|
+| `rea_video.media` | `probe_video`, `VideoInfo`, `_scaled_size`, `_iter_frames` | ffprobe metadata/rotation handling and the ffmpeg rawvideo pipe (`video_info()`, not `probe()`). |
+| `rea_video.shots` | `_build_track`, `_hist`, `_local_median`, `_jump_cut`, `_returns`, `_detect_boundaries` | Histogram + pixel-difference shot score, adaptive local median, flat-card colour counting, jump-cut/returns rule, minimum shot length. |
+| `rea_video.motion` | `_motion_events` + cell accumulation in `_build_track` | Per-cell frame activity, 0.70 continuous-layer share and event grouping. |
+| `rea_video.aspects.grade` | `_frame_grade`, `_measure_grade`, `_grade_look` | Lab/HSV measurements (sat, contrast, black/white L*, warm-cool split) and the named-look thresholds, hard-coded to English. |
+
+`rea_video.i18n.set_lang("en")` is not needed because the adapted grade
+strings are already English-only; this also avoids the report-language
+`contextvars` dependency. The scan window is hard-capped at
+`MAX_SCAN_S = 60.0` seconds.
+
+## Deliberately not imported
+
+`rea_video.pipeline`, `rea_video.visual`, `rea_video.overlay`,
+`rea_video.audio` and `rea_video.speech` are **not** imported or copied. The
+format path therefore never pulls PIL, jsonschema, UVR/BandIt separation
+weights (~216 MB) or sherpa-onnx speech weights (~160 MB), and it never
+triggers an ML download, an LLM call or an automatic render.
+
+## Verification speed (local)
+
+- `temp/spike_talk_5s.mp4`: ~0.2 s
+- `temp/yt_1GD5Od42DFI/clip_60s.mp4`: ~2.2 s (well under the 8 s cap)

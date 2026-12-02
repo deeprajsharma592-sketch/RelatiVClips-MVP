@@ -326,3 +326,29 @@ def sfx_for_text_preset(name: str | None) -> str | None:
 def sfx_for_fx(name: str | None) -> str | None:
     cue = str(resolve_fx_preset(name).get("sfx") or "")
     return SFX_CUES.get(cue) if cue else None
+
+
+def punch_times(duration: float, style: Mapping[str, Any], seed: str = "") -> list[float]:
+    """Seeded cadence shared by analysis and render-time Format Copy overrides."""
+    import hashlib
+    zoom = style.get("zoom") or {}
+    if zoom.get("enabled", True) is False:
+        return []
+    raw = zoom.get("every_sec") or [2.5, 4.0]
+    if isinstance(raw, (int, float)):
+        raw = [raw, raw]
+    try:
+        low, high = sorted(float(v) for v in raw)
+        if not all(__import__("math").isfinite(v) for v in (low, high)):
+            return []
+    except (TypeError, ValueError):
+        return []
+    low, high = max(.5, low), max(.5, high)
+    times, cursor = [], 0.0
+    while len(times) < 2000:
+        fraction = int(hashlib.sha256(f"{seed}:{len(times)}".encode()).hexdigest()[:8], 16) / 0xffffffff
+        cursor += low + (high - low) * fraction
+        if cursor + .3 > duration:
+            break
+        times.append(round(cursor, 3))
+    return times

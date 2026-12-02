@@ -1,0 +1,63 @@
+{
+  "name": "p3",
+  "description": "Editorial Callout: one spoken number/entity per beat, no HUD or progress chrome.",
+  "font": {
+    "size": 64,
+    "uppercase": false,
+    "line_height": 1.15
+  },
+  "text": {
+    "fill": "#F8F9FA",
+    "stroke_width": 0,
+    "shadow": "0 3px 12px rgba(0,0,0,.8)"
+  },
+  "position": {
+    "y_center_pct": 72
+  },
+  "emphasis": {
+    "colors": [
+      "#FFE45E",
+      "#38BDF8"
+    ],
+    "pill": true,
+    "scale": 1
+  },
+  "anim": {
+    "in": "swipe_up",
+    "in_dur": 0.24,
+    "out_dur": 0.12,
+    "ease": "power3.out"
+  },
+  "shake": {
+    "enabled": false
+  },
+  "zoom": {
+    "enabled": false,
+    "every_sec": [
+      5,
+      7
+    ]
+  },
+  "sfx": {
+    "auto_cues": false
+  },
+  "text_behind": {
+    "enabled": false
+  },
+  "callout": {
+    "enabled": true,
+    "font_size": 192,
+    "y_pct": 44,
+    "min_gap_sec": 2.5,
+    "max_duration": 1.8,
+    "colors": [
+      "#FFE45E",
+      "#38BDF8"
+    ]
+  },
+  "grade": {
+    "brightness": 1.02,
+    "contrast": 1.06,
+    "saturate": 0.96
+  }
+}

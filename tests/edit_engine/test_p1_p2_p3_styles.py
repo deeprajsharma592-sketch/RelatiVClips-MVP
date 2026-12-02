@@ -1,0 +1,153 @@
+"""Curated selection, segmentation gating, overrides and deterministic rendering."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from backend.pipeline.edit_cache import EditCache
+from backend.pipeline.edit_llm import select_clip_style
+from backend.pipeline.edit_stages import ClipWindow, Providers, run_edit_stages
+from blocks.editorial import editorial_callouts
+from composer.edit_document import build_edit_project
+from composer.presets import punch_times
+from composer.style import load_style
+from schemas.edit import parse_edit_document, validate_edit_document
+
+
+def layout(kind="single_face", duration=5.):
+    return [{"t0": 0., "t1": duration, "type": kind, "crops": [] if kind == "blur_fit" else [{"track_id": 1, "keyframes": [{"t": 0., "x": .2, "y": 0., "w": .5, "h": 1.}]}]}]
+
+
+def transcript(text="Build your future"):
+    return {"words": [{"word": word, "start": 1+i*.3, "end": 1.3+i*.3} for i, word in enumerate(text.split())]}
+
+
+def document(style):
+    return {"style": style, "clip_id": "curated", "duration": 5., "source": {"path": "missing.mp4", "sha256": "a"*64}, "layout_segments": layout(), "captions": [{"t0": 1., "t1": 2.4, "anim": "pop", "emphasis": [0], "words": [{"w": "42%", "t0": 1., "t1": 1.5}, {"w": "growth", "t0": 1.5, "t1": 2.4}]}]}
+
+
+@pytest.mark.parametrize("style", ["p1", "p2", "p3", "hormozi", "clean", "karaoke", "text-behind"])
+def test_additive_schema_and_legacy_styles(style):
+    doc = document(style)
+    doc["meta"] = {"niche": "finance", "style_reason": "Spoken data", "style_overrides": {"grade": {"contrast": 1.1}}}
+    assert validate_edit_document(doc) == []
+    assert parse_edit_document(doc).model_dump()["style"] == style
+    doc.pop("style")
+    doc.pop("meta")
+    parsed = parse_edit_document(doc).model_dump()
+    assert "style" not in parsed and "niche" not in parsed["meta"]
+
+
+def test_auto_heuristic_and_llm_contract():
+    offline = lambda _: None
+    assert select_clip_style(transcript(), layout("blur_fit"), request_fn=offline)["style"] == "p1"
+    assert select_clip_style(transcript(), layout(), request_fn=offline)["style"] == "p2"
+    assert select_clip_style(transcript("API revenue grew 42%"), layout(), request_fn=offline)["style"] == "p3"
+    seen = []
+    def llm(prompt):
+        seen.append(prompt)
+        return json.dumps({"style": "p1", "niche": "business", "style_reason": "Fast hook."})
+    assert select_clip_style(transcript(), layout(), request_fn=llm)["niche"] == "business"
+    assert "layout_segments" in seen[0] and "Build your future" in seen[0]
+    assert select_clip_style(transcript(), layout("blur_fit"), request_fn=lambda _: json.dumps({"style": "p2", "niche": "opinion", "style_reason": "Depth"}))["style"] == "p1"
+    for response in ('[]', '{"style":"invented"}', 'offline'):
+        assert select_clip_style(transcript(), layout(), request_fn=lambda _: response)["style"] == "p2"
+
+
+@pytest.mark.parametrize("style", ["p1", "p3", "hormozi", "clean", "karaoke"])
+def test_non_depth_never_submits_matte(tmp_path, monkeypatch, style):
+    import backend.pipeline.edit_stages as stages
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"mock video; no media work in unit test")
+    def forbidden(*args, **kwargs):
+        pytest.fail("non-depth style must not submit segmentation")
+    monkeypatch.setattr(stages.concurrent.futures, "ThreadPoolExecutor", forbidden)
+    monkeypatch.setattr(stages, "build_matte_ranges", forbidden)
+    clip = ClipWindow("skip", str(source), end=5., transcript=transcript(), proxy_path=str(source))
+    result = run_edit_stages(clip, style=style, providers=Providers(layout=lambda *args: layout()), cache=EditCache(tmp_path / "cache"), emit=False)
+    assert result.ok, result.errors
+    assert result.document["style"] == style
+    assert result.document["matte_ranges"] == [] and result.document["hero_text"] == []
+
+
+def test_auto_resolves_before_worker_and_caches_choice(tmp_path, monkeypatch):
+    import backend.pipeline.edit_stages as stages
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"mock")
+    calls = []
+    def choice(*args):
+        calls.append("select")
+        return {"style": "p3", "niche": "finance", "style_reason": "Numbers"}
+    def forbidden(*args, **kwargs):
+        pytest.fail("auto p3 must not start matte worker")
+    monkeypatch.setattr(stages, "build_matte_ranges", forbidden)
+    clip = ClipWindow("auto", str(source), end=5., transcript=transcript("42 percent"), proxy_path=str(source))
+    providers = Providers(layout=lambda *args: layout(), style_selection=choice)
+    cache = EditCache(tmp_path / "cache")
+    first = run_edit_stages(clip, providers=providers, cache=cache, emit=False)
+    second = run_edit_stages(clip, providers=providers, cache=cache, emit=False)
+    assert first.ok and second.ok
+    assert calls == ["select"]
+    assert first.document == second.document
+    assert first.document["meta"]["style_reason"] == "Numbers"
+
+
+@pytest.mark.parametrize("style", ["p2", "text-behind"])
+def test_depth_worker_failure_is_closed(tmp_path, monkeypatch, style):
+    import backend.pipeline.edit_stages as stages
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"mock")
+    calls = []
+    def matte(*args, **kwargs):
+        calls.append(args[1])
+        raise RuntimeError("optional model unavailable")
+    monkeypatch.setattr(stages, "build_matte_ranges", matte)
+    clip = ClipWindow("depth", str(source), end=5., transcript=transcript(), proxy_path=str(source))
+    hero = lambda *args: [{"t0": 1., "t1": 2., "word": "BUILD", "anim": "slam_scale", "color_idx": 0}]
+    result = run_edit_stages(clip, style=style, providers=Providers(layout=lambda *args: layout(), hero_text=hero), cache=EditCache(tmp_path / "cache"), emit=False)
+    assert result.ok, result.errors
+    assert calls
+    assert not result.document["hero_text"][0]["enabled"]
+    assert not result.document["matte_ranges"][0]["enabled"]
+    if style == "p2":
+        assert any(f["type"] == "punch_zoom" and f["t"] == 1 for f in result.document["fx"])
+
+
+@pytest.mark.parametrize("style", ["p1", "p2", "p3"])
+def test_composer_presets_are_deterministic_and_apply_grade(tmp_path, style):
+    doc = document(style)
+    doc["meta"] = {"style_overrides": {"grade": {"brightness": 1.1, "contrast": 1.2, "saturate": .8}, "zoom": {"every_sec": [2.5, 2.5], "enabled": True}}}
+    first = build_edit_project(doc, out_dir=tmp_path / "a")
+    second = build_edit_project(doc, out_dir=tmp_path / "b")
+    assert first.ok and second.ok
+    assert first.style_name == style
+    html = Path(first.html_path).read_text()
+    assert html == Path(second.html_path).read_text()
+    assert "--grade-brightness:1.1000" in html
+    assert "--grade-contrast:1.2000" in html and "--grade-saturate:0.8000" in html
+    assert "brightness(var(--grade-brightness))" in html
+    assert "paused: true" in html and "window.__timelines" in html
+    assert "Math.random(" not in html and "Date.now(" not in html
+    if style == "p1":
+        assert "back.out(1.9)" in html and '"out_dur": 0.1' in html
+    if style == "p3":
+        assert 'id="editorial-0"' in html and 'font-size:192px' in html
+        assert "background:#FFE45E" in html
+
+
+def test_editorial_callouts_never_overlap_and_use_spoken_content():
+    captions = [document("p3")["captions"][0]] * 3
+    html, js = editorial_callouts(captions, load_style("p3"), 5.)
+    assert html.count('class="clip editorial-callout"') == 1
+    assert "42%" in html and len(js) == 2
+
+
+def test_cadence_override_is_additive_and_seeded():
+    original = load_style("p1")
+    changed = load_style("p1", {"cadence": {"punch_every_sec": [3., 3.]}, "grade": {"contrast": 1.2}})
+    assert changed["font"] == original["font"]
+    assert punch_times(12., changed, "clip") == [3., 6., 9.]
+    assert load_style("p1")["zoom"]["every_sec"] == [2.5, 4.]
+    assert punch_times(20, original, "clip") == punch_times(20, original, "clip")

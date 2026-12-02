@@ -92,17 +92,26 @@ def style_path(name_or_path: str | Path) -> Path:
     return TEMPLATES_DIR / name / "style.json"
 
 
-def load_style(name_or_path: str | Path = "hormozi") -> dict[str, Any]:
-    """Load a style preset and merge it over the built-in defaults."""
-    path = style_path(name_or_path)
-    if not path.is_file():
-        merged = json.loads(json.dumps(DEFAULT_STYLE))
-        merged["name"] = path.parent.name or "default"
-        return merged
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    merged = _deep_merge(DEFAULT_STYLE, raw)
-    merged.setdefault("name", path.parent.name)
-    return merged
+def load_style(
+    name_or_path: str | Path | Mapping[str, Any] = "hormozi",
+    style_overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Merge additive Format Copy overrides without mutating preset defaults.
+
+    Canonical overrides use grade.{brightness,contrast,saturate} and
+    zoom.every_sec. cadence.punch_every_sec is accepted as a convenience alias.
+    """
+    if isinstance(name_or_path, Mapping):
+        raw = dict(name_or_path)
+    else:
+        path = style_path(name_or_path or "hormozi")
+        raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"name": path.parent.name}
+    merged = _deep_merge(json.loads(json.dumps(DEFAULT_STYLE)), raw)
+    overrides = dict(style_overrides or {})
+    cadence = overrides.get("cadence") or {}
+    if isinstance(cadence, Mapping) and "punch_every_sec" in cadence:
+        overrides["zoom"] = {**dict(overrides.get("zoom") or {}), "every_sec": cadence["punch_every_sec"]}
+    return _deep_merge(merged, overrides)
 
 
 def available_styles() -> list[str]:

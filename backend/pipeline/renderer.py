@@ -517,7 +517,7 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
         from composer.edit_document import build_edit_project
         from composer.style import load_style
 
-        style_name = clip.get("style_name") or "hormozi"
+        style_name = clip.get("style_name") or edit_document.get("style") or "hormozi"
         style_payload = clip.get("style") if isinstance(clip.get("style"), dict) else {}
         # The product's caption preset ("impact", "studio", …) is not a motion
         # style. Only honour it when a matching templates/<name>/style.json

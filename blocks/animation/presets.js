@@ -124,8 +124,8 @@ window.HF_ANIM = window.HF_ANIM || {};
       var available = Math.max(0.12, groupEnd - groupStart);
       // Never let an entrance/exit overrun the caption group: rapid word groups
       // are exactly where a fixed 0.24 s tween used to bleed into the next one.
-      var inDur = Math.min(clampDuration(preset.inDur, 0.24), Math.max(0.08, available * 0.5));
-      var outDur = Math.min(0.2, Math.max(0.08, available * 0.25));
+      var inDur = Math.min(clampDuration(params.in_dur == null ? preset.inDur : params.in_dur, 0.24), Math.max(0.08, available * 0.5));
+      var outDur = Math.min(params.out_dur == null ? 0.2 : clampDuration(params.out_dur, 0.1), Math.max(0.08, available * 0.25));
       if (inDur + outDur > available) {
         var fit = available / (inDur + outDur);
         inDur = Math.max(0.06, inDur * fit);
@@ -157,7 +157,7 @@ window.HF_ANIM = window.HF_ANIM || {};
             scale: 1,
             filter: "blur(0px)",
             duration: inDur,
-            ease: preset.ease,
+            ease: params.ease || preset.ease,
             immediateRender: false
           },
           groupStart
@@ -181,7 +181,7 @@ window.HF_ANIM = window.HF_ANIM || {};
             scale: emphasisSet[wordIndex] ? preset.emphasisScale : 1,
             filter: "blur(0px)",
             duration: inDur,
-            ease: preset.ease,
+            ease: params.ease || preset.ease,
             immediateRender: false
           },
           wordStart

@@ -58,7 +58,7 @@ CaptionsProvider = Callable[["ClipWindow", Mapping[str, Any], str], list[dict[st
 HeroTextProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], list[dict[str, Any]]]
 FxProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], dict[str, Any]]
 
-PIPELINE_VERSION = "edit-v1"
+PIPELINE_VERSION = "edit-v2-curated"
 MIN_CAPTION_DISPLAY_S = 0.25
 MAX_CAPTION_WORDS = 3
 CAPTION_GAP_S = 0.55
@@ -144,6 +144,7 @@ class Providers:
     captions: CaptionsProvider | None = None
     hero_text: HeroTextProvider | None = None
     fx: FxProvider | None = None
+    style_selection: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], dict[str, str]] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -269,6 +270,8 @@ def default_captions_provider(
     clip: ClipWindow, transcript: Mapping[str, Any], style: str
 ) -> list[dict[str, Any]]:
     words = _transcript_words(transcript)
+    from composer.style import load_style
+    cfg = load_style(style)
     duration = clip.duration
     groups: list[dict[str, Any]] = []
     current: list[dict[str, Any]] = []
@@ -300,7 +303,7 @@ def default_captions_provider(
                         for word in current
                     ],
                     "emphasis": emphasis,
-                    "anim": "pop" if emphasis else CAPTION_ANIMS[seed % len(CAPTION_ANIMS)],
+                    "anim": cfg["anim"]["in"] if style in {"p1", "p2", "p3"} else ("pop" if emphasis else CAPTION_ANIMS[seed % len(CAPTION_ANIMS)]),
                     "style": style,
                 }
             )
@@ -335,6 +338,19 @@ def default_fx_provider(
     duration = float(document.get("duration") or clip.duration)
     if duration < 0.5:
         return {"fx": [], "sfx": []}
+    if style in {"p1", "p2", "p3"}:
+        from composer.style import load_style
+        from composer.presets import punch_times
+        cfg = load_style(style, (document.get("meta") or {}).get("style_overrides"))
+        seed = int(sha256_text(clip.clip_id)[:8], 16) % 2_000_000_000 + 1
+        fx, sfx = [], []
+        if (cfg.get("shake") or {}).get("enabled", True):
+            fx.append({"t": .15, "type": "shake", "intensity": .5, "dur": min(.25, duration - .15), "seed": seed})
+            sfx.append({"t": .15, "id": "hit", "lufs": -16})
+        for t in punch_times(duration, cfg, clip.clip_id):
+            fx.append({"t": t, "type": "punch_zoom", "intensity": .35, "dur": .3, "seed": 0})
+            sfx.append({"t": t, "id": "whoosh", "lufs": -22})
+        return {"fx": fx, "sfx": sfx}
     seed_bytes = sha256_text(f"{clip.clip_id}:{duration:.3f}:{style}")
     seed = int(seed_bytes[:8], 16) % 2_000_000_000 + 1
     shake_dur = round(min(0.35, max(0.08, duration - 0.2)), 3)
@@ -469,7 +485,8 @@ def run_edit_stages(
     cache: EditCache | None = None,
     bus: EventBus | None = None,
     providers: Providers | None = None,
-    style: str = "hormozi",
+    style: str = "auto",
+    style_overrides: Mapping[str, Any] | None = None,
     pipeline_version: str = PIPELINE_VERSION,
     emit: bool = True,
     raise_on_error: bool = False,
@@ -658,6 +675,26 @@ def run_edit_stages(
         },
     )
 
+    # Resolve style before any segmentation, caption or FX work. Cache the
+    # successful choice so warm runs do not spend another LLM request.
+    from .edit_llm import select_clip_style, heuristic_style_selection
+    selection_key = cache.key(
+        "style", source_sha=sha, start=clip.start, end=clip.end,
+        params={"selector": "curated-v1"},
+        deps={"transcript": transcript_key, "layout": layout_key},
+        pipeline_version=pipeline_version,
+    )
+    if style == "auto":
+        selection, selection_hit = cache.get_json("style", selection_key)
+        if not selection_hit:
+            selection = (providers.style_selection or select_clip_style)(transcript, segments)
+            cache.put_json("style", selection_key, selection)
+        style = selection["style"]
+    else:
+        selection = heuristic_style_selection(transcript, segments)
+        selection.update(style=style, style_reason="Explicit style requested by caller.")
+    uses_depth = style in {"p2", "text-behind"}
+
     # -------------------------------------------------------- hero_text_ready
     # Selection is cheap and deterministic. Start the optional GPU matte work
     # immediately so it overlaps caption and FX derivation below.
@@ -674,7 +711,9 @@ def run_edit_stages(
     hero_text, hero_hit = cache.get_json("hero_text", hero_key)
     if not hero_hit:
         hero_compute_started = time.perf_counter()
-        if providers.hero_text is not None:
+        if not uses_depth:
+            hero_text = []
+        elif providers.hero_text is not None:
             hero_text = list(providers.hero_text(clip, transcript, segments, style))
         else:
             hero_text = select_hero_text(transcript, segments, duration=clip.duration, fps=30)
@@ -702,21 +741,19 @@ def run_edit_stages(
     )
 
     matte_started_at = time.perf_counter()
-    matte_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="edit-matte")
+    matte_future = None
     publish(
         "matte_started",
-        {"clip_id": clip.clip_id, "ranges": len(hero_text), "model": active_matte_model_name()},
+        {"clip_id": clip.clip_id, "ranges": len(hero_text),
+         "model": active_matte_model_name() if uses_depth else None,
+         "skipped": not uses_depth},
     )
-    matte_future = matte_executor.submit(
-        build_matte_ranges,
-        clip.source_path,
-        requested_matte_ranges(hero_text),
-        segments,
-        clip_start=clip.start,
-        source_sha=sha,
-        cache=cache,
-        fps=30,
-    )
+    if uses_depth:
+        matte_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="edit-matte")
+        matte_future = matte_executor.submit(
+            build_matte_ranges, clip.source_path, requested_matte_ranges(hero_text), segments,
+            clip_start=clip.start, source_sha=sha, cache=cache, fps=30,
+        )
 
     # ---------------------------------------------------------- captions_ready
     started = time.perf_counter()
@@ -779,7 +816,7 @@ def run_edit_stages(
         source_sha=sha,
         start=clip.start,
         end=clip.end,
-        params={"style": style, "seed": "clip"},
+        params={"style": style, "seed": "clip", "style_overrides": style_overrides},
         deps={"layout": layout_key, "captions": captions_key},
         pipeline_version=pipeline_version,
     )
@@ -791,6 +828,7 @@ def run_edit_stages(
                 "clip_id": clip.clip_id,
                 "duration": clip.duration,
                 "layout_segments": segments,
+                "meta": {"style_overrides": style_overrides},
             }
             fx_payload = (providers.fx or default_fx_provider)(
                 clip, base_document, captions, style
@@ -836,7 +874,10 @@ def run_edit_stages(
 
     # ------------------------------------------------------------- matte_ready
     try:
-        matte_ranges, matte_key, matte_hit = matte_future.result()
+        if matte_future is None:
+            matte_ranges, matte_key, matte_hit = [], sha256_text(f"matte-skipped:{style}"), False
+        else:
+            matte_ranges, matte_key, matte_hit = matte_future.result()
     except Exception as error:
         matte_executor.shutdown(wait=False, cancel_futures=True)
         matte_key = sha256_text(f"matte-failed:{sha}:{hero_key}")
@@ -856,7 +897,8 @@ def run_edit_stages(
             for item in requested_matte_ranges(hero_text)
         ]
         log.warning("%s: matte worker failed closed: %s", run_id, error)
-    matte_executor.shutdown(wait=True)
+    if matte_executor is not None:
+        matte_executor.shutdown(wait=True)
     matte_executor = None
     for item in matte_ranges:
         if item.get("enabled") and item.get("proxy_path") and item.get("content_hash"):
@@ -865,7 +907,7 @@ def run_edit_stages(
             )
     try:
         from composer.style import load_style
-        tb_cfg = load_style(style).get("text_behind") or {}
+        tb_cfg = load_style(style, style_overrides).get("text_behind") or {}
         max_occ = float(tb_cfg.get("max_occlusion", 0.40) or 0.40)
         cfg_size = int((tb_cfg.get("font") or {}).get("size", 360) or 360)
     except Exception:
@@ -873,6 +915,19 @@ def run_edit_stages(
     hero_text = apply_occlusion_gate(
         hero_text, matte_ranges, max_occlusion=max_occ, configured_size=cfg_size, cache=cache
     )
+    if style == "p2":
+        # Persist the foreground fallback so browser preview and final agree.
+        for hero in hero_text:
+            if hero.get("enabled", True):
+                continue
+            t = float(hero["t0"])
+            dur = min(.3, float(hero["t1"]) - t)
+            if dur < .08 or any(t < float(f["t"]) + float(f["dur"]) and float(f["t"]) < t + dur for f in fx_payload["fx"]):
+                continue
+            fx_payload["fx"].append({"t": t, "dur": dur, "type": "punch_zoom", "intensity": .35, "seed": 0})
+            fx_payload["sfx"].append({"t": t, "id": "whoosh", "lufs": -22})
+        fx_payload["fx"].sort(key=lambda f: f["t"])
+        fx_payload["sfx"].sort(key=lambda f: f["t"])
     result.hashes["matte"] = matte_key
     matte_compute = sum(float((item.get("qc") or {}).get("processing_seconds", 0.0)) for item in matte_ranges)
     timing = _timed("matte_ready", matte_started_at, compute=matte_compute, cached=matte_hit, key=matte_key)
@@ -894,6 +949,7 @@ def run_edit_stages(
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
     document = {
+        "style": style,
         "clip_id": clip.clip_id,
         "fps": 30,
         "size": [1080, 1920],
@@ -911,6 +967,9 @@ def run_edit_stages(
         "sfx": fx_payload.get("sfx") or [],
         "meta": {
             "schema_version": EDIT_SCHEMA_VERSION,
+            "niche": selection["niche"],
+            "style_reason": selection["style_reason"],
+            **({"style_overrides": dict(style_overrides)} if style_overrides else {}),
             "hashes": {
                 "transcript": transcript_key,
                 "detections": result.hashes.get("detections"),

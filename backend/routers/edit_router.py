@@ -34,7 +34,8 @@ class AnalyzeRequest(BaseModel):
     source_path: str = Field(min_length=1)
     start: float = Field(default=0.0, ge=0)
     end: float = Field(gt=0)
-    style: str = Field(default="hormozi", max_length=64)
+    style: Literal["auto", "p1", "p2", "p3", "hormozi", "clean", "karaoke", "text-behind"] = "auto"
+    style_overrides: dict[str, Any] | None = None
     transcript: dict[str, Any] | None = None
     layout_segments: list[dict[str, Any]] | None = None
     detections: Any | None = None
@@ -116,6 +117,7 @@ def _execute(run: RunState) -> None:
             run_id=run.run_id,
             providers=providers,
             style=request.style,
+            style_overrides=request.style_overrides,
         )
         with run.lock:
             run.result = result

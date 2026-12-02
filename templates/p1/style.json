@@ -1,0 +1,22 @@
+{
+  "name": "p1",
+  "description": "Punchy Kinetic: transcript-led spring captions and rhythmic camera punches.",
+  "position": {
+    "y_center_pct": 64
+  },
+  "anim": {
+    "in": "pop",
+    "in_dur": 0.18,
+    "out_dur": 0.1,
+    "ease": "back.out(1.9)"
+  },
+  "zoom": {
+    "every_sec": [
+      2.5,
+      4.0
+    ]
+  },
+  "text_behind": {
+    "enabled": false
+  }
+}

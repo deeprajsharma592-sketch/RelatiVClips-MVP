@@ -580,6 +580,43 @@
         "hashes": {
           "$ref": "#/$defs/MetaHashes"
         },
+        "niche": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Niche"
+        },
+        "style_reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Style Reason"
+        },
+        "style_overrides": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Style Overrides"
+        },
         "producer": {
           "anyOf": [
             {
@@ -765,6 +802,27 @@
   "additionalProperties": false,
   "description": "Frozen edit JSON read by the browser preview and the final render (docs/AGENTIC_EDIT.md section 0.1).",
   "properties": {
+    "style": {
+      "anyOf": [
+        {
+          "enum": [
+            "p1",
+            "p2",
+            "p3",
+            "hormozi",
+            "clean",
+            "karaoke",
+            "text-behind"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Style"
+    },
     "clip_id": {
       "minLength": 1,
       "title": "Clip Id",

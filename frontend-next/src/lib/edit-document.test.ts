@@ -254,3 +254,58 @@ describe("hero text-behind composition helpers", () => {
     expect(heroParallaxScale(withFxClash, 1.0, style)).toBe(1);
   });
 });
+
+describe("AI niche style and style_overrides persistence", () => {
+  it("preserves style (p1/p2/p3 + legacy aliases) and meta niche/style_reason/style_overrides", () => {
+    for (const style of ["p1", "p2", "p3", "hormozi", "clean", "karaoke", "text-behind"] as const) {
+      const read = readEditDocument({
+        clip_id: "styled_1",
+        duration: 5,
+        style,
+        layout_segments: DEMO_SINGLE_FACE.layout_segments,
+        captions: [],
+        meta: {
+          niche: "finance",
+          style_reason: "Fast hook density favors kinetic emphasis.",
+          style_overrides: {
+            style: "p1",
+            grade: { brightness: 1.05, contrast: 1.1, saturate: 1.15, look: "warm_punch" },
+            zoom: { every_sec: [2, 4], punch_scale: 1.09 },
+            cadence: { punch_every_sec: [2.5, 4] },
+          },
+        },
+      });
+      expect(read.doc.style).toBe(style);
+      expect(read.doc.meta?.niche).toBe("finance");
+      expect(read.doc.meta?.style_reason).toContain("Fast hook");
+      expect(read.doc.meta?.style_overrides?.grade?.brightness).toBe(1.05);
+      expect(read.doc.meta?.style_overrides?.zoom?.punch_scale).toBe(1.09);
+    }
+
+    const unknown = readEditDocument({
+      clip_id: "styled_unknown",
+      duration: 5,
+      style: "not-a-real-style",
+      layout_segments: [],
+      captions: [],
+    });
+    expect(unknown.doc.style).toBeUndefined();
+  });
+
+  it("propagates style and meta.style_overrides through applyEditPatch", () => {
+    const patched = applyEditPatch(DEMO_SINGLE_FACE, {
+      style: "p2",
+      meta: {
+        niche: "tech",
+        style_reason: "Subject separation suits behind-head depth.",
+        style_overrides: {
+          style: "p2",
+          grade: { css_brightness: 1.02, css_contrast: 1.08, css_saturate: 1.05, look: "crisp" },
+        },
+      },
+    });
+    expect(patched.style).toBe("p2");
+    expect(patched.meta?.niche).toBe("tech");
+    expect(patched.meta?.style_overrides?.grade?.css_contrast).toBe(1.08);
+  });
+});

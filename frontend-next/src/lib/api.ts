@@ -1,4 +1,11 @@
-import type { ProcessInitResponse, StatusResponse } from "@/types";
+import type {
+  FormatAnalyzeResponse,
+  FormatApplyResponse,
+  FormatBlueprint,
+  FormatTaskStatusResponse,
+  ProcessInitResponse,
+  StatusResponse,
+} from "@/types";
 import type { ClipRemakePayload } from "@/types/editor";
 
 import { apiPath } from "./apiBase";
@@ -819,3 +826,111 @@ export const runVerification = () =>
     "/api/v1/verification/run",
     {}
   );
+
+// ─── Copy Video Format (P1/P2/P3 reference matching) ──────────────────────
+
+export const FORMAT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+export interface AnalyzeFormatInput {
+  file?: File;
+  referenceUrl?: string;
+  sourcePath?: string;
+  sync?: boolean;
+}
+
+export async function analyzeReferenceFormat(
+  input: AnalyzeFormatInput,
+): Promise<FormatAnalyzeResponse> {
+  const query = input.sync ? "?sync=true" : "";
+  const url = apiPath(`/api/v1/format/analyze${query}`);
+  let res: Response;
+
+  if (input.file) {
+    if (input.file.size > FORMAT_MAX_UPLOAD_BYTES) {
+      throw new Error("Reference video must be 100 MB or smaller.");
+    }
+    const formData = new FormData();
+    formData.append("file", input.file);
+    res = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+      signal: AbortSignal.timeout(120_000),
+    });
+  } else {
+    const referenceUrl = input.referenceUrl?.trim();
+    const sourcePath = input.sourcePath?.trim();
+    if (!referenceUrl && !sourcePath) {
+      throw new Error("Provide a reference video file, URL, or source path.");
+    }
+    res = await fetch(url, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...(referenceUrl ? { reference_url: referenceUrl } : {}),
+        ...(sourcePath ? { source_path: sourcePath } : {}),
+        ...(input.sync !== undefined ? { sync: input.sync } : {}),
+      }),
+      signal: AbortSignal.timeout(120_000),
+    });
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data?.detail;
+    throw new Error(
+      (typeof detail === "string" ? detail : detail?.message) ||
+        data?.error ||
+        `Format analysis failed (HTTP ${res.status})`
+    );
+  }
+  return data as FormatAnalyzeResponse;
+}
+
+export async function getFormatTaskStatus(
+  taskId: string,
+): Promise<FormatTaskStatusResponse> {
+  const res = await fetch(apiPath(`/api/v1/format/tasks/${encodeURIComponent(taskId)}`), {
+    credentials: "include",
+    cache: "no-store",
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data?.detail;
+    throw new Error(
+      (typeof detail === "string" ? detail : detail?.message) ||
+        data?.error ||
+        `Format task status failed (HTTP ${res.status})`
+    );
+  }
+  return data as FormatTaskStatusResponse;
+}
+
+export async function applyCopiedFormatToRun(
+  runId: string,
+  payload: { taskId?: string; blueprint?: FormatBlueprint; clipId?: string } = {},
+): Promise<FormatApplyResponse> {
+  const res = await fetch(apiPath(`/api/v1/format/runs/${encodeURIComponent(runId)}/apply`), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...(payload.taskId ? { task_id: payload.taskId } : {}),
+      ...(payload.blueprint ? { blueprint: payload.blueprint } : {}),
+      ...(payload.clipId ? { clip_id: payload.clipId } : {}),
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = data?.detail;
+    throw new Error(
+      (typeof detail === "string" ? detail : detail?.message) ||
+        data?.error ||
+        `Could not apply copied format (HTTP ${res.status})`
+    );
+  }
+  return data as FormatApplyResponse;
+}

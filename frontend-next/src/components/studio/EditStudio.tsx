@@ -19,19 +19,20 @@ import {
   Download,
   Layers,
   Loader2,
+  Palette,
   Pause,
   Play,
   RotateCcw,
   Signal,
-  Type,
+  Sparkles,
 } from "lucide-react";
-import type { Clip } from "@/types";
+import type { Clip, FormatStyleOverrides } from "@/types";
 import { apiPath } from "@/lib/apiBase";
 import { useDirectMediaUrl } from "@/lib/directMedia";
 import {
-  captionStyleIds,
+  gradeFilterForDocument,
+  resolveStyleMeta,
   timelineBands,
-  CAPTION_STYLES,
   type TimelineBand,
 } from "@/lib/edit-composition";
 import {
@@ -39,6 +40,7 @@ import {
   formatEditTime,
   type EditDocument,
   type EditLayer,
+  type EditStyleId,
 } from "@/lib/edit-document";
 import { exportEditRender, idempotencyKeyFor } from "@/lib/edit-api";
 import { useEditFeed, type LayerStatus } from "@/hooks/useEditFeed";
@@ -48,6 +50,10 @@ import {
   readPreferenceQueue,
 } from "@/lib/preferences";
 import { transportLabel } from "@/lib/stage-events";
+import CopyFormatModal, {
+  COPIED_FORMAT_STORAGE_PREFIX,
+  type CopiedFormatAppliedResult,
+} from "@/components/CopyFormatModal";
 import CompositionPreview, { type CompositionHandle } from "./CompositionPreview";
 
 const LAYER_COPY: Record<EditLayer, { title: string; body: string }> = {
@@ -98,6 +104,19 @@ function readStoredExport(clipId: string): ExportRecord | null {
   }
 }
 
+type FormatOverrideState =
+  | {
+      mode: "applied";
+      style: EditStyleId;
+      styleOverrides: FormatStyleOverrides;
+      doc?: EditDocument;
+    }
+  | {
+      mode: "reset";
+      aiStyle?: EditStyleId;
+    }
+  | null;
+
 export default function EditStudio({
   clip,
   demoDoc,
@@ -123,7 +142,9 @@ export default function EditStudio({
   const [demoEdit, setDemoEdit] = useState<EditDocument | null>(demoDoc || null);
   const liveDoc = (isDemo ? demoEdit : feed.doc) as EditDocument;
 
-  const [styleOverride, setStyleOverride] = useState<string | null>(null);
+  const [copyFormatOpen, setCopyFormatOpen] = useState(false);
+  const [formatOverride, setFormatOverride] = useState<FormatOverrideState>(null);
+  const baseAiStyleRef = useRef<EditStyleId | undefined>(undefined);
   const [layers, setLayers] = useState<Record<EditLayer, boolean>>({
     layout: true,
     captions: true,
@@ -143,23 +164,77 @@ export default function EditStudio({
 
   const posterUrl = normalizeAssetUrl(clip.thumbnail_url) || (clip.clip_id ? apiPath(`/thumbnail/${clip.clip_id}`) : undefined);
 
+  useEffect(() => {
+    if (!liveDoc?.meta?.style_overrides && liveDoc?.style) {
+      baseAiStyleRef.current = liveDoc.style;
+    }
+  }, [liveDoc?.meta?.style_overrides, liveDoc?.style]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.sessionStorage.getItem(`${COPIED_FORMAT_STORAGE_PREFIX}${clip.clip_id}`);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as CopiedFormatAppliedResult;
+      if (parsed && parsed.style && parsed.styleOverrides) {
+        setFormatOverride({
+          mode: "applied",
+          style: parsed.style,
+          styleOverrides: parsed.styleOverrides,
+          doc: parsed.document,
+        });
+      }
+    } catch {
+      // Ignore invalid stored handoff state.
+    }
+  }, [clip.clip_id]);
+
   const displayDoc = useMemo<EditDocument>(() => {
     if (!liveDoc) return liveDoc;
+    let nextDoc: EditDocument = liveDoc;
+    if (formatOverride?.mode === "applied") {
+      const base = formatOverride.doc ? { ...liveDoc, ...formatOverride.doc } : liveDoc;
+      nextDoc = {
+        ...base,
+        style: formatOverride.style,
+        captions: base.captions.map((caption) => ({ ...caption, style: formatOverride.style })),
+        meta: {
+          ...(base.meta || {}),
+          style_overrides: formatOverride.styleOverrides,
+        },
+      };
+    } else if (formatOverride?.mode === "reset") {
+      const restMeta = { ...(liveDoc.meta || {}) };
+      delete restMeta.style_overrides;
+      const restoredStyle = formatOverride.aiStyle || liveDoc.style;
+      nextDoc = {
+        ...liveDoc,
+        ...(restMeta ? { meta: restMeta } : {}),
+        ...(restoredStyle
+          ? {
+              style: restoredStyle,
+              captions: liveDoc.captions.map((caption) => ({ ...caption, style: restoredStyle })),
+            }
+          : {}),
+      };
+    }
     return {
-      ...liveDoc,
-      captions: styleOverride
-        ? liveDoc.captions.map((caption) => ({ ...caption, style: styleOverride }))
-        : liveDoc.captions,
+      ...nextDoc,
       // The effect switch changes edit JSON only. Preview updates instantly;
       // the final MP4 is still rendered once, on approve/download.
-      hero_text: liveDoc.hero_text.map((hero) => ({ ...hero, enabled: layers.hero && hero.enabled })),
+      hero_text: nextDoc.hero_text.map((hero) => ({ ...hero, enabled: layers.hero && hero.enabled })),
     };
-  }, [layers.hero, liveDoc, styleOverride]);
+  }, [formatOverride, layers.hero, liveDoc]);
 
   const activeStyle =
-    styleOverride ||
+    displayDoc?.meta?.style_overrides?.style ||
+    displayDoc?.style ||
     displayDoc?.captions.find((caption) => caption.style)?.style ||
-    "clean";
+    "p1";
+  const styleMeta = resolveStyleMeta(activeStyle);
+  const activeStyleOverrides = displayDoc?.meta?.style_overrides;
+  const activeGrade = activeStyleOverrides?.grade;
+  const activeGradeCss = gradeFilterForDocument(displayDoc);
 
   const bandList = useMemo(() => (displayDoc ? timelineBands(displayDoc) : []), [displayDoc]);
   const effectiveDuration = Math.max(0.5, duration || displayDoc?.duration || 1);
@@ -244,26 +319,82 @@ export default function EditStudio({
     [clip.clip_id, layers, logPreference],
   );
 
-  const chooseStyle = useCallback(
-    (styleId: string) => {
-      setStyleOverride(styleId);
+  const handleCopyFormatApplied = useCallback(
+    (result: CopiedFormatAppliedResult) => {
+      if (!baseAiStyleRef.current && liveDoc?.style) {
+        baseAiStyleRef.current = liveDoc.style;
+      }
+      setFormatOverride({
+        mode: "applied",
+        style: result.style,
+        styleOverrides: result.styleOverrides,
+        doc: result.document,
+      });
       if (isDemo) {
-        setDemoEdit((previous) =>
-          previous
-            ? { ...previous, captions: previous.captions.map((caption) => ({ ...caption, style: styleId })) }
-            : previous,
-        );
+        setDemoEdit((previous) => {
+          if (!previous) return previous;
+          const base = result.document ? { ...previous, ...result.document } : previous;
+          return {
+            ...base,
+            style: result.style,
+            captions: base.captions.map((caption) => ({ ...caption, style: result.style })),
+            meta: {
+              ...(base.meta || {}),
+              style_overrides: result.styleOverrides,
+            },
+          };
+        });
+      } else {
+        feed.refetch();
       }
       logPreference({
         clip_id: clip.clip_id,
         kind: "style_change",
-        target: "caption_style",
-        value: styleId,
+        target: "copy_format",
+        value: result.style,
       });
-      previewRef.current?.seek(previewRef.current.getTime());
+      window.setTimeout(() => {
+        if (previewRef.current) previewRef.current.seek(previewRef.current.getTime());
+      }, 0);
     },
-    [clip.clip_id, isDemo, logPreference],
+    [clip.clip_id, feed, isDemo, liveDoc?.style, logPreference],
   );
+
+  const handleResetToAiStyle = useCallback(() => {
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.removeItem(`${COPIED_FORMAT_STORAGE_PREFIX}${clip.clip_id}`);
+      } catch {}
+    }
+    const aiStyle = baseAiStyleRef.current;
+    setFormatOverride({ mode: "reset", aiStyle });
+    if (isDemo) {
+      setDemoEdit((previous) => {
+        if (!previous) return previous;
+        const restMeta = { ...(previous.meta || {}) };
+        delete restMeta.style_overrides;
+        return {
+          ...previous,
+          meta: restMeta,
+          ...(aiStyle
+            ? {
+                style: aiStyle,
+                captions: previous.captions.map((caption) => ({ ...caption, style: aiStyle })),
+              }
+            : {}),
+        };
+      });
+    }
+    logPreference({
+      clip_id: clip.clip_id,
+      kind: "style_change",
+      target: "copy_format",
+      value: "reset",
+    });
+    window.setTimeout(() => {
+      if (previewRef.current) previewRef.current.seek(previewRef.current.getTime());
+    }, 0);
+  }, [clip.clip_id, isDemo, logPreference]);
 
   const handleExport = useCallback(async () => {
     if (queued || exportRecord || !displayDoc) return;
@@ -539,41 +670,64 @@ export default function EditStudio({
           </section>
 
           <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
-            <div className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-3">
-              <Type className="size-3.5 text-amber-200" />
-              <h2 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">Caption style</h2>
+            <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+              <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">
+                <Sparkles className="size-3.5 text-amber-200" /> AI Niche Style
+              </h2>
+              <span className="rounded border border-amber-300/35 bg-amber-300/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] text-amber-200">
+                {styleMeta.badge}
+              </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 p-3">
-              {captionStyleIds().map((styleId) => {
-                const style = CAPTION_STYLES[styleId];
-                const active = activeStyle === styleId;
-                return (
-                  <button
-                    key={styleId}
-                    type="button"
-                    onClick={() => chooseStyle(styleId)}
-                    aria-pressed={active}
-                    className={`rounded-lg border px-2 py-2 text-left transition ${
-                      active
-                        ? "border-amber-300/40 bg-amber-300/10"
-                        : "border-white/[0.08] bg-white/[0.02] hover:bg-white/[0.05]"
-                    }`}
-                  >
-                    <span className="block text-[11px] font-semibold text-[#E8E6DF]">{style.name}</span>
-                    <span
-                      className="mt-1 block truncate text-[10px]"
-                      style={{ color: style.emphasisColor, fontFamily: style.fontFamily, fontWeight: style.fontWeight }}
-                    >
-                      WORD
+            <div className="space-y-3 p-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-[#F4F1E8]">{styleMeta.label}</span>
+                  {displayDoc?.meta?.niche && (
+                    <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.1em] text-zinc-300">
+                      {displayDoc.meta.niche}
                     </span>
-                  </button>
-                );
-              })}
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] leading-4 text-[#8B8D95]">
+                  {displayDoc?.meta?.style_reason || styleMeta.description}
+                </p>
+              </div>
+
+              {activeStyleOverrides && (
+                <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-300/25 bg-amber-300/[0.07] px-2.5 py-2 text-[10px]">
+                  <Palette className="size-3 shrink-0 text-amber-300" />
+                  <span className="font-semibold text-amber-200">Copied Format</span>
+                  {activeGrade?.look && (
+                    <span className="font-mono text-zinc-300">
+                      · {activeGrade.look}
+                      {activeGrade.tone ? ` (${activeGrade.tone})` : ""}
+                    </span>
+                  )}
+                  {activeGradeCss && (
+                    <span className="ml-auto font-mono text-[9px] text-zinc-400">grade live</span>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setCopyFormatOpen(true)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#E7B84B] px-3 py-2 text-xs font-bold text-black transition hover:bg-[#F0C96A] cursor-pointer"
+              >
+                <Sparkles className="size-3.5" />
+                <span>Copy Format from Video</span>
+              </button>
+
+              {activeStyleOverrides && (
+                <button
+                  type="button"
+                  onClick={handleResetToAiStyle}
+                  className="block w-full text-center font-mono text-[10px] uppercase tracking-[0.1em] text-zinc-400 underline-offset-4 transition hover:text-white hover:underline cursor-pointer"
+                >
+                  Reset to AI Niche Style
+                </button>
+              )}
             </div>
-            <p className="px-4 pb-3 text-[10px] leading-4 text-[#71737B]">
-              Writes <code className="text-amber-200/80">captions[].style</code> into the in-memory edit.json and seeks
-              the paused timeline to the current frame.
-            </p>
           </section>
 
           <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
@@ -682,6 +836,16 @@ export default function EditStudio({
           )}
         </aside>
       </main>
+
+      <CopyFormatModal
+        isOpen={copyFormatOpen}
+        onClose={() => setCopyFormatOpen(false)}
+        clip={clip}
+        runId={clip.task_id || clip.clip_id}
+        currentDoc={displayDoc}
+        inStudio
+        onApplied={handleCopyFormatApplied}
+      />
     </div>
   );
 }
