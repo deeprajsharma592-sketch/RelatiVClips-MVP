@@ -1,0 +1,107 @@
+{
+  "name": "exclusive",
+  "description": "Per-clip editorial voice: spoken specificity, no filler, no generic hype emphasis, deterministic palette and motion.",
+  "version": 1,
+  "max_words": 3,
+  "min_display_s": 0.25,
+  "max_group_s": 2.0,
+  "gap_s": 0.55,
+  "drop_generic_groups": true,
+  "filler_words": [
+    "um",
+    "uh",
+    "erm",
+    "hmm",
+    "basically",
+    "literally",
+    "actually",
+    "honestly",
+    "obviously",
+    "just",
+    "really",
+    "very",
+    "kind of",
+    "sort of",
+    "you know",
+    "i mean",
+    "at the end of the day",
+    "to be honest"
+  ],
+  "generic_phrases": [
+    "wait for it",
+    "watch this",
+    "you won't believe",
+    "mind blown",
+    "game changer",
+    "let's go",
+    "no way",
+    "this is crazy",
+    "trust me",
+    "here's the thing",
+    "the truth is",
+    "nobody talks about",
+    "secret sauce"
+  ],
+  "generic_emphasis": [
+    "this",
+    "that",
+    "these",
+    "those",
+    "it",
+    "thing",
+    "things",
+    "stuff",
+    "people",
+    "everyone",
+    "nobody",
+    "video",
+    "clip",
+    "content",
+    "crazy",
+    "insane",
+    "wild",
+    "amazing",
+    "epic",
+    "shocking",
+    "secret",
+    "truth",
+    "wait",
+    "literally",
+    "actually",
+    "really",
+    "very"
+  ],
+  "signature_words": [],
+  "palette": [
+    "#FFE45E",
+    "#38BDF8",
+    "#FF6B6B",
+    "#A78BFA",
+    "#34D399",
+    "#F472B6"
+  ],
+  "anim_pool": [
+    "pop",
+    "swipe_up",
+    "bounce_scale",
+    "blur_scale"
+  ],
+  "y_center_range": [
+    60,
+    68
+  ],
+  "grade": {
+    "brightness": [
+      0.98,
+      1.04
+    ],
+    "contrast": [
+      1.0,
+      1.08
+    ],
+    "saturate": [
+      0.94,
+      1.06
+    ]
+  }
+}

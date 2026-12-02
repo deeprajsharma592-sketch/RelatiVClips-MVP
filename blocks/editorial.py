@@ -28,34 +28,37 @@ def editorial_callouts(captions: Sequence[Mapping[str, Any]], style: Mapping[str
     }
     domain_terms = {
         "revenue", "profit", "margin", "growth", "market", "capital", "climate",
-        "science", "energy", "research", "design", "system", "model", "strategy",
-        "founder", "startup", "creator", "brand", "future", "signal", "metric",
-        "scale", "leverage", "framework", "workshop", "workshops",
+        "science", "energy", "design", "system", "model", "founder", "startup",
+        "creator", "brand", "future", "signal", "metric", "scale",
     }
 
     def _clean_token(word_obj: Mapping[str, Any]) -> str:
         raw = str(word_obj.get("w", "")).strip()
         return re.sub(r"^[^A-Za-z0-9%$€£+\-]+|[^A-Za-z0-9%+\-]+$", "", raw)
 
+    def _fits_single_line(tok: str) -> bool:
+        limit = 8 if re.search(r"\d", tok) else 7
+        return 0 < len(tok) <= limit
+
     for cap in captions:
         words = [w for w in cap.get("words") or [] if isinstance(w, Mapping)]
         cleaned = [(w, _clean_token(w)) for w in words]
         picked: tuple[Mapping[str, Any], str] | None = None
         for w, tok in cleaned:
-            if tok and re.search(r"\d", tok):
+            if tok and re.search(r"\d", tok) and _fits_single_line(tok):
                 picked = (w, tok)
                 break
         if picked is None:
             for w, tok in cleaned:
-                if tok.lower() in acronyms:
+                if tok.lower() in acronyms and _fits_single_line(tok):
                     picked = (w, tok.upper())
                     break
-                if re.match(r"^[A-Z][A-Za-z]{1,17}$", tok) and tok not in stop:
+                if re.match(r"^[A-Z][A-Za-z]{1,6}$", tok) and tok not in stop:
                     picked = (w, tok)
                     break
         if picked is None:
             for w, tok in cleaned:
-                if tok.lower() in domain_terms:
+                if tok.lower() in domain_terms and _fits_single_line(tok):
                     picked = (w, tok.upper())
                     break
         if picked is None:
@@ -63,16 +66,16 @@ def editorial_callouts(captions: Sequence[Mapping[str, Any]], style: Mapping[str
         word, label = picked
         start = max(0., float(word.get("t0", cap.get("t0", 0))))
         end = min(duration, float(cap.get("t1", start)), start + float(cfg.get("max_duration", 1.8)))
-        if start < next_at or end - start < .25 or len(label) > 18:
+        if start < next_at or end - start < .25 or not _fits_single_line(label):
             continue
         ident = f"editorial-{len(parts)}"
         color = html.escape(str(colors[len(parts) % len(colors)]), quote=True)
         parts.append(
             f'<div id="{ident}" class="clip editorial-callout" data-start="{start:.3f}" data-duration="{end-start:.3f}" '
-            f'style="position:absolute;left:10%;right:10%;top:{float(cfg.get("y_pct",44)):.1f}%;text-align:center;">'
-            f'<span id="{ident}-in" style="display:inline-block;max-width:100%;overflow-wrap:anywhere;'
+            f'style="position:absolute;left:4%;right:4%;top:{float(cfg.get("y_pct",44)):.1f}%;text-align:center;">'
+            f'<span id="{ident}-in" style="display:inline-block;white-space:nowrap;letter-spacing:-0.02em;'
             f'font-size:{size:.0f}px;line-height:1.05;font-weight:800;color:#111318;background:{color};'
-            f'padding:12px 24px;border-radius:18px;font-variant-numeric:tabular-nums;">{html.escape(label)}</span></div>'
+            f'padding:10px 24px;border-radius:18px;font-variant-numeric:tabular-nums;">{html.escape(label)}</span></div>'
         )
         target = json.dumps(f"#{ident}-in")
         incoming = min(.24, (end-start)*.45)
