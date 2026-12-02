@@ -193,8 +193,20 @@ def test_p2_focus_requires_accepted_matte_and_safe_occlusion(tmp_path):
     html = Path(built.html_path).read_text()
     assert 'id="hero-0-cutout"' in html
     assert "blur(3.0px) brightness(0.72)" in html
+    assert "scale:0.86, borderRadius:'28px'" in html
     doc["hero_text"][0]["occlusion"] = .6
     built = build_edit_project(doc, out_dir=tmp_path / "rejected")
     html = Path(built.html_path).read_text()
     assert 'id="hero-0-cutout"' not in html
     assert 'fx-0-punch_zoom' in html
+
+
+@pytest.mark.parametrize("style", ["p1", "p2", "p3"])
+def test_start_shake_enabled_across_curated_presets(tmp_path, style):
+    from backend.pipeline.edit_stages import default_fx_provider
+    source = tmp_path / "src.mp4"
+    source.write_bytes(b"mock")
+    clip = ClipWindow("shake_check", str(source), end=35.0, transcript=transcript(), proxy_path=str(source))
+    fx_payload = default_fx_provider(clip, {"duration": 35.0}, [], style)
+    shakes = [f for f in fx_payload["fx"] if f["type"] == "shake"]
+    assert shakes and shakes[0]["t"] == 0.04 and shakes[0]["dur"] >= 0.35

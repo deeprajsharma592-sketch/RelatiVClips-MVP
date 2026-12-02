@@ -8,7 +8,7 @@ Deterministic boundary refinement after LLM candidate discovery.
 from typing import List, Dict, Any, Optional, Tuple
 import re
 from .units import NarrativeUnit
-from ..utils.config import CLIP_DURATION_HARD_MAX, DEAD_AIR_MAX_S
+from ..utils.config import CLIP_DURATION_HARD_MIN, CLIP_DURATION_HARD_MAX, DEAD_AIR_MAX_S
 
 # Phrases that indicate the opening sentence depends on previous missing context
 DANGLING_START_PATTERNS = [
@@ -104,7 +104,7 @@ def snap_to_narrative_units(
                 best_end = u.end
 
     if best_end <= best_start:
-        best_end = best_start + 15.0
+        best_end = best_start + float(CLIP_DURATION_HARD_MIN)
 
     included_units = [u for u in units if (u.end > best_start and u.start < best_end)]
     return best_start, best_end, included_units
@@ -205,6 +205,20 @@ def refine_clip_candidate(
     snapped_start, snapped_end, included_units = snap_to_narrative_units(raw_start, raw_end, units)
     if not included_units:
         return None, "No narrative units covered in candidate window"
+
+    # Extend forward across complete narrative units until reaching hard min (>= 30-35s)
+    # unless an explicit payoff boundary locked the exact ending earlier.
+    target_floor_s = max(32.0, float(CLIP_DURATION_HARD_MIN))
+    if not payoff_text and (snapped_end - snapped_start) < float(CLIP_DURATION_HARD_MIN) and units:
+        for u in units:
+            if u.end <= snapped_end:
+                continue
+            if (u.end - snapped_start) > CLIP_DURATION_HARD_MAX:
+                break
+            snapped_end = u.end
+            included_units.append(u)
+            if (snapped_end - snapped_start) >= target_floor_s:
+                break
 
     # Full text of the candidate
     combined_text = " ".join(u.text for u in included_units).strip()

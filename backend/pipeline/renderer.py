@@ -492,6 +492,41 @@ def build_ffmpeg_command(
     return cmd
 
 
+def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_path):
+    """Populate clip['edit_document'] via run_edit_stages (auto p1/p2/p3) when absent."""
+    if clip.get("edit_document") or clip.get("edit_json") or clip.get("use_mock"):
+        return
+    if os.getenv("RELATIV_CURATED_AUTO_EDIT", "true").strip().lower() in {"0", "false", "no", "off"}:
+        return
+    src = Path(str(source_video_path or ""))
+    if not src.is_file():
+        return
+    transcript = (clip.get("edit_engine") or {}).get("transcript")
+    if not isinstance(transcript, dict) or not transcript.get("words"):
+        return
+    try:
+        from backend.pipeline.edit_stages import ClipWindow, run_edit_stages
+
+        style_arg = str(clip.get("style_name") or (clip.get("style") or {}).get("motion_style") or "auto").strip() or "auto"
+        res = run_edit_stages(
+            ClipWindow(
+                clip_id=clip_id,
+                source_path=str(src.resolve()),
+                start=0.0,
+                end=float(duration),
+                transcript=transcript,
+            ),
+            style=style_arg,
+            emit=False,
+        )
+        if res.ok and isinstance(res.document, dict):
+            clip["edit_document"] = res.document
+            clip["style_name"] = res.document.get("style") or style_arg
+            clip["_edit_document_video_src"] = str(src.resolve())
+    except Exception as exc:
+        print(f"[Renderer] Curated auto-edit skipped ({exc}); using legacy edit_engine")
+
+
 def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path, project_dir):
     """Apply an edit to already framed media; retain inputs for Critic retries.
 
@@ -530,7 +565,7 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
         built = build_edit_project(
             edit_document,
             load_style(style_name),
-            framed_path,
+            clip.get("_edit_document_video_src") or framed_path,
             out_dir=project_dir,
             fps=int(edit_document.get("fps") or engine_config.settings().fps),
             duration_s=duration,
@@ -873,6 +908,12 @@ def render_clip(
             context_position = str(decision.get("context_position") or context_position)
             if hyperframes_enabled and not clip.get("framed_has_subtitles"):
                 try:
+                    _maybe_build_curated_edit_document(
+                        clip,
+                        clip_id,
+                        duration,
+                        pretrim_path if (not reuse_frame and "used_pretrim" in locals() and used_pretrim) else framed_path,
+                    )
                     _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
                                               TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")
                 except Exception as exc:

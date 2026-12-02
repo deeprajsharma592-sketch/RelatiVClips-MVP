@@ -16,6 +16,12 @@
       4.0
     ]
   },
+  "shake": {
+    "enabled": true,
+    "intensity": 0.62,
+    "dur": 0.42,
+    "motion_blur": 0.25
+  },
   "text_behind": {
     "enabled": false
   }

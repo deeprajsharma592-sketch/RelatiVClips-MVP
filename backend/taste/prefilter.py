@@ -270,17 +270,37 @@ def _clamp01(value: Any, default: float = 0.0) -> float:
     return max(0.0, min(1.0, number))
 
 
+_WEAK_OPENERS = (
+    "and then", "so basically", "um ", "uh ", "you know", "and that's", "but yeah",
+)
+_STRONG_HOOK_TRIGGERS = (
+    "why ", "how ", "what if", "never ", "stop ", "secret", "truth", "actually",
+    "nobody", "everyone", "biggest", "mistake", "insane", "crazy", "wait",
+)
+
+
 def hook_density(
     candidate: Mapping[str, Any], words: Sequence[Mapping[str, Any]]
 ) -> float:
     start = float(candidate["start"])
     window_end = start + HOOK_WINDOW_S
-    count = sum(
-        1 for w in words if start <= float(w["start"]) < min(float(candidate["end"]), window_end)
-    )
     if words:
-        return min(1.0, count / HOOK_DENSITY_TARGET)
-    return _clamp01(candidate.get("hook_score"))
+        opening_words = [
+            w for w in words if start <= float(w["start"]) < min(float(candidate["end"]), window_end)
+        ]
+        density = min(1.0, len(opening_words) / HOOK_DENSITY_TARGET)
+        opening_text = " ".join(str(w.get("word") or "") for w in opening_words).lower()
+    else:
+        density = _clamp01(candidate.get("hook_score"))
+        opening_text = str(candidate.get("snippet") or candidate.get("text") or "").lower()[:120]
+
+    bonus = 0.0
+    if opening_text:
+        if "?" in opening_text or any(tok in opening_text for tok in _STRONG_HOOK_TRIGGERS) or re.search(r"\d", opening_text):
+            bonus += 0.2
+        if opening_text.startswith(_WEAK_OPENERS):
+            bonus -= 0.2
+    return max(0.0, min(1.0, density + bonus))
 
 
 def words_in_first_3s(

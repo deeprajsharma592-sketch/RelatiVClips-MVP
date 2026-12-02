@@ -53,11 +53,14 @@ _LAYOUT_CSS = """
   html, body {
     margin: 0; padding: 0;
     width: ${WIDTH}px; height: ${HEIGHT}px;
-    overflow: hidden; background: #000;
+    overflow: hidden; background: #0d1018;
     font-family: $FONT_FAMILY, Inter, sans-serif;
   }
-  #root { position: relative; width: ${WIDTH}px; height: ${HEIGHT}px; overflow: hidden; background: #000; }
-  #stage { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  #root {
+    position: relative; width: ${WIDTH}px; height: ${HEIGHT}px; overflow: hidden;
+    background: radial-gradient(circle at 50% 45%, #1c2232 0%, #10131c 62%, #0b0e15 100%);
+  }
+  #stage { position: absolute; inset: 0; transform-origin: 50% 50%; overflow: hidden; }
   .layout-seg { position: absolute; inset: 0; overflow: hidden; }
   .layout-panel { position: absolute; overflow: hidden; background: transparent; }
   .panel-inner { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; will-change: transform; }
@@ -889,7 +892,7 @@ def build_edit_project(
         # authored width. Browser font fitting would add an async layout pass.
         font_size = min(
             configured_size,
-            int(CANVAS_W * width_pct / 100.0 / max(1.0, len(word) * 0.62)),
+            int(CANVAS_W * width_pct / 100.0 / max(1.0, len(word) * 0.68)),
         )
         color_idx = int(raw.get("color_idx", 0))
         color = hero_colors[color_idx % len(hero_colors)] if hero_colors else "#FFE600"
@@ -924,6 +927,10 @@ def build_edit_project(
         fx.extend({"t": t, "dur": .3, "type": "punch_zoom", "intensity": .35, "seed": 0}
                   for t in punch_times(duration, resolved_style, clip_id))
     fx.extend(fallback_fx)
+    hero_windows = [
+        (float(meta["start"]) - 0.15, float(meta["start"]) + float(meta["duration"]) + 0.15)
+        for meta in hero_meta
+    ]
     # Heavy camera moves never overlap: keep the earliest, skip the rest.
     heavy = {"shake", "punch_zoom", "slow_push", "motion_blur"}
     accepted_fx: list[dict[str, Any]] = []
@@ -934,6 +941,8 @@ def build_edit_project(
             continue
         start = float(effect.get("t", 0.0))
         dur = max(0.08, float(effect.get("dur", 0.3)))
+        if kind == "punch_zoom" and any(start < h_end and h_start < start + dur for h_start, h_end in hero_windows):
+            continue
         clash = next(
             (
                 other
@@ -1015,6 +1024,8 @@ def build_edit_project(
     hero_in_dur = float(hero_style.get("in_dur", 0.32) or 0.32)
     hero_exit_dur = float(hero_style.get("exit_dur", 0.16) or 0.16)
     hero_parallax = float(hero_style.get("parallax_px", 0) or 0)
+    raw_cam_scale = hero_style.get("camera_scale")
+    camera_scale = float(raw_cam_scale) if raw_cam_scale is not None else (1.022 if hero_parallax else 1.0)
     for meta in hero_meta:
         preset = resolve_hero_preset(str(meta["anim"]))
         start = float(meta["start"])
@@ -1041,6 +1052,7 @@ def build_edit_project(
                 f"tl.fromTo({json.dumps(text_target)}, {{x:{_num(hero_parallax)}}}, "
                 f"{{x:{_num(-hero_parallax)},duration:{_num(span)},ease:'none',immediateRender:false}}, {_num(start)});"
             )
+        if abs(camera_scale - 1.0) > 1e-3 and span >= 0.4:
             fx_clashes = any(
                 start < float(f["t"]) + float(f.get("dur", 0.3)) and float(f["t"]) < start + span
                 for f in accepted_fx
@@ -1049,19 +1061,34 @@ def build_edit_project(
                 (i for i, s in enumerate(segments) if float(s["t0"]) <= start < float(s["t1"])),
                 0,
             )
-            if not fx_clashes and span >= 0.4:
+            if not fx_clashes:
                 push_dur = max(0.2, span - outgoing)
-                for layer_sel in (f"#layout-{seg_idx}", cutout_target):
+                if camera_scale < 1.0:
+                    # Zoom out the entire locked stage (footage + hero layer + subject cutout)
+                    # while keeping #cap-layer outside #stage crisp and anchored.
+                    zoom_in = min(0.32, push_dur * 0.55)
+                    js.append(f"tl.set('#stage', {{transformOrigin:'50% 44%'}}, {_num(start)});")
                     js.append(
-                        f"tl.set({json.dumps(layer_sel)}, {{transformOrigin:'50% 42%'}}, {_num(start)});"
+                        f"tl.fromTo('#stage', {{scale:1, borderRadius:'0px', boxShadow:'0 0 0 rgba(0,0,0,0)'}}, "
+                        f"{{scale:{_num(camera_scale)}, borderRadius:'28px', boxShadow:'0 24px 64px rgba(0,0,0,0.65)', "
+                        f"duration:{_num(zoom_in)}, ease:'power3.out', immediateRender:false}}, {_num(start)});"
                     )
                     js.append(
-                        f"tl.fromTo({json.dumps(layer_sel)}, {{scale:1}}, "
-                        f"{{scale:1.022,duration:{_num(push_dur)},ease:'power1.out',immediateRender:false}}, {_num(start)});"
+                        f"tl.to('#stage', {{scale:1, borderRadius:'0px', boxShadow:'0 0 0 rgba(0,0,0,0)', "
+                        f"duration:{_num(outgoing)}, ease:'power2.inOut'}}, {_num(start + push_dur)});"
                     )
-                    js.append(
-                        f"tl.to({json.dumps(layer_sel)}, {{scale:1,duration:{_num(outgoing)},ease:'power1.inOut'}}, {_num(start + push_dur)});"
-                    )
+                else:
+                    for layer_sel in (f"#layout-{seg_idx}", cutout_target):
+                        js.append(
+                            f"tl.set({json.dumps(layer_sel)}, {{transformOrigin:'50% 42%'}}, {_num(start)});"
+                        )
+                        js.append(
+                            f"tl.fromTo({json.dumps(layer_sel)}, {{scale:1}}, "
+                            f"{{scale:{_num(camera_scale)},duration:{_num(push_dur)},ease:'power1.out',immediateRender:false}}, {_num(start)});"
+                        )
+                        js.append(
+                            f"tl.to({json.dumps(layer_sel)}, {{scale:1,duration:{_num(outgoing)},ease:'power1.inOut'}}, {_num(start + push_dur)});"
+                        )
         js.append(
             f"tl.to({json.dumps(target)}, {json.dumps(exit_state, sort_keys=True)}, {_num(max(start + incoming, start + span - outgoing))});"
         )

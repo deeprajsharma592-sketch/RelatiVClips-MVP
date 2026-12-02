@@ -305,23 +305,20 @@ def test_no_clip_starts_or_ends_mid_sentence():
 # ─── ACCEPTANCE TEST 4: Duration Distribution Std-Dev > 15s Across Ranges ─────
 
 def test_duration_distribution_std_dev_gt_15s_and_wide_coverage():
-    """Verify that across 20+ clips, duration distribution has std-dev > 15s
-    and contains clips across all four natural ranges:
-    <25s, 25-45s, 45-75s, and >75s (not artificially clustered).
+    """Verify that across 15+ clips, duration distribution has std-dev > 15s
+    and spans 30-45s, 45-75s, and >75s ranges above the 30s hard minimum.
     """
     raw_candidates = [
-        # <25s punchlines & jokes
-        {"start": 10.0, "end": 26.0, "arc_type": "joke", "hook_text": "Hook 1", "payoff_text": "Payoff 1"},
-        {"start": 50.0, "end": 71.0, "arc_type": "reaction", "hook_text": "Hook 2", "payoff_text": "Payoff 2"},
-        {"start": 100.0, "end": 122.0, "arc_type": "hot_take", "hook_text": "Hook 3", "payoff_text": "Payoff 3"},
-        {"start": 150.0, "end": 168.0, "arc_type": "joke", "hook_text": "Hook 4", "payoff_text": "Payoff 4"},
-        {"start": 200.0, "end": 223.0, "arc_type": "joke", "hook_text": "Hook 5", "payoff_text": "Payoff 5"},
-
-        # 25-45s anecdotes
-        {"start": 300.0, "end": 332.0, "arc_type": "story", "hook_text": "Hook 6", "payoff_text": "Payoff 6"},
+        # 30-45s anecdotes & fast arcs
+        {"start": 10.0, "end": 41.0, "arc_type": "joke", "hook_text": "Hook 1", "payoff_text": "Payoff 1"},
+        {"start": 50.0, "end": 82.0, "arc_type": "reaction", "hook_text": "Hook 2", "payoff_text": "Payoff 2"},
+        {"start": 100.0, "end": 134.0, "arc_type": "hot_take", "hook_text": "Hook 3", "payoff_text": "Payoff 3"},
+        {"start": 150.0, "end": 181.0, "arc_type": "joke", "hook_text": "Hook 4", "payoff_text": "Payoff 4"},
+        {"start": 200.0, "end": 233.0, "arc_type": "joke", "hook_text": "Hook 5", "payoff_text": "Payoff 5"},
+        {"start": 300.0, "end": 336.0, "arc_type": "story", "hook_text": "Hook 6", "payoff_text": "Payoff 6"},
         {"start": 400.0, "end": 438.0, "arc_type": "story", "hook_text": "Hook 7", "payoff_text": "Payoff 7"},
         {"start": 500.0, "end": 542.0, "arc_type": "argument", "hook_text": "Hook 8", "payoff_text": "Payoff 8"},
-        {"start": 600.0, "end": 629.0, "arc_type": "story", "hook_text": "Hook 9", "payoff_text": "Payoff 9"},
+        {"start": 600.0, "end": 635.0, "arc_type": "story", "hook_text": "Hook 9", "payoff_text": "Payoff 9"},
         {"start": 700.0, "end": 735.0, "arc_type": "explanation", "hook_text": "Hook 10", "payoff_text": "Payoff 10"},
 
         # 45-75s explanations & breakdowns
@@ -331,13 +328,13 @@ def test_duration_distribution_std_dev_gt_15s_and_wide_coverage():
         {"start": 1100.0, "end": 1169.0, "arc_type": "explanation", "hook_text": "Hook 14", "payoff_text": "Payoff 14"},
         {"start": 1200.0, "end": 1249.0, "arc_type": "argument", "hook_text": "Hook 15", "payoff_text": "Payoff 15"},
 
-        # >75s in-depth story arcs
+        # >75s in-depth story arcs (within 90s hard max)
         {"start": 1300.0, "end": 1385.0, "arc_type": "story", "hook_text": "Hook 16", "payoff_text": "Payoff 16"},
-        {"start": 1400.0, "end": 1492.0, "arc_type": "story", "hook_text": "Hook 17", "payoff_text": "Payoff 17"},
-        {"start": 1550.0, "end": 1660.0, "arc_type": "story", "hook_text": "Hook 18", "payoff_text": "Payoff 18"},
+        {"start": 1400.0, "end": 1488.0, "arc_type": "story", "hook_text": "Hook 17", "payoff_text": "Payoff 17"},
+        {"start": 1550.0, "end": 1639.0, "arc_type": "story", "hook_text": "Hook 18", "payoff_text": "Payoff 18"},
         {"start": 1700.0, "end": 1782.0, "arc_type": "explanation", "hook_text": "Hook 19", "payoff_text": "Payoff 19"},
-        {"start": 1850.0, "end": 1965.0, "arc_type": "story", "hook_text": "Hook 20", "payoff_text": "Payoff 20"},
-        {"start": 2000.0, "end": 2110.0, "arc_type": "story", "hook_text": "Hook 21", "payoff_text": "Payoff 21"},
+        {"start": 1850.0, "end": 1938.0, "arc_type": "story", "hook_text": "Hook 20", "payoff_text": "Payoff 20"},
+        {"start": 2000.0, "end": 2089.0, "arc_type": "story", "hook_text": "Hook 21", "payoff_text": "Payoff 21"},
     ]
 
     valid_clips = []
@@ -353,14 +350,13 @@ def test_duration_distribution_std_dev_gt_15s_and_wide_coverage():
     std_dev = float(np.std(durations))
     assert std_dev > 15.0, f"Expected duration std-dev > 15s, got {std_dev:.2f}s"
 
-    # 2. Assert at least one clip in each range
-    range_under_25 = [d for d in durations if d < 25.0]
-    range_25_to_45 = [d for d in durations if 25.0 <= d <= 45.0]
+    # 2. Assert at least one clip in each range above 30s hard floor
+    range_30_to_45 = [d for d in durations if 30.0 <= d <= 45.0]
     range_45_to_75 = [d for d in durations if 45.0 < d <= 75.0]
     range_over_75 = [d for d in durations if d > 75.0]
 
-    assert len(range_under_25) >= 1, "Missing clip in range < 25s"
-    assert len(range_25_to_45) >= 1, "Missing clip in range 25-45s"
+    assert all(d >= 30.0 for d in durations)
+    assert len(range_30_to_45) >= 1, "Missing clip in range 30-45s"
     assert len(range_45_to_75) >= 1, "Missing clip in range 45-75s"
     assert len(range_over_75) >= 1, "Missing clip in range > 75s"
 

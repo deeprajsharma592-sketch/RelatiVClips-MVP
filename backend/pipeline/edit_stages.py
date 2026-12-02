@@ -344,10 +344,20 @@ def default_fx_provider(
         cfg = load_style(style, (document.get("meta") or {}).get("style_overrides"))
         seed = int(sha256_text(clip.clip_id)[:8], 16) % 2_000_000_000 + 1
         fx, sfx = [], []
-        if (cfg.get("shake") or {}).get("enabled", True):
-            fx.append({"t": .15, "type": "shake", "intensity": .5, "dur": min(.25, duration - .15), "seed": seed})
-            sfx.append({"t": .15, "id": "hit", "lufs": -16})
+        shake_cfg = cfg.get("shake") or {}
+        if shake_cfg.get("enabled", True):
+            s_dur = min(float(shake_cfg.get("dur", 0.42)), max(0.08, duration - 0.05))
+            fx.append({
+                "t": 0.04,
+                "type": "shake",
+                "intensity": float(shake_cfg.get("intensity", 0.62)),
+                "dur": s_dur,
+                "seed": seed,
+            })
+            sfx.append({"t": 0.04, "id": "hit", "lufs": -16})
         for t in punch_times(duration, cfg, clip.clip_id):
+            if t < 1.0:
+                continue
             fx.append({"t": t, "type": "punch_zoom", "intensity": .35, "dur": .3, "seed": 0})
             sfx.append({"t": t, "id": "whoosh", "lufs": -22})
         return {"fx": fx, "sfx": sfx}

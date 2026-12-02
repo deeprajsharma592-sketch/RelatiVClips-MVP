@@ -29,7 +29,10 @@
     "ease": "power3.out"
   },
   "shake": {
-    "enabled": false
+    "enabled": true,
+    "intensity": 0.55,
+    "dur": 0.38,
+    "motion_blur": 0.2
   },
   "zoom": {
     "enabled": false,

@@ -188,13 +188,13 @@ def build_archetype_aware_prompt(
     # 1. SYSTEM — explicit 3-job instruction + RelatiVSauce quality laws
     parts.append(
         "You are an elite short-form video editor (TikTok/Reels/Shorts). "
-        "Your job is to find moments that develop a complete, self-contained story arc (25s–60s) "
+        "Your job is to find moments that develop a complete, self-contained story arc (30s–60s) "
         "with an explosive hook, clear narrative flow, and a satisfying punchline or resolution.\n\n"
         "STRICT QUALITY RULES:\n"
         "  - HOOK FIRST: The hook is the first spoken line (0–3s). It must open a curiosity gap.\n"
         "  - NO DANGLING START: Never pick a clip that begins with unexplained pronouns ('and that\\'s why he did it', 'so they told me'). A stranger with no context must understand immediately.\n"
         "  - COMPLETE ARC & PAYOFF: The ending MUST land whole. Never cut off mid-sentence, mid-thought, or before the resolution/punchline.\n"
-        "  - DURATION: Aim for 25s to 60s clips so the thought has room to breathe.\n\n"
+        "  - DURATION: Minimum hard floor is 30s (aim 32s–60s) so the story and hook have room to breathe.\n\n"
         "For each pick, provide:\n"
         "  1. HOOK (6-10 words): the exact OPEN LOOP in the first sentence.\n"
         "  2. RETENTION BRIDGE (8-15 words): the 'and then what?' connecting hook to payoff.\n"

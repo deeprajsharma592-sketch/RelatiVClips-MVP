@@ -9,20 +9,20 @@ from backend.pipeline.platforms import adjust_clip_to_format, FORMAT
 class TestClipDurationAndIntro(unittest.TestCase):
 
     def test_clip_format_target_duration(self):
-        """Verify format specifications match 15-90s viral short-form guidelines."""
-        self.assertEqual(FORMAT.min_duration_s, 15.0)
+        """Verify format specifications match 30-90s viral short-form guidelines."""
+        self.assertEqual(FORMAT.min_duration_s, 30.0)
         self.assertEqual(FORMAT.max_duration_s, 90.0)
 
     def test_short_moment_expands_forward_without_clamping(self):
-        """Verify a 10s moment below hard min expands forward to 15s floor."""
+        """Verify a 10s moment below hard min expands forward to 30s floor."""
         start, end = 5.0, 15.0  # 10s duration
         new_start, new_end, reason = adjust_clip_to_format(start, end, video_duration=300.0)
 
         dur = new_end - new_start
-        self.assertTrue(15.0 <= dur <= 90.0)
-        self.assertIn("padded_to_hard_min_15s", reason)
+        self.assertTrue(30.0 <= dur <= 90.0)
+        self.assertIn("padded_to_hard_min_30s", reason)
         self.assertEqual(new_start, 5.0)
-        self.assertEqual(new_end, 20.0)
+        self.assertEqual(new_end, 35.0)
 
     def test_multiple_moments_produce_distinct_ranges(self):
         """Ensure moments at different positions do not collapse into identical timestamps."""

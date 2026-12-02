@@ -30,9 +30,11 @@ def test_windows_overlap_and_late_lines_parse():
     assert clips[0]['story_plan']['payoff'] == 'answer'
 
 
-def test_short_complete_clip_is_not_padded():
-    clip, error = apply_length_policy({'start': 50, 'end': 70})
-    assert error is None and clip['duration_s'] == 20
+def test_clip_length_enforces_30s_hard_min():
+    rejected, error = apply_length_policy({'start': 50, 'end': 70})
+    assert rejected is None and error is not None
+    clip, error = apply_length_policy({'start': 50, 'end': 84})
+    assert error is None and clip['duration_s'] == 34
 
 
 def test_offline_scout_and_metadata():
@@ -65,7 +67,7 @@ def test_picks_preserve_score_and_story_plan():
 
 def test_check_pass_calls_model_and_falls_back_on_failure():
     from backend.segmentation.check_pass import run_clip_check_pass
-    candidate = {'start': 0, 'end': 20, 'snippet': 'Building this company taught me how to handle failure and finally make a product customers love.'}
+    candidate = {'start': 0, 'end': 35, 'snippet': 'Building this company taught me how to handle failure and finally make a product customers love.'}
     seen = []
     def verify(prompt):
         seen.append(prompt)
