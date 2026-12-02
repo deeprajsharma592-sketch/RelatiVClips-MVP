@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { BLOG_POSTS } from "./blog/data";
+import { posts } from "./blog/data";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://relativclips.com";
@@ -32,7 +32,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: path === "" ? 1.0 : path === "/plans" || path === "/creators" || path === "/clippers" ? 0.9 : 0.7,
   }));
 
-  const blogRoutes: MetadataRoute.Sitemap = BLOG_POSTS.map((post) => ({
+  const blogRoutes: MetadataRoute.Sitemap = posts.map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,
     lastModified: now,
     changeFrequency: "monthly" as const,
