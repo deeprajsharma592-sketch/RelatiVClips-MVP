@@ -270,6 +270,27 @@ class TaskStore:
         except Exception as e:
             print(f"[DB] Failed to update task {task_id}: {e}")
 
+    def set_partial_clips(
+        self,
+        task_id: str,
+        clips: list[dict],
+        total: int | None = None,
+    ) -> None:
+        """Record clips that finished rendering while the batch is still running.
+
+        In-memory only on purpose: the final completion path is the single
+        writer of Clip DB rows, so shipping a clip early can never duplicate a
+        row (``ClipRepository.bulk_create`` inserts unconditionally). ``/status``
+        merges this list into ``clips`` for processing tasks.
+        """
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                return
+            task["partial_clips"] = list(clips)
+            if total is not None:
+                task["clips_total"] = int(total)
+
     def get_task_status(self, task_id: str) -> Optional[dict]:
         """Get lightweight status object for API responses.
 
@@ -325,7 +346,20 @@ class TaskStore:
             "step_name": task.get("step_name", "Processing"),
             "time_elapsed_seconds": elapsed_seconds,
             "time_estimate_seconds": time_estimate,
-            "clips": task.get("clips", []) if task["status"] == TaskStatus.COMPLETE else [],
+            "clips": (
+                task.get("clips", [])
+                if task["status"] == TaskStatus.COMPLETE
+                else task.get("partial_clips", [])
+            ),
+            # Progressive delivery: how many clips are already rendered while
+            # the rest are still in the queue. The UI shows each finished clip
+            # immediately instead of waiting for the whole batch.
+            "clips_ready": (
+                len(task.get("clips", []) or [])
+                if task["status"] == TaskStatus.COMPLETE
+                else len(task.get("partial_clips", []) or [])
+            ),
+            "clips_total": task.get("clips_total"),
             "error": task.get("error"),
             # Cost data (added with the verified-picks flow)
             "llm_cost_usd": task.get("llm_cost_usd"),

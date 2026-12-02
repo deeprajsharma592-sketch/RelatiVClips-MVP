@@ -117,6 +117,10 @@ class StatusResponse(BaseModel):
     # renderer succeeded. Use a permissive type so /status never 500s —
     # we already log the full clip dict in /logs if details are needed.
     clips: Optional[List[dict]] = None
+    # Progressive delivery: clips finished so far vs. requested, so the UI can
+    # show a finished clip the moment it is rendered.
+    clips_ready: Optional[int] = None
+    clips_total: Optional[int] = None
     error: Optional[str] = None
     # NEW 2026-06-16: cost + cache + per-stage timing for richer UI
     llm_cost_usd: Optional[float] = None

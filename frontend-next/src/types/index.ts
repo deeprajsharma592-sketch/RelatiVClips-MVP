@@ -60,6 +60,9 @@ export interface StatusResponse {
   time_elapsed_seconds?: number | null;
   time_estimate_seconds?: number | null;
   clips?: Clip[] | null;
+  /** Progressive delivery: clips finished so far while the batch is running. */
+  clips_ready?: number | null;
+  clips_total?: number | null;
   error?: string | null;
   // Cost (NEW 2026-06-16)
   llm_cost_usd?: number | null;

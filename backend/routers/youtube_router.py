@@ -772,6 +772,25 @@ async def run_youtube_orchestrator(
     return final_clips
 
 
+def _public_clip(c: dict, info: dict, task_id: str, clip_index: int) -> dict:
+    """Strip non-serializable / circular fields from a rendered clip.
+
+    Single helper for both the progressive ``/status`` payload and the final
+    completion payload, so a clip shown while the batch is still running is
+    byte-identical to the one delivered at the end.
+    """
+    payload = c.get("edit_engine") or _build_edit_engine_payload(
+        c, info or {}, task_id, clip_index + 1
+    )
+    clean = {k: v for k, v in c.items() if k not in ("face_data", "transcript")}
+    if payload:
+        clean["edit_engine"] = payload
+    # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
+    # All clips are the same universal 9:16 22-30s format.
+    clean["platform"] = "universal"
+    return clean
+
+
 def _build_edit_engine_payload(
     clip: dict,
     info: dict,
@@ -1613,6 +1632,10 @@ def _run_moment_pipeline(
             "or check the download/transcript steps above for the root cause."
         )
     pool = ThreadPoolExecutor(max_workers=min(3, len(final_clips)), thread_name_prefix="stream")
+    from ..utils.task_store import task_store
+    # Progressive delivery: tell the UI how many clips are coming before the
+    # first one lands, then publish each clip the moment it finishes.
+    task_store.set_partial_clips(task_id, [], len(final_clips))
     try:
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
@@ -1623,6 +1646,33 @@ def _run_moment_pipeline(
                     out = fut.result()
                     if out:
                         rendered_by_rank[i] = out
+                        ordered = [rendered_by_rank[k] for k in sorted(rendered_by_rank)]
+                        task_store.set_partial_clips(
+                            task_id,
+                            [_public_clip(c, info or {}, task_id, idx) for idx, c in enumerate(ordered)],
+                            len(final_clips),
+                        )
+                        _bridge(
+                            "render",
+                            f"Clip {i + 1} ready — {len(rendered_by_rank)} of "
+                            f"{len(final_clips)} available to preview",
+                            step=6,
+                            sub_progress=len(rendered_by_rank) / max(1, len(final_clips)),
+                        )
+                        try:
+                            from ..pipeline.events import event_bus
+                            event_bus().emit(
+                                task_id,
+                                "clip_ready",
+                                {
+                                    "index": i,
+                                    "clip_id": str(out.get("clip_id") or ""),
+                                    "ready": len(rendered_by_rank),
+                                    "total": len(final_clips),
+                                },
+                            )
+                        except Exception:
+                            pass
                 except Exception as e:
                     _bridge("render", f"  clip {i+1} worker crashed: {e}")
                 completed_count += 1
@@ -1653,19 +1703,10 @@ def _run_moment_pipeline(
             "Rendering produced zero playable clips. The task is failed and will not be reported as successful."
         )
     # Strip non-serializable / circular fields before returning
-    clean_rendered = []
-    for clip_index, c in enumerate(rendered):
-        # Contract 2.3: the payload was attached before render (see
-        # _process_clip). Prefer that exact payload so the API response and the
-        # render agree; rebuild only if a clip somehow arrived without one.
-        payload = c.get("edit_engine") or _build_edit_engine_payload(c, info or {}, task_id, clip_index + 1)
-        clean = {k: v for k, v in c.items() if k not in ("face_data", "transcript")}
-        if payload:
-            clean["edit_engine"] = payload
-        # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
-        # All clips are the same universal 9:16 22-30s format.
-        clean["platform"] = "universal"
-        clean_rendered.append(clean)
+    clean_rendered = [
+        _public_clip(c, info or {}, task_id, clip_index)
+        for clip_index, c in enumerate(rendered)
+    ]
     n_clips = max(1, len(clean_rendered))  # always show per-pick cost
     return {
         "clips": clean_rendered,

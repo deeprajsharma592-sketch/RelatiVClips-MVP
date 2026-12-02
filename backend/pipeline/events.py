@@ -29,6 +29,7 @@ STAGE_NAMES: tuple[str, ...] = (
     "captions_ready",
     "fx_ready",
     "preview_ready",
+    "clip_ready",
     "render_done",
 )
 HERO_EVENT_NAMES: tuple[str, ...] = (

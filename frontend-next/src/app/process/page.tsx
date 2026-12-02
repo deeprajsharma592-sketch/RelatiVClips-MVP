@@ -108,6 +108,9 @@ function ProcessInner() {
 
   const [state, setState] = useState<ProcessState>(initialUrl || initialTaskId ? "processing" : "idle");
   const [clips, setClips] = useState<Clip[]>([]);
+  // Total clips this batch will produce (from the backend's progressive status),
+  // so the UI can say "2 of 3 ready" while the rest still render.
+  const [clipsTotal, setClipsTotal] = useState<number | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
   const [copyFormatClip, setCopyFormatClip] = useState<Clip | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +149,7 @@ function ProcessInner() {
       const generation = ++pollingGeneration.current;
       setError(null);
       setClips([]);
+      setClipsTotal(null);
       setProgress(0);
       setStepNumber(0);
       setCurrentStepMsg("Starting…");
@@ -212,6 +216,27 @@ function ProcessInner() {
           }
           if (status.step_times) setStepTimes(status.step_times);
 
+          // Progressive delivery: show each clip the moment the backend has it.
+          // The batch keeps rendering in parallel; merging is keyed by clip_id
+          // so a repeated status poll can never duplicate a card.
+          if (typeof status.clips_total === "number") setClipsTotal(status.clips_total);
+          if (status.clips?.length) {
+            const incoming = status.clips;
+            setClips((prev) => {
+              const seen = new Set(prev.map((c) => c.clip_id || c.file_path));
+              const fresh = incoming.filter((c) => !seen.has(c.clip_id || c.file_path));
+              return fresh.length ? [...prev, ...fresh] : prev;
+            });
+            const ready = status.clips_ready ?? incoming.length;
+            if (status.status !== "complete") {
+              pushEvent(
+                `Clip ${ready}${status.clips_total ? ` of ${status.clips_total}` : ""} ready — preview available`,
+                status.step_number ?? undefined,
+                "step"
+              );
+            }
+          }
+
           if (status.status === "complete") {
             if (!status.clips?.length) {
               const message = "No clips were produced. Please retry or try a different video.";
@@ -223,6 +248,7 @@ function ProcessInner() {
             setProgress(100);
             setStepNumber(STEPS.length);
             setClips(status.clips ?? []);
+            setClipsTotal((status.clips ?? []).length);
             setState("completed");
             pushEvent(`Done · ${(status.clips ?? []).length} clips ready`, undefined, "step");
             return;
@@ -330,6 +356,20 @@ function ProcessInner() {
                   </span>{" "}
                   ready to ship
                 </>
+              ) : state === "processing" && clips.length > 0 ? (
+                <>
+                  <span
+                    className="font-fraunces-italic"
+                    style={{ color: "var(--color-accent)", fontWeight: 400 }}
+                  >
+                    {clips.length}
+                    {clipsTotal && clipsTotal > clips.length ? ` of ${clipsTotal}` : ""} clip
+                    {clips.length === 1 ? "" : "s"}
+                  </span>{" "}
+                  {clipsTotal && clipsTotal > clips.length
+                    ? "ready — the rest are still rendering"
+                    : "ready"}
+                </>
               ) : state === "error" ? (
                 <>
                   <span style={{ color: "var(--color-accent)" }}>Hmm,</span>{" "}
@@ -396,15 +436,25 @@ function ProcessInner() {
             )}
           </AnimatePresence>
 
-          {/* Results */}
+          {/* Results — also shown during processing as each clip finishes */}
           <AnimatePresence>
-            {state === "completed" && clips.length > 0 && (
+            {(state === "completed" || (state === "processing" && clips.length > 0)) &&
+              clips.length > 0 && (
               <motion.div
                 key="completed"
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="max-w-5xl mx-auto"
               >
+                {state === "processing" && (
+                  <div className="mb-6 flex items-center justify-center gap-2 text-[13px] font-mono"
+                       style={{ color: "var(--color-text-muted)" }}>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Rendering {clipsTotal && clipsTotal > clips.length
+                      ? `${clipsTotal - clips.length} more clip${clipsTotal - clips.length === 1 ? "" : "s"}`
+                      : "the remaining clips"} — finished clips are already playable below
+                  </div>
+                )}
                 {/* Summary stats */}
                 <div className="flex items-center justify-center gap-6 mb-8 text-[12px] font-mono flex-wrap">
                   {cacheHit && (
