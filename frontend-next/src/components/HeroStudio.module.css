@@ -155,3 +155,15 @@
     --photo-size: clamp(4rem, 8.6cqw, 7.5rem);
   }
 }
+
+.darkGlass {
+  background: linear-gradient(180deg, rgb(48 48 53 / 89%), rgb(12 12 15 / 94%));
+  backdrop-filter: blur(18px) saturate(145%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 6px 18px rgb(0 0 0 / 16%);
+}
+
+.lightGlass {
+  background-color: rgb(255 255 255 / 94%);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgb(0 0 0 / 18%);
+}

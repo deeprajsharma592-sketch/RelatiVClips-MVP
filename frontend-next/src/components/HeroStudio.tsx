@@ -174,9 +174,9 @@ export default function HeroStudio() {
               <div
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={handleDrop}
-                className="flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-full bg-white py-1.5 pl-4 pr-1.5 text-left text-zinc-900 ring-1 ring-inset ring-zinc-200 shadow-sm focus-within:ring-2 focus-within:ring-sky-400 sm:w-auto sm:flex-1 sm:gap-3 sm:pl-5"
+                className={`${styles.darkGlass} flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-full py-1.5 pl-4 pr-1.5 text-left text-white focus-within:ring-2 focus-within:ring-sky-400 sm:w-auto sm:flex-1 sm:gap-3 sm:pl-5`}
               >
-                <Link2 className="size-5 shrink-0 text-zinc-600" aria-hidden="true" />
+                <Link2 className="size-5 shrink-0 text-zinc-300" aria-hidden="true" />
                 <input
                   type="text"
                   inputMode="url"
@@ -184,12 +184,12 @@ export default function HeroStudio() {
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
                   placeholder="Paste a YouTube link"
-                  className="min-w-0 flex-1 border-0 bg-transparent py-2 text-sm placeholder:text-zinc-600 focus:outline-none sm:text-base"
+                  className="min-w-0 flex-1 border-0 bg-transparent py-2 text-sm placeholder:text-zinc-300 focus:outline-none sm:text-base"
                 />
                 <button
                   type="submit"
                   disabled={pending !== null || hasActiveBackendJob}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-zinc-900 px-4 text-sm font-semibold text-white transition hover:bg-zinc-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-60 sm:px-7"
+                  className={`${styles.lightGlass} inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-semibold text-zinc-950 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-60 sm:px-7`}
                 >
                   {pending === "link" ? "Starting…" : hasActiveBackendJob ? "Processing..." : "Get clips"}
                 </button>
@@ -211,7 +211,7 @@ export default function HeroStudio() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={pending !== null}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-white px-6 text-sm font-semibold text-zinc-900 ring-1 ring-inset ring-zinc-200 transition hover:bg-zinc-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-wait sm:min-h-14 sm:px-7"
+                className={`${styles.darkGlass} inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-6 text-sm font-semibold text-white transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-wait sm:min-h-14 sm:px-7`}
               >
                 {pending === "upload" ? "Uploading…" : "Upload"}
               </button>
