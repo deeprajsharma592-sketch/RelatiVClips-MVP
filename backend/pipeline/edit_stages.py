@@ -61,7 +61,7 @@ FxProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, An
 PIPELINE_VERSION = "edit-v2-curated"
 MIN_CAPTION_DISPLAY_S = 0.25
 MAX_CAPTION_WORDS = 3
-CAPTION_GAP_S = 0.55
+CAPTION_GAP_S = 0.15
 
 
 class EditStageError(RuntimeError):
@@ -273,6 +273,7 @@ def default_captions_provider(
     from composer.style import load_style
     cfg = load_style(style)
     duration = clip.duration
+    max_chars = int(cfg.get("words_per_group", {}).get("max_chars", 18))
     groups: list[dict[str, Any]] = []
     current: list[dict[str, Any]] = []
 
@@ -322,11 +323,16 @@ def default_captions_provider(
         if current:
             gap = word["t0"] - current[-1]["t1"]
             span = word["t1"] - current[0]["t0"]
-            if gap > CAPTION_GAP_S or len(current) >= MAX_CAPTION_WORDS or span > 2.0:
+            chars = len(" ".join(w["w"] for w in current + [word]))
+            sentence_end = current[-1]["w"].rstrip().endswith((".", "!", "?", ";"))
+            if gap >= CAPTION_GAP_S or sentence_end or chars > max_chars or len(current) >= MAX_CAPTION_WORDS or span > 2.0:
                 flush()
         current.append(word)
     flush()
-    return groups
+    # Minimum display extension must not overlap the next spoken group.
+    for left, right in zip(groups, groups[1:]):
+        left["t1"] = min(left["t1"], right["t0"])
+    return [group for group in groups if group["t1"] > group["t0"]]
 
 
 def default_fx_provider(
@@ -690,14 +696,14 @@ def run_edit_stages(
     from .edit_llm import select_clip_style, heuristic_style_selection
     selection_key = cache.key(
         "style", source_sha=sha, start=clip.start, end=clip.end,
-        params={"selector": "curated-v1"},
+        params={"selector": "curated-deterministic-v2"},
         deps={"transcript": transcript_key, "layout": layout_key},
         pipeline_version=pipeline_version,
     )
     if style == "auto":
         selection, selection_hit = cache.get_json("style", selection_key)
         if not selection_hit:
-            selection = (providers.style_selection or select_clip_style)(transcript, segments)
+            selection = (providers.style_selection or heuristic_style_selection)(transcript, segments)
             cache.put_json("style", selection_key, selection)
         style = selection["style"]
     else:
@@ -773,6 +779,7 @@ def run_edit_stages(
         start=clip.start,
         end=clip.end,
         params={
+            "grouping_version": "phrase-safe-v2",
             "max_words": MAX_CAPTION_WORDS,
             "min_display_s": MIN_CAPTION_DISPLAY_S,
             "style": style,

@@ -841,8 +841,9 @@ def _run_moment_pipeline(
         apply_finishing_window, style_caption, limit_hashtags,
     )
     from datetime import datetime
-    from ..taste.selector import director_generate as call_with_fallback
-    from ..taste.selector import scout_transcript, story_metadata
+    from ..taste.staged_selection import director_generate as call_with_fallback
+    from ..taste.selector import story_metadata
+    from ..taste.staged_selection import scout_candidates
     import engine_config
     from ..taste.icl import parse_moment_response
 
@@ -942,7 +943,16 @@ def _run_moment_pipeline(
         "youtube_replay": fetch_youtube_replay_signal(url),
         "transcript_density": extract_transcript_density_signal(orig_transcript, dur_s),
     }
-    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", False) and info.get("audio_path"):
+    # Download audio once when captions supplied no local audio. Signal extraction
+    # is local; DeepSeek receives numeric cues, never unsupported raw audio.
+    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and not info.get("audio_path"):
+        try:
+            audio = _download_audio(url, task_id, lambda message: _bridge("audio", message))
+            if audio:
+                info["audio_path"] = str(audio)
+        except Exception as exc:
+            _bridge("audio", f"Audio cues unavailable: {type(exc).__name__}; transcript-only scouting")
+    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and info.get("audio_path"):
         try:
             from ..signals.audio_energy import extract_audio_energy_signal
             raw_signals["audio_energy"] = extract_audio_energy_signal(info["audio_path"])
@@ -959,9 +969,14 @@ def _run_moment_pipeline(
     hot_regions = None
     compressed_summary = None
     transcript_segs_for_prompt = all_orig_segs
-    scouts = scout_transcript(all_orig_segs,
-        window_size=engine_config.env_int("SCOUT_WINDOW_SEGMENTS", 160),
-        overlap=engine_config.env_int("SCOUT_OVERLAP_SEGMENTS", 24))
+    # Start accounting before scouting, so both selection stages are included.
+    from ..llm.cost_control import cost_status
+    selection_cost_before = float(cost_status().get("spent_today_usd", 0.0))
+    scouts = scout_candidates(
+        all_orig_segs, raw_signals.get("audio_energy") or [],
+        requested_count=target_clip_count,
+        report=lambda message: _bridge("taste", message),
+    )
     if scouts:
         moment_dicts = [{**c, "index": i + 1, "hook_score": c.get("score", .4),
                         "reason": c.get("snippet", ""), "signal_type": "narrative"}
@@ -1060,7 +1075,7 @@ def _run_moment_pipeline(
     cost_before_usd = 0.0
     try:
         from ..llm.cost_control import cost_status
-        cost_before_usd = float(cost_status().get("spent_today_usd", 0.0))
+        cost_before_usd = selection_cost_before
     except Exception:
         pass
 
@@ -1082,12 +1097,8 @@ def _run_moment_pipeline(
                 sub_progress=0.86,
             )
         if text:
-            picks = parse_moment_response_with_retry(
-                text,
-                llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
-                original_prompt=prompt,
-                transcript_segments=transcript_segs_for_prompt,
-            )
+            # Parse once. No second paid call to repair malformed output.
+            picks = parse_moment_response(text, transcript_segments=transcript_segs_for_prompt)
             _bridge("taste", f"LLM ({provider_used}) suggested {len(picks)} candidate story arcs",
                     step=4, sub_progress=0.92)
 
@@ -1128,13 +1139,13 @@ def _run_moment_pipeline(
             # Deduplication & composite ranking (0.30 standalone + 0.25 completeness + 0.25 hook + 0.20 heat)
             ranked_cands = dedup_and_rank_candidates(refined_cands)
 
-            # Pre-render Check Pass (runs once per surviving candidate after length/dedup)
+            # Deterministic pre-render checks; no per-candidate model requests.
             verified_cands = []
             for cand in ranked_cands:
                 passed, checked = run_clip_check_pass(
                     cand,
                     narrative_units,
-                    llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
+                    llm_callable=None,  # Haiku already checks all stories in its one response.
                 )
                 if passed:
                     verified_cands.append(checked)
@@ -1144,9 +1155,9 @@ def _run_moment_pipeline(
 
             picks = verified_cands
     except Exception as e:
-        _bridge("taste", f"LLM failed: {e} — using moment-based fallback",
+        _bridge("taste", f"Story selection failed: {type(e).__name__}; no automatic paid retry",
                 step=4, sub_progress=0.95)
-        provider_used = None
+        raise RuntimeError("STORY_SELECTION_FAILED: Haiku could not return valid stories. No clips rendered.") from e
 
     # Compute per-run LLM cost
     cost_after_usd = cost_before_usd
@@ -1283,81 +1294,9 @@ def _run_moment_pipeline(
             f"keeping {len(final_clips)} high-conf pick(s)",
         )
     if not final_clips:
-        _bridge(
-            "taste",
-            "No configured director result; using deterministic fallback"
-            if not provider_used
-            else f"Director ({provider_used}) yielded 0 approved clips; using deterministic fallback",
-        )
-        provider_used = None
-        for m in moments:
-            if len(final_clips) >= target_clip_count:
-                break
-            # Skip intro filler in fallback for long videos
-            if is_long_form and m.start < 45.0:
-                snippet_lower = (m.snippet or "").lower()
-                if any(phrase in snippet_lower for phrase in INTRO_FILLER_PHRASES):
-                    continue
-            # Check overlap against already chosen fallback clips
-            is_dup = False
-            for prev in final_clips:
-                p_s, p_e = prev["start"], prev["end"]
-                inter = max(0.0, min(m.end, p_e) - max(m.start, p_s))
-                union = max(m.end, p_e) - min(m.start, p_s)
-                if union > 0 and (inter / union) > 0.15:
-                    is_dup = True
-                    break
-                if abs(m.start - p_s) < 25.0:
-                    is_dup = True
-                    break
-            if is_dup:
-                continue
-
-            matching_seg = max(
-                (
-                    s for s in segments
-                    if min(m.end, float(s.get("source_end", -1)))
-                    > max(m.start, float(s.get("source_start", -1)))
-                ),
-                key=lambda s: min(m.end, float(s.get("source_end", m.end)))
-                - max(m.start, float(s.get("source_start", m.start))),
-                default=None,
-            )
-            # Generate a dynamic, contextual title from the moment's snippet rather than a generic placeholder
-            snippet_words = (m.snippet or "").strip().split()
-            if len(snippet_words) >= 3:
-                clean_snippet_title = " ".join(snippet_words[:6]).strip(".,?!-:;\"' ")
-                default_title = f"{clean_snippet_title}..."
-            else:
-                default_title = {
-                    "peak": "The Key Moment",
-                    "valley": "The Turning Point",
-                    "density": "Core Takeaway",
-                    "silence": "Watch Carefully",
-                }.get((m.signal_type or "").split("+")[-1] if m.signal_type else "", "Key Highlight")
-            # Compute dynamic differentiated score for each fallback moment
-            m_score = getattr(m, "score", 0.85)
-            base_score = int(round(m_score * 100)) if m_score <= 1.0 else int(round(m_score))
-            computed_hook = min(100, max(0, base_score))
-
-            final_clips.append({
-                "start": round(m.start, 2),
-                "end": round(m.end, 2),
-                "source_start": matching_seg.get("source_start") if matching_seg else m.start,
-                "source_end": matching_seg.get("source_end") if matching_seg else m.end,
-                "audio_path": matching_seg.get("audio_path") if matching_seg else None,
-                "viral_title": default_title,
-                "caption": m.snippet[:100] if m.snippet else f"{m.signal_type} at {m.start:.0f}s",
-                "hashtags": "#shorts #viral",
-                "reason": f"signal={m.signal_type} score={m.score:.2f}",
-                "signal_type": m.signal_type,
-                "score": computed_hook,
-                "hook_score": computed_hook,
-                "story_score": computed_hook,
-                "llm_provider": "fallback",
-                "verified": False,
-                "best_effort": True,
-            })
+        raise RuntimeError("NO_COMPLETE_STORIES: No candidates passed story validation; no filler clips rendered.")
+    if len(final_clips) < target_clip_count:
+        _bridge("taste", f"Only {len(final_clips)} complete stories met quality checks out of {target_clip_count} requested")
 
     # Final invariant: a source range is rendered at most once, even if a
     # future selector or fallback accidentally emits it more than once.
@@ -1605,6 +1544,8 @@ def _run_moment_pipeline(
                 task_id=task_id,
                 progress_callback=lambda m: _bridge("render", m),
                 render_fn=renderer_module.render_clip,
+                # Paid visual reviews are opt-in, outside the two-stage budget.
+                enabled=engine_config.env_bool("PAID_CLIP_CRITIC_ENABLED", False),
             )
             if out:
                 for caption_key in ("caption_words", "caption_style", "caption_layout", "subject_track"):
@@ -1640,7 +1581,7 @@ def _run_moment_pipeline(
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
         try:
-            for fut in as_completed(futures, timeout=420):
+            for fut in as_completed(futures, timeout=float(os.getenv("RENDER_BATCH_TIMEOUT_SECONDS", "1200"))):
                 i = futures[fut]
                 try:
                     out = fut.result()

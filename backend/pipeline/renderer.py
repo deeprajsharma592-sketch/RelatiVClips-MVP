@@ -574,7 +574,7 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
             raise RuntimeError("Edit document compose failed: " + "; ".join(built.errors))
         clip["hyperframes_project_dir"] = built.project_dir
         clip["edit_document_result"] = built.to_dict()
-        rendered = render(built.project_dir, output_path, workers=1)
+        rendered = render(built.project_dir, output_path)
         if not rendered.ok:
             raise RuntimeError(rendered.error)
         clip["hyperframes_rendered"] = True

@@ -659,6 +659,8 @@ def build_selection_prompt_v3(
         f"TITLE: {title}",
         f"DURATION_SECONDS: {duration:.2f}",
         f"MAX_CLIPS: {max_picks}",
+        "You are the final story director. Select the requested count when enough strong stories exist; otherwise explain fewer through your picks. This is the only director call: check hook, context, development and payoff before responding.",
+        "Apply RelatiVSauce sauce-0.3: hook 30, reach 25, completeness 20, payoff 10, delivery 10, risk penalty up to 20. Score 80+ rarely. Reject misleading cuts and unresolved setups. Source dialogue must stay verbatim.",
     ]
     if creator_profile:
         parts.append(f"CREATOR_PROFILE: {json.dumps(creator_profile, separators=(',', ':'))}")
