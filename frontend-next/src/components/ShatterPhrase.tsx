@@ -32,7 +32,7 @@ type MorphShard = {
 };
 type Morph = { start: number; next: number; target: PhraseLayout; pieces: MorphShard[] };
 
-const PHRASE_COLOR = "#FFD54A";
+const PHRASE_COLOR = "#805600";
 const PHRASE_OPACITY = 0.86;
 
 const TAU = 2 * Math.PI;

@@ -93,7 +93,7 @@
   border-radius: 0.75rem;
   opacity: calc(0.84 + var(--depth) * 0.12);
   animation: card-entry 0.54s cubic-bezier(0.22, 0.75, 0.25, 1) var(--entry-delay) backwards;
-  filter: blur(5px) brightness(0.62);
+  filter: blur(5px) opacity(0.42);
   transform: translate(-50%, -50%) perspective(36rem)
     rotateY(calc(var(--side) * -34deg)) rotateZ(calc(4deg + var(--depth) * 7deg))
     scale(calc(0.9 + var(--depth) * 0.15));
