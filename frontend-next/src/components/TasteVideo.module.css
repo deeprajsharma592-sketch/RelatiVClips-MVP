@@ -17,7 +17,7 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 2460 / 1212;
+  aspect-ratio: 1440 / 710;
   object-fit: contain;
   border-radius: clamp(0.625rem, 2vw, 1.125rem);
   background: #03060c;

@@ -17,7 +17,7 @@ export default function TasteVideo() {
         if (!entry.isIntersecting || motionPreference.matches) return;
         observer.disconnect();
         void video.play().catch(() => {
-          // Native controls remain available when autoplay is blocked.
+          // The poster remains visible when playback is unavailable.
         });
       },
       { threshold: 0.35 },
@@ -35,12 +35,11 @@ export default function TasteVideo() {
           poster="/taste-demo-poster.jpg"
           preload="none"
           aria-label="RelatiV content taste and sample clip demonstration"
-          controls
           muted
           loop
           playsInline
-          width={2460}
-          height={1212}
+          width={1440}
+          height={710}
         >
           <source src="/taste-demo.mp4" type="video/mp4" />
           <a href="/taste-demo.mp4">Download the RelatiV demo</a>
