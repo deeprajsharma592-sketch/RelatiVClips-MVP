@@ -1,18 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
-import { safeAuthDestination } from "@/lib/auth-destination";
+import { GOOGLE_AUTH_NEXT_COOKIE, safeAuthDestination } from "@/lib/auth-destination";
 
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const next = safeAuthDestination(url.searchParams.get("next"));
+  const next = safeAuthDestination(url.searchParams.get("next"))
+    ?? safeAuthDestination(request.cookies.get(GOOGLE_AUTH_NEXT_COOKIE)?.value);
+
+  const redirect = (destination: URL) => {
+    const response = NextResponse.redirect(destination);
+    response.cookies.set(GOOGLE_AUTH_NEXT_COOKIE, "", {
+      path: "/auth/callback",
+      maxAge: 0,
+      sameSite: "lax",
+      secure: url.protocol === "https:",
+    });
+    return response;
+  };
 
   const loginError = (reason: string) => {
     const destination = new URL("/login", request.url);
     destination.searchParams.set("auth_error", reason);
     if (next) destination.searchParams.set("next", next);
-    return NextResponse.redirect(destination);
+    return redirect(destination);
   };
 
   if (!code) {
@@ -29,5 +41,5 @@ export async function GET(request: NextRequest) {
     return loginError("configuration");
   }
 
-  return NextResponse.redirect(new URL(next || "/dashboard", request.url));
+  return redirect(new URL(next || "/dashboard", request.url));
 }

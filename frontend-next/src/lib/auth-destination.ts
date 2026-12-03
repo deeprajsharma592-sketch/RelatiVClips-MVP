@@ -1,3 +1,5 @@
+export const GOOGLE_AUTH_NEXT_COOKIE = "relativ-google-auth-next";
+
 export function safeAuthDestination(value: string | null | undefined): string | null {
   if (!value?.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(value)) return null;
   if (value === "/creators/dashboard") return "/dashboard";

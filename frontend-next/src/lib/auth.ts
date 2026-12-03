@@ -2,6 +2,8 @@ import type { User as SupabaseUser } from "@supabase/supabase-js";
 import { apiPath } from "./apiBase";
 import { getSupabaseBrowserClient } from "./supabase/client";
 
+import { GOOGLE_AUTH_NEXT_COOKIE, safeAuthDestination } from "./auth-destination";
+
 export type UserRole = "creator" | "brand" | "clipper";
 
 export interface User {
@@ -116,14 +118,18 @@ export async function signup(payload: {
 }
 
 export async function signInWithGoogle(redirectTo = "/dashboard") {
-  const origin = typeof window === "undefined" ? "https://relativclips.com" : window.location.origin;
-  const next = redirectTo.startsWith("/") ? redirectTo : "/dashboard";
+  const next = safeAuthDestination(redirectTo) || "/dashboard";
+  const callback = new URL("/auth/callback", window.location.origin);
   const { data, error } = await getSupabaseBrowserClient().auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` },
+    options: { redirectTo: callback.href, skipBrowserRedirect: true },
   });
   if (error) throw new Error(error.message);
-  if (data.url && typeof window !== "undefined") window.location.assign(data.url);
+  if (!data.url) throw new Error("Google sign-in is unavailable right now.");
+
+  const secure = callback.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${GOOGLE_AUTH_NEXT_COOKIE}=${encodeURIComponent(next)}; Path=${callback.pathname}; Max-Age=600; SameSite=Lax${secure}`;
+  window.location.assign(data.url);
 }
 
 export async function requestPasswordReset(email: string) {
