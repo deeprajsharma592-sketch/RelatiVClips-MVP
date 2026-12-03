@@ -23,8 +23,6 @@ const DASHBOARD_HREF: Record<UserRole, string> = {
   clipper: "/clippers/dashboard",
 };
 
-const darkGlass = "border border-zinc-900/25 bg-linear-to-b from-zinc-600/95 via-zinc-800/95 to-zinc-950/95 text-white backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.30),0_4px_14px_rgba(24,24,27,0.14)]";
-
 const navPillClass = (active: boolean) =>
   `inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 ${active
     ? "bg-white/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] ring-1 ring-inset ring-white/30"
@@ -81,17 +79,17 @@ export default function Header() {
   };
 
   return (
-    <header className={`sticky top-0 z-50 ${pathname === "/" ? "bg-[#fff]" : "border-b border-zinc-200/80 bg-white/95 backdrop-blur-xl"}`}>
+    <header className="sticky top-0 z-50">
       <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
         {/* Brand Logo (Clean, crisp white) */}
         <div className="flex items-center gap-3">
           <Link href="/" className="group" onClick={closeMenu} aria-label="RelatiV home">
-            <BrandLogo iconWidth={46} wordmarkClassName="font-display text-base font-bold tracking-tight text-zinc-900" />
+            <BrandLogo iconWidth={46} wordmarkClassName="font-display text-base font-bold tracking-tight text-white" />
           </Link>
         </div>
 
         {/* Center Desktop Navigation */}
-        <nav className={`relative hidden items-center gap-0.5 rounded-full p-1 lg:flex ${darkGlass}`}>
+        <nav className="relative hidden items-center gap-0.5 rounded-full border border-white/25 bg-gradient-to-b from-white/[0.15] via-white/[0.08] to-white/[0.06] p-1 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),inset_0_-1px_0_rgba(255,255,255,0.12),0_8px_32px_rgba(0,0,0,0.28)] lg:flex">
           <Link
             href="/"
             aria-current={pathname === "/" ? "page" : undefined}
@@ -182,13 +180,13 @@ export default function Header() {
             <>
               <Link
                 href="/dashboard"
-                className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition hover:brightness-110 ${darkGlass}`}
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition"
               >
                 My dashboard
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex items-center justify-center whitespace-nowrap rounded-full border border-zinc-300 bg-white px-4 py-2 text-xs font-bold text-zinc-900 transition hover:bg-zinc-100"
+                className="inline-flex items-center justify-center whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-bold text-black shadow-[0_4px_18px_#ff5d821c] transition hover:bg-zinc-200"
               >
                 Get started
               </Link>
@@ -197,14 +195,14 @@ export default function Header() {
             <>
               <Link
                 href="/dashboard"
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition hover:brightness-110 ${darkGlass}`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition"
               >
                 Open Studio
               </Link>
               <div className="relative">
                 <button
                   onClick={() => setUserMenuOpen((v) => !v)}
-                  className={`flex items-center gap-2 rounded-lg p-1 transition hover:brightness-110 ${darkGlass}`}
+                  className="flex items-center gap-2 p-1 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 transition"
                   aria-label="User menu"
                   aria-expanded={userMenuOpen}
                 >
@@ -224,7 +222,7 @@ export default function Header() {
                         initial={{ opacity: 0, y: -6, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                        className="absolute right-0 mt-2 w-48 rounded-xl border border-white/10 bg-zinc-900/95 backdrop-blur-xl p-2 shadow-2xl z-40 space-y-1 text-xs"
+                        className="absolute right-0 mt-2 w-48 rounded-xl border border-white/10 bg-[#0E0E12] p-2 shadow-2xl z-40 space-y-1 text-xs"
                       >
                         <div className="px-3 py-2 border-b border-white/5">
                           <p className="font-semibold text-white truncate">{user.name}</p>
@@ -261,7 +259,7 @@ export default function Header() {
           {/* Mobile hamburger */}
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="lg:hidden rounded-lg p-2 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950"
+            className="lg:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5"
             aria-label="Toggle menu"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -282,7 +280,7 @@ export default function Header() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="lg:hidden border-t border-white/5 bg-zinc-900/95 backdrop-blur-xl px-6 py-4 space-y-3 text-sm"
+            className="lg:hidden border-t border-white/5 bg-[#08080A] px-6 py-4 space-y-3 text-sm"
           >
             <Link
               href="/"

@@ -93,7 +93,7 @@
   border-radius: 0.75rem;
   opacity: calc(0.84 + var(--depth) * 0.12);
   animation: card-entry 0.54s cubic-bezier(0.22, 0.75, 0.25, 1) var(--entry-delay) backwards;
-  filter: blur(5px) opacity(0.42);
+  filter: blur(5px) brightness(0.62);
   transform: translate(-50%, -50%) perspective(36rem)
     rotateY(calc(var(--side) * -34deg)) rotateZ(calc(4deg + var(--depth) * 7deg))
     scale(calc(0.9 + var(--depth) * 0.15));
@@ -154,16 +154,4 @@
   .photo {
     --photo-size: clamp(4rem, 8.6cqw, 7.5rem);
   }
-}
-
-.darkGlass {
-  background: linear-gradient(180deg, rgb(48 48 53 / 89%), rgb(12 12 15 / 94%));
-  backdrop-filter: blur(18px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 6px 18px rgb(0 0 0 / 16%);
-}
-
-.lightGlass {
-  background-color: rgb(255 255 255 / 94%);
-  backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 0 #fff, 0 2px 8px rgb(0 0 0 / 18%);
 }

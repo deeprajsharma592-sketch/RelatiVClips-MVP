@@ -112,7 +112,7 @@ export default function HeroStudio() {
         id="homepage-hero"
         data-section-name="hero-message"
         aria-label="Hero message"
-        className={`relative flex min-h-[calc(100svh-4rem)] w-full items-center justify-center overflow-hidden px-5 py-20 text-zinc-900 sm:px-8`}
+        className={`relative flex min-h-[calc(100svh-4rem)] w-full items-center justify-center overflow-hidden px-5 py-20 text-white sm:px-8`}
       >
         <div className={styles.wheel} aria-hidden="true">
           {WHEEL_PHOTOS.map((photo, index) => (
@@ -136,7 +136,7 @@ export default function HeroStudio() {
         <div className={styles.thumbnailLayer} data-thumbnail-layer aria-hidden="true" />
         <div className="pointer-events-none relative z-[1] mx-auto flex w-full max-w-[1500px] flex-col items-center text-center">
           <div className={`${styles.entryCopy} pointer-events-auto flex w-full flex-col items-center cursor-default`}>
-            <h1 className="w-full max-w-[1200px] text-[clamp(2.625rem,6.8vw,7rem)] font-sans font-medium leading-[0.98] tracking-[-0.05em] text-zinc-900 lg:text-[clamp(3.75rem,5.8vw,5.25rem)]">
+            <h1 className="w-full max-w-[1200px] text-[clamp(2.625rem,6.8vw,7rem)] font-sans font-medium leading-[0.98] tracking-[-0.05em] text-white lg:text-[clamp(3.75rem,5.8vw,5.25rem)]">
               Turn{" "}
               <span className={styles.headlineEnd}>
                 <span className={styles.featuredSlot} data-thumbnail-slot="opening" aria-hidden="true" />
@@ -147,20 +147,20 @@ export default function HeroStudio() {
                 <span className={styles.featuredSlot} data-thumbnail-slot="headline" aria-hidden="true" />
                 into
               </span>
-              <span className="mt-3 flex w-full items-center text-[clamp(1.9475rem,5.002vw,5.125rem)] font-medium tracking-[-0.035em] text-zinc-600 sm:mt-5 lg:mt-4 lg:text-[clamp(2.75rem,4.25vw,3.875rem)]">
+              <span className="mt-3 flex w-full items-center text-[clamp(1.9475rem,5.002vw,5.125rem)] font-medium tracking-[-0.035em] text-zinc-300 sm:mt-5 lg:mt-4 lg:text-[clamp(2.75rem,4.25vw,3.875rem)]">
                 <ShatterPhrase
                   phrases={HERO_PHRASES}
                   thumbnailSlot={<span className={`${styles.featuredSlot} ${styles.shatterSlot}`} data-thumbnail-slot="shatter" aria-hidden="true" />}
                 />
               </span>
             </h1>
-            <p className="mt-7 text-[clamp(1.75rem,4vw,3.875rem)] font-sans font-semibold leading-none tracking-[-0.04em] text-zinc-900 lg:mt-6 lg:text-[clamp(2.25rem,3.2vw,2.875rem)]">20×{" "}
+            <p className="mt-7 text-[clamp(1.75rem,4vw,3.875rem)] font-sans font-semibold leading-none tracking-[-0.04em] text-white lg:mt-6 lg:text-[clamp(2.25rem,3.2vw,2.875rem)]">20×{" "}
               <span className={styles.headlineEnd}>
                 <span className={styles.featuredSlot} data-thumbnail-slot="speed" aria-hidden="true" />
                 faster
               </span>
             </p>
-            <p className="mt-6 max-w-2xl text-sm leading-relaxed text-zinc-600 sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
+            <p className="mt-6 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
               Paste a link or drop a raw take. RelatiV finds the moments, edits the clips, and sizes them for every platform.
             </p>
           </div>
@@ -174,7 +174,7 @@ export default function HeroStudio() {
               <div
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={handleDrop}
-                className={`${styles.darkGlass} flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-full py-1.5 pl-4 pr-1.5 text-left text-white focus-within:ring-2 focus-within:ring-sky-400 sm:w-auto sm:flex-1 sm:gap-3 sm:pl-5`}
+                className="flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-full bg-black py-1.5 pl-4 pr-1.5 text-left text-white ring-1 ring-inset ring-white/20 shadow-[0_8px_30px_#0003] focus-within:ring-2 focus-within:ring-sky-400 sm:w-auto sm:flex-1 sm:gap-3 sm:pl-5"
               >
                 <Link2 className="size-5 shrink-0 text-zinc-300" aria-hidden="true" />
                 <input
@@ -184,18 +184,18 @@ export default function HeroStudio() {
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
                   placeholder="Paste a YouTube link"
-                  className="min-w-0 flex-1 border-0 bg-transparent py-2 text-sm placeholder:text-zinc-300 focus:outline-none sm:text-base"
+                  className="min-w-0 flex-1 border-0 bg-transparent py-2 text-sm placeholder:text-zinc-400 focus:outline-none sm:text-base"
                 />
                 <button
                   type="submit"
                   disabled={pending !== null || hasActiveBackendJob}
-                  className={`${styles.lightGlass} inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-4 text-sm font-semibold text-zinc-950 transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-60 sm:px-7`}
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-white px-4 text-sm font-semibold text-black transition hover:bg-zinc-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500 disabled:cursor-not-allowed disabled:opacity-60 sm:px-7"
                 >
                   {pending === "link" ? "Starting…" : hasActiveBackendJob ? "Processing..." : "Get clips"}
                 </button>
               </div>
 
-              <span className="text-sm text-zinc-600" aria-hidden="true">or</span>
+              <span className="text-sm text-zinc-400" aria-hidden="true">or</span>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -211,12 +211,12 @@ export default function HeroStudio() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={pending !== null}
-                className={`${styles.darkGlass} inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-6 text-sm font-semibold text-white transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-wait sm:min-h-14 sm:px-7`}
+                className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-black px-6 text-sm font-semibold text-white ring-1 ring-inset ring-white/20 transition hover:bg-zinc-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-wait sm:min-h-14 sm:px-7"
               >
                 {pending === "upload" ? "Uploading…" : "Upload"}
               </button>
             </form>
-            {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
+            {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
           </div>
         </div>
       </section>

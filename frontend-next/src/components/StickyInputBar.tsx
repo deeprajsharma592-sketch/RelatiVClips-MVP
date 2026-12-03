@@ -71,8 +71,8 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
             transition={{ type: "spring", stiffness: 280, damping: 25 }}
             className="fixed bottom-6 inset-x-0 z-50 pointer-events-none flex justify-center px-4"
           >
-            <div className="pointer-events-auto flex items-center gap-3 p-1.5 pl-4 rounded-[28px] border border-black/10 bg-white/95 text-zinc-900 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.12)] max-w-4xl w-full transition-colors">
-              <div className="flex items-center gap-2 text-xs font-mono text-zinc-600 whitespace-nowrap hidden sm:flex">
+            <div className="pointer-events-auto flex items-center gap-3 p-1.5 pl-4 rounded-[28px] border border-black/10 dark:border-white/20 bg-white/95 dark:bg-zinc-950/90 text-zinc-900 dark:text-white backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.8),0_0_20px_rgba(255,255,255,0.08)] max-w-4xl w-full transition-colors">
+              <div className="flex items-center gap-2 text-xs font-mono text-zinc-600 dark:text-zinc-300 whitespace-nowrap hidden sm:flex">
                 <span className="flex h-2 w-2 relative">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
@@ -87,7 +87,7 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="Paste YouTube link to clip..."
-                  className="w-full bg-transparent text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
+                  className="w-full bg-transparent text-xs sm:text-sm text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:outline-none focus-visible:outline-none focus:ring-0"
                   style={{ outline: "none", boxShadow: "none" }}
                 />
                 <select
@@ -95,10 +95,10 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
                   value={clipCount}
                   disabled={isProcessing}
                   onChange={(e) => setClipCount(Number(e.target.value))}
-                  className="h-8 rounded-full border border-black/10 bg-black/5 px-2.5 text-[11px] font-medium text-zinc-800 outline-none cursor-pointer shrink-0 disabled:opacity-50"
+                  className="h-8 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 outline-none cursor-pointer shrink-0 disabled:opacity-50"
                 >
                   {[1, 2, 3, 4].map((n) => (
-                    <option key={n} value={n} className="bg-white text-zinc-900">
+                    <option key={n} value={n} className="bg-zinc-900 text-white">
                       {n} {n === 1 ? "clip" : "clips"}
                     </option>
                   ))}
@@ -106,7 +106,7 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
                 <button
                   type="submit"
                   disabled={isProcessing}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[20px] text-xs font-semibold bg-zinc-900 text-white hover:bg-black transition-all duration-200 active:scale-95 shrink-0 cursor-pointer shadow-sm hover:shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[20px] text-xs font-semibold bg-zinc-900 text-white hover:bg-black dark:bg-white dark:text-black dark:hover:bg-zinc-200 transition-all duration-200 active:scale-95 shrink-0 cursor-pointer shadow-sm hover:shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {isProcessing ? (
                     <>
