@@ -1,13 +1,6 @@
 .page {
-  background-color: #fff;
-}
-
-.hero {
-  position: relative;
   isolation: isolate;
-  overflow: clip;
   background-color: #000;
-  color: #fff;
 }
 
 .backdrop {
@@ -18,7 +11,7 @@
 }
 
 .backdropFrame {
-  position: absolute;
+  position: fixed;
   inset: 0;
   width: min(100%, 864px);
   margin-inline: auto;

@@ -40,7 +40,7 @@ export default function SolutionsSection() {
 
   return (
     <section className="relative overflow-hidden bg-transparent px-4 py-8 sm:py-12" aria-label="RelatiV audience network">
-      <h2 className="relative z-10 mx-auto max-w-screen-xl text-center text-2xl font-bold tracking-[-0.045em] text-zinc-900 sm:text-3xl md:text-4xl lg:text-5xl">
+      <h2 className="relative z-10 mx-auto max-w-screen-xl text-center text-2xl font-bold tracking-[-0.045em] text-white sm:text-3xl md:text-4xl lg:text-5xl">
         Built for every creator, brand, and team.
       </h2>
       <div className={styles.stage}>
