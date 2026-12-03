@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import logging
 import subprocess
 import json
 import urllib.request
@@ -29,6 +30,7 @@ from ..utils.vram_manager import clear_gpu
 from framing.layout_policy import batch_context_position
 
 _THUMB_CACHE: Dict[str, str] = {}
+log = logging.getLogger("relativ.renderer")
 
 _CURATED_CAPTION_FONTS = (
     ("Montserrat ExtraBold", "Montserrat-ExtraBold.ttf"),
@@ -578,6 +580,8 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
         if not rendered.ok:
             raise RuntimeError(rendered.error)
         clip["hyperframes_rendered"] = True
+        clip["render_path"] = "hyperframes_edit_document"
+        clip["fallback_reason"] = None
         return
 
     payload = clip.get("edit_engine") or {}
@@ -669,6 +673,8 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
         raise RuntimeError(rendered.error)
     clip["edl"] = composed.edl
     clip["hyperframes_rendered"] = True
+    clip["render_path"] = "hyperframes_edl"
+    clip["fallback_reason"] = None
 
 
 def render_clip(
@@ -841,15 +847,28 @@ def render_clip(
         os.getenv("HYPERFRAMES_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         and bool(clip.get("enable_hyperframes", True))
     )
+    strict_hyperframes = (
+        bool(clip.get("strict_hyperframes"))
+        or os.getenv("EDIT_STRICT_RENDER", "0").strip().lower() in {"1", "true", "yes", "on"}
+        or os.getenv("HYPERFRAMES_STRICT", "0").strip().lower() in {"1", "true", "yes", "on"}
+    )
+    clip["hyperframes_rendered"] = False
+    clip["hyperframes_project_dir"] = None
+    clip["render_path"] = "ffmpeg_still_audio" if used_still_audio else "ffmpeg_legacy"
+    clip["fallback_reason"] = None
     if not hyperframes_enabled:
+        clip["fallback_reason"] = "hyperframes_disabled"
+        log.warning("Hyperframes skipped for clip %s: %s", clip_index, clip["fallback_reason"])
         print(f"[Renderer] Hyperframes skipped for clip {clip_index}: HYPERFRAMES_ENABLED disabled")
     else:
         cli_problem = _hyperframes_cli_problem()
         if cli_problem:
+            clip["fallback_reason"] = f"hyperframes_cli_unavailable: {cli_problem}"
+            log.error("Hyperframes CLI unavailable for clip %s: %s", clip_index, cli_problem)
             print(f"[Renderer] Hyperframes skipped for clip {clip_index}: hyperframes CLI unavailable ({cli_problem})")
+            if strict_hyperframes:
+                raise RuntimeError(clip["fallback_reason"])
             hyperframes_enabled = False
-    clip["hyperframes_rendered"] = False
-    clip["hyperframes_project_dir"] = None
     framed_path = TEMP_DIR / f"framed_{task_id}_{clip_index}.mp4"
     cached_frame = clip.get("framed_video_path")
     reuse_frame = bool(cached_frame and Path(cached_frame).is_file() and not clip.get("force_reframe"))
@@ -917,8 +936,27 @@ def render_clip(
                     _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
                                               TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")
                 except Exception as exc:
+                    clip["fallback_reason"] = f"hyperframes_failed: {exc}"
+                    log.error(
+                        "HyperFrames render failed for clip %s (strict=%s): %s",
+                        clip_index,
+                        strict_hyperframes,
+                        exc,
+                        exc_info=True,
+                    )
                     print(f"[Renderer] HyperFrames fallback: {exc}")
+                    if strict_hyperframes:
+                        raise
             if not clip["hyperframes_rendered"]:
+                clip["render_path"] = "framed_ass" if (subtitle_path and not clip.get("framed_has_subtitles")) else "framed_passthrough"
+                if not clip.get("fallback_reason"):
+                    clip["fallback_reason"] = "hyperframes_not_rendered"
+                log.warning(
+                    "Clip %s degraded render_path=%s fallback_reason=%s",
+                    clip_index,
+                    clip["render_path"],
+                    clip["fallback_reason"],
+                )
                 # Newly framed disabled-path footage already has its ASS captions.
                 if subtitle_path and not clip.get("framed_has_subtitles"):
                     escaped = str(subtitle_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
@@ -934,6 +972,18 @@ def render_clip(
                     shutil.copyfile(framed_path, output_path)
             dynamic_rendered = True
         except Exception as exc:
+            if strict_hyperframes and clip.get("fallback_reason", "").startswith("hyperframes_"):
+                raise
+            clip["render_path"] = "ffmpeg_legacy"
+            if not clip.get("fallback_reason"):
+                clip["fallback_reason"] = f"framing_failed: {exc}"
+            log.warning(
+                "Clip %s framing fallback to legacy FFmpeg (render_path=%s fallback_reason=%s): %s",
+                clip_index,
+                clip["render_path"],
+                clip["fallback_reason"],
+                exc,
+            )
             print(f"[Renderer] Framing fallback to legacy FFmpeg: {exc}")
 
     if not dynamic_rendered:
@@ -1106,6 +1156,7 @@ def render_clip(
             **{key: clip.get(key) for key in (
                 "framed_video_path", "framing_qa", "edl", "hyperframes_rendered",
                 "hyperframes_project_dir", "story_plan", "framed_has_subtitles",
+                "render_path", "fallback_reason",
             )},
             "render_version": RENDER_VERSION,
             "created_at": datetime.now().isoformat()

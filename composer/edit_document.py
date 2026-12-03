@@ -429,9 +429,10 @@ def _panel_html(
         k0 = _panel_scale(base_pw, base_ph, src_w, src_h, base)
         video_style = f' style="width:{_num(src_w * k0)}px;height:{_num(src_h * k0)}px"'
     if video_src:
+        panel_video_src = video_src if panel_index == 0 else f"{video_src}#panel={panel_index}"
         media_start_attr = f' data-media-start="{_num(video_start)}"' if video_start > 0 else ""
         video = (
-            f'<video id="{ident}-video" class="{video_class}"{video_style} src="{_esc(video_src)}" '
+            f'<video id="{ident}-video" class="{video_class}"{video_style} src="{_esc(panel_video_src)}" '
             f'data-start="{_num(video_start)}"{media_start_attr} data-duration="{_num(video_duration)}" '
             f'muted playsinline></video>'
         )
@@ -810,14 +811,8 @@ def build_edit_project(
         audio_html = ""
         if has_audio:
             audio_html = (
-                f'<video id="a-roll" class="clip audio-carrier" src="{_esc(video_src)}" '
-                f'data-start="0" data-duration="{_num(duration)}" data-has-audio="true" '
-                f'playsinline></video>'
-            )
-        else:
-            audio_html = (
-                f'<video id="a-roll" class="clip audio-carrier" src="{_esc(video_src)}" '
-                f'data-start="0" data-duration="{_num(duration)}" muted playsinline></video>'
+                f'<audio id="a-roll" class="clip audio-carrier" src="{_esc(video_src)}" '
+                f'data-start="0" data-duration="{_num(duration)}" data-has-audio="true"></audio>'
             )
     else:
         audio_html = ""
@@ -995,11 +990,11 @@ def build_edit_project(
 
     # --- timeline ---------------------------------------------------------
     js: list[str] = []
-    js.append("tl.set('#layout-0', { opacity: 1 }, 0);")
+    js.append("gsap.set('#layout-0', { opacity: 1 });")
     for index, seg in enumerate(segments):
         if index == 0:
             continue
-        js.append(f"tl.set('#layout-{index}', {{ opacity: 0 }}, 0);")
+        js.append(f"gsap.set('#layout-{index}', {{ opacity: 0 }});")
         t0 = float(seg["t0"])
         if str(style_transition(resolved_style)) == "slide":
             js.append(

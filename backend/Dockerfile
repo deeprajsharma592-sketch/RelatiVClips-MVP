@@ -23,22 +23,40 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Establish our working directory inside the container
 WORKDIR /app
 
-# System deps for audio/video processing + the C extensions some pip
-# packages need to build (e.g. asyncpg, psycopg2-binary, librosa, ctranslate2).
-# nodejs is the JS runtime yt-dlp needs to solve YouTube's 2025+ JS
-# challenges (otherwise "Sign in to confirm" even with a valid PO token).
-# NOTE: yt-dlp 2026+ ships an "EJS" external-JS system that only
-# supports Deno by default. Node 20 is detected as "unsupported" — so
-# we install Deno as the primary JS runtime and keep nodejs as a
-# fallback for non-yt-dlp tooling.
+# System deps for audio/video processing, C extensions, Node/npm (for HyperFrames),
+# and Chromium headless shared libraries.
+# Deno is installed separately below as yt-dlp 2026+ EJS primary JS runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
     ffmpeg \
     libmagic1 \
     curl \
-    nodejs \
+    ca-certificates \
+    gnupg \
     unzip \
+    chromium \
+    fonts-liberation \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libcairo2 \
+    libcups2 \
+    libdrm2 \
+    libgbm1 \
+    libnspr4 \
+    libnss3 \
+    libpango-1.0-0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
+    libxss1 \
+    xdg-utils \
+    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && node --version && npm --version \
     && rm -rf /var/lib/apt/lists/*
 
 # Deno — yt-dlp 2025+ EJS primary runtime. Installed to /usr/local/bin
@@ -53,7 +71,7 @@ RUN groupadd --system --gid 1001 relativ \
     && useradd --system --uid 1001 --gid relativ --create-home --shell /bin/bash relativ
 
 # Copy deps first for better layer caching (rebuilds only when requirements.txt changes)
-COPY requirements.txt .
+COPY backend/requirements.txt ./requirements.txt
 
 # Install Python dependencies as root, then drop privileges for runtime.
 # Use PyTorch's CPU index URL so the Hetzner VPS deploy doesn't pull in
@@ -75,8 +93,17 @@ RUN mkdir -p /app/temp/uploads /app/temp/creator_history /app/outputs \
 
 # Copy application code into /app/backend/ so `from .X import Y` in
 # main.py resolves as `backend.X` (loaded as the `backend.main` module).
-# PYTHONPATH=/app (set below) makes the `backend` package importable.
-COPY --chown=relativ:relativ . ./backend/
+# Also copy repo-root composer/, blocks/, and engine_config.py required by
+# HyperFrames composition & rendering, and install pinned HyperFrames CLI.
+# PYTHONPATH=/app (set above) makes backend, composer, blocks, and engine_config importable.
+COPY --chown=relativ:relativ backend/ ./backend/
+COPY --chown=relativ:relativ composer/ ./composer/
+COPY --chown=relativ:relativ blocks/ ./blocks/
+COPY --chown=relativ:relativ engine_config.py ./engine_config.py
+COPY --chown=relativ:relativ hyperframes/package.json hyperframes/package-lock.json ./hyperframes/
+RUN npm ci --prefix /app/hyperframes \
+    && npm install -g hyperframes@0.9.104 \
+    && chown -R relativ:relativ /app/hyperframes
 
 # YouTube anti-bot infrastructure: bgutil-ytdlp-pot-provider
 # The pip plugin (auto-discovered by yt-dlp) calls a local HTTP server

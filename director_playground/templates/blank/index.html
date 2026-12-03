@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>{{TITLE}} — Director Playground</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: #050507;
+        font-family: Inter, "Helvetica Neue", Arial, sans-serif;
+      }
+      #stage {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: radial-gradient(120% 80% at 50% 20%, #191336 0%, #050507 70%);
+      }
+      .clip { position: absolute; }
+      #title {
+        left: 80px;
+        top: 820px;
+        color: #fff;
+        font-size: 120px;
+        font-weight: 800;
+        letter-spacing: -6px;
+        animation: rise 1.2s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+      }
+      @keyframes rise {
+        from { transform: translateY(80px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="stage"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
+      data-fps="30"
+    >
+      <h1 class="clip" id="title" data-start="0" data-duration="6">{{TITLE}}</h1>
+    </div>
+  </body>
+</html>

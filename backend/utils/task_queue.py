@@ -14,6 +14,7 @@ import asyncio
 from datetime import datetime, timedelta
 import itertools
 import logging
+import os
 from typing import Awaitable, Callable, Dict, Optional, Tuple
 
 from sqlalchemy import select, update
@@ -136,7 +137,7 @@ class FCFSTaskQueue:
                 self._queue.task_done()
 
 
-fcfs_queue = FCFSTaskQueue(max_concurrent=2)
+fcfs_queue = FCFSTaskQueue(max_concurrent=max(1, int(os.getenv("PIPELINE_MAX_CONCURRENT", "2"))))
 
 
 async def reconcile_stale_tasks(

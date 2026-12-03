@@ -29,7 +29,7 @@ from ..utils.config import (
 )
 from ..pipeline.transcript_fetcher import _download_audio
 from ..pipeline.edit_payload import build_edit_engine_payload
-from ..database.models import TaskModel, UserModel
+from ..database.models import ClipModel, TaskModel, UserModel
 from ..database.session import get_session
 from ..database.repository import TaskRepository
 from .auth_router import get_current_user
@@ -571,6 +571,7 @@ async def run_youtube_orchestrator(
     requested_clip_count: Optional[int] = None,
     max_source_duration_s: Optional[int] = None,
     llm_provider_preference: Optional[str] = None,
+    hyperframes_offset: int = 0,
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
 ):
@@ -767,6 +768,7 @@ async def run_youtube_orchestrator(
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             llm_provider_preference=llm_provider_preference,
+            hyperframes_offset=hyperframes_offset,
         ),
     )
     return final_clips
@@ -825,6 +827,7 @@ def _run_moment_pipeline(
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
     llm_provider_preference: Optional[str] = None,
+    hyperframes_offset: int = 0,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -1578,6 +1581,13 @@ def _run_moment_pipeline(
     # first one lands, then publish each clip the moment it finishes.
     task_store.set_partial_clips(task_id, [], len(final_clips))
     try:
+        # Compute budget: HyperFrames motion graphics on ~10% of clips per user
+        # (HYPERFRAMES_CLIP_RATIO, env-tunable). First clip is premium, then
+        # every 10th — predictable GPU cost while scaling to more users.
+        for _hf_idx, _hf_clip in enumerate(final_clips):
+            _hf_clip["enable_hyperframes"] = _hyperframes_quota_enabled(
+                hyperframes_offset + _hf_idx + 1
+            )
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
         try:
@@ -1683,6 +1693,7 @@ async def run_youtube_pipeline_async(
     llm_provider_preference: Optional[str] = None,
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
+    hyperframes_offset: int = 0,
 ):
     async def settle_credits(output_clips: int = 0, *, failed: bool = False):
         if credit_reservation is None:
@@ -1791,6 +1802,7 @@ async def run_youtube_pipeline_async(
                 requested_clip_count=requested_clip_count,
                 max_source_duration_s=max_source_duration_s,
                 llm_provider_preference=llm_provider_preference,
+                hyperframes_offset=hyperframes_offset,
                 tail_buffer_seconds=tail_buffer_seconds,
                 thumbnail_outro_seconds=thumbnail_outro_seconds,
             )
@@ -1892,6 +1904,26 @@ YOUTUBE_URL_REGEX = re.compile(
     r'^(https?://)?(www\.)?(youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/|youtube\.com/embed/)[A-Za-z0-9_-]{11}',
     re.IGNORECASE
 )
+
+
+def _hyperframes_quota_enabled(position_1based: int) -> bool:
+    """Compute budget gate for HyperFrames motion graphics.
+
+    HYPERFRAMES_CLIP_RATIO=0.1 -> first clip, then every 10th clip per user
+    (1, 11, 21, ...): new users get the premium look on their first clip while
+    GPU cost stays ~10% of renders. Set to 1.0 to enable everywhere, 0 to
+    disable motion graphics entirely. No schema change needed.
+    """
+    try:
+        ratio = float(os.getenv("HYPERFRAMES_CLIP_RATIO", "0.1"))
+    except (TypeError, ValueError):
+        ratio = 0.1
+    if ratio <= 0:
+        return False
+    if ratio >= 1:
+        return True
+    step = max(2, round(1.0 / ratio))
+    return (max(1, int(position_1based)) - 1) % step == 0
 
 
 def _get_youtube_video_title(video_id: str) -> Optional[str]:
@@ -2033,6 +2065,16 @@ async def process_youtube_url(
         effective_plan_tier(user),
         is_admin=user.is_admin or is_admin_email(user.email),
     )
+    # Compute budget: count this user's previously rendered clips so the
+    # HyperFrames 10% quota continues across tasks (no schema change).
+    try:
+        prior_clips = int((await session.execute(
+            select(func.count(ClipModel.id))
+            .join(TaskModel, ClipModel.task_id == TaskModel.task_id)
+            .where(TaskModel.user_id == user.id)
+        )).scalar() or 0)
+    except Exception:
+        prior_clips = 0
     llm_pref = "claude" if effective_plan_tier(user) in {"go", "creator_go"} else None
     await fcfs_queue.enqueue(
         task["task_id"],
@@ -2049,6 +2091,7 @@ async def process_youtube_url(
             is_remake=is_remake,
             max_source_duration_s=max_dur,
             llm_provider_preference=llm_pref,
+            hyperframes_offset=prior_clips,
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
         ),

@@ -18,10 +18,29 @@ import os
 import shutil
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
 log = logging.getLogger("relativ.edit_render")
+
+
+@dataclass(frozen=True)
+class EditRenderResult:
+    """Structured telemetry for a final MP4 render."""
+
+    output_path: Path
+    render_path: str
+    fallback_reason: str | None = None
+    cache_hit: bool = False
+
+
+_LAST_RENDER_TELEMETRY: EditRenderResult | None = None
+
+
+def get_last_render_telemetry() -> EditRenderResult | None:
+    """Return telemetry from the most recent ``render_final_mp4`` call."""
+    return _LAST_RENDER_TELEMETRY
 
 # Bump when the composition/encode behaviour changes so old MP4s are ignored.
 RENDER_CACHE_VERSION = "edit-render-v2"
@@ -269,7 +288,15 @@ def _render_with_legacy_renderer(
     return output
 
 
-def render_final_mp4(
+def _allow_fallback(allow_fallback: bool | None) -> bool:
+    if allow_fallback is not None:
+        return bool(allow_fallback)
+    if os.environ.get("EDIT_STRICT_RENDER", "0").strip().lower() in {"1", "true", "yes", "on"}:
+        return False
+    return os.environ.get("EDIT_ALLOW_RENDER_FALLBACK", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
+def render_final_mp4_with_result(
     document: Mapping[str, Any],
     *,
     source_path: str,
@@ -279,16 +306,18 @@ def render_final_mp4(
     run_id: str = "edit",
     workers: int | None = None,
     use_cache: bool = True,
-) -> Path:
-    """Render the approved ``edit.json`` once to ``output_path``.
+    allow_fallback: bool | None = None,
+) -> EditRenderResult:
+    """Render the approved ``edit.json`` once to ``output_path`` with telemetry.
 
     Primary: shared edit document -> Hyperframes (one paused timeline).
-    Fallbacks: legacy product renderer, then a plain ffmpeg 9:16 encode.
-    A successful render is cached by the document hash so re-exporting an
-    unchanged edit returns instantly instead of re-capturing every frame.
-    ``workers`` defaults to ``EDIT_FINAL_RENDER_WORKERS`` (1); >1 is ~3.3x faster
-    on a 40 s 1080x1920 clip but not byte-identical (visually ~45 dB PSNR).
+    Fallbacks (when ``allow_fallback`` is enabled): legacy product renderer,
+    then a plain ffmpeg 9:16 encode. Any HyperFrames failure is logged at
+    ERROR level and recorded in ``render_path`` / ``fallback_reason`` so
+    degradation is never silent.
     """
+    global _LAST_RENDER_TELEMETRY
+
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     source = Path(source_path)
@@ -297,10 +326,19 @@ def render_final_mp4(
 
     if cache_enabled and _cache_lookup(cache_path):
         shutil.copy2(cache_path, output)
-        log.info("render cache hit: %s", cache_path)
-        return output
+        telemetry = EditRenderResult(
+            output_path=output,
+            render_path="cache",
+            fallback_reason=None,
+            cache_hit=True,
+        )
+        _LAST_RENDER_TELEMETRY = telemetry
+        log.info("render cache hit: path=%s render_path=%s", cache_path, telemetry.render_path)
+        return telemetry
 
     resolved_workers = max(1, int(workers if workers is not None else os.environ.get("EDIT_FINAL_RENDER_WORKERS", "1")))
+    fallback_allowed = _allow_fallback(allow_fallback)
+    hf_error_reason: str | None = None
 
     try:
         result = _render_with_edit_document(
@@ -314,10 +352,27 @@ def render_final_mp4(
         )
         if cache_enabled:
             _cache_store(result, cache_path)
-        return result
+        telemetry = EditRenderResult(
+            output_path=result,
+            render_path="hyperframes",
+            fallback_reason=None,
+            cache_hit=False,
+        )
+        _LAST_RENDER_TELEMETRY = telemetry
+        log.info("render_final_mp4 succeeded: render_path=hyperframes output=%s", result)
+        return telemetry
     except Exception as error:
-        log.warning("Hyperframes edit.json render failed (%s); trying legacy renderer", error)
+        hf_error_reason = f"hyperframes_failed: {error}"
+        log.error(
+            "Hyperframes edit.json render failed (allow_fallback=%s): %s",
+            fallback_allowed,
+            error,
+            exc_info=True,
+        )
+        if not fallback_allowed:
+            raise RuntimeError(f"Hyperframes render failed (strict mode): {error}") from error
 
+    legacy_error_reason: str | None = None
     try:
         result = _render_with_legacy_renderer(
             document,
@@ -329,14 +384,75 @@ def render_final_mp4(
         )
         if cache_enabled:
             _cache_store(result, cache_path)
-        return result
+        telemetry = EditRenderResult(
+            output_path=result,
+            render_path="legacy_renderer",
+            fallback_reason=hf_error_reason,
+            cache_hit=False,
+        )
+        _LAST_RENDER_TELEMETRY = telemetry
+        log.warning(
+            "render_final_mp4 degraded: render_path=%s fallback_reason=%s",
+            telemetry.render_path,
+            telemetry.fallback_reason,
+        )
+        return telemetry
     except Exception as error:
-        log.warning("legacy renderer failed (%s); using ffmpeg fallback", error)
+        legacy_error_reason = f"legacy_renderer_failed: {error}"
+        log.error("legacy renderer failed (%s); falling back to plain ffmpeg", error, exc_info=True)
 
     result = _fallback_ffmpeg(str(source), float(start), float(end), output)
     if cache_enabled:
         _cache_store(result, cache_path)
-    return result
+    combined_reason = "; ".join(r for r in (hf_error_reason, legacy_error_reason) if r)
+    telemetry = EditRenderResult(
+        output_path=result,
+        render_path="ffmpeg_fallback",
+        fallback_reason=combined_reason,
+        cache_hit=False,
+    )
+    _LAST_RENDER_TELEMETRY = telemetry
+    log.warning(
+        "render_final_mp4 degraded: render_path=%s fallback_reason=%s",
+        telemetry.render_path,
+        telemetry.fallback_reason,
+    )
+    return telemetry
 
 
-__all__ = ["render_final_mp4"]
+def render_final_mp4(
+    document: Mapping[str, Any],
+    *,
+    source_path: str,
+    start: float,
+    end: float,
+    output_path: str | Path,
+    run_id: str = "edit",
+    workers: int | None = None,
+    use_cache: bool = True,
+    allow_fallback: bool | None = None,
+) -> Path:
+    """Render the approved ``edit.json`` once to ``output_path``.
+
+    Delegates to :func:`render_final_mp4_with_result` so callers that expect a
+    ``Path`` keep working while telemetry is recorded and logged.
+    """
+    return render_final_mp4_with_result(
+        document,
+        source_path=source_path,
+        start=start,
+        end=end,
+        output_path=output_path,
+        run_id=run_id,
+        workers=workers,
+        use_cache=use_cache,
+        allow_fallback=allow_fallback,
+    ).output_path
+
+
+__all__ = [
+    "EditRenderResult",
+    "get_last_render_telemetry",
+    "render_final_mp4",
+    "render_final_mp4_with_result",
+]
