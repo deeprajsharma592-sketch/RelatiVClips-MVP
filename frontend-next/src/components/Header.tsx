@@ -81,7 +81,7 @@ export default function Header() {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-zinc-200/80 bg-white/95 backdrop-blur-xl">
+    <header className={`sticky top-0 z-50 ${pathname === "/" ? "bg-[#fff]" : "border-b border-zinc-200/80 bg-white/95 backdrop-blur-xl"}`}>
       <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
         {/* Brand Logo (Clean, crisp white) */}
         <div className="flex items-center gap-3">
