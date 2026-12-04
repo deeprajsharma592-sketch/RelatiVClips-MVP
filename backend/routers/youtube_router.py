@@ -978,6 +978,8 @@ def _run_moment_pipeline(
     scouts = scout_candidates(
         all_orig_segs, raw_signals.get("audio_energy") or [],
         requested_count=target_clip_count,
+        video_meta=video_meta,
+        compressed_summary=compressed_summary,
         report=lambda message: _bridge("taste", message),
     )
     if scouts:

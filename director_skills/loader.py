@@ -244,6 +244,9 @@ def _score_skill(skill: EditingSkill, ctx: Mapping[str, Any]) -> SkillMatch:
     if tag_overlap:
         score += 0.35 * len(tag_overlap)
         reasons.append(f"tag match: {', '.join(tag_overlap)}")
+    if skill.name.lower() in all_tags:
+        score += 0.50
+        reasons.append("explicit skill-name tag")
 
     subjects = list(ctx.get("subjects") or [])
     primary_subject_id = ctx.get("primary_subject_id")

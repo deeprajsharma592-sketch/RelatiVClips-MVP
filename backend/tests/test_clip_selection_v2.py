@@ -43,6 +43,54 @@ def test_offline_scout_and_metadata():
     assert set(story_metadata({})['story_plan']) == {'hook', 'arc', 'payoff', 'speaker_focus', 'visual_style'}
 
 
+def test_staged_scout_uses_relativsauce_contract_and_returns_edit_handoff():
+    from backend.taste.icl import SCOUT_PROMPT_MARKER
+    from backend.taste.staged_selection import scout_candidates
+
+    seen = []
+    response = {'clips': [{
+        'start': 0, 'end': 36, 'score': 78,
+        'hook': 'I nearly lost the company.',
+        'payoff': 'That failure saved the next launch.',
+        'reason': 'A complete reversal with a clear lesson.',
+        'content_type': 'confession', 'niche': 'founders',
+        'story_plan': {'hook': 'failure', 'arc': 'rebuild', 'payoff': 'lesson'},
+        'edit_context': {
+            'cold_open': 'I nearly lost the company.',
+            'must_keep': ['the failed launch'],
+            'removable_context': ['the greeting'],
+            'emotional_curve': ['failure', 'recovery', 'lesson'],
+            'visual_opportunities': ['show the launch timeline'],
+            'caption_anchors': ['lost the company'],
+            'pacing': 'building', 'audio_notes': [], 'risk_flags': [],
+        },
+    }]}
+
+    def generate(prompt):
+        seen.append(prompt)
+        return json.dumps(response)
+
+    result = scout_candidates(
+        segments(12), requested_count=1, generate=generate,
+        video_meta={'title': 'Founder story', 'duration_s': 36, 'niche': 'business'},
+    )
+    assert SCOUT_PROMPT_MARKER in seen[0]
+    assert '"request_context"' in seen[0] and 'Founder story' in seen[0]
+    assert '"edit_context"' in seen[0]
+    assert result[0]['edit_context']['must_keep'] == ['the failed launch']
+
+
+def test_story_metadata_preserves_edit_context():
+    metadata = story_metadata({
+        'hook': 'Exact opening',
+        'edit_context': {'must_keep': ['proof'], 'caption_anchors': ['exact phrase'], 'pacing': 'building'},
+    })
+    assert metadata['edit_context']['cold_open'] == 'Exact opening'
+    assert metadata['edit_context']['must_keep'] == ['proof']
+    assert metadata['edit_context']['caption_anchors'] == ['exact phrase']
+    assert metadata['edit_context']['pacing'] == 'building'
+
+
 def test_scout_uses_configured_editor_endpoint(monkeypatch):
     import engine_config
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)

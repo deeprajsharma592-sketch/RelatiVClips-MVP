@@ -267,11 +267,22 @@ def story_metadata(candidate):
     """Stable renderer metadata, including offline candidates."""
     plan = candidate.get("story_plan")
     plan = plan if isinstance(plan, dict) else {}
+    context = candidate.get("edit_context")
+    context = context if isinstance(context, dict) else {}
+    list_fields = (
+        "must_keep", "removable_context", "emotional_curve", "visual_opportunities",
+        "caption_anchors", "audio_notes", "risk_flags",
+    )
     return {
         "content_type": candidate.get("content_type") or candidate.get("arc_type") or candidate.get("category") or "story",
         "niche": candidate.get("niche") or "general",
         "story_plan": {key: plan.get(key, candidate.get(key + "_text", ""))
                        for key in ("hook", "arc", "payoff", "speaker_focus", "visual_style")},
+        "edit_context": {
+            "cold_open": context.get("cold_open", candidate.get("hook_quote", candidate.get("hook", ""))),
+            **{key: context.get(key, []) if isinstance(context.get(key, []), list) else [] for key in list_fields},
+            "pacing": context.get("pacing", ""),
+        },
     }
 
 

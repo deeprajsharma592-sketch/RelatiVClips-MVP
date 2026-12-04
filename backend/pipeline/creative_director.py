@@ -237,7 +237,11 @@ class DirectorModelConfig:
         return cls.openai_compatible(
             base_url=base_url or os.environ.get("JARVISLABS_BASE_URL") or DEFAULT_JARVISLABS_BASE_URL,
             model=model or os.environ.get("JARVISLABS_MODEL") or DEFAULT_JARVISLABS_MODEL,
-            api_key=api_key or os.environ.get("JARVISLABS_API_KEY"),
+            api_key=(
+                api_key
+                or os.environ.get("JARVISLABS_API_KEY")
+                or os.environ.get("EDIT_LLM_API_KEY")
+            ),
             **kwargs,
         )
 

@@ -136,7 +136,23 @@ class TestAudioMixing:
 class TestSkillLoader:
     def test_list_and_load_initial_skills(self) -> None:
         names = list_skills()
-        assert names == ["depth_typography", "editorial_explainer", "premium_typography"]
+        assert names == [
+            "aeos",
+            "aurora",
+            "billboard",
+            "depth_typography",
+            "eclipse",
+            "editorial_explainer",
+            "explainer",
+            "irl_streaming",
+            "layercut",
+            "premium_typography",
+            "retro",
+            "spiral",
+            "storytelling",
+            "vox_collage",
+            "wine",
+        ]
 
         for name in names:
             skill = load_skill(name)
@@ -162,6 +178,27 @@ class TestSkillLoader:
 
 
 class TestContextSelection:
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "aeos",
+            "billboard",
+            "layercut",
+            "spiral",
+            "vox_collage",
+            "eclipse",
+            "explainer",
+            "wine",
+            "aurora",
+            "retro",
+            "storytelling",
+            "irl_streaming",
+        ],
+    )
+    def test_explicit_preset_name_tag_selects_that_skill(self, name: str) -> None:
+        selected = select_skills_for_context({"summary_tags": [name]}, max_skills=1)
+        assert selected[0].name == name
+
     def test_depth_typography_selected_for_subject_reveal_packet(self) -> None:
         packet = CreativeContextPacket(
             clip_id="clip_depth_01",

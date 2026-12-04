@@ -246,6 +246,15 @@ def test_jarvislabs_factory_reads_env_for_benchmarks(monkeypatch):
     assert config.api_key == "bench-key"
 
 
+def test_jarvislabs_factory_falls_back_to_edit_llm_key(monkeypatch):
+    monkeypatch.delenv("JARVISLABS_API_KEY", raising=False)
+    monkeypatch.setenv("EDIT_LLM_API_KEY", "shared-edit-key")
+
+    config = DirectorModelConfig.jarvislabs()
+
+    assert config.api_key == "shared-edit-key"
+
+
 def test_invalid_provider_is_rejected():
     with pytest.raises(ValueError, match="provider"):
         DirectorModelConfig(provider="mystery")
