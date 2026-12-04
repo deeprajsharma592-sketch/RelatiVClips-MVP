@@ -31,11 +31,22 @@ def _reload(monkeypatch, env: dict[str, str]):
         "JARVISLABS_BASE_URL",
         "JARVISLABS_MODEL",
         "JARVISLABS_REASONING_EFFORT",
+        "EDIT_LLM_API_KEY",
+        "EDIT_LLM_BASE_URL",
+        "EDIT_LLM_MODEL",
+        "SCOUT_LLM_API_KEY",
+        "SCOUT_LLM_BASE_URL",
+        "SCOUT_LLM_MODEL",
     ):
         monkeypatch.delenv(key, raising=False)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     importlib.reload(config_module)
+    # python-dotenv may repopulate the edit-engine fallback from the developer's
+    # local .env during the reload. Keep this test helper hermetic.
+    for key in ("EDIT_LLM_API_KEY", "EDIT_LLM_BASE_URL", "EDIT_LLM_MODEL"):
+        if key not in env:
+            monkeypatch.delenv(key, raising=False)
     importlib.reload(chain_module)
     return chain_module
 
@@ -198,6 +209,20 @@ def test_v3_and_check_pass_prompts_do_not_receive_v2_relativsauce_schema(monkeyp
 
     chain.call_with_fallback("NICHE: podcast\nTRANSCRIPT:\nL0000|0.000|A|Hello")
     assert fake_httpx.payloads[2]["json"]["messages"][0]["content"] == RELATIVSAUCE_SYSTEM_PROMPT
+
+
+def test_jarvislabs_builder_uses_live_env_when_import_time_key_is_empty(monkeypatch, fake_httpx):
+    from backend.llm import chain
+
+    monkeypatch.setattr(chain, "JARVISLABS_API_KEY", "")
+    monkeypatch.setenv("JARVISLABS_API_KEY", "live-key")
+    monkeypatch.setenv("JARVISLABS_BASE_URL", "https://models.jarvislabs.net/v1")
+    monkeypatch.setenv("JARVISLABS_MODEL", "deepseek-v4.1-flash-1017")
+    call = chain._build_jarvislabs_callable()
+    assert call is not None
+    call("Return STRICT JSON {\"clips\": []}")
+    payload = fake_httpx.payloads[-1]
+    assert payload["headers"]["Authorization"] == "Bearer live-key"
 
 
 def test_editor_config_prefers_jarvislabs_over_openrouter_without_deepseek_url_mismatch(monkeypatch, tmp_path):
