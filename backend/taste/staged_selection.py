@@ -1,4 +1,4 @@
-"""Explicit model roles: DeepSeek scouts; one Haiku request directs the stories.
+"""Explicit model roles: DeepSeek scouts; one director request selects stories.
 
 No automatic model retries, paid per-candidate reviews, or cross-model fallback.
 Transport usage remains recorded by the existing provider clients.
@@ -21,10 +21,16 @@ def scout_generate(prompt: str) -> str:
 
 def director_generate(prompt: str, provider_override=None):
     from ..llm import chain
-    call = chain._build_claude_callable() or chain._build_openrouter_haiku_callable()
+    providers = (
+        ("anthropic_direct_haiku_5_5", chain._build_claude_callable()),
+        ("openrouter_haiku_5_5", chain._build_openrouter_haiku_callable()),
+        (chain.JARVISLABS_PROVIDER, chain._build_jarvislabs_callable()),
+        ("openrouter_deepseek_v4_1_flash_1017", chain._build_openrouter_deepseek_callable()),
+    )
+    provider, call = next(((name, fn) for name, fn in providers if fn is not None), (None, None))
     if call is None:
-        raise RuntimeError("Haiku story director is not configured")
-    return call(prompt), "haiku-story-director"
+        raise RuntimeError("Story director is not configured")
+    return call(prompt), provider
 
 
 def scout_windows(segments, max_chars=60000, overlap=4):

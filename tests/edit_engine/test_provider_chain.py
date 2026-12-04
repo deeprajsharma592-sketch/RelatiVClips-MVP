@@ -225,6 +225,20 @@ def test_jarvislabs_builder_uses_live_env_when_import_time_key_is_empty(monkeypa
     assert payload["headers"]["Authorization"] == "Bearer live-key"
 
 
+def test_story_director_uses_jarvislabs_when_haiku_is_unconfigured(monkeypatch):
+    from backend.llm import chain
+    from backend.taste import staged_selection
+
+    monkeypatch.setattr(chain, "_build_claude_callable", lambda: None)
+    monkeypatch.setattr(chain, "_build_openrouter_haiku_callable", lambda: None)
+    monkeypatch.setattr(chain, "_build_jarvislabs_callable", lambda: (lambda _prompt: '{"picks": []}'))
+    monkeypatch.setattr(chain, "_build_openrouter_deepseek_callable", lambda: None)
+
+    text, provider = staged_selection.director_generate("selection prompt")
+    assert text == '{"picks": []}'
+    assert provider == chain.JARVISLABS_PROVIDER
+
+
 def test_editor_config_prefers_jarvislabs_over_openrouter_without_deepseek_url_mismatch(monkeypatch, tmp_path):
     import engine_config
 
