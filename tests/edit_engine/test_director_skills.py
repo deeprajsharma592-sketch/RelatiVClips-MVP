@@ -144,6 +144,7 @@ class TestSkillLoader:
             "eclipse",
             "editorial_explainer",
             "explainer",
+            "gaming",
             "irl_streaming",
             "layercut",
             "premium_typography",
@@ -188,6 +189,7 @@ class TestContextSelection:
             "vox_collage",
             "eclipse",
             "explainer",
+            "gaming",
             "wine",
             "aurora",
             "retro",
@@ -224,6 +226,23 @@ class TestContextSelection:
         selected = select_skills_for_context(packet, max_skills=2)
         assert len(selected) == 2
         assert selected[0].name == "depth_typography"
+
+    def test_gaming_skill_defines_layout_modes_and_hud_safety(self) -> None:
+        skill = load_skill("gaming")
+        rendered = skill.render_prompt_block()
+        assert "reaction-led" in rendered
+        assert "gameplay-led" in rendered
+        assert "pure highlight" in rendered
+        assert "HUD" in rendered
+        assert "crosshair" in rendered
+        assert "competitive truth" in rendered
+
+    def test_gameplay_context_selects_gaming_skill(self) -> None:
+        selected = select_skills_for_context(
+            {"summary_tags": ["gameplay", "competitive", "facecam"]},
+            max_skills=1,
+        )
+        assert selected[0].name == "gaming"
 
     def test_editorial_explainer_selected_for_analytical_multi_beat_packet(self) -> None:
         packet = CreativeContextPacket(
