@@ -138,8 +138,11 @@ def _infer_clip_language(clip: dict[str, Any]) -> Optional[str]:
         return None
     if raw_lang.startswith("hi") or "hindi" in raw_lang:
         return "hi"
+    # A translated English VTT often stamps the source as "en" even when the
+    # audio is Hindi. Never let that force English captions; only an explicit
+    # user selection above locks English. Otherwise let Whisper auto-detect.
     if raw_lang.startswith("en") or "english" in raw_lang:
-        return "en"
+        return None
     code = raw_lang.split("-")[0].split("_")[0]
     return code if len(code) == 2 and code.isalpha() else None
 
@@ -337,7 +340,7 @@ def sync_clip_captions_to_audio(
         # 1. Best: transcribe the exact trimmed clip audio with word-level timestamps
         clip_lang = _infer_clip_language(clip)
         explicit_lang = _explicit_caption_language(clip)
-        use_hinglish = explicit_lang in (None, "", "hinglish")
+        use_hinglish = explicit_lang in (None, "", "hinglish", "hi", "hindi")
         whisper_words = _transcribe_wav_words(
             extracted,
             clip_duration,
@@ -345,6 +348,25 @@ def sync_clip_captions_to_audio(
             convert_hinglish=use_hinglish,
         )
         if whisper_words:
+            # Whisper can start the first word a little after the actual speech
+            # onset, which makes captions feel late. Align the first word to the
+            # detected onset when the gap is meaningful but not a long pause.
+            try:
+                intervals, _ = _detect_speech_intervals(extracted)
+                if intervals:
+                    onset = max(0.0, float(intervals[0][0]))
+                    delta = float(whisper_words[0].get("start", 0.0)) - onset
+                    if 0.05 < delta <= 0.35:
+                        whisper_words = [
+                            {
+                                **word,
+                                "start": round(max(0.0, float(word.get("start", 0.0)) - delta), 3),
+                                "end": round(max(0.05, float(word.get("end", 0.0)) - delta), 3),
+                            }
+                            for word in whisper_words
+                        ]
+            except Exception:
+                pass
             # Whisper reports times against the extracted WAV. The final
             # subtitle file can target either a pretrimmed clip (offset 0) or
             # the original segment, so translate to that media timeline here.

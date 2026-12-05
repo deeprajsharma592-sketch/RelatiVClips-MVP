@@ -142,7 +142,7 @@ def test_infer_clip_language_locks_hindi_and_english():
 
     assert _infer_clip_language({"caption": "तो यह ओलेड है"}) == "hi"
     assert _infer_clip_language({"language": "hi-IN", "caption": "hello"}) == "hi"
-    assert _infer_clip_language({"language": "en-US", "caption": "hello"}) == "en"
+    assert _infer_clip_language({"language": "en-US", "caption": "hello"}) is None
     assert _infer_clip_language({"transcript": {"language": "hi"}}) == "hi"
     assert _infer_clip_language({"caption": "plain english"}) is None
 

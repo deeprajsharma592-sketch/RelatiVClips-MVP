@@ -133,8 +133,8 @@ def test_composer_presets_are_deterministic_and_apply_grade(tmp_path, style):
     if style == "p1":
         assert "back.out(1.9)" in html and '"out_dur": 0.1' in html
     if style == "p3":
-        assert 'id="editorial-0"' in html and 'font-size:192px' in html
-        assert "background:#FFE45E" in html
+        assert 'id="editorial-0"' in html and 'font-size:156px' in html
+        assert "background:#E7B84B" in html
 
 
 def test_editorial_callouts_never_overlap_and_use_spoken_content():
@@ -210,3 +210,20 @@ def test_start_shake_enabled_across_curated_presets(tmp_path, style):
     fx_payload = default_fx_provider(clip, {"duration": 35.0}, [], style)
     shakes = [f for f in fx_payload["fx"] if f["type"] == "shake"]
     assert shakes and shakes[0]["t"] == 0.04 and shakes[0]["dur"] >= 0.35
+
+
+def test_stacked_captions_sit_in_the_seam_with_a_premium_band(tmp_path):
+    doc = document("p3")
+    doc["layout_segments"] = [{
+        "t0": 0., "t1": 5., "type": "stack_2",
+        "crops": [
+            {"track_id": 1, "keyframes": [{"t": 0., "x": .2, "y": 0., "w": .5, "h": .5}]},
+            {"track_id": 2, "keyframes": [{"t": 0., "x": .2, "y": .5, "w": .5, "h": .5}]},
+        ],
+    }]
+    built = build_edit_project(doc, out_dir=tmp_path / "seam")
+    assert built.ok, built.errors
+    html = Path(built.html_path).read_text()
+    assert "top:960px" in html
+    assert "rgba(7,9,13,.62)" in html
+    assert "border-radius:16px" in html

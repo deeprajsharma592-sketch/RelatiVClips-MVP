@@ -1171,6 +1171,7 @@ def run_edit_stages(
                 clip_context=clip_ctx,
                 duration_s=clip.duration,
                 hero_windows=hero_win,
+                layout_segments=segments,
             )
             if planned_overlays:
                 resolved_overrides["director_overlays"] = planned_overlays

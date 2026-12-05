@@ -433,6 +433,7 @@ def plan_director_overlays(
     clip_context: Mapping[str, Any] | None = None,
     duration_s: float = 0.0,
     hero_windows: Sequence[tuple[float, float]] = (),
+    layout_segments: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """Build tasteful opening hook & mid-clip beat callouts grounded in clip content."""
     ctx = clip_context or {}
@@ -440,6 +441,11 @@ def plan_director_overlays(
         return []
     duration = float(duration_s or packet.media.duration_s or 0.0)
     if duration < 2.2:
+        return []
+    # Stacked footage already has a narrow seam that belongs to captions. Big
+    # callout cards over a facecam/panel look cheap, so keep those layouts clean
+    # and let the refined caption band carry the typography.
+    if any(str(segment.get("type")) in {"stack_2", "facecam_stack"} for segment in layout_segments):
         return []
 
     skill_names = [s.name for s in skills]

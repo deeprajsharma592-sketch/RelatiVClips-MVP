@@ -1,28 +1,53 @@
 {
   "name": "p1",
-  "description": "Punchy Kinetic: transcript-led spring captions and rhythmic camera punches.",
+  "description": "Punchy Kinetic: restrained bold captions with a single warm accent and subtle motion.",
   "position": {
-    "y_center_pct": 64
+    "y_center_pct": 60,
+    "max_width_pct": 88
   },
   "anim": {
-    "in": "pop",
+    "in": "swipe_up",
     "in_dur": 0.18,
     "out_dur": 0.1,
     "ease": "back.out(1.9)"
   },
   "zoom": {
+    "enabled": true,
     "every_sec": [
       2.5,
       4.0
-    ]
+    ],
+    "punch_scale": 1.04,
+    "dur": 0.18
   },
   "shake": {
     "enabled": true,
-    "intensity": 0.62,
-    "dur": 0.42,
-    "motion_blur": 0.25
+    "hook_only": true,
+    "intensity": 0.28,
+    "dur": 0.35,
+    "motion_blur": 0.0
   },
   "text_behind": {
     "enabled": false
+  },
+  "font": {
+    "family": "Montserrat",
+    "weight": 700,
+    "size": 56,
+    "uppercase": false,
+    "line_height": 1.12,
+    "letter_spacing": "0.01em"
+  },
+  "text": {
+    "fill": "#F7F4EA",
+    "stroke_width": 0,
+    "shadow": "0 2px 12px rgba(0,0,0,.55)"
+  },
+  "emphasis": {
+    "colors": [
+      "#E7B84B"
+    ],
+    "pill": false,
+    "scale": 1.0
   }
 }

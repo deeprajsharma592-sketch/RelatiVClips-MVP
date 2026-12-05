@@ -745,6 +745,7 @@ def _caption_html(
     style: Mapping[str, Any],
     emphasis_color: str,
     max_end: float | None = None,
+    caption_y_pct: float | None = None,
 ) -> tuple[str, dict[str, Any]]:
     t0 = float(caption.get("t0", 0.0))
     t1 = float(caption.get("t1", t0 + 0.5))
@@ -760,9 +761,22 @@ def _caption_html(
         return "", {}
     uppercase = bool((style.get("font") or {}).get("uppercase", True))
     font_size = _fit_font_size(style, words_raw)
-    y_center = caption_center_y(style)
     zone = caption_safe_zone(style)
+    if caption_y_pct is None:
+        y_center = caption_center_y(style)
+    else:
+        y_center = int(round(CANVAS_H * float(caption_y_pct) / 100.0))
+        y_center = max(zone.top, min(zone.bottom, y_center))
     max_width = int(CANVAS_W * float(((style.get("position") or {}).get("max_width_pct", 88)) / 100.0))
+    # A consistent translucent plate is what makes captions feel designed
+    # rather than pasted on. It also keeps the seam band readable over both
+    # stacked panels.
+    band_style = (
+        "background:rgba(7,9,13,.62);border:1px solid rgba(255,255,255,.09);"
+        "border-radius:16px;padding:0.14em 0.42em;"
+        "backdrop-filter:blur(10px) saturate(120%);"
+        "box-shadow:0 14px 40px rgba(0,0,0,.32);"
+    ) if style.get("caption_band", True) else ""
     gid = f"cap-{index}"
     spans: list[str] = []
     word_meta: list[dict[str, Any]] = []
@@ -788,7 +802,7 @@ def _caption_html(
         f'data-duration="{_num(cap_dur)}" '
         f'style="top:{y_center}px; transform:translateY(-50%); left:{zone.left}px; right:{CANVAS_W - zone.right}px;">'
         f'<div id="{gid}-in" class="hf-cap-inner" '
-        f'style="font-size:{font_size}px; max-width:{max_width}px;'
+        f'style="font-size:{font_size}px; max-width:{max_width}px;{band_style}'
         f'{" text-transform:uppercase;" if uppercase else ""}">'
         + "".join(spans)
         + "</div></div>"
@@ -974,6 +988,7 @@ def build_edit_project(
 
     segments, seg_warnings = _normalise_segments(edit, duration)
     warnings.extend(seg_warnings)
+    stacked_layout = any(seg.get("type") in {"stack_2", "facecam_stack"} for seg in segments)
     layout_style = resolved_style.get("layout") or {}
     fade = float(layout_style.get("fade_dur", 0.28))
 
@@ -1024,7 +1039,15 @@ def build_edit_project(
     for index, caption in enumerate(clean_captions):
         color = colors[index % len(colors)] if colors else "#FFE600"
         next_t0 = float(clean_captions[index + 1]["t0"]) - _CAP_MIN_GAP_S if index + 1 < len(clean_captions) else duration
-        part, meta = _caption_html(index, caption, style=resolved_style, emphasis_color=color, max_end=next_t0)
+        caption_t0 = float(caption.get("t0", 0.0))
+        active_seg = next((seg for seg in segments if seg["t0"] <= caption_t0 < seg["t1"]), None)
+        caption_y_pct = (
+            50.0 if active_seg and active_seg.get("type") in {"stack_2", "facecam_stack"} else None
+        )
+        part, meta = _caption_html(
+            index, caption, style=resolved_style, emphasis_color=color,
+            max_end=next_t0, caption_y_pct=caption_y_pct,
+        )
         if part:
             caption_parts.append(part)
             caption_meta.append(meta)
@@ -1283,9 +1306,13 @@ def build_edit_project(
         o for o in (_as_list(edit.get("overlays")) + _as_list(overrides.get("director_overlays")))
         if isinstance(o, Mapping)
     ]
+    if stacked_layout:
+        raw_overlays = []
     for node in _iter_scene_nodes(edit.get("scene")):
         nkind = str(node.get("kind") or "")
         if nkind == "text" and str(node.get("text") or "").strip():
+            if stacked_layout:
+                continue
             tr = node.get("transform") if isinstance(node.get("transform"), Mapping) else {}
             y_frac = float(tr.get("y", 0.14))
             raw_overlays.append(
@@ -1316,7 +1343,10 @@ def build_edit_project(
         c for c in clean_captions
         if not any(float(c["t0"]) < w1 and w0 < float(c["t1"]) for w0, w1 in blocked_windows)
     ]
-    callout_html, callout_js = editorial_callouts(callout_captions, resolved_style, duration)
+    if stacked_layout:
+        callout_html, callout_js = "", []
+    else:
+        callout_html, callout_js = editorial_callouts(callout_captions, resolved_style, duration)
     caption_parts.append(callout_html)
     js.extend(callout_js)
 

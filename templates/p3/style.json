@@ -1,38 +1,41 @@
 {
   "name": "p3",
-  "description": "Editorial Callout: one spoken number/entity per beat, no HUD or progress chrome.",
+  "description": "Editorial Callout: refined lower-third captions with a single warm accent.",
   "font": {
-    "size": 64,
+    "family": "Montserrat",
+    "weight": 700,
+    "size": 52,
     "uppercase": false,
-    "line_height": 1.15
+    "line_height": 1.18,
+    "letter_spacing": "0.01em"
   },
   "text": {
-    "fill": "#F8F9FA",
+    "fill": "#F7F4EA",
     "stroke_width": 0,
-    "shadow": "0 3px 12px rgba(0,0,0,.8)"
+    "shadow": "0 2px 12px rgba(0,0,0,.55)"
   },
   "position": {
-    "y_center_pct": 72
+    "y_center_pct": 60,
+    "max_width_pct": 88
   },
   "emphasis": {
     "colors": [
-      "#FFE45E",
-      "#38BDF8"
+      "#E7B84B"
     ],
-    "pill": true,
-    "scale": 1
+    "pill": false,
+    "scale": 1.0
   },
   "anim": {
     "in": "swipe_up",
-    "in_dur": 0.24,
+    "in_dur": 0.2,
     "out_dur": 0.12,
     "ease": "power3.out"
   },
   "shake": {
     "enabled": true,
-    "intensity": 0.55,
-    "dur": 0.38,
-    "motion_blur": 0.2
+    "intensity": 0.25,
+    "dur": 0.35,
+    "motion_blur": 0.0
   },
   "zoom": {
     "enabled": false,
@@ -49,13 +52,12 @@
   },
   "callout": {
     "enabled": true,
-    "font_size": 192,
-    "y_pct": 44,
+    "font_size": 96,
+    "y_pct": 72,
     "min_gap_sec": 2.5,
     "max_duration": 1.8,
     "colors": [
-      "#FFE45E",
-      "#38BDF8"
+      "#E7B84B"
     ]
   },
   "grade": {

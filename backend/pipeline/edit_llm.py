@@ -382,6 +382,19 @@ def heuristic_style_selection(
         niche = niche_hint or ("finance" if re.search(r"\b(finance|revenue|stocks?|earnings|inflation|market)\b", text) else "tech / explainer")
         return {"style": "p3", "niche": niche, "style_reason": "Spoken data or technical terms benefit from a single editorial callout."}
 
+    # Podcasts, interviews and premium typography get the restrained editorial
+    # treatment; punchy p1 is reserved for gaming/IRL energy.
+    if (
+        "podcast_educational" in skill_names
+        or "premium_typography" in skill_names
+        or any(tok in f"{niche_hint.lower()} {content_type}" for tok in ("podcast", "interview", "educational"))
+    ):
+        return {
+            "style": "p3",
+            "niche": niche_hint or primary_skill or "podcast / interview",
+            "style_reason": "Interview-grade clips use restrained editorial captions with a single warm accent.",
+        }
+
     if primary_skill in {"aeos", "editorial_explainer"} or any(
         tok in f"{niche_hint.lower()} {content_type}" for tok in ("aeos", "editorial", "explainer", "finance", "tech", "news", "policy")
     ):
