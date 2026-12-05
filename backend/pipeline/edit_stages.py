@@ -706,6 +706,9 @@ def run_edit_stages(
             "language": os.environ.get("WHISPER_LANGUAGE", "en"),
             "local_files_only": os.environ.get("WHISPER_LOCAL_ONLY", "0"),
             "word_timestamps": True,
+            # A caller-supplied transcript (e.g. Hinglish lock from the clip
+            # audio) must never reuse a cached English auto-translation.
+            "provided_transcript": sha256_json(clip.transcript) if clip.transcript else None,
         },
         pipeline_version=pipeline_version,
     )
