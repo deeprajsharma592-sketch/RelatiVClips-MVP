@@ -39,6 +39,7 @@ import CopyFormatModal from "@/components/CopyFormatModal";
 import { getDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
 import { getStoredProjects, saveProject } from "@/lib/projectStorage";
 import VideoProcessingView from "@/components/VideoProcessingView";
+import ClipPlaceholder from "@/components/ClipPlaceholder";
 import { StageAnimation } from "@/components/StageAnimation";
 import { ActivityFeed, type FeedEvent } from "@/components/ActivityFeed";
 import VideoIntake from "@/components/VideoIntake";
@@ -217,6 +218,7 @@ function ProcessInner() {
           // The batch keeps rendering in parallel; merging is keyed by clip_id
           // so a repeated status poll can never duplicate a card.
           if (typeof status.clips_total === "number") setClipsTotal(status.clips_total);
+          if (typeof status.clips_requested === "number") setClipsTotal(status.clips_requested);
           if (status.clips?.length) {
             const incoming = status.clips;
             setClips((prev) => {
@@ -308,6 +310,14 @@ function ProcessInner() {
     }, 500);
     return () => clearInterval(t);
   }, [state]);
+
+  // While the batch is running, show one card per requested clip: finished
+  // clips are playable immediately and the rest render as skeletons.
+  const placeholderCount =
+    state === "processing"
+      ? Math.max(0, (clipsTotal ?? clips.length) - clips.length)
+      : 0;
+  const displayClipCount = clips.length + placeholderCount;
 
   return (
     <>
@@ -494,13 +504,13 @@ function ProcessInner() {
                 <div className="w-full px-2 sm:px-6 md:px-8 py-2 flex justify-center">
                   <div
                     className={`grid gap-6 sm:gap-7 transition-all duration-300 w-full ${
-                      clips.length === 1
+                      displayClipCount === 1
                         ? "max-w-sm"
-                        : clips.length === 2
+                        : displayClipCount === 2
                         ? "grid-cols-1 sm:grid-cols-2 max-w-2xl"
-                        : clips.length === 3
+                        : displayClipCount === 3
                         ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 max-w-4xl"
-                        : clips.length === 4
+                        : displayClipCount === 4
                         ? "grid-cols-2 sm:grid-cols-2 md:grid-cols-4 max-w-5xl"
                         : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-5 max-w-7xl"
                     }`}
@@ -515,6 +525,14 @@ function ProcessInner() {
                           onCopyFormat={() => setCopyFormatClip(clip)}
                         />
                       </div>
+                    ))}
+                    {Array.from({ length: placeholderCount }).map((_, offset) => (
+                      <ClipPlaceholder
+                        key={`placeholder-${clips.length + offset}`}
+                        index={clips.length + offset}
+                        total={Math.max(clipsTotal ?? displayClipCount, displayClipCount)}
+                        variant="process"
+                      />
                     ))}
                   </div>
                 </div>

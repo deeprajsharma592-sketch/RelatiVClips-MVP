@@ -34,6 +34,7 @@ import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
 import CopyFormatModal from "@/components/CopyFormatModal";
 import VideoProcessingView from "@/components/VideoProcessingView";
+import ClipPlaceholder from "@/components/ClipPlaceholder";
 import AnalyseView from "@/components/dashboard/AnalyseView";
 import SocialAccountsView from "@/components/dashboard/SocialAccountsView";
 import ProjectsView from "@/components/dashboard/ProjectsView";
@@ -107,6 +108,7 @@ function DashboardContent() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
+  const [generationTotal, setGenerationTotal] = useState<number | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -230,6 +232,8 @@ function DashboardContent() {
           const status = await checkProcessingStatus(tid);
           if (!isMounted) return;
           updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url);
+          const requestedTotal = status.clips_requested ?? status.clips_total;
+          if (typeof requestedTotal === "number") setGenerationTotal(requestedTotal);
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
             if (pollInterval) clearInterval(pollInterval);
@@ -422,7 +426,11 @@ function DashboardContent() {
     document.body.removeChild(a);
   };
 
-  const renderProjectClips = (project: StoredProject, showEditAction = false) => (
+  const renderProjectClips = (project: StoredProject, showEditAction = false, totalClips?: number | null) => {
+    const readyCount = project.clips?.length || 0;
+    const totalCount = Math.max(readyCount, totalClips || 0);
+    const placeholderCount = Math.max(0, totalCount - readyCount);
+    return (
     <div className="space-y-4 pt-2">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
         <div>
@@ -430,7 +438,7 @@ function DashboardContent() {
             {project.title && project.title !== "My Clips Project"
               ? formatProjectTitle(project.title)
               : "Give me highlight compilations of all the exciting moments in this video"}{" "}
-            <span className="text-zinc-400 font-normal">({project.clips?.length || 0})</span>
+            <span className="text-zinc-400 font-normal">({readyCount}{totalCount > readyCount ? ` / ${totalCount}` : ""})</span>
           </h2>
           <span suppressHydrationWarning className="text-xs text-zinc-500 mt-0.5 block">
             Generated {project.createdAt ? new Date(project.createdAt).toLocaleDateString() : "Today"} · 1080×1920 Vertical HD
@@ -471,9 +479,17 @@ function DashboardContent() {
             onCopyFormat={() => setCopyFormatTarget({ clip, runId: clip.task_id || project.taskId })}
           />
         ))}
+        {Array.from({ length: placeholderCount }).map((_, offset) => (
+          <ClipPlaceholder
+            key={`placeholder-${readyCount + offset}`}
+            index={readyCount + offset}
+            total={totalCount}
+          />
+        ))}
       </div>
     </div>
-  );
+    );
+  };
 
   if (!mounted) {
     return (
@@ -517,6 +533,7 @@ function DashboardContent() {
                 onSubmitUrl={(u, config) => {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
                   const finishQuery = `&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
+                  setGenerationTotal(config.clipCount);
                   router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
@@ -554,7 +571,7 @@ function DashboardContent() {
               )}
 
               {generationSummary && <p role="status" className="text-sm text-white/70">{generationSummary}</p>}
-              {!!activeProject?.clips?.length && renderProjectClips(activeProject)}
+              {!!activeProject?.clips?.length && renderProjectClips(activeProject, false, isGenerating ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
               {!isGenerating && (!activeProject || (activeProject.clips?.length || 0) === 0) && (
