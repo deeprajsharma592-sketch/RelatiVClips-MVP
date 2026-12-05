@@ -1,0 +1,10 @@
+{
+  "name": "{{NAME}}",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "npx --yes hyperframes@0.9.104 lint . --json",
+    "preview": "npx --yes hyperframes@0.9.104 snapshot . --frames 5",
+    "render": "npx --yes hyperframes@0.9.104 render . --quality draft"
+  }
+}

@@ -2,31 +2,38 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, Trash2, Clock3, CircleCheck, CircleAlert, Video } from "lucide-react";
-import { type StoredProject, deleteProject } from "@/lib/projectStorage";
+import { type StoredProject, deleteProject, getClipCloudThumbnailUrl } from "@/lib/projectStorage";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import { checkProcessingStatus } from "@/lib/api";
 
 interface Props { projects: StoredProject[]; onSelectProject: (id: string) => void; onRefresh: () => void; onNewClip: () => void }
 
 function ProjectThumbnail({ project }: { project: StoredProject }) {
-  const { taskId, sourceThumbnailUrl } = project;
+  const { taskId, sourceThumbnailUrl, clips } = project;
+  const clipThumb = clips?.find((c) => Boolean(getClipCloudThumbnailUrl(c) || c.thumbnail_url || c.clip_id));
+  const cloudClipThumb = getClipCloudThumbnailUrl(clipThumb);
+  const isHttpSource = Boolean(sourceThumbnailUrl && /^https?:\/\//i.test(sourceThumbnailUrl));
+
   const [recovered, setRecovered] = useState<{ taskId: string; url: string }>();
   useEffect(() => {
-    if (sourceThumbnailUrl || !taskId) return;
+    if (sourceThumbnailUrl || cloudClipThumb || !taskId) return;
     let current = true;
     void checkProcessingStatus(taskId).then(({ source_thumbnail_url }) => {
       if (current && source_thumbnail_url) setRecovered({ taskId, url: source_thumbnail_url });
     }).catch(() => {});
     return () => { current = false; };
-  }, [taskId, sourceThumbnailUrl]);
+  }, [taskId, sourceThumbnailUrl, cloudClipThumb]);
 
-  const url = sourceThumbnailUrl ||
+  const url =
+    (isHttpSource ? sourceThumbnailUrl : undefined) ||
+    cloudClipThumb ||
+    sourceThumbnailUrl ||
     (recovered?.taskId === taskId ? recovered?.url : undefined) ||
     (taskId ? `/source-thumbnail/${encodeURIComponent(taskId)}` : undefined);
 
   return (
     <ClipThumbnail
-      clip={undefined}
+      clip={clipThumb}
       sourceUrl={url}
       className="absolute inset-0 h-full w-full object-contain transition duration-500 group-hover:scale-[1.03]"
     />

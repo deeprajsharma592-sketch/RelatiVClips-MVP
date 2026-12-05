@@ -255,11 +255,30 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
     is sent explicitly (default ``none``); the field is only ever sent to this
     provider, never to Anthropic's native Messages API.
     """
-    if not (JARVISLABS_API_KEY and JARVISLABS_BASE_URL and JARVISLABS_MODEL):
+    # ``backend.utils.config`` exposes import-time constants. In the lean edit
+    # venv, python-dotenv is intentionally optional, so the key can be loaded
+    # later by engine_config. Read the live environment as well, including the
+    # edit endpoint fallback used by local and self-hosted deployments.
+    api_key = (
+        JARVISLABS_API_KEY
+        or os.getenv("JARVISLABS_API_KEY", "").strip()
+        or os.getenv("EDIT_LLM_API_KEY", "").strip()
+    )
+    base_url = (
+        os.getenv("EDIT_LLM_BASE_URL", "").strip()
+        if os.getenv("EDIT_LLM_API_KEY", "").strip() and not os.getenv("JARVISLABS_API_KEY", "").strip()
+        else os.getenv("JARVISLABS_BASE_URL", "").strip()
+    ) or JARVISLABS_BASE_URL
+    model = (
+        os.getenv("EDIT_LLM_MODEL", "").strip()
+        if os.getenv("EDIT_LLM_API_KEY", "").strip() and not os.getenv("JARVISLABS_API_KEY", "").strip()
+        else os.getenv("JARVISLABS_MODEL", "").strip()
+    ) or JARVISLABS_MODEL
+    if not (api_key and base_url and model):
         return None
     from ..taste.icl import select_system_prompt
 
-    endpoint = JARVISLABS_BASE_URL.rstrip("/")
+    endpoint = base_url.rstrip("/")
     if not endpoint.endswith("/chat/completions"):
         endpoint = f"{endpoint}/chat/completions"
 
@@ -269,7 +288,7 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
         from . import cost_control
 
         payload = {
-            "model": JARVISLABS_MODEL,
+            "model": model,
             "max_tokens": cost_control.LLM_MAX_OUTPUT_TOKENS,
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
@@ -282,33 +301,33 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
         payload["reasoning_effort"] = effort
 
         headers = {
-            "Authorization": f"Bearer {JARVISLABS_API_KEY}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         with httpx.Client(timeout=120.0, trust_env=False) as client:
             response = client.post(endpoint, json=payload, headers=headers)
         if response.status_code != 200:
             raise RuntimeError(
-                f"Jarvislabs {JARVISLABS_MODEL} error {response.status_code}: {response.text[:300]}"
+                f"Jarvislabs {model} error {response.status_code}: {response.text[:300]}"
             )
         body = response.json()
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise RuntimeError(f"Jarvislabs {JARVISLABS_MODEL} response missing content") from exc
+            raise RuntimeError(f"Jarvislabs {model} response missing content") from exc
         if isinstance(content, list):
             content = "".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
             )
         content = str(content or "")
         if not content.strip():
-            raise RuntimeError(f"Jarvislabs {JARVISLABS_MODEL} returned empty content")
+            raise RuntimeError(f"Jarvislabs {model} returned empty content")
 
         usage = body.get("usage") or {}
         input_tokens = int(usage.get("prompt_tokens") or 0)
         output_tokens = int(usage.get("completion_tokens") or 0)
         if input_tokens or output_tokens:
-            cost_control.record_call(JARVISLABS_MODEL, input_tokens, output_tokens)
+            cost_control.record_call(model, input_tokens, output_tokens)
         return content
 
     return _call

@@ -52,6 +52,31 @@ class ApproveRequest(BaseModel):
     trigger: Literal["approve", "download"] = "approve"
 
 
+class ClipRenderRequest(BaseModel):
+    """Backward-compatible clip-level render payload used by ``edit-api.ts``."""
+
+    edit: dict[str, Any]
+    idempotency_key: str | None = Field(default=None, max_length=160)
+    schema_version: str = Field(default="1.0.0", max_length=32)
+    source_path: str | None = None
+    start: float = Field(default=0.0, ge=0)
+    end: float | None = Field(default=None, gt=0)
+    trigger: Literal["approve", "download"] = "approve"
+
+
+_STAGE_NAMES: tuple[str, ...] = (
+    "clip_selected",
+    "transcribed",
+    "layout_ready",
+    "captions_ready",
+    "matte_started",
+    "hero_text_ready",
+    "matte_ready",
+    "fx_ready",
+    "preview_ready",
+)
+
+
 @dataclass
 class RunState:
     run_id: str
@@ -145,18 +170,57 @@ def _run_payload(run: RunState) -> dict[str, Any]:
             "status": run.status,
             "error": run.error,
             "result": run.result.as_dict() if run.result else None,
-            "stages": [
-                "clip_selected",
-                "transcribed",
-                "layout_ready",
-                "captions_ready",
-                "matte_started",
-                "hero_text_ready",
-                "matte_ready",
-                "fx_ready",
-                "preview_ready",
-            ],
+            "stages": list(_STAGE_NAMES),
         }
+
+
+def _find_latest_run_for_clip(clip_id: str) -> RunState | None:
+    """Return the most recent run matching ``clip_id``, preferring ready ones."""
+    with _RUNS_LOCK:
+        matches = [run for run in _RUNS.values() if run.request.clip_id == clip_id]
+    if not matches:
+        return None
+    for run in reversed(matches):
+        with run.lock:
+            if run.result is not None and run.result.ok and run.result.document is not None:
+                return run
+    return matches[-1]
+
+
+def _resolve_clip_render_inputs(
+    clip_id: str,
+    request: ClipRenderRequest,
+) -> tuple[dict[str, Any], str, float, float, str]:
+    document = dict(request.edit)
+    if not document.get("clip_id"):
+        document["clip_id"] = clip_id
+
+    run = _find_latest_run_for_clip(clip_id)
+    raw_source = request.source_path
+    if not raw_source and isinstance(document.get("source"), dict):
+        raw_source = document["source"].get("path")
+    if not raw_source and run is not None:
+        raw_source = run.source_path
+    if not raw_source or not isinstance(raw_source, str):
+        raise HTTPException(
+            status_code=400,
+            detail="source_path is required when no active edit run exists for clip_id",
+        )
+    resolved_source = str(_validated_source(raw_source))
+
+    start = float(request.start)
+    if request.end is not None:
+        end = float(request.end)
+    elif run is not None:
+        start = float(run.request.start)
+        end = float(run.request.end)
+    else:
+        end = start + float(document.get("duration") or 0.0)
+    if end <= start + 0.1:
+        raise HTTPException(status_code=400, detail="end must be greater than start by at least 0.1s")
+
+    task_id = run.run_id if run is not None else clip_id
+    return document, resolved_source, start, end, task_id
 
 
 @router.post("/runs", status_code=202)
@@ -262,6 +326,62 @@ async def get_matte_asset(
     if asset is None:
         raise HTTPException(status_code=404, detail="matte asset not found")
     return FileResponse(asset, media_type="video/webm", filename=filename)
+
+
+@router.get("/{clip_id}")
+async def get_clip_edit(clip_id: str, user: UserModel = Depends(get_current_user)):
+    """Backward-compatible clip-level edit document lookup for ``edit-api.ts``."""
+    run = _find_latest_run_for_clip(clip_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="edit document not found")
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        document = run.result.document
+    return {
+        "clip_id": clip_id,
+        "run_id": run.run_id,
+        "edit": document,
+        "stages": [{"name": stage, "stage": stage} for stage in _STAGE_NAMES],
+    }
+
+
+@router.post("/{clip_id}/render", status_code=202)
+async def render_clip_edit(
+    clip_id: str,
+    request: ClipRenderRequest,
+    user: UserModel = Depends(get_current_user),
+):
+    """Backward-compatible clip-level render endpoint for ``edit-api.ts``."""
+    document, source_path, start, end, task_id = _resolve_clip_render_inputs(clip_id, request)
+    safe_clip_id = re.sub(r"[^A-Za-z0-9._-]+", "_", clip_id)[:24] or "clip"
+    suffix = re.sub(r"[^A-Za-z0-9._-]+", "_", request.idempotency_key or uuid.uuid4().hex[:12])[:24]
+    output = Path(OUTPUTS_DIR) / f"edit_{safe_clip_id}_{suffix}.mp4"
+
+    def factory() -> Path:
+        return render_final_mp4(
+            document,
+            source_path=source_path,
+            start=start,
+            end=end,
+            output_path=output,
+            run_id=task_id,
+        )
+
+    render_params = {"idempotency_key": request.idempotency_key} if request.idempotency_key else None
+    job = final_render_queue().submit_edit_render(
+        document,
+        factory,
+        approved=True,
+        trigger=request.trigger,
+        task_id=task_id,
+        render_params=render_params,
+    )
+    payload = job.as_dict()
+    payload["queued"] = job.status in {"queued", "running"}
+    payload["cache_key"] = render_cache_key(edit_cache(), document, render_params=render_params)
+    payload["download_url"] = f"/api/v1/edit/renders/{job.job_id}"
+    return payload
 
 
 __all__ = ["router"]

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import os
+import logging
 import subprocess
 import json
 import urllib.request
 import hashlib
 from pathlib import Path
 from datetime import datetime
-from typing import List, Dict, Optional
+from typing import Any, Dict, List, Mapping, Optional
 from ..utils.config import (
     OUTPUTS_DIR,
     TEMP_DIR,
@@ -29,6 +30,7 @@ from ..utils.vram_manager import clear_gpu
 from framing.layout_policy import batch_context_position
 
 _THUMB_CACHE: Dict[str, str] = {}
+log = logging.getLogger("relativ.renderer")
 
 _CURATED_CAPTION_FONTS = (
     ("Montserrat ExtraBold", "Montserrat-ExtraBold.ttf"),
@@ -492,8 +494,123 @@ def build_ffmpeg_command(
     return cmd
 
 
+def _resolve_curated_transcript(clip: Mapping[str, Any], duration: float) -> dict[str, Any] | None:
+    """Resolve clip-relative transcript words/segments from bridge payload or clip fields."""
+    payload = clip.get("edit_engine") if isinstance(clip.get("edit_engine"), Mapping) else {}
+    transcript = payload.get("transcript") if isinstance(payload, Mapping) else None
+    if isinstance(transcript, Mapping):
+        raw_words = transcript.get("words") or []
+        raw_segs = transcript.get("segments") or []
+        if raw_words or any(isinstance(s, Mapping) and (s.get("words") or s.get("text")) for s in raw_segs):
+            return dict(transcript)
+
+    clip_words = clip.get("words") or clip.get("caption_words") or []
+    if isinstance(clip_words, (list, tuple)) and clip_words:
+        offset = 0.0 if clip.get("caption_words_relative") else float(clip.get("start", 0.0) or 0.0)
+        rel_words = []
+        for item in clip_words:
+            if not isinstance(item, Mapping):
+                continue
+            text = str(item.get("w") or item.get("word") or "").strip()
+            if not text:
+                continue
+            t0 = max(0.0, float(item.get("t0", item.get("start", 0.0)) or 0.0) - offset)
+            t1 = min(float(duration), float(item.get("t1", item.get("end", t0 + 0.25)) or (t0 + 0.25)) - offset)
+            if t1 > t0:
+                rel_words.append({"w": text, "t0": round(t0, 3), "t1": round(t1, 3)})
+        if rel_words:
+            return {"words": rel_words}
+
+    raw_tx = clip.get("transcript")
+    if isinstance(raw_tx, Mapping) and (raw_tx.get("words") or raw_tx.get("segments")):
+        return dict(raw_tx)
+    return None
+
+
+def _build_clip_context(clip: Mapping[str, Any]) -> dict[str, Any]:
+    """Extract creative-director and style hints from clip selection metadata."""
+    ctx: dict[str, Any] = {}
+    for key in (
+        "niche",
+        "content_type",
+        "archetype",
+        "category",
+        "arc_type",
+        "story_plan",
+        "edit_context",
+        "hook_text",
+        "payoff_text",
+        "viral_title",
+        "style_hint",
+        "director_skills",
+        "framing_qa",
+        "enable_editing",
+    ):
+        val = clip.get(key)
+        if val is not None:
+            ctx[key] = val
+    if not ctx.get("content_type") and clip.get("archetype"):
+        ctx["content_type"] = clip["archetype"]
+    payload = clip.get("edit_engine")
+    if isinstance(payload, Mapping):
+        if payload.get("niche") and not ctx.get("niche"):
+            ctx["niche"] = payload["niche"]
+        if payload.get("story_plan") and not ctx.get("story_plan"):
+            ctx["story_plan"] = payload["story_plan"]
+    return ctx
+
+
+def _dedupe_ass_overlaps(ass_path: str | Path | None) -> None:
+    """Prevent consecutive ASS Dialogue lines from overlapping on screen."""
+    if not ass_path:
+        return
+    path = Path(ass_path)
+    if not path.is_file():
+        return
+
+    def _parse_ts(ts: str) -> float | None:
+        parts = ts.strip().split(":")
+        if len(parts) != 3:
+            return None
+        try:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+        except ValueError:
+            return None
+
+    def _fmt_ts(sec: float) -> str:
+        sec = max(0.0, float(sec))
+        h = int(sec // 3600)
+        m = int((sec % 3600) // 60)
+        s = sec % 60.0
+        return f"{h}:{m:02d}:{s:05.2f}"
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    dialogues: list[tuple[int, float, float, list[str]]] = []
+    for idx, line in enumerate(lines):
+        if line.startswith("Dialogue:"):
+            fields = line.split(",", 9)
+            if len(fields) == 10:
+                st = _parse_ts(fields[1])
+                en = _parse_ts(fields[2])
+                if st is not None and en is not None:
+                    dialogues.append((idx, st, en, fields))
+
+    for i in range(len(dialogues) - 1):
+        idx_a, st_a, en_a, fields_a = dialogues[i]
+        _, st_b, _, _ = dialogues[i + 1]
+        if en_a > st_b and st_b - st_a >= 0.05:
+            new_end = round(max(st_a + 0.05, st_b - 0.01), 2)
+            fields_a[2] = _fmt_ts(new_end)
+            lines[idx_a] = ",".join(fields_a)
+            dialogues[i] = (idx_a, st_a, new_end, fields_a)
+
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_path):
     """Populate clip['edit_document'] via run_edit_stages (auto p1/p2/p3) when absent."""
+    if clip.get("enable_editing") is False:
+        return
     if clip.get("edit_document") or clip.get("edit_json") or clip.get("use_mock"):
         return
     if os.getenv("RELATIV_CURATED_AUTO_EDIT", "true").strip().lower() in {"0", "false", "no", "off"}:
@@ -501,13 +618,14 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
     src = Path(str(source_video_path or ""))
     if not src.is_file():
         return
-    transcript = (clip.get("edit_engine") or {}).get("transcript")
-    if not isinstance(transcript, dict) or not transcript.get("words"):
+    transcript = _resolve_curated_transcript(clip, float(duration))
+    if not isinstance(transcript, dict):
         return
     try:
         from backend.pipeline.edit_stages import ClipWindow, run_edit_stages
 
         style_arg = str(clip.get("style_name") or (clip.get("style") or {}).get("motion_style") or "auto").strip() or "auto"
+        clip_context = _build_clip_context(clip)
         res = run_edit_stages(
             ClipWindow(
                 clip_id=clip_id,
@@ -515,6 +633,7 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
                 start=0.0,
                 end=float(duration),
                 transcript=transcript,
+                clip_context=clip_context,
             ),
             style=style_arg,
             emit=False,
@@ -522,9 +641,65 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
         if res.ok and isinstance(res.document, dict):
             clip["edit_document"] = res.document
             clip["style_name"] = res.document.get("style") or style_arg
+            clip["director_skills"] = list(res.director_skills or [])
             clip["_edit_document_video_src"] = str(src.resolve())
+        elif res.errors:
+            err_msg = "; ".join(res.errors)
+            log.warning("Curated edit stages returned errors for %s: %s", clip_id, err_msg)
+            print(f"[Renderer] Curated auto-edit failed ({err_msg}); using legacy edit_engine")
     except Exception as exc:
+        log.warning("Curated auto-edit skipped for %s: %s", clip_id, exc)
         print(f"[Renderer] Curated auto-edit skipped ({exc}); using legacy edit_engine")
+
+
+def _enrich_legacy_edl_pacing(
+    edl: dict[str, Any], clip: Mapping[str, Any], duration: float
+) -> dict[str, Any]:
+    """Ensure long legacy EDLs include subtle, safety-checked beat zoom accents."""
+    if not isinstance(edl, dict) or clip.get("use_mock") or clip.get("enable_editing") is False:
+        return edl
+    dur = float(duration or 0.0)
+    if dur < 12.0:
+        return edl
+
+    import copy
+    from composer.safety import check_edl
+    from schemas.validate import validate_document
+
+    candidate = copy.deepcopy(edl)
+    effects = list(candidate.get("effects") or [])
+    candidate["effects"] = effects
+
+    def _safe_append(ev: dict[str, Any]) -> bool:
+        trial = copy.deepcopy(candidate)
+        trial_fx = list(trial.get("effects") or [])
+        trial_fx.append(ev)
+        trial_fx.sort(key=lambda item: float(item.get("start", 0.0)))
+        trial["effects"] = trial_fx
+        if validate_document(trial, "EDL") or check_edl(trial, duration_s=dur):
+            return False
+        candidate["effects"] = trial_fx
+        return True
+
+    zoom_events = [ev for ev in effects if str(ev.get("type") or "") == "zoom"]
+    if len(zoom_events) <= 1:
+        for idx, frac in enumerate((0.25, 0.52, 0.78), start=1):
+            t0 = round(dur * frac, 3)
+            t1 = round(t0 + 0.45, 3)
+            if t1 >= dur:
+                continue
+            _safe_append(
+                {
+                    "id": f"director_beat_zoom_{idx}",
+                    "type": "zoom",
+                    "start": t0,
+                    "end": t1,
+                    "params": {"scale": 1.08, "motion": "punch"},
+                    "rationale": f"Add narrative beat emphasis zoom at {t0}s.",
+                }
+            )
+
+    return candidate
 
 
 def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path, project_dir):
@@ -574,10 +749,12 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
             raise RuntimeError("Edit document compose failed: " + "; ".join(built.errors))
         clip["hyperframes_project_dir"] = built.project_dir
         clip["edit_document_result"] = built.to_dict()
-        rendered = render(built.project_dir, output_path, workers=1)
+        rendered = render(built.project_dir, output_path)
         if not rendered.ok:
             raise RuntimeError(rendered.error)
         clip["hyperframes_rendered"] = True
+        clip["render_path"] = "hyperframes_edit_document"
+        clip["fallback_reason"] = None
         return
 
     payload = clip.get("edit_engine") or {}
@@ -658,7 +835,7 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
         )
         if not edited.ok:
             raise RuntimeError("EDL failed: " + "; ".join(edited.errors))
-        edl = edited.edl
+        edl = _enrich_legacy_edl_pacing(edited.edl, clip, duration)
     clip["edl"] = edl
     composed = compose(edl, framed_path, transcript, out_dir=project_dir, duration_s=duration)
     if not composed.ok:
@@ -669,6 +846,8 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
         raise RuntimeError(rendered.error)
     clip["edl"] = composed.edl
     clip["hyperframes_rendered"] = True
+    clip["render_path"] = "hyperframes_edl"
+    clip["fallback_reason"] = None
 
 
 def render_clip(
@@ -775,6 +954,7 @@ def render_clip(
             )
             generated = generate_viral_ass_subtitles(clip, sub_file)
             if generated and Path(generated).exists():
+                _dedupe_ass_overlaps(generated)
                 print(f"[Renderer] Audio-synced captions ({sync_mode}): {generated}")
                 return generated
         except Exception as e:
@@ -837,19 +1017,38 @@ def render_clip(
         and not str(video_path).startswith("http")
         and Path(str(video_path)).exists()
     )
-    hyperframes_enabled = (
+    env_hyperframes_enabled = (
         os.getenv("HYPERFRAMES_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
         and bool(clip.get("enable_hyperframes", True))
     )
-    if not hyperframes_enabled:
+    editing_enabled = clip.get("enable_editing", True) is not False
+    hyperframes_enabled = env_hyperframes_enabled and editing_enabled
+    strict_hyperframes = (
+        bool(clip.get("strict_hyperframes"))
+        or os.getenv("EDIT_STRICT_RENDER", "0").strip().lower() in {"1", "true", "yes", "on"}
+        or os.getenv("HYPERFRAMES_STRICT", "0").strip().lower() in {"1", "true", "yes", "on"}
+    )
+    clip["hyperframes_rendered"] = False
+    clip["hyperframes_project_dir"] = None
+    clip["render_path"] = "ffmpeg_still_audio" if used_still_audio else "ffmpeg_legacy"
+    clip["fallback_reason"] = None
+    if not editing_enabled:
+        clip["fallback_reason"] = "editing_disabled"
+        log.info("Editing skipped for clip %s: %s", clip_index, clip["fallback_reason"])
+        print(f"[Renderer] Editing skipped for clip {clip_index}: enable_editing=False")
+    elif not env_hyperframes_enabled:
+        clip["fallback_reason"] = "hyperframes_disabled"
+        log.warning("Hyperframes skipped for clip %s: %s", clip_index, clip["fallback_reason"])
         print(f"[Renderer] Hyperframes skipped for clip {clip_index}: HYPERFRAMES_ENABLED disabled")
     else:
         cli_problem = _hyperframes_cli_problem()
         if cli_problem:
+            clip["fallback_reason"] = f"hyperframes_cli_unavailable: {cli_problem}"
+            log.error("Hyperframes CLI unavailable for clip %s: %s", clip_index, cli_problem)
             print(f"[Renderer] Hyperframes skipped for clip {clip_index}: hyperframes CLI unavailable ({cli_problem})")
+            if strict_hyperframes:
+                raise RuntimeError(clip["fallback_reason"])
             hyperframes_enabled = False
-    clip["hyperframes_rendered"] = False
-    clip["hyperframes_project_dir"] = None
     framed_path = TEMP_DIR / f"framed_{task_id}_{clip_index}.mp4"
     cached_frame = clip.get("framed_video_path")
     reuse_frame = bool(cached_frame and Path(cached_frame).is_file() and not clip.get("force_reframe"))
@@ -917,8 +1116,27 @@ def render_clip(
                     _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
                                               TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")
                 except Exception as exc:
+                    clip["fallback_reason"] = f"hyperframes_failed: {exc}"
+                    log.error(
+                        "HyperFrames render failed for clip %s (strict=%s): %s",
+                        clip_index,
+                        strict_hyperframes,
+                        exc,
+                        exc_info=True,
+                    )
                     print(f"[Renderer] HyperFrames fallback: {exc}")
+                    if strict_hyperframes:
+                        raise
             if not clip["hyperframes_rendered"]:
+                clip["render_path"] = "framed_ass" if (subtitle_path and not clip.get("framed_has_subtitles")) else "framed_passthrough"
+                if not clip.get("fallback_reason"):
+                    clip["fallback_reason"] = "hyperframes_not_rendered"
+                log.warning(
+                    "Clip %s degraded render_path=%s fallback_reason=%s",
+                    clip_index,
+                    clip["render_path"],
+                    clip["fallback_reason"],
+                )
                 # Newly framed disabled-path footage already has its ASS captions.
                 if subtitle_path and not clip.get("framed_has_subtitles"):
                     escaped = str(subtitle_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
@@ -934,6 +1152,18 @@ def render_clip(
                     shutil.copyfile(framed_path, output_path)
             dynamic_rendered = True
         except Exception as exc:
+            if strict_hyperframes and clip.get("fallback_reason", "").startswith("hyperframes_"):
+                raise
+            clip["render_path"] = "ffmpeg_legacy"
+            if not clip.get("fallback_reason"):
+                clip["fallback_reason"] = f"framing_failed: {exc}"
+            log.warning(
+                "Clip %s framing fallback to legacy FFmpeg (render_path=%s fallback_reason=%s): %s",
+                clip_index,
+                clip["render_path"],
+                clip["fallback_reason"],
+                exc,
+            )
             print(f"[Renderer] Framing fallback to legacy FFmpeg: {exc}")
 
     if not dynamic_rendered:
@@ -1106,6 +1336,7 @@ def render_clip(
             **{key: clip.get(key) for key in (
                 "framed_video_path", "framing_qa", "edl", "hyperframes_rendered",
                 "hyperframes_project_dir", "story_plan", "framed_has_subtitles",
+                "render_path", "fallback_reason", "director_skills", "style_name",
             )},
             "render_version": RENDER_VERSION,
             "created_at": datetime.now().isoformat()

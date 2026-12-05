@@ -32,9 +32,29 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   const { user, loading } = useAuth();
   const isFree = !loading && !user?.profile_pending && getAccountPlan(user?.plan_tier)?.isFree;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const userStateKey = user
+    ? `${user.id}:${user.credit_balance}:${Boolean(user.profile_pending)}:${Boolean(user.balance_offline)}`
+    : "anon";
+  const [creditOverride, setCreditOverride] = useState<{ key: string; balance: number } | null>(null);
   const panelId = useId();
   const panelRef = useRef<HTMLElement>(null);
   const bellRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const onCreditsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ balance?: unknown }>).detail;
+      if (typeof detail?.balance === "number" && Number.isFinite(detail.balance)) {
+        setCreditOverride({ key: userStateKey, balance: detail.balance });
+      }
+    };
+    window.addEventListener("relativ:credits-updated", onCreditsUpdated);
+    return () => window.removeEventListener("relativ:credits-updated", onCreditsUpdated);
+  }, [userStateKey]);
+
+  const activeOverride = creditOverride && creditOverride.key === userStateKey ? creditOverride.balance : null;
+  const hasVerifiedBalance = Boolean(user && (!user.profile_pending || activeOverride !== null));
+  const displayedBalance = activeOverride !== null ? activeOverride : user?.credit_balance;
+  const isOffline = Boolean(user?.balance_offline && activeOverride === null);
 
   useEffect(() => {
     if (!notificationsOpen) return;
@@ -103,7 +123,31 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
               ))}
             </div>
           </section>
-          <span className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-white"><Zap size={13} className="fill-[#E7B84B] text-[#E7B84B]" />{user && !user.profile_pending ? user.credit_balance : "—"}</span>
+          <span
+            className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-white"
+            title={
+              isOffline
+                ? hasVerifiedBalance
+                  ? "Backend temporarily unreachable — showing last verified balance"
+                  : "Backend temporarily unreachable — credit balance unavailable"
+                : undefined
+            }
+          >
+            <Zap size={13} className="fill-[#E7B84B] text-[#E7B84B]" />
+            <span className="tabular-nums">
+              {hasVerifiedBalance && typeof displayedBalance === "number"
+                ? displayedBalance.toLocaleString()
+                : "—"}
+            </span>
+            {isOffline && (
+              <span
+                role="status"
+                className="rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+              >
+                Offline
+              </span>
+            )}
+          </span>
           {isFree && <button onClick={onOpenUpgrade} className="h-8 rounded-md border border-white/[0.08] bg-[#242529] px-3 text-xs font-medium text-white hover:bg-[#2d2e32]">Add credits</button>}
         </div>
       </div>

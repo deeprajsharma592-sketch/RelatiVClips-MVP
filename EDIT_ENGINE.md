@@ -236,6 +236,28 @@ prompt gets better examples.
 the judge and the audience disagree, suggesting a weight change - never applying
 one.
 
+## Director playground
+
+`director_playground/` is a sandbox for raw HTML/CSS/SVG/GSAP authoring when the
+block library is not enough. It shares the pinned HyperFrames CLI but none of the
+engine's database or router code, and every write stays under
+`temp/director_playground/` (override with `DIRECTOR_PLAYGROUND_HOME`).
+
+```bash
+.venv_edit/bin/python -m director_playground new my_title
+.venv_edit/bin/python -m director_playground lint my_title
+.venv_edit/bin/python -m director_playground preview my_title --at 0.5,2,4
+.venv_edit/bin/python -m director_playground render my_title --end 3
+.venv_edit/bin/python -m director_playground validate my_title --runtime
+```
+
+`lint` runs `npx -y hyperframes@0.9.104 lint --json`; `preview` and `render`
+stage a throwaway copy under `runs/` and write PNGs/MP4s under `outputs/`.
+`validate` statically checks media references, clip windows, JS syntax, GSAP
+timeline registration and selectors; `--runtime` adds HyperFrames `check` and
+`timeline`. See `director_playground/README.md` and the sample in
+`director_playground/examples/relativ_title/`.
+
 ## Layout
 
 ```
@@ -246,6 +268,7 @@ editor/     LLM wrapper, prompt v1, niche/catalog/few-shot assembly, repair loop
 judge/      frame sampling, rubric v1, vision call, calibration, consistency
 critic/     decisive critique: schema + validator, 6-frame vision call, refine loop
 loop/       pipeline, selection, refine, memory, feedback, regression, export, CLI
+director_playground/  sandboxed HTML/CSS/SVG/GSAP authoring + preview/render CLI
 niches/     livestream_comedy.md + the examples memory file
 data/       fixtures, assets (manifest), renders, sqlite db, regression set
 tests/edit_engine/  fast unit tests + slow render/determinism tests

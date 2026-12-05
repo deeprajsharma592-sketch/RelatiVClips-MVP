@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>{{TITLE}} — RelatiV Director Playground</title>
+    <script src="assets/vendor/gsap.min.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: #030304;
+        font-family: "Helvetica Neue", Inter, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #stage {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background:
+          radial-gradient(120% 80% at 50% 8%, #1b1446 0%, #08070f 46%, #030304 100%);
+      }
+      .clip {
+        position: absolute;
+      }
+      #bg {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+      }
+      #bg::before,
+      #bg::after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(90px);
+        opacity: 0.72;
+        mix-blend-mode: screen;
+      }
+      #bg::before {
+        width: 760px;
+        height: 760px;
+        left: -170px;
+        top: 170px;
+        background: radial-gradient(circle, #6d5bff 0%, rgba(109, 91, 255, 0) 70%);
+      }
+      #bg::after {
+        width: 700px;
+        height: 700px;
+        right: -200px;
+        top: 850px;
+        background: radial-gradient(circle, #ff4d8d 0%, rgba(255, 77, 141, 0) 70%);
+      }
+      #orbit {
+        inset: 0;
+        z-index: 1;
+        overflow: visible;
+      }
+      #eyebrow {
+        position: absolute;
+        left: 120px;
+        top: 320px;
+        z-index: 3;
+        color: rgba(255, 255, 255, 0.72);
+        font-size: 28px;
+        font-weight: 600;
+        letter-spacing: 7px;
+      }
+      #headline {
+        left: 120px;
+        top: 560px;
+        z-index: 3;
+        margin: 0;
+        font-size: 168px;
+        font-weight: 800;
+        line-height: 0.82;
+        letter-spacing: -10px;
+      }
+      .line {
+        display: block;
+        overflow: hidden;
+        padding-bottom: 8px;
+      }
+      .word {
+        display: block;
+        color: #ffffff;
+        will-change: transform;
+      }
+      #w2 {
+        margin-left: 76px;
+        color: #cfc7ff;
+      }
+      #w3 {
+        margin-left: 22px;
+        color: #ff5c9a;
+      }
+      #rule {
+        position: absolute;
+        left: 120px;
+        top: 990px;
+        z-index: 3;
+        width: 0;
+        height: 6px;
+        background: linear-gradient(90deg, #7c6cff 0%, #ff5c9a 100%);
+      }
+      #sub {
+        position: absolute;
+        left: 120px;
+        top: 1030px;
+        z-index: 3;
+        margin: 0;
+        color: rgba(255, 255, 255, 0.7);
+        font-size: 28px;
+        font-weight: 500;
+        letter-spacing: 5px;
+      }
+      #meta {
+        position: absolute;
+        left: 120px;
+        top: 1090px;
+        z-index: 3;
+        text-align: left;
+        color: rgba(255, 255, 255, 0.62);
+        font-size: 28px;
+        line-height: 1.5;
+        letter-spacing: 2px;
+      }
+      #meta strong {
+        color: rgba(255, 255, 255, 0.82);
+        font-weight: 600;
+      }
+      #grain {
+        position: absolute;
+        inset: -40px;
+        z-index: 4;
+        opacity: 0.1;
+        pointer-events: none;
+        background-image:
+          repeating-radial-gradient(circle at 17% 32%, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px 4px),
+          repeating-radial-gradient(circle at 73% 68%, rgba(255, 255, 255, 0.12) 0 1px, transparent 1px 5px);
+        mix-blend-mode: overlay;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="stage"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="6"
+      data-width="1080"
+      data-height="1920"
+      data-fps="30"
+    >
+      <div id="bg"></div>
+
+      <svg
+        class="clip"
+        id="orbit"
+        data-start="0"
+        data-duration="6"
+        width="1080"
+        height="1920"
+        viewBox="0 0 1080 1920"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="orbit-stroke" x1="120" y1="420" x2="940" y2="1500" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#8b7cff" />
+            <stop offset="52%" stop-color="#ffffff" stop-opacity="0.42" />
+            <stop offset="100%" stop-color="#ff5c9a" />
+          </linearGradient>
+          <filter id="orbit-soft" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="7" />
+          </filter>
+        </defs>
+        <g id="ringGroup" stroke="url(#orbit-stroke)" stroke-width="2">
+          <circle cx="540" cy="960" r="330" opacity="0.5" />
+          <circle cx="540" cy="960" r="438" opacity="0.24" stroke-dasharray="2 14" />
+          <circle cx="540" cy="960" r="528" opacity="0.15" />
+        </g>
+        <path
+          id="arc"
+          d="M 190 960 A 350 350 0 0 1 890 960"
+          stroke="url(#orbit-stroke)"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray="1100"
+          stroke-dashoffset="1100"
+        />
+        <circle id="dot" cx="540" cy="610" r="7" fill="#ff5c9a" filter="url(#orbit-soft)" />
+      </svg>
+
+      <div id="eyebrow">
+        RELATIV / DIRECTOR MODE
+      </div>
+
+      <h1 class="clip" id="headline" data-start="0" data-duration="6">
+        <span class="line"><span class="word" id="w1">MAKE</span></span>
+        <span class="line"><span class="word" id="w2">THE</span></span>
+        <span class="line"><span class="word" id="w3">CUT</span></span>
+      </h1>
+
+      <div id="rule"></div>
+      <p class="clip" id="sub" data-start="0" data-duration="6">
+        HTML · CSS · SVG · GSAP
+      </p>
+      <div id="meta">
+        <strong>RELATIV / DIRECTOR</strong><br />
+        1080 x 1920 / 30 fps
+      </div>
+      <div id="grain"></div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+
+      const tl = gsap.timeline({ paused: true, defaults: { ease: "power4.out" } });
+
+      tl.fromTo(
+          "#bg",
+          { scale: 1.06, opacity: 0 },
+          { scale: 1, opacity: 1, duration: 5.8, ease: "none" },
+          0
+        )
+        .from("#eyebrow", { y: 26, opacity: 0, duration: 0.8 }, 0.2)
+        .from("#w1", { y: 48, opacity: 0, duration: 1.0, ease: "expo.out" }, 0.34)
+        .from("#w2", { y: 48, opacity: 0, duration: 1.0, ease: "expo.out" }, 0.48)
+        .from("#w3", { y: 48, opacity: 0, duration: 1.0, ease: "expo.out" }, 0.62)
+        .to("#rule", { width: 430, duration: 0.9, ease: "power3.inOut" }, 1.16)
+        .from("#sub", { y: 20, opacity: 0, duration: 0.7 }, 1.34)
+        .from("#meta", { opacity: 0, duration: 0.8 }, 1.56)
+        .fromTo(
+          "#ringGroup",
+          { scale: 0.9, opacity: 0 },
+          { scale: 1, opacity: 1, duration: 5.8, ease: "none", svgOrigin: "540 960" },
+          0.12
+        )
+        .to("#arc", { strokeDashoffset: 0, duration: 2.4, ease: "power2.inOut" }, 0.82)
+        .from("#dot", { scale: 0, svgOrigin: "540 610", duration: 0.6, ease: "back.out(2)" }, 2.42)
+        .to("#dot", { attr: { cy: 960 }, duration: 1.6, ease: "sine.inOut" }, 2.62)
+        .to("#grain", { opacity: 0.14, duration: 0.4, ease: "none" }, 2.0)
+        .to("#grain", { opacity: 0.11, duration: 0.2, ease: "none" }, 5.8);
+
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>

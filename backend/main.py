@@ -40,7 +40,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 
 # Ensure project root is on path so `from backend.X import Y` works
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -854,8 +854,12 @@ async def get_status(task_id: str):
             c_dict.pop("file_path", None)
             c_dict.pop("video_path", None)
             c_dict.pop("audio_path", None)
-            if "clip_id" in c_dict and not c_dict.get("download_url"):
+            if c_dict.get("storage_url"):
+                c_dict["download_url"] = c_dict["storage_url"]
+            elif "clip_id" in c_dict and not c_dict.get("download_url"):
                 c_dict["download_url"] = f"/download/{c_dict['clip_id']}"
+            if c_dict.get("thumb_storage_url"):
+                c_dict["thumbnail_url"] = c_dict["thumb_storage_url"]
             clean_clips.append(c_dict)
         sanitized["clips"] = clean_clips
 
@@ -1000,6 +1004,150 @@ def stream_video_file(
     )
 
 
+_VAULT_YT_ID_RE = re.compile(
+    r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})",
+    re.IGNORECASE,
+)
+
+
+@app.get("/api/v1/vault")
+async def get_clip_vault(
+    limit: int = 50,
+    user=Depends(auth_router.get_current_user),
+    session=Depends(auth_router.get_session),
+):
+    """Server-backed Clip Vault returning the authenticated user's persisted tasks & clips."""
+    from .database.repository import TaskRepository
+    from .services.clip_storage import resolve_clip_urls
+
+    safe_limit = max(1, min(100, int(limit)))
+    tasks = await TaskRepository.get_vault_for_user(session, user.id, limit=safe_limit)
+
+    projects = []
+    for task in tasks:
+        task_clips = sorted(task.clips or [], key=lambda c: (c.start or 0.0, c.id or 0))
+        if not task_clips and task.status not in ("processing", "queued"):
+            continue
+
+        mem = task_store.get_task(task.task_id) or {}
+        yt_match = _VAULT_YT_ID_RE.search(task.url or "")
+        yt_id = yt_match.group(1) if yt_match else None
+
+        if mem.get("source_name"):
+            title = str(mem["source_name"])
+        elif yt_id:
+            title = f'Youtube Video : "{yt_id}"'
+        elif task.url:
+            title = Path(task.url).name or "Uploaded Video"
+        else:
+            title = "Short Form Video"
+
+        serialized_clips = []
+        for clip in task_clips:
+            resolved_url, resolved_thumb = resolve_clip_urls(
+                clip.storage_key,
+                clip.storage_url,
+                clip.thumb_storage_url,
+            )
+            serialized_clips.append({
+                "clip_id": clip.clip_id,
+                "task_id": clip.task_id,
+                "start": clip.start,
+                "end": clip.end,
+                "duration_s": clip.duration_s,
+                "caption": clip.caption or "",
+                "viral_title": clip.viral_title or "",
+                "hashtags": clip.hashtags or "",
+                "file_size_mb": clip.file_size_mb or 0,
+                "story_score": clip.story_score,
+                "storage_url": resolved_url,
+                "thumb_storage_url": resolved_thumb,
+                "storage_key": clip.storage_key,
+                "download_url": resolved_url or f"/download/{clip.clip_id}",
+                "thumbnail_url": resolved_thumb or f"/thumbnail/{clip.clip_id}",
+                "caption_words": clip.caption_words,
+                "caption_style": clip.caption_style,
+                "caption_layout": clip.caption_layout,
+                "subject_track": clip.subject_track,
+                "created_at": clip.created_at.isoformat() if clip.created_at else None,
+            })
+
+        first_cloud_thumb = next(
+            (c["thumb_storage_url"] for c in serialized_clips if c.get("thumb_storage_url")),
+            None,
+        )
+        mem_thumb = mem.get("source_thumbnail_url")
+        local_source_thumb = (OUTPUTS_DIR / f"{task.task_id}_source.jpg").is_file()
+        if isinstance(mem_thumb, str) and mem_thumb.startswith("http"):
+            source_thumbnail_url = mem_thumb
+        elif yt_id:
+            source_thumbnail_url = f"https://img.youtube.com/vi/{yt_id}/hqdefault.jpg"
+        elif first_cloud_thumb:
+            source_thumbnail_url = first_cloud_thumb
+        elif local_source_thumb:
+            source_thumbnail_url = f"/source-thumbnail/{task.task_id}"
+        else:
+            source_thumbnail_url = mem_thumb if isinstance(mem_thumb, str) else None
+
+        if task.status == "complete":
+            proj_status = "ready"
+        elif task.status == "failed":
+            proj_status = "failed"
+        else:
+            proj_status = "processing"
+
+        created_at_ms = None
+        if task.created_at:
+            try:
+                created_at_ms = int(task.created_at.timestamp() * 1000)
+            except Exception:
+                created_at_ms = None
+
+        projects.append({
+            "id": f"task-{task.task_id}",
+            "task_id": task.task_id,
+            "url": task.url,
+            "title": title,
+            "status": proj_status,
+            "task_status": task.status,
+            "progress": mem.get("progress", task.progress or (100 if proj_status == "ready" else 0)),
+            "source_thumbnail_url": source_thumbnail_url,
+            "created_at": task.created_at.isoformat() if task.created_at else None,
+            "created_at_ms": created_at_ms,
+            "clips": serialized_clips,
+        })
+
+    return {"projects": projects, "total": len(projects)}
+
+
+async def _lookup_cloud_clip(
+    clip_id: str,
+    *,
+    download: bool = False,
+) -> tuple[Optional[str], Optional[str]]:
+    """Look up durable cloud URLs for a clip in Postgres when local files are absent."""
+    from .database import session as db_session
+    from .database.repository import ClipRepository
+    from .services.clip_storage import resolve_clip_urls
+
+    if not db_session._DB_AVAILABLE:
+        return (None, None)
+    try:
+        async with db_session.async_session() as session:
+            clip = await ClipRepository.get_by_clip_id(session, clip_id)
+            if clip is None:
+                return (None, None)
+            return resolve_clip_urls(
+                clip.storage_key,
+                clip.storage_url,
+                clip.thumb_storage_url,
+                download_filename=f"{clip_id}.mp4" if download else None,
+            )
+    except Exception as exc:
+        print(f"[ClipStorage] Cloud clip lookup failed for {clip_id}: {exc}")
+        return (None, None)
+
+
 @app.api_route("/download/{clip_id}", methods=["GET", "HEAD"])
 @app.api_route("/api/v1/download/{clip_id}", methods=["GET", "HEAD"])
 async def download_clip(clip_id: str, request: Request, download: bool = False, t: Optional[str] = None):
@@ -1017,6 +1165,10 @@ async def download_clip(clip_id: str, request: Request, download: bool = False, 
         candidate = OUTPUTS_DIR / f"{clip_id}{ext}"
         if candidate.is_file():
             return stream_video_file(candidate, request, download=download)
+
+    storage_url, _ = await _lookup_cloud_clip(clip_id, download=download)
+    if storage_url:
+        return RedirectResponse(url=storage_url, status_code=307)
     raise HTTPException(status_code=404, detail="Clip not found")
 
 
@@ -1041,6 +1193,14 @@ async def download_ticket(
         (OUTPUTS_DIR / f"{clip_id}{ext}").is_file() for ext in (".mp4", ".mov", ".m4v")
     )
     if not found:
+        storage_url, _ = await _lookup_cloud_clip(clip_id, download=download)
+        if storage_url:
+            return {
+                "url": storage_url,
+                "expires_in": DOWNLOAD_TOKEN_TTL_SECONDS,
+                "direct": True,
+                "storage": "cloud",
+            }
         raise HTTPException(status_code=404, detail="Clip not found")
 
     token = create_download_token(clip_id=clip_id, user_id=_user.id)
@@ -1101,6 +1261,10 @@ async def get_clip_thumbnail(clip_id: str, request: Request):
                 return FileResponse(path=thumb_path, media_type="image/jpeg")
         except Exception:
             pass
+
+    _, thumb_storage_url = await _lookup_cloud_clip(clip_id, download=False)
+    if thumb_storage_url:
+        return RedirectResponse(url=thumb_storage_url, status_code=307)
     raise HTTPException(status_code=404, detail="Thumbnail not found")
 
 

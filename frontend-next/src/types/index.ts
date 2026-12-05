@@ -32,6 +32,8 @@ export interface Clip {
   caption_style?: Record<string, unknown>;
   caption_layout?: Array<Record<string, unknown>>;
   subject_track?: Array<Record<string, unknown>>;
+  enable_editing?: boolean;
+  enable_hyperframes?: boolean;
 }
 
 export interface ProcessStep {

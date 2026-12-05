@@ -5,7 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database.models import CreditTransactionModel, UserModel
 from ..database.session import get_session
 from .auth_router import get_current_user
-from ..services.credits import CREDITS_PER_CLIP, REMAKE_FEE, STARTER_CREDITS
+from ..services.credits import (
+    CREDITS_PER_CLIP,
+    EDIT_POLISH_CREDITS,
+    REMAKE_FEE,
+    STARTER_CREDITS,
+)
 
 
 router = APIRouter(prefix="/api/v1/credits", tags=["credits"])
@@ -26,6 +31,7 @@ async def get_credits(
         "balance": user.credit_balance,
         "starter_credits": STARTER_CREDITS,
         "credits_per_clip": CREDITS_PER_CLIP,
+        "edit_polish_credits": EDIT_POLISH_CREDITS,
         "remake_fee": REMAKE_FEE,
         "transactions": [
             {

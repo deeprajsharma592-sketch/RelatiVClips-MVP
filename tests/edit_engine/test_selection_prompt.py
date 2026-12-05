@@ -12,8 +12,10 @@ import pytest
 from backend.taste.icl import (
     CANDIDATE_FEATURES,
     RELATIVSAUCE_SYSTEM_PROMPT,
+    SCOUT_PROMPT_MARKER,
     SELECTION_PROMPT_MARKER,
     SELECTION_RULE_IDS,
+    WORLD_CLASS_CLIPPER_SYSTEM_PROMPT,
     build_relativsauce_prompt,
     build_selection_prompt_v3,
     parse_moment_response,
@@ -253,3 +255,24 @@ def test_select_system_prompt_routes_each_contract():
     assert select_system_prompt(v2) == RELATIVSAUCE_SYSTEM_PROMPT
 
     assert select_system_prompt("CLIP TO CHECK:\n- Start: 0.00s") == CHECK_PASS_LLM_SYSTEM_PROMPT
+
+    assert select_system_prompt(f"{SCOUT_PROMPT_MARKER}\nReturn strict JSON only") == WORLD_CLASS_CLIPPER_SYSTEM_PROMPT
+
+
+def test_prompt_preserves_scout_editing_handoff():
+    candidate = _candidate()
+    candidate.update({
+        "content_type": "confession",
+        "niche": "founders",
+        "story_plan": {"hook": "costly mistake", "payoff": "lesson"},
+        "edit_context": {
+            "cold_open": "I lost the company",
+            "must_keep": ["the failed launch"],
+            "caption_anchors": ["lost the company"],
+            "risk_flags": ["needs the setup"],
+        },
+    })
+    prompt = build_selection_prompt_v3([candidate], {"title": "T", "duration_s": 9.1})
+    assert '"edit_context"' in prompt
+    assert "I lost the company" in prompt
+    assert "the failed launch" in prompt
