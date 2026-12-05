@@ -13,6 +13,7 @@ export interface User {
   is_verified: boolean;
   credit_balance: number;
   profile_pending?: boolean;
+  balance_offline?: boolean;
   subscription_notice?: string | null;
   plan_tier: string;
   is_admin: boolean;
@@ -26,8 +27,111 @@ export interface AuthResponse {
   needsEmailVerification?: boolean;
 }
 
-function toAppUser(user: SupabaseUser): User {
+const VERIFIED_BALANCE_STORAGE_KEY = "relativ:verified-credit-state:v1";
+
+interface CachedVerifiedCreditState {
+  userId: string;
+  creditBalance: number;
+  planTier?: string;
+  role?: UserRole;
+  canAccessCreatorWorkspace?: boolean;
+  isAdmin?: boolean;
+  updatedAt: number;
+}
+
+function readCachedVerifiedUserState(userId: string): CachedVerifiedCreditState | null {
+  if (typeof window === "undefined" || !userId) return null;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(VERIFIED_BALANCE_STORAGE_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<CachedVerifiedCreditState> | null;
+      if (
+        parsed &&
+        parsed.userId === userId &&
+        typeof parsed.creditBalance === "number" &&
+        Number.isFinite(parsed.creditBalance)
+      ) {
+        return parsed as CachedVerifiedCreditState;
+      }
+    } catch {
+      // Ignore storage access or JSON parse errors.
+    }
+  }
+  return null;
+}
+
+function writeCachedVerifiedUserState(state: CachedVerifiedCreditState): void {
+  if (typeof window === "undefined") return;
+  const serialized = JSON.stringify(state);
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      store.setItem(VERIFIED_BALANCE_STORAGE_KEY, serialized);
+    } catch {
+      // Ignore quota / private browsing storage errors.
+    }
+  }
+}
+
+function persistVerifiedUserState(user: User): void {
+  if (!user.id || typeof user.credit_balance !== "number" || !Number.isFinite(user.credit_balance)) {
+    return;
+  }
+  writeCachedVerifiedUserState({
+    userId: user.id,
+    creditBalance: user.credit_balance,
+    planTier: user.plan_tier,
+    role: user.role,
+    canAccessCreatorWorkspace: user.can_access_creator_workspace,
+    isAdmin: user.is_admin,
+    updatedAt: Date.now(),
+  });
+}
+
+function clearCachedVerifiedUserState(): void {
+  if (typeof window === "undefined") return;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      store.removeItem(VERIFIED_BALANCE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+}
+
+export function updateCachedCreditBalance(balance: number, userId?: string): void {
+  if (typeof window === "undefined" || typeof balance !== "number" || !Number.isFinite(balance)) {
+    return;
+  }
+  let existing: Partial<CachedVerifiedCreditState> | null = null;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(VERIFIED_BALANCE_STORAGE_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<CachedVerifiedCreditState> | null;
+      if (parsed?.userId && (!userId || parsed.userId === userId)) {
+        existing = parsed;
+        break;
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  const targetUserId = userId || existing?.userId;
+  if (!targetUserId) return;
+  writeCachedVerifiedUserState({
+    ...(existing || {}),
+    userId: targetUserId,
+    creditBalance: balance,
+    updatedAt: Date.now(),
+  });
+}
+
+function toAppUser(user: SupabaseUser, cached?: CachedVerifiedCreditState | null): User {
   const metadata = user.user_metadata || {};
+  const hasCachedBalance = Boolean(
+    cached && cached.userId === user.id && typeof cached.creditBalance === "number",
+  );
   return {
     id: user.id,
     email: user.email || "",
@@ -35,13 +139,14 @@ function toAppUser(user: SupabaseUser): User {
     // Roles and workspace access come from the backend profile, never from
     // editable Supabase user_metadata. The backend profile replaces this after
     // login; until then we use the least-privileged new-account default.
-    role: "creator",
-    can_access_creator_workspace: true,
+    role: cached?.role || "creator",
+    can_access_creator_workspace: cached?.canAccessCreatorWorkspace ?? true,
     is_verified: Boolean(user.email_confirmed_at),
-    credit_balance: 400,
-    profile_pending: true,
-    plan_tier: "free",
-    is_admin: false,
+    credit_balance: hasCachedBalance ? cached!.creditBalance : 0,
+    profile_pending: !hasCachedBalance,
+    balance_offline: false,
+    plan_tier: cached?.planTier || "free",
+    is_admin: cached?.isAdmin ?? false,
     created_at: user.created_at,
     last_login_at: user.last_sign_in_at || null,
     profile: {},
@@ -74,12 +179,17 @@ export async function login(payload: { email: string; password: string }): Promi
   if (error) throw new Error(error.message);
   if (!data.user) throw new Error("Supabase did not return a signed-in user.");
 
-  let user = toAppUser(data.user);
+  const cached = readCachedVerifiedUserState(data.user.id);
+  let user = toAppUser(data.user, cached);
   try {
-    user = (await fetchApplicationProfile()) || user;
+    const profile = await fetchApplicationProfile();
+    if (profile) {
+      persistVerifiedUserState(profile);
+      user = { ...profile, profile_pending: false, balance_offline: false };
+    }
   } catch {
-    // Supabase Auth remains the identity source if the app database is briefly
-    // unavailable. Feature APIs report their own database connection errors.
+    // Preserve last known verified balance while the app backend is unreachable.
+    user = { ...user, balance_offline: true };
   }
   return { user };
 }
@@ -150,6 +260,7 @@ export async function resendSignupVerification(email: string) {
 }
 
 export async function logout(): Promise<void> {
+  clearCachedVerifiedUserState();
   // Clear the server-issued session too (admin passkey / recovery sessions are
   // HttpOnly cookies that Supabase sign-out cannot remove).
   try {
@@ -178,11 +289,17 @@ export async function me(): Promise<AuthResponse | null> {
   }
   if (!data.user) return null;
 
-  let user = toAppUser(data.user);
+  const cached = readCachedVerifiedUserState(data.user.id);
+  let user = toAppUser(data.user, cached);
   try {
-    user = (await fetchApplicationProfile()) || user;
+    const profile = await fetchApplicationProfile();
+    if (profile) {
+      persistVerifiedUserState(profile);
+      user = { ...profile, profile_pending: false, balance_offline: false };
+    }
   } catch {
-    // Preserve the verified Auth identity while an app-profile request retries.
+    // Preserve the verified Auth identity and last verified balance while /me retries.
+    user = { ...user, balance_offline: true };
   }
   return { user };
 }

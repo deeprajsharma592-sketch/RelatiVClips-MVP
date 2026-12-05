@@ -78,6 +78,31 @@ _LAYOUT_CSS = """
   .panel-dim { position: absolute; inset: 0; background: radial-gradient(circle at 50% 40%, rgba(0,0,0,0) 35%, rgba(0,0,0,.42) 100%); }
   #hero-layer { position: absolute; inset: 0; z-index: 10; pointer-events: none; overflow: hidden; }
   #cutout-layer { position: absolute; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; }
+  #overlay-layer { position: absolute; inset: 0; z-index: 25; pointer-events: none; overflow: hidden; }
+  .hf-callout-stage {
+    position: absolute; left: 68px; right: 68px;
+    display: flex; justify-content: center; align-items: center;
+    pointer-events: none;
+  }
+  .hf-callout-inner {
+    opacity: 0;
+    transform-origin: 50% 50%;
+    will-change: transform, opacity, filter;
+  }
+  .hf-callout-card {
+    display: inline-flex; flex-direction: column; align-items: center;
+    max-width: 920px; padding: 18px 34px; border-radius: 20px;
+    text-align: center; box-shadow: 0 22px 54px rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(10px);
+  }
+  .hf-callout-title {
+    display: block; font-weight: 800; line-height: 1.06;
+    letter-spacing: -0.025em;
+  }
+  .hf-callout-sub {
+    display: block; margin-top: 8px; font-weight: 700;
+    line-height: 1.15; opacity: 0.94;
+  }
   .hero-word { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; }
   .hero-word-in { position: absolute; display: flex; justify-content: center; transform-origin: 50% 50%; will-change: transform, opacity, filter; }
   .hero-word-text { display: block; white-space: nowrap; line-height: .82; text-align: center; will-change: transform; }
@@ -152,6 +177,9 @@ $HERO_HTML
       <div id="cutout-layer">
 $CUTOUT_HTML
       </div>
+    </div>
+    <div id="overlay-layer">
+$OVERLAY_HTML
     </div>
     <div id="cap-layer">
 $CAPTION_HTML
@@ -552,15 +580,177 @@ def _fit_font_size(style: Mapping[str, Any], words: Sequence[Mapping[str, Any]])
     return int(round(min(size, max_size)))
 
 
+_CAP_MIN_DUR_S = 0.14
+_CAP_MIN_GAP_S = 0.010
+
+
+def _deoverlap_captions(raw_captions: Sequence[Any], duration: float) -> list[dict[str, Any]]:
+    """Return time-ordered caption copies guaranteed never to overlap on screen."""
+    cleaned: list[dict[str, Any]] = []
+    for raw in raw_captions:
+        if not isinstance(raw, Mapping):
+            continue
+        words_raw = [dict(w) for w in _as_list(raw.get("words")) if isinstance(w, Mapping) and str(w.get("w") or "").strip()]
+        if not words_raw:
+            continue
+        t0 = max(0.0, float(raw.get("t0", words_raw[0].get("t0", 0.0))))
+        t1 = max(t0 + 0.02, float(raw.get("t1", words_raw[-1].get("t1", t0 + 0.4))))
+        if duration > 0:
+            t0 = min(t0, max(0.0, duration - 0.04))
+            t1 = min(max(t0 + 0.02, t1), duration)
+        item = dict(raw)
+        item["t0"] = round(t0, 3)
+        item["t1"] = round(t1, 3)
+        item["words"] = words_raw
+        cleaned.append(item)
+
+    cleaned.sort(key=lambda c: (float(c["t0"]), float(c["t1"])))
+    for i in range(1, len(cleaned)):
+        prev = cleaned[i - 1]
+        curr = cleaned[i]
+        if float(curr["t0"]) < float(prev["t1"]) + _CAP_MIN_GAP_S:
+            # Prefer trimming prev's tail back before shifting curr later.
+            trimmed_prev = max(float(prev["t0"]) + _CAP_MIN_DUR_S, float(curr["t0"]) - _CAP_MIN_GAP_S)
+            if trimmed_prev < float(prev["t1"]):
+                prev["t1"] = round(trimmed_prev, 3)
+            if float(curr["t0"]) < float(prev["t1"]) + _CAP_MIN_GAP_S:
+                new_t0 = round(float(prev["t1"]) + _CAP_MIN_GAP_S, 3)
+                curr["t0"] = new_t0
+                if float(curr["t1"]) < new_t0 + _CAP_MIN_DUR_S:
+                    curr["t1"] = round(min(max(duration, new_t0 + _CAP_MIN_DUR_S), new_t0 + _CAP_MIN_DUR_S), 3)
+
+    # Keep word timings inside their owning caption span and non-decreasing.
+    for item in cleaned:
+        t0 = float(item["t0"])
+        t1 = max(t0 + 0.02, float(item["t1"]))
+        cursor = t0
+        fixed_words: list[dict[str, Any]] = []
+        for w in item["words"]:
+            wt0 = max(cursor, min(float(w.get("t0", t0)), t1 - 0.01))
+            wt1 = max(wt0 + 0.01, min(float(w.get("t1", t1)), t1))
+            w_copy = dict(w)
+            w_copy["t0"] = round(wt0, 3)
+            w_copy["t1"] = round(wt1, 3)
+            fixed_words.append(w_copy)
+            cursor = wt1
+        item["words"] = fixed_words
+    return cleaned
+
+
+def _iter_scene_nodes(nodes: Any) -> list[Mapping[str, Any]]:
+    """Flatten V2 scene nodes (including nested group children) in paint order."""
+    out: list[Mapping[str, Any]] = []
+    for node in _as_list(nodes):
+        if not isinstance(node, Mapping):
+            continue
+        out.append(node)
+        children = node.get("children")
+        if isinstance(children, (list, tuple)):
+            out.extend(_iter_scene_nodes(children))
+    return out
+
+
+def _overlay_html_and_js(
+    overlays: Sequence[Mapping[str, Any]],
+    *,
+    resolved_style: Mapping[str, Any],
+    duration: float,
+    hero_windows: Sequence[tuple[float, float]],
+) -> tuple[list[str], list[str], list[tuple[float, float]]]:
+    """Render safe, non-overlapping motion-graphic hook/callout cards into #overlay-layer."""
+    parts: list[str] = []
+    tweens: list[str] = []
+    accepted_windows: list[tuple[float, float]] = []
+    colors = list((resolved_style.get("emphasis") or {}).get("colors") or ["#FFE600", "#38BDF8"])
+    font_family = str((resolved_style.get("font") or {}).get("family", "Montserrat"))
+    font_weight = int((resolved_style.get("font") or {}).get("weight", 800))
+
+    items = [o for o in overlays if isinstance(o, Mapping) and str(o.get("text") or "").strip()]
+    items.sort(key=lambda o: float(o.get("t0", 0.0)))
+
+    for raw in items:
+        t0 = max(0.0, float(raw.get("t0", 0.0)))
+        t1 = min(duration, max(t0 + 0.6, float(raw.get("t1", t0 + 2.2))))
+        if t1 - t0 < 0.45 or t0 >= duration - 0.15:
+            continue
+        if any(t0 < h_end and h_start < t1 for h_start, h_end in hero_windows):
+            continue
+        if any(t0 < w_end + 0.15 and w_start - 0.15 < t1 for w_start, w_end in accepted_windows):
+            continue
+
+        idx = len(parts)
+        oid = f"ov-{idx}"
+        text = str(raw.get("text") or "").strip()
+        subtext = str(raw.get("subtext") or "").strip()
+        kind = str(raw.get("kind") or "beat_callout")
+        y_pct = max(11.0, min(48.0, float(raw.get("y_pct", 15.5 if kind == "hook_title" else 22.0))))
+        accent = str(raw.get("accent_color") or colors[idx % len(colors)] or "#FFE600")
+        theme = str(raw.get("theme") or ("solid_accent" if kind == "stat_callout" else "dark_glass"))
+        title_size = int(raw.get("font_size") or (68 if kind == "hook_title" else 60))
+        title_size = max(54, min(92, title_size))
+        sub_size = max(42, min(56, int(round(title_size * 0.68))))
+
+        if theme == "solid_accent":
+            card_style = f"background:{_esc(accent)};color:#111318;border:2px solid rgba(17,19,24,0.18);"
+            title_color = "#111318"
+            sub_color = "#1E293B"
+        elif theme == "light_clean":
+            card_style = f"background:rgba(248,250,252,0.95);color:#0F172A;border-left:10px solid {_esc(accent)};"
+            title_color = "#0F172A"
+            sub_color = "#1E293B"
+        else:
+            card_style = f"background:rgba(15,20,32,0.88);color:#FFFFFF;border:2px solid {_esc(accent)};"
+            title_color = "#FFFFFF"
+            sub_color = accent
+
+        sub_html = (
+            f'<span class="hf-callout-sub" style="font-size:{sub_size}px;color:{_esc(sub_color)};">{_esc(subtext)}</span>'
+            if subtext
+            else ""
+        )
+        parts.append(
+            f'<div id="{oid}" class="clip hf-callout-stage" data-start="{_num(t0)}" data-duration="{_num(t1 - t0)}" '
+            f'style="top:{_num(y_pct, 2)}%;">'
+            f'<div id="{oid}-in" class="hf-callout-inner">'
+            f'<div class="hf-callout-card" style="{card_style}font-family:{_esc(font_family)},Inter,sans-serif;">'
+            f'<span class="hf-callout-title" style="font-size:{title_size}px;font-weight:{font_weight};color:{_esc(title_color)};">{_esc(text)}</span>'
+            f'{sub_html}'
+            f'</div></div></div>'
+        )
+        preset = resolve_text_preset(str(raw.get("anim") or ("swipe_down" if kind == "hook_title" else "swipe_up")))
+        span = t1 - t0
+        incoming = min(float(preset.in_dur), max(0.14, span * 0.32))
+        outgoing = min(float(preset.out_dur), max(0.12, span * 0.22))
+        target = json.dumps(f"#{oid}-in")
+        from_state = dict(preset.enter)
+        exit_state = {**dict(preset.exit), "duration": round(outgoing, 3), "ease": "power2.in"}
+        tweens.append(f"tl.set({target}, {{opacity: 0}}, 0);")
+        tweens.append(
+            f"tl.fromTo({target}, {json.dumps(from_state, sort_keys=True)}, "
+            f"{{opacity:1,x:0,y:0,scale:1,filter:'blur(0px)',duration:{_num(incoming)},ease:{json.dumps(preset.ease)},immediateRender:false}}, {_num(t0)});"
+        )
+        tweens.append(
+            f"tl.to({target}, {json.dumps(exit_state, sort_keys=True)}, {_num(max(t0 + incoming, t1 - outgoing))});"
+        )
+        tweens.append(f"tl.set({target}, {{opacity: 0}}, {_num(min(duration, t1 + 0.005))});")
+        accepted_windows.append((t0, t1))
+
+    return parts, tweens, accepted_windows
+
+
 def _caption_html(
     index: int,
     caption: Mapping[str, Any],
     *,
     style: Mapping[str, Any],
     emphasis_color: str,
+    max_end: float | None = None,
 ) -> tuple[str, dict[str, Any]]:
     t0 = float(caption.get("t0", 0.0))
     t1 = float(caption.get("t1", t0 + 0.5))
+    cap_dur = max(0.25, t1 - t0)
+    if max_end is not None:
+        cap_dur = min(cap_dur, max(0.12, float(max_end) - t0))
     words_raw = [w for w in _as_list(caption.get("words")) if isinstance(w, Mapping)]
     emphasis = [int(i) for i in _as_list(caption.get("emphasis")) if isinstance(i, (int, float))]
     if not words_raw:
@@ -595,7 +785,7 @@ def _caption_html(
         )
     html_out = (
         f'<div id="{gid}" class="clip hf-cap" data-start="{_num(t0)}" '
-        f'data-duration="{_num(max(0.25, t1 - t0))}" '
+        f'data-duration="{_num(cap_dur)}" '
         f'style="top:{y_center}px; transform:translateY(-50%); left:{zone.left}px; right:{CANVAS_W - zone.right}px;">'
         f'<div id="{gid}-in" class="hf-cap-inner" '
         f'style="font-size:{font_size}px; max-width:{max_width}px;'
@@ -606,7 +796,7 @@ def _caption_html(
     meta = {
         "id": gid,
         "start": round(t0, 3),
-        "duration": round(max(0.25, t1 - t0), 3),
+        "duration": round(cap_dur, 3),
         "words": word_meta,
         "emphasis": emphasis,
         "anim": str(caption.get("anim") or (style.get("anim") or {}).get("in") or "pop"),
@@ -830,11 +1020,11 @@ def build_edit_project(
     caption_parts: list[str] = []
     caption_meta: list[dict[str, Any]] = []
     colors = list((resolved_style.get("emphasis") or {}).get("colors") or ["#FFE600"])
-    for index, caption in enumerate(_as_list(edit.get("captions"))):
-        if not isinstance(caption, Mapping):
-            continue
+    clean_captions = _deoverlap_captions(_as_list(edit.get("captions")), duration)
+    for index, caption in enumerate(clean_captions):
         color = colors[index % len(colors)] if colors else "#FFE600"
-        part, meta = _caption_html(index, caption, style=resolved_style, emphasis_color=color)
+        next_t0 = float(clean_captions[index + 1]["t0"]) - _CAP_MIN_GAP_S if index + 1 < len(clean_captions) else duration
+        part, meta = _caption_html(index, caption, style=resolved_style, emphasis_color=color, max_end=next_t0)
         if part:
             caption_parts.append(part)
             caption_meta.append(meta)
@@ -1088,8 +1278,45 @@ def build_edit_project(
             f"tl.to({json.dumps(target)}, {json.dumps(exit_state, sort_keys=True)}, {_num(max(start + incoming, start + span - outgoing))});"
         )
 
+    # Director-planned hook/callout overlays plus optional V2 scene text nodes.
+    raw_overlays: list[Mapping[str, Any]] = [
+        o for o in (_as_list(edit.get("overlays")) + _as_list(overrides.get("director_overlays")))
+        if isinstance(o, Mapping)
+    ]
+    for node in _iter_scene_nodes(edit.get("scene")):
+        nkind = str(node.get("kind") or "")
+        if nkind == "text" and str(node.get("text") or "").strip():
+            tr = node.get("transform") if isinstance(node.get("transform"), Mapping) else {}
+            y_frac = float(tr.get("y", 0.14))
+            raw_overlays.append(
+                {
+                    "text": str(node.get("text")),
+                    "t0": float(node.get("t0", 0.0)),
+                    "t1": float(node.get("t1", duration)),
+                    "y_pct": max(11.0, min(48.0, y_frac * 100.0 if y_frac <= 1.0 else y_frac)),
+                    "kind": "hook_title" if float(node.get("t0", 0.0)) <= 1.0 else "beat_callout",
+                }
+            )
+        elif nkind in {"video", "image"} and node.get("src"):
+            nsrc = Path(str(node["src"])).expanduser()
+            if not nsrc.is_absolute() and not nsrc.is_file():
+                warnings.append(f"scene[{node.get('id', '?')}]: asset not found: {node['src']}")
+
+    overlay_parts, overlay_js, overlay_windows = _overlay_html_and_js(
+        raw_overlays,
+        resolved_style=resolved_style,
+        duration=duration,
+        hero_windows=hero_windows,
+    )
+    js.extend(overlay_js)
+
     from blocks.editorial import editorial_callouts
-    callout_html, callout_js = editorial_callouts(_as_list(edit.get("captions")), resolved_style, duration)
+    blocked_windows = list(hero_windows) + list(overlay_windows)
+    callout_captions = [
+        c for c in clean_captions
+        if not any(float(c["t0"]) < w1 and w0 < float(c["t1"]) for w0, w1 in blocked_windows)
+    ]
+    callout_html, callout_js = editorial_callouts(callout_captions, resolved_style, duration)
     caption_parts.append(callout_html)
     js.extend(callout_js)
 
@@ -1192,6 +1419,7 @@ def build_edit_project(
         LAYOUT_HTML="\n".join(layout_parts),
         HERO_HTML="\n".join(hero_parts),
         CUTOUT_HTML="\n".join(cutout_parts),
+        OVERLAY_HTML="\n".join(overlay_parts),
         CAPTION_HTML="\n".join(caption_parts),
         AUDIO_HTML="\n".join([audio_html, *sfx_html]),
         GSAP_SRC=gsap,

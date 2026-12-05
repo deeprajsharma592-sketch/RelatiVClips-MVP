@@ -166,6 +166,28 @@ class TaskStore:
             if task is None:
                 return None
             clips = await ClipRepository.get_by_task(session, task_id)
+            serialized_clips = []
+            if task.status == TaskStatus.COMPLETE:
+                from ..services.clip_storage import resolve_clip_urls
+
+                for clip in clips:
+                    c_dict = {
+                        column.name: getattr(clip, column.name)
+                        for column in clip.__table__.columns
+                        if column.name not in {"file_path", "created_at"}
+                    }
+                    resolved_url, resolved_thumb = resolve_clip_urls(
+                        clip.storage_key,
+                        clip.storage_url,
+                        clip.thumb_storage_url,
+                    )
+                    if resolved_url:
+                        c_dict["storage_url"] = resolved_url
+                        c_dict["download_url"] = resolved_url
+                    if resolved_thumb:
+                        c_dict["thumb_storage_url"] = resolved_thumb
+                        c_dict["thumbnail_url"] = resolved_thumb
+                    serialized_clips.append(c_dict)
             return {
                 "task_id": task.task_id,
                 "status": task.status,
@@ -176,12 +198,7 @@ class TaskStore:
                 "total_steps": 6,
                 "error": task.error,
                 "started_at": task.created_at.isoformat(),
-                "clips": [
-                    {column.name: getattr(clip, column.name)
-                     for column in clip.__table__.columns
-                     if column.name not in {"file_path", "created_at"}}
-                    for clip in clips
-                ] if task.status == TaskStatus.COMPLETE else [],
+                "clips": serialized_clips,
             }
 
     def update_task(self, task_id: str, **kwargs) -> Optional[dict]:
@@ -214,7 +231,8 @@ class TaskStore:
                 # text. Only persist milestones + progress at completion.
                 if is_milestone or kwargs.get("progress") == 100:
                     db_snapshot = {
-                        k: task[k] for k in (
+                        k: ([dict(c) for c in task[k]] if k == "clips" and isinstance(task[k], list) else task[k])
+                        for k in (
                             "status", "current_step", "step_number", "step_name",
                             "progress", "error", "clips",
                         )
@@ -227,46 +245,126 @@ class TaskStore:
             _run_async(self._db_update_task(task_id, db_snapshot))
         return updated_task
 
+    @staticmethod
+    def _build_clip_rows(task_id: str, clips: list[dict]) -> list[dict]:
+        clip_data = []
+        for clip in clips:
+            clip_id = clip.get("clip_id", "")
+            if not clip_id:
+                continue
+            hashtags = clip.get("hashtags", "")
+            if isinstance(hashtags, (list, tuple, set)):
+                hashtags = " ".join(str(tag) for tag in hashtags if tag)
+            elif hashtags is None:
+                hashtags = ""
+            raw_score = clip.get("story_score")
+            story_score = None
+            if isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool):
+                story_score = int(round(raw_score))
+            clip_data.append({
+                "clip_id": clip_id,
+                "task_id": task_id,
+                "start": clip.get("start", 0),
+                "end": clip.get("end", 0),
+                "duration_s": clip.get("duration_s", 0),
+                "caption": clip.get("caption", ""),
+                "viral_title": clip.get("viral_title", ""),
+                "hashtags": str(hashtags),
+                "file_path": clip.get("file_path", ""),
+                "file_size_mb": clip.get("file_size_mb", 0),
+                "story_score": story_score,
+                "storage_url": clip.get("storage_url"),
+                "thumb_storage_url": clip.get("thumb_storage_url"),
+                "storage_key": clip.get("storage_key"),
+                "caption_words": clip.get("caption_words"),
+                "caption_style": clip.get("caption_style"),
+                "caption_layout": clip.get("caption_layout"),
+                "subject_track": clip.get("subject_track"),
+            })
+        return clip_data
+
+    async def _persist_task_completion(
+        self,
+        task_id: str,
+        clips: list[dict],
+        task_kwargs: Optional[dict] = None,
+    ) -> list[dict]:
+        """Upload finished clips + thumbnails to cloud storage and persist to Postgres."""
+        from ..database.session import async_session
+        from ..database.repository import TaskRepository, ClipRepository
+        from ..services.clip_storage import is_clip_storage_configured, upload_clip_bundle
+
+        enriched_clips = [dict(c) for c in clips]
+        if enriched_clips and is_clip_storage_configured():
+            def _upload_all(items: list[dict]) -> list[dict]:
+                uploaded_items = []
+                for item in items:
+                    copy_item = dict(item)
+                    try:
+                        uploaded = upload_clip_bundle(copy_item, task_id=task_id)
+                        if uploaded.get("storage_url"):
+                            copy_item["storage_url"] = uploaded["storage_url"]
+                            copy_item["download_url"] = uploaded["storage_url"]
+                        if uploaded.get("thumb_storage_url"):
+                            copy_item["thumb_storage_url"] = uploaded["thumb_storage_url"]
+                            copy_item["thumbnail_url"] = uploaded["thumb_storage_url"]
+                        if uploaded.get("storage_key"):
+                            copy_item["storage_key"] = uploaded["storage_key"]
+                    except Exception as upload_exc:
+                        print(f"[ClipStorage] Failed uploading clip {copy_item.get('clip_id')}: {upload_exc}")
+                    uploaded_items.append(copy_item)
+                return uploaded_items
+
+            enriched_clips = await asyncio.to_thread(_upload_all, enriched_clips)
+
+            with self._lock:
+                task = self._tasks.get(task_id)
+                if task and isinstance(task.get("clips"), list):
+                    by_id = {c.get("clip_id"): c for c in enriched_clips if c.get("clip_id")}
+                    updated_mem_clips = []
+                    for mem_clip in task["clips"]:
+                        cid = mem_clip.get("clip_id")
+                        cloud = by_id.get(cid)
+                        if cloud:
+                            merged = dict(mem_clip)
+                            for field in (
+                                "storage_url",
+                                "thumb_storage_url",
+                                "storage_key",
+                                "download_url",
+                                "thumbnail_url",
+                            ):
+                                if cloud.get(field):
+                                    merged[field] = cloud[field]
+                            updated_mem_clips.append(merged)
+                        else:
+                            updated_mem_clips.append(mem_clip)
+                    task["clips"] = updated_mem_clips
+
+        clip_data = self._build_clip_rows(task_id, enriched_clips)
+        async with async_session() as session:
+            if task_kwargs:
+                await TaskRepository.update(session, task_id, **task_kwargs)
+            if clip_data:
+                await ClipRepository.bulk_create(session, clip_data)
+        return enriched_clips
+
     async def _db_update_task(self, task_id: str, data: dict):
         try:
             from ..database.session import async_session
-            from ..database.repository import TaskRepository, ClipRepository
+            from ..database.repository import TaskRepository
 
-            async with async_session() as session:
-                kwargs = {}
-                for key in ("status", "current_step", "step_number", "step_name", "progress", "error"):
-                    if key in data:
-                        kwargs[key] = data[key]
-                if kwargs:
+            kwargs = {}
+            for key in ("status", "current_step", "step_number", "step_name", "progress", "error"):
+                if key in data:
+                    kwargs[key] = data[key]
+
+            clips = data.get("clips", [])
+            if clips:
+                await self._persist_task_completion(task_id, clips, task_kwargs=kwargs or None)
+            elif kwargs:
+                async with async_session() as session:
                     await TaskRepository.update(session, task_id, **kwargs)
-
-                clips = data.get("clips", [])
-                if clips:
-                    clip_data = []
-                    for clip in clips:
-                        hashtags = clip.get("hashtags", "")
-                        if isinstance(hashtags, (list, tuple, set)):
-                            hashtags = " ".join(str(tag) for tag in hashtags if tag)
-                        elif hashtags is None:
-                            hashtags = ""
-                        clip_data.append({
-                            "clip_id": clip.get("clip_id", ""),
-                            "task_id": task_id,
-                            "start": clip.get("start", 0),
-                            "end": clip.get("end", 0),
-                            "duration_s": clip.get("duration_s", 0),
-                            "caption": clip.get("caption", ""),
-                            "viral_title": clip.get("viral_title", ""),
-                            "hashtags": str(hashtags),
-                            "file_path": clip.get("file_path", ""),
-                            "file_size_mb": clip.get("file_size_mb", 0),
-                            "caption_words": clip.get("caption_words"),
-                            "caption_style": clip.get("caption_style"),
-                            "caption_layout": clip.get("caption_layout"),
-                            "subject_track": clip.get("subject_track"),
-                        })
-                    if clip_data:
-                        await ClipRepository.bulk_create(session, clip_data)
         except Exception as e:
             print(f"[DB] Failed to update task {task_id}: {e}")
 

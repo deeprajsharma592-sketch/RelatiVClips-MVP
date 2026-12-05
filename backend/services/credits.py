@@ -2,7 +2,8 @@
 
 Pricing:
   * generation: 200 credits per requested/output clip
-  * remake: 400-credit fee + 200 credits per requested/output clip
+  * editing polish (optional): +100 credits per requested/output clip
+  * remake: 400-credit fee + 200 credits per requested/output clip (+100 if editing enabled)
 
 Jobs reserve the maximum charge before compute starts. Completion refunds any
 unused per-clip reservation; failure refunds the complete reservation.
@@ -18,18 +19,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database.models import CreditTransactionModel, UserModel
 from ..utils.admin_access import is_admin_email
-from .entitlements import CLIP_CREDIT_COST, ONBOARDING_CREDITS, REMAKE_BASE_CREDITS
+from .entitlements import (
+    CLIP_CREDIT_COST,
+    EDIT_POLISH_CREDITS,
+    ONBOARDING_CREDITS,
+    REMAKE_BASE_CREDITS,
+)
 
 
 STARTER_CREDITS = ONBOARDING_CREDITS
 CREDITS_PER_CLIP = CLIP_CREDIT_COST
+EDITING_CREDITS_PER_CLIP = EDIT_POLISH_CREDITS
 REMAKE_FEE = REMAKE_BASE_CREDITS
 
 
-def calculate_credit_cost(clip_count: int, *, is_remake: bool = False) -> int:
+def calculate_credit_cost(
+    clip_count: int,
+    *,
+    is_remake: bool = False,
+    enable_editing: bool = False,
+) -> int:
     if clip_count < 1 or clip_count > 4:
         raise ValueError("clip_count must be between 1 and 4")
-    return clip_count * CREDITS_PER_CLIP + (REMAKE_FEE if is_remake else 0)
+    per_clip = CREDITS_PER_CLIP + (EDIT_POLISH_CREDITS if enable_editing else 0)
+    return clip_count * per_clip + (REMAKE_FEE if is_remake else 0)
 
 
 @dataclass(frozen=True)
@@ -40,6 +53,7 @@ class CreditReservation:
     requested_clips: int
     is_remake: bool
     balance_after: int
+    enable_editing: bool = False
 
 
 async def _existing(session: AsyncSession, reference_id: str) -> CreditTransactionModel | None:
@@ -55,12 +69,23 @@ async def reserve_for_job(
     task_id: str,
     clip_count: int,
     is_remake: bool = False,
+    enable_editing: bool = False,
 ) -> CreditReservation:
-    cost = calculate_credit_cost(clip_count, is_remake=is_remake)
+    cost = calculate_credit_cost(clip_count, is_remake=is_remake, enable_editing=enable_editing)
     reference = f"task:{task_id}:reserve"
     prior = await _existing(session, reference)
     if prior:
-        return CreditReservation(user_id, task_id, -prior.amount, clip_count, is_remake, prior.balance_after)
+        prior_details = prior.details or {}
+        prior_editing = bool(prior_details.get("enable_editing", enable_editing))
+        return CreditReservation(
+            user_id,
+            task_id,
+            -prior.amount,
+            clip_count,
+            is_remake,
+            prior.balance_after,
+            enable_editing=prior_editing,
+        )
 
     user = (await session.execute(
         select(UserModel).where(UserModel.id == user_id).with_for_update()
@@ -70,7 +95,15 @@ async def reserve_for_job(
     # Founder access must not depend on a migration having already populated
     # ``users.is_admin``. The server-owned allowlist is authoritative too.
     if user.is_admin or is_admin_email(user.email):
-        return CreditReservation(user.id, task_id, 0, clip_count, is_remake, user.credit_balance)
+        return CreditReservation(
+            user.id,
+            task_id,
+            0,
+            clip_count,
+            is_remake,
+            user.credit_balance,
+            enable_editing=enable_editing,
+        )
     # Keep paid credits auditable after cancellation, but do not let an ended
     # paid subscription continue consuming them. Free/onboarding users have a
     # null Polar status and are intentionally unaffected by this guard.
@@ -104,10 +137,23 @@ async def reserve_for_job(
         balance_after=user.credit_balance,
         kind="remake_reservation" if is_remake else "generation_reservation",
         reference_id=reference,
-        details={"task_id": task_id, "requested_clips": clip_count, "is_remake": is_remake},
+        details={
+            "task_id": task_id,
+            "requested_clips": clip_count,
+            "is_remake": is_remake,
+            "enable_editing": enable_editing,
+        },
     ))
     await session.commit()
-    return CreditReservation(user.id, task_id, cost, clip_count, is_remake, user.credit_balance)
+    return CreditReservation(
+        user.id,
+        task_id,
+        cost,
+        clip_count,
+        is_remake,
+        user.credit_balance,
+        enable_editing=enable_editing,
+    )
 
 
 async def settle_job(
@@ -130,7 +176,9 @@ async def settle_job(
         return 0
 
     actual = 0 if failed or output_clips <= 0 else calculate_credit_cost(
-        output_clips, is_remake=reservation.is_remake
+        output_clips,
+        is_remake=reservation.is_remake,
+        enable_editing=reservation.enable_editing,
     )
     actual = min(actual, reservation.reserved)
     refund = reservation.reserved - actual
@@ -147,6 +195,7 @@ async def settle_job(
             "charged": actual,
             "refunded": refund,
             "is_remake": reservation.is_remake,
+            "enable_editing": reservation.enable_editing,
         },
     ))
     await session.commit()

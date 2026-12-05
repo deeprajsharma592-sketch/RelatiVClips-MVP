@@ -20,7 +20,12 @@ from typing import Awaitable, Callable, Dict, Optional, Tuple
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..database.models import TaskModel, TaskStatus as DBTaskStatus
+from ..database.models import (
+    CreditTransactionModel,
+    TaskModel,
+    TaskStatus as DBTaskStatus,
+)
+from ..services.credits import CreditReservation, settle_job
 from .task_store import TaskStatus, task_store
 
 logger = logging.getLogger("relativ.queue")
@@ -140,6 +145,67 @@ class FCFSTaskQueue:
 fcfs_queue = FCFSTaskQueue(max_concurrent=max(1, int(os.getenv("PIPELINE_MAX_CONCURRENT", "2"))))
 
 
+async def _refund_stale_task_reservations(
+    session: AsyncSession,
+    stale_task_ids: list[str],
+) -> int:
+    """Refund unsettled credit reservations for orphaned tasks marked failed."""
+    if not stale_task_ids:
+        return 0
+
+    reserve_refs = [f"task:{task_id}:reserve" for task_id in stale_task_ids]
+    settle_refs = [f"task:{task_id}:settle" for task_id in stale_task_ids]
+    tx_result = await session.execute(
+        select(CreditTransactionModel).where(
+            CreditTransactionModel.reference_id.in_(reserve_refs + settle_refs)
+        )
+    )
+    tx_rows = [
+        tx
+        for tx in tx_result.scalars().all()
+        if isinstance(tx, CreditTransactionModel)
+    ]
+    if not tx_rows:
+        return 0
+
+    by_ref = {tx.reference_id: tx for tx in tx_rows}
+    # Snapshot plain values before settle_job commits so subsequent iterations
+    # never touch expired ORM attributes when expire_on_commit=True.
+    pending_refunds: list[CreditReservation] = []
+    for task_id in stale_task_ids:
+        reserve_tx = by_ref.get(f"task:{task_id}:reserve")
+        settle_tx = by_ref.get(f"task:{task_id}:settle")
+        if reserve_tx is None or settle_tx is not None:
+            continue
+        reserved_amount = -int(reserve_tx.amount or 0)
+        if reserved_amount <= 0:
+            continue
+        details = reserve_tx.details or {}
+        pending_refunds.append(
+            CreditReservation(
+                user_id=str(reserve_tx.user_id),
+                task_id=task_id,
+                reserved=reserved_amount,
+                requested_clips=int(details.get("requested_clips") or 1),
+                is_remake=bool(details.get("is_remake", False)),
+                balance_after=int(reserve_tx.balance_after),
+                enable_editing=bool(details.get("enable_editing", False)),
+            )
+        )
+
+    refunded = 0
+    for reservation in pending_refunds:
+        try:
+            await settle_job(session, reservation, output_clips=0, failed=True)
+            refunded += 1
+        except Exception as exc:
+            logger.error(
+                f"[QueueReconcile] Failed to refund reservation for task {reservation.task_id}: {exc}",
+                exc_info=True,
+            )
+    return refunded
+
+
 async def reconcile_stale_tasks(
     session: AsyncSession,
     user_id: Optional[str] = None,
@@ -168,6 +234,7 @@ async def reconcile_stale_tasks(
     now = datetime.now()
     cutoff = now - timedelta(seconds=stale_after_seconds)
     cleaned = 0
+    stale_task_ids: list[str] = []
 
     for row in rows:
         if user_id is None:
@@ -193,10 +260,15 @@ async def reconcile_stale_tasks(
                 else "Previous job timed out or was interrupted"
             )
             row.updated_at = now
+            stale_task_ids.append(row.task_id)
             cleaned += 1
 
     if cleaned > 0:
+        refunded = await _refund_stale_task_reservations(session, stale_task_ids)
         await session.commit()
-        logger.info(f"[QueueReconcile] Marked {cleaned} orphaned task(s) as failed (user_id={user_id})")
+        logger.info(
+            f"[QueueReconcile] Marked {cleaned} orphaned task(s) as failed "
+            f"(user_id={user_id}, refunded={refunded})"
+        )
 
     return cleaned

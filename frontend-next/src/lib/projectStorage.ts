@@ -1,10 +1,19 @@
 import type { Clip } from "@/types";
+import { apiPath } from "./apiBase";
+
+export interface CloudClipFields {
+  storage_url?: string | null;
+  thumb_storage_url?: string | null;
+  storage_key?: string | null;
+}
+
+export type VaultClip = Clip & CloudClipFields;
 
 export interface StoredProject {
   id: string;
   title: string;
   createdAt: number;
-  expiresAt: number; // 7-day TTL
+  expiresAt: number; // 7-day local TTL (cloud-backed vault projects persist across restarts)
   status: "processing" | "ready" | "failed";
   progress?: number;
   taskId?: string;
@@ -14,6 +23,64 @@ export interface StoredProject {
 
 const STORAGE_KEY = "relativ_studio_projects_v2";
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isHttpUrl(value: unknown): value is string {
+  return typeof value === "string" && /^https?:\/\//i.test(value.trim());
+}
+
+export function getClipCloudUrl(clip?: Clip | null): string | undefined {
+  if (!clip) return undefined;
+  const vaultClip = clip as VaultClip;
+  if (isHttpUrl(vaultClip.storage_url)) return vaultClip.storage_url.trim();
+  if (isHttpUrl(clip.download_url)) return clip.download_url.trim();
+  return undefined;
+}
+
+export function getClipCloudThumbnailUrl(clip?: Clip | null): string | undefined {
+  if (!clip) return undefined;
+  const vaultClip = clip as VaultClip;
+  if (isHttpUrl(vaultClip.thumb_storage_url)) return vaultClip.thumb_storage_url.trim();
+  if (isHttpUrl(clip.thumbnail_url)) return clip.thumbnail_url.trim();
+  return undefined;
+}
+
+export function normalizeVaultClip(raw: Record<string, any>): VaultClip {
+  const storageUrl = typeof raw.storage_url === "string" && raw.storage_url.trim()
+    ? raw.storage_url.trim()
+    : undefined;
+  const thumbStorageUrl = typeof raw.thumb_storage_url === "string" && raw.thumb_storage_url.trim()
+    ? raw.thumb_storage_url.trim()
+    : undefined;
+  const storageKey = typeof raw.storage_key === "string" && raw.storage_key.trim()
+    ? raw.storage_key.trim()
+    : undefined;
+
+  const downloadUrl = isHttpUrl(storageUrl)
+    ? storageUrl
+    : typeof raw.download_url === "string" && raw.download_url.trim()
+    ? raw.download_url.trim()
+    : raw.clip_id
+    ? `/download/${raw.clip_id}`
+    : undefined;
+
+  const thumbnailUrl = isHttpUrl(thumbStorageUrl)
+    ? thumbStorageUrl
+    : typeof raw.thumbnail_url === "string" && raw.thumbnail_url.trim()
+    ? raw.thumbnail_url.trim()
+    : raw.clip_id
+    ? `/thumbnail/${raw.clip_id}`
+    : undefined;
+
+  return {
+    ...(raw as Clip),
+    file_path: typeof raw.file_path === "string" ? raw.file_path : "",
+    ...(storageUrl ? { storage_url: storageUrl } : {}),
+    ...(thumbStorageUrl ? { thumb_storage_url: thumbStorageUrl } : {}),
+    ...(storageKey ? { storage_key: storageKey } : {}),
+    ...(downloadUrl ? { download_url: downloadUrl } : {}),
+    ...(thumbnailUrl ? { thumbnail_url: thumbnailUrl } : {}),
+  };
+}
 
 export function formatProjectTitle(title?: string): string {
   if (!title || !title.trim() || title === "My Clips Project") {
@@ -52,7 +119,11 @@ export function getStoredProjects(): StoredProject[] {
         const expiresAt = typeof p.expiresAt === "number" && !isNaN(p.expiresAt) ? p.expiresAt : now + RETENTION_MS;
         const status = p.status === "ready" || p.status === "failed" ? p.status : "processing";
         const progress = typeof p.progress === "number" ? p.progress : 100;
-        const clips = Array.isArray(p.clips) ? p.clips.filter((c: any) => c && typeof c === "object") : [];
+        const clips = Array.isArray(p.clips)
+          ? p.clips
+              .filter((c: any) => c && typeof c === "object")
+              .map((c: Record<string, any>) => normalizeVaultClip(c))
+          : [];
 
         return {
           id,
@@ -68,7 +139,7 @@ export function getStoredProjects(): StoredProject[] {
       })
       .filter(
         (p) =>
-          p.expiresAt > now &&
+          (p.expiresAt > now || p.clips.some((c) => Boolean(getClipCloudUrl(c)))) &&
           (p.clips.length > 0 || (p.status === "processing" && now - p.createdAt < 30 * 60 * 1000)) &&
           !p.id.startsWith("proj-demo-") &&
           !p.title.toLowerCase().includes("joe rogan") &&
@@ -102,10 +173,13 @@ export function getStoredProjects(): StoredProject[] {
 export function saveProject(project: StoredProject): void {
   if (typeof window === "undefined" || !project) return;
   try {
+    const normalizedClips = Array.isArray(project.clips)
+      ? project.clips.map((c) => normalizeVaultClip(c as Record<string, any>))
+      : [];
     const safeProject: StoredProject = {
       ...project,
       title: project.title || "Short Form Video",
-      clips: Array.isArray(project.clips) ? project.clips : [],
+      clips: normalizedClips,
       createdAt: project.createdAt || Date.now(),
       expiresAt: project.expiresAt || Date.now() + RETENTION_MS,
     };
@@ -165,7 +239,9 @@ export function updateProjectStatus(
     if (target) {
       target.status = status;
       target.progress = progress;
-      target.clips = Array.isArray(clips) ? clips : [];
+      target.clips = Array.isArray(clips)
+        ? clips.map((c) => normalizeVaultClip(c as Record<string, any>))
+        : [];
       saveProject(target);
     }
   } catch {}
@@ -234,4 +310,205 @@ export async function resolveYouTubeVideoTitles(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+function isUnresolvedTitle(title?: string): boolean {
+  if (!title || !title.trim()) return true;
+  const trimmed = title.trim();
+  if (
+    trimmed === "Youtube Video" ||
+    trimmed === "Short Form Video" ||
+    trimmed === "Uploaded Video" ||
+    trimmed === "My Clips Project"
+  ) {
+    return true;
+  }
+  return (
+    /^Youtube Video\s*:\s*"[A-Za-z0-9_-]{11}"$/i.test(trimmed) ||
+    /^YouTube video\s*[·•-]\s*[A-Za-z0-9_-]{11}$/i.test(trimmed)
+  );
+}
+
+function mergeClipLists(localClips: Clip[], serverClips: Clip[]): Clip[] {
+  const byId = new Map<string, VaultClip>();
+  const extra: VaultClip[] = [];
+
+  for (const clip of localClips) {
+    const normalized = normalizeVaultClip(clip as unknown as Record<string, unknown>);
+    if (normalized.clip_id) {
+      byId.set(normalized.clip_id, normalized);
+    } else {
+      extra.push(normalized);
+    }
+  }
+
+  const mergedOrder: VaultClip[] = [];
+  const seenIds = new Set<string>();
+  for (const clip of serverClips) {
+    const serverNorm = normalizeVaultClip(clip as unknown as Record<string, unknown>);
+    const cid = serverNorm.clip_id;
+    const localNorm = cid ? byId.get(cid) : undefined;
+    const combined = localNorm
+      ? normalizeVaultClip({
+          ...localNorm,
+          ...serverNorm,
+          storage_url: serverNorm.storage_url || localNorm.storage_url,
+          thumb_storage_url: serverNorm.thumb_storage_url || localNorm.thumb_storage_url,
+          storage_key: serverNorm.storage_key || localNorm.storage_key,
+        })
+      : serverNorm;
+    if (cid) seenIds.add(cid);
+    mergedOrder.push(combined);
+  }
+
+  for (const [cid, localNorm] of byId.entries()) {
+    if (!seenIds.has(cid)) {
+      mergedOrder.push(localNorm);
+    }
+  }
+
+  return [...mergedOrder, ...extra];
+}
+
+function normalizeServerVaultProject(raw: unknown): StoredProject | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  const taskId = typeof item.task_id === "string" && item.task_id.trim()
+    ? item.task_id.trim()
+    : undefined;
+  const id = typeof item.id === "string" && item.id.trim()
+    ? item.id.trim()
+    : taskId
+    ? `task-${taskId}`
+    : `proj-${Math.random().toString(36).slice(2, 9)}`;
+  const now = Date.now();
+  const createdAt =
+    typeof item.created_at_ms === "number" && !isNaN(item.created_at_ms)
+      ? item.created_at_ms
+      : typeof item.created_at === "string" && !isNaN(Date.parse(item.created_at))
+      ? Date.parse(item.created_at)
+      : now;
+  const clips = Array.isArray(item.clips)
+    ? item.clips
+        .filter((c: unknown): c is Record<string, unknown> => Boolean(c && typeof c === "object"))
+        .map((c) => normalizeVaultClip(c))
+    : [];
+  const status: StoredProject["status"] =
+    item.status === "ready" || item.status === "failed" ? item.status : "processing";
+  const hasCloudClips = clips.some((c) => Boolean(getClipCloudUrl(c)));
+  const expiresAt = hasCloudClips
+    ? Math.max(createdAt + RETENTION_MS, now + RETENTION_MS)
+    : createdAt + RETENTION_MS;
+  const firstClipThumb = clips.map((c) => getClipCloudThumbnailUrl(c)).find(Boolean);
+
+  return {
+    id,
+    title: formatProjectTitle(typeof item.title === "string" ? item.title : undefined),
+    createdAt,
+    expiresAt,
+    status,
+    progress: typeof item.progress === "number" ? item.progress : status === "ready" ? 100 : 0,
+    taskId,
+    sourceThumbnailUrl:
+      typeof item.source_thumbnail_url === "string" && item.source_thumbnail_url.trim()
+        ? item.source_thumbnail_url.trim()
+        : firstClipThumb,
+    clips,
+  };
+}
+
+export function mergeVaultProjects(
+  localProjects: StoredProject[],
+  serverProjects: StoredProject[],
+): StoredProject[] {
+  const byTaskId = new Map<string, StoredProject>();
+  const withoutTaskId = new Map<string, StoredProject>();
+
+  for (const local of localProjects) {
+    if (local.taskId) {
+      byTaskId.set(local.taskId, local);
+    } else {
+      withoutTaskId.set(local.id, local);
+    }
+  }
+
+  for (const server of serverProjects) {
+    const key = server.taskId;
+    const existing = key ? byTaskId.get(key) : withoutTaskId.get(server.id);
+    if (!existing) {
+      if (key) {
+        byTaskId.set(key, server);
+      } else {
+        withoutTaskId.set(server.id, server);
+      }
+      continue;
+    }
+
+    const mergedClips = mergeClipLists(existing.clips || [], server.clips || []);
+    const mergedTitle = !isUnresolvedTitle(existing.title)
+      ? existing.title
+      : !isUnresolvedTitle(server.title)
+      ? server.title
+      : existing.title || server.title;
+    const mergedSourceThumb =
+      (isHttpUrl(server.sourceThumbnailUrl) ? server.sourceThumbnailUrl : undefined) ||
+      (isHttpUrl(existing.sourceThumbnailUrl) ? existing.sourceThumbnailUrl : undefined) ||
+      server.sourceThumbnailUrl ||
+      existing.sourceThumbnailUrl;
+    const mergedStatus: StoredProject["status"] =
+      mergedClips.length > 0 && (server.status === "ready" || existing.status === "ready")
+        ? "ready"
+        : server.status;
+
+    const mergedProject: StoredProject = {
+      ...existing,
+      title: mergedTitle,
+      status: mergedStatus,
+      progress: mergedStatus === "ready" ? 100 : Math.max(existing.progress || 0, server.progress || 0),
+      sourceThumbnailUrl: mergedSourceThumb,
+      expiresAt: Math.max(existing.expiresAt, server.expiresAt),
+      clips: mergedClips,
+    };
+
+    if (key) {
+      byTaskId.set(key, mergedProject);
+    } else {
+      withoutTaskId.set(existing.id, mergedProject);
+    }
+  }
+
+  return [...byTaskId.values(), ...withoutTaskId.values()].sort(
+    (a, b) => b.createdAt - a.createdAt,
+  );
+}
+
+export async function fetchVaultProjects(): Promise<StoredProject[] | null> {
+  if (typeof window === "undefined") return null;
+  try {
+    const res = await fetch(apiPath("/api/v1/vault"), {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const items = Array.isArray(data?.projects) ? data.projects : [];
+    return items
+      .map((item: unknown) => normalizeServerVaultProject(item))
+      .filter((item: StoredProject | null): item is StoredProject => item !== null);
+  } catch {
+    return null;
+  }
+}
+
+export async function syncVaultProjects(): Promise<StoredProject[]> {
+  const local = getStoredProjects();
+  if (typeof window === "undefined") return local;
+  const server = await fetchVaultProjects();
+  if (server === null) return local;
+
+  const merged = mergeVaultProjects(local, server);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+  } catch {}
+  return merged;
 }

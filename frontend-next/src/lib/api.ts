@@ -15,6 +15,7 @@ import {
   setNewPassword,
   resendSignupVerification,
   me as getCurrentUser,
+  updateCachedCreditBalance,
 } from "./auth";
 import { getSupabaseBrowserClient } from "./supabase/client";
 
@@ -61,6 +62,7 @@ export async function remakeClip(clipId: string, payload: ClipRemakePayload) {
     throw new Error((typeof detail === "string" ? detail : detail?.message) || data?.error || `Render failed (HTTP ${response.status})`);
   }
   if (typeof window !== "undefined" && typeof data.credits_remaining === "number") {
+    updateCachedCreditBalance(data.credits_remaining);
     window.dispatchEvent(new CustomEvent("relativ:credits-updated", { detail: { balance: data.credits_remaining } }));
   }
   return data;
@@ -74,13 +76,16 @@ export async function submitYouTubeUrl(
     captionStyle?: Record<string, unknown>;
     tailBufferSeconds?: number;
     thumbnailOutroSeconds?: number;
+    enableEditing?: boolean;
   }
 ): Promise<ProcessInitResponse> {
+  const enableEditing = options?.enableEditing ?? true;
   const res = await fetch(apiPath("/api/v1/process/youtube"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       url,
+      enable_editing: enableEditing,
       ...(options?.clipCount ? { clip_count: options.clipCount } : {}),
       ...(options?.isRemake ? { is_remake: true } : {}),
       ...(options?.captionStyle ? { caption_style: options.captionStyle, caption_font: options.captionStyle.preset } : {}),
@@ -108,6 +113,9 @@ export async function submitYouTubeUrl(
     creditsRemaining: data.credits_remaining,
   };
   if (typeof window !== "undefined") {
+    if (typeof data.credits_remaining === "number") {
+      updateCachedCreditBalance(data.credits_remaining);
+    }
     window.dispatchEvent(new CustomEvent("relativ:credits-updated", {
       detail: { balance: data.credits_remaining },
     }));
@@ -119,6 +127,7 @@ export interface CreditSummary {
   balance: number;
   starter_credits: number;
   credits_per_clip: number;
+  edit_polish_credits?: number;
   remake_fee: number;
   transactions: Array<{
     id: string;
@@ -135,7 +144,14 @@ export async function fetchCredits(): Promise<CreditSummary> {
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Could not load credits (HTTP ${res.status})`);
-  return res.json();
+  const summary = (await res.json()) as CreditSummary;
+  if (typeof window !== "undefined" && typeof summary.balance === "number") {
+    updateCachedCreditBalance(summary.balance);
+    window.dispatchEvent(new CustomEvent("relativ:credits-updated", {
+      detail: { balance: summary.balance },
+    }));
+  }
+  return summary;
 }
 
 export async function uploadVideoFile(

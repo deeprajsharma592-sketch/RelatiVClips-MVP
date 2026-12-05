@@ -315,6 +315,27 @@ def _score_skill(skill: EditingSkill, ctx: Mapping[str, Any]) -> SkillMatch:
             score += 0.15
             reasons.append("measured visual motion suits clean editorial framing")
 
+    elif skill.name == "podcast_educational":
+        podcast_tags = {
+            "podcast",
+            "podcasts",
+            "educational",
+            "education",
+            "interview",
+            "banter",
+            "host_guest",
+            "insights",
+        }
+        if max_subject_count >= 2 or "multi_speaker" in all_tags:
+            score += 0.35
+            reasons.append("multi-speaker conversation suited for podcast framing")
+        if speech_ratio >= 0.55 and (
+            (all_tags & podcast_tags)
+            or (numeric_hits >= 1 and (max_subject_count >= 2 or has_valley_to_peak))
+        ):
+            score += 0.35
+            reasons.append("conversational or insight-driven speech suited for podcast/educational framing")
+
     if not reasons:
         reasons.append("default baseline weight")
 

@@ -57,6 +57,9 @@ import {
   clearAllStoredProjects,
   formatProjectTitle,
   resolveYouTubeVideoTitles,
+  syncVaultProjects,
+  getClipCloudUrl,
+  getClipCloudThumbnailUrl,
   type StoredProject,
 } from "@/lib/projectStorage";
 import { getYouTubeThumbnail } from "@/lib/youtube";
@@ -74,6 +77,7 @@ function DashboardContent() {
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
+  const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
   const tabParam = searchParams.get("tab") as StudioTab | "edit-studio" | null;
 
@@ -115,11 +119,18 @@ function DashboardContent() {
   }, [paymentSucceeded, refreshUser]);
 
   useEffect(() => {
+    let active = true;
     setProjects(getStoredProjects());
-    void resolveYouTubeVideoTitles().then((updated) => {
-      if (updated) setProjects(getStoredProjects());
+    void syncVaultProjects().then(async (synced) => {
+      if (!active) return;
+      setProjects(synced);
+      const updated = await resolveYouTubeVideoTitles();
+      if (active && updated) setProjects(getStoredProjects());
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   const refreshProjects = () => setProjects(getStoredProjects());
 
@@ -227,6 +238,9 @@ function DashboardContent() {
             updateProjectStatus(newProj.id, "ready", status.clips, 100);
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
+            window.setTimeout(() => {
+              void syncVaultProjects().then((synced) => setProjects(synced));
+            }, 3000);
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
             if (pollInterval) clearInterval(pollInterval);
@@ -289,11 +303,13 @@ function DashboardContent() {
             return;
           }
           const parsedClipCount = clipCountParam ? Math.min(4, Math.max(1, Number(clipCountParam) || 2)) : undefined;
+          const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
           const init = await submitYouTubeUrl(urlParam, {
             clipCount: parsedClipCount,
             captionStyle,
             tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
             thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
+            enableEditing,
           });
           if (!isMounted) return;
           if (init.taskId) {
@@ -330,7 +346,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [router, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam]);
+  }, [router, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam]);
 
   // Elapsed timer when generation is active
   useEffect(() => {
@@ -363,18 +379,30 @@ function DashboardContent() {
   const executeDownload = async (clip: Clip) => {
     const clipId = clip.clip_id;
     if (!clipId) return;
+    const cloudUrl = getClipCloudUrl(clip);
     let downloadHref: string;
     try {
-      // Signed ticket → MP4 streams straight from the backend, not via Vercel.
-      downloadHref = await getDirectMediaUrl(clipId, true);
+      // Signed ticket → MP4 streams straight from the backend or refreshed R2 URL.
+      // Cap ticket wait when a durable cloud URL is already cached so offline LOQ doesn't stall.
+      const ticketPromise = getDirectMediaUrl(clipId, true);
+      downloadHref = cloudUrl
+        ? await Promise.race([
+            ticketPromise,
+            new Promise<string>((_, reject) =>
+              window.setTimeout(() => reject(new Error("Ticket timeout")), 3500)
+            ),
+          ])
+        : await ticketPromise;
     } catch {
-      downloadHref = clip.download_url
-        ? clip.download_url.startsWith("http")
-          ? clip.download_url
-          : apiPath(clip.download_url)
-        : clip.file_path && clip.file_path.startsWith("http")
-        ? clip.file_path
-        : apiPath(`/download/${clip.clip_id}`);
+      downloadHref =
+        cloudUrl ||
+        (clip.download_url
+          ? clip.download_url.startsWith("http")
+            ? clip.download_url
+            : apiPath(clip.download_url)
+          : clip.file_path && clip.file_path.startsWith("http")
+          ? clip.file_path
+          : apiPath(`/download/${clip.clip_id}`));
     }
     const a = document.createElement("a");
     a.href = downloadHref;
@@ -478,7 +506,7 @@ function DashboardContent() {
                 }}
                 onSubmitUrl={(u, config) => {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
-                  const finishQuery = `&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}`;
+                  const finishQuery = `&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}`;
                   router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
@@ -490,6 +518,7 @@ function DashboardContent() {
                   <VideoProcessingView
                     thumbnailUrl={
                       getYouTubeThumbnail(urlParam) ||
+                      getClipCloudThumbnailUrl(activeProject?.clips?.[0]) ||
                       activeProject?.clips?.[0]?.thumbnail_url ||
                       null
                     }
@@ -611,7 +640,7 @@ function DashboardContent() {
                 (p.clips || []).map((c, idx) => ({
                   id: c.clip_id || `${p.id}-${idx}`,
                   title: c.viral_title || c.caption || `${p.title} #${idx + 1}`,
-                  videoUrl: c.download_url || "",
+                  videoUrl: getClipCloudUrl(c) || c.download_url || "",
                 }))
               )}
             />

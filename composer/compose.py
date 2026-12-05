@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -116,6 +117,215 @@ def _base_project_files(project_dir: Path, clip_id: str) -> None:
     )
 
 
+_CAP_MIN_GROUP_DUR = 0.14
+_CAP_GROUP_GAP = 0.01
+_CAP_MERGE_MAX_WORDS = 4
+_CAP_MERGE_MAX_CHARS = 28
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _sanitize_word_timings(words: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Return sorted, strictly non-overlapping word timings."""
+    cleaned: list[dict[str, Any]] = []
+    for raw in sorted(words, key=lambda w: (float(w.get("start", 0.0)), float(w.get("end", 0.0)))):
+        text = str(raw.get("w") or raw.get("word") or raw.get("text") or "").strip()
+        if not text:
+            continue
+        start = round(max(0.0, float(raw.get("start", 0.0))), 3)
+        end = round(float(raw.get("end", start + 0.2)), 3)
+        if end <= start:
+            end = round(start + 0.05, 3)
+        if cleaned:
+            prev = cleaned[-1]
+            if start < prev["end"]:
+                if start > prev["start"] + 0.02:
+                    prev["end"] = start
+                else:
+                    start = prev["end"]
+                    end = round(max(start + 0.04, end), 3)
+        cleaned.append({"w": text, "start": start, "end": end})
+    return [w for w in cleaned if w["end"] > w["start"]]
+
+
+def _span_plain_text(span_html: str) -> str:
+    return html.unescape(_TAG_RE.sub("", span_html)).strip()
+
+
+def _deoverlap_caption_block(
+    result: blocks.BlockResult,
+    *,
+    effect_end: float,
+    min_start: float = 0.0,
+) -> blocks.BlockResult:
+    """Guarantee consecutive caption groups in hyperframes_edl never overlap."""
+    raw_groups = list((result.meta or {}).get("groups") or [])
+    if not raw_groups:
+        return result
+
+    groups: list[dict[str, Any]] = [json.loads(json.dumps(g)) for g in raw_groups]
+    raw_html = result.html or ""
+    style_prefix = ""
+    body_html = raw_html
+    first_div = raw_html.find("<div")
+    if first_div > 0:
+        style_prefix = raw_html[:first_div].rstrip()
+        body_html = raw_html[first_div:]
+
+    # Parse per-group outer blocks rendered by blocks.registry._render_captions.
+    group_divs: dict[str, str] = {}
+    group_spans: dict[str, list[str]] = {}
+    for g in groups:
+        gid = str(g.get("id") or "")
+        if not gid:
+            continue
+        pat = re.compile(
+            rf'(<div\s+id="{re.escape(gid)}"(?=\s|>)[^>]*>.*?</div>\s*</div>)',
+            re.DOTALL,
+        )
+        m = pat.search(body_html)
+        if m:
+            div_html = m.group(1)
+            group_divs[gid] = div_html
+            group_spans[gid] = re.findall(r"<span\b[^>]*>.*?</span>", div_html, re.DOTALL)
+
+    can_merge_html = len(group_divs) == len(groups) and all(
+        group_spans.get(str(g.get("id"))) for g in groups
+    )
+
+    # Step 1: Coalesce ultra-short consecutive chunks that would collide under
+    # the 0.14s minimum display window so rapid words remain readable without ghosting.
+    if can_merge_html and len(groups) > 1:
+        merged: list[dict[str, Any]] = [groups[0]]
+        for nxt in groups[1:]:
+            cur = merged[-1]
+            cur_id = str(cur["id"])
+            nxt_id = str(nxt["id"])
+            cur_words = list(cur.get("words") or [])
+            nxt_words = list(nxt.get("words") or [])
+            cur_text = " ".join(_span_plain_text(s) for s in group_spans[cur_id])
+            nxt_text = " ".join(_span_plain_text(s) for s in group_spans[nxt_id])
+            combined_text = f"{cur_text} {nxt_text}".strip()
+            tight_gap = (float(nxt["start"]) - float(cur["start"])) < (
+                _CAP_MIN_GROUP_DUR + _CAP_GROUP_GAP
+            )
+            if (
+                tight_gap
+                and len(cur_words) + len(nxt_words) <= _CAP_MERGE_MAX_WORDS
+                and len(combined_text) <= _CAP_MERGE_MAX_CHARS
+            ):
+                offset = len(cur_words)
+                cur_words.extend(nxt_words)
+                cur["words"] = cur_words
+                cur_emph = list(cur.get("emphasis") or [])
+                for idx in nxt.get("emphasis") or []:
+                    shifted = int(idx) + offset
+                    if shifted not in cur_emph:
+                        cur_emph.append(shifted)
+                cur["emphasis"] = cur_emph
+                nxt_end = float(nxt["start"]) + float(nxt["duration"])
+                cur_end = max(float(cur["start"]) + float(cur["duration"]), nxt_end)
+                cur["duration"] = round(max(_CAP_MIN_GROUP_DUR, cur_end - float(cur["start"])), 3)
+                group_spans[cur_id].extend(group_spans[nxt_id])
+                # Inject merged spans into cur's inner container.
+                cur_div = group_divs[cur_id]
+                inner_close = cur_div.rfind("</div>")
+                if inner_close > 0:
+                    prev_close = cur_div.rfind("</div>", 0, inner_close)
+                    if prev_close > 0:
+                        group_divs[cur_id] = (
+                            cur_div[:prev_close]
+                            + "".join(group_spans[nxt_id])
+                            + cur_div[prev_close:]
+                        )
+                group_divs.pop(nxt_id, None)
+            else:
+                merged.append(nxt)
+        groups = merged
+
+    # Step 2: Strict non-overlapping schedule: prev_end + _CAP_GROUP_GAP <= next_start
+    # and duration >= _CAP_MIN_GROUP_DUR (exceeding presets.js's 0.12s floor).
+    for idx, group in enumerate(groups):
+        g_start = round(max(min_start, float(group.get("start", 0.0))), 3)
+        g_dur = round(max(_CAP_MIN_GROUP_DUR, float(group.get("duration", _CAP_MIN_GROUP_DUR))), 3)
+        g_end = round(g_start + g_dur, 3)
+
+        if idx > 0:
+            prev = groups[idx - 1]
+            prev_start = float(prev["start"])
+            prev_end = round(prev_start + float(prev["duration"]), 3)
+            if g_start < prev_end + _CAP_GROUP_GAP:
+                max_prev_end = round(g_start - _CAP_GROUP_GAP, 3)
+                if max_prev_end - prev_start >= _CAP_MIN_GROUP_DUR:
+                    prev["duration"] = round(max_prev_end - prev_start, 3)
+                else:
+                    prev_dur = round(
+                        max(_CAP_MIN_GROUP_DUR, min(float(prev["duration"]), max_prev_end - prev_start)),
+                        3,
+                    )
+                    prev["duration"] = prev_dur
+                    g_start = round(prev_start + prev_dur + _CAP_GROUP_GAP, 3)
+                    g_end = round(max(g_start + _CAP_MIN_GROUP_DUR, g_end), 3)
+
+        group["start"] = g_start
+        group["duration"] = round(max(_CAP_MIN_GROUP_DUR, g_end - g_start), 3)
+
+    # Trim final group against effect_end without shrinking below _CAP_MIN_GROUP_DUR.
+    if groups and effect_end > 0:
+        last = groups[-1]
+        max_last_dur = round(effect_end - float(last["start"]), 3)
+        if max_last_dur >= _CAP_MIN_GROUP_DUR:
+            last["duration"] = round(min(float(last["duration"]), max_last_dur), 3)
+
+    # Clamp word timings inside each group's final [start, start + duration] window.
+    for group in groups:
+        g_start = float(group["start"])
+        g_end = round(g_start + float(group["duration"]), 3)
+        prev_w_end = g_start
+        for word in group.get("words") or []:
+            w_start = round(max(g_start, prev_w_end, min(g_end - 0.02, float(word.get("start", g_start)))), 3)
+            w_end = round(max(w_start + 0.02, min(g_end, float(word.get("end", w_start + 0.02)))), 3)
+            word["start"] = w_start
+            word["end"] = w_end
+            prev_w_end = w_end
+
+    # Rewrite HTML data-start / data-duration for kept groups.
+    if can_merge_html:
+        rebuilt_divs: list[str] = []
+        for group in groups:
+            gid = str(group["id"])
+            div_html = group_divs.get(gid, "")
+            if not div_html:
+                continue
+            start_str = f"{round(float(group['start']), 3):g}"
+            dur_str = f"{round(float(group['duration']), 3):g}"
+            div_html = re.sub(r'data-start="[^"]*"', f'data-start="{start_str}"', div_html, count=1)
+            div_html = re.sub(r'data-duration="[^"]*"', f'data-duration="{dur_str}"', div_html, count=1)
+            rebuilt_divs.append(div_html)
+        new_html = (style_prefix + "\n" if style_prefix else "") + "\n".join(rebuilt_divs)
+    else:
+        new_html = body_html
+        for group in groups:
+            gid = str(group["id"])
+            start_str = f"{round(float(group['start']), 3):g}"
+            dur_str = f"{round(float(group['duration']), 3):g}"
+            pat = re.compile(
+                rf'(<div\s+id="{re.escape(gid)}"(?=\s|>)[^>]*?\bdata-start=")[^"]*("[^>]*?\bdata-duration=")[^"]*(")',
+                re.DOTALL,
+            )
+            new_html = pat.sub(rf"\g<1>{start_str}\g<2>{dur_str}\g<3>", new_html, count=1)
+        if style_prefix:
+            new_html = style_prefix + "\n" + new_html
+
+    new_meta = {**dict(result.meta or {}), "groups": groups}
+    if groups:
+        new_meta["start"] = float(groups[0]["start"])
+        new_meta["duration"] = round(
+            float(groups[-1]["start"]) + float(groups[-1]["duration"]) - float(groups[0]["start"]),
+            3,
+        )
+    return blocks.BlockResult(html=new_html, meta=new_meta, warnings=list(result.warnings))
+
+
 def compose(
     edl: Mapping[str, Any] | Any,
     video_path: str | Path,
@@ -194,6 +404,7 @@ def compose(
         canvas_h=CANVAS_H,
     )
 
+    prev_caption_end = 0.0
     for index, effect in enumerate(raw.get("effects") or []):
         eff_id = effect.get("id", f"effect_{index}")
         try:
@@ -216,6 +427,17 @@ def compose(
         except (KeyError, ValueError) as exc:
             errors.append(f"{eff_id}: {exc}")
             continue
+        if block == "caption_style":
+            min_cap_start = round(prev_caption_end + _CAP_GROUP_GAP, 3) if prev_caption_end > 0 else 0.0
+            result = _deoverlap_caption_block(
+                result,
+                effect_end=float(effect.get("end", probed)),
+                min_start=min_cap_start,
+            )
+            groups = (result.meta or {}).get("groups") or []
+            if groups:
+                last_g = groups[-1]
+                prev_caption_end = float(last_g["start"]) + float(last_g["duration"])
         rendered.append(result)
         block_calls.append(
             {
@@ -328,7 +550,18 @@ def _transcript_words(
         raw = transcript.get("words") or []
     else:
         raw = list(transcript)
-    return blocks.normalize_words(raw)
+    normalized_input: list[Any] = []
+    for item in raw:
+        if isinstance(item, Mapping) and ("t0" in item or "t1" in item) and "start" not in item:
+            copy_item = dict(item)
+            if "t0" in copy_item:
+                copy_item["start"] = copy_item["t0"]
+            if "t1" in copy_item:
+                copy_item["end"] = copy_item["t1"]
+            normalized_input.append(copy_item)
+        else:
+            normalized_input.append(item)
+    return _sanitize_word_timings(blocks.normalize_words(normalized_input))
 
 
 def _render_index(

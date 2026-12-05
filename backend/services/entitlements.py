@@ -5,6 +5,7 @@ Keep billing, the API, and the UI backed by the same server-side values.
 from __future__ import annotations
 
 CLIP_CREDIT_COST = 200
+EDIT_POLISH_CREDITS = 100
 ONBOARDING_CLIPS = 2
 ONBOARDING_CREDITS = ONBOARDING_CLIPS * CLIP_CREDIT_COST
 REMAKE_BASE_CREDITS = 2 * CLIP_CREDIT_COST

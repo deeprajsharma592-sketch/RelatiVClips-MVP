@@ -574,6 +574,7 @@ async def run_youtube_orchestrator(
     hyperframes_offset: int = 0,
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
+    enable_editing: Optional[bool] = None,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
 
@@ -769,6 +770,7 @@ async def run_youtube_orchestrator(
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             llm_provider_preference=llm_provider_preference,
             hyperframes_offset=hyperframes_offset,
+            enable_editing=enable_editing,
         ),
     )
     return final_clips
@@ -828,6 +830,7 @@ def _run_moment_pipeline(
     thumbnail_outro_seconds: float = 4.0,
     llm_provider_preference: Optional[str] = None,
     hyperframes_offset: int = 0,
+    enable_editing: Optional[bool] = None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -1587,9 +1590,13 @@ def _run_moment_pipeline(
         # (HYPERFRAMES_CLIP_RATIO, env-tunable). First clip is premium, then
         # every 10th — predictable GPU cost while scaling to more users.
         for _hf_idx, _hf_clip in enumerate(final_clips):
-            _hf_clip["enable_hyperframes"] = _hyperframes_quota_enabled(
-                hyperframes_offset + _hf_idx + 1
+            use_editing = (
+                bool(enable_editing)
+                if enable_editing is not None
+                else _hyperframes_quota_enabled(hyperframes_offset + _hf_idx + 1)
             )
+            _hf_clip["enable_editing"] = use_editing
+            _hf_clip["enable_hyperframes"] = use_editing
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
         try:
@@ -1696,7 +1703,27 @@ async def run_youtube_pipeline_async(
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
     hyperframes_offset: int = 0,
+    enable_editing: Optional[bool] = None,
 ):
+    resolved_editing: Optional[bool] = (
+        bool(enable_editing)
+        if enable_editing is not None
+        else (bool(credit_reservation.enable_editing) if credit_reservation is not None else None)
+    )
+
+    def _stamp_clip_editing_flag(items: list) -> list:
+        if resolved_editing is None:
+            return items
+        stamped = []
+        for item in items:
+            if isinstance(item, dict):
+                copy_item = dict(item)
+                copy_item["enable_editing"] = bool(resolved_editing)
+                copy_item["enable_hyperframes"] = bool(resolved_editing)
+                stamped.append(copy_item)
+            else:
+                stamped.append(item)
+        return stamped
     async def settle_credits(output_clips: int = 0, *, failed: bool = False):
         if credit_reservation is None:
             return
@@ -1751,8 +1778,10 @@ async def run_youtube_pipeline_async(
             clips = deduplicate_preserving_order(cached.get("clips", []))
             if cached_target is None or len(clips) < cached_target:
                 cached = None
+            elif resolved_editing is True and not all(c.get("hyperframes_rendered") for c in clips):
+                cached = None
             else:
-                clips = clips[:cached_target]
+                clips = _stamp_clip_editing_flag(clips[:cached_target])
 
         if cached and cached.get("clips"):
             savings = cached.get("_cache_savings_usd", 0.0)
@@ -1807,8 +1836,9 @@ async def run_youtube_pipeline_async(
                 hyperframes_offset=hyperframes_offset,
                 tail_buffer_seconds=tail_buffer_seconds,
                 thumbnail_outro_seconds=thumbnail_outro_seconds,
+                enable_editing=resolved_editing,
             )
-            clips = result.get("clips", [])
+            clips = _stamp_clip_editing_flag(result.get("clips", []))
             cost_usd = result.get("llm_cost_usd", 0.0)
             cpp = result.get("cost_per_clip_usd", 0.0)
             llm_prov = result.get("llm_provider", "fallback")
@@ -1874,7 +1904,7 @@ async def run_youtube_pipeline_async(
     result = await loop.run_in_executor(None, funnel.run)
 
     if result.get("success"):
-        clips = result.get("clips", [])
+        clips = _stamp_clip_editing_flag(result.get("clips", []))
         task_store.update_task(
             task_id,
             status=TaskStatus.COMPLETE,
@@ -1982,6 +2012,15 @@ async def process_youtube_url(
     raw_caption_style = request.get("caption_style") if isinstance(request.get("caption_style"), dict) else None
     caption_style = raw_caption_style or {"preset": caption_font, "overrides": {}}
     is_remake = bool(request.get("is_remake", False))
+    raw_enable_editing = request.get("enable_editing")
+    if raw_enable_editing is None:
+        enable_editing = True
+    elif isinstance(raw_enable_editing, bool):
+        enable_editing = raw_enable_editing
+    elif isinstance(raw_enable_editing, str):
+        enable_editing = raw_enable_editing.strip().lower() not in {"0", "false", "no", "off", ""}
+    else:
+        enable_editing = bool(raw_enable_editing)
     try:
         tail_buffer_seconds = min(5.0, max(0.0, float(request.get("tail_buffer_seconds", 0.0))))
         thumbnail_outro_seconds = min(4.0, max(0.0, float(request.get("thumbnail_outro_seconds", 4.0))))
@@ -2049,6 +2088,7 @@ async def process_youtube_url(
             task_id=task["task_id"],
             clip_count=requested_clip_count,
             is_remake=is_remake,
+            enable_editing=enable_editing,
         )
     except IntegrityError:
         await session.rollback()
@@ -2096,6 +2136,7 @@ async def process_youtube_url(
             hyperframes_offset=prior_clips,
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
+            enable_editing=enable_editing,
         ),
     )
 

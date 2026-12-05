@@ -32,7 +32,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..services.credits import remove_polar_plan_credits
-from ..services.entitlements import effective_plan_tier
+from ..services.entitlements import ONBOARDING_CREDITS, effective_plan_tier
 from ..utils.audit import record_audit_event
 from ..auth_utils import (
     clear_session_cookie,
@@ -234,6 +234,7 @@ async def get_current_user(
                 name=str((identity.get("user_metadata") or {}).get("name") or email.split("@")[0]),
                 is_active=True,
                 is_verified=bool(confirmed_at),
+                credit_balance=ONBOARDING_CREDITS,
                 created_at=datetime.utcnow(),
                 email_verified_at=datetime.utcnow() if confirmed_at else None,
             )
@@ -242,8 +243,8 @@ async def get_current_user(
             session.add(CreatorProfileModel(user_id=user.id))
             session.add(CreditTransactionModel(
                 user_id=user.id,
-                amount=2,
-                balance_after=2,
+                amount=ONBOARDING_CREDITS,
+                balance_after=ONBOARDING_CREDITS,
                 kind="starter_grant",
                 reference_id=f"user:{user.id}:starter",
                 details={"reason": "onboarding"},
@@ -332,13 +333,14 @@ async def signup(
         role=effective_role,
         name=body.name,
         is_verified=False,
+        credit_balance=ONBOARDING_CREDITS,
         created_at=datetime.utcnow(),
     )
     session.add(user)
     session.add(CreditTransactionModel(
         user_id=user.id,
-        amount=2,
-        balance_after=2,
+        amount=ONBOARDING_CREDITS,
+        balance_after=ONBOARDING_CREDITS,
         kind="starter_grant",
         reference_id=f"user:{user.id}:starter",
         details={"reason": "onboarding"},

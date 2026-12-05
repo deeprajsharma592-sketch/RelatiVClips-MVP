@@ -147,6 +147,7 @@ class TestSkillLoader:
             "gaming",
             "irl_streaming",
             "layercut",
+            "podcast_educational",
             "premium_typography",
             "retro",
             "spiral",
@@ -195,6 +196,7 @@ class TestContextSelection:
             "retro",
             "storytelling",
             "irl_streaming",
+            "podcast_educational",
         ],
     )
     def test_explicit_preset_name_tag_selects_that_skill(self, name: str) -> None:
@@ -243,6 +245,41 @@ class TestContextSelection:
             max_skills=1,
         )
         assert selected[0].name == "gaming"
+
+    def test_podcast_educational_skill_defines_modes_and_truth_rules(self) -> None:
+        skill = load_skill("podcast_educational")
+        rendered = skill.render_prompt_block()
+        assert "banter / reaction" in rendered
+        assert "reference / story" in rendered
+        assert "insight / educational" in rendered
+        assert "topic banner/pill" in rendered
+        assert "mid-qualifier" in rendered
+
+    def test_podcast_and_educational_context_selects_podcast_educational(self) -> None:
+        banter_packet = CreativeContextPacket(
+            clip_id="clip_podcast_banter",
+            media=MediaMetadata(duration_s=31.0),
+            subjects=[
+                SubjectTrack(track_id=1, is_primary=True, t0=0.0, t1=31.0, safe_text_zone="bottom"),
+                SubjectTrack(track_id=2, is_primary=False, t0=0.0, t1=31.0, safe_text_zone="bottom"),
+            ],
+            primary_subject_id=1,
+            audio=AudioContext(speech_ratio=0.82),
+            summary_tags=["multi_speaker", "podcast", "banter"],
+        )
+        selected_banter = select_skills_for_context(banter_packet, max_skills=1)
+        assert selected_banter[0].name == "podcast_educational"
+
+        insight_packet = CreativeContextPacket(
+            clip_id="clip_podcast_insight",
+            media=MediaMetadata(duration_s=35.0),
+            audio=AudioContext(speech_ratio=0.78),
+            transcript_text="93% of graduates are unemployable while housing inflation hits 5% to 7% and CEO salaries jump 80x.",
+            word_count=19,
+            summary_tags=["podcast", "educational", "insights"],
+        )
+        selected_insight = select_skills_for_context(insight_packet, max_skills=1)
+        assert selected_insight[0].name == "podcast_educational"
 
     def test_editorial_explainer_selected_for_analytical_multi_beat_packet(self) -> None:
         packet = CreativeContextPacket(

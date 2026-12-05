@@ -80,6 +80,7 @@ class ClipWindow:
     source_sha256: str | None = None
     proxy_path: str | None = None
     transcript: dict[str, Any] | None = None
+    clip_context: dict[str, Any] | None = None
 
     @property
     def duration(self) -> float:
@@ -119,6 +120,7 @@ class EditRunResult:
     timings: list[StageTiming] = field(default_factory=list)
     hashes: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    director_skills: list[str] = field(default_factory=list)
 
     def timing(self, stage: str) -> StageTiming | None:
         return next((item for item in self.timings if item.stage == stage), None)
@@ -134,6 +136,7 @@ class EditRunResult:
             "timings": [item.as_dict() for item in self.timings],
             "hashes": self.hashes,
             "errors": self.errors,
+            "director_skills": self.director_skills,
         }
 
 
@@ -263,7 +266,66 @@ def _transcript_words(transcript: Mapping[str, Any]) -> list[dict[str, Any]]:
                     }
                 )
     words.sort(key=lambda word: (word["t0"], word["t1"]))
-    return [word for word in words if word["t1"] > word["t0"]]
+    cleaned: list[dict[str, Any]] = []
+    min_word_dur = 0.02
+    for word in words:
+        t0 = float(word["t0"])
+        t1 = float(word["t1"])
+        if t1 <= t0:
+            continue
+        if cleaned:
+            prev = cleaned[-1]
+            if t0 < prev["t1"]:
+                trimmed_prev = round(max(prev["t0"] + min_word_dur, t0), 3)
+                if trimmed_prev < prev["t1"] and trimmed_prev >= prev["t0"] + min_word_dur:
+                    prev["t1"] = trimmed_prev
+                if t0 < prev["t1"]:
+                    t0 = prev["t1"]
+                    t1 = max(t0 + min_word_dur, t1)
+        rt0 = round(t0, 3)
+        rt1 = round(max(t0 + 0.01, t1), 3)
+        if cleaned and rt0 < cleaned[-1]["t0"]:
+            rt0 = cleaned[-1]["t0"]
+            rt1 = max(rt0 + 0.01, rt1)
+        cleaned.append({"w": word["w"], "t0": rt0, "t1": rt1})
+    return cleaned
+
+
+def _finalize_caption_group(
+    clip_id: str,
+    word_list: Sequence[Mapping[str, Any]],
+    t0: float,
+    t1: float,
+    cfg: Mapping[str, Any],
+    style: str,
+) -> dict[str, Any]:
+    t0_r = round(max(0.0, t0), 3)
+    t1_r = round(max(t0_r + MIN_CAPTION_DISPLAY_S, t1), 3)
+    # Integer millisecond guard avoids 0.249s rounding failures in schema checks.
+    if int(round((t1_r - t0_r) * 1000)) < int(round(MIN_CAPTION_DISPLAY_S * 1000)):
+        t1_r = round(t0_r + MIN_CAPTION_DISPLAY_S, 3)
+
+    sanitized_words: list[dict[str, Any]] = []
+    cursor = t0_r
+    for w in word_list:
+        wt0 = round(max(cursor, min(float(w.get("t0", t0_r)), t1_r - 0.01)), 3)
+        wt1 = round(max(wt0 + 0.01, min(float(w.get("t1", t1_r)), t1_r)), 3)
+        sanitized_words.append({"w": str(w["w"]), "t0": wt0, "t1": wt1})
+        cursor = wt0
+
+    emphasis: list[int] = []
+    if len(sanitized_words) >= 2:
+        longest = max(range(len(sanitized_words)), key=lambda i: len(sanitized_words[i]["w"]))
+        emphasis = [longest]
+    seed = int(sha256_text(f"{clip_id}:{t0_r:.2f}")[:8], 16)
+    return {
+        "t0": t0_r,
+        "t1": t1_r,
+        "words": sanitized_words,
+        "emphasis": emphasis,
+        "anim": cfg["anim"]["in"] if style in {"p1", "p2", "p3"} else ("pop" if emphasis else CAPTION_ANIMS[seed % len(CAPTION_ANIMS)]),
+        "style": style,
+    }
 
 
 def default_captions_provider(
@@ -274,40 +336,15 @@ def default_captions_provider(
     cfg = load_style(style)
     duration = clip.duration
     max_chars = int(cfg.get("words_per_group", {}).get("max_chars", 18))
-    groups: list[dict[str, Any]] = []
+    group_gap = 0.005
+    raw_groups: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
 
     def flush() -> None:
         nonlocal current
         if not current:
             return
-        t0 = current[0]["t0"]
-        t1 = max(word["t1"] for word in current)
-        if t1 - t0 < MIN_CAPTION_DISPLAY_S:
-            t1 = min(duration, t0 + MIN_CAPTION_DISPLAY_S)
-        if t1 - t0 >= MIN_CAPTION_DISPLAY_S - 1e-6:
-            emphasis: list[int] = []
-            if len(current) >= 2:
-                longest = max(range(len(current)), key=lambda i: len(current[i]["w"]))
-                emphasis = [longest]
-            seed = int(sha256_text(f"{clip.clip_id}:{t0:.2f}")[:8], 16)
-            groups.append(
-                {
-                    "t0": round(max(0.0, t0), 3),
-                    "t1": round(min(duration, t1), 3),
-                    "words": [
-                        {
-                            "w": word["w"],
-                            "t0": round(max(0.0, word["t0"]), 3),
-                            "t1": round(min(duration, word["t1"]), 3),
-                        }
-                        for word in current
-                    ],
-                    "emphasis": emphasis,
-                    "anim": cfg["anim"]["in"] if style in {"p1", "p2", "p3"} else ("pop" if emphasis else CAPTION_ANIMS[seed % len(CAPTION_ANIMS)]),
-                    "style": style,
-                }
-            )
+        raw_groups.append(list(current))
         current = []
 
     for word in words:
@@ -329,9 +366,74 @@ def default_captions_provider(
                 flush()
         current.append(word)
     flush()
-    # Minimum display extension must not overlap the next spoken group.
-    for left, right in zip(groups, groups[1:]):
-        left["t1"] = min(left["t1"], right["t0"])
+
+    # Coalesce short rapid-fire phrases (< MIN_CAPTION_DISPLAY_S) with neighbors
+    # before clamping so cues never shrink below 0.25s or ghost onto the next cue.
+    merged_groups: list[list[dict[str, Any]]] = []
+    for grp in raw_groups:
+        if merged_groups:
+            prev = merged_groups[-1]
+            prev_t0 = prev[0]["t0"]
+            curr_t0 = grp[0]["t0"]
+            combined_chars = len(" ".join(w["w"] for w in prev + grp))
+            if (
+                curr_t0 - prev_t0 < MIN_CAPTION_DISPLAY_S + group_gap
+                and len(prev) + len(grp) <= 5
+                and combined_chars <= max(32, max_chars + 12)
+            ):
+                prev.extend(grp)
+                continue
+        merged_groups.append(list(grp))
+
+    groups: list[dict[str, Any]] = []
+    for grp in merged_groups:
+        t0 = grp[0]["t0"]
+        t1 = max(w["t1"] for w in grp)
+        if t1 - t0 < MIN_CAPTION_DISPLAY_S:
+            t1 = min(duration, t0 + MIN_CAPTION_DISPLAY_S)
+        if duration - t0 < MIN_CAPTION_DISPLAY_S - 1e-6:
+            # Near clip end: absorb tail words into the previous group if short,
+            # or pull t0 back slightly if space permits.
+            if groups and len(groups[-1]["words"]) + len(grp) <= 6:
+                prev_grp = groups[-1]
+                combined = list(prev_grp["words"]) + list(grp)
+                groups[-1] = _finalize_caption_group(
+                    clip.clip_id,
+                    combined,
+                    prev_grp["t0"],
+                    min(duration, max(t1, prev_grp["t0"] + MIN_CAPTION_DISPLAY_S)),
+                    cfg,
+                    style,
+                )
+            continue
+        groups.append(_finalize_caption_group(clip.clip_id, grp, t0, t1, cfg, style))
+
+    # Enforce strict non-overlap with 5ms gap and >= 0.25s display duration.
+    for i in range(1, len(groups)):
+        left = groups[i - 1]
+        right = groups[i]
+        max_left_t1 = round(right["t0"] - group_gap, 3)
+        if max_left_t1 - left["t0"] >= MIN_CAPTION_DISPLAY_S - 1e-6 and int(round((max_left_t1 - left["t0"]) * 1000)) >= 250:
+            if left["t1"] > max_left_t1:
+                groups[i - 1] = _finalize_caption_group(
+                    clip.clip_id, left["words"], left["t0"], max_left_t1, cfg, style
+                )
+        else:
+            needed_left_t1 = round(max(left["t1"], left["t0"] + MIN_CAPTION_DISPLAY_S), 3)
+            if needed_left_t1 > right["t0"] - group_gap:
+                new_right_t0 = round(needed_left_t1 + group_gap, 3)
+                new_right_t1 = round(max(right["t1"], new_right_t0 + MIN_CAPTION_DISPLAY_S), 3)
+                groups[i - 1] = _finalize_caption_group(
+                    clip.clip_id, left["words"], left["t0"], needed_left_t1, cfg, style
+                )
+                groups[i] = _finalize_caption_group(
+                    clip.clip_id, right["words"], new_right_t0, min(duration, max(new_right_t1, new_right_t0 + MIN_CAPTION_DISPLAY_S)), cfg, style
+                )
+
+    # Drop any clipped trailing cue pushed beyond duration.
+    while groups and (groups[-1]["t1"] > duration + 1e-6 or int(round((groups[-1]["t1"] - groups[-1]["t0"]) * 1000)) < 250):
+        groups.pop()
+
     return [group for group in groups if group["t1"] > group["t0"]]
 
 
@@ -347,7 +449,8 @@ def default_fx_provider(
     if style in {"p1", "p2", "p3"}:
         from composer.style import load_style
         from composer.presets import punch_times
-        cfg = load_style(style, (document.get("meta") or {}).get("style_overrides"))
+        overrides = (document.get("meta") or {}).get("style_overrides") or {}
+        cfg = load_style(style, overrides)
         seed = int(sha256_text(clip.clip_id)[:8], 16) % 2_000_000_000 + 1
         fx, sfx = [], []
         shake_cfg = cfg.get("shake") or {}
@@ -361,10 +464,21 @@ def default_fx_provider(
                 "seed": seed,
             })
             sfx.append({"t": 0.04, "id": "hit", "lufs": -16})
-        for t in punch_times(duration, cfg, clip.clip_id):
+        punches = list(punch_times(duration, cfg, clip.clip_id))
+        zoom_explicitly_off = isinstance(overrides.get("zoom"), Mapping) and overrides["zoom"].get("enabled") is False
+        if not punches and not zoom_explicitly_off and duration >= 8.0:
+            # Provide restrained editorial beat punch-ins for long clips (e.g. p3)
+            # aligned near spoken caption starts so clips never go static for 60s.
+            anchors = [duration * frac for frac in (0.22, 0.48, 0.74)]
+            cap_starts = [float(c.get("t0", 0.0)) for c in captions if 2.0 <= float(c.get("t0", 0.0)) <= duration - 1.5]
+            for target in anchors:
+                snapped = min(cap_starts, key=lambda ct: abs(ct - target), default=target)
+                if snapped >= 2.0 and all(abs(snapped - p) >= 5.5 for p in punches):
+                    punches.append(round(snapped, 3))
+        for t in punches:
             if t < 1.0:
                 continue
-            fx.append({"t": t, "type": "punch_zoom", "intensity": .35, "dur": .3, "seed": 0})
+            fx.append({"t": t, "type": "punch_zoom", "intensity": .26 if style == "p3" else .35, "dur": .28, "seed": 0})
             sfx.append({"t": t, "id": "whoosh", "lufs": -22})
         return {"fx": fx, "sfx": sfx}
     seed_bytes = sha256_text(f"{clip.clip_id}:{duration:.3f}:{style}")
@@ -456,13 +570,13 @@ def _layout_payload(raw: Any) -> tuple[list[dict[str, Any]], Any]:
 
 
 def _reconcile_layout(
-    segments: Sequence[Mapping[str, Any]], duration: float, tolerance: float = 0.05
+    segments: Sequence[Mapping[str, Any]], duration: float, tolerance: float = 0.15
 ) -> list[dict[str, Any]]:
     """Snap frame-rounding at the clip edges without hiding real gaps/overlaps.
 
     The framing pipeline normalizes to a constant cadence (e.g. 17.0417s) while
-    ffprobe reports 17.0587s for the same file. A 1-frame difference at the last
-    boundary is rounding, not a layout bug; anything larger is left for the
+    ffprobe reports 17.0587s for the same file. A small frame/mux difference at
+    boundaries is rounding, not a layout bug; anything larger is left for the
     validator so the producer can fix it.
     """
     cleaned = [copy.deepcopy(dict(segment)) for segment in segments]
@@ -475,11 +589,21 @@ def _reconcile_layout(
     last = cleaned[-1]
     last_t1 = float(last.get("t1", 0.0))
     if abs(last_t1 - duration) <= tolerance:
-        last["t1"] = round(duration, 6)
+        rounded_dur = round(duration, 6)
+        last["t1"] = rounded_dur
         for crop in last.get("crops") or []:
-            for frame in crop.get("keyframes") or []:
-                if float(frame.get("t", 0.0)) == last_t1 or float(frame.get("t", 0.0)) > duration:
-                    frame["t"] = round(duration, 6)
+            keyframes = list(crop.get("keyframes") or [])
+            deduped: list[dict[str, Any]] = []
+            for frame in keyframes:
+                ft = float(frame.get("t", 0.0))
+                if ft == last_t1 or ft > rounded_dur:
+                    frame["t"] = rounded_dur
+                if deduped and float(frame["t"]) <= float(deduped[-1]["t"]):
+                    deduped[-1] = frame
+                else:
+                    deduped.append(frame)
+            if keyframes:
+                crop["keyframes"] = deduped
     return cleaned
 
 
@@ -691,23 +815,84 @@ def run_edit_stages(
         },
     )
 
-    # Resolve style before any segmentation, caption or FX work. Cache the
-    # successful choice so warm runs do not spend another LLM request.
+    # Resolve style & director skills before segmentation, caption or FX work.
+    # Cache the successful choice so warm runs do not spend another LLM request.
+    from .director_pipeline import (
+        build_context_packet_from_clip,
+        plan_director_overlays,
+        select_director_skills_for_clip,
+    )
     from .edit_llm import select_clip_style, heuristic_style_selection
+
+    clip_ctx = dict(getattr(clip, "clip_context", None) or {})
+    context_packet = build_context_packet_from_clip(
+        clip.clip_id,
+        words=transcript,
+        layout_segments=segments,
+        duration_s=clip.duration,
+        clip_context=clip_ctx,
+    )
+    director_skills = select_director_skills_for_clip(
+        context_packet,
+        clip_context=clip_ctx,
+        max_skills=3,
+    )
+    skill_names = [skill.name for skill in director_skills]
+
+    def _call_style_selector(fn: Any) -> dict[str, str]:
+        import inspect
+        try:
+            sig = inspect.signature(fn)
+            accepts_kw = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD or p.name in {"clip_context", "context_packet", "skills"}
+                for p in sig.parameters.values()
+            )
+            if accepts_kw:
+                return fn(
+                    transcript,
+                    segments,
+                    clip_context=clip_ctx,
+                    context_packet=context_packet,
+                    skills=director_skills,
+                )
+        except (TypeError, ValueError):
+            pass
+        return fn(transcript, segments)
+
     selection_key = cache.key(
         "style", source_sha=sha, start=clip.start, end=clip.end,
-        params={"selector": "curated-deterministic-v2"},
+        params={
+            "selector": "curated-director-v3",
+            "skills": skill_names,
+            "niche": str(clip_ctx.get("niche") or ""),
+            "content_type": str(clip_ctx.get("content_type") or ""),
+        },
         deps={"transcript": transcript_key, "layout": layout_key},
         pipeline_version=pipeline_version,
     )
     if style == "auto":
         selection, selection_hit = cache.get_json("style", selection_key)
         if not selection_hit:
-            selection = (providers.style_selection or heuristic_style_selection)(transcript, segments)
+            if providers.style_selection is not None:
+                selection = _call_style_selector(providers.style_selection)
+            else:
+                selection = heuristic_style_selection(
+                    transcript,
+                    segments,
+                    clip_context=clip_ctx,
+                    context_packet=context_packet,
+                    skills=director_skills,
+                )
             cache.put_json("style", selection_key, selection)
         style = selection["style"]
     else:
-        selection = heuristic_style_selection(transcript, segments)
+        selection = heuristic_style_selection(
+            transcript,
+            segments,
+            clip_context=clip_ctx,
+            context_packet=context_packet,
+            skills=director_skills,
+        )
         selection.update(style=style, style_reason="Explicit style requested by caller.")
     uses_depth = style in {"p2", "text-behind"}
 
@@ -779,7 +964,7 @@ def run_edit_stages(
         start=clip.start,
         end=clip.end,
         params={
-            "grouping_version": "phrase-safe-v2",
+            "grouping_version": "phrase-safe-v3",
             "max_words": MAX_CAPTION_WORDS,
             "min_display_s": MIN_CAPTION_DISPLAY_S,
             "style": style,
@@ -833,7 +1018,7 @@ def run_edit_stages(
         source_sha=sha,
         start=clip.start,
         end=clip.end,
-        params={"style": style, "seed": "clip", "style_overrides": style_overrides},
+        params={"style": style, "seed": "clip", "fx_version": "director-v3", "style_overrides": style_overrides},
         deps={"layout": layout_key, "captions": captions_key},
         pipeline_version=pipeline_version,
     )
@@ -965,6 +1150,33 @@ def run_edit_stages(
 
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
+    resolved_overrides = dict(style_overrides) if style_overrides else {}
+    if skill_names and "director_skills" not in resolved_overrides:
+        resolved_overrides["director_skills"] = list(skill_names)
+    if "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
+        try:
+            from composer.style import load_style as _load_style_cfg
+
+            active_style_cfg = _load_style_cfg(style, resolved_overrides)
+            hero_win = [
+                (float(item.get("t0", 0.0)), float(item.get("t1", 0.0)))
+                for item in hero_text
+                if item.get("enabled", True)
+            ]
+            planned_overlays = plan_director_overlays(
+                context_packet,
+                director_skills,
+                captions,
+                active_style_cfg,
+                clip_context=clip_ctx,
+                duration_s=clip.duration,
+                hero_windows=hero_win,
+            )
+            if planned_overlays:
+                resolved_overrides["director_overlays"] = planned_overlays
+        except Exception as exc:
+            log.debug("%s: director overlay planning skipped (%s)", run_id, exc)
+
     document = {
         "style": style,
         "clip_id": clip.clip_id,
@@ -986,7 +1198,7 @@ def run_edit_stages(
             "schema_version": EDIT_SCHEMA_VERSION,
             "niche": selection["niche"],
             "style_reason": selection["style_reason"],
-            **({"style_overrides": dict(style_overrides)} if style_overrides else {}),
+            **({"style_overrides": resolved_overrides} if resolved_overrides else {}),
             "hashes": {
                 "transcript": transcript_key,
                 "detections": result.hashes.get("detections"),
@@ -1060,6 +1272,7 @@ def run_edit_stages(
     result.document = document
     result.preview_path = preview_path
     result.proxy_path = proxy_path
+    result.director_skills = list(skill_names)
     return result
 
 

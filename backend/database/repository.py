@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional, List
 from sqlalchemy import select, func, update, delete
+from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import TaskModel, ClipModel, TaskStatus
@@ -92,6 +93,22 @@ class TaskRepository:
             return True
         return False
 
+    @staticmethod
+    async def get_vault_for_user(
+        session: AsyncSession,
+        user_id: str,
+        limit: int = 50,
+    ) -> list[TaskModel]:
+        """Return recent tasks and eagerly loaded clips for a user's Clip Vault."""
+        result = await session.execute(
+            select(TaskModel)
+            .options(selectinload(TaskModel.clips))
+            .where(TaskModel.user_id == user_id)
+            .order_by(TaskModel.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
 
 class ClipRepository:
 
@@ -99,9 +116,21 @@ class ClipRepository:
     async def bulk_create(session: AsyncSession, clips_data: list[dict]) -> list[ClipModel]:
         clips = []
         for data in clips_data:
-            clip = ClipModel(**data)
-            session.add(clip)
-            clips.append(clip)
+            clip_id = data.get("clip_id")
+            existing = None
+            if clip_id:
+                existing = await ClipRepository.get_by_clip_id(session, clip_id)
+            if existing is not None:
+                for key, value in data.items():
+                    if hasattr(existing, key) and key != "id":
+                        if value is not None or key in {"storage_url", "thumb_storage_url", "storage_key"}:
+                            if value is not None:
+                                setattr(existing, key, value)
+                clips.append(existing)
+            else:
+                clip = ClipModel(**data)
+                session.add(clip)
+                clips.append(clip)
         await session.commit()
         for clip in clips:
             await session.refresh(clip)
@@ -118,3 +147,25 @@ class ClipRepository:
     async def get_by_clip_id(session: AsyncSession, clip_id: str) -> Optional[ClipModel]:
         result = await session.execute(select(ClipModel).where(ClipModel.clip_id == clip_id))
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def update_storage_urls(
+        session: AsyncSession,
+        clip_id: str,
+        *,
+        storage_url: Optional[str] = None,
+        thumb_storage_url: Optional[str] = None,
+        storage_key: Optional[str] = None,
+    ) -> Optional[ClipModel]:
+        clip = await ClipRepository.get_by_clip_id(session, clip_id)
+        if clip is None:
+            return None
+        if storage_url is not None:
+            clip.storage_url = storage_url
+        if thumb_storage_url is not None:
+            clip.thumb_storage_url = thumb_storage_url
+        if storage_key is not None:
+            clip.storage_key = storage_key
+        await session.commit()
+        await session.refresh(clip)
+        return clip
