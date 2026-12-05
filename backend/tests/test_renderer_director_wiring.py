@@ -138,7 +138,7 @@ def test_heuristic_style_selection_uses_skill_and_clip_context_preserving_backco
 
 
 def test_maybe_build_curated_edit_document_populates_from_segments_or_clip_words_and_logs_failures(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     src = tmp_path / "src.mp4"
     src.write_bytes(b"fake-video")
@@ -157,8 +157,23 @@ def test_maybe_build_curated_edit_document_populates_from_segments_or_clip_words
         )
 
     import backend.pipeline.edit_stages as edit_stages_mod
+    import backend.pipeline.production_director as production_director_mod
 
     monkeypatch.setattr(edit_stages_mod, "run_edit_stages", _fake_run_edit_stages)
+    monkeypatch.setattr(
+        production_director_mod,
+        "direct_production_edit",
+        lambda document, **kwargs: (
+            dict(document),
+            {
+                "model": "stub-deepseek",
+                "skills": ["editorial_explainer", "podcast_educational"],
+                "steps": 1,
+                "stop_reason": "done",
+                "storyboard": {},
+            },
+        ),
+    )
 
     # Segments-only transcript inside edit_engine works even when top-level words is absent.
     clip: dict[str, Any] = {
@@ -184,16 +199,17 @@ def test_maybe_build_curated_edit_document_populates_from_segments_or_clip_words
     renderer._maybe_build_curated_edit_document(disabled_clip, "cid_off", 5.0, src)
     assert "edit_document" not in disabled_clip
 
-    # Failures surface in logs instead of being swallowed silently.
+    # Failures surface in logs and abort the creative path instead of being swallowed.
     monkeypatch.setattr(
         edit_stages_mod,
         "run_edit_stages",
         lambda cw, **kw: EditRunResult(run_id="r2", clip_id=cw.clip_id, ok=False, errors=["captions_ready: boom"]),
     )
     failing_clip: dict[str, Any] = {"words": _sample_words(5.0), "caption_words_relative": True}
-    renderer._maybe_build_curated_edit_document(failing_clip, "cid_err", 5.0, src)
+    with pytest.raises(RuntimeError, match="captions_ready: boom"):
+        renderer._maybe_build_curated_edit_document(failing_clip, "cid_err", 5.0, src)
     assert "edit_document" not in failing_clip
-    assert "captions_ready: boom" in capsys.readouterr().out
+    assert "captions_ready: boom" in caplog.text
 
 
 def test_dedupe_ass_overlaps_clamps_overlapping_dialogue_lines(tmp_path: Path) -> None:
@@ -293,6 +309,23 @@ def test_render_clip_respects_enable_editing_toggle_and_wires_curated_director_p
     monkeypatch.setattr(composer_render_mod, "render", _fake_hf_render)
 
     import backend.pipeline.edit_stages as edit_stages_mod
+    import backend.pipeline.production_director as production_director_mod
+
+    director_calls: list[str] = []
+
+    def _fake_direct_production_edit(document, **kwargs):
+        director_calls.append(str(document.get("clip_id")))
+        return dict(document), {
+            "model": "stub-deepseek",
+            "skills": ["editorial_explainer"],
+            "steps": 1,
+            "stop_reason": "done",
+            "storyboard": {},
+        }
+
+    monkeypatch.setattr(
+        production_director_mod, "direct_production_edit", _fake_direct_production_edit
+    )
 
     def _fast_blur_layout(cw, tx, _log):
         return {

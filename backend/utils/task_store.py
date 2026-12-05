@@ -14,6 +14,22 @@ class TaskStatus(str, Enum):
     FAILED = "failed"
 
 
+def clip_count_status(task: dict, completed: int) -> dict:
+    requested = task.get("clips_requested") or task.get("clips_total")
+    selected = task.get("clips_selected")
+    partial = task.get("status") == TaskStatus.COMPLETE and requested is not None and completed < requested
+    message = None
+    if partial:
+        message = f"{completed} of {requested} requested clips ready."
+        if selected is not None and selected < requested:
+            message += f" Only {selected} distinct complete stories passed selection; no filler was added."
+        if selected is not None and completed < selected:
+            message += f" {selected - completed} selected clip(s) could not be rendered."
+    return {"clips_requested": requested, "clips_selected": selected,
+            "clips_completed": completed, "clips_ready": completed, "clips_total": requested,
+            "partial_completion": partial, "honest_result": partial, "honest_message": message}
+
+
 PIPELINE_STEPS = [
     {"number": 1, "name": "Downloading video", "weight": 0.10, "progress_start": 0, "progress_end": 10},
     {"number": 2, "name": "Analyzing audio peaks", "weight": 0.10, "progress_start": 10, "progress_end": 20},
@@ -130,6 +146,8 @@ class TaskStore:
                 "step_number": 0,
                 "step_name": "Queued" if status == TaskStatus.QUEUED else "Starting",
                 "clips": [],
+                "clips_requested": None,
+                "clips_selected": None,
                 "error": None,
                 "step_times": [],
                 "task_name": url,
@@ -199,6 +217,7 @@ class TaskStore:
                 "error": task.error,
                 "started_at": task.created_at.isoformat(),
                 "clips": serialized_clips,
+                **clip_count_status({"status": task.status, "clips_requested": getattr(task, "clips_requested", None), "clips_selected": getattr(task, "clips_selected", None)}, len(serialized_clips)),
             }
 
     def update_task(self, task_id: str, **kwargs) -> Optional[dict]:
@@ -213,7 +232,7 @@ class TaskStore:
         db_snapshot = None
         updated_task = None
         is_milestone = bool(
-            {"status", "step_number", "step_name", "error", "clips"} & kwargs.keys()
+            {"status", "step_number", "step_name", "error", "clips", "clips_requested", "clips_selected"} & kwargs.keys()
         )
         with self._lock:
             if task_id in self._tasks:
@@ -234,9 +253,9 @@ class TaskStore:
                         k: ([dict(c) for c in task[k]] if k == "clips" and isinstance(task[k], list) else task[k])
                         for k in (
                             "status", "current_step", "step_number", "step_name",
-                            "progress", "error", "clips",
+                            "progress", "error", "clips", "clips_requested", "clips_selected",
                         )
-                        if k in task
+                        if k in task and (k != "clips" or "clips" in kwargs)
                     }
 
                 updated_task = task
@@ -355,7 +374,7 @@ class TaskStore:
             from ..database.repository import TaskRepository
 
             kwargs = {}
-            for key in ("status", "current_step", "step_number", "step_name", "progress", "error"):
+            for key in ("status", "current_step", "step_number", "step_name", "progress", "error", "clips_requested", "clips_selected"):
                 if key in data:
                     kwargs[key] = data[key]
 
@@ -387,7 +406,7 @@ class TaskStore:
                 return
             task["partial_clips"] = list(clips)
             if total is not None:
-                task["clips_total"] = int(total)
+                task["clips_total"] = task.get("clips_requested") or int(total)
 
     def get_task_status(self, task_id: str) -> Optional[dict]:
         """Get lightweight status object for API responses.
@@ -457,7 +476,7 @@ class TaskStore:
                 if task["status"] == TaskStatus.COMPLETE
                 else len(task.get("partial_clips", []) or [])
             ),
-            "clips_total": task.get("clips_total"),
+            **clip_count_status(task, len(task.get("clips" if task["status"] == TaskStatus.COMPLETE else "partial_clips", []) or [])),
             "error": task.get("error"),
             # Cost data (added with the verified-picks flow)
             "llm_cost_usd": task.get("llm_cost_usd"),
@@ -466,8 +485,7 @@ class TaskStore:
             "clips_verified": task.get("clips_verified"),
             "clips_unverified": task.get("clips_unverified"),
             "clips_requested": task.get("clips_requested"),
-            "honest_result": task.get("honest_result", False),
-            "honest_message": task.get("honest_message"),
+
             # NEW 2026-06-16: cache + per-stage timing
             "cache_hit": task.get("cache_hit", False),
             "cache_age_hours": task.get("cache_age_hours"),

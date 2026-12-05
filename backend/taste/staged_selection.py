@@ -117,3 +117,31 @@ def scout_candidates(
             except (ValueError, TypeError, KeyError):
                 continue
     return candidates
+
+
+def recover_omitted_candidates(picks, candidates, requested_count, generate, parse, prompt, report=None):
+    """At most one recovery call, only for unassessed candidates, never filler.
+
+    Explicit rejections count as assessed. Failed or malformed recovery leaves
+    the original picks intact. Every recovered pick still passes pipeline checks.
+    """
+    report = report or (lambda _: None)
+    chosen = [p for p in picks if p.get("chosen") is not False]
+    assessed = {p.get("moment_index") for p in picks}
+    missing = [i for i in range(1, len(candidates) + 1) if i not in assessed]
+    if not chosen or len(chosen) >= requested_count or not missing:
+        return picks
+    report(f"Checking {len(missing)} unassessed candidates once for the requested {requested_count} stories")
+    recovery = (prompt + "\nRECOVERY: The previous response selected " + str(len(chosen))
+                + " stories. Assess only candidate indices " + str(missing)
+                + ". Return at most " + str(requested_count - len(chosen))
+                + " additional distinct complete stories. Do not repeat these selected ranges: "
+                + json.dumps([{k: p.get(k) for k in ('moment_index', 'start', 'end')} for p in chosen])
+                + ". Do not weaken any quality rule. Return an empty picks array if none qualify.")
+    try:
+        raw, _ = generate(recovery)
+        extra = parse(raw)
+        return picks + [p for p in extra if p.get("moment_index") in missing]
+    except Exception as exc:
+        report(f"Recovery unavailable ({type(exc).__name__}); retaining validated original selection")
+        return picks

@@ -105,6 +105,7 @@ function DashboardContent() {
   const [generationProgress, setGenerationProgress] = useState(15);
   const [currentStepName, setCurrentStepName] = useState<string>("Analyzing video stream...");
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -234,8 +235,9 @@ function DashboardContent() {
             if (pollInterval) clearInterval(pollInterval);
             setIsGenerating(false);
             setGenerationError(null);
+            setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? (status.clips ?? []).length} requested clips ready`);
             setGenerationProgress(100);
-            updateProjectStatus(newProj.id, "ready", status.clips, 100);
+            updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100);
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
             window.setTimeout(() => {
@@ -261,6 +263,11 @@ function DashboardContent() {
                 : 25;
             const progress = Math.min(95, Math.max(15, raw));
             setGenerationProgress(progress);
+            if (status.clips?.length) {
+              updateProjectStatus(newProj.id, "processing", status.clips, progress);
+              setProjects(getStoredProjects());
+            }
+            setGenerationSummary(`${status.clips_ready ?? status.clips?.length ?? 0} of ${status.clips_requested ?? status.clips_total ?? (Number(clipCountParam) || 2)} requested clips ready`);
             if (status.step_name || status.current_step) {
               setCurrentStepName(status.step_name || status.current_step || "Analyzing video stream...");
             }
@@ -310,6 +317,9 @@ function DashboardContent() {
             tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
             thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
             enableEditing,
+            niche: searchParams.get("niche") || undefined,
+            enableMotionGraphics: searchParams.get("motion") !== "0",
+            enableAutoSfx: searchParams.get("sfx") !== "0",
           });
           if (!isMounted) return;
           if (init.taskId) {
@@ -506,7 +516,7 @@ function DashboardContent() {
                 }}
                 onSubmitUrl={(u, config) => {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
-                  const finishQuery = `&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}`;
+                  const finishQuery = `&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
                   router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
@@ -543,7 +553,8 @@ function DashboardContent() {
                 </div>
               )}
 
-              {activeProject?.status === "ready" && !!activeProject.clips?.length && renderProjectClips(activeProject)}
+              {generationSummary && <p role="status" className="text-sm text-white/70">{generationSummary}</p>}
+              {!!activeProject?.clips?.length && renderProjectClips(activeProject)}
 
               {/* ── Empty Vault ── */}
               {!isGenerating && (!activeProject || (activeProject.clips?.length || 0) === 0) && (

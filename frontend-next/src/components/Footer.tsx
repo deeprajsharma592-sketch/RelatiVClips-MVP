@@ -83,49 +83,6 @@ export default function Footer() {
               The viral clip engine for creators, brands, and the people who cut.
               Paste a URL, get ten clips.
             </p>
-
-            {/* Status pill — live system indicator */}
-            <div
-              className="mt-7 inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full"
-              style={{
-                background: "var(--glass-light)",
-                border: "1px solid var(--color-border)",
-              }}
-            >
-              <span className="relative flex h-2 w-2">
-                <span
-                  className="absolute inline-flex h-full w-full rounded-full opacity-75 animate-ping"
-                  style={{ background: "#10B981" }}
-                />
-                <span
-                  className="relative inline-flex rounded-full h-2 w-2"
-                  style={{ background: "#10B981" }}
-                />
-              </span>
-              <span
-                className="text-[12px] font-medium"
-                style={{ color: "var(--color-text-secondary)" }}
-              >
-                All systems operational
-              </span>
-              <span
-                className="text-[10px] font-mono inline-flex items-center gap-1"
-                style={{ color: "var(--color-text-muted)" }}
-              >
-                <span
-                  className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold"
-                  style={{
-                    background: "rgba(252, 211, 77, 0.12)",
-                    border: "1px solid rgba(252, 211, 77, 0.30)",
-                    color: "#FCD34D",
-                    letterSpacing: "0.08em",
-                  }}
-                >
-                  BETA
-                </span>
-                · v2.0.0
-              </span>
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-x-5 gap-y-8 sm:grid-cols-4">

@@ -45,7 +45,7 @@ export default function ProjectsView({ projects, onSelectProject, onRefresh, onN
   const [tab, setTab] = useState<"all" | "ready" | "processing">("all");
   const visible = useMemo(() => projects.filter((project) => {
     const statusMatches = tab === "all" || project.status === tab;
-    return statusMatches && project.title.toLowerCase().includes(query.toLowerCase());
+    return statusMatches && (project.title || "").toLowerCase().includes(query.toLowerCase());
   }), [projects, query, tab]);
 
   const remove = (event: React.MouseEvent, id: string) => {
@@ -77,7 +77,7 @@ export default function ProjectsView({ projects, onSelectProject, onRefresh, onN
             return (
               <article key={project.id} className="group relative overflow-hidden rounded-xl border border-white/[0.07] bg-[#18191b] hover:border-white/[0.18]">
                 <button type="button" aria-label={`Open ${project.title}`} onClick={() => onSelectProject(project.id)} className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#E7B84B]" />
-                <div className="relative aspect-video overflow-hidden bg-[#202124]"><div className="grid h-full place-items-center text-[#4f5055]"><Video size={28} /></div><ProjectThumbnail project={project} /><span className="absolute left-2 top-2 flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] text-white"><StateIcon size={11} />{project.status}</span>{project.clips.length > 0 && <span className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white">{project.clips.length} {project.clips.length === 1 ? "clip" : "clips"}</span>}</div>
+                <div className="relative aspect-video overflow-hidden bg-[#202124]"><div className="grid h-full place-items-center text-[#4f5055]"><Video size={28} /></div><ProjectThumbnail project={project} /><span className="absolute left-2 top-2 flex items-center gap-1 rounded bg-black/75 px-2 py-1 text-[10px] text-white"><StateIcon size={11} />{project.status}</span>{(project.clips?.length || 0) > 0 && <span className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white">{project.clips.length} {project.clips.length === 1 ? "clip" : "clips"}</span>}</div>
                 <div className="flex items-start justify-between gap-3 p-3"><div className="min-w-0"><h3 className="truncate text-xs font-medium text-white">{project.title}</h3><p className="mt-1 text-[10px] text-[#77787d]">{project.clips?.length || 0} clips · {new Date(project.createdAt).toLocaleDateString()}</p></div><button onClick={(event) => remove(event, project.id)} aria-label="Delete project" className="relative z-20 text-[#66676c] opacity-0 transition hover:text-rose-400 focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></button></div>
               </article>
             );

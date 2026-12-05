@@ -57,7 +57,7 @@ def _cacheable_render_settings(
     literal word ``studio`` as cacheable made normal requests permanently
     bypass both cache reads and writes.
     """
-    if is_remake or tail_buffer_seconds != 0.0 or thumbnail_outro_seconds != 4.0:
+    if is_remake or tail_buffer_seconds != 5.0 or thumbnail_outro_seconds != 4.0:
         return False
     if caption_font not in {"studio", "impact"}:
         return False
@@ -575,6 +575,7 @@ async def run_youtube_orchestrator(
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
     enable_editing: Optional[bool] = None,
+    creative_options: Optional[dict] = None,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
 
@@ -618,6 +619,9 @@ async def run_youtube_orchestrator(
         )
 
     moments, info = await asyncio.to_thread(_detect_source_moments)
+    info["creative_options"] = creative_options or {}
+    if (creative_options or {}).get("niche"):
+        info["niche"] = creative_options["niche"]
     callback("Source analyzed", step=1, sub_progress=1.0)
 
     source_duration = float(info.get("duration_s") or 0)
@@ -771,6 +775,7 @@ async def run_youtube_orchestrator(
             llm_provider_preference=llm_provider_preference,
             hyperframes_offset=hyperframes_offset,
             enable_editing=enable_editing,
+            creative_options=creative_options,
         ),
     )
     return final_clips
@@ -1109,6 +1114,14 @@ def _run_moment_pipeline(
             picks = parse_moment_response(text, transcript_segments=transcript_segs_for_prompt)
             _bridge("taste", f"LLM ({provider_used}) suggested {len(picks)} candidate story arcs",
                     step=4, sub_progress=0.92)
+
+            from ..taste.staged_selection import recover_omitted_candidates
+            picks = recover_omitted_candidates(
+                picks, filtered_candidates, target_clip_count,
+                lambda recovery: call_with_fallback(recovery, provider_override=llm_provider_preference),
+                lambda raw: parse_moment_response(raw, transcript_segments=transcript_segs_for_prompt),
+                prompt, report=lambda msg: _bridge("taste", msg),
+            )
 
             # 2e. Boundary refinement + Length policy + Dedup + Check pass
             refined_cands = []
@@ -1584,7 +1597,8 @@ def _run_moment_pipeline(
     from ..utils.task_store import task_store
     # Progressive delivery: tell the UI how many clips are coming before the
     # first one lands, then publish each clip the moment it finishes.
-    task_store.set_partial_clips(task_id, [], len(final_clips))
+    task_store.update_task(task_id, clips_requested=target_clip_count, clips_selected=len(final_clips))
+    task_store.set_partial_clips(task_id, [], target_clip_count)
     try:
         # Compute budget: HyperFrames motion graphics on ~10% of clips per user
         # (HYPERFRAMES_CLIP_RATIO, env-tunable). First clip is premium, then
@@ -1595,6 +1609,7 @@ def _run_moment_pipeline(
                 if enable_editing is not None
                 else _hyperframes_quota_enabled(hyperframes_offset + _hf_idx + 1)
             )
+            _hf_clip["creative_options"] = dict(info.get("creative_options") or {})
             _hf_clip["enable_editing"] = use_editing
             _hf_clip["enable_hyperframes"] = use_editing
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
@@ -1610,12 +1625,12 @@ def _run_moment_pipeline(
                         task_store.set_partial_clips(
                             task_id,
                             [_public_clip(c, info or {}, task_id, idx) for idx, c in enumerate(ordered)],
-                            len(final_clips),
+                            target_clip_count,
                         )
                         _bridge(
                             "render",
                             f"Clip {i + 1} ready — {len(rendered_by_rank)} of "
-                            f"{len(final_clips)} available to preview",
+                            f"{target_clip_count} requested available to preview",
                             step=6,
                             sub_progress=len(rendered_by_rank) / max(1, len(final_clips)),
                         )
@@ -1628,7 +1643,8 @@ def _run_moment_pipeline(
                                     "index": i,
                                     "clip_id": str(out.get("clip_id") or ""),
                                     "ready": len(rendered_by_rank),
-                                    "total": len(final_clips),
+                                    "total": target_clip_count,
+                                    "selected": len(final_clips),
                                 },
                             )
                         except Exception:
@@ -1636,7 +1652,7 @@ def _run_moment_pipeline(
                 except Exception as e:
                     _bridge("render", f"  clip {i+1} worker crashed: {e}")
                 completed_count += 1
-                _bridge("render", f"Rendered {completed_count}/{len(final_clips)} clips",
+                _bridge("render", f"{len(rendered_by_rank)}/{target_clip_count} requested clips ready; {completed_count}/{len(final_clips)} render attempts finished",
                         step=6, sub_progress=completed_count / max(1, len(final_clips)))
         except TimeoutError:
             _bridge("render", f"Render deadline reached — keeping {len(rendered_by_rank)} completed clip(s)")
@@ -1678,6 +1694,7 @@ def _run_moment_pipeline(
         "llm_cost_usd": round(run_cost_usd, 6),
         "cost_per_clip_usd": round(run_cost_usd / n_clips, 6),
         "clips_requested": target_clip_count,
+        "clips_selected": len(final_clips),
         "clips_suggested_by_llm": len(picks_sorted),
         "clips_verified": sum(1 for c in clean_rendered if c.get("verified")),
         "clips_unverified": sum(1 for c in clean_rendered if not c.get("verified")),
@@ -1704,6 +1721,7 @@ async def run_youtube_pipeline_async(
     thumbnail_outro_seconds: float = 4.0,
     hyperframes_offset: int = 0,
     enable_editing: Optional[bool] = None,
+    creative_options: Optional[dict] = None,
 ):
     resolved_editing: Optional[bool] = (
         bool(enable_editing)
@@ -1724,7 +1742,7 @@ async def run_youtube_pipeline_async(
             else:
                 stamped.append(item)
         return stamped
-    async def settle_credits(output_clips: int = 0, *, failed: bool = False):
+    async def settle_credits(output_clips: int = 0, *, edited_clips: int = 0, failed: bool = False):
         if credit_reservation is None:
             return
         try:
@@ -1734,6 +1752,7 @@ async def run_youtube_pipeline_async(
                     credit_session,
                     credit_reservation,
                     output_clips=output_clips,
+                    edited_clips=edited_clips,
                     failed=failed,
                 )
         except Exception as credit_error:
@@ -1762,6 +1781,9 @@ async def run_youtube_pipeline_async(
         else:
             cached = await get_cached_video(None, url, verify_media=True)
 
+        if creative_options and any(v != "general" for v in creative_options.values()):
+            cached = None
+            cacheable_settings = False
         if cached and cached.get("clips"):
             from ..segmentation import deduplicate_preserving_order
             from ..pipeline.clip_count import resolve_target_clip_count
@@ -1793,6 +1815,8 @@ async def run_youtube_pipeline_async(
                 step_number=6,
                 step_name="Complete",
                 clips=clips,
+                clips_requested=requested_clip_count or len(clips),
+                clips_selected=len(clips),
                 current_step=(
                     f"Cache hit · {len(clips)} clips · "
                     f"${savings:.4f} saved · age {age_h:.1f}h"
@@ -1812,7 +1836,7 @@ async def run_youtube_pipeline_async(
                 cache_age_hours=age_h,
                 cache_savings_usd=savings,
             )
-            await settle_credits(len(clips))
+            await settle_credits(len(clips), edited_clips=sum(c.get("hyperframes_rendered") is True for c in clips))
             _release_active_task(task_id)
             task_store.try_promote_queued()
             return
@@ -1837,11 +1861,13 @@ async def run_youtube_pipeline_async(
                 tail_buffer_seconds=tail_buffer_seconds,
                 thumbnail_outro_seconds=thumbnail_outro_seconds,
                 enable_editing=resolved_editing,
+                creative_options=creative_options,
             )
             clips = _stamp_clip_editing_flag(result.get("clips", []))
             cost_usd = result.get("llm_cost_usd", 0.0)
             cpp = result.get("cost_per_clip_usd", 0.0)
             llm_prov = result.get("llm_provider", "fallback")
+            task_store.update_task(task_id, clips_selected=result.get("clips_selected", len(clips)))
             task_store.update_task(
                 task_id,
                 status=TaskStatus.COMPLETE,
@@ -1850,7 +1876,7 @@ async def run_youtube_pipeline_async(
                 step_name="Complete",
                 clips=clips,
                 current_step=(
-                    f"Complete - {len(clips)} clips · "
+                    f"{len(clips)} of {requested_clip_count or result.get('clips_requested', len(clips))} requested clips ready · "
                     f"${cost_usd:.4f} LLM (${cpp:.4f}/clip) · {llm_prov}"
                 ),
             )
@@ -1866,7 +1892,8 @@ async def run_youtube_pipeline_async(
                 llm_provider=llm_prov,
                 clips_verified=result.get("clips_verified"),
                 clips_unverified=result.get("clips_unverified"),
-                clips_requested=result.get("clips_requested"),
+                clips_requested=requested_clip_count or result.get("clips_requested"),
+                clips_selected=result.get("clips_selected", len(clips)),
                 honest_result=result.get("honest_result", False),
                 honest_message=result.get("honest_message"),
             )
@@ -1883,7 +1910,7 @@ async def run_youtube_pipeline_async(
                         await save_cached_video(None, url, result)
                 except Exception as e:
                     print(f"[CACHE] Database cache save failed (continuing): {e}")
-            await settle_credits(len(clips))
+            await settle_credits(len(clips), edited_clips=sum(c.get("hyperframes_rendered") is True for c in clips))
         except Exception as e:
             import traceback
             tb = traceback.format_exc()
@@ -1915,7 +1942,7 @@ async def run_youtube_pipeline_async(
             current_step=f"Complete - {len(clips)} clips generated"
         )
         callback(f"SUCCESS: {len(clips)} clips generated!", step=6, progress=100)
-        await settle_credits(len(clips))
+        await settle_credits(len(clips), edited_clips=sum(c.get("hyperframes_rendered") is True for c in clips))
     else:
         task_store.update_task(
             task_id,
@@ -2026,6 +2053,10 @@ async def process_youtube_url(
         thumbnail_outro_seconds = min(4.0, max(0.0, float(request.get("thumbnail_outro_seconds", 4.0))))
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="Finishing durations must be numeric") from None
+    creative_options = {"niche": str(request.get("niche") or "general")[:80]}
+    for option in ("enable_motion_graphics", "enable_auto_sfx"):
+        if isinstance(request.get(option), bool):
+            creative_options[option] = request[option]
     raw_clip_count = request.get("clip_count")
     # Two clips is the default first run and exactly matches the two starter
     # credits granted during onboarding. Users may explicitly request 1..4.
@@ -2069,6 +2100,7 @@ async def process_youtube_url(
 
     task_store.update_task(
         task["task_id"],
+        clips_requested=requested_clip_count,
         source_name=source_name,
         source_thumbnail_url=f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg" if video_id else None,
     )
@@ -2082,6 +2114,7 @@ async def process_youtube_url(
             user_id=user.id,
             status=task["status"].value,
         )
+        await TaskRepository.update(session, task["task_id"], clips_requested=requested_clip_count)
         reservation = await reserve_for_job(
             session,
             user_id=user.id,

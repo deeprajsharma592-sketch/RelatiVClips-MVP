@@ -660,7 +660,7 @@ def build_selection_prompt_v3(
         f"TITLE: {title}",
         f"DURATION_SECONDS: {duration:.2f}",
         f"MAX_CLIPS: {max_picks}",
-        "You are the final story director. Select the requested count when enough strong stories exist; otherwise explain fewer through your picks. This is the only director call: check hook, context, development and payoff before responding.",
+        "You are the final story director. Select the requested count when enough strong stories exist; otherwise explain fewer through your picks. Assess every candidate before responding; do not stop after finding the single strongest story. Check hook, context, development and payoff for each. Include rejected candidates with chosen=false and a concrete rejection reason so omitted stories are distinguishable from rejected ones.",
         "Apply RelatiVSauce sauce-0.3: hook 30, reach 25, completeness 20, payoff 10, delivery 10, risk penalty up to 20. Score 80+ rarely. Reject misleading cuts and unresolved setups. Source dialogue must stay verbatim.",
     ]
     if creator_profile:
@@ -715,6 +715,7 @@ def build_selection_prompt_v3(
             "]}",
             "",
             "Rules for the response:",
+            "- Add chosen=true to selected stories and chosen=false to rejected candidates. Target MAX_CLIPS distinct complete stories, not alternate cuts of the best one.",
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
             "- If fewer than the requested picks satisfy R1-R3, return fewer. Honest > padded.",
@@ -1236,7 +1237,7 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             "hook_text": p.get("hook_text") or p.get("hook_quote") or "",
             "payoff_text": p.get("payoff_text") or p.get("payoff_quote") or "",
             **story_metadata(p),
-            **{k: p[k] for k in ("score",) if k in p},
+            **{k: p[k] for k in ("score", "chosen") if k in p},
             "moment_index": idx,
             "trim_start": float(p.get("trim_start", 0)),
             "trim_end": float(p.get("trim_end", 0)),

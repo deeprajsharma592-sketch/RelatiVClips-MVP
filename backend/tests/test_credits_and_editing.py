@@ -660,3 +660,65 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
     assert seen_flags == [(enable_editing, enable_editing), (enable_editing, enable_editing)]
     assert all(c["enable_editing"] is enable_editing for c in result["clips"])
     assert all(c["enable_hyperframes"] is enable_editing for c in result["clips"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('outputs,edited,failed,charge', [
+    (3, 3, False, 750), (3, 1, False, 650), (3, 0, False, 600),
+    (2, 1, False, 450), (0, 0, False, 0), (2, 1, True, 0),
+    (2, 99, False, 500), (2, -1, False, 400),
+])
+async def test_settlement_bills_actual_editing_once(outputs, edited, failed, charge):
+    user = _make_user(balance=2000)
+    session = StatefulFakeSession(users=[user])
+    reservation = await reserve_for_job(session, user_id=user.id, task_id='outcomes',
+                                        clip_count=3, enable_editing=True)
+    assert await settle_job(session, reservation, output_clips=outputs,
+                            edited_clips=edited, failed=failed) == 2000 - charge
+    assert await settle_job(session, reservation, output_clips=3,
+                            edited_clips=3) == 2000 - charge
+    assert len(session.transactions) == 2
+
+
+@pytest.mark.asyncio
+async def test_historical_reservation_prices_and_retry_metadata_are_preserved():
+    user = _make_user(balance=1000)
+    tx = CreditTransactionModel(user_id=user.id, amount=-600, balance_after=1000,
+        kind='generation_reservation', reference_id='task:historical:reserve',
+        details={'requested_clips': 2, 'is_remake': False, 'enable_editing': True})
+    session = StatefulFakeSession(users=[user], transactions=[tx])
+    reservation = await reserve_for_job(session, user_id=user.id, task_id='historical',
+                                        clip_count=4, is_remake=True, enable_editing=False)
+    assert reservation.requested_clips == 2
+    assert not reservation.is_remake
+    assert reservation.enable_editing
+    # Historical bundled price was 300 = 250 generation + 50 editing.
+    assert await settle_job(session, reservation, output_clips=1, edited_clips=0) == 1350
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('admin,editing,remake,charge', [
+    (True, True, True, 0), (False, False, False, 200), (False, True, True, 600),
+])
+async def test_outcome_settlement_respects_admin_remake_and_opt_out(admin, editing, remake, charge):
+    user = _make_user(balance=2000, is_admin=admin)
+    session = StatefulFakeSession(users=[user])
+    reservation = await reserve_for_job(session, user_id=user.id, task_id='flags',
+        clip_count=2, enable_editing=editing, is_remake=remake)
+    assert await settle_job(session, reservation, output_clips=1, edited_clips=0) == 2000 - charge
+
+
+@pytest.mark.asyncio
+async def test_reservation_price_snapshot_survives_pricing_change(monkeypatch):
+    from backend.services import credits
+    user = _make_user(balance=2000)
+    session = StatefulFakeSession(users=[user])
+    reservation = await reserve_for_job(session, user_id=user.id, task_id='snapshot',
+        clip_count=2, enable_editing=True, is_remake=True)
+    monkeypatch.setattr(credits, 'CREDITS_PER_CLIP', 300)
+    monkeypatch.setattr(credits, 'EDITING_CREDITS_PER_CLIP', 100)
+    monkeypatch.setattr(credits, 'REMAKE_FEE', 500)
+    retry = await reserve_for_job(session, user_id=user.id, task_id='snapshot',
+        clip_count=2, enable_editing=True, is_remake=True)
+    assert retry == reservation
+    assert await settle_job(session, retry, output_clips=1, edited_clips=0) == 1400

@@ -77,6 +77,9 @@ export async function submitYouTubeUrl(
     tailBufferSeconds?: number;
     thumbnailOutroSeconds?: number;
     enableEditing?: boolean;
+    niche?: string;
+    enableMotionGraphics?: boolean;
+    enableAutoSfx?: boolean;
   }
 ): Promise<ProcessInitResponse> {
   const enableEditing = options?.enableEditing ?? true;
@@ -86,6 +89,9 @@ export async function submitYouTubeUrl(
     body: JSON.stringify({
       url,
       enable_editing: enableEditing,
+      niche: options?.niche,
+      enable_motion_graphics: options?.enableMotionGraphics,
+      enable_auto_sfx: options?.enableAutoSfx,
       ...(options?.clipCount ? { clip_count: options.clipCount } : {}),
       ...(options?.isRemake ? { is_remake: true } : {}),
       ...(options?.captionStyle ? { caption_style: options.captionStyle, caption_font: options.captionStyle.preset } : {}),

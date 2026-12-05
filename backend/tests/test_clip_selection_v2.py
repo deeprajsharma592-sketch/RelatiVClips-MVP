@@ -1,4 +1,7 @@
 import json
+
+import pytest
+
 from backend.taste.icl import transcript_windows, build_relativsauce_prompt, _parse_v2_clips
 from backend.taste.selector import scout_transcript, story_metadata
 from backend.segmentation.length_policy import apply_length_policy
@@ -139,11 +142,12 @@ def test_exact_payoff_trims_post_punch_spillover():
     assert error is None and result['end'] == 20
 
 
-def test_moment_pipeline_falls_back_when_llm_returns_truncated_json(monkeypatch, tmp_path):
+def test_moment_pipeline_fails_honestly_when_llm_returns_truncated_json(monkeypatch, tmp_path):
     from backend.pipeline.moment_detector import Moment
     from backend.routers import youtube_router
     import backend.signals as signals_mod
     import backend.taste.selector as selector_mod
+    import backend.taste.staged_selection as staged_mod
     import backend.pipeline.cache as cache_mod
     import backend.pipeline.critic as critic_mod
 
@@ -152,8 +156,9 @@ def test_moment_pipeline_falls_back_when_llm_returns_truncated_json(monkeypatch,
 
     monkeypatch.setattr(signals_mod, "fetch_youtube_replay_signal", lambda _url: None)
     monkeypatch.setattr(selector_mod, "scout_transcript", lambda segs, **kw: [])
+    monkeypatch.setattr(staged_mod, "scout_generate", lambda _prompt: '{"clips": []}')
     monkeypatch.setattr(
-        selector_mod,
+        staged_mod,
         "director_generate",
         lambda _prompt, provider_override=None: ('{"status":"ok","clips":[{"start_line":', "anthropic_direct_haiku_5_5"),
     )
@@ -187,21 +192,19 @@ def test_moment_pipeline_falls_back_when_llm_returns_truncated_json(monkeypatch,
         },
     }
 
-    result = youtube_router._run_moment_pipeline(
-        url="https://youtu.be/test123",
-        task_id="task-fallback-test",
-        moments=moments,
-        top_for_surgery=moments,
-        prompt="unused",
-        video_meta={"title": "Test talk", "duration_s": 120.0},
-        video_duration_s=120.0,
-        callback=lambda *a, **kw: None,
-        info=info,
-        target_clip_count=2,
-    )
-    assert len(result["clips"]) == 2
-    assert result["llm_provider"] == "fallback"
-    assert result["best_effort_count"] == 2
+    with pytest.raises(RuntimeError, match="STORY_SELECTION_FAILED"):
+        youtube_router._run_moment_pipeline(
+            url="https://youtu.be/test123",
+            task_id="task-fallback-test",
+            moments=moments,
+            top_for_surgery=moments,
+            prompt="unused",
+            video_meta={"title": "Test talk", "duration_s": 120.0},
+            video_duration_s=120.0,
+            callback=lambda *a, **kw: None,
+            info=info,
+            target_clip_count=2,
+        )
 
 
 def test_parse_moment_response_recovers_complete_picks_from_truncated_json():
@@ -242,3 +245,31 @@ def test_task_repository_update_clamps_long_current_step():
     assert len(fake_task.current_step) == 200
     assert len(fake_task.step_name) == 100
     assert len(fake_task.status) == 20
+
+
+def test_bounded_recovery_only_checks_omitted_candidates():
+    from backend.taste.staged_selection import recover_omitted_candidates
+    from backend.taste.icl import parse_moment_response
+    calls = []
+    def generate(prompt):
+        calls.append(prompt)
+        return json.dumps({'picks': [{'moment_index': 3, 'chosen': True}, {'moment_index': 1}]}), 'test'
+    picks = parse_moment_response(json.dumps({'picks': [
+        {'moment_index': 1, 'chosen': True}, {'moment_index': 2, 'chosen': False}]}))
+    result = recover_omitted_candidates(picks, [{}, {}, {}], 3, generate, parse_moment_response, 'prompt')
+    assert len(calls) == 1 and 'indices [3]' in calls[0]
+    assert [p['moment_index'] for p in result] == [1, 2, 3]
+    assert result[1]['chosen'] is False
+    assert recover_omitted_candidates(result, [{}, {}, {}], 3, generate, parse_moment_response, 'prompt') == result
+    assert len(calls) == 1
+
+
+def test_recovery_failure_keeps_original_and_never_retries():
+    from backend.taste.staged_selection import recover_omitted_candidates
+    calls = []
+    def fail(prompt):
+        calls.append(prompt)
+        raise RuntimeError('provider unavailable')
+    picks = [{'moment_index': 1}]
+    assert recover_omitted_candidates(picks, [{}, {}], 2, fail, lambda _: [], '') == picks
+    assert len(calls) == 1

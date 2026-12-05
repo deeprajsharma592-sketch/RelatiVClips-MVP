@@ -54,6 +54,9 @@ class CreditReservation:
     is_remake: bool
     balance_after: int
     enable_editing: bool = False
+    base_clip_cost: int | None = None
+    editing_clip_cost: int = EDITING_CREDITS_PER_CLIP
+    remake_fee: int = REMAKE_FEE
 
 
 async def _existing(session: AsyncSession, reference_id: str) -> CreditTransactionModel | None:
@@ -81,10 +84,13 @@ async def reserve_for_job(
             user_id,
             task_id,
             -prior.amount,
-            clip_count,
-            is_remake,
+            int(prior_details.get("requested_clips", clip_count)),
+            bool(prior_details.get("is_remake", is_remake)),
             prior.balance_after,
             enable_editing=prior_editing,
+            base_clip_cost=prior_details.get("base_clip_cost"),
+            editing_clip_cost=int(prior_details.get("editing_clip_cost", EDITING_CREDITS_PER_CLIP)),
+            remake_fee=int(prior_details.get("remake_fee", REMAKE_FEE)),
         )
 
     user = (await session.execute(
@@ -142,6 +148,9 @@ async def reserve_for_job(
             "requested_clips": clip_count,
             "is_remake": is_remake,
             "enable_editing": enable_editing,
+            "base_clip_cost": CREDITS_PER_CLIP,
+            "editing_clip_cost": EDITING_CREDITS_PER_CLIP,
+            "remake_fee": REMAKE_FEE,
         },
     ))
     await session.commit()
@@ -153,6 +162,9 @@ async def reserve_for_job(
         is_remake,
         user.credit_balance,
         enable_editing=enable_editing,
+        base_clip_cost=CREDITS_PER_CLIP,
+        editing_clip_cost=EDITING_CREDITS_PER_CLIP,
+        remake_fee=REMAKE_FEE,
     )
 
 
@@ -161,9 +173,14 @@ async def settle_job(
     reservation: CreditReservation,
     *,
     output_clips: int,
+    edited_clips: int | None = None,
     failed: bool = False,
 ) -> int:
-    """Settle once and return the user's resulting balance."""
+    """Settle delivered output; omitted edited_clips retains legacy billing.
+
+    Callers with render outcomes should pass the count actually polished.
+    Counts are bounded by the reservation and delivered output.
+    """
     reference = f"task:{reservation.task_id}:settle"
     prior = await _existing(session, reference)
     if prior:
@@ -175,11 +192,25 @@ async def settle_job(
     if user is None:
         return 0
 
-    actual = 0 if failed or output_clips <= 0 else calculate_credit_cost(
-        output_clips,
-        is_remake=reservation.is_remake,
-        enable_editing=reservation.enable_editing,
-    )
+    # Recheck after taking the user lock: concurrent settlement workers must
+    # observe the first worker's transaction before applying a second refund.
+    prior = await _existing(session, reference)
+    if prior:
+        return prior.balance_after
+
+    delivered = min(max(0, output_clips), reservation.requested_clips)
+    edited = min(delivered, max(0, edited_clips if edited_clips is not None else delivered))
+    if not reservation.enable_editing or failed:
+        edited = 0
+    fee = reservation.remake_fee if reservation.is_remake else 0
+    edit_cost = reservation.editing_clip_cost if reservation.enable_editing else 0
+    base_cost = reservation.base_clip_cost
+    if base_cost is None:
+        # Old reservations did not snapshot unit prices. Recover the original
+        # bundled per-clip price from the debit rather than today's base price.
+        bundled = max(0, reservation.reserved - fee) // max(1, reservation.requested_clips)
+        base_cost = max(0, bundled - edit_cost)
+    actual = 0 if failed or delivered == 0 else fee + delivered * base_cost + edited * edit_cost
     actual = min(actual, reservation.reserved)
     refund = reservation.reserved - actual
     user.credit_balance += refund
@@ -192,6 +223,7 @@ async def settle_job(
         details={
             "task_id": reservation.task_id,
             "output_clips": output_clips,
+            "edited_clips": edited,
             "charged": actual,
             "refunded": refund,
             "is_remake": reservation.is_remake,

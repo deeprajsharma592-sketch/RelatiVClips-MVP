@@ -65,6 +65,10 @@ export interface StatusResponse {
   /** Progressive delivery: clips finished so far while the batch is running. */
   clips_ready?: number | null;
   clips_total?: number | null;
+  clips_selected?: number | null;
+  clips_completed?: number | null;
+  partial_completion?: boolean;
+  honest_message?: string | null;
   error?: string | null;
   // Cost (NEW 2026-06-16)
   llm_cost_usd?: number | null;

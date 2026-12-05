@@ -121,6 +121,9 @@ class StatusResponse(BaseModel):
     # show a finished clip the moment it is rendered.
     clips_ready: Optional[int] = None
     clips_total: Optional[int] = None
+    clips_selected: Optional[int] = None
+    clips_completed: Optional[int] = None
+    partial_completion: bool = False
     error: Optional[str] = None
     # NEW 2026-06-16: cost + cache + per-stage timing for richer UI
     llm_cost_usd: Optional[float] = None

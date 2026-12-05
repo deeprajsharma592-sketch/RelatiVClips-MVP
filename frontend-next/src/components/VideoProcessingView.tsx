@@ -17,12 +17,6 @@ export default function VideoProcessingView({
   progress = 25,
   videoTitle,
 }: VideoProcessingViewProps) {
-  // Estimated remaining time starting around 120s - 180s
-  const [secondsRemaining, setSecondsRemaining] = useState(() => {
-    return Math.floor(130 + Math.random() * 50);
-  });
-  const [elapsedSec, setElapsedSec] = useState(0);
-
   // Fallback image handler (YouTube maxresdefault fallback to hqdefault)
   const [imgSrc, setImgSrc] = useState<string | null>(thumbnailUrl || null);
 
@@ -37,20 +31,6 @@ export default function VideoProcessingView({
       setImgSrc(imgSrc.replace("maxresdefault.jpg", "hqdefault.jpg"));
     }
   };
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSecondsRemaining((prev) => (prev <= 5 ? 5 : prev - 1));
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
-
-  const mins = Math.floor(secondsRemaining / 60);
-  const secs = secondsRemaining % 60;
-  const timeDisplay =
-    mins > 0 ? `${mins}m ${secs.toString().padStart(2, "0")}s` : `${secs}s`;
 
   // Cross lines count calculation (strictly non-percentage)
   // Increases smoothly based on progress or elapsed seconds
@@ -90,12 +70,12 @@ export default function VideoProcessingView({
         {/* Cinematic dark vignette for text and HUD readability */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/60 pointer-events-none" />
 
-        {/* ── VERY SMALL ETA INSIDE THUMBNAIL (LEFT CORNER) ── */}
+        {/* ── Processing state inside thumbnail (no fabricated ETA) ── */}
         <div className="absolute top-3.5 left-3.5 z-30 pointer-events-none">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             <span className="text-[10px] sm:text-[11px] font-mono tracking-wider text-zinc-300 font-medium uppercase">
-              ETA <span className="text-emerald-400 font-semibold">{timeDisplay}</span>
+              Processing
             </span>
           </div>
         </div>

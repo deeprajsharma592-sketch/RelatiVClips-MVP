@@ -85,3 +85,18 @@ class TestTaskStore:
         store.try_promote_queued()
         info_after = store.get_queue_info()
         assert info_after["active"] <= 2
+
+
+def test_progress_keeps_requested_count_and_explains_partial_completion(store):
+    tid = store.create_task('source', persist=False)['task_id']
+    store.update_task(tid, clips_requested=3, clips_selected=2)
+    store.set_partial_clips(tid, [{'clip_id': 'one'}], total=2)
+    status = store.get_task_status(tid)
+    assert (status['clips_total'], status['clips_selected'], status['clips_completed']) == (3, 2, 1)
+    assert not status['partial_completion']
+    store.update_task(tid, status='complete', clips=[{'clip_id': 'one'}])
+    status = store.get_task_status(tid)
+    assert status['partial_completion']
+    assert '1 of 3' in status['honest_message']
+    assert '2 distinct complete stories' in status['honest_message']
+    assert '1 selected clip(s) could not be rendered' in status['honest_message']

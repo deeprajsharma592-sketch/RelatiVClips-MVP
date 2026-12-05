@@ -110,6 +110,7 @@ function ProcessInner() {
   const [clips, setClips] = useState<Clip[]>([]);
   // Total clips this batch will produce (from the backend's progressive status),
   // so the UI can say "2 of 3 ready" while the rest still render.
+  const [completionMessage, setCompletionMessage] = useState<string | null>(null);
   const [clipsTotal, setClipsTotal] = useState<number | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
   const [copyFormatClip, setCopyFormatClip] = useState<Clip | null>(null);
@@ -119,8 +120,7 @@ function ProcessInner() {
   const [stepNumber, setStepNumber] = useState(0);
   const [currentStepMsg, setCurrentStepMsg] = useState("Starting…");
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [etaSec, setEtaSec] = useState<number | null>(null);
-  // NEW 2026-06-16: rich status fields
+  // Rich status fields
   const [costUsd, setCostUsd] = useState<number | null>(null);
   const [costPerClip, setCostPerClip] = useState<number | null>(null);
   const [llmProvider, setLlmProvider] = useState<string | null>(null);
@@ -199,9 +199,6 @@ function ProcessInner() {
             setCurrentStepMsg(status.current_step);
             pushEvent(status.current_step, status.step_number ?? undefined, "sub");
           }
-          if (typeof status.time_estimate_seconds === "number") {
-            setEtaSec(status.time_estimate_seconds);
-          }
           if (typeof status.llm_cost_usd === "number" && status.llm_cost_usd > 0) {
             setCostUsd(status.llm_cost_usd);
           }
@@ -248,7 +245,8 @@ function ProcessInner() {
             setProgress(100);
             setStepNumber(STEPS.length);
             setClips(status.clips ?? []);
-            setClipsTotal((status.clips ?? []).length);
+            setClipsTotal(status.clips_requested ?? status.clips_total ?? (status.clips ?? []).length);
+            setCompletionMessage(status.honest_message ?? null);
             setState("completed");
             pushEvent(`Done · ${(status.clips ?? []).length} clips ready`, undefined, "step");
             return;
@@ -352,9 +350,9 @@ function ProcessInner() {
                     className="font-fraunces-italic"
                     style={{ color: "var(--color-accent)", fontWeight: 400 }}
                   >
-                    {clips.length} clips
+                    {clips.length}{clipsTotal && clipsTotal > clips.length ? ` of ${clipsTotal} requested` : ""} clips
                   </span>{" "}
-                  ready to ship
+                  ready{completionMessage && <span className="block text-base mt-3">{completionMessage}</span>}
                 </>
               ) : state === "processing" && clips.length > 0 ? (
                 <>

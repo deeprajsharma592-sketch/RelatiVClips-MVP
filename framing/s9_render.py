@@ -6,6 +6,7 @@ renders SINGLE, STACK (1080x960 x 2), or FIT_BLUR, and pipes BGR to ffmpeg (spec
 from __future__ import annotations
 
 import time
+import logging
 import sys
 import cv2
 import numpy as np
@@ -162,6 +163,10 @@ def warp_crop_affine(
     return cv2.warpAffine(frame, M, (target_w, target_h), flags=interp, borderMode=cv2.BORDER_REFLECT101)
 
 
+class _EncoderFailure(RuntimeError):
+    pass
+
+
 def render_video(
     norm_video_path: str | Path,
     plan_frames: List[Dict[str, Any]],
@@ -170,6 +175,34 @@ def render_video(
     debug_overlay: bool = False,
     progress_cb: Optional[Callable[[float], None]] = None,
     subtitle_path: Optional[str | Path] = None,
+) -> Dict[str, Any]:
+    """Replay the same framing/subtitle plan on CPU if hardware encoding fails."""
+    global _BEST_H264_ENCODER
+    try:
+        return _render_video_attempt(
+            norm_video_path, plan_frames, output_path, config,
+            debug_overlay, progress_cb, subtitle_path,
+        )
+    except _EncoderFailure as exc:
+        # Being compiled in does not prove that the device can open a session.
+        logging.getLogger(__name__).warning("Hardware framing encoder failed; retrying libx264: %s", exc)
+        _BEST_H264_ENCODER = "libx264"
+        return _render_video_attempt(
+            norm_video_path, plan_frames, output_path, config,
+            debug_overlay, progress_cb, subtitle_path, force_software=True,
+        )
+
+
+def _render_video_attempt(
+    norm_video_path: str | Path,
+    plan_frames: List[Dict[str, Any]],
+    output_path: str | Path,
+    config: Dict[str, Any],
+    debug_overlay: bool = False,
+    progress_cb: Optional[Callable[[float], None]] = None,
+    subtitle_path: Optional[str | Path] = None,
+    *,
+    force_software: bool = False,
 ) -> Dict[str, Any]:
     """
     Stream source video frame-by-frame, transform per plan_frames, and pipe BGR to FFmpeg.
@@ -229,7 +262,10 @@ def render_video(
         ffmpeg_cmd.extend(["-vf", f"ass='{escaped_sub}':fontsdir='{escaped_fonts}'"])
         print(f"[Framing Render] Burning viral subtitles from {subtitle_path}")
 
-    encoder_args = _get_h264_encoder_args(bins["ffmpeg"], crf=crf, preset=preset)
+    encoder_args = (
+        ["-c:v", "libx264", "-crf", str(crf), "-preset", preset, "-pix_fmt", "yuv420p"]
+        if force_software else _get_h264_encoder_args(bins["ffmpeg"], crf=crf, preset=preset)
+    )
     ffmpeg_cmd.extend(encoder_args)
     ffmpeg_cmd.extend([
         "-c:a", "aac",
@@ -456,7 +492,8 @@ def render_video(
     if proc.returncode != 0:
         if stderr_log_path.exists():
             stderr_output = stderr_log_path.read_text(encoding="utf-8", errors="replace")
-        raise RuntimeError(f"FFmpeg render pipeline failed (rc={proc.returncode}): {stderr_output[-1000:]}")
+        error_type = _EncoderFailure if encoder_args[1] != "libx264" else RuntimeError
+        raise error_type(f"FFmpeg render pipeline failed (rc={proc.returncode}): {stderr_output[-1000:]}")
     else:
         stderr_log_path.unlink(missing_ok=True)
 

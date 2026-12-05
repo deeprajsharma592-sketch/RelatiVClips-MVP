@@ -545,6 +545,8 @@ def _build_clip_context(clip: Mapping[str, Any]) -> dict[str, Any]:
         "director_skills",
         "framing_qa",
         "enable_editing",
+        "recipe", "recipe_options", "source_context", "source_transcript",
+        "enable_motion_graphics", "enable_auto_sfx", "enable_auto_hook",
     ):
         val = clip.get(key)
         if val is not None:
@@ -608,7 +610,7 @@ def _dedupe_ass_overlaps(ass_path: str | Path | None) -> None:
 
 
 def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_path):
-    """Populate clip['edit_document'] via run_edit_stages (auto p1/p2/p3) when absent."""
+    """Build timed media/layout, then let the creative director author the production edit."""
     if clip.get("enable_editing") is False:
         return
     if clip.get("edit_document") or clip.get("edit_json") or clip.get("use_mock"):
@@ -639,17 +641,27 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
             emit=False,
         )
         if res.ok and isinstance(res.document, dict):
-            clip["edit_document"] = res.document
-            clip["style_name"] = res.document.get("style") or style_arg
-            clip["director_skills"] = list(res.director_skills or [])
+            document = res.document
+            if os.getenv("CREATIVE_DIRECTOR_ENABLED", "true").lower() not in {"0", "false", "off"}:
+                from .production_director import direct_production_edit
+
+                print(f"[Renderer] LLM2_Creative_Director authoring {clip_id}")
+                document, receipt = direct_production_edit(
+                    document, clip_context=clip_context, transcript=transcript,
+                )
+                clip["creative_director"] = receipt
+                clip["director_skills"] = receipt["skills"]
+                print(f"[Renderer] LLM2_Creative_Director ready: {receipt['steps']} turns, skills={receipt['skills']}")
+            else:
+                clip["director_skills"] = list(res.director_skills or [])
+            clip["edit_document"] = document
+            clip["style_name"] = document.get("style") or style_arg
             clip["_edit_document_video_src"] = str(src.resolve())
         elif res.errors:
-            err_msg = "; ".join(res.errors)
-            log.warning("Curated edit stages returned errors for %s: %s", clip_id, err_msg)
-            print(f"[Renderer] Curated auto-edit failed ({err_msg}); using legacy edit_engine")
+            raise RuntimeError("Edit preparation failed: " + "; ".join(res.errors))
     except Exception as exc:
-        log.warning("Curated auto-edit skipped for %s: %s", clip_id, exc)
-        print(f"[Renderer] Curated auto-edit skipped ({exc}); using legacy edit_engine")
+        log.warning("Creative edit failed for %s: %s", clip_id, exc)
+        raise RuntimeError(f"Creative edit failed: {exc}") from exc
 
 
 def _enrich_legacy_edl_pacing(
@@ -694,7 +706,7 @@ def _enrich_legacy_edl_pacing(
                     "type": "zoom",
                     "start": t0,
                     "end": t1,
-                    "params": {"scale": 1.08, "motion": "punch"},
+                    "params": {"scale": 1.08, "mode": "punch_zoom"},
                     "rationale": f"Add narrative beat emphasis zoom at {t0}s.",
                 }
             )
@@ -1337,6 +1349,7 @@ def render_clip(
                 "framed_video_path", "framing_qa", "edl", "hyperframes_rendered",
                 "hyperframes_project_dir", "story_plan", "framed_has_subtitles",
                 "render_path", "fallback_reason", "director_skills", "style_name",
+                "creative_director",
             )},
             "render_version": RENDER_VERSION,
             "created_at": datetime.now().isoformat()

@@ -50,6 +50,9 @@ class TaskModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
+    clips_requested: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    clips_selected: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     clips = relationship("ClipModel", back_populates="task", cascade="all, delete-orphan")
 
 
