@@ -149,3 +149,25 @@ def test_default_layout_is_safe_blur_fit(tmp_path, clip):
     assert segment["type"] == "blur_fit"
     assert segment["crops"] == []
     assert validate_edit_document(result.document) == []
+
+
+def test_finalize_caption_group_keeps_words_strictly_ordered():
+    from backend.pipeline.edit_stages import _finalize_caption_group
+
+    cfg = {"anim": {"in": "pop", "out": "pop"}, "words_per_group": {"max_chars": 18}}
+    group = _finalize_caption_group(
+        "clip",
+        [
+            {"w": "nobody", "t0": 0.20, "t1": 0.45},
+            {"w": "told", "t0": 0.30, "t1": 0.55},
+            {"w": "me", "t0": 0.40, "t1": 0.70},
+        ],
+        0.0,
+        0.9,
+        cfg,
+        "p1",
+    )
+
+    words = group["words"]
+    assert [word["w"] for word in words] == ["nobody", "told", "me"]
+    assert all(words[i]["t0"] >= words[i - 1]["t1"] - 1e-9 for i in range(1, len(words)))

@@ -311,7 +311,7 @@ def _finalize_caption_group(
         wt0 = round(max(cursor, min(float(w.get("t0", t0_r)), t1_r - 0.01)), 3)
         wt1 = round(max(wt0 + 0.01, min(float(w.get("t1", t1_r)), t1_r)), 3)
         sanitized_words.append({"w": str(w["w"]), "t0": wt0, "t1": wt1})
-        cursor = wt0
+        cursor = wt1
 
     emphasis: list[int] = []
     if len(sanitized_words) >= 2:
