@@ -1,4 +1,4 @@
-"""Targeted tests for optional +100-credit AI editing and credit-balance fixes."""
+"""Targeted tests for optional +50-credit AI editing and credit-balance fixes."""
 
 from __future__ import annotations
 
@@ -198,10 +198,10 @@ def _make_user(*, user_id="user_1", email="creator@example.com", balance=1000, i
 
 def test_entitlement_constants_and_credit_cost_with_editing():
     assert CLIP_CREDIT_COST == 200
-    assert EDIT_POLISH_CREDITS == 100
+    assert EDIT_POLISH_CREDITS == 50
     assert ONBOARDING_CREDITS == 400
     assert CREDITS_PER_CLIP == 200
-    assert EDITING_CREDITS_PER_CLIP == 100
+    assert EDITING_CREDITS_PER_CLIP == 50
     assert STARTER_CREDITS == 400
 
     # Backwards-compatible default (enable_editing=False)
@@ -209,12 +209,12 @@ def test_entitlement_constants_and_credit_cost_with_editing():
     assert calculate_credit_cost(2) == 400
     assert calculate_credit_cost(1, is_remake=True) == 600
 
-    # With optional +100/clip AI polished editing enabled
-    assert calculate_credit_cost(1, enable_editing=True) == 300
-    assert calculate_credit_cost(2, enable_editing=True) == 600
-    assert calculate_credit_cost(4, enable_editing=True) == 1200
-    assert calculate_credit_cost(1, is_remake=True, enable_editing=True) == 700
-    assert calculate_credit_cost(2, is_remake=True, enable_editing=True) == 1000
+    # With optional +50/clip AI polished editing enabled
+    assert calculate_credit_cost(1, enable_editing=True) == 250
+    assert calculate_credit_cost(2, enable_editing=True) == 500
+    assert calculate_credit_cost(4, enable_editing=True) == 1000
+    assert calculate_credit_cost(1, is_remake=True, enable_editing=True) == 650
+    assert calculate_credit_cost(2, is_remake=True, enable_editing=True) == 900
 
     with pytest.raises(ValueError):
         calculate_credit_cost(0, enable_editing=True)
@@ -232,10 +232,10 @@ async def test_reserve_and_settle_with_optional_editing():
         clip_count=2,
         enable_editing=True,
     )
-    assert reservation.reserved == 600
+    assert reservation.reserved == 500
     assert reservation.enable_editing is True
-    assert reservation.balance_after == 400
-    assert user.credit_balance == 400
+    assert reservation.balance_after == 500
+    assert user.credit_balance == 500
     assert session.transactions[-1].details["enable_editing"] is True
 
     # Idempotent retry returns the same reservation without double-charging
@@ -247,16 +247,30 @@ async def test_reserve_and_settle_with_optional_editing():
         enable_editing=True,
     )
     assert retry == reservation
-    assert user.credit_balance == 400
+    assert user.credit_balance == 500
 
-    # Partial completion (1 clip produced instead of 2) charges 300 and refunds 300
+    # Partial completion (1 clip produced instead of 2) charges 250 and refunds 250
     balance_after_settle = await settle_job(session, reservation, output_clips=1)
-    assert balance_after_settle == 700
-    assert user.credit_balance == 700
+    assert balance_after_settle == 750
+    assert user.credit_balance == 750
     settle_tx = next(t for t in session.transactions if t.reference_id == "task:task_edit_1:settle")
-    assert settle_tx.details["charged"] == 300
-    assert settle_tx.details["refunded"] == 300
+    assert settle_tx.details["charged"] == 250
+    assert settle_tx.details["refunded"] == 250
     assert settle_tx.details["enable_editing"] is True
+
+
+@pytest.mark.asyncio
+async def test_admin_editing_has_no_credit_charge():
+    user = _make_user(balance=0, is_admin=True)
+    session = StatefulFakeSession(users=[user])
+    reservation = await reserve_for_job(
+        session, user_id=user.id, task_id="admin_edit", clip_count=3,
+        enable_editing=True,
+    )
+    assert reservation.reserved == 0
+    assert await settle_job(session, reservation, output_clips=3) == 0
+    assert user.credit_balance == 0
+    assert all(tx.amount == 0 for tx in session.transactions)
 
 
 @pytest.mark.asyncio
@@ -264,7 +278,7 @@ async def test_reserve_insufficient_credits_when_editing_enabled():
     user = _make_user(balance=400)
     session = StatefulFakeSession(users=[user])
 
-    # 2 clips without editing costs 400 (succeeds), but with editing costs 600 (402)
+    # 2 clips without editing costs 400 (succeeds), but with editing costs 500 (402)
     with pytest.raises(HTTPException) as exc_info:
         await reserve_for_job(
             session,
@@ -275,7 +289,7 @@ async def test_reserve_insufficient_credits_when_editing_enabled():
         )
     assert exc_info.value.status_code == 402
     assert exc_info.value.detail["code"] == "INSUFFICIENT_CREDITS"
-    assert exc_info.value.detail["required"] == 600
+    assert exc_info.value.detail["required"] == 500
     assert user.credit_balance == 400
 
 
@@ -450,7 +464,7 @@ async def test_credits_router_exposes_edit_polish_credits():
     assert payload["balance"] == 700
     assert payload["starter_credits"] == 400
     assert payload["credits_per_clip"] == 200
-    assert payload["edit_polish_credits"] == 100
+    assert payload["edit_polish_credits"] == 50
     assert payload["remake_fee"] == REMAKE_FEE == 400
 
 
@@ -458,8 +472,8 @@ async def test_credits_router_exposes_edit_polish_credits():
 @pytest.mark.parametrize(
     "body_extra,expected_editing,expected_reserved,expected_remaining",
     [
-        ({}, True, 600, 400),
-        ({"enable_editing": True}, True, 600, 400),
+        ({}, True, 500, 500),
+        ({"enable_editing": True}, True, 500, 500),
         ({"enable_editing": False}, False, 400, 600),
         ({"enable_editing": "false"}, False, 400, 600),
     ],

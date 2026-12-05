@@ -46,7 +46,7 @@ export interface RecipeConfig {
 }
 
 const BASE_CREDITS_PER_CLIP = 200;
-const EDIT_POLISH_CREDITS_PER_CLIP = 100;
+const EDIT_POLISH_CREDITS_PER_CLIP = 50;
 
 interface PreGenConfigModalProps {
   isOpen: boolean;
@@ -362,23 +362,23 @@ export default function PreGenConfigModal({
                 AI Editing, Finishing &amp; End Screen
               </label>
 
-              {/* Optional +100 credits/clip AI Motion & Director Polish */}
+              {/* Optional +50 credits/clip AI Motion & Director Polish */}
               <div className="p-3.5 rounded-xl bg-[#13141B] border border-white/10 flex items-center justify-between gap-3 shadow-lg shadow-black/40">
                 <div>
                   <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
                     <span>AI Motion &amp; Director Polish</span>
                     <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono text-emerald-300">
-                      +100 credits/clip
+                      +50 credits/clip
                     </span>
                   </div>
                   <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                    +100 credits/clip for AI motion &amp; director polish (kinetic headlines, punch-ins, and HyperFrames pacing)
+                    +50 credits/clip for AI motion &amp; director polish (kinetic headlines, punch-ins, and HyperFrames pacing)
                   </div>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-label="AI Motion & Director Polish (+100 credits/clip)"
+                  aria-label="AI Motion & Director Polish (+50 credits/clip)"
                   aria-checked={enableEditing}
                   onClick={() => setEnableEditing(!enableEditing)}
                   className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
@@ -463,7 +463,7 @@ export default function PreGenConfigModal({
             <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono px-1">
               <span>
                 {totalCredits} credits ({clipCount} × {creditsPerClip}
-                {enableEditing ? " incl. +100 AI polish" : ""})
+                {enableEditing ? " incl. +50 AI polish" : ""})
               </span>
               <span>1080×1920 60FPS</span>
             </div>

@@ -2,8 +2,8 @@
 
 Pricing:
   * generation: 200 credits per requested/output clip
-  * editing polish (optional): +100 credits per requested/output clip
-  * remake: 400-credit fee + 200 credits per requested/output clip (+100 if editing enabled)
+  * editing polish (optional): +50 credits per requested/output clip
+  * remake: 400-credit fee + 200 credits per requested/output clip (+50 if editing enabled)
 
 Jobs reserve the maximum charge before compute starts. Completion refunds any
 unused per-clip reservation; failure refunds the complete reservation.
