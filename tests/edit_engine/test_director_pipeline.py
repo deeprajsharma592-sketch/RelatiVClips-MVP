@@ -324,3 +324,23 @@ def test_edit_router_clip_get_and_render(tmp_path, monkeypatch):
 
     with edit_router._RUNS_LOCK:
         edit_router._RUNS.clear()
+
+
+def test_director_pipeline_zero_refinement_skips_visual_feedback():
+    doc = _sample_v2_doc("clip_no_refine", str(FIXTURE))
+    result = run_director_edit_for_clip(
+        "clip_no_refine",
+        source_path=FIXTURE,
+        words=_sample_words(),
+        duration_s=5.0,
+        gateway=_fake_gateway_returning_v2(doc),
+        render=False,
+        max_refinement_iterations=0,
+    )
+    assert result.ok, result.errors
+    assert result.refinement_result is None
+    assert result.stages_completed == [
+        "media_understanding",
+        "creative_director",
+        "asset_intelligence",
+    ]

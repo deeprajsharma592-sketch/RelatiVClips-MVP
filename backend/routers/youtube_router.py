@@ -1131,9 +1131,26 @@ def _run_moment_pipeline(
             refined_cands = []
             rejection_log = []
 
-            for p in picks:
-                if p.get("chosen") is False and not p.get("is_experiment"):
-                    continue
+            chosen_count = sum(1 for p in picks if p.get("chosen") is not False)
+            if picks:
+                _bridge(
+                    "taste",
+                    f"Director picks: {len(picks)} assessed, {chosen_count} chosen; "
+                    f"{len(picks) - chosen_count} rejected candidates kept as reserve",
+                )
+            # Chosen stories win first; rejected-but-assessed candidates are a
+            # reserve when the director rejected too aggressively. Deterministic
+            # boundary/length/check passes still decide whether a reserve is
+            # usable, so this never fabricates filler.
+            ordered_picks = sorted(
+                picks,
+                key=lambda p: (
+                    p.get("chosen") is False,
+                    -float(p.get("score", p.get("final_score", 0.0)) or 0.0),
+                ),
+            )
+
+            for p in ordered_picks:
                 candidate_index = int(p.get("moment_index", 0)) - 1
                 if 0 <= candidate_index < len(filtered_candidates):
                     candidate = filtered_candidates[candidate_index]
@@ -1211,6 +1228,7 @@ def _run_moment_pipeline(
 
     final_clips: List[Dict] = []
     unverified_count = 0
+    used_reserve = False
     if picks_sorted:
         for p in picks_sorted:
             idx = int(p.get("moment_index", 0)) - 1
@@ -1280,6 +1298,8 @@ def _run_moment_pipeline(
             computed_score = int(round(raw_score * 100)) if raw_score <= 1.0 else int(round(raw_score))
             computed_score = min(100, max(0, computed_score))
 
+            if p.get("chosen") is False:
+                used_reserve = True
             final_clips.append({
                 "start": round(clip_start, 2),
                 "end": round(clip_end, 2),
@@ -1317,6 +1337,11 @@ def _run_moment_pipeline(
             "filter",
             f"LLM filtered out {unverified_count} low-conf pick(s); "
             f"keeping {len(final_clips)} high-conf pick(s)",
+        )
+    if used_reserve:
+        _bridge(
+            "taste",
+            f"Director rejected too many stories; using {len(final_clips)} deterministic-checked reserve candidate(s)",
         )
     if not final_clips:
         raise RuntimeError("NO_COMPLETE_STORIES: No candidates passed story validation; no filler clips rendered.")
@@ -1703,6 +1728,11 @@ def _run_moment_pipeline(
         "clips_verified": sum(1 for c in clean_rendered if c.get("verified")),
         "clips_unverified": sum(1 for c in clean_rendered if not c.get("verified")),
         "best_effort_count": sum(1 for c in clean_rendered if c.get("best_effort")),
+        "honest_result": bool(used_reserve),
+        "honest_message": (
+            f"{len(clean_rendered)} of {target_clip_count} requested clips ready. "
+            "The director rejected some stories, but they passed deterministic story checks."
+        ) if used_reserve else None,
         "platform": "universal",  # SIMPLIFIED 2026-06-15
         "target_clip_count": target_clip_count,
         "duration": float(video_duration_s or 0.0),

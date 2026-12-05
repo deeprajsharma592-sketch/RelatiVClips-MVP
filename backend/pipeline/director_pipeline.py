@@ -727,21 +727,25 @@ def run_director_edit_for_clip(
     document_with_broll = _attach_broll_placements(director_result.document, placements)
     stages.append("asset_intelligence")
 
-    # 4. Visual feedback -> bounded refinement loop
-    refinement_result = run_bounded_refinement(
-        document_with_broll,
-        critique_fn=critique_fn,
-        context_packet=packet,
-        platform=platform,
-        max_iterations=max_refinement_iterations,
-        min_score=min_refinement_score,
-    )
-    refined_doc = copy.deepcopy(refinement_result.document)
+    # 4. Visual feedback -> bounded refinement loop (0 = skip entirely)
+    if max_refinement_iterations > 0:
+        refinement_result = run_bounded_refinement(
+            document_with_broll,
+            critique_fn=critique_fn,
+            context_packet=packet,
+            platform=platform,
+            max_iterations=max_refinement_iterations,
+            min_score=min_refinement_score,
+        )
+        refined_doc = copy.deepcopy(refinement_result.document)
+        stages.append("visual_feedback")
+    else:
+        refinement_result = None
+        refined_doc = copy.deepcopy(document_with_broll)
     if source_path is not None:
         source_block = dict(refined_doc.get("source") or {})
         source_block["path"] = str(source_path)
         refined_doc["source"] = source_block
-    stages.append("visual_feedback")
 
     if not render:
         return DirectorPipelineResult(
