@@ -41,23 +41,37 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/socials", tags=["socials"])
 
-_OAUTH_SECRET = os.getenv("JWT_SECRET", os.getenv("SECRET_KEY", "relativ-oauth-state-secret"))
+def _oauth_state_secret(platform: str) -> str:
+    if platform == "youtube":
+        return _google_oauth_creds()[1]
+    if platform == "instagram":
+        return _meta_oauth_creds()[1]
+    return ""
 
 
 def _sign_state(user_id: str, platform: str) -> str:
-    payload = f"{user_id}:{platform}"
-    sig = hmac.new(_OAUTH_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    secret = _oauth_state_secret(platform)
+    if not secret:
+        raise HTTPException(status_code=501, detail="OAuth is not configured for this platform.")
+    expires = int(datetime.now(timezone.utc).timestamp()) + 600
+    payload = f"{user_id}:{platform}:{expires}"
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
     return f"{payload}:{sig}"
 
 
 def _verify_state(state: str) -> tuple[str, str]:
-    parts = (state or "").split(":")
-    if len(parts) != 3:
+    parts = state.split(":")
+    if len(parts) != 4:
         raise HTTPException(status_code=400, detail="Invalid OAuth state")
-    user_id, platform, sig = parts
-    expected = hmac.new(_OAUTH_SECRET.encode(), f"{user_id}:{platform}".encode(), hashlib.sha256).hexdigest()[:24]
-    if not hmac.compare_digest(sig, expected):
+    user_id, platform, expires, sig = parts
+    secret = _oauth_state_secret(platform)
+    if not secret or not expires.isascii() or not expires.isdecimal() or len(expires) > 12:
+        raise HTTPException(status_code=400, detail="Invalid OAuth state")
+    expected = hmac.new(secret.encode(), ":".join(parts[:3]).encode(), hashlib.sha256).hexdigest()
+    if not sig.isascii() or not hmac.compare_digest(sig, expected):
         raise HTTPException(status_code=400, detail="Invalid OAuth state signature")
+    if int(expires) <= datetime.now(timezone.utc).timestamp():
+        raise HTTPException(status_code=400, detail="Expired OAuth state")
     return user_id, platform
 
 
@@ -179,17 +193,17 @@ async def start_oauth(
     user: UserModel = Depends(get_current_user),
 ) -> Dict[str, Any]:
     plat = platform.lower().strip()
-    base_url = os.getenv("PUBLIC_API_URL") or str(request.base_url).rstrip("/")
+    base_url = (os.getenv("PUBLIC_API_URL") or str(request.base_url)).rstrip("/")
     redirect_uri = f"{base_url}/api/v1/socials/oauth/{plat}/callback"
+    if plat not in {"youtube", "instagram"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported OAuth platform: {plat}")
     state = _sign_state(user.id, plat)
 
     try:
         if plat == "youtube":
             url = build_google_oauth_url(state, redirect_uri)
-        elif plat == "instagram":
-            url = build_meta_oauth_url(state, redirect_uri)
         else:
-            raise HTTPException(status_code=400, detail=f"Unsupported OAuth platform: {plat}")
+            url = build_meta_oauth_url(state, redirect_uri)
     except ValueError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
 
@@ -211,12 +225,15 @@ async def oauth_callback(
     if not code or not state:
         return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=missing_code")
 
-    user_id, state_platform = _verify_state(state)
+    try:
+        user_id, state_platform = _verify_state(state)
+    except HTTPException:
+        return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=invalid_state")
     plat = platform.lower().strip()
     if plat != state_platform:
         return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=state_mismatch")
 
-    base_url = os.getenv("PUBLIC_API_URL") or str(request.base_url).rstrip("/")
+    base_url = (os.getenv("PUBLIC_API_URL") or str(request.base_url)).rstrip("/")
     redirect_uri = f"{base_url}/api/v1/socials/oauth/{plat}/callback"
 
     try:
@@ -238,6 +255,8 @@ async def oauth_callback(
                 tok = tok_resp.json()
             access_token = tok["access_token"]
             refresh_token = tok.get("refresh_token")
+            if not refresh_token:
+                return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=missing_refresh_token")
             expires_in = int(tok.get("expires_in", 3600))
             info = await fetch_youtube_channel_info(access_token=access_token)
             await _upsert_social_account(

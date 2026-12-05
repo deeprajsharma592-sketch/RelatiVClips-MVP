@@ -1,6 +1,5 @@
 "use client";
 
-import FloatingAirship from "@/components/FloatingAirship";
 import HeroStudio from "@/components/HeroStudio";
 import TasteVideo from "@/components/TasteVideo";
 import StickyInputBar from "@/components/StickyInputBar";
@@ -18,10 +17,7 @@ export default function HomePage() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className={styles.starDetail} src="/homepage-night-sky-stars.svg" alt="" />
         </div>
-        <FloatingAirship />
       </div>
-
-      <FloatingAirship homepage />
 
       {/* ── Unobtrusive Floating Bottom Conversion Dock ── */}
       <StickyInputBar />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   Calendar,
@@ -72,6 +73,8 @@ export default function SocialAccountsView({
 }: {
   onOpenCalendar?: () => void;
 }) {
+  const searchParams = useSearchParams();
+  const oauthError = searchParams.get("oauth_error");
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [oauthAvailable, setOauthAvailable] = useState<{ youtube: boolean; instagram: boolean }>({
     youtube: false,
@@ -122,7 +125,9 @@ export default function SocialAccountsView({
       const { auth_url } = await startSocialOAuth(platform);
       window.location.href = auth_url;
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : "Could not start OAuth flow.");
+      const message = err instanceof Error ? err.message : "Could not start OAuth flow.";
+      if (modalPlatform) setModalError(message);
+      else setError(message);
       setSubmitting(false);
     }
   };
@@ -210,6 +215,13 @@ export default function SocialAccountsView({
         )}
       </div>
 
+      {oauthError && (
+        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+          {oauthError === "access_denied"
+            ? "Google access was declined. Connect YouTube again when you’re ready."
+            : "The connection could not be completed. Try connecting again."}
+        </p>
+      )}
       {error && (
         <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
           {error}
@@ -320,10 +332,17 @@ export default function SocialAccountsView({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => openModal(plat.id, acc)}
-                        disabled={isBusy}
+                        onClick={() => {
+                          if (plat.id === "youtube" && oauthAvailable.youtube) {
+                            setError(null);
+                            void handleOAuth("youtube");
+                          } else {
+                            openModal(plat.id, acc);
+                          }
+                        }}
+                        disabled={isBusy || submitting}
                         className="rounded-md px-2 py-1 text-[11px] text-[#a5a6aa] hover:bg-white/[0.06] hover:text-white transition cursor-pointer"
-                        title="Update API credentials"
+                        title={plat.id === "youtube" && oauthAvailable.youtube ? "Reconnect YouTube" : "Update API credentials"}
                       >
                         <KeyRound size={13} />
                       </button>
@@ -350,7 +369,15 @@ export default function SocialAccountsView({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => openModal(plat.id)}
+                    disabled={submitting}
+                    onClick={() => {
+                      if (plat.id === "youtube" && oauthAvailable.youtube) {
+                        setError(null);
+                        void handleOAuth("youtube");
+                      } else {
+                        openModal(plat.id);
+                      }
+                    }}
                     className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#F4F1E8] text-xs font-semibold text-[#151515] hover:bg-white transition cursor-pointer"
                   >
                     <Plus size={14} />
@@ -403,6 +430,11 @@ export default function SocialAccountsView({
             </div>
 
             <div className="mt-4 space-y-4">
+              {modalPlatform === "youtube" && !oauthAvailable.youtube && (
+                <p className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300">
+                  Google sign-in for YouTube hasn’t been enabled on this deployment.
+                </p>
+              )}
               {oauthAvailable[modalPlatform] && (
                 <>
                   <button
