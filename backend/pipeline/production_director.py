@@ -23,7 +23,7 @@ CREATIVE_DIRECTOR_ROLE = "LLM2_Creative_Director"
 DEFAULT_CREATIVE_DIRECTOR_MODEL = "claude-haiku-5-5"
 
 AUTHORING_TOOLS = (
-    "add_scene_node", "update_scene_node", "remove_scene_node", "add_caption",
+    "add_scene_node", "update_scene_node", "remove_scene_node",
     "add_track", "add_track_clip", "add_transition", "remove_transition",
     "add_audio_cue", "remove_audio_cue", "validate_document", "read_document",
     "apply_patch", "search_assets",
@@ -126,6 +126,25 @@ def _snap_scene_node(node: Any, fps: int, duration: float) -> None:
         _snap_scene_node(child, fps, duration)
 
 
+class _CaptionLockedAgent(CreativeDirectorAgent):
+    """Director that may add motion/scene work but never rewrites spoken captions."""
+
+    def __init__(self, *args: Any, locked_captions: Any = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._locked_captions = copy.deepcopy(list(locked_captions or []))
+
+    def _execute_tool(self, call: Any, document: Any) -> Any:
+        result = super()._execute_tool(call, document)
+        if isinstance(result, Mapping) and isinstance(result.get("document"), Mapping):
+            updated = dict(result)
+            updated["document"] = {
+                **dict(result["document"]),
+                "captions": copy.deepcopy(self._locked_captions),
+            }
+            return updated
+        return result
+
+
 def _to_v2_base(document: Mapping[str, Any]) -> dict[str, Any]:
     """Promote a real edit_stages document onto the V2 scene-graph contract.
 
@@ -176,9 +195,10 @@ def direct_production_edit(
         "the base. Respect all disabled recipe options. The composer writes HTML/GSAP."
     )
     max_steps = max(2, min(12, int(os.getenv("CREATIVE_DIRECTOR_MAX_STEPS", "8"))))
-    agent = CreativeDirectorAgent(
+    agent = _CaptionLockedAgent(
         gateway=gateway or build_creative_director_gateway(),
         max_steps=max_steps, tool_names=AUTHORING_TOOLS, clip_context=context,
+        locked_captions=document.get("captions") or [],
     )
     words = transcript.get("words") or [
         word for segment in transcript.get("segments", [])
@@ -197,15 +217,17 @@ def direct_production_edit(
     for field in ("source", "duration", "fps", "size", "clip_id", "layout_segments"):
         if authored.get(field) != document.get(field):
             raise RuntimeError(f"Creative director changed protected media field: {field}")
+    # Spoken captions belong to the transcript, not the creative director.
+    authored["captions"] = copy.deepcopy(document.get("captions") or [])
     visual_fields = ("scene", "fx", "hero_text", "captions", "transitions", "audio_cues", "sfx")
-    if all(authored.get(field) == document.get(field) for field in visual_fields):
-        raise RuntimeError("Creative director returned the base edit without authoring any changes")
+    authored_changes = not all(authored.get(field) == document.get(field) for field in visual_fields)
     _snap_v2_times(authored, int(authored.get("fps") or document.get("fps") or 30))
     authored = parse_edit_document(authored).model_dump(mode="json")
     director = result.director_result
     receipt = {
         "role": CREATIVE_DIRECTOR_ROLE,
         "model": agent.gateway.config.model,
+        "authored": authored_changes,
         "skills": list(director.skill_names),
         "steps": len(director.steps),
         "stop_reason": director.stop_reason,
