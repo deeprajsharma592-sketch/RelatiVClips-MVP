@@ -30,7 +30,8 @@ const updates = [
 
 export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   const { user, loading } = useAuth();
-  const isFree = !loading && !user?.profile_pending && getAccountPlan(user?.plan_tier)?.isFree;
+  const isAdmin = !loading && !user?.profile_pending && Boolean(user?.is_admin);
+  const isFree = !isAdmin && !loading && !user?.profile_pending && getAccountPlan(user?.plan_tier)?.isFree;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const userStateKey = user
     ? `${user.id}:${user.credit_balance}:${Boolean(user.profile_pending)}:${Boolean(user.balance_offline)}`
@@ -135,7 +136,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
           >
             <Zap size={13} className="fill-[#E7B84B] text-[#E7B84B]" />
             <span className="tabular-nums">
-              {hasVerifiedBalance && typeof displayedBalance === "number"
+              {isAdmin ? "∞ Unlimited" : hasVerifiedBalance && typeof displayedBalance === "number"
                 ? displayedBalance.toLocaleString()
                 : "—"}
             </span>
