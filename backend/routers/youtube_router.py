@@ -1238,7 +1238,8 @@ def _run_moment_pipeline(
                 break
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
-            if conf < 0.35 and not p.get("verified"):
+            is_reserve = p.get("chosen") is False
+            if conf < 0.35 and not p.get("verified") and not is_reserve:
                 unverified_count += 1
                 _bridge(
                     "filter",
@@ -1322,6 +1323,7 @@ def _run_moment_pipeline(
                 "story_score": int(p.get("story_score") or computed_score),
                 "verified": bool(p.get("verified", True)),
                 "is_experiment": bool(p.get("is_experiment", False)),
+                "best_effort": bool(p.get("chosen") is False),
                 "hook_type": p.get("hook_type", "none"),
                 "broad_angle": p.get("broad_angle", "none"),
                 **story_metadata(p),
