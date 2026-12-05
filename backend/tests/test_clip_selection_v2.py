@@ -202,3 +202,43 @@ def test_moment_pipeline_falls_back_when_llm_returns_truncated_json(monkeypatch,
     assert len(result["clips"]) == 2
     assert result["llm_provider"] == "fallback"
     assert result["best_effort_count"] == 2
+
+
+def test_parse_moment_response_recovers_complete_picks_from_truncated_json():
+    from backend.taste.icl import parse_moment_response
+
+    truncated = (
+        '{"status": "ok", "prompt_version": "selection-v3", "picks": ['
+        '{"moment_index": 1, "start": 10.0, "end": 42.0, "score": 78, '
+        '"hook_quote": "Jennifer Lopez told me", "payoff_quote": "I am a real New Yorker"}, '
+        '{"moment_index": 2, "start": 80.0, "reason": "cut off mid token'
+    )
+    picks = parse_moment_response(truncated)
+    assert len(picks) == 1
+    assert picks[0]["moment_index"] == 1
+    assert picks[0]["start"] == 10.0
+    assert picks[0]["end"] == 42.0
+    assert picks[0]["payoff_text"] == "I am a real New Yorker"
+
+
+def test_task_repository_update_clamps_long_current_step():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+    from backend.database.repository import TaskRepository
+
+    fake_task = MagicMock(current_step=None, step_name=None, status=None)
+    session = AsyncMock()
+    session.execute.return_value = MagicMock(scalar_one_or_none=MagicMock(return_value=fake_task))
+
+    asyncio.run(
+        TaskRepository.update(
+            session,
+            "t-clamp",
+            current_step="x" * 280,
+            step_name="y" * 150,
+            status="z" * 40,
+        )
+    )
+    assert len(fake_task.current_step) == 200
+    assert len(fake_task.step_name) == 100
+    assert len(fake_task.status) == 20

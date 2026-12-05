@@ -55,7 +55,7 @@ _DEFAULT_COST = (0.10, 0.50)  # approved primary: Haiku 5.5
 # 4-5 word note + 1-sentence reason per pick, ~80 tokens total. 200 gives
 # headroom for 3 picks with formatting JSON.
 # Headroom for complete RelatiVSauce JSON output without mid-stream truncation
-LLM_MAX_OUTPUT_TOKENS = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "4096"))
+LLM_MAX_OUTPUT_TOKENS = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "8192"))
 # Daily spend cap. 0.50 USD is a sensible default for a beta with $20 / month.
 LLM_DAILY_BUDGET_USD = float(os.getenv("LLM_DAILY_BUDGET_USD", "0.50"))
 # Soft warn at this fraction of daily budget

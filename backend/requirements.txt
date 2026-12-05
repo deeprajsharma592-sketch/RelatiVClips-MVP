@@ -49,3 +49,4 @@ packaging>=23.0
 razorpay==2.0.1
 # Caption line measurement must match the static fonts used by libass.
 Pillow>=10.4,<13
+youtube-transcript-api>=0.6.3
