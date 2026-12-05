@@ -496,14 +496,10 @@ def build_ffmpeg_command(
 
 def _resolve_curated_transcript(clip: Mapping[str, Any], duration: float) -> dict[str, Any] | None:
     """Resolve clip-relative transcript words/segments from bridge payload or clip fields."""
-    payload = clip.get("edit_engine") if isinstance(clip.get("edit_engine"), Mapping) else {}
-    transcript = payload.get("transcript") if isinstance(payload, Mapping) else None
-    if isinstance(transcript, Mapping):
-        raw_words = transcript.get("words") or []
-        raw_segs = transcript.get("segments") or []
-        if raw_words or any(isinstance(s, Mapping) and (s.get("words") or s.get("text")) for s in raw_segs):
-            return dict(transcript)
-
+    # The renderer has already locked clip["words"] to the actual trimmed audio
+    # (Whisper/energy sync). Those words are the caption source of truth and may
+    # be Hinglish; prefer them over the original bridge transcript, which can be
+    # an English auto-translation.
     clip_words = clip.get("words") or clip.get("caption_words") or []
     if isinstance(clip_words, (list, tuple)) and clip_words:
         offset = 0.0 if clip.get("caption_words_relative") else float(clip.get("start", 0.0) or 0.0)
@@ -520,6 +516,14 @@ def _resolve_curated_transcript(clip: Mapping[str, Any], duration: float) -> dic
                 rel_words.append({"w": text, "t0": round(t0, 3), "t1": round(t1, 3)})
         if rel_words:
             return {"words": rel_words}
+
+    payload = clip.get("edit_engine") if isinstance(clip.get("edit_engine"), Mapping) else {}
+    transcript = payload.get("transcript") if isinstance(payload, Mapping) else None
+    if isinstance(transcript, Mapping):
+        raw_words = transcript.get("words") or []
+        raw_segs = transcript.get("segments") or []
+        if raw_words or any(isinstance(s, Mapping) and (s.get("words") or s.get("text")) for s in raw_segs):
+            return dict(transcript)
 
     raw_tx = clip.get("transcript")
     if isinstance(raw_tx, Mapping) and (raw_tx.get("words") or raw_tx.get("segments")):

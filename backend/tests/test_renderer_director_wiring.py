@@ -412,3 +412,16 @@ def test_render_clip_respects_enable_editing_toggle_and_wires_curated_director_p
     html_text = (built_projects[0] / "index.html").read_text(encoding="utf-8")
     assert '<div id="overlay-layer">' in html_text
     assert "42% REVENUE JUMP EXPLAINED" in html_text
+
+
+def test_curated_transcript_prefers_synced_hinglish_clip_words():
+    clip = {
+        "words": [{"w": "aaj", "t0": 0.0, "t1": 0.4}, {"w": "hum", "t0": 0.4, "t1": 0.8}],
+        "caption_words_relative": True,
+        "edit_engine": {"transcript": {"segments": [{"text": "today we"}]}},
+    }
+
+    resolved = renderer._resolve_curated_transcript(clip, 5.0)
+
+    assert resolved is not None
+    assert [word["w"] for word in resolved["words"]] == ["aaj", "hum"]
