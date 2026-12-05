@@ -508,14 +508,14 @@ function DashboardContent() {
       />
 
       {/* ── Main Studio Stage ── */}
-      <div className={`flex-1 flex flex-col min-w-0 overflow-y-auto ${activeTab === "home" ? "bg-white" : ""}`}>
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header & Upgrade Banner */}
         <StudioHeader onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
 
         {/* Content Pane */}
         <main className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
           {paymentSucceeded && (
-            <div role="status" className={`mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm ${activeTab === "home" ? "text-emerald-900" : "text-emerald-100"}`}>
+            <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
               <CheckCircle2 className="h-5 w-5 text-emerald-400" />
               <div><span className="font-semibold">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
             </div>
@@ -523,7 +523,7 @@ function DashboardContent() {
           {/* TAB 1: HOME STUDIO */}
           {activeTab === "home" && (
             <div className="mx-auto max-w-[1120px] space-y-6 sm:space-y-7">
-              <h1 className="mx-auto text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-zinc-950">Make a clip from any long video.</h1>
+              <h1 className="mx-auto text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#F4F1E8]">Make a clip from any long video.</h1>
               {/* Studio Central Hero Intake Station */}
               <StudioHero
                 isGenerating={isGenerating}
@@ -541,7 +541,7 @@ function DashboardContent() {
 
               {/* ── ACTIVE GENERATION / WAITING STATE (Only when actively processing and project is not ready) ── */}
               {isGenerating && (!activeProject || (activeProject.status !== "ready" && (activeProject.clips?.length || 0) === 0)) && (
-                <div className="rounded-2xl border border-white/10 bg-[#121215] backdrop-blur-xl p-4 sm:p-6 shadow-2xl">
+                <div className="rounded-2xl border border-white/10 bg-[#121215]/80 backdrop-blur-xl p-4 sm:p-6 shadow-2xl">
                   <VideoProcessingView
                     thumbnailUrl={
                       getYouTubeThumbnail(urlParam) ||
@@ -556,37 +556,33 @@ function DashboardContent() {
 
               {/* ── Error Banner ── */}
               {generationError && !isGenerating && (
-                <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-between gap-3 text-xs text-rose-800">
+                <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-between gap-3 text-xs text-rose-300">
                   <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-700" />
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
                     <span>{generationError}</span>
                   </div>
                   <button
                     onClick={() => setGenerationError(null)}
-                    className="text-xs text-rose-800 hover:text-rose-950 underline cursor-pointer"
+                    className="text-xs text-rose-300 hover:text-white underline cursor-pointer"
                   >
                     Dismiss
                   </button>
                 </div>
               )}
 
-              {generationSummary && <p role="status" className="text-sm text-zinc-700">{generationSummary}</p>}
-              {!!activeProject?.clips?.length && (
-                <div className="rounded-2xl bg-zinc-950 p-4 sm:p-6">
-                  {renderProjectClips(activeProject, false, isGenerating ? generationTotal : null)}
-                </div>
-              )}
+              {generationSummary && <p role="status" className="text-sm text-white/70">{generationSummary}</p>}
+              {!!activeProject?.clips?.length && renderProjectClips(activeProject, false, isGenerating ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
               {!isGenerating && (!activeProject || (activeProject.clips?.length || 0) === 0) && (
-                <div className="relative overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 px-5 py-8 sm:px-8 sm:py-9">
+                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151619] px-5 py-8 sm:px-8 sm:py-9">
                   <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,rgba(231,184,75,0.08),transparent_55%)]" />
                   <div className="relative mx-auto flex max-w-lg flex-col items-center text-center">
-                    <div className="mb-4 grid size-12 place-items-center rounded-2xl border border-zinc-200 bg-white text-zinc-700">
+                    <div className="mb-4 grid size-12 place-items-center rounded-2xl border border-white/[0.1] bg-white/[0.04] text-[#d7d4ca] shadow-[inset_0_1px_rgba(255,255,255,.06)]">
                       <Video className="size-5" />
                     </div>
-                    <h3 className="text-sm font-semibold text-zinc-950">Your clips will show up here</h3>
-                    <p className="mt-1.5 text-xs leading-5 text-zinc-600">Paste a video link or upload footage to create your first set of clips.</p>
+                    <h3 className="text-sm font-semibold text-[#F4F1E8]">Your clips will show up here</h3>
+                    <p className="mt-1.5 text-xs leading-5 text-[#85868c]">Paste a video link or upload footage to create your first set of clips.</p>
                   </div>
                 </div>
               )}

@@ -108,9 +108,9 @@ export default function StudioHero({
               type="button"
               aria-pressed={activeTab === "clip"}
               onClick={() => setActiveTab("clip")}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-t-[24px] px-3 text-xs font-medium text-zinc-600 transition hover:text-zinc-950 aria-pressed:bg-zinc-100 aria-pressed:text-zinc-950 sm:px-5 sm:text-sm"
+              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-t-[24px] px-3 text-xs font-medium text-zinc-300 transition hover:text-white aria-pressed:bg-[var(--dashboard-glass)] aria-pressed:text-white sm:px-5 sm:text-sm"
             >
-              <Film size={16} className="text-lime-700" aria-hidden="true" />
+              <Film size={16} className="text-[#A8FF4F]" aria-hidden="true" />
               <span>Clip long video</span>
             </button>
 
@@ -118,19 +118,19 @@ export default function StudioHero({
               type="button"
               aria-pressed={activeTab === "auto-edit"}
               onClick={() => setActiveTab("auto-edit")}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-t-[24px] px-3 text-xs font-medium text-zinc-600 transition hover:text-zinc-950 aria-pressed:bg-zinc-100 aria-pressed:text-zinc-950 sm:px-5 sm:text-sm"
+              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-t-[24px] px-3 text-xs font-medium text-zinc-300 transition hover:text-white aria-pressed:bg-[var(--dashboard-glass)] aria-pressed:text-white sm:px-5 sm:text-sm"
             >
-              <Wand2 size={16} className="text-violet-700" aria-hidden="true" />
+              <Wand2 size={16} className="text-[#a69afb]" aria-hidden="true" />
               <span>Auto-edit footage</span>
             </button>
           </div>
 
         </div>
 
-        <div className="overflow-hidden rounded-b-[36px] rounded-tr-[36px] bg-zinc-100 ring-1 ring-inset ring-zinc-200 shadow-[0_14px_42px_rgba(0,0,0,0.08)] backdrop-blur-xl">
+        <div className="overflow-hidden rounded-b-[36px] rounded-tr-[36px] bg-[var(--dashboard-glass)] ring-1 ring-inset ring-white/10 shadow-[0_14px_42px_rgba(0,0,0,0.35)] backdrop-blur-xl">
           {/* Input Bar */}
           <form onSubmit={handleUrlSubmit} className="space-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
-            <div className="relative flex flex-col gap-2 rounded-[26px] border border-zinc-200 bg-white p-2 transition focus-within:border-zinc-500 sm:flex-row sm:items-center">
+            <div className="relative flex flex-col gap-2 rounded-[26px] border border-white/[0.11] bg-black/50 p-2 transition focus-within:border-white/45 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-center px-1.5">
                 <Link2 className="w-4 h-4 text-zinc-500 mr-2.5 shrink-0" />
                 <input
@@ -161,13 +161,13 @@ export default function StudioHero({
                       ? "Clip generation in progress... please wait for completion"
                       : "Drop a YouTube link"
                   }
-                  className="min-w-0 w-full bg-transparent py-3 text-sm text-zinc-950 placeholder-zinc-500 focus:outline-none disabled:opacity-50"
+                  className="min-w-0 w-full bg-transparent py-3 text-sm text-white placeholder-[#77787d] focus:outline-none disabled:opacity-50"
                 />
               </div>
               <button
                 type="submit"
                 disabled={!inputText.trim() || isGenerating}
-                className="flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-zinc-950 px-5 py-2.5 text-sm font-semibold text-white transition enabled:hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-700 sm:w-auto"
+                className="flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-zinc-50 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition enabled:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-700 sm:w-auto"
               >
                 {isGenerating ? (
                   <>
@@ -180,11 +180,11 @@ export default function StudioHero({
               </button>
             </div>
 
-            {error && <p className="text-xs text-rose-700">{error}</p>}
+            {error && <p className="text-xs text-rose-400">{error}</p>}
           </form>
 
           {/* Secondary Upload Actions Row */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 pb-5 pt-3 text-xs text-zinc-600">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 pb-5 pt-3 text-xs text-[#a1a2a7]">
             <button
               onClick={() => {
                 if (isGenerating) {
@@ -194,7 +194,7 @@ export default function StudioHero({
                 fileInputRef.current?.click();
               }}
               disabled={isGenerating}
-              className="flex items-center gap-1.5 hover:text-zinc-950 transition cursor-pointer disabled:opacity-40"
+              className="flex items-center gap-1.5 hover:text-white transition cursor-pointer disabled:opacity-40"
             >
               <Upload size={14} className="text-zinc-500" />
               <span>Upload</span>
@@ -211,7 +211,7 @@ export default function StudioHero({
             <button
               onClick={() => alert("Google Drive integration available on Pro.")}
               disabled={isGenerating}
-              className="flex items-center gap-1.5 hover:text-zinc-950 transition cursor-pointer disabled:opacity-40"
+              className="flex items-center gap-1.5 hover:text-white transition cursor-pointer disabled:opacity-40"
             >
               <FolderOpen size={14} className="text-zinc-500" />
               <span>Google Drive</span>
@@ -226,14 +226,14 @@ export default function StudioHero({
                 setIsConfigModalOpen(true);
               }}
               disabled={isGenerating}
-              className="ml-auto text-zinc-700 transition hover:text-zinc-950 disabled:opacity-40 cursor-pointer"
+              className="ml-auto text-[#d0d0d3] transition hover:text-white disabled:opacity-40 cursor-pointer"
             >
               Tune captions &amp; framing
             </button>
           </div>
 
           {uploadStatus && (
-            <p className="px-5 pb-4 text-xs text-zinc-600 animate-pulse">{uploadStatus}</p>
+            <p className="px-5 pb-4 text-xs text-zinc-300 animate-pulse">{uploadStatus}</p>
           )}
         </div>
       </div>
