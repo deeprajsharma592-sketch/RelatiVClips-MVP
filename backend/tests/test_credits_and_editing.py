@@ -612,9 +612,11 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
     monkeypatch.setattr(cache_mod, "get_cached_segment", lambda *_a, **_kw: fake_video)
 
     seen_flags = []
+    seen_creative_options = []
 
     def fake_critic(**kw):
         seen_flags.append((kw["clip"].get("enable_editing"), kw["clip"].get("enable_hyperframes")))
+        seen_creative_options.append(kw["clip"].get("creative_options"))
         return {
             "file_path": str(fake_video),
             "duration_s": 25.0,
@@ -654,10 +656,12 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
         info=info,
         target_clip_count=2,
         enable_editing=enable_editing,
+        creative_options={"niche": "gaming", "enable_motion_graphics": True},
     )
 
     assert len(result["clips"]) == 2
     assert seen_flags == [(enable_editing, enable_editing), (enable_editing, enable_editing)]
+    assert seen_creative_options == [{"niche": "gaming", "enable_motion_graphics": True}] * 2
     assert all(c["enable_editing"] is enable_editing for c in result["clips"])
     assert all(c["enable_hyperframes"] is enable_editing for c in result["clips"])
 

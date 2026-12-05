@@ -814,3 +814,38 @@ def test_gateway_and_agent_work_end_to_end_over_fake_transport():
     assert len(payloads) == 2
     assert payloads[0]["model"] == "claude-haiku-5-5"
     assert len(result.document_model.captions) == 1
+
+
+def test_anthropic_haiku_5_5_omits_deprecated_temperature():
+    captured = {}
+
+    def fake_request(_url, _headers, payload, _timeout):
+        captured.update(payload)
+        return {"content": [{"type": "text", "text": "ok"}], "stop_reason": "stop"}
+
+    gateway = DirectorModelGateway(
+        DirectorModelConfig.claude_haiku(api_key="test-key"),
+        request_fn=fake_request,
+    )
+    gateway.complete([{"role": "user", "content": "hi"}])
+
+    assert "temperature" not in captured
+    assert captured["model"] == "claude-haiku-5-5"
+
+
+def test_openai_compatible_keeps_temperature():
+    captured = {}
+
+    def fake_request(_url, _headers, payload, _timeout):
+        captured.update(payload)
+        return {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+
+    gateway = DirectorModelGateway(
+        DirectorModelConfig.openai_compatible(
+            base_url="https://bench.example/v1", model="bench", api_key="k"
+        ),
+        request_fn=fake_request,
+    )
+    gateway.complete([{"role": "user", "content": "hi"}])
+
+    assert captured["temperature"] == 0.7

@@ -836,6 +836,7 @@ def _run_moment_pipeline(
     llm_provider_preference: Optional[str] = None,
     hyperframes_offset: int = 0,
     enable_editing: Optional[bool] = None,
+    creative_options: Optional[dict] = None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -857,6 +858,9 @@ def _run_moment_pipeline(
     from ..taste.staged_selection import scout_candidates
     import engine_config
     from ..taste.icl import parse_moment_response
+
+    if creative_options:
+        info["creative_options"] = dict(creative_options)
 
     # SIMPLIFIED 2026-06-15: All platforms (TikTok/Reels/Shorts) now share the
     # same universal 9:16 22-30s format. The `platform` param is kept for

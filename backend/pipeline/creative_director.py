@@ -508,8 +508,12 @@ class DirectorModelGateway:
         payload: Dict[str, Any] = {
             "model": config.model,
             "max_tokens": int(max_tokens if max_tokens is not None else config.max_tokens),
-            "temperature": float(config.temperature if temperature is None else temperature),
         }
+        # Claude Haiku 5.5 rejects ``temperature`` (the API returns HTTP 400
+        # "temperature is deprecated for this model"). Keep it for providers
+        # and Anthropic models that still accept it.
+        if not (config.provider == "anthropic" and config.model.startswith("claude-haiku-5-5")):
+            payload["temperature"] = float(config.temperature if temperature is None else temperature)
 
         if config.provider == "anthropic":
             system_text, rendered = _anthropic_messages(messages, system)
