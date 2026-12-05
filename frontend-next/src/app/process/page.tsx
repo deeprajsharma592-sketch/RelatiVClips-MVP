@@ -154,7 +154,6 @@ function ProcessInner() {
       setProgress(0);
       setStepNumber(0);
       setCurrentStepMsg("Starting…");
-      setEtaSec(null);
       setCostUsd(null);
       setCacheHit(false);
       setCacheSavings(null);
