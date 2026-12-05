@@ -64,7 +64,7 @@ function hasSessionCookie(req: NextRequest): boolean {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  let isAuthed = hasSessionCookie(req);
+  const isAuthed = hasSessionCookie(req);
 
   const refreshedCookies: Array<{ name: string; value: string; options?: Record<string, unknown> }> = [];
   const supabaseConfig = getSupabasePublicConfig();
@@ -80,7 +80,10 @@ export async function middleware(req: NextRequest) {
           },
         },
       });
-      await supabase.auth.getUser();
+      // Read cookie session locally in Edge middleware to avoid hammering
+      // Supabase /auth/v1/user (429 over_request_rate_limit) on every navigation;
+      // protected views verify via /api/v1/auth/me and downloads still call getUser().
+      await supabase.auth.getSession();
     } catch {
       // Transient auth/network error: keep existing cookie state and let client recover.
     }

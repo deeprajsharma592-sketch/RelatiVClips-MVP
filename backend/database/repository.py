@@ -35,8 +35,15 @@ class TaskRepository:
         task = await TaskRepository.get(session, task_id)
         if not task:
             return None
+        _TASK_STR_LIMITS = {
+            "status": 20,
+            "current_step": 200,
+            "step_name": 100,
+        }
         for key, value in kwargs.items():
             if hasattr(task, key):
+                if key in _TASK_STR_LIMITS and isinstance(value, str):
+                    value = value[:_TASK_STR_LIMITS[key]]
                 setattr(task, key, value)
         task.updated_at = datetime.now()
         await session.commit()

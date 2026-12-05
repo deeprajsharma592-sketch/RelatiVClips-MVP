@@ -954,7 +954,59 @@ def parse_moment_response(
     except (json.JSONDecodeError, ValueError, re.error):
         pass
 
+    # ── Last-resort recovery for token-truncated JSON arrays ───────────
+    recovered = _recover_truncated_moment_response(text, transcript_segments=transcript_segments)
+    if recovered:
+        return recovered
+
     raise ValueError("LLM response is not valid JSON in new or legacy format")
+
+
+def _recover_truncated_moment_response(
+    text: str,
+    *,
+    transcript_segments: Optional[List[Dict]] = None,
+) -> Optional[List[Dict]]:
+    """Recover complete items when an LLM response is truncated mid-JSON."""
+    import json
+    import re
+
+    decoder = json.JSONDecoder()
+    for field_name in ("picks", "candidates", "clips"):
+        match = re.search(rf'"{field_name}"\s*:\s*\[', text)
+        if not match:
+            continue
+        idx = match.end()
+        items: List[Dict] = []
+        n = len(text)
+        while idx < n:
+            while idx < n and text[idx] in " \t\r\n,":
+                idx += 1
+            if idx >= n or text[idx] == "]":
+                break
+            try:
+                obj, next_idx = decoder.raw_decode(text, idx)
+            except json.JSONDecodeError:
+                break
+            if isinstance(obj, dict):
+                items.append(obj)
+            idx = next_idx
+        if not items:
+            continue
+        if field_name == "picks":
+            parsed = _parse_picks_array(items)
+            if parsed:
+                return parsed
+        elif field_name == "candidates":
+            parsed = _parse_relativsauce_candidates(items)
+            if parsed:
+                return parsed
+        elif field_name == "clips":
+            try:
+                return _parse_v2_clips(items, transcript_segments)
+            except Exception:
+                pass
+    return None
 
 
 def parse_moment_response_with_retry(
