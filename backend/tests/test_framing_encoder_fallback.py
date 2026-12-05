@@ -84,3 +84,10 @@ def test_software_failure_is_not_retried(monkeypatch):
     with pytest.raises(RuntimeError, match='software encoder failed'):
         render.render_video('in.mp4', [], 'out.mp4', {})
     assert len(calls) == 1
+
+
+def test_forced_software_encoder_env(monkeypatch):
+    monkeypatch.setenv("FFMPEG_ENCODER", "libx264")
+    monkeypatch.setattr(render, "_BEST_H264_ENCODER", "nvenc")
+    args = render._get_h264_encoder_args("ffmpeg")
+    assert args[args.index("-c:v") + 1] == "libx264"

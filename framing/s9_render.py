@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 import logging
+import os
 import sys
 import cv2
 import numpy as np
@@ -28,6 +29,13 @@ def _get_h264_encoder_args(ffmpeg_bin: str, crf: int = 18, preset: str = "medium
       3. libx264 (Universal CPU fallback) -> ~9s render
     """
     global _BEST_H264_ENCODER
+    forced = (os.getenv("FFMPEG_ENCODER") or "").strip().lower()
+    if forced in {"libx264", "x264", "cpu", "software"}:
+        return ["-c:v", "libx264", "-crf", str(crf), "-preset", preset, "-pix_fmt", "yuv420p"]
+    if forced in {"nvenc", "h264_nvenc"} and _BEST_H264_ENCODER != "nvenc":
+        _BEST_H264_ENCODER = "nvenc"
+    elif forced in {"videotoolbox", "h264_videotoolbox"}:
+        _BEST_H264_ENCODER = "videotoolbox"
     if _BEST_H264_ENCODER is None:
         try:
             res = subprocess.run([ffmpeg_bin, "-encoders"], capture_output=True, text=True, timeout=5)

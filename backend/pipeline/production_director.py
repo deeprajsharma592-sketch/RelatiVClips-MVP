@@ -16,7 +16,7 @@ from typing import Any, Mapping
 
 from .creative_director import CreativeDirectorAgent, DirectorModelGateway
 from .director_pipeline import run_director_edit_for_clip
-from schemas.edit import parse_edit_document
+from schemas.edit import parse_edit_document, validate_edit_document
 
 
 CREATIVE_DIRECTOR_ROLE = "LLM2_Creative_Director"
@@ -150,6 +150,25 @@ class _CaptionLockedAgent(CreativeDirectorAgent):
             _snap_v2_times(merged, self._fps)
             updated["document"] = merged
             return updated
+        return result
+
+    def run(self, *args: Any, **kwargs: Any) -> Any:
+        result = super().run(*args, **kwargs)
+        if isinstance(result.document, Mapping):
+            document = dict(result.document)
+            for field, value in self._locked_fields.items():
+                document[field] = copy.deepcopy(value)
+            _snap_v2_times(document, self._fps)
+            result.document = document
+            errors = list(validate_edit_document(document))
+            if not errors:
+                result.ok = True
+                result.errors = []
+                result.stop_reason = "final"
+                try:
+                    result.document_model = parse_edit_document(document)
+                except Exception:
+                    pass
         return result
 
 
