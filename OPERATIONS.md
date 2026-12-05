@@ -29,6 +29,14 @@ Never use Uvicorn `--reload` on the production worker. The reload supervisor
 terminates the process when source files change, cancelling active GPU jobs.
 Use it only for local development when no job is running.
 
+### Legacy ops/debug routes are fail-closed
+
+`/debug/*`, `/admin/git-pull`, `/admin/install-deps`, `/admin/cache`,
+`/api/v1/debug-db`, `/clips`, `/api/v1/tasks/recent` and similar operator
+routes return 404 unless `ENABLE_OPS_ROUTES=1`. For local debugging, add that
+to your `.env` and restart the backend. On a public server leave it at `0`; if
+you must use one remotely, also set `OPS_TOKEN` and send `X-Ops-Token`.
+
 ## The `.env` file (the only config you need)
 
 Location: `/app/RelatiV/.env` (chmod 600, gitignored). Here's a working template:

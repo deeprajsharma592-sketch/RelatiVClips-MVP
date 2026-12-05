@@ -1,0 +1,139 @@
+# RelatiV — AWS single-instance production stack.
+#
+#   Internet -> Elastic IP -> Caddy :80/:443
+#                              |-- api.relativclips.com -> backend :9000
+#                              |-- relativclips.com     -> frontend :3000
+#
+# Postgres is NOT in this stack. Use the managed Supabase Postgres DSN in
+# `.env.server` so an EC2 replacement never loses application data.
+#
+# Run from the repo root:
+#   docker compose -f deploy/aws/docker-compose.yml up -d --build
+#
+# Secrets live in ../../.env.server (gitignored, chmod 600). Public build args
+# live in ../../.env (gitignored). Neither file belongs in user-data.
+
+name: relativ-aws
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-api.relativclips.com}
+      WEB_DOMAIN: ${WEB_DOMAIN:-relativclips.com}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@relativclips.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  backend:
+    image: relativ-backend:${IMAGE_TAG:-prod}
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    init: true
+    restart: unless-stopped
+    env_file:
+      - ../../.env.server
+    environment:
+      APP_ENV: production
+      # Keep the paid/debug routes closed even if .env.server is incomplete.
+      ENABLE_OPS_ROUTES: "0"
+      CHROMA_PERSIST_DIR: /app/chroma_data
+      OUTPUT_DIR: /app/outputs
+      PUBLIC_URL: https://${API_DOMAIN:-api.relativclips.com}
+    expose:
+      - "9000"
+    volumes:
+      # Application code comes from the image, never from bind-mounted source.
+      - /srv/relativ/outputs:/app/outputs
+      - /srv/relativ/temp:/app/temp
+      - /srv/relativ/cache:/app/cache
+      - /srv/relativ/chroma:/app/chroma_data
+      - /srv/relativ/cookies.txt:/app/cookies.txt:ro
+    shm_size: "2gb"
+    stop_grace_period: 120s
+    depends_on:
+      bgutil:
+        condition: service_healthy
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  frontend:
+    image: relativ-frontend:${IMAGE_TAG:-prod}
+    build:
+      context: ../../frontend-next
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY:-}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      # Server-side proxy talks to the backend over the private compose network.
+      BACKEND_BASE_URL: http://backend:9000
+      NEXT_PUBLIC_API_URL: https://${API_DOMAIN:-api.relativclips.com}
+    expose:
+      - "3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  bgutil:
+    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    init: true
+    restart: unless-stopped
+    expose:
+      - "4416"
+    logging: *default-logging
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - 'require("http").get("http://127.0.0.1:4416/ping", r => process.exit(r.statusCode === 200 ? 0 : 1)).on("error", () => process.exit(1))'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  caddy_data: null
+  caddy_config: null

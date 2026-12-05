@@ -40,7 +40,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 
 # Ensure project root is on path so `from backend.X import Y` works
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -75,6 +75,7 @@ from .routers import (
 from .caching import cache_router
 from .utils.config import OUTPUTS_DIR, TEMP_DIR, FILE_RETENTION_HOURS
 from .utils.task_store import set_event_loop, task_store
+from .utils.ops_guard import is_ops_path, ops_request_allowed
 from .services.supabase_auth import is_supabase_auth_configured
 
 # Upload directory — sibling to TEMP_DIR, holds raw uploads before pipeline run
@@ -184,6 +185,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+# Legacy operator/debug routes are fail-closed. See backend/utils/ops_guard.py.
+# A blocked request intentionally returns 404 so the endpoint is not advertised.
+@app.middleware("http")
+async def protect_legacy_ops_routes(request: Request, call_next):
+    if is_ops_path(request.url.path) and not ops_request_allowed(request.headers):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    return await call_next(request)
+
+
 # CORS — tightened from wildcard. Origins come from env (CORS_ORIGINS)
 # with safe defaults for dev. In production, set to your real domains.
 # Format: comma-separated list, e.g. "https://relativ.app,https://www.relativ.app"
@@ -212,8 +223,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
-    # Don't allow credentials across origins unless explicitly listed above
-    allow_origin_regex=r"^https?://localhost:\d+$|^https?://.*\.vercel\.app$",
+    # Don't allow credentials across origins unless explicitly configured.
+    # Production browser traffic goes through the same-origin Next.js proxy,
+    # so the API does not need to trust arbitrary *.vercel.app previews.
+    allow_origin_regex=(
+        os.getenv("CORS_ORIGIN_REGEX", "").strip()
+        or r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+    ),
 )
 
 # Include routers
@@ -297,9 +313,8 @@ async def root():
         "stage": APP_STAGE,
         "dashboard": "https://relativclips.com/dashboard",
         "health": "/health",
-        "smoke_test": "/smoke-test-llm",
-        "cost_status": "/cost-status",
-        "clips": "/clips",
+        "version": "/version",
+        "docs": "/docs",
     }
 
 
@@ -1420,59 +1435,14 @@ async def upload_video(
 
 @app.get("/api/v1/debug-db")
 async def debug_db():
-    """Diagnostic endpoint to safely inspect database connectivity."""
-    import urllib.parse
-    import asyncpg
-    from .database.session import DATABASE_URL, _DB_AVAILABLE
+    """Diagnostic endpoint that never returns credentials or connection details.
 
-    parsed = urllib.parse.urlsplit(DATABASE_URL)
-    raw_pwd = parsed.password or ""
-    masked = f"{raw_pwd[:2]}***{raw_pwd[-2:]} (len={len(raw_pwd)})" if len(raw_pwd) > 4 else f"*** (len={len(raw_pwd)})"
+    The previous implementation exposed the database host, username, password
+    length, and password prefix/suffix. That is not safe on a public host.
+    """
+    from .database.session import _DB_AVAILABLE
 
-    results = {
-        "db_available": _DB_AVAILABLE,
-        "username": parsed.username,
-        "hostname": parsed.hostname,
-        "port": parsed.port,
-        "database": parsed.path,
-        "password_info": masked,
-        "tests": [],
-    }
-
-    # Test 1: Pooler with username postgres.avyfsbbzdahfbcdhzoxv
-    for p in (5432, 6543):
-        try:
-            conn = await asyncpg.connect(
-                user=parsed.username,
-                password=raw_pwd,
-                database=parsed.path.lstrip("/") or "postgres",
-                host=parsed.hostname,
-                port=p,
-                ssl="require",
-                timeout=4,
-            )
-            results["tests"].append({"target": f"{parsed.hostname}:{p}", "user": parsed.username, "status": "SUCCESS"})
-            await conn.close()
-        except Exception as e:
-            results["tests"].append({"target": f"{parsed.hostname}:{p}", "user": parsed.username, "status": "FAILED", "error": str(e)})
-
-    # Test 2: Direct host db.avyfsbbzdahfbcdhzoxv.supabase.co with user 'postgres'
-    try:
-        conn = await asyncpg.connect(
-            user="postgres",
-            password=raw_pwd,
-            database="postgres",
-            host="db.avyfsbbzdahfbcdhzoxv.supabase.co",
-            port=5432,
-            ssl="require",
-            timeout=4,
-        )
-        results["tests"].append({"target": "db.avyfsbbzdahfbcdhzoxv.supabase.co:5432", "user": "postgres", "status": "SUCCESS"})
-        await conn.close()
-    except Exception as e:
-        results["tests"].append({"target": "db.avyfsbbzdahfbcdhzoxv.supabase.co:5432", "user": "postgres", "status": "FAILED", "error": str(e)})
-
-    return results
+    return {"db_available": bool(_DB_AVAILABLE)}
 
 
 
