@@ -124,3 +124,16 @@ def test_to_v2_base_drops_v1_only_fields_and_keeps_measured_media():
     assert dumped["duration"] == 10.0
     assert dumped["layout_segments"] == _legacy_document()["layout_segments"]
     assert dumped["scene"] == []
+
+
+def test_to_v2_base_snaps_off_grid_duration_and_layout_tail():
+    document = _legacy_document()
+    document["duration"] = 47.49
+    document["layout_segments"][0]["t1"] = 47.49
+
+    promoted = _to_v2_base(document)
+
+    assert promoted["duration"] == 47.5
+    assert promoted["layout_segments"][0]["t1"] == 47.5
+    parsed = parse_edit_document(promoted)
+    assert parsed.duration == 47.5

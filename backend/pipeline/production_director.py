@@ -65,6 +65,67 @@ def build_creative_director_gateway() -> DirectorModelGateway:
     return DirectorModelGateway.jarvislabs(**kwargs)
 
 
+def _snap_seconds(value: Any, fps: int) -> float:
+    """Snap a V2-owned timestamp to the frame grid."""
+    return round(float(value) * fps) / fps
+
+
+def _snap_range(item: Any, fps: int, duration: float) -> None:
+    """Snap a ``t0``/``t1`` pair in place, keeping a positive span."""
+    if not isinstance(item, dict):
+        return
+    frame = 1.0 / fps
+    t0 = min(duration, max(0.0, _snap_seconds(item.get("t0", 0.0), fps)))
+    t1 = min(duration, max(0.0, _snap_seconds(item.get("t1", t0), fps)))
+    if t1 <= t0:
+        t1 = min(duration, t0 + frame)
+    item["t0"] = round(t0, 6)
+    item["t1"] = round(t1, 6)
+
+
+def _snap_v2_times(document: dict[str, Any], fps: int) -> None:
+    """Frame-align every V2-owned timestamp before strict validation.
+
+    ``edit_stages`` operates on source timestamps that are not guaranteed to
+    land on the output fps grid (e.g. 47.49s at 30fps). V2 deliberately rejects
+    those, so the adapter snaps the measured base and any director-authored
+    additions instead of failing the whole creative pass.
+    """
+    duration = float(document.get("duration") or 0.0)
+    if duration <= 0:
+        return
+    for track in document.get("tracks") or []:
+        for clip in (track or {}).get("clips") or []:
+            _snap_range(clip, fps, duration)
+    for node in document.get("scene") or []:
+        _snap_scene_node(node, fps, duration)
+    for transition in document.get("transitions") or []:
+        if not isinstance(transition, dict):
+            continue
+        transition["t"] = round(min(duration, max(0.0, _snap_seconds(transition.get("t", 0.0), fps))), 6)
+        raw_dur = float(transition.get("dur", 0.0) or 0.0)
+        transition["dur"] = 0.0 if transition.get("type") == "cut" else round(
+            max(1.0 / fps, _snap_seconds(raw_dur, fps)), 6
+        )
+    for cue in document.get("audio_cues") or []:
+        if not isinstance(cue, dict):
+            continue
+        t0 = min(duration, max(0.0, _snap_seconds(cue.get("t0", 0.0), fps)))
+        dur = max(1.0 / fps, _snap_seconds(cue.get("dur", 1.0 / fps), fps))
+        if t0 + dur > duration:
+            dur = max(1.0 / fps, duration - t0)
+        cue["t0"] = round(t0, 6)
+        cue["dur"] = round(dur, 6)
+
+
+def _snap_scene_node(node: Any, fps: int, duration: float) -> None:
+    if not isinstance(node, dict):
+        return
+    _snap_range(node, fps, duration)
+    for child in node.get("children") or []:
+        _snap_scene_node(child, fps, duration)
+
+
 def _to_v2_base(document: Mapping[str, Any]) -> dict[str, Any]:
     """Promote a real edit_stages document onto the V2 scene-graph contract.
 
@@ -89,6 +150,12 @@ def _to_v2_base(document: Mapping[str, Any]) -> dict[str, Any]:
     # V1 and rejects the 2.0.0 stamp.
     for field in ("tracks", "scene", "transitions", "audio_cues", "layout_segments", "captions", "fx", "sfx"):
         promoted.setdefault(field, [])
+    fps = int(promoted.get("fps") or 30)
+    promoted["duration"] = round(_snap_seconds(promoted.get("duration", 0.0), fps), 6)
+    segments = promoted.get("layout_segments") or []
+    if segments and isinstance(segments[-1], dict):
+        segments[-1]["t1"] = promoted["duration"]
+    _snap_v2_times(promoted, fps)
     return promoted
 
 
@@ -133,6 +200,7 @@ def direct_production_edit(
     visual_fields = ("scene", "fx", "hero_text", "captions", "transitions", "audio_cues", "sfx")
     if all(authored.get(field) == document.get(field) for field in visual_fields):
         raise RuntimeError("Creative director returned the base edit without authoring any changes")
+    _snap_v2_times(authored, int(authored.get("fps") or document.get("fps") or 30))
     authored = parse_edit_document(authored).model_dump(mode="json")
     director = result.director_result
     receipt = {
