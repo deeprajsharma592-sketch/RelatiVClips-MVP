@@ -127,20 +127,28 @@ def _snap_scene_node(node: Any, fps: int, duration: float) -> None:
 
 
 class _CaptionLockedAgent(CreativeDirectorAgent):
-    """Director that may add motion/scene work but never rewrites spoken captions."""
+    """Director that may add motion/scene work but never rewrites measured media."""
 
-    def __init__(self, *args: Any, locked_captions: Any = None, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        locked_fields: Mapping[str, Any] | None = None,
+        fps: int = 30,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(*args, **kwargs)
-        self._locked_captions = copy.deepcopy(list(locked_captions or []))
+        self._locked_fields = copy.deepcopy(dict(locked_fields or {}))
+        self._fps = int(fps or 30)
 
     def _execute_tool(self, call: Any, document: Any) -> Any:
         result = super()._execute_tool(call, document)
         if isinstance(result, Mapping) and isinstance(result.get("document"), Mapping):
             updated = dict(result)
-            updated["document"] = {
-                **dict(result["document"]),
-                "captions": copy.deepcopy(self._locked_captions),
-            }
+            merged = dict(result["document"])
+            for field, value in self._locked_fields.items():
+                merged[field] = copy.deepcopy(value)
+            _snap_v2_times(merged, self._fps)
+            updated["document"] = merged
             return updated
         return result
 
@@ -195,10 +203,14 @@ def direct_production_edit(
         "the base. Respect all disabled recipe options. The composer writes HTML/GSAP."
     )
     max_steps = max(2, min(12, int(os.getenv("CREATIVE_DIRECTOR_MAX_STEPS", "8"))))
+    locked_fields = {
+        field: copy.deepcopy(document.get(field))
+        for field in ("source", "duration", "fps", "size", "clip_id", "layout_segments", "captions")
+    }
     agent = _CaptionLockedAgent(
         gateway=gateway or build_creative_director_gateway(),
         max_steps=max_steps, tool_names=AUTHORING_TOOLS, clip_context=context,
-        locked_captions=document.get("captions") or [],
+        locked_fields=locked_fields, fps=int(document.get("fps") or 30),
     )
     words = transcript.get("words") or [
         word for segment in transcript.get("segments", [])
