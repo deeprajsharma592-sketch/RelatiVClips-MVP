@@ -10,12 +10,15 @@ without new infrastructure.
 
 Usage:
   ./venv/bin/python experiments/thumbnail_generator/generate.py \
-    --video outputs/Tst0ZRjLMf0_1_1331s.mp4 \
-    --out outputs/thumbnails/tst_cover.jpg \
-    --title "HE ATE|THE *WALL*?!" \
-    --timestamp 10
+    --video source.mp4 \
+    --out outputs/thumbnails/cover.jpg \
+    --title "He Left Medicine to Become a Streamer" \
+    --thumb-text "WHY THROW|IT *AWAY*?" \
+    --timestamp 880 --focus left
 
-`*word*` is rendered in the accent colour. `|` forces a line break.
+`*word*` is rendered in the accent colour. `|` forces a line break. The title
+is the user-facing title and is deliberately NOT drawn on the cover; the
+thumbnail gets its own compact, complementary text.
 """
 from __future__ import annotations
 
@@ -373,7 +376,12 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--title", required=True)
+    ap.add_argument("--title", default="", help="User-facing title (not drawn on the image).")
+    ap.add_argument(
+        "--thumb-text",
+        default="",
+        help="Compact all-caps text drawn on the cover; 2-4 words.",
+    )
     ap.add_argument("--accent", default="#FFD400")
     ap.add_argument("--timestamp", type=float, default=None)
     ap.add_argument(
@@ -382,7 +390,25 @@ def main() -> int:
         default="auto",
         help="For landscape sources, crop a 9:16 region around this face.",
     )
+    ap.add_argument("--strict", action="store_true", help="Fail if the title/thumbnail pair breaks the copy contract.")
     args = ap.parse_args()
+
+    drawn_text = (args.thumb_text or args.title).strip()
+    if not drawn_text:
+        ap.error("pass --thumb-text (and optionally --title)")
+
+    if args.title and args.thumb_text:
+        try:
+            from .copy_contract import validate_copy
+        except ImportError:
+            from copy_contract import validate_copy  # type: ignore
+        check = validate_copy(args.title, args.thumb_text)
+        if not check.ok:
+            message = "copy contract: " + "; ".join(check.issues)
+            if args.strict:
+                print(f"[thumb] FAIL {message}", file=sys.stderr)
+                return 2
+            print(f"[thumb] WARN {message}", file=sys.stderr)
 
     video = Path(args.video)
     out = Path(args.out)
@@ -391,9 +417,12 @@ def main() -> int:
     accent_hex = args.accent.lstrip("#")
     accent = tuple(int(accent_hex[i : i + 2], 16) for i in (0, 2, 4))
     frame, used_t = _read_frame(video, args.timestamp, args.focus)
-    cover = _compose(frame, args.title, accent)
+    cover = _compose(frame, drawn_text, accent)
     cover.save(out, quality=93, optimize=True)
-    print(f"[thumb] wrote {out} frame={used_t:.2f}s size={cover.size} title={args.title!r}")
+    print(
+        f"[thumb] wrote {out} frame={used_t:.2f}s size={cover.size} "
+        f"title={args.title!r} thumb_text={drawn_text!r}"
+    )
     return 0
 
 

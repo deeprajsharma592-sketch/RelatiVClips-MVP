@@ -4,13 +4,14 @@ A standalone proof of the "bold cutout" cover style: pick a frame, isolate the
 speaker, put the subject on a darkened/blurred background, and set a short hook
 in heavy condensed type with one accent word.
 
-This is intentionally separate from the render pipeline. It uses the stack the
-backend already ships: OpenCV + YuNet face detection, MediaPipe selfie
-segmentation, Pillow, Anton/Barlow fonts, ffmpeg for frame extraction.
+**Scope for now: one cover per clip.** Variants and an editor picker come later.
+
+This uses the stack the backend already ships: OpenCV + YuNet face detection,
+MediaPipe selfie segmentation, Pillow, Anton/Barlow fonts, and ffmpeg.
 
 ## Run
 
-On `relativserver` (the venv has Pillow + MediaPipe):
+On `relativserver`:
 
 ```bash
 cd "/home/deeprajsharma/relativ server"
@@ -18,19 +19,63 @@ cd "/home/deeprajsharma/relativ server"
 ./venv/bin/python experiments/thumbnail_generator/generate.py \
   --video "temp/model_audit/probe-deepseek/cache/ytagent_sources/i0dfntgO7dc.mp4" \
   --out outputs/thumbnails/doctor_raw_cover.jpg \
-  --title "DOCTOR|TO *STREAMER*" \
-  --timestamp 880 \
-  --focus left
+  --title "He Left Medicine to Become a Streamer" \
+  --thumb-text "WHY THROW|IT *AWAY*?" \
+  --timestamp 880 --focus left
 ```
 
-- `|` forces a line break.
-- `*word*` renders in the accent colour.
+- `--title` is the user-facing title. It is **not drawn** on the image.
+- `--thumb-text` is the compact cover text. `|` forces a line break, `*word*`
+  renders in the accent colour.
 - `--focus auto|left|right|none` crops a 9:16 region around a face for landscape
   sources. Portrait sources pass through.
 - `--timestamp` picks an exact frame; omit it to sample 24 frames and score by
   face area, sharpness, brightness and face position.
+- `--strict` fails the run if the title/thumbnail pair breaks the copy contract.
 
 Output is 1080x1920 JPEG at quality 93.
+
+## Copy contract — title vs thumbnail
+
+They are two different jobs:
+
+| Field | Job | Length | Example |
+|---|---|---|---|
+| **Title** | Explain what the clip is about | 5–16 words | *He Left Medicine to Become a Streamer* |
+| **Thumbnail text** | Add a stake, consequence, contradiction or question the title does not answer | 2–4 words, ≤24 chars, uppercase | **WHY THROW IT AWAY?** |
+
+Together they should create an open loop:
+
+- Title: *He Left Medicine to Become a Streamer*
+- Thumbnail: *WHY THROW IT AWAY?*
+- The title says what happened; the thumbnail asks what it cost. You need both
+  to get the question.
+
+Positive pairs:
+
+- *The Harvard Student Who Quit Medicine for Twitch* → **HIS PARENTS FOUND OUT**
+- *She Built a Business From Her Dorm Room* → **THEN IT CHANGED**
+- *The Poker Player Who Lost Everything* → **ONE HAND CHANGED IT**
+
+Rejected:
+
+- Title *Doctor to Streamer* → **DOCTOR TO STREAMER** — repeats the title
+- **THIS IS CRAZY** — generic, no information
+- **HE LEFT MEDICINE TO BECOME A STREAMER** — too long, duplicates the title
+- Title *Why Did He Leave Medicine?* → **WAS IT WORTH IT?** — two questions
+
+`copy_contract.py` enforces:
+- thumbnail ≤4 words / ≤24 chars / uppercase
+- no generic clickbait words
+- no shared content words between title and thumbnail
+- one curiosity marker (question, stake, consequence, contradiction)
+- at most one question across the pair
+
+Run the contract tests:
+
+```bash
+.venv_edit/bin/python -m pytest experiments/thumbnail_generator/test_copy_contract.py -q
+```
 
 ## What it does
 
@@ -53,24 +98,19 @@ The drop-in point is after clip selection, before/after render:
   `generate_clip_thumbnail(clip, source_video, output_path)`.
 - Use the **source video** at the clip hook, not the rendered clip (rendered
   clips often have burned-in captions and split panels).
-- Add `thumbnail_text` to the Director output: 2-4 words, <=22 chars, specific
-  to the story, no generic "VIRAL STORY". Parse it in `backend/taste/icl.py`.
-- Generate 3 variants per clip:
-  - full-bleed frame + text top
-  - cutout + text bottom (current default)
-  - close-up face + text side
-- Pick the best with a cheap QA pass: text inside safe area, no overlap with the
-  face box, contrast ratio, face size, OCR legibility. Store the winner as
+- The Director should return **both** `title` and `thumbnail_text`, generated in
+  one pass. Validate them with `copy_contract.validate_copy`; retry once if the
+  pair is invalid.
+- For now, generate **one** cover per clip. Write it as
   `{clip_id}_thumb.jpg` in `OUTPUTS_DIR` so the existing `/thumbnail/{clip_id}`
   route serves it automatically.
 - Upload to R2/Supabase with `backend/services/clip_storage.py` and fill
   `thumb_storage_url` (the DB column already exists).
-- Optional editor API: `POST /api/v1/clips/{clip_id}/thumbnail` with
-  `{text, style, variant}`; return 3 variants for the user to pick.
+- Later: add variants (`full-bleed`, `cutout`, `close-up`) and an editor picker.
 
 ## Known limits
 
-- The prototype uses manual copy. Production needs the LLM hook + length guard.
+- The prototype uses manual copy; production needs the LLM pair + validator.
 - MediaPipe hair edges are soft; a matting model (BiRefNet/SAM) would be better
   for premium covers.
 - Multi-person podcasts need a deliberate layout (focus one speaker, or a
