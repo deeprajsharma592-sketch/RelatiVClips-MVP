@@ -26,6 +26,7 @@ import logging
 from ..taste.icl import Moment  # canonical type — defined in taste/icl.py
 from .transcript_fetcher import (
     _try_ytdlp_transcript,
+    _try_monid_transcript,
     _download_audio,
 )
 
@@ -715,6 +716,13 @@ def detect_moments(
         # Propagate auth errors so the router can surface a clear user message
         if transcript and transcript.get("auth_error"):
             info["auth_error"] = True
+        # Free network fallback before downloading audio for Whisper. English
+        # only here; non-English captions are preferred from Whisper.
+        if not transcript or not transcript.get("segments"):
+            monid_transcript = _try_monid_transcript(source, log)
+            if monid_transcript and str(monid_transcript.get("language", "en")).startswith("en"):
+                transcript = monid_transcript
+                info["transcript_source"] = "monid"
     else:
         log(f"  Using precomputed transcript ({len(transcript.get('segments', []))} segments)")
 
@@ -724,6 +732,19 @@ def detect_moments(
         # Estimate duration from the last caption
         segs = transcript["segments"]
         info["duration_s"] = float(segs[-1].get("end", 0))
+        # Metadata fallback: fill a missing title/duration from the free API.
+        try:
+            from ..services.monid_client import monid_enabled, youtube_metadata
+
+            if monid_enabled() and (not info.get("duration_s") or not info.get("title")):
+                meta = youtube_metadata(source)
+                if meta:
+                    if not info.get("duration_s") and meta.get("duration_s"):
+                        info["duration_s"] = float(meta["duration_s"])
+                    info.setdefault("title", meta.get("title") or "")
+                    info["metadata_source"] = "monid"
+        except Exception:
+            pass
         text_moments = _caption_moments_from_transcript(transcript, info["duration_s"])
 
         # ── ALSO scan for STORY CONTENT signals (numbers, intensifiers,

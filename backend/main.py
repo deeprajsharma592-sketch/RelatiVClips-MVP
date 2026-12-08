@@ -320,11 +320,14 @@ async def root():
 
 @app.get("/health")
 async def health_check():
+    from .services.monid_client import monid_enabled
+
     return {
         "status": "healthy",
         "name": APP_NAME,
         "version": APP_VERSION,
         "stage": APP_STAGE,
+        "monid_configured": monid_enabled(),
     }
 
 

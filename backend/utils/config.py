@@ -24,6 +24,16 @@ RESIDENTIAL_DOWNLOAD_URL = os.getenv("RESIDENTIAL_DOWNLOAD_URL", "")
 RESIDENTIAL_DOWNLOAD_TIMEOUT = int(os.getenv("RESIDENTIAL_DOWNLOAD_TIMEOUT", "30"))
 RESIDENTIAL_DOWNLOAD_TOKEN = os.getenv("RESIDENTIAL_DOWNLOAD_TOKEN", "").strip()
 
+# === Monid free fallbacks (transcript + metadata) ===
+# Key lives only in the server's .env — never in the repo. Flags default off.
+MONID_ENABLED = os.getenv("MONID_ENABLED", "0").strip()
+MONID_API_KEY = os.getenv("MONID_API_KEY", "").strip()
+MONID_API_BASE_URL = os.getenv("MONID_API_BASE_URL", "https://api.monid.ai").strip()
+MONID_TIMEOUT_SECONDS = float(os.getenv("MONID_TIMEOUT_SECONDS", "30") or 30)
+MONID_TRANSCRIPT_FALLBACK = os.getenv("MONID_TRANSCRIPT_FALLBACK", "1").strip()
+MONID_METADATA_FALLBACK = os.getenv("MONID_METADATA_FALLBACK", "1").strip()
+MONID_MAX_CALLS_PER_TASK = int(os.getenv("MONID_MAX_CALLS_PER_TASK", "2") or 2)
+
 OUTPUTS_DIR.mkdir(exist_ok=True)
 TEMP_DIR.mkdir(exist_ok=True)
 CACHE_DIR.mkdir(exist_ok=True)

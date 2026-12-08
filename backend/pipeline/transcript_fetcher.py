@@ -588,6 +588,32 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
     return None
 
 
+def _try_monid_transcript(url: str, log: Callable) -> Optional[dict]:
+    """Free Monid transcript fallback (network). Returns dict or None.
+
+    Called only after local caption extraction fails. Quality is validated in
+    ``monid_client.transcript_quality``; the caller decides whether non-English
+    output is acceptable (Whisper is preferred there when available).
+    """
+    try:
+        from ..services.monid_client import monid_enabled, transcript_quality, youtube_transcript
+
+        if not monid_enabled():
+            return None
+        if (os.getenv("MONID_TRANSCRIPT_FALLBACK", "1") or "1").strip().lower() in {"0", "false", "no", "off"}:
+            return None
+        log("  Trying Monid free transcript fallback...")
+        transcript = youtube_transcript(url)
+        if transcript and transcript_quality(transcript):
+            log(f"  Monid transcript: {len(transcript['segments'])} segments ({transcript.get('language')})")
+            return transcript
+        if transcript:
+            log("  Monid transcript failed quality checks")
+    except Exception as exc:
+        log(f"  Monid transcript skipped: {type(exc).__name__}")
+    return None
+
+
 def fetch_transcript(
     url: str,
     task_id: str,
@@ -611,6 +637,11 @@ def fetch_transcript(
     if transcript and transcript.get("segments"):
         return transcript
 
+    # Free network fallback before paying GPU time on Whisper.
+    monid_transcript = _try_monid_transcript(url, log)
+    if monid_transcript and str(monid_transcript.get("language", "en")).startswith("en"):
+        return monid_transcript
+
     log("  yt-dlp captions unavailable, falling back to audio transcription...")
     audio_path = _download_audio(url, task_id, log)
 
@@ -627,6 +658,10 @@ def fetch_transcript(
 
     if transcript:
         return transcript
+
+    # Whisper unavailable/failed — a non-English Monid transcript beats nothing.
+    if monid_transcript:
+        return monid_transcript
 
     return {"segments": [], "language": "en", "source": None}
 
