@@ -157,6 +157,7 @@ def _pick_best_frame(frames: list[tuple[float, np.ndarray]]) -> tuple[np.ndarray
             sw = 320
             sh = max(1, int(sw * h / w))
             small = cv2.resize(frame, (sw, sh))
+            detector.setInputSize((sw, sh))
             _, faces = detector.detect(small)
             if faces is not None:
                 for f in faces:

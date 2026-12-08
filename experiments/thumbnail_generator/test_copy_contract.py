@@ -47,13 +47,21 @@ def test_missing_curiosity_gap_is_rejected():
     assert any("question, stake, consequence" in issue for issue in check.issues)
 
 
-def test_two_questions_are_rejected():
+def test_stacked_followup_question_is_allowed():
     check = validate_copy(
         "Why Did He Leave Medicine?",
         "WAS IT WORTH IT?",
     )
+    assert check.ok, check.issues
+
+
+def test_unrelated_second_question_is_rejected():
+    check = validate_copy(
+        "Why Did He Leave Medicine?",
+        "WHO IS HIS GIRLFRIEND?",
+    )
     assert not check.ok
-    assert any("only one" in issue for issue in check.issues)
+    assert any("follow-up link" in issue for issue in check.issues)
 
 
 def test_lowercase_is_rejected():

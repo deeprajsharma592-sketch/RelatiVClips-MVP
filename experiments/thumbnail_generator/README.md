@@ -56,20 +56,24 @@ Positive pairs:
 - *The Harvard Student Who Quit Medicine for Twitch* → **HIS PARENTS FOUND OUT**
 - *She Built a Business From Her Dorm Room* → **THEN IT CHANGED**
 - *The Poker Player Who Lost Everything* → **ONE HAND CHANGED IT**
+- *Why Did He Leave Medicine?* → **WAS IT WORTH IT?** — a stacked follow-up:
+  the title asks why, the cover asks what it cost. This is allowed.
 
 Rejected:
 
 - Title *Doctor to Streamer* → **DOCTOR TO STREAMER** — repeats the title
 - **THIS IS CRAZY** — generic, no information
 - **HE LEFT MEDICINE TO BECOME A STREAMER** — too long, duplicates the title
-- Title *Why Did He Leave Medicine?* → **WAS IT WORTH IT?** — two questions
+- *Why Did He Leave Medicine?* → **WHO IS HIS GIRLFRIEND?** — unrelated second
+  question, not a follow-up
 
 `copy_contract.py` enforces:
 - thumbnail ≤4 words / ≤24 chars / uppercase
 - no generic clickbait words
 - no shared content words between title and thumbnail
 - one curiosity marker (question, stake, consequence, contradiction)
-- at most one question across the pair
+- one question, or a **stacked follow-up** where the cover question evaluates or
+  continues the title question (e.g. *Why did he leave?* → *Was it worth it?*)
 
 Run the contract tests:
 

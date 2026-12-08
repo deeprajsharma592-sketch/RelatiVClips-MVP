@@ -68,6 +68,61 @@ CURIOSITY_MARKERS = {
     "family",
 }
 
+# When the title is already a question, a second question is allowed only when
+# it is a follow-up on the same story. These markers signal "what happened
+# next / what did it cost / was it right", not a new topic.
+FOLLOWUP_MARKERS = {
+    "worth",
+    "regret",
+    "payoff",
+    "pay",
+    "paid",
+    "work",
+    "worked",
+    "happened",
+    "next",
+    "enough",
+    "mistake",
+    "cost",
+    "lose",
+    "lost",
+    "gain",
+    "won",
+    "win",
+    "survive",
+    "survived",
+    "end",
+    "ended",
+    "true",
+    "real",
+    "actually",
+    "still",
+}
+
+STAKE_MARKERS = {
+    "parents",
+    "parent",
+    "family",
+    "mom",
+    "mother",
+    "dad",
+    "father",
+    "wife",
+    "husband",
+    "kids",
+    "child",
+    "children",
+    "job",
+    "career",
+    "money",
+    "business",
+    "friends",
+    "boss",
+    "company",
+}
+
+ANAPHORS = {"it", "that", "this", "he", "she", "they", "him", "her", "them"}
+
 STOPWORDS = {
     "a", "an", "the", "to", "of", "for", "and", "or", "but", "in", "on",
     "at", "by", "with", "from", "is", "are", "was", "were", "be", "been",
@@ -136,10 +191,21 @@ def validate_copy(title: str, thumbnail_text: str) -> CopyCheck:
     if not (has_question or has_marker):
         issues.append("thumbnail text needs a question, stake, consequence or contradiction")
 
-    # If the title already asks the question, the thumbnail should add a stake
-    # instead of asking a second, unrelated question.
+    # Two questions are allowed when the thumbnail is a follow-up on the same
+    # story ("Why did he leave?" -> "Was it worth it?"). Two unrelated
+    # questions are confusing and get rejected.
     if "?" in title and has_question:
-        issues.append("only one of title/thumbnail should be a question")
+        thumb_set = set(thumb_words)
+        is_followup = bool(
+            thumb_set & FOLLOWUP_MARKERS
+            or thumb_set & STAKE_MARKERS
+            or thumb_set & ANAPHORS
+        )
+        if not is_followup:
+            issues.append(
+                "two questions need a follow-up link; the cover question must "
+                "evaluate or continue the title question"
+            )
 
     return CopyCheck(not issues, tuple(issues))
 
@@ -148,6 +214,7 @@ def example_pairs() -> list[tuple[str, str]]:
     """Positive examples used in docs/tests. Not a generation source."""
     return [
         ("He Left Medicine to Become a Streamer", "WHY THROW IT AWAY?"),
+        ("Why Did He Leave Medicine?", "WAS IT WORTH IT?"),
         ("The Harvard Student Who Quit Medicine for Twitch", "HIS PARENTS FOUND OUT"),
         ("She Built a Business From Her Dorm Room", "THEN IT BLEW UP"),
         ("The Poker Player Who Lost Everything", "ONE HAND CHANGED IT"),
