@@ -16,7 +16,7 @@ const WHEEL_PHOTOS = [
   "orange-visor", "chunky-knit", "purple-hoodie", "platinum-blonde", "orange-ring",
 ];
 
-const HERO_PHRASES = ["personalized short clips", "more views in less time", "ready for every platform", "make every moment count"];
+const HERO_PHRASES = ["personalized short clips", "clips shaped by your taste", "ready for every platform", "make every moment count"];
 
 export default function HeroStudio() {
   const router = useRouter();
@@ -154,14 +154,14 @@ export default function HeroStudio() {
                 />
               </span>
             </h1>
-            <p className="mt-7 text-[clamp(1.75rem,4vw,3.875rem)] font-sans font-semibold leading-none tracking-[-0.04em] text-white lg:mt-6 lg:text-[clamp(2.25rem,3.2vw,2.875rem)]">20×{" "}
+            <p className="mt-7 text-[clamp(1.75rem,4vw,3.875rem)] font-sans font-semibold leading-none tracking-[-0.04em] text-white lg:mt-6 lg:text-[clamp(2.25rem,3.2vw,2.875rem)]">Your taste{" "}
               <span className={styles.headlineEnd}>
                 <span className={styles.featuredSlot} data-thumbnail-slot="speed" aria-hidden="true" />
-                faster
+                comes first
               </span>
             </p>
             <p className="mt-6 max-w-2xl text-sm leading-relaxed text-zinc-400 sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
-              Paste a link or drop a raw take. RelatiV finds the moments, edits the clips, and sizes them for every platform.
+              Paste a link or drop a raw take. Give RelatiV your creative preferences and intended audience to guide personalized clip selection, captions and vertical framing.
             </p>
           </div>
           <div className="mt-12 w-full max-w-[64rem] pointer-events-auto lg:mt-10 lg:max-w-[52rem]">

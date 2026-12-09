@@ -11,6 +11,8 @@ const FOOTER_COLS = [
       { href: "/", label: "Workspace" },
       { href: "/services", label: "The Engine" },
       { href: "/plans", label: "Plans" },
+      { href: "/features/creator-taste", label: "Creator taste" },
+      { href: "/personalization", label: "Why personalization" },
       { href: "/signup", label: "Sign up" },
     ],
   },
@@ -80,8 +82,8 @@ export default function Footer() {
               className="mt-5 text-[15px] leading-relaxed max-w-md"
               style={{ color: "var(--color-text-secondary)" }}
             >
-              The viral clip engine for creators, brands, and the people who cut.
-              Paste a URL, get ten clips.
+              AI clips shaped by your creative taste and intended audience.
+              Choose 100, 300 or 1,000 base clips per month.
             </p>
           </div>
 

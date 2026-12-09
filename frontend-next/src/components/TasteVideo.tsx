@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import Link from "next/link";
 
 import styles from "./TasteVideo.module.css";
 
@@ -28,6 +29,21 @@ export default function TasteVideo() {
 
   return (
     <section className={styles.section} aria-label="See how RelatiV learns your content taste">
+      <div className="mb-8 max-w-3xl">
+        <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">Your taste. Your audience. Your clips.</h2>
+        <p className="mt-4 text-base leading-relaxed text-zinc-300">
+          RelatiV uses your creative preferences and intended audience to guide clip selection.
+          Give your taste profile context about the content you make and the people you want to reach.
+          The goal is clips that fit your channel and resonate with your audience.
+        </p>
+        <p className="mt-4 text-base leading-relaxed text-zinc-300">
+          Choose up to 100, 300 or 1,000 base clips per month. Optional polish and remakes use additional allowance.
+        </p>
+        <div className="mt-5 flex flex-wrap gap-6 text-sm underline underline-offset-4">
+          <Link href="/features/creator-taste">How taste personalization works</Link>
+          <Link href="/plans">Compare clip plans</Link>
+        </div>
+      </div>
       <div className={styles.frame}>
         <video
           ref={videoRef}

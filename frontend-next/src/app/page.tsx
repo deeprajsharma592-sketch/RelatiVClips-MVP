@@ -1,4 +1,10 @@
-"use client";
+import type { Metadata } from "next";
+import { PRODUCT_DESCRIPTION } from "@/lib/product-facts";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+  openGraph: { url: "/", title: "RelatiV — AI Clips Shaped by Your Taste", description: PRODUCT_DESCRIPTION },
+};
 
 import HeroStudio from "@/components/HeroStudio";
 import TasteVideo from "@/components/TasteVideo";
@@ -20,6 +26,13 @@ export default function HomePage() {
       </div>
 
       {/* ── Unobtrusive Floating Bottom Conversion Dock ── */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        "@context": "https://schema.org", "@type": "SoftwareApplication",
+        "@id": "https://relativclips.com/#software", name: "RelatiV", alternateName: "RelatiVClips",
+        url: "https://relativclips.com", applicationCategory: "MultimediaApplication", operatingSystem: "Web",
+        description: PRODUCT_DESCRIPTION, publisher: { "@id": "https://relativclips.com/#organization" },
+        featureList: ["Creator taste preferences", "Target-audience preferences", "AI clip selection", "Automated captions", "Vertical framing"],
+      }).replace(/</g, "\\u003c") }} />
       <StickyInputBar />
 
       {/* ── HERO: Kinetic Long-Form In -> Short-Form Out (Client Spec) ── */}

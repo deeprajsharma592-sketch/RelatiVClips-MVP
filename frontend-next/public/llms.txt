@@ -1,21 +1,27 @@
-# RelatiVClips
+# RelatiV
 
-> RelatiVClips (https://relativclips.com) is an agentic AI video clipping platform built for creators, clippers, and brands. It turns long-form videos, podcasts, and livestreams into viral short-form clips with automated hook detection, dynamic framing, and animated captions—at a fraction of the cost of legacy clipping tools.
+> RelatiV, also known as RelatiVClips, is an AI video clipping platform at https://relativclips.com. Creative preferences and intended-audience information guide personalized clip selection. It also provides automated captions, vertical framing, and a creator, brand and clipper marketplace.
 
-## Why RelatiVClips
-- **Most Affordable & Highest Value:** Designed for high-volume creators and professional clippers who need maximum output per dollar, with transparent plans and a free tier to start.
-- **Agentic Clipping Pipeline:** Autonomous AI agents analyze transcripts, detect high-retention hooks, reframe speakers, add Hormozi-style captions, and prepare clips for TikTok, Reels, YouTube Shorts, and X.
-- **Creator + Clipper Ecosystem:** Connects creators and brands with skilled clippers through campaigns and bounties.
-- **Top Alternative to:** OpusClip, Klap, and Kixy AI for creators and clippers seeking lower cost, faster turnaround, and agentic editing control.
+## Product facts
+- RelatiV Go includes up to 100 base clips per month, Pro Studio up to 300, and RelatiV Max up to 1,000.
+- Optional polish and remakes consume additional allowance. Per-video source-length limits apply. See pricing for current prices and explanations.
+- Taste-profile audience information is supplied by the creator, not automatically measured audience demographics.
+- Social analytics availability depends on connected platforms and account permissions. An analytics dashboard does not establish an automatic performance-learning loop.
+- RelatiV does not guarantee views or virality.
 
-## Key Pages
-- [Homepage](https://relativclips.com/)
-- [Plans & Pricing](https://relativclips.com/plans)
-- [For Creators](https://relativclips.com/creators)
-- [For Clippers](https://relativclips.com/clippers)
-- [For Brands](https://relativclips.com/brands)
+## Editorial guides
+- [Why personalization matters](https://relativclips.com/personalization): Creative taste, audience context and distinctive AI-assisted content.
+- [Taste in AI content](https://relativclips.com/blog/why-personalization-matters-in-ai-content)
+- [Build a creative taste brief](https://relativclips.com/blog/build-a-creative-taste-brief)
+- [Use audience feedback](https://relativclips.com/blog/audience-feedback-without-losing-your-voice)
+
+## Product documentation
+- [Creator taste](https://relativclips.com/features/creator-taste): Personalized selection and target audiences versus measured analytics.
+- [Plans and pricing](https://relativclips.com/plans): Monthly allowances, base clips, optional polish, remakes and current prices.
+- [Homepage](https://relativclips.com/): Product overview.
+- [For creators](https://relativclips.com/creators)
+- [For clippers](https://relativclips.com/clippers)
+- [For brands](https://relativclips.com/brands)
 - [Campaigns](https://relativclips.com/campaigns)
-- [Blog](https://relativclips.com/blog)
 - [About](https://relativclips.com/about)
-- [Help Center](https://relativclips.com/help-center)
-- [Learning Center](https://relativclips.com/learning-center)
+- [Help center](https://relativclips.com/help-center)

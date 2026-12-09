@@ -1,4 +1,12 @@
-"use client";
+import type { Metadata } from "next";
+import { PLAN_FAQS } from "@/lib/product-facts";
+
+export const metadata: Metadata = {
+  title: "RelatiV Pricing — 100, 300 or 1,000 Clips per Month",
+  description: "Compare RelatiV Go, Pro Studio and Max. Choose up to 100, 300 or 1,000 base clips per month, with clear explanations of optional polish and remakes.",
+  alternates: { canonical: "/plans" },
+  openGraph: { title: "RelatiV clip plans", description: "100, 300 or 1,000 base clips per month. See allowances and optional charges.", url: "/plans" },
+};
 
 /**
  * /plans — RelatiV Clips Creator Pricing
@@ -11,8 +19,6 @@
  * - Final 20-minute consultation CTA
  */
 
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import {
   ChevronDown,
@@ -23,38 +29,13 @@ import {
 import { getAppDashboardUrl } from "@/lib/domain";
 import InteractiveTierCards from "@/components/pricing/InteractiveTierCards";
 
-const CREATOR_FAQS = [
-  {
-    q: "Can I switch between plans?",
-    a: "Yes. You can upgrade or downgrade your creator plan at any time from your dashboard. Upgrades take effect immediately with prorated billing, and downgrades apply at the next billing cycle.",
-  },
-  {
-    q: "Is there a free trial before subscribing?",
-    a: "You can try RelatiV directly in the studio for free with no credit card required to test hook detection and caption quality before subscribing to a paid creator plan.",
-  },
-  {
-    q: "Can I cancel my subscription anytime?",
-    a: "Yes. There are no annual lock-in contracts. You can cancel your subscription anytime directly from your account settings with a single click.",
-  },
-  {
-    q: "How does the pricing per clip work?",
-    a: "Every finished clip costs 200 credits. Go includes 20,000 credits, Pro Studio 60,000, and Max 200,000. Each tier includes 30–90 second narrative selection, automated captions, and 9:16 vertical framing.",
-  },
-  {
-    q: "Can I connect multiple YouTube channels?",
-    a: "Channel and team features depend on your plan. Go is designed for solo creators, Pro Studio for active publishing workflows, and Max for studios and agencies.",
-  },
-  {
-    q: "What payment methods are supported worldwide?",
-    a: "We accept all major international payment methods including Visa, Mastercard, American Express, Apple Pay, and Google Pay with secure 1-click checkout.",
-  },
-];
-
 export default function PlansPage() {
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
-
   return (
     <div className="relative w-full bg-[#F7F8FA] dark:bg-[#05060A] text-[#111318] dark:text-[#F4F6FA] selection:bg-amber-400 selection:text-black overflow-hidden transition-colors">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        "@context": "https://schema.org", "@type": "FAQPage",
+        mainEntity: PLAN_FAQS.map(({ q, a }) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+      }).replace(/</g, "\\u003c") }} />
       {/* ── Subtle Background Grid & Atmospheric Illumination ── */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#D1D5DB_1px,transparent_1px)] dark:bg-[radial-gradient(#1A1F2C_1px,transparent_1px)] [background-size:24px_24px] opacity-30" />
       <div className="pointer-events-none absolute top-10 left-1/2 -translate-x-1/2 w-[900px] h-[450px] bg-gradient-to-b from-indigo-500/10 via-purple-500/05 to-transparent blur-[140px]" />
@@ -73,21 +54,21 @@ export default function PlansPage() {
             </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-mono font-bold uppercase tracking-wider">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <span>Launch Special · 40% OFF All Plans</span>
+              <span>Monthly creator plans</span>
             </div>
           </div>
 
           {/* Editorial Headline */}
           <h1 className="text-4xl sm:text-6xl lg:text-[64px] font-bold font-display tracking-tight text-zinc-900 dark:text-white leading-[1.08]">
-            Pay for outcomes. <br />
+            Choose your clips. <br />
             <span className="text-zinc-900 dark:text-white drop-shadow-sm dark:drop-shadow-[0_0_35px_rgba(255,255,255,0.35)]">
-              Not retainers.
+              100, 300 or 1,000.
             </span>
           </h1>
 
           {/* Supporting Copy — Creator-Focused */}
           <p className="text-base sm:text-lg text-zinc-600 dark:text-zinc-400 max-w-xl mx-auto font-sans leading-relaxed pt-1">
-            Simple, transparent plans for creators. Choose the tools and monthly capacity that fit your workflow.
+            Plan your output in clips per month. Each allowance covers base clip generation; optional polish and remakes use additional allowance.
           </p>
 
         </section>
@@ -97,6 +78,7 @@ export default function PlansPage() {
             ══════════════════════════════════════════════════════════ */}
         <section className="mb-14">
           <InteractiveTierCards defaultBillingCycle="monthly" showBillingToggle={false} />
+          <p className="mt-6 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">Allowances are up to the stated number of base clips each month. Optional polish uses an additional quarter of a base clip allowance per clip. A remake uses two base clip allowances plus the clips generated. Source-length limits also apply. <a href="#pricing-faq" className="underline">See how clip allowances work.</a></p>
         </section>
 
           {/* ══════════════════════════════════════════════════════════
@@ -123,7 +105,7 @@ export default function PlansPage() {
         {/* ══════════════════════════════════════════════════════════
             SECTION 04: FREQUENTLY ASKED QUESTIONS (Creator-Focused)
             ══════════════════════════════════════════════════════════ */}
-        <section className="mt-20 sm:mt-24 pt-12 border-t border-black/[0.08] dark:border-white/[0.08]">
+        <section id="pricing-faq" className="mt-20 sm:mt-24 pt-12 border-t border-black/[0.08] dark:border-white/[0.08]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
             {/* Left Column (35%) — Sticky Header & Context */}
             <div className="lg:col-span-4 space-y-4 lg:sticky lg:top-28 self-start">
@@ -150,49 +132,14 @@ export default function PlansPage() {
 
             {/* Right Column (65%) — Clean Accordion Rows */}
             <div className="lg:col-span-8 space-y-3">
-              {CREATOR_FAQS.map((item, i) => {
-                const isOpen = openFaq === i;
-                return (
-                  <div
-                    key={item.q}
-                    className="rounded-2xl border border-black/10 dark:border-white/[0.08] bg-white dark:bg-[#0B0D12] overflow-hidden hover:border-black/20 dark:hover:border-white/20 shadow-sm dark:shadow-none transition-all"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaq(isOpen ? null : i)}
-                      className="w-full flex items-center justify-between gap-4 p-5 sm:p-5 text-left cursor-pointer"
-                      aria-expanded={isOpen}
-                    >
-                      <span className="font-sans font-medium text-sm sm:text-base text-zinc-900 dark:text-white">
-                        {item.q}
-                      </span>
-                      <motion.span
-                        animate={{ rotate: isOpen ? 180 : 0 }}
-                        transition={{ duration: 0.2 }}
-                        className="shrink-0 text-zinc-400"
-                      >
-                        <ChevronDown className="w-4 h-4" />
-                      </motion.span>
-                    </button>
-
-                    <AnimatePresence initial={false}>
-                      {isOpen && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.22, ease: "easeInOut" }}
-                          className="overflow-hidden"
-                        >
-                          <div className="px-5 pb-5 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans border-t border-black/[0.04] dark:border-white/[0.04] pt-3">
-                            {item.a}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                );
-              })}
+              {PLAN_FAQS.map((item) => (
+                <details key={item.q} className="group rounded-2xl border border-black/10 dark:border-white/[0.08] bg-white dark:bg-[#0B0D12]">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 font-medium text-zinc-900 dark:text-white">
+                    {item.q}<ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <p className="px-5 pb-5 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">{item.a}</p>
+                </details>
+              ))}
             </div>
           </div>
         </section>

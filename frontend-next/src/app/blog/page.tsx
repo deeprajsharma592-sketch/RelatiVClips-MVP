@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import BlogListClient from "./BlogListClient";
 
 export const metadata: Metadata = {
@@ -27,9 +28,11 @@ export default function BlogIndex() {
             RelatiV Blog
           </h1>
           <p className="text-sm sm:text-base text-zinc-400 max-w-2xl leading-relaxed">
-            Essays on viral retention, algorithmic hook mechanics, and the creator tools we build.
+            Practical ideas on creative taste, audience understanding, and making AI-assisted content feel like your own.
           </p>
         </div>
+
+        <Link href="/personalization" className="inline-block text-white underline underline-offset-4">Why personalization matters in AI content</Link>
 
         {/* Dynamic Blog List with Writer */}
         <BlogListClient />

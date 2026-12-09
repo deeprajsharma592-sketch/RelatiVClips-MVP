@@ -18,11 +18,14 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     title: `${post.title} — RelatiV Blog`,
     description: post.dek,
     alternates: { canonical: `/blog/${post.slug}` },
+    twitter: { card: "summary_large_image", title: post.title, description: post.dek },
     openGraph: {
       title: post.title,
       description: post.dek,
       type: "article",
       url: `https://relativclips.com/blog/${post.slug}`,
+      publishedTime: post.date,
+      authors: [post.author.name],
     },
   };
 }
@@ -35,6 +38,16 @@ export default async function BlogPostPage({ params }: { params: Params }) {
 
   return (
     <article className="relative pt-28 md:pt-32 pb-24 px-4 md:px-6">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        "@context": "https://schema.org", "@type": "BlogPosting",
+        headline: post.title, description: post.dek,
+        datePublished: post.date,
+        mainEntityOfPage: `https://relativclips.com/blog/${post.slug}`,
+        author: post.author.name === "RelatiV team"
+          ? { "@type": "Organization", name: "RelatiV", "@id": "https://relativclips.com/#organization" }
+          : { "@type": "Person", name: post.author.name },
+        publisher: { "@id": "https://relativclips.com/#organization" },
+      }).replace(/</g, "\\u003c") }} />
       <div className="max-w-2xl mx-auto">
         <Link
           href="/blog"
