@@ -1,5 +1,14 @@
 # RelatiV production handoff — 2026-12-12
 
+## Release status (2026-12-12 22:22 UTC)
+
+- GitHub `origin/main`: `44c3ba1` (pushed).
+- Vercel: Git deployment live. `/api/upload-target` returns
+  `https://api.relativclips.com/upload`; allowed-origin CORS returns the exact
+  origin + credentials with `Vary: Origin`; evil-origin preflight returns no
+  CORS headers.
+- Homelab backend and `/residential` bridge: live, healthy.
+
 ## Live topology
 
 ```
@@ -53,26 +62,24 @@ includes `~/node22/bin` (Node 22.12.0) so yt-dlp's JS runtime and HyperFrames ru
 
 ## Commits
 
-- Local repo: `ccc5006 fix(production): secure uploads/downloads and harden homelab origin`
-- Server checkout: `d48f19d fix(production): secure uploads/downloads and harden origin`
-  (not pushed; the server branch is still based on `28618b8` and was 12+ commits
-  behind local `main` before this work).
+- Local repo: `ccc5006`, `bced63f`, `44c3ba1`; pushed to `origin/main` as
+  `44c3ba1`.
+- Server checkout: `d48f19d`, `0b2cbf6` — the deployed snapshot. These commits
+  are local to the homelab checkout and were not pushed (the server branch is
+  based on `28618b8` and has unrelated working-tree edits).
 
 ## Required before calling it public-launch ready
 
-1. **Deploy the frontend (critical).** The backend now requires auth on
-   `/upload`. The repo's `uploadVideoFile` sends the Supabase bearer and
-   `upload-target` maps the Access-gated `loq` origin to
-   `https://api.relativclips.com/upload`. Until Vercel deploys `ccc5006` (or the
-   frontend files are otherwise deployed), browser uploads return 401 and the
-   old proxy CORS reflection remains live. Public uploads were already failing
-   with Cloudflare Access 403 via `loq`, so this is the unblocker.
-2. **Set Vercel `BACKEND_BASE_URL=https://api.relativclips.com`.** It currently
-   resolves to `https://loq.relativclips.com`, which is Access-gated. `api` is
-   the same backend with no Access app; the proxy's `CF-Access-Client-*` headers
-   are then harmless. If the env stays on `loq`, the `upload-target` rewrite
-   still sends direct uploads to `api`, but the proxy keeps an unnecessary
-   Access dependency.
+1. **Frontend release — DONE (2026-12-12 22:22 UTC).** Vercel Git deployment
+   is live; `/api/upload-target` now returns
+   `https://api.relativclips.com/upload`, the allowed origin gets credentials +
+   `Vary: Origin`, and an evil origin gets no CORS headers. Browser uploads
+   send the Supabase bearer.
+2. **Recommended: set Vercel `BACKEND_BASE_URL=https://api.relativclips.com`.**
+   It still resolves to `https://loq.relativclips.com`, which is Access-gated;
+   the proxy's `CF-Access-Client-*` service token makes that work, and the
+   `upload-target` rewrite now sends direct uploads to `api`. Moving the proxy
+   to `api` removes the unnecessary Access dependency.
 3. **External monitoring.** Point Better Stack/UptimeRobot at `/ready` (keyword
    `ready`) and `/health` with `db_available:true`; alert to email/Telegram.
    Nothing consumes these probes today.
