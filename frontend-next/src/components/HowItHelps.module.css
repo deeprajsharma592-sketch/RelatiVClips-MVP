@@ -4,28 +4,9 @@
   padding: 0 5% 3svh;
   scroll-margin-top: 64px;
 }
-.section h2 {
-  text-align: center;
-  margin: 0 0 0.45em;
-  font-size: clamp(36px, 4.4vw, 68px);
-  font-weight: 800;
-  letter-spacing: -0.055em;
-  line-height: 1.1;
-}
-.section h2 span {
-  position: relative;
-  display: inline-block;
-}
-.section h2 svg {
-  position: absolute;
-  width: 106%;
-  left: -3%;
-  bottom: -0.17em;
-  color: #2446ed;
-}
 .layout {
   max-width: 1390px;
-  margin: auto;
+  margin: clamp(16px, 2vw, 30px) auto 0;
   display: grid;
   grid-template-columns: 5% 39% 50%;
   gap: 3%;
@@ -198,24 +179,20 @@
   }
   .viewport {
     overflow: hidden;
+    margin-inline: max(-6vw, -36px);
   }
   .slides {
     display: flex;
     align-items: flex-start;
-    gap: 24px;
+    gap: 16px;
     touch-action: pan-y pinch-zoom;
   }
   .step {
-    flex: 0 0 100%;
+    flex: 0 0 88%;
     min-width: 0;
     min-height: auto;
     justify-content: flex-start;
     padding-bottom: 4px;
-  }
-  /* Only the visible slide should set the height of the strip. */
-  .slides .step[inert] {
-    max-height: 0;
-    min-height: 0;
   }
   .slides .step > * {
     flex-shrink: 0;

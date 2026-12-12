@@ -1,5 +1,7 @@
 "use client";
+import SectionHeading from "./HomeSectionHeading";
 import useEmblaCarousel from "embla-carousel-react";
+import AutoScroll from "embla-carousel-auto-scroll";
 import Image from "next/image";
 import Link from "next/link";
 import { Clock, Pause, Play, SlidersHorizontal, TrendingUp } from "lucide-react";
@@ -298,12 +300,12 @@ export default function HowItHelps() {
   const [viewport, carousel] = useEmblaCarousel({
     active: false,
     loop: true,
-    align: "start",
+    align: "center",
     breakpoints: {
       [compactLayout]: { active: true },
       "(prefers-reduced-motion: reduce)": { duration: 0 },
     },
-  });
+  }, [AutoScroll({ speed: 1.05, startDelay: 0, playOnInit: false })]);
   const [slide, setSlide] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
@@ -318,8 +320,7 @@ export default function HowItHelps() {
     const hold = () => setDragging(true);
     const release = () => setDragging(false);
     const observer = new IntersectionObserver(
-      ([entry]) => setInView(entry.intersectionRatio >= 0.35),
-      { threshold: 0.35 },
+      ([entry]) => setInView(entry.isIntersecting),
     );
     observer.observe(carousel.rootNode());
     carousel
@@ -344,10 +345,24 @@ export default function HowItHelps() {
   }, [carousel]);
 
   useEffect(() => {
-    if (!carousel || slide === null || paused || dragging || !inView) return;
-    const timer = setTimeout(() => carousel.scrollNext(), 12000);
-    return () => clearTimeout(timer);
-  }, [carousel, slide, paused, dragging, inView]);
+    if (!carousel) return;
+    const syncPlayback = () => {
+      const autoScroll = carousel.plugins()?.autoScroll;
+      if (!autoScroll) return;
+      if (paused || dragging || !inView || document.hidden) {
+        autoScroll.stop();
+      } else {
+        autoScroll.play();
+      }
+    };
+    syncPlayback();
+    carousel.on("reInit", syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
+    return () => {
+      carousel.off("reInit", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
+    };
+  }, [carousel, paused, dragging, inView]);
 
 
   useEffect(() => {
@@ -376,21 +391,7 @@ export default function HowItHelps() {
       id="how-it-helps"
       aria-labelledby="helps-title"
     >
-      <h2 id="helps-title">
-        How it{" "}
-        <span>
-          helps
-          <svg aria-hidden="true" viewBox="0 0 170 19" fill="none">
-            <path
-              d="M3 14C44 3 108 1 166 7C121 5 78 10 54 16"
-              stroke="currentColor"
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-      </h2>
+      <SectionHeading id="helps-title" lead="How it" accent="helps" />
       <div className={s.layout}>
         <nav className={s.rail} aria-label="How it helps">
           {steps.map(({ icon: Icon, head, end }, i) => (
@@ -413,6 +414,7 @@ export default function HowItHelps() {
                 aria-label={head + " " + end}
                 aria-current={(slide ?? 0) === i ? "step" : undefined}
                 onClick={() => {
+                  carousel?.plugins()?.autoScroll?.stop();
                   setPaused(true);
                   carousel?.scrollTo(i);
                 }}
@@ -421,7 +423,13 @@ export default function HowItHelps() {
             <button
               type="button"
               aria-label={paused ? "Start automatic slides" : "Pause automatic slides"}
-              onClick={() => setPaused(!paused)}
+              onClick={() => {
+                if (!paused && carousel) {
+                  carousel.plugins().autoScroll.stop();
+                  carousel.scrollTo(carousel.selectedScrollSnap());
+                }
+                setPaused(!paused);
+              }}
             >
               {paused ? <Play size={15} /> : <Pause size={15} />}
             </button>

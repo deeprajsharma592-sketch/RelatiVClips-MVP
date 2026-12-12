@@ -1,0 +1,21 @@
+.heading {
+  text-align: center;
+  margin: 0;
+  color: #0b1022;
+  text-wrap: balance;
+  font-size: clamp(36px, 4.4vw, 68px);
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+}
+.heading span {
+  position: relative;
+  display: inline-block;
+}
+.heading svg {
+  position: absolute;
+  width: 106%;
+  left: -3%;
+  bottom: -0.17em;
+  color: #2446ed;
+}

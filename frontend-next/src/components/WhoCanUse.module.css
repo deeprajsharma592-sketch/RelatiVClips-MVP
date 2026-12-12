@@ -6,24 +6,13 @@
 }
 
 .header {
-  max-width: 540px;
-  margin: 0 auto clamp(26px, 4vw, 44px);
+  max-width: 1000px;
+  margin: 0 auto 16px;
   text-align: center;
 }
 
-.header h2 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(32px, 4.4vw, 54px);
-  font-weight: 650;
-  line-height: 1.05;
-  letter-spacing: -0.045em;
-  color: #141519;
-  text-wrap: balance;
-}
-
 .header p {
-  margin: 14px auto 0;
+  margin: clamp(14px, 1.4vw, 22px) auto 0;
   font-size: clamp(15px, 1.3vw, 17px);
   line-height: 1.55;
   color: #4b5260;

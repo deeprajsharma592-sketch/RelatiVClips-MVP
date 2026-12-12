@@ -1,4 +1,5 @@
 "use client";
+import SectionHeading from "./HomeSectionHeading";
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -166,7 +167,11 @@ export default function WhoCanUse() {
       aria-labelledby="who-can-use-heading"
     >
       <header className={styles.header}>
-        <h2 id="who-can-use-heading">Who really uses RelatiV</h2>
+        <SectionHeading
+          id="who-can-use-heading"
+          lead="Who really uses"
+          accent="RelatiV"
+        />
         <p>Anyone turning long footage into short clips with a point of view.</p>
       </header>
 
