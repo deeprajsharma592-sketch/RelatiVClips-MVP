@@ -98,7 +98,7 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
                   className="h-8 rounded-full border border-black/10 dark:border-white/15 bg-black/5 dark:bg-white/10 px-2.5 text-[11px] font-medium text-zinc-800 dark:text-zinc-200 outline-none cursor-pointer shrink-0 disabled:opacity-50"
                 >
                   {[1, 2, 3, 4].map((n) => (
-                    <option key={n} value={n} className="bg-zinc-900 text-white">
+                    <option key={n} value={n} className="bg-white text-[#141519]">
                       {n} {n === 1 ? "clip" : "clips"}
                     </option>
                   ))}

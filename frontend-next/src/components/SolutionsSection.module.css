@@ -12,16 +12,6 @@
   height: auto;
 }
 
-.webHero {
-  position: absolute;
-  top: 52%;
-  left: 50%;
-  width: 19cqw;
-  height: auto;
-  transform: translate(-50%, -37%);
-  pointer-events: none;
-}
-
 .launch {
   position: absolute;
   top: 52%;
@@ -33,10 +23,10 @@
   min-height: 44px;
   height: 6.4cqw;
   padding: 0 2.05cqw;
-  border: 1px solid #5c5e69;
+  border: 1px solid #3c404b;
   border-radius: 100px;
   background: linear-gradient(#202128, #08090c 75%);
-  box-shadow: inset 0 1px 1px #ffffff33, inset 0 -2px 3px #000, 0 5px 22px #000;
+  box-shadow: inset 0 1px 1px #ffffff33, inset 0 -2px 3px #000, 0 10px 28px rgb(20 21 25 / 22%);
   color: #fdfcfc;
   font: 700 clamp(15px, 4cqw, 60px)/1 system-ui, sans-serif;
   letter-spacing: -0.065em;

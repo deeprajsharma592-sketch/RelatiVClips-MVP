@@ -15,16 +15,7 @@ import styles from "./homepage.module.css";
 
 export default function HomePage() {
   return (
-    <div className={`${styles.page} relative min-h-screen w-full overflow-x-clip text-white selection:bg-amber-400 selection:text-black`}>
-      <div className={styles.backdrop} aria-hidden="true">
-        <div className={styles.backdropFrame}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={styles.backdropImage} src="/homepage-night-sky.png" alt="" fetchPriority="high" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={styles.starDetail} src="/homepage-night-sky-stars.svg" alt="" />
-        </div>
-      </div>
-
+    <div className={`${styles.page} relative min-h-screen w-full overflow-x-clip text-[#141519] selection:bg-[#2546D8] selection:text-white`}>
       {/* ── Unobtrusive Floating Bottom Conversion Dock ── */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
         "@context": "https://schema.org", "@type": "SoftwareApplication",

@@ -48,58 +48,57 @@
    ════════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  /* ─── Semantic Theme Tokens (Light Mode — Refined Daytime Aesthetic) ─── */
-  --background: #F7F8FA;
-  --foreground: #14161D;
+  /* ─── Semantic Theme Tokens (Matched Warm Off-White Architecture) ─── */
+  --background: #F6F3EC;
+  --foreground: #141519;
 
   --surface-primary: #FFFFFF;
-  --surface-secondary: #F0F2F6;
+  --surface-secondary: #EDE8DD;
   --surface-elevated: #FFFFFF;
 
-  --text-primary: #111318;
-  --text-secondary: #596273;
-  --text-muted: #70798A;
-  --text-faint: #9AA2B1;
+  --text-primary: #141519;
+  --text-secondary: #4B5260;
+  --text-muted: #666E7D;
+  --text-faint: #8A919E;
 
-  --border-subtle: rgba(20, 24, 32, 0.08);
-  --border-interactive: rgba(20, 24, 32, 0.16);
+  --border-subtle: rgba(20, 21, 25, 0.09);
+  --border-interactive: rgba(20, 21, 25, 0.18);
 
   --input-background: #FFFFFF;
-  --input-foreground: #111318;
-  --button-primary-background: #111318;
-  --button-primary-foreground: #FFFFFF;
+  --input-foreground: #141519;
+  --button-primary-background: #141519;
+  --button-primary-foreground: #FAF8F3;
 
-  --accent-primary: #4967E8;
+  --accent-primary: #2546D8;
   --accent-secondary: #7955C7;
-  --focus-ring: rgba(73, 103, 232, 0.40);
-  --shadow-color: rgba(20, 24, 32, 0.06);
+  --focus-ring: rgba(37, 70, 216, 0.35);
+  --shadow-color: rgba(20, 21, 25, 0.07);
 
   /* ─── Base surfaces ─── */
-  --color-bg-base: #F7F8FA;       /* soft off-white — primary base */
-  --color-bg-deep: #FFFFFF;       /* pure white — elevated surface */
-  --color-bg-mist: #F0F2F6;       /* cool grey-beige — secondary */
-  --color-bg-tint: #E8EBF2;       /* subtle tint */
+  --color-bg-base: #F6F3EC;       /* warm architectural off-white — primary base */
+  --color-bg-deep: #FAF8F3;       /* lifted warm off-white */
+  --color-bg-mist: #EFECE3;       /* secondary recessed mist */
+  --color-bg-tint: #E8E3D7;       /* subtle warm tint */
   --color-surface: #FFFFFF;
-  --color-surface-2: #F0F2F6;
+  --color-surface-2: #EDE8DD;
   --color-surface-elev: #FFFFFF;
-  --color-border: rgba(20, 24, 32, 0.08);
-  --color-border-strong: rgba(20, 24, 32, 0.16);
-  --color-border-glass: rgba(20, 24, 32, 0.08);
+  --color-border: rgba(20, 21, 25, 0.09);
+  --color-border-strong: rgba(20, 21, 25, 0.17);
+  --color-border-glass: rgba(20, 21, 25, 0.09);
 
   /* ─── Text ─── */
-  --color-text-primary: #111318;
-  --color-text-secondary: #596273;
-  --color-text-muted: #70798A;
-  --color-text-faint: #9AA2B1;
-  --color-text-on-glass: #111318;
+  --color-text-primary: #141519;
+  --color-text-secondary: #4B5260;
+  --color-text-muted: #666E7D;
+  --color-text-faint: #8A919E;
+  --color-text-on-glass: #141519;
 
   /* ─── Accents ─── */
-  --color-accent: #4967E8;
-  --color-accent-hover: #3B57D9;
-  --color-accent-soft: rgba(73, 103, 232, 0.10);
+  --color-accent: #2546D8;
+  --color-accent-hover: #1D3AC7;
+  --color-accent-soft: rgba(37, 70, 216, 0.10);
   --color-accent-2: #7955C7;
   --color-accent-2-soft: rgba(121, 85, 199, 0.12);
-  --color-accent-2-soft: rgba(245, 158, 11, 0.14);
 
   /* Sunset trio (vibrant, used in gradient sweeps) */
   --color-sunset-coral: #FB7185;
@@ -363,6 +362,7 @@
   --color-text-primary: var(--color-text-primary);
   --color-text-secondary: var(--color-text-secondary);
   --color-text-muted: var(--color-text-muted);
+  --color-muted-foreground: var(--text-muted);
   --color-text-faint: var(--color-text-faint);
   --color-text-on-glass: var(--color-text-on-glass);
   --color-accent: var(--color-accent);
@@ -2187,11 +2187,10 @@ pre *:focus-visible,
   transition-duration: 60ms;
 }
 
-/* Silver glass finish for white headings in the site content. */
+/* Opt-in glass heading finish strictly inside dark themes. */
 @supports (background-clip: text) {
   @media (forced-colors: none) {
-    #main-content :is(h1, h2, h3, h4, h5, h6):is(.text-white, #creator-results-title),
-    .dark #main-content :is(h1, h2, h3, h4, h5, h6)[class~="dark:text-white"] {
+    .dark #main-content :is(h1, h2, h3, h4, h5, h6).taste-glass-heading {
       background-image: var(--taste-glass-reflection),
         linear-gradient(var(--taste-glass-base), var(--taste-glass-base));
       background-clip: text;

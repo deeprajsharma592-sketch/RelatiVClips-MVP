@@ -192,7 +192,7 @@ export default function VideoIntake({
               </div>
 
               <form onSubmit={handleYoutubeSubmit} className="space-y-4">
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-[#F0F2F6] dark:bg-black/60 rounded-2xl border border-black/10 dark:border-white/15 p-2 sm:p-2.5 focus-within:border-cyan-500 shadow-sm transition-all">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 bg-[#FAF8F3] rounded-2xl border border-[#141519]/12 p-2 sm:p-2.5 focus-within:border-[#2546D8] shadow-sm transition-all">
                   <div className="pl-3 pr-1 text-zinc-400 hidden sm:block">
                     <Link2 className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
                   </div>
@@ -276,7 +276,7 @@ export default function VideoIntake({
                   className={`border border-dashed rounded-2xl p-8 sm:p-12 text-center cursor-pointer transition-all duration-200 ${
                     isDragging
                       ? "border-cyan-500 bg-cyan-500/[0.08] scale-[0.99]"
-                      : "border-black/15 dark:border-white/15 hover:border-cyan-500/40 bg-[#F7F8FA] dark:bg-white/[0.015] hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
+                      : "border-[#141519]/15 hover:border-[#2546D8]/45 bg-[#FAF8F3] hover:bg-[#EDE8DD]/50"
                   }`}
                 >
                   <div className="w-14 h-14 rounded-2xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center mx-auto mb-4 shadow-inner">
@@ -323,8 +323,8 @@ export default function VideoIntake({
 
         {/* Error message */}
         {error && (
-          <div className="mt-4 p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl flex items-center gap-2 text-xs text-rose-300">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+          <div className="mt-4 p-3 bg-rose-500/10 border border-rose-500/25 rounded-xl flex items-center gap-2 text-xs text-rose-700">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
             <span>{error}</span>
           </div>
         )}

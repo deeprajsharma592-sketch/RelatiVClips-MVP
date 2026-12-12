@@ -41,9 +41,9 @@ const STATUS = [
 ];
 
 const STATE_STYLES: Record<string, { bg: string; fg: string; label: string }> = {
-  stable: { bg: "rgba(16, 185, 129, 0.12)", fg: "#10B981", label: "Stable" },
-  beta: { bg: "rgba(252, 211, 77, 0.12)", fg: "#FCD34D", label: "Beta" },
-  alpha: { bg: "rgba(255, 119, 233, 0.12)", fg: "#FF77E9", label: "Alpha" },
+  stable: { bg: "rgba(4, 120, 87, 0.12)", fg: "#047857", label: "Stable" },
+  beta: { bg: "rgba(180, 83, 9, 0.12)", fg: "#92400E", label: "Beta" },
+  alpha: { bg: "rgba(162, 28, 175, 0.10)", fg: "#86198F", label: "Alpha" },
 };
 
 export default function BetaPage() {
@@ -54,13 +54,13 @@ export default function BetaPage() {
         <div
           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-mono font-semibold uppercase tracking-wider mb-6"
           style={{
-            background: "linear-gradient(135deg, rgba(252, 211, 77, 0.18) 0%, rgba(255, 119, 233, 0.18) 100%)",
+            background: "rgba(37, 70, 216, 0.09)",
             border: "1px solid rgba(252, 211, 77, 0.35)",
             color: "var(--color-text-primary)",
             letterSpacing: "0.08em",
           }}
         >
-          <Sparkles className="w-3 h-3" style={{ color: "#FCD34D" }} />
+          <Sparkles className="w-3 h-3" style={{ color: "#B45309" }} />
           Public Beta · v2.0.0
         </div>
         <h1
@@ -86,8 +86,8 @@ export default function BetaPage() {
             href="/signup"
             className="px-6 py-3 rounded-full text-sm font-medium transition-all"
             style={{
-              background: "linear-gradient(135deg, #FCD34D 0%, #F59E0B 100%)",
-              color: "#1A1814",
+              background: "#141519",
+              color: "#FAF8F3",
               boxShadow: "0 4px 12px rgba(252, 211, 77, 0.30)",
             }}
           >
@@ -129,7 +129,7 @@ export default function BetaPage() {
               >
                 <Icon
                   className="w-5 h-5 mb-3"
-                  style={{ color: "#FCD34D" }}
+                  style={{ color: "#B45309" }}
                 />
                 <h3
                   className="font-display text-lg font-semibold mb-1.5"

@@ -19,7 +19,7 @@ export default function NotFound() {
           style={{
             fontSize: "clamp(4rem, 12vw, 9rem)",
             lineHeight: 1,
-            background: "linear-gradient(135deg, #FF77E9 0%, #FFD24D 100%)",
+            background: "linear-gradient(135deg, #141519 0%, #2546D8 100%)",
             WebkitBackgroundClip: "text",
             backgroundClip: "text",
             color: "transparent",

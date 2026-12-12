@@ -147,7 +147,7 @@ export default function Footer() {
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.background = "var(--color-surface-2)";
-                  e.currentTarget.style.borderColor = "rgba(255, 245, 220, 0.16)";
+                  e.currentTarget.style.borderColor = "rgba(20, 21, 25, 0.16)";
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.background = "var(--glass-light)";

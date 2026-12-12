@@ -10,9 +10,9 @@ interface BrandLogoProps {
 /** RelatiV waveform-to-play brand mark and wordmark. */
 export default function BrandLogo({
   iconWidth = 42,
-  wordmarkClassName = "font-display text-base font-bold tracking-tight text-white",
+  wordmarkClassName = "font-display text-base font-bold tracking-tight text-[#141519]",
   wordmarkStyle,
-  className = "",
+  className = "[&_svg]:drop-shadow-[0_1px_1px_rgba(20,21,25,0.22)]",
 }: BrandLogoProps) {
   return (
     <span className={`inline-flex items-center gap-2.5 ${className}`}>

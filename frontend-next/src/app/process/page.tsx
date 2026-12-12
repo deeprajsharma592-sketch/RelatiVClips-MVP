@@ -154,7 +154,6 @@ function ProcessInner() {
       setProgress(0);
       setStepNumber(0);
       setCurrentStepMsg("Starting…");
-      setEtaSec(null);
       setCostUsd(null);
       setCacheHit(false);
       setCacheSavings(null);
@@ -470,7 +469,7 @@ function ProcessInner() {
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full"
                       style={{
                         background: "rgba(16, 185, 129, 0.12)",
-                        color: "#10B981",
+                        color: "#047857",
                       }}
                     >
                       <Zap className="h-3.5 w-3.5" />
@@ -482,7 +481,7 @@ function ProcessInner() {
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full"
                       style={{
                         background: "rgba(245, 158, 11, 0.12)",
-                        color: "#F59E0B",
+                        color: "#B45309",
                       }}
                     >
                       <Coins className="h-3.5 w-3.5" />
@@ -492,7 +491,7 @@ function ProcessInner() {
                   <span
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full"
                     style={{
-                      background: "var(--color-surface-1)",
+                      background: "var(--color-surface-2)",
                       color: "var(--color-text-muted)",
                     }}
                   >
@@ -765,7 +764,7 @@ function ClipCard({
           {onSelect && (
             <button
               onClick={onSelect}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-semibold text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 transition-all cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 text-xs font-semibold text-emerald-800 bg-emerald-600/10 hover:bg-emerald-600/20 border border-emerald-700/25 transition-all cursor-pointer"
               title="Inspect & Schedule to YouTube Shorts"
             >
               <Calendar className="h-3.5 w-3.5" />
@@ -800,12 +799,12 @@ function ClipCard({
             <button
               type="button"
               onClick={onCopyFormat}
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold text-amber-300 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 transition-all cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold text-amber-900 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-600/25 transition-all cursor-pointer"
               title="Next step: Copy video format from a reference clip"
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span>Copy format</span>
-              <span className="rounded bg-amber-300/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-200">
+              <span className="rounded bg-amber-600/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-900">
                 Next step
               </span>
             </button>

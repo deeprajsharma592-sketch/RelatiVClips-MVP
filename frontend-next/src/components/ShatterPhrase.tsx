@@ -32,8 +32,8 @@ type MorphShard = {
 };
 type Morph = { start: number; next: number; target: PhraseLayout; pieces: MorphShard[] };
 
-const PHRASE_COLOR = "#FFD54A";
-const PHRASE_OPACITY = 0.86;
+const PHRASE_COLOR = "#2546D8";
+const PHRASE_OPACITY = 0.96;
 
 const TAU = 2 * Math.PI;
 const MORPH_DURATION = 1580;

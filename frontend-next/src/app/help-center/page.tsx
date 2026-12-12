@@ -122,31 +122,31 @@ export default function HelpCenterPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#0A0B0E] text-[#F4F1E8] pt-28 pb-24">
+    <main className="min-h-screen bg-[#F6F3EC] text-[#141519] pt-28 pb-24">
       <div className="mx-auto max-w-6xl px-6">
         {/* Top Bar */}
         <div className="mb-10 flex items-center justify-between">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#141517] px-3.5 py-2 text-xs text-[#b6b7bc] transition hover:border-white/20 hover:text-white"
+            className="inline-flex items-center gap-2 rounded-lg border border-[#141519]/12 bg-white px-3.5 py-2 text-xs text-[#4B5260] transition hover:border-[#141519]/25 hover:text-[#141519]"
           >
             <ArrowLeft size={14} />
             Back to Studio
           </Link>
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#E7B84B]/30 bg-[#E7B84B]/10 px-3 py-1 font-mono text-[11px] text-[#E7B84B]">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#B45309]/25 bg-[#B45309]/10 px-3 py-1 font-mono text-[11px] font-medium text-[#B45309]">
             <HelpCircle size={12} />
             Help Center & Support
           </span>
         </div>
 
         {/* Hero */}
-        <section className="border-b border-white/10 pb-10">
-          <h1 className="font-display text-4xl font-semibold tracking-tight text-[#F4F1E8] sm:text-5xl">
+        <section className="border-b border-[#141519]/10 pb-10">
+          <h1 className="font-display text-4xl font-semibold tracking-tight text-[#141519] sm:text-5xl">
             How can we help?
           </h1>
-          <p className="mt-4 max-w-2xl text-base text-[#a2a3aa]">
+          <p className="mt-4 max-w-2xl text-base text-[#4B5260]">
             Raise a support ticket directly with our engineering team or send an email to{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="text-[#67D8DF] underline underline-offset-4">
+            <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-[#2546D8] underline underline-offset-4">
               {SUPPORT_EMAIL}
             </a>
             . We respond to every ticket within 24 hours.
@@ -157,27 +157,27 @@ export default function HelpCenterPage() {
         <section className="mt-12 grid gap-10 lg:grid-cols-12">
           {/* Left: Raise a Support Ticket */}
           <div className="lg:col-span-7">
-            <div className="rounded-xl border border-white/10 bg-[#141517] p-6 sm:p-8">
-              <div className="flex items-center gap-2.5 border-b border-white/10 pb-4">
-                <LifeBuoy size={18} className="text-[#E7B84B]" />
-                <h2 className="font-display text-xl font-semibold text-white">Raise a Support Ticket</h2>
+            <div className="rounded-xl border border-[#141519]/10 bg-white p-6 sm:p-8 shadow-xs">
+              <div className="flex items-center gap-2.5 border-b border-[#141519]/10 pb-4">
+                <LifeBuoy size={18} className="text-[#B45309]" />
+                <h2 className="font-display text-xl font-semibold text-[#141519]">Raise a Support Ticket</h2>
               </div>
 
               {ticketId ? (
-                <div className="mt-6 rounded-xl border border-[#A8FF4F]/30 bg-[#A8FF4F]/10 p-6">
+                <div className="mt-6 rounded-xl border border-[#15803D]/25 bg-[#15803D]/10 p-6">
                   <div className="flex items-start gap-3">
-                    <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[#A8FF4F]" />
+                    <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[#15803D]" />
                     <div>
-                      <p className="font-semibold text-white">
+                      <p className="font-semibold text-[#141519]">
                         Ticket submitted ({ticketId})
                       </p>
-                      <p className="mt-1.5 text-sm text-[#c8c9cd]">
+                      <p className="mt-1.5 text-sm text-[#4B5260]">
                         Our support and engineering team has received your issue and will reply to your email within 24 hours.
                       </p>
                       <button
                         type="button"
                         onClick={() => setTicketId(null)}
-                        className="mt-4 rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/10"
+                        className="mt-4 rounded-lg border border-[#141519]/15 bg-white px-4 py-2 text-xs font-medium text-[#141519] transition hover:bg-[#F6F3EC]"
                       >
                         Submit another ticket
                       </button>
@@ -195,7 +195,7 @@ export default function HelpCenterPage() {
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-[#b6b7bc]">
+                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
                         Your Email
                       </label>
                       <input
@@ -204,17 +204,17 @@ export default function HelpCenterPage() {
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@company.com"
-                        className="w-full rounded-lg border border-white/15 bg-[#0A0B0E] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-[#E7B84B] focus:outline-none"
+                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-[#b6b7bc]">
+                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
                         Issue Category
                       </label>
                       <select
                         value={category}
                         onChange={(e) => setCategory(e.target.value)}
-                        className="w-full rounded-lg border border-white/15 bg-[#0A0B0E] px-3.5 py-2.5 text-sm text-white focus:border-[#E7B84B] focus:outline-none"
+                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] focus:border-[#2546D8] focus:outline-none"
                       >
                         {CATEGORIES.map((c) => (
                           <option key={c} value={c}>
@@ -227,7 +227,7 @@ export default function HelpCenterPage() {
 
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-[#b6b7bc]">
+                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
                         Subject
                       </label>
                       <input
@@ -236,14 +236,14 @@ export default function HelpCenterPage() {
                         value={subject}
                         onChange={(e) => setSubject(e.target.value)}
                         placeholder="Brief summary of the issue"
-                        className="w-full rounded-lg border border-white/15 bg-[#0A0B0E] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-[#E7B84B] focus:outline-none"
+                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1.5 block text-xs font-medium text-[#b6b7bc]">
+                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
                         Priority
                       </label>
-                      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-white/15 bg-[#0A0B0E] p-1">
+                      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#141519]/15 bg-[#FAF8F3] p-1">
                         {(["Normal", "High"] as const).map((p) => (
                           <button
                             key={p}
@@ -252,9 +252,9 @@ export default function HelpCenterPage() {
                             className={`rounded-md py-1.5 text-xs font-medium transition ${
                               priority === p
                                 ? p === "High"
-                                  ? "bg-amber-500/25 text-amber-300"
-                                  : "bg-white/15 text-white"
-                                : "text-zinc-500 hover:text-zinc-300"
+                                  ? "bg-amber-600/15 text-amber-900"
+                                  : "bg-[#141519] text-[#FAF8F3]"
+                                : "text-[#666E7D] hover:text-[#141519]"
                             }`}
                           >
                             {p}
@@ -265,7 +265,7 @@ export default function HelpCenterPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-[#b6b7bc]">
+                    <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
                       Issue Details
                     </label>
                     <textarea
@@ -274,14 +274,14 @@ export default function HelpCenterPage() {
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
                       placeholder="Describe what happened, steps to reproduce, and any Task ID or YouTube URL if applicable..."
-                      className="w-full rounded-lg border border-white/15 bg-[#0A0B0E] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:border-[#E7B84B] focus:outline-none resize-y"
+                      className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none resize-y"
                     />
                   </div>
 
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#E7B84B] px-5 py-3 text-sm font-semibold text-[#07080B] transition hover:brightness-110 disabled:opacity-60"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#141519] px-5 py-3 text-sm font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:opacity-60"
                   >
                     {submitting ? (
                       <>
@@ -303,32 +303,32 @@ export default function HelpCenterPage() {
           {/* Right: Mail Support Team + FAQs */}
           <div className="lg:col-span-5 space-y-6">
             {/* Mail our Support Team */}
-            <div className="rounded-xl border border-white/10 bg-[#141517] p-6">
+            <div className="rounded-xl border border-[#141519]/10 bg-white p-6 shadow-xs">
               <div className="flex items-center gap-2.5">
-                <Mail size={18} className="text-[#67D8DF]" />
-                <h2 className="font-display text-lg font-semibold text-white">
+                <Mail size={18} className="text-[#0E7490]" />
+                <h2 className="font-display text-lg font-semibold text-[#141519]">
                   Mail Our Support Team
                 </h2>
               </div>
-              <p className="mt-2 text-sm text-[#9b9ca3]">
+              <p className="mt-2 text-sm text-[#4B5260]">
                 Prefer to send screenshots, screen recordings, or logs directly from your inbox? Email us anytime.
               </p>
 
-              <div className="mt-4 flex items-center justify-between rounded-lg border border-white/10 bg-[#0A0B0E] px-3.5 py-2.5">
-                <span className="font-mono text-xs text-[#F4F1E8]">{SUPPORT_EMAIL}</span>
+              <div className="mt-4 flex items-center justify-between rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3.5 py-2.5">
+                <span className="font-mono text-xs text-[#141519]">{SUPPORT_EMAIL}</span>
                 <button
                   type="button"
                   onClick={handleCopyEmail}
-                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-[#9b9ca3] transition hover:bg-white/10 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-[#4B5260] transition hover:bg-[#141519]/[0.06] hover:text-[#141519]"
                 >
-                  {copiedEmail ? <Check size={13} className="text-[#A8FF4F]" /> : <Copy size={13} />}
+                  {copiedEmail ? <Check size={13} className="text-[#15803D]" /> : <Copy size={13} />}
                   {copiedEmail ? "Copied" : "Copy"}
                 </button>
               </div>
 
               <a
                 href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("RelatiV Support Request")}`}
-                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#67D8DF]/40 bg-[#67D8DF]/10 px-4 py-2.5 text-sm font-medium text-[#67D8DF] transition hover:bg-[#67D8DF]/20"
+                className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#0E7490]/30 bg-[#0E7490]/10 px-4 py-2.5 text-sm font-medium text-[#0E7490] transition hover:bg-[#0E7490]/18"
               >
                 <Mail size={15} />
                 Open Mail Client
@@ -336,8 +336,8 @@ export default function HelpCenterPage() {
             </div>
 
             {/* Quick Troubleshooting FAQ */}
-            <div className="rounded-xl border border-white/10 bg-[#141517] p-6">
-              <h2 className="font-display text-lg font-semibold text-white mb-4">
+            <div className="rounded-xl border border-[#141519]/10 bg-white p-6 shadow-xs">
+              <h2 className="font-display text-lg font-semibold text-[#141519] mb-4">
                 Common Questions
               </h2>
               <div className="divide-y divide-white/10">
@@ -348,18 +348,18 @@ export default function HelpCenterPage() {
                       <button
                         type="button"
                         onClick={() => setOpenFaq(isOpen ? null : idx)}
-                        className="flex w-full items-center justify-between gap-3 text-left text-sm font-medium text-[#e5e5e7] hover:text-white"
+                        className="flex w-full items-center justify-between gap-3 text-left text-sm font-medium text-[#141519] hover:text-[#2546D8]"
                       >
                         <span>{item.q}</span>
                         <ChevronDown
                           size={15}
-                          className={`shrink-0 text-[#8f9095] transition-transform ${
+                          className={`shrink-0 text-[#666E7D] transition-transform ${
                             isOpen ? "rotate-180" : ""
                           }`}
                         />
                       </button>
                       {isOpen && (
-                        <p className="mt-2 text-xs leading-relaxed text-[#9b9ca3]">
+                        <p className="mt-2 text-xs leading-relaxed text-[#4B5260]">
                           {item.a}
                         </p>
                       )}

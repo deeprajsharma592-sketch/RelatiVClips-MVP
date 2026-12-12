@@ -93,7 +93,7 @@ const SHOWCASE_CLIPS: ShowcaseClip[] = [
 
 export default function MovingClipsGrid() {
   return (
-    <section className="relative py-16 sm:py-20 px-4 sm:px-6 bg-[#07080C] text-white overflow-hidden border-t border-b border-white/5">
+    <section className="relative py-16 sm:py-20 px-4 sm:px-6 bg-[#F6F3EC] text-[#141519] overflow-hidden border-t border-b border-[#141519]/10">
       <div className="w-full max-w-[1600px] mx-auto overflow-hidden">
         {/* Section Header */}
         <motion.div
@@ -103,11 +103,11 @@ export default function MovingClipsGrid() {
           transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
           className="flex flex-col items-center text-center mb-8 sm:mb-10"
         >
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-white font-sans">
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[#141519] font-sans">
             One video becomes{" "}
-            <span className="text-amber-400">ten viral clips.</span>
+            <span className="text-[#2546D8]">ten viral clips.</span>
           </h2>
-          <p className="mt-3 text-sm sm:text-base text-zinc-400 max-w-xl font-sans">
+          <p className="mt-3 text-sm sm:text-base text-[#4B5260] max-w-xl font-sans">
             Every clip comes with AI-curated hooks, dynamic animated karaoke subtitles,
             and speaker-centered 9:16 cropping. Drag the ring to explore.
           </p>
@@ -126,10 +126,10 @@ export default function MovingClipsGrid() {
             draggable={true}
             renderCard={(card: ShowcaseClip, index, isCenter) => (
               <div
-                className={`group relative w-full h-full rounded-2xl overflow-hidden border bg-[#0B0D12] shadow-2xl transition-[border-color,box-shadow] duration-300 select-none flex flex-col justify-between ${
+                className={`group relative w-full h-full rounded-2xl overflow-hidden border bg-[#141519] shadow-xl transition-[border-color,box-shadow] duration-300 select-none flex flex-col justify-between ${
                   isCenter
-                    ? "border-amber-400/80 shadow-[0_0_35px_rgba(245,158,11,0.25)] scale-[1.02]"
-                    : "border-white/[0.08] hover:border-white/20"
+                    ? "border-[#2546D8] shadow-[0_12px_35px_rgba(37,70,216,0.22)] scale-[1.02]"
+                    : "border-[#141519]/15 hover:border-[#141519]/30"
                 }`}
               >
                 {/* Edge-to-Edge Thumbnail Poster */}
