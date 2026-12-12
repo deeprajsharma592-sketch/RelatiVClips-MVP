@@ -100,3 +100,38 @@ includes `~/node22/bin` (Node 22.12.0) so yt-dlp's JS runtime and HyperFrames ru
 `deeprajsharma592+relativ-e2e-1797087823@gmail.com` (Supabase user confirmed,
 `public.users` role creator, 400 credits). It owns the two test jobs and clips.
 Rotate or delete it when QA is done; its password is not stored in the repo.
+
+## Residential YouTube downloader (added 2026-12-12)
+
+The Azure candidate can now fetch YouTube media through the homelab's
+residential IP, over the existing tunnel (no new tunnel, no new ingress):
+
+```
+Azure backend
+  → https://api.relativclips.com/residential/health
+  → https://api.relativclips.com/residential/download?url=…
+       → 127.0.0.1:9000/residential_router.py
+       → 127.0.0.1:8765/backend/ytdlp-server.py
+```
+
+- Loopback downloader: `backend/ytdlp-server.py`, bound to `127.0.0.1:8765`.
+  Port 8765 is not exposed; `ss -tln` shows only `127.0.0.1:8765`.
+- Shared secret: `/home/deeprajsharma/relativ server/.residential_token`
+  (mode 600, gitignored). The same secret is required from the Azure caller and
+  sent by the router to the loopback server.
+- Router: `backend/routers/residential_router.py`, mounted at `/residential` in
+  `backend/main.py`. It rejects non-YouTube URLs and missing/invalid tokens.
+- Download strategy: ytagent `ytdlp_jsless` (visionos/android_vr + BGutil),
+  then direct yt-dlp. A 19 s public test downloaded in 727 KB and a 2–6 s slice
+  in 252 KB; health returned 200.
+- Supervision: the preferred systemd unit is
+  `deploy/systemd/relativ-residential.service`, but sudo was unavailable during
+  this session, so a user crontab `@reboot` + one-minute watchdog is active.
+  Install the unit later and remove those cron lines.
+- Azure env:
+  `RESIDENTIAL_DOWNLOAD_URL=https://api.relativclips.com/residential`,
+  `RESIDENTIAL_DOWNLOAD_TOKEN=<contents of .residential_token>`,
+  `RESIDENTIAL_DOWNLOAD_TIMEOUT=900`.
+- Cold-start caveat: a long first download can exceed Cloudflare's 100 s origin
+  timeout. ytagent caches the source on the homelab, so later segments are fast;
+  warm the cache or keep clips short if Azure sees 524s.
