@@ -67,6 +67,8 @@ from .routers import (
     editor_router,
     feedback_router,
     outreach_router,
+    # Loopback residential YouTube downloader bridge
+    residential_router,
     # AGENT 3: additive SSE stage events; the polling /status route is untouched.
     events_router,
     edit_router,
@@ -284,6 +286,7 @@ app.include_router(taste_router.router)
 app.include_router(admin_router.router)
 app.include_router(outreach_router.router)
 app.include_router(outreach_router.public_router)
+app.include_router(residential_router.router)
 app.include_router(socials_router.router)
 app.include_router(credits_router.router)
 app.include_router(captions_router.router)

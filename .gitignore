@@ -48,3 +48,4 @@ niches/*.examples.json
 .runtime/
 .env.bak*
 .envnanano
+.residential_token

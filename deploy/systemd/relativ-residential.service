@@ -1,0 +1,23 @@
+[Unit]
+Description=RelatiV residential YouTube downloader (:8765 loopback)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=deeprajsharma
+Group=deeprajsharma
+WorkingDirectory=/home/deeprajsharma/relativ server
+Environment="PATH=/home/deeprajsharma/relativ server/venv/bin:/home/deeprajsharma/node22/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart="/home/deeprajsharma/relativ server/scripts/start_residential.sh"
+Restart=always
+RestartSec=3
+TimeoutStartSec=30
+TimeoutStopSec=30
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
