@@ -282,6 +282,11 @@
   transition: filter 0.38s ease, transform 0.48s ease;
 }
 
+.slide video {
+  pointer-events: none;
+  user-select: none;
+}
+
 .slide:not(.current) :is(img, video) {
   filter: blur(3px);
   transform: scale(1.08);

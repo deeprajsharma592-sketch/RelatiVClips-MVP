@@ -17,7 +17,7 @@ interface StudioVideo {
 }
 
 const VIDEOS: StudioVideo[] = [
-  { title: "How RelatiV works", poster: "/landing/source-a.jpg", src: "" },
+  { title: "How RelatiV works", poster: "/relativ-hero-split-poster.jpg", src: "/relativ-hero-split.mp4" },
   { title: "Finding the best moments", poster: "/feature-demos/togi-source.webp", src: "" },
   { title: "Framing speakers and adding captions", poster: "/feature-demos/podcast.webp", src: "" },
 ];
@@ -82,9 +82,36 @@ export default function StudioShowcase() {
   }, []);
 
   useEffect(() => {
-    videoRefs.current.forEach((player, index) => {
-      if (player && index !== active) player.pause();
-    });
+    const player = videoRefs.current[active];
+    if (!player) return;
+
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = false;
+    const syncPlayback = () => {
+      if (!visible || motion.matches || document.hidden) {
+        player.pause();
+      } else {
+        player.muted = true;
+        void player.play().catch(() => {});
+      }
+    };
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        syncPlayback();
+      },
+      { rootMargin: "120px 0px", threshold: 0 },
+    );
+
+    observer.observe(player);
+    motion.addEventListener("change", syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
+    return () => {
+      observer.disconnect();
+      motion.removeEventListener("change", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
+      player.pause();
+    };
   }, [active]);
 
   const getStep = () => {
@@ -196,9 +223,15 @@ export default function StudioShowcase() {
                         }}
                         src={video.src}
                         poster={video.poster}
-                        controls
+                        aria-label={video.title}
+                        autoPlay={isCurrent}
+                        muted
+                        loop
                         playsInline
-                        preload="none"
+                        preload="auto"
+                        disablePictureInPicture
+                        disableRemotePlayback
+                        tabIndex={-1}
                       />
                     ) : (
                       <Image src={video.poster} alt={video.title} fill unoptimized />
