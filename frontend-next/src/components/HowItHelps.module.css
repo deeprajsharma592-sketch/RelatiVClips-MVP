@@ -1,5 +1,4 @@
 .section {
-  background: white;
   color: #0b1022;
   padding: clamp(56px, 7vw, 108px) 5% 5vw;
   scroll-margin-top: 64px;

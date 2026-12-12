@@ -32,17 +32,27 @@
   grid-template-rows: auto 1fr;
   min-width: 0;
   container-type: inline-size;
-  border-radius: 24px;
-  background: #f6f6f7;
 }
 
 .scene {
+  position: relative;
   display: grid;
   place-items: center;
   min-width: 0;
   height: clamp(245px, 72cqw, 386px);
   padding: 5cqw 7cqw 2cqw;
   isolation: isolate;
+}
+
+.scene::before {
+  position: absolute;
+  inset: 18% 10% 12%;
+  z-index: -1;
+  border-radius: 50%;
+  background: #254bff12;
+  filter: blur(8cqw);
+  pointer-events: none;
+  content: "";
 }
 
 .copy {

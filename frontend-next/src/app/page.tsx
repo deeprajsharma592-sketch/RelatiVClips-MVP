@@ -11,7 +11,6 @@ import TasteVideo from "@/components/TasteVideo";
 import HowItHelps from "@/components/HowItHelps";
 import FeatureSection from "@/components/FeatureSection";
 import StickyInputBar from "@/components/StickyInputBar";
-import SolutionsSection from "@/components/SolutionsSection";
 import StudioTower from "@/components/StudioTower";
 import styles from "./homepage.module.css";
 
@@ -36,9 +35,6 @@ export default function HomePage() {
       <FeatureSection />
 
       <HowItHelps />
-
-      {/* ── SECTION: SOLUTIONS FOR EVERY CREATOR & TEAM ── */}
-      <SolutionsSection />
 
       <StudioTower />
 
