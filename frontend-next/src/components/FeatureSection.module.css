@@ -4,7 +4,7 @@
   --blue: #254bff;
   --blue-wash: #e9eeff;
   --surface: #fff;
-  width: min(100% - 40px, 1240px);
+  width: min(100% - 40px, 1120px);
   margin: clamp(72px, 10vw, 144px) auto;
   color: var(--ink);
   scroll-margin-top: 96px;
@@ -40,7 +40,7 @@
   display: grid;
   place-items: center;
   min-width: 0;
-  height: clamp(230px, 63cqw, 366px);
+  height: clamp(245px, 72cqw, 386px);
   padding: 5cqw 7cqw 2cqw;
   isolation: isolate;
 }
@@ -69,7 +69,7 @@
 }
 
 .copy p {
-  max-width: 36ch;
+  max-width: 32ch;
   margin: 0 auto;
   color: var(--ink);
   font-size: clamp(15px, 3.45cqw, 18px);
@@ -655,9 +655,9 @@
 }
 
 @media (max-width: 680px) {
-  .section { max-width: 480px; }
+  .section { max-width: 450px; }
   .grid { grid-template-columns: minmax(0, 1fr); }
-  .scene { height: clamp(215px, 65cqw, 295px); padding-inline: 5cqw; }
+  .scene { height: clamp(230px, 71cqw, 315px); padding-inline: 5cqw; }
   .copy { padding-bottom: 25px; }
 }
 
