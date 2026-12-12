@@ -1,3 +1,105 @@
+.pageWrap {
+  --ink: #141519;
+  --paper: #f6f3ec;
+  --blue: #2546d8;
+  --yellow: #ffcc00;
+  --muted: #4b5260;
+  --faint: #8a919e;
+  min-height: calc(100vh - 4rem);
+  width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  padding: clamp(24px, 3.5vw, 44px) 0 clamp(56px, 7vw, 96px);
+}
+
+.pageInner {
+  width: min(100% - 40px, 1240px);
+  margin: 0 auto;
+}
+
+.headerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.exploreLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgb(20 21 25 / 18%);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease,
+    transform 180ms ease;
+}
+
+.exploreLink:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+  transform: translateY(-1px);
+}
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: clamp(22px, 3vw, 32px);
+}
+
+.filterPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid rgb(20 21 25 / 16%);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.filterPill:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.filterPillActive {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.filterPillActive:hover {
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.filterCount {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.72;
+}
+
 .section {
   --ink: #141519;
   --paper: #f6f3ec;
@@ -119,26 +221,85 @@
   font-size: 14px;
 }
 
+.topNavRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .back {
-  margin-top: 28px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  min-height: 44px;
+  min-height: 42px;
   padding: 0 16px;
-  border: 1px solid currentColor;
+  border: 1px solid rgb(20 21 25 / 18%);
   border-radius: 999px;
-  background: transparent;
-  color: var(--blue);
-  font-size: 14px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
   scroll-margin-top: 96px;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
 }
 
 .back:hover {
+  border-color: var(--blue);
   background: var(--blue);
   color: white;
+}
+
+.homeCrumb {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.homeCrumb:hover {
+  color: var(--blue);
+}
+
+.sourceActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgb(20 21 25 / 18%);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.secondaryLink:hover {
+  border-color: var(--blue);
+  color: var(--blue);
 }
 
 .grid {
@@ -167,6 +328,7 @@
     0 14px 28px -24px rgb(20 21 25 / 35%);
   color: var(--ink);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition:
     transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -430,13 +592,20 @@
   overflow-wrap: anywhere;
 }
 
+.modalActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 26px;
+}
+
 .studioLink {
   display: inline-flex;
   align-self: flex-start;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 26px;
   padding: 12px 20px;
   border-radius: 999px;
   background: var(--blue);
@@ -453,6 +622,64 @@
 .studioLink:hover {
   background: #1d3ac7;
   transform: translateY(-1px);
+}
+
+.downloadLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 18px;
+  border: 1px solid rgb(20 21 25 / 18%);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+.downloadLink:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.modalNav {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 20px;
+  border-top: 1px solid rgb(20 21 25 / 10%);
+}
+
+.modalNavBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid rgb(20 21 25 / 14%);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.modalNavBtn:hover:not(:disabled) {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.modalNavBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .close {
@@ -481,7 +708,13 @@
 }
 
 .close:focus-visible,
-.studioLink:focus-visible {
+.studioLink:focus-visible,
+.exploreLink:focus-visible,
+.filterPill:focus-visible,
+.secondaryLink:focus-visible,
+.downloadLink:focus-visible,
+.modalNavBtn:focus-visible,
+.homeCrumb:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
@@ -562,7 +795,8 @@
 }
 
 @media (max-width: 520px) {
-  .section {
+  .section,
+  .pageInner {
     width: min(100% - 28px, 1240px);
   }
 
@@ -582,12 +816,18 @@
   .thumb,
   .expandGlyph,
   .studioLink,
+  .exploreLink,
+  .back,
+  .filterPill,
+  .downloadLink,
+  .secondaryLink,
   .close {
     transition: none;
   }
 
   .cardButton:hover,
   .studioLink:hover,
+  .exploreLink:hover,
   .close:hover {
     transform: none;
   }

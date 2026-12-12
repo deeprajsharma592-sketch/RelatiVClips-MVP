@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { DEMO_SOURCES } from "@/lib/demo-clips";
 import { posts } from "./blog/data";
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -6,6 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const staticPaths = [
     "",
+    "/demos",
     "/campaigns",
     "/plans",
     "/about",
@@ -38,5 +40,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
-  return [...publicRoutes, ...blogRoutes];
+  const demoRoutes: MetadataRoute.Sitemap = DEMO_SOURCES.map((source) => ({
+    url: `${baseUrl}/demos/${source.id}`,
+    changeFrequency: "weekly" as const,
+    priority: 0.8,
+  }));
+
+  return [...publicRoutes, ...demoRoutes, ...blogRoutes];
 }
