@@ -25,8 +25,11 @@ favicon.
 | `relativ-favicon.svg` | 32px dark favicon |
 | `relativ-favicon-light.svg` | 32px light favicon |
 
-`brand-sheet.png` is the main presentation. `logo-concepts.png` is the earlier
-three-direction exploration; A (R/Play) is the recommended direction.
+`brand-sheet.png` is the R/Play kit. `logo-concepts.png` is the first
+three-direction exploration. `logo-concepts-v2.png` is the quieter,
+product-led reset: The Peak, The Keep, The Relative Frame. The Peak is the
+recommended direction because it maps directly to Most Replayed and audience
+signals; The Keep is the most restrained alternative.
 
 ## Palette
 
