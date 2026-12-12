@@ -1,0 +1,25 @@
+[Unit]
+Description=RelatiV FastAPI backend (:9000)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=deeprajsharma
+Group=deeprajsharma
+WorkingDirectory=/home/deeprajsharma/relativ server
+Environment="PATH=/home/deeprajsharma/relativ server/venv/bin:/home/deeprajsharma/node22/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="PYTHONUNBUFFERED=1"
+Environment="APP_ENV=production"
+Environment="LD_LIBRARY_PATH=/home/deeprajsharma/relativ server/.runtime/cuda12/nvidia/cublas/lib:/home/deeprajsharma/relativ server/.runtime/cuda12/nvidia/cudnn/lib:/home/deeprajsharma/relativ server/.runtime/cuda12/nvidia/cuda_nvrtc/lib"
+ExecStart="/home/deeprajsharma/relativ server/venv/bin/uvicorn" backend.main:app --host 127.0.0.1 --port 9000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+TimeoutStartSec=180
+TimeoutStopSec=45
+KillSignal=SIGTERM
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

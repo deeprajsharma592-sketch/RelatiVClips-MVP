@@ -12,6 +12,8 @@ logs/
 .env
 .env.server
 .env*.local
+.env.bak*
+.envnanano
 *.DS_Store
 cookies.txt
 graphify-out/

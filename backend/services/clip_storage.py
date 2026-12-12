@@ -26,7 +26,7 @@ import httpx
 
 logger = logging.getLogger("relativ.clip_storage")
 
-DEFAULT_PRESIGN_TTL_SECONDS = 7 * 24 * 3600  # 604800s (S3/R2 SigV4 maximum)
+DEFAULT_PRESIGN_TTL_SECONDS = 3600  # 1 hour: short enough that shared links expire
 DEFAULT_R2_MAX_BYTES = 9_200_000_000  # Keep safely under Cloudflare R2's 10 GB/mo free tier
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 _UPLOAD_CHUNK_BYTES = 1024 * 1024

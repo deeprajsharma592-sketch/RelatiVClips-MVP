@@ -13,6 +13,19 @@ import { getBackendBase } from "@/lib/backend-base";
 const BACKEND_BASE = getBackendBase();
 const REQUEST_TIMEOUT_MS = 25_000;
 
+// The Vercel app and its apex domain are the only browser origins allowed to
+// read proxied responses. Reflecting arbitrary origins with credentials would
+// let any website make credentialed calls through /api/proxy/*.
+const ALLOWED_PROXY_ORIGINS = new Set([
+  "https://relativclips.com",
+  "https://www.relativclips.com",
+]);
+
+function corsOrigin(req: NextRequest): string | null {
+  const origin = req.headers.get("origin");
+  return origin && ALLOWED_PROXY_ORIGINS.has(origin) ? origin : null;
+}
+
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const pathStr = path.join("/");
@@ -164,11 +177,14 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     responseHeaders.set("content-type", upstream.headers.get("content-type") || "application/json");
     responseHeaders.set("x-proxied-by", "vercel-edge-relativclips");
     responseHeaders.set("x-proxy-latency-ms", String(latency));
-    const origin = req.headers.get("origin") || "https://relativclips.com";
-    responseHeaders.set("access-control-allow-origin", origin);
-    responseHeaders.set("access-control-allow-credentials", "true");
-    responseHeaders.set("access-control-allow-methods", "GET,POST,PUT,DELETE,OPTIONS");
-    responseHeaders.set("access-control-allow-headers", "content-type,authorization");
+    const allowedOrigin = corsOrigin(req);
+    responseHeaders.set("vary", "Origin");
+    if (allowedOrigin) {
+      responseHeaders.set("access-control-allow-origin", allowedOrigin);
+      responseHeaders.set("access-control-allow-credentials", "true");
+      responseHeaders.set("access-control-allow-methods", "GET,POST,PUT,DELETE,OPTIONS");
+      responseHeaders.set("access-control-allow-headers", "content-type,authorization");
+    }
 
     if (requiresDownloadSession) responseHeaders.set("cache-control", "private, no-store");
 
@@ -264,14 +280,15 @@ export const DELETE = proxy;
 export const HEAD = proxy;
 
 export async function OPTIONS(req: NextRequest) {
-  return new NextResponse(null, {
-    status: 204,
-    headers: {
-      "access-control-allow-origin": req.headers.get("origin") || "https://relativclips.com",
-      "access-control-allow-credentials": "true",
-      "access-control-allow-methods": "GET,POST,PUT,DELETE,OPTIONS",
-      "access-control-allow-headers": "content-type,authorization",
-      "access-control-max-age": "86400",
-    },
-  });
+  const allowedOrigin = corsOrigin(req);
+  const headers = new Headers();
+  headers.set("vary", "Origin");
+  if (allowedOrigin) {
+    headers.set("access-control-allow-origin", allowedOrigin);
+    headers.set("access-control-allow-credentials", "true");
+    headers.set("access-control-allow-methods", "GET,POST,PUT,DELETE,OPTIONS");
+    headers.set("access-control-allow-headers", "content-type,authorization");
+    headers.set("access-control-max-age", "86400");
+  }
+  return new NextResponse(null, { status: 204, headers });
 }

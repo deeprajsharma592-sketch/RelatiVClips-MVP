@@ -20,7 +20,19 @@ function publicHttpsOrigin(value: string): string | null {
 }
 
 export async function GET() {
-  const direct = process.env.NEXT_PUBLIC_DIRECT_UPLOAD_URL;
+  const direct = process.env.NEXT_PUBLIC_DIRECT_UPLOAD_URL?.trim();
   const origin = publicHttpsOrigin(getBackendBase() || "");
-  return NextResponse.json({ uploadUrl: direct || (origin ? `${origin}/upload` : "/api/proxy/upload") });
+
+  let uploadUrl = direct || "";
+  if (uploadUrl.includes("loq.relativclips.com")) {
+    // loq is behind Cloudflare Access; browsers cannot authenticate to it.
+    // Uploads go to the public API origin instead (same backend, no Access app).
+    uploadUrl = "https://api.relativclips.com/upload";
+  }
+  if (!uploadUrl && origin) {
+    const host = new URL(origin).hostname;
+    const publicOrigin = host === "loq.relativclips.com" ? "https://api.relativclips.com" : origin;
+    uploadUrl = `${publicOrigin}/upload`;
+  }
+  return NextResponse.json({ uploadUrl: uploadUrl || "/api/proxy/upload" });
 }
