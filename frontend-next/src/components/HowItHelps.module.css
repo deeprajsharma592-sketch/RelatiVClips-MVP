@@ -216,7 +216,7 @@
   }
 }
 .section {
-  padding: 5svh 5% 9svh;
+  padding: 5svh 5% 3svh;
 }
 .section h2 {
   font-size: clamp(38px, 5vw, 80px);

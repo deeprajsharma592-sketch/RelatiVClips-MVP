@@ -1,6 +1,6 @@
 .section {
   width: min(100% - 40px, 1280px);
-  margin: clamp(48px, 6vw, 88px) auto clamp(36px, 5vw, 64px);
+  margin: clamp(12px, 2vw, 24px) auto clamp(36px, 5vw, 64px);
   color: #141519;
   scroll-margin-top: 84px;
 }
