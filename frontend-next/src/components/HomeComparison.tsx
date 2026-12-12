@@ -208,16 +208,37 @@ export default function HomeComparison() {
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#F6F3EC]/55">
             Feature comparison · 12 rows
           </span>
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#F6F3EC]/40">
-            <span className="sm:hidden">Swipe to compare</span>
-            <span className="hidden sm:inline">Public product surface · December 2026</span>
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#F6F3EC]/60">
+            <span className="hidden lg:inline">Public product surface · </span>December 2026
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="divide-y divide-white/15 lg:hidden" aria-describedby="compare-note">
+          {ROWS.map(({ feature, icon: Icon, relat, opus, vizard }) => (
+            <div key={feature} className="px-4 py-4 sm:px-7">
+              <h3 className="mb-3 flex items-center gap-2 text-[15px] font-semibold leading-snug">
+                <Icon aria-hidden="true" size={17} className="shrink-0 text-[#FFCC00]" />
+                {feature}
+              </h3>
+              <dl className="text-[13px] leading-snug [overflow-wrap:anywhere]">
+                {[["RelatiV", relat], ["Opus Clip", opus], ["Vizard", vizard]].map(([tool, value]) => (
+                  <div
+                    key={tool}
+                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-2 rounded-lg px-3 py-2 text-[#D5D1C7] first:bg-[#1B2C66] first:font-medium first:text-white"
+                  >
+                    <dt>{tool}</dt>
+                    <dd className="text-right">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden lg:block">
           <table
             aria-describedby="compare-note"
-            className="w-full min-w-[820px] table-fixed border-collapse text-left"
+            className="w-full table-fixed border-collapse text-left"
           >
             <caption className="sr-only">
               Feature comparison between RelatiV, Opus Clip and Vizard, based

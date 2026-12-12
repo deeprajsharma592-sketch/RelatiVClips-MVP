@@ -21,6 +21,7 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
   const { user } = useAuth();
   const { scrollY } = useScroll();
   const [visible, setVisible] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const [url, setUrl] = useState("");
   const [clipCount, setClipCount] = useState(2);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -43,12 +44,22 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
     };
   }, [user]);
 
+  useEffect(() => {
+    const comparison = document.getElementById("compare");
+    if (!comparison) return;
+    const observer = new IntersectionObserver(([entry]) => setComparing(entry.isIntersecting));
+    observer.observe(comparison);
+    return () => observer.disconnect();
+  }, []);
+
   useMotionValueEvent(scrollY, "change", (latest) => {
     const hero = document.getElementById("homepage-hero");
     const heroExit = hero
       ? hero.getBoundingClientRect().bottom + window.scrollY - window.innerHeight
       : threshold;
-    const isPast = latest > Math.max(threshold, heroExit);
+    const footer = document.getElementById("site-footer");
+    const isPast = latest > Math.max(threshold, heroExit) &&
+      (!footer || footer.getBoundingClientRect().top > window.innerHeight);
     setVisible((prev) => (isPast !== prev ? isPast : prev));
   });
 
@@ -69,7 +80,7 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 80, opacity: 0 }}
             transition={{ type: "spring", stiffness: 280, damping: 25 }}
-            className="fixed bottom-6 inset-x-0 z-50 pointer-events-none flex justify-center px-4"
+            className={`fixed bottom-6 inset-x-0 z-50 pointer-events-none justify-center px-4 ${comparing ? "hidden lg:flex" : "flex"}`}
           >
             <div className="pointer-events-auto flex items-center gap-3 p-1.5 pl-4 rounded-[28px] border border-black/10 dark:border-white/20 bg-white/95 dark:bg-zinc-950/90 text-zinc-900 dark:text-white backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.8),0_0_20px_rgba(255,255,255,0.08)] max-w-4xl w-full transition-colors">
               <div className="flex items-center gap-2 text-xs font-mono text-zinc-600 dark:text-zinc-300 whitespace-nowrap hidden sm:flex">

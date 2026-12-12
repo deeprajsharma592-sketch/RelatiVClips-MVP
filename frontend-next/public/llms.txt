@@ -16,6 +16,7 @@
 - [Use audience feedback](https://relativclips.com/blog/audience-feedback-without-losing-your-voice)
 
 ## Product documentation
+- [Pricing in Markdown](https://relativclips.com/pricing.md): Monthly USD prices and clip allowance rules.
 - [Creator taste](https://relativclips.com/features/creator-taste): Personalized selection and target audiences versus measured analytics.
 - [Plans and pricing](https://relativclips.com/plans): Monthly allowances, base clips, optional polish, remakes and current prices.
 - [Homepage](https://relativclips.com/): Product overview.

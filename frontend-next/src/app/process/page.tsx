@@ -33,7 +33,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import Header from "@/components/Header";
-import Footer from "@/components/Footer";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
 import CopyFormatModal from "@/components/CopyFormatModal";
 import { getDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
@@ -602,7 +601,6 @@ function ProcessInner() {
         }}
       />
 
-      <Footer />
     </>
   );
 }
