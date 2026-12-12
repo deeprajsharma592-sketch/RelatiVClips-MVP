@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Figtree } from "next/font/google";
-import { ArrowRight, Captions, Check, Download, Film, Pause, Play, Scissors } from "lucide-react";
+import { ArrowRight, Captions, Check, Download, Film, Scissors } from "lucide-react";
 import styles from "./FeatureSection.module.css";
 
 const figtree = Figtree({ subsets: ["latin"], display: "swap" });
@@ -139,16 +139,6 @@ function CaptionDemo() {
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
-  async function togglePlayback() {
-    const player = video.current;
-    if (!player) return;
-    if (player.paused) {
-      await player.play().catch(() => undefined);
-    } else {
-      player.pause();
-    }
-  }
-
   return (
     <div className={styles.captionDemo} data-caption-style={style}>
       <div className={styles.captionScreen}>
@@ -156,16 +146,14 @@ function CaptionDemo() {
           ref={video}
           src={`${media}/togi-caption.mp4`}
           poster={`${media}/togi-caption.webp`}
+          autoPlay
+          loop
           muted
           playsInline
-          preload="none"
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onEnded={() => setPlaying(false)}
         />
-        <button className={styles.playButton} type="button" onClick={togglePlayback} aria-label={playing ? "Pause caption demo" : "Play caption demo"}>
-          {playing ? <Pause size={14} /> : <Play size={14} />}
-        </button>
         <div className={styles.captionLine} aria-label={captionWords.map(({ text }) => text).join(" ")}>
           {captionWords.map(({ text }, index) => (
             <span key={text} data-active={index === word} aria-hidden="true">{text}</span>
@@ -183,7 +171,6 @@ function CaptionDemo() {
 
 function StudioDemo() {
   const [selected, setSelected] = useState(1);
-  const [preview, setPreview] = useState(false);
   const clip = studioClips[selected];
 
   return (
@@ -192,7 +179,7 @@ function StudioDemo() {
       <div className={styles.studioBody}>
         <div className={styles.clipList} role="group" aria-label="Select a sample clip">
           {studioClips.map((item, index) => (
-            <button type="button" key={item.id} aria-pressed={selected === index} onClick={() => { setSelected(index); setPreview(false); }}>
+            <button type="button" key={item.id} aria-pressed={selected === index} onClick={() => setSelected(index)}>
               <Image src={`${media}/${item.id}.webp`} alt="" width={540} height={960} unoptimized />
               <span>{item.title}</span>
               {selected === index && <Check size={12} aria-hidden="true" />}
@@ -201,14 +188,7 @@ function StudioDemo() {
         </div>
         <div className={styles.studioPreview}>
           <div className={styles.previewMedia} key={clip.id}>
-            {preview ? (
-              <video src={`${media}/${clip.id}.mp4`} poster={`${media}/${clip.id}.webp`} aria-label={clip.title} autoPlay muted playsInline onEnded={() => setPreview(false)} />
-            ) : (
-              <Image src={`${media}/${clip.id}.webp`} alt="" width={540} height={960} unoptimized />
-            )}
-            <button type="button" className={styles.playButton} onClick={() => setPreview(!preview)} aria-label={preview ? "Stop clip preview" : `Preview ${clip.title}`}>
-              {preview ? <Pause size={13} /> : <Play size={13} />}
-            </button>
+            <video src={`${media}/${clip.id}.mp4`} poster={`${media}/${clip.id}.webp`} aria-label={clip.title} autoPlay loop muted playsInline />
           </div>
           <a className={styles.download} href={`${media}/${clip.id}.mp4`} download aria-label={`Download sample clip: ${clip.title}`}><Download size={13} /> Download</a>
         </div>
