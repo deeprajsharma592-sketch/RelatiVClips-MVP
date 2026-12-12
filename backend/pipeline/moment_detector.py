@@ -455,9 +455,10 @@ def _pad_with_temporal_candidates(
     for i in range(target_count):
         if i in used_segs:
             continue
-        # Target natural 35s - 65s story arcs
+        # Target natural 35s - 65s story arcs, centered on the segment
         dur = min(max(32.0, seg_dur * 0.7), 65.0)
-        start = max(0.0, center - (dur * 0.35))
+        center = (i + 0.5) * seg_dur
+        start = max(0.0, center - (dur * 0.5))
         end = min(video_duration_s, start + dur)
         padded.append(Moment(
             index=0,  # re-indexed later

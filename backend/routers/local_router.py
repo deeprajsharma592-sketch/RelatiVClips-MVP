@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sys
 import os
+import re
 from pathlib import Path
 import asyncio
 import traceback
@@ -21,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import ProcessResponse, TaskStatus
 from ..utils.task_store import task_store
-from ..utils.config import PIPELINE_VERSION, OUTPUTS_DIR
+from ..utils.config import PIPELINE_VERSION, OUTPUTS_DIR, TEMP_DIR
 from ..database.models import TaskModel, UserModel
 from ..database.session import get_session
 from ..database.repository import TaskRepository
@@ -375,8 +376,22 @@ async def process_local_video(
     if not request.file_path or not Path(request.file_path).exists():
         raise HTTPException(status_code=400, detail="Invalid file path")
 
+    # Only process files this user uploaded through /upload. Without this,
+    # an authenticated caller could point the pipeline at any host file.
+    uploads_root = (TEMP_DIR / "uploads").resolve()
+    resolved_path = Path(request.file_path).resolve()
+    owner = re.sub(r"[^A-Za-z0-9]", "", str(user.id))[:12] or "user"
+    if (
+        not resolved_path.is_relative_to(uploads_root)
+        or not resolved_path.name.startswith(f"{owner}_")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="file_path must reference a video you uploaded",
+        )
+
     from ..pipeline.ingestion import get_video_duration
-    duration_s = await asyncio.to_thread(get_video_duration, request.file_path)
+    duration_s = await asyncio.to_thread(get_video_duration, str(resolved_path))
     limit_s = source_limit_seconds(
         effective_plan_tier(user),
         is_admin=user.is_admin or is_admin_email(user.email),
@@ -402,7 +417,7 @@ async def process_local_video(
         source_name=Path(request.file_name or request.file_path).stem,
         source_thumbnail_url=f"/source-thumbnail/{task['task_id']}",
     )
-    await asyncio.to_thread(_create_source_thumbnail, task["task_id"], request.file_path)
+    await asyncio.to_thread(_create_source_thumbnail, task["task_id"], str(resolved_path))
     _track_user_task(user.id, task["task_id"])
     try:
         await TaskRepository.create(
@@ -427,7 +442,7 @@ async def process_local_video(
     await fcfs_queue.enqueue(
         task["task_id"],
         task["created_at"],
-        lambda: run_local_pipeline(task["task_id"], request.file_path, reservation, user.id),
+        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id),
     )
 
     return ProcessResponse(

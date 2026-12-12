@@ -484,7 +484,8 @@ async def logout(
     token = get_session_cookie(request)
     if not token:
         clear_session_cookie(response)
-        return Response(status_code=204)
+        response.status_code = 204
+        return response
     if token:
         try:
             claims = decode_access_token(token)
@@ -500,7 +501,8 @@ async def logout(
         except HTTPException:
             pass  # already invalid — cookie cleanup is the only goal
     clear_session_cookie(response)
-    return Response(status_code=204)
+    response.status_code = 204
+    return response
 
 
 @router.get("/me", response_model=AuthResponse)

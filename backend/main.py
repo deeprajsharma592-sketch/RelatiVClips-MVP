@@ -74,6 +74,7 @@ from .routers import (
 )
 from .caching import cache_router
 from .utils.config import OUTPUTS_DIR, TEMP_DIR, FILE_RETENTION_HOURS
+from .utils.rate_limit import DEFAULT_RULES, client_key, rate_limits, rule_for_path
 from .utils.task_store import set_event_loop, task_store
 from .utils.ops_guard import is_ops_path, ops_request_allowed
 from .services.supabase_auth import is_supabase_auth_configured
@@ -105,6 +106,15 @@ async def lifespan(app: FastAPI):
             await reconcile_stale_tasks(startup_session, user_id=None)
     except Exception as e:
         print(f"[DB] Database unavailable, running in memory-only mode: {e}")
+        # A production process with no DB serves 503s for every authenticated
+        # route while /health still looks alive. Fail fast instead so systemd
+        # restarts it and an external monitor sees a real outage.
+        if (
+            os.getenv("APP_ENV", "").strip().lower() == "production"
+            and os.getenv("ALLOW_MEMORY_ONLY_DB", "").strip().lower()
+            not in {"1", "true", "yes", "on"}
+        ):
+            raise
 
     from .utils.task_queue import fcfs_queue
     fcfs_queue.start()
@@ -192,6 +202,26 @@ app = FastAPI(
 async def protect_legacy_ops_routes(request: Request, call_next):
     if is_ops_path(request.url.path) and not ops_request_allowed(request.headers):
         return JSONResponse(status_code=404, content={"detail": "Not found"})
+    return await call_next(request)
+
+
+# Per-IP/per-user sliding windows for upload, processing, and legacy auth.
+# This runs inside CORSMiddleware (added below) so 429s keep CORS headers.
+rate_limits.configure(DEFAULT_RULES)
+
+
+@app.middleware("http")
+async def rate_limit_requests(request: Request, call_next):
+    rule = rule_for_path(request.url.path)
+    limiter = rate_limits.get(rule) if rule else None
+    if limiter is not None:
+        key = f"{rule}:{client_key(request.headers, request.client.host if request.client else None)}"
+        if not limiter.allow(key):
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please try again shortly."},
+                headers={"Retry-After": str(limiter.retry_after(key))},
+            )
     return await call_next(request)
 
 
@@ -321,6 +351,7 @@ async def root():
 @app.get("/health")
 async def health_check():
     from .services.monid_client import monid_enabled
+    from .database.session import _DB_AVAILABLE
 
     return {
         "status": "healthy",
@@ -328,7 +359,23 @@ async def health_check():
         "version": APP_VERSION,
         "stage": APP_STAGE,
         "monid_configured": monid_enabled(),
+        "db_available": bool(_DB_AVAILABLE),
     }
+
+
+@app.get("/ready")
+async def readiness_check():
+    """Readiness probe: fails until the DB is reachable and initialized.
+
+    `/health` is a liveness probe and stays 200 while the process is up.
+    Load balancers and uptime monitors should use `/ready` to avoid routing
+    traffic to an instance that is still booting or in memory-only mode.
+    """
+    from .database.session import _DB_AVAILABLE
+
+    if not _DB_AVAILABLE:
+        raise HTTPException(status_code=503, detail="Database not ready")
+    return {"status": "ready"}
 
 
 @app.get("/version")
@@ -942,9 +989,14 @@ def stream_video_file(
     base_headers = {
         "Accept-Ranges": "bytes",
         "Content-Disposition": content_disposition,
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length, Content-Disposition",
     }
+    origin = request.headers.get("origin")
+    if origin in {"https://relativclips.com", "https://www.relativclips.com"}:
+        base_headers["Access-Control-Allow-Origin"] = origin
+        base_headers["Access-Control-Expose-Headers"] = (
+            "Content-Range, Accept-Ranges, Content-Length, Content-Disposition"
+        )
+        base_headers["Vary"] = "Origin"
 
     # Handle HEAD preflight from browsers
     if request.method == "HEAD":
@@ -1168,16 +1220,25 @@ async def _lookup_cloud_clip(
 
 @app.api_route("/download/{clip_id}", methods=["GET", "HEAD"])
 @app.api_route("/api/v1/download/{clip_id}", methods=["GET", "HEAD"])
-async def download_clip(clip_id: str, request: Request, download: bool = False, t: Optional[str] = None):
+async def download_clip(
+    clip_id: str,
+    request: Request,
+    download: bool = False,
+    t: Optional[str] = None,
+    session=Depends(auth_router.get_session),
+):
     if not SAFE_CLIP_ID_REGEX.match(clip_id):
         raise HTTPException(status_code=400, detail="Invalid clip identifier")
-    # Signed-ticket access (direct-from-origin streaming). A bad token is a
-    # hard 403; requests without a ticket keep working through the edge proxy.
+    # Signed-ticket access (direct-from-origin streaming) is self-contained.
+    # Without a ticket, the caller must be an authenticated user; clips are no
+    # longer downloadable by anyone who guesses a filename.
     if t is not None:
         from .services.download_tokens import verify_download_token
 
         if not verify_download_token(t, clip_id=clip_id):
             raise HTTPException(status_code=403, detail="This media link has expired. Refresh the page.")
+    else:
+        await auth_router.get_current_user(request, session)
 
     for ext in (".mp4", ".mov", ".m4v"):
         candidate = OUTPUTS_DIR / f"{clip_id}{ext}"
@@ -1391,43 +1452,48 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2GB hard cap
 @app.post("/upload")
 async def upload_video(
     file: UploadFile = File(...),
-    task_id: Optional[str] = None,
+    _user=Depends(auth_router.get_current_user),
 ):
-    """Accept a multipart video upload, save to UPLOADS_DIR, return the saved path.
+    """Accept an authenticated multipart video upload and return its saved path.
 
-    The frontend can then POST {file_path: "..."} to /process/local to run the
-    9-stage pipeline. (Two-step by design — keeps the upload separate from
-    pipeline kickoff so the UI can show upload progress independently.)
+    The frontend then POSTs ``{file_path}`` to ``/process/local``. The filename
+    is generated server-side and prefixed with the owner so one user cannot
+    overwrite another user's uploads or escape the uploads directory.
     """
-    if hasattr(file, "filename"):
-        filename = file.filename or "video.mp4"
-        ext = Path(filename).suffix.lower()
-        if ext not in ALLOWED_VIDEO_EXTS:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unsupported video format: {ext}. Allowed: {sorted(ALLOWED_VIDEO_EXTS)}",
-            )
-        save_id = task_id or f"upload_{uuid.uuid4().hex[:8]}"
-        save_path = UPLOADS_DIR / f"{save_id}{ext}"
-        bytes_written = 0
+    filename = file.filename or "video.mp4"
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_VIDEO_EXTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported video format: {ext}. Allowed: {sorted(ALLOWED_VIDEO_EXTS)}",
+        )
+
+    owner = re.sub(r"[^A-Za-z0-9]", "", str(getattr(_user, "id", "")))[:12] or "user"
+    save_id = f"{owner}_{uuid.uuid4().hex[:12]}"
+    uploads_root = UPLOADS_DIR.resolve()
+    save_path = (uploads_root / f"{save_id}{ext}").resolve()
+    if not save_path.is_relative_to(uploads_root):
+        raise HTTPException(status_code=400, detail="Invalid upload path")
+
+    bytes_written = 0
+    try:
         with open(save_path, "wb") as out:
             while chunk := await file.read(1024 * 1024):  # 1MB chunks
                 bytes_written += len(chunk)
                 if bytes_written > MAX_UPLOAD_BYTES:
-                    out.close()
-                    save_path.unlink(missing_ok=True)
                     raise HTTPException(
                         status_code=413,
                         detail=f"File too large (max {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)",
                     )
                 out.write(chunk)
-    else:
-        # Raw bytes fallback (clients that POST raw body without multipart)
-        ext = ".mp4"
-        save_id = task_id or f"upload_{uuid.uuid4().hex[:8]}"
-        save_path = UPLOADS_DIR / f"{save_id}{ext}"
-        data = await file.read() if hasattr(file, "read") else file
-        save_path.write_bytes(data)
+    except HTTPException:
+        save_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        save_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Upload failed") from exc
+    finally:
+        await file.close()
 
     return {
         "file_path": str(save_path),

@@ -46,3 +46,5 @@ niches/*.examples.json
 # Hyperframes per-project state
 .hyperframes/
 .runtime/
+.env.bak*
+.envnanano
