@@ -245,7 +245,7 @@ export default function HeroSection() {
                 )}
               </div>
 
-              <div className="mt-5 flex items-start gap-4 lg:absolute lg:bottom-[52px] lg:-left-9 lg:z-10 lg:mt-0 lg:block lg:w-[140px] xl:w-[160px]">
+              <div className={`mt-5 flex items-start gap-4 lg:absolute lg:bottom-[52px] lg:z-10 lg:mt-0 lg:block lg:w-[140px] xl:w-[160px] ${MEDIA.hero.video ? "lg:-left-9" : "lg:-right-8"}`}>
                 <div className="relative aspect-[9/16] w-[128px] shrink-0 overflow-hidden rounded-[18px] border-[3px] border-[#F3EFE4] bg-[#101114] shadow-[0_22px_50px_-18px_rgba(20,21,25,0.6)] sm:w-[144px] lg:w-full">
                   <Image
                     src={heroClip.image}
@@ -319,7 +319,7 @@ export default function HeroSection() {
             Reel 01 · {HERO.marker}
           </span>
           <span className="ml-auto hidden font-mono text-[11px] tabular-nums text-[#4B5260] md:inline">
-            Muted loop · 5s
+            {MEDIA.hero.video ? "Muted loop · 5s" : "Slate · Astra cut"}
           </span>
           <span className="ml-auto font-mono text-[11px] tabular-nums text-[#4B5260] md:ml-6">
             {HERO.timecode} — 00:08
