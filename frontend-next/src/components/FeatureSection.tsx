@@ -112,18 +112,11 @@ function CaptionDemo() {
   useEffect(() => {
     const player = video.current;
     if (!player) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let attempted = false;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) {
-        player.pause();
-      } else if (!attempted && !motion.matches) {
-        attempted = true;
-        void player.play().catch(() => undefined);
-      }
-    }, { threshold: 0.65 });
-    observer.observe(player);
-    return () => observer.disconnect();
+    if (player.paused) {
+      void player.play().catch(() => undefined);
+    } else {
+      setPlaying(true);
+    }
   }, []);
 
   useEffect(() => {
