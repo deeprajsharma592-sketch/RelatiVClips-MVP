@@ -1,0 +1,203 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import { Figtree } from "next/font/google";
+import styles from "./StudioShowcase.module.css";
+
+const figtree = Figtree({ subsets: ["latin"], display: "swap" });
+
+interface StudioVideo {
+  title: string;
+  poster: string;
+  src: string;
+}
+
+const VIDEOS: StudioVideo[] = [
+  { title: "How RelatiV works", poster: "/landing/source-a.jpg", src: "" },
+  { title: "Finding the best moments", poster: "/feature-demos/togi-source.webp", src: "" },
+  { title: "Framing speakers and adding captions", poster: "/feature-demos/podcast.webp", src: "" },
+];
+
+export default function StudioShowcase() {
+  const sectionRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const slideRefs = useRef<(HTMLElement | null)[]>([]);
+  const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    const panel = panelRef.current;
+    if (!section || !panel) return;
+
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let amount = 0;
+    let frame = 0;
+
+    const update = () => {
+      const rect = section.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      const start = vh * 0.85;
+      const end = vh * 0.2;
+      const goal = motion.matches ? 1 : Math.min(1, Math.max(0, (start - rect.top) / (start - end)));
+
+      amount += motion.matches ? goal - amount : (goal - amount) * 0.14;
+      if (Math.abs(goal - amount) < 0.001) amount = goal;
+
+      panel.style.transform = `translateY(${28 * (1 - amount)}px) scale(${0.76 + 0.24 * amount})`;
+      panel.style.setProperty("--offset", `${3 * (1 - amount)}cqw`);
+
+      frame = amount === goal ? 0 : window.requestAnimationFrame(update);
+    };
+
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  useEffect(() => {
+    videoRefs.current.forEach((player, index) => {
+      if (player && index !== active) player.pause();
+    });
+  }, [active]);
+
+  const getStep = () => {
+    const first = slideRefs.current[0];
+    const second = slideRefs.current[1];
+    if (!first || !second) return 1;
+    return second.offsetLeft - first.offsetLeft || 1;
+  };
+
+  const go = (index: number) => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const clamped = Math.max(0, Math.min(index, VIDEOS.length - 1));
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rail.scrollTo({
+      left: clamped * getStep(),
+      behavior: reduced ? "instant" : "smooth",
+    });
+  };
+
+  const handleRailScroll = () => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const index = Math.min(VIDEOS.length - 1, Math.max(0, Math.round(rail.scrollLeft / getStep())));
+    if (index !== active) setActive(index);
+  };
+
+  return (
+    <section
+      ref={sectionRef}
+      className={`${styles.section} ${figtree.className}`}
+      aria-label="RelatiV Studio video walkthroughs"
+    >
+      <div ref={panelRef} className={styles.panel}>
+        <div className={styles.inside}>
+          <aside className={styles.aside} aria-hidden="true">
+            <div className={styles.brand}>
+              <b>▶</b> RelatiV
+            </div>
+            <div className={styles.active}>▦ &nbsp; My clips</div>
+            <div className={styles.navItem}>▤ &nbsp; Projects</div>
+            <div className={styles.navItem}>☆ &nbsp; Favorites</div>
+          </aside>
+
+          <div className={styles.main}>
+            <div className={styles.headerRow}>
+              <h2 className={styles.heading}>Studio</h2>
+              <div className={styles.controls}>
+                <span aria-live="polite">
+                  {active + 1} / {VIDEOS.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => go(active - 1)}
+                  disabled={active === 0}
+                  aria-label="Previous video"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  onClick={() => go(active + 1)}
+                  disabled={active === VIDEOS.length - 1}
+                  aria-label="Next video"
+                >
+                  →
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={railRef}
+              className={styles.rail}
+              tabIndex={0}
+              role="region"
+              aria-label="Studio videos"
+              onScroll={handleRailScroll}
+              onKeyDown={(event) => {
+                if (event.target === railRef.current && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                  event.preventDefault();
+                  go(active + (event.key === "ArrowRight" ? 1 : -1));
+                }
+              }}
+            >
+              {VIDEOS.map((video, index) => {
+                const isCurrent = index === active;
+                return (
+                  <figure
+                    key={video.title}
+                    ref={(el) => {
+                      slideRefs.current[index] = el;
+                    }}
+                    className={`${styles.slide} ${isCurrent ? styles.current : ""}`}
+                  >
+                    {video.src ? (
+                      <video
+                        ref={(el) => {
+                          videoRefs.current[index] = el;
+                        }}
+                        src={video.src}
+                        poster={video.poster}
+                        controls
+                        playsInline
+                        preload="none"
+                      />
+                    ) : (
+                      <Image src={video.poster} alt={video.title} fill unoptimized />
+                    )}
+                    <figcaption className={styles.caption}>{video.title}</figcaption>
+                    <button
+                      type="button"
+                      className={styles.peek}
+                      tabIndex={index === active + 1 ? 0 : -1}
+                      aria-label={`Show ${video.title}`}
+                      onClick={() => go(index)}
+                    >
+                      <span>
+                        Scroll<b>→</b>
+                      </span>
+                    </button>
+                  </figure>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

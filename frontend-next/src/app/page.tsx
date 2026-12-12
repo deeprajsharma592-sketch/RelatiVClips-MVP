@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 };
 
 import HeroStudio from "@/components/HeroStudio";
-import TasteVideo from "@/components/TasteVideo";
+import StudioShowcase from "@/components/StudioShowcase";
 import HowItHelps from "@/components/HowItHelps";
 import WhoCanUse from "@/components/WhoCanUse";
 import HomeComparison from "@/components/HomeComparison";
@@ -33,7 +33,7 @@ export default function HomePage() {
       {/* ── HERO: Kinetic Long-Form In -> Short-Form Out (Client Spec) ── */}
       <HeroStudio />
 
-      <TasteVideo />
+      <StudioShowcase />
 
       <FeatureSection />
 
