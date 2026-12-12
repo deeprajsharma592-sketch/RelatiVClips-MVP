@@ -1,14 +1,27 @@
 .section {
   color: #0b1022;
-  padding: clamp(56px, 7vw, 108px) 5% 5vw;
+  --step-height: clamp(460px, 37vw, 560px);
+  padding: 0 5% 3svh;
   scroll-margin-top: 64px;
 }
 .section h2 {
   text-align: center;
-  font-size: clamp(36px, 4vw, 60px);
-  font-weight: 700;
+  margin: 0 0 0.45em;
+  font-size: clamp(36px, 4.4vw, 68px);
+  font-weight: 800;
   letter-spacing: -0.055em;
   line-height: 1.1;
+}
+.section h2 span {
+  position: relative;
+  display: inline-block;
+}
+.section h2 svg {
+  position: absolute;
+  width: 106%;
+  left: -3%;
+  bottom: -0.17em;
+  color: #2446ed;
 }
 .layout {
   max-width: 1390px;
@@ -19,7 +32,6 @@
   align-items: start;
 }
 .step {
-  min-height: 83svh;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -67,8 +79,8 @@
 .desktop,
 .rail {
   position: sticky;
-  top: 8.5svh;
-  height: 83svh;
+  top: calc((100svh - var(--step-height)) / 2);
+  height: var(--step-height);
   display: grid;
   align-content: center;
 }
@@ -189,6 +201,7 @@
   }
   .slides {
     display: flex;
+    align-items: flex-start;
     gap: 24px;
     touch-action: pan-y pinch-zoom;
   }
@@ -198,6 +211,14 @@
     min-height: auto;
     justify-content: flex-start;
     padding-bottom: 4px;
+  }
+  /* Only the visible slide should set the height of the strip. */
+  .slides .step[inert] {
+    max-height: 0;
+    min-height: 0;
+  }
+  .slides .step > * {
+    flex-shrink: 0;
   }
   .rail,
   .desktop {
@@ -214,13 +235,6 @@
   .rail a {
     transition: none;
   }
-}
-.section {
-  padding: 5svh 5% 3svh;
-}
-.section h2 {
-  font-size: clamp(38px, 5vw, 80px);
-  font-weight: 750;
 }
 .step h3 {
   font-weight: 750;
@@ -270,7 +284,7 @@
 }
 @media (max-width: 800px), (max-height: 580px) {
   .section {
-    padding: 42px 6%;
+    padding: 0 6% 24px;
   }
 
   .step h3 {
@@ -308,9 +322,6 @@
   }
 }
 
-.section h2 {
-  font-size: clamp(32px, 3.4vw, 50px);
-}
 .step {
   container-type: inline-size;
 }
@@ -348,7 +359,7 @@
 }
 @media (min-width: 801px) and (min-height: 581px) {
   .step {
-    min-height: max(595px, 83svh);
+    min-height: var(--step-height);
     padding-block: 22px;
   }
 }

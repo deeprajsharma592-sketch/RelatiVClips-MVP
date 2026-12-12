@@ -376,7 +376,21 @@ export default function HowItHelps() {
       id="how-it-helps"
       aria-labelledby="helps-title"
     >
-      <h2 id="helps-title">How it helps</h2>
+      <h2 id="helps-title">
+        How it{" "}
+        <span>
+          helps
+          <svg aria-hidden="true" viewBox="0 0 170 19" fill="none">
+            <path
+              d="M3 14C44 3 108 1 166 7C121 5 78 10 54 16"
+              stroke="currentColor"
+              strokeWidth="5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
+      </h2>
       <div className={s.layout}>
         <nav className={s.rail} aria-label="How it helps">
           {steps.map(({ icon: Icon, head, end }, i) => (
