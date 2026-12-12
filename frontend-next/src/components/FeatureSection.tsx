@@ -8,10 +8,15 @@ import styles from "./FeatureSection.module.css";
 
 const figtree = Figtree({ subsets: ["latin"], display: "swap" });
 const media = "/feature-demos";
-const clips = [
-  { title: "The arrival", time: "00:30", start: "1.2%", width: "10%", id: "togi-1" },
-  { title: "The walkthrough", time: "25:00", start: "62%", width: "14%", id: "togi-2" },
-  { title: "The last word", time: "38:00", start: "94.5%", width: "5%", id: "togi-3" },
+const timelineClips = [
+  { title: "The opening", time: "00:30", start: "1.2%", width: "10%", id: "togi-1" },
+  { title: "The car confession", time: "12:00", start: "30%", width: "12%", id: "togi-2" },
+  { title: "The closer", time: "38:00", start: "94.5%", width: "5%", id: "togi-3" },
+];
+const studioClips = [
+  { title: "The arrival", time: "00:45", id: "togi-s1" },
+  { title: "The reaction", time: "00:55", id: "togi-s2" },
+  { title: "The last word", time: "40:00", id: "togi-s3" },
 ];
 
 function FeatureCard({ title, copy, children }: { title: string; copy: ReactNode; children: ReactNode }) {
@@ -48,14 +53,14 @@ function Timeline() {
               <i key={index} style={{ height: `${13 + Math.abs(Math.sin(index * 1.32) * Math.cos(index * 0.21)) * 78}%` }} />
             ))}
           </div>
-          {clips.map((clip, index) => (
+          {timelineClips.map((clip, index) => (
             <div key={clip.id} className={styles.range} style={{ left: clip.start, width: clip.width, animationDelay: `${0.4 + index * 0.65}s` }} />
           ))}
           <div className={styles.playhead} />
         </div>
       </div>
       <div className={styles.extracted}>
-        {clips.map((clip, index) => (
+        {timelineClips.map((clip, index) => (
           <div key={clip.id} className={`${styles.panel} ${styles.extractedClip}`} style={{ animationDelay: `${0.62 + index * 0.65}s` }}>
             <Image src={`${media}/${clip.id}.webp`} alt="" width={540} height={960} unoptimized />
             <span><Scissors size={10} /> {clip.time}</span>
@@ -179,14 +184,14 @@ function CaptionDemo() {
 function StudioDemo() {
   const [selected, setSelected] = useState(1);
   const [preview, setPreview] = useState(false);
-  const clip = clips[selected];
+  const clip = studioClips[selected];
 
   return (
     <div className={`${styles.panel} ${styles.studio}`}>
       <div className={styles.toolbar}><span><Film size={13} /> Studio</span><span>3 clips ready</span></div>
       <div className={styles.studioBody}>
         <div className={styles.clipList} role="group" aria-label="Select a sample clip">
-          {clips.map((item, index) => (
+          {studioClips.map((item, index) => (
             <button type="button" key={item.id} aria-pressed={selected === index} onClick={() => { setSelected(index); setPreview(false); }}>
               <Image src={`${media}/${item.id}.webp`} alt="" width={540} height={960} unoptimized />
               <span>{item.title}</span>
