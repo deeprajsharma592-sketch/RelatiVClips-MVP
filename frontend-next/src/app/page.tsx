@@ -11,7 +11,7 @@ import TasteVideo from "@/components/TasteVideo";
 import HowItHelps from "@/components/HowItHelps";
 import FeatureSection from "@/components/FeatureSection";
 import StickyInputBar from "@/components/StickyInputBar";
-import StudioTower from "@/components/StudioTower";
+// import StudioTower from "@/components/StudioTower";
 import styles from "./homepage.module.css";
 
 export default function HomePage() {
@@ -36,7 +36,7 @@ export default function HomePage() {
 
       <HowItHelps />
 
-      <StudioTower />
+      {/* <StudioTower /> */}
 
     </div>
   );
