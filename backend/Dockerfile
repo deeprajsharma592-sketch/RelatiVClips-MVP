@@ -23,9 +23,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Establish our working directory inside the container
 WORKDIR /app
 
-# System deps for audio/video processing, C extensions, Node/npm (for HyperFrames),
+# System deps for audio/video processing, C extensions,
 # and Chromium headless shared libraries.
-# Deno is installed separately below as yt-dlp 2026+ EJS primary JS runtime.
+# Deno is installed separately below as yt-dlp 2026+ EJS primary JS runtime;
+# Node.js 22+ is installed after Python deps so JS/HyperFrames updates reuse
+# the cached Python/PyTorch layer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
@@ -54,9 +56,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrandr2 \
     libxss1 \
     xdg-utils \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y --no-install-recommends nodejs \
-    && node --version && npm --version \
     && rm -rf /var/lib/apt/lists/*
 
 # Deno — yt-dlp 2025+ EJS primary runtime. Installed to /usr/local/bin
@@ -91,6 +90,13 @@ RUN pip install --no-cache-dir \
 RUN mkdir -p /app/temp/uploads /app/temp/creator_history /app/outputs \
     && chown -R relativ:relativ /app/temp /app/outputs
 
+# Node.js 22+ is required by hyperframes@0.9.104 (Node 20 fails preflight).
+# Placed after pip install so Node/HyperFrames updates keep the PyTorch layer cached.
+RUN apt-get update && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && node --version && npm --version \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy application code into /app/backend/ so `from .X import Y` in
 # main.py resolves as `backend.X` (loaded as the `backend.main` module).
 # Also copy repo-root composer/, blocks/, and engine_config.py required by
@@ -99,11 +105,28 @@ RUN mkdir -p /app/temp/uploads /app/temp/creator_history /app/outputs \
 COPY --chown=relativ:relativ backend/ ./backend/
 COPY --chown=relativ:relativ composer/ ./composer/
 COPY --chown=relativ:relativ blocks/ ./blocks/
+# Runtime Python packages imported from the repo root. Omitting any of these
+# crashes uvicorn at import time (schemas/framing) or at lifespan
+# (shared/caption_styles.json), or breaks renders later (templates,
+# director_skills, director_tools, judge, editor).
+COPY --chown=relativ:relativ shared/ ./shared/
+COPY --chown=relativ:relativ schemas/ ./schemas/
+COPY --chown=relativ:relativ framing/ ./framing/
+COPY --chown=relativ:relativ director_skills/ ./director_skills/
+COPY --chown=relativ:relativ director_tools/ ./director_tools/
+COPY --chown=relativ:relativ judge/ ./judge/
+COPY --chown=relativ:relativ editor/ ./editor/
+COPY --chown=relativ:relativ templates/ ./templates/
+COPY --chown=relativ:relativ assets/ ./assets/
 COPY --chown=relativ:relativ engine_config.py ./engine_config.py
 COPY --chown=relativ:relativ hyperframes/package.json hyperframes/package-lock.json ./hyperframes/
 RUN npm ci --prefix /app/hyperframes \
     && npm install -g hyperframes@0.9.104 \
     && chown -R relativ:relativ /app/hyperframes
+
+# Use the pinned local HyperFrames CLI and system Chromium directly (avoids npx network fetches).
+ENV EDIT_HYPERFRAMES_CLI=/app/hyperframes/node_modules/.bin/hyperframes \
+    HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium
 
 # YouTube anti-bot infrastructure: bgutil-ytdlp-pot-provider
 # The pip plugin (auto-discovered by yt-dlp) calls a local HTTP server

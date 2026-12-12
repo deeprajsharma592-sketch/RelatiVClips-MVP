@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RelatiV Clip Studio • The Outer Planets</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--ink:#f4f1e8;--mint:#55e5af;--base:#07080b;--panel:#101216;--line:#292c32;--dim:#a6abb4;--mono:12px ui-monospace,Menlo,monospace}
+body{margin:0;background:var(--base);color:var(--ink);font:14px/1.45 'Helvetica Neue',Arial,sans-serif}button,select,a,input{font:inherit;color:inherit;accent-color:var(--mint)}button,select,a{background:transparent;display:inline-flex;justify-content:center;align-items:center;gap:7px;border:1px solid transparent;border-radius:7px;min-height:34px;padding:6px 10px;cursor:pointer;text-decoration:none;font-size:13px;font-weight:550}button:hover:not(:disabled),a:hover,select:hover{background:#25282e}button:disabled,a[aria-disabled=true]{opacity:.42;cursor:default;pointer-events:none}button[aria-pressed=true],.current{background:#18352d;color:var(--mint)}:focus-visible{outline:2px solid var(--mint);outline-offset:3px}svg{width:17px;height:17px;flex:none}h1,h2,h3,p,blockquote{margin:0}h1,h2{font-size:17px;letter-spacing:-.45px}h3{font-size:14px}small,.dim,select{font-size:12px;color:var(--dim)}.row,header,footer{display:flex;align-items:center;gap:9px}.spread{justify-content:space-between}.push{margin-left:auto}.outline,select{border-color:var(--line)}.primary{background:var(--mint);color:#062319;font-weight:700}.primary:hover:not(:disabled){background:#92f5cd}header,footer{padding:0 23px;background:#0c0d11}header{height:64px;border-bottom:1px solid var(--line)}.brand{font-size:22px;font-weight:800;letter-spacing:-1.5px}.brand svg{width:27px;height:27px;color:var(--mint)}.divider{height:20px;border-left:1px solid #393c43;margin:0 10px}.source{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}.avatar{border-radius:50%;background:#393328;color:#f8d9a4;font-size:12px;padding:9px;font-weight:700}
+main{display:grid;grid-template-columns:clamp(300px,24vw,375px) minmax(330px,1fr) clamp(321px,26vw,390px);height:calc(100dvh - 126px)}aside,article{overflow:auto;scrollbar-width:thin;scrollbar-color:#343840 transparent}aside{background:var(--panel);padding:22px;border-left:1px solid var(--line)}#rail{padding:20px 13px;border:0;border-right:1px solid var(--line)}#rail>.row{padding:0 7px}input[type=checkbox]{width:16px;height:16px;cursor:pointer;margin:0;flex:none}.filters{display:flex;gap:2px;margin:14px 0}.filters button{font-size:12px;padding:5px 8px;color:var(--dim)}.filters .current{color:var(--ink);background:#303338}.item{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid transparent;border-radius:9px;margin-bottom:4px}.item:has(button:hover){background:#1b1e24}.item.active{background:#122821;border-color:#2c7259}.item button{flex:1;text-align:left;padding:0;gap:12px;justify-content:start}.item button:hover:not(:disabled){background:none}.thumb{position:relative;flex:none}.thumb img{display:block;width:49px;height:76px;border-radius:5px;object-fit:cover}.thumb time{position:absolute;bottom:3px;right:3px;font:11px monospace;background:#000c;border-radius:3px;padding:2px 3px}.item strong{font-size:14px;line-height:1.3;display:block;margin-bottom:7px}.status{font-size:12px;color:#edbe78;font-weight:500}.status:before{content:'';display:inline-block;background:currentColor;border-radius:50%;width:6px;height:6px;margin-right:6px;vertical-align:2px}.ready,.green{color:var(--mint)}.failed{color:#ff9289}.score{font:var(--mono);color:var(--ink);align-self:start;margin-left:auto;padding-top:2px}
+article{padding:16px clamp(14px,2vw,36px) 32px}.switch{background:#15171c;border-radius:8px;padding:3px;gap:0}.switch button{min-height:28px;padding:4px 13px;color:var(--dim)}.switch [aria-pressed=true]{color:var(--ink);background:#33363d}.screen{display:block;position:relative;margin:16px auto;width:min(100%,max(194px,calc((100dvh - 370px)*.5625)));aspect-ratio:9/16;overflow:hidden;padding:0;border-radius:10px;border-color:#323339;container-type:inline-size}.screen img{width:100%;height:100%;display:block;object-fit:cover}.screen .caption{position:absolute;bottom:25%;left:9%;width:82%;font:900 9.8cqw/.99 'Arial Black',Arial,sans-serif;letter-spacing:-.055em;text-transform:uppercase;text-shadow:0 2px 10px #000;overflow-wrap:anywhere}.caption b{color:#ffcf76}.guides{position:absolute;inset:11% 14% 21% 7%;border:1px dashed #fff9;background:#ffffff03}.counter{font:var(--mono);color:var(--dim)}.transport{justify-content:center}.transport button{padding:6px}.transport #play{background:var(--ink);color:#07080b;width:38px;height:38px;border-radius:50%}.wave{position:relative;height:48px;display:flex;align-items:center;margin:13px 0 6px;gap:2px}.wave i{flex:1;background:#454953;border-radius:1px}.wave i.inside{background:#49be96}.wave:before{content:'';position:absolute;inset:0 14%;background:#46d9a51a;border-inline:2px solid var(--mint)}.wave input{appearance:none;background:transparent;position:absolute;inset:0;margin:0;width:100%;height:100%;cursor:pointer}.wave input::-webkit-slider-thumb{appearance:none;width:3px;height:48px;background:white}.wave input::-moz-range-thumb{width:3px;height:48px;background:white;border:0}.transcript{margin-top:18px;border-top:1px solid var(--line);padding-top:16px}.cue{width:100%;align-items:baseline;text-align:left;justify-content:start;color:var(--dim);font-weight:400;gap:14px;padding:8px;line-height:1.5}.cue time{font:var(--mono)}.cue.selected{color:var(--ink);background:#112720;border-radius:0;border-left:2px solid var(--mint)}.cue.live time{color:var(--mint);font-weight:bold}.cue.live{background:#1c3a30}
+blockquote{font:normal clamp(24px,2vw,32px)/1.16 Georgia,serif;letter-spacing:-.6px;margin:12px 0 21px}.metrics{display:flex;margin-bottom:20px}.metrics>div{width:50%}.metrics>div+div{padding-left:18px;border-left:1px solid var(--line)}.metrics strong{display:block;font-size:24px;letter-spacing:-.8px}.metrics small{font-weight:400;letter-spacing:0}p{color:#c1c5cb;font-size:14px;line-height:1.55;margin-top:7px}.block{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.actions button{min-height:40px}.wide{grid-column:1/-1}.rating{gap:4px;margin-top:10px}.rating button{flex:1;border:1px solid var(--line);font:var(--mono)}.taste p{font-size:13px}.taste b{color:var(--ink)}footer{height:62px;border-top:1px solid var(--line)}footer button,footer a{white-space:nowrap}#notice{position:fixed;bottom:74px;left:50%;transform:translateX(-50%);background:var(--ink);color:#111;padding:12px 18px;border-radius:7px;z-index:3}#notice:empty,[hidden]{display:none!important}dialog{background:#15181d;color:var(--ink);width:min(400px,94vw);border:1px solid #41454d;border-radius:12px;padding:24px}dialog::backdrop{background:#000a}dialog label{display:flex;align-items:center;gap:12px;min-height:40px}textarea{width:100%;background:#07080b;font:inherit;padding:8px}.blank{padding:36px 12px;text-align:center;grid-column:1/-1;align-self:center}.blank button,dialog .actions{margin-top:14px}.skeleton{margin:28px auto;border-radius:9px;background:#202329;width:90%;height:72px}.loading .skeleton{height:65%;width:min(75%,300px)}
+@media(max-width:1000px){main{grid-template-columns:285px 1fr;height:auto}#rail{grid-row:1/3;position:sticky;top:0;max-height:calc(100dvh - 62px)}footer{position:sticky;bottom:0;overflow:auto;z-index:2}#details{border-top:1px solid var(--line)}.source,.divider{display:none}.screen{width:min(310px,72%)}.filters button{padding:4px 6px}}
+@media(max-width:700px){header,footer{padding:0 12px;gap:5px}.avatar,.brand svg,#keys span{display:none}header h1{font-size:14px}header select{max-width:99px}main{display:block}#rail{position:static;padding:10px;max-height:none}.filters{margin:6px 0}#items{display:flex;overflow:auto;scroll-snap-type:x mandatory}.item{min-width:248px;scroll-snap-align:start;padding:6px}.thumb img{width:40px;height:60px}.screen{width:min(260px,68%)}footer{height:65px}footer button,footer a,button{min-height:40px}footer strong{white-space:nowrap}#details{padding-bottom:38px}.wave{gap:1px}}
+</style>
+<header><div class="brand row"><svg viewBox="0 0 28 28" fill="currentColor"><path d="M1 4h14l-3 6H1zm0 9h9L4 25H1zm10 12L22 4h6L17 25z"/></svg>RelatiV</div><h1>Clip Studio</h1><span class="divider"></span><span class="source">The Outer Planets / Episode 08</span><div class="push"></div><select id="state" aria-label="Preview state"><option>Full batch</option><option>Partial</option><option>Empty</option><option>Loading</option><option>Error</option><option>Expired ticket</option></select><button id="keys" aria-label="Keyboard shortcuts"><span>Shortcuts</span></button><span class="avatar">AM</span></header>
+<main id="workspace"></main>
+<footer id="batch"></footer><div id="notice" role="status"></div><dialog id="modal" aria-labelledby="question"></dialog>
+<script>
+const get=id=>document.getElementById(id), paths={
+ keyboard:'M2 5h20v14H2z M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8',
+ safe:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M8 7h8v10H8z', play:'M6 4l13 8-13 8z',pause:'M8 5v14m8-14v14',prev:'M5 5v14m14-14L8 12l11 7z',next:'M19 5v14M5 5l11 7-11 7z',
+ like:'M3 10h4v11H3z M7 10l5-7q3 0 2 6h6q2 0 1 4l-2 8H7',download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',check:'M4 12l5 5L20 6',remake:'M4 10a8 8 0 1 1 1 7M4 4v6h6',edit:'M4 16 16 4l4 4L8 20H4zM14 6l4 4',calendar:'M3 5h18v16H3zM7 3v5m10-5v5M3 11h18'}
+const icon=name=>`<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="${name==='play'?'currentColor':'none'}"><path ${name==='dislike'?'transform="rotate(180 12 12)"':''} d="${paths[name==='dislike'?'like':name]}"/></svg>`
+const clips=[
+ ['Saturn’s vanishing rings',94,87,32,154,'Needs review','How do you hide a planet’s rings?','Turn them sideways.','Saturn’s rings stretch for thousands of miles, but most of that ice is thinner than a city block. When we see them edge-on, the bright bands narrow to a line.','The question sets up a magic trick. The edge-on view answers it without needing the rest of the episode.','We’ve all seen that familiar silhouette.','Now look at the shadows on the clouds.'],
+ ['A storm bigger than Earth',91,83,28,351,'Ready','Could Earth fit inside a storm?','On Jupiter, yes.','The Great Red Spot is an enormous spinning storm. It has been shrinking for decades, but it still spans more than the width of our planet.','A familiar ruler makes the storm’s scale easy to grasp. The final comparison brings the opening question back.','The stripes move in opposite directions.','That motion feeds smaller storms too.'],
+ ['Neptune’s fastest winds',89,81,24,520,'Needs review','Why is it so windy this far from the Sun?','Look inside Neptune.','Very little sunlight reaches these clouds. But the planet also releases heat from deep inside. That energy helps drive some remarkably fast winds.','The cold setting makes the heat source a surprise. Check the pause before the explanation.','Sunlight is faint out here.','Even the dark spots come and go.'],
+ ['The moon with a thick sky',86,78,35,705,'Ready','Where does it rain without water?','Meet Titan.','Saturn’s largest moon has clouds and rivers and lakes. But it is so cold there that methane can fall as rain, carve channels and pool along the shore.','The rain question has a clear answer. The sequence of familiar landscapes makes the methane reveal memorable.','This moon is hidden in haze.','The surface underneath is frozen solid.'],
+ ['The sideways planet',82,74,26,908,'Needs review','What if summer lasted 21 years?','It does on Uranus.','The planet spins nearly on its side. As it travels around the Sun, one pole can face the light for years while the other stays in darkness.','A human timescale opens the story. The tilted axis explains the long seasons in one shot.','The orbit takes about 84 years.','Eventually those poles swap roles.'],
+ ['Pluto’s moving ice',79,71,30,1104,'Failed','Can a glacier move in deep space?','Watch Pluto’s ice.','Nitrogen ice slowly flows across a vast plain. The frozen surface looks still, but over long periods it moves around hills and fills low ground.','The close-up changes how the viewer reads a still landscape.','The bright patch is shaped like a heart.','That is where our journey ends.']
+].map(([title,score,retention,duration,start,status,hook,answer,body,why,before,after],index)=>({title,score,retention,duration,start,status,hook,answer,body,why,before,after,index,vote:'',rating:0,reasons:[],note:''}))
+function poster(index){
+ const canvas=document.createElement('canvas'),brush=canvas.getContext('2d');canvas.width=540;canvas.height=960
+ let seed=82+index;const random=()=>((seed=seed*16807%2147483647)/2147483647)
+ const [red,green,blue]=[[255,207,142],[243,155,108],[72,151,255],[250,160,69],[118,231,225],[204,181,162]][index]
+ const color=(power,alpha=1)=>`rgba(${red*power},${green*power},${blue*power},${alpha})`
+ const sky=brush.createRadialGradient(60,275,10,60,275,610);sky.addColorStop(0,color(.22));sky.addColorStop(1,'#04060b');brush.fillStyle=sky;brush.fillRect(0,0,540,960)
+ for(let star=0;star<1800;star++){brush.fillStyle=`rgba(255,247,230,${random()*.9})`;const size=random()**6*2+.4;brush.fillRect(random()*540,random()*960,size,size)}
+ brush.translate(275,393);brush.rotate([-.45,.22,-.24,.5,1.18,-.6][index]);brush.scale(1,1)
+ const radius=[201,284,231,207,191,253][index]
+ function rings(front){if(index!==0&&index!==4)return
+ for(let distance=246;distance<448;distance+=.8){if(distance>367&&distance<381||distance>415&&distance<419)continue
+ brush.beginPath();brush.ellipse(0,0,distance,distance*.23,0,front?0:Math.PI,front?Math.PI:Math.PI*2);brush.strokeStyle=color(.6+random()*.65,(distance<284?.23:distance>380?.62:.93)*(.75+.25*Math.sin(distance*.24)));brush.lineWidth=1.3;brush.stroke()}}
+ rings(false);brush.save();brush.beginPath();brush.arc(0,0,radius,0,7);brush.shadowColor=color(1,.45);brush.shadowBlur=24;brush.fillStyle=color(1);brush.fill();brush.shadowBlur=0;brush.clip()
+ for(let line=-radius;line<=radius;line++){brush.beginPath();brush.moveTo(-radius,line);brush.quadraticCurveTo(0,line+42,radius,line);brush.strokeStyle=color(.76+random()*.12+Math.sin(line*.055)*.09+Math.sin(line*.16)*.04);brush.lineWidth=2;brush.stroke()}
+ if(index===1){brush.beginPath();brush.ellipse(-82,47,57,26,0,0,7);brush.fillStyle='#b14929';brush.fill()}
+ const shade=brush.createRadialGradient(-radius*.68,-radius*.63,0,-radius*.68,-radius*.63,radius*1.86)
+ ;[[0,'#fff3d988'],[.36,'#fff7e810'],[.58,'#170f1533'],[.78,'#060912ed'],[1,'#030509']].forEach(([offset,tone])=>shade.addColorStop(offset,tone));brush.fillStyle=shade;brush.fillRect(-radius,-radius,2*radius,2*radius);brush.restore();rings(true)
+ const pixels=brush.getImageData(0,0,540,960);for(let offset=0;offset<pixels.data.length;offset+=4){const noise=(random()-.5)*13;for(let channel=0;channel<3;channel++)pixels.data[offset+channel]+=noise}brush.putImageData(pixels,0,0);return canvas.toDataURL('image/jpeg',.88)
+}
+clips.forEach(clip=>clip.image=poster(clip.index))
+const clock=seconds=>[Math.floor(seconds/60),Math.floor(seconds%60)].map(value=>String(value).padStart(2,'0')).join(':')
+const selected=new Set(),modal=get('modal'),state=get('state'),filters=['All','Ready','Needs review','Failed']
+let current=clips[0],filter='All',position=3,edited=true,safe=false,timer,toastTimer
+const available=()=>clips.filter(clip=>state.value!=='Partial'||clip.index<4)
+const visible=()=>available().filter(clip=>filter==='All'||clip.status===filter)
+const playable=()=>current&&!['Failed','Rendering'].includes(current.status)
+function toast(message){get('notice').textContent=message;clearTimeout(toastTimer);toastTimer=setTimeout(()=>get('notice').textContent='',3200)}
+function stop(){clearInterval(timer);timer=null;if(get('play'))sync()}
+function choose(clip){stop();current=clip;position=0;render();get('item'+clip?.index)?.scrollIntoView({block:'nearest',inline:'nearest'})}
+function step(delta){const list=visible();const target=list[list.indexOf(current)+delta];if(target)choose(target)}
+function rail(){
+ const list=visible();get('rail').innerHTML=`<div class="row spread"><h2>Clips <small>${available().length}</small></h2><label class="row dim"><input type="checkbox" id="all" ${list.length?'':'disabled'}> Select all</label></div>
+ <nav class="filters" aria-label="Filter clips">${filters.map(value=>`<button aria-pressed="${value===filter}" class="${value===filter?'current':''}" data-filter="${value}">${value}</button>`).join('')}</nav>
+ <div id="items">${list.map(clip=>`<div class="item ${clip===current?'active':''}" id="item${clip.index}"><input type="checkbox" aria-label="Select ${clip.title}" data-select="${clip.index}" ${selected.has(clip)?'checked':''}><button data-clip="${clip.index}" aria-current="${clip===current}"><span class="thumb"><img alt="" src="${clip.image}"><time>${clock(clip.duration)}</time></span><span><strong>${clip.title}</strong><span class="status ${clip.status.toLowerCase()}">${clip.status}</span></span><span class="score" aria-label="Story score ${clip.score}">${clip.score}</span></button></div>`).join('')}</div>
+ ${state.value==='Partial'?'<p>4 of 6 clips available. Two are still rendering.</p>':''}`;batch()
+}
+function batch(){
+ const list=visible(),count=list.filter(clip=>selected.has(clip)).length,ready=[...selected].filter(clip=>clip.status==='Ready'),failed=available().filter(clip=>clip.status==='Failed')
+ get('all').checked=count>0&&count===list.length;get('all').indeterminate=count>0&&count<list.length
+ get('batch').innerHTML=`<strong>${selected.size} selected</strong>${selected.size?'<button id="clear">Clear</button>':''}<button class="push" id="retry" ${failed.length?'':'disabled'}>${icon('remake')} Regenerate failed (${failed.length})</button><button class="outline" id="bulk" ${ready.length?'':'disabled'}>${icon('download')} Download selected (${ready.length})</button><a class="outline" ${ready.length?'href="/dashboard?tab=calendar" target="_blank" rel="noopener"':'aria-disabled="true"'} id="schedule">${icon('calendar')} Schedule selected (${ready.length})</a>`
+}
+function render(){
+ const focus=document.activeElement.id,workspace=get('workspace'),mode=state.value;get('batch').hidden=['Empty','Error','Loading'].includes(mode)
+ if(mode==='Loading'){workspace.innerHTML='<aside aria-busy="true" aria-label="Loading clips">'+ '<div class="skeleton"></div>'.repeat(6)+'</aside><article class="loading"><div class="skeleton"></div></article><aside><div class="skeleton"></div><div class="skeleton"></div></aside>';return}
+ if(mode==='Empty'||mode==='Error'){workspace.innerHTML=`<section class="blank" role="status"><h2>${mode==='Empty'?'No clips yet':'Couldn’t load this batch'}</h2><p>${mode==='Empty'?'Choose a project to start reviewing clips.':'Your review decisions are still here.'}</p><button id="reset" class="primary">${mode==='Empty'?'Open sample batch':'Try again'}</button></section>`;return}
+ workspace.innerHTML='<aside id="rail" aria-label="Clip batch"></aside><article id="center"></article><aside id="details" aria-label="Review"></aside>';rail()
+ const clip=current
+ if(!clip){get('center').innerHTML='<div class="blank"><h2>No matching clips</h2><button data-filter="All" class="outline">Show all clips</button></div>';return}
+ if(!playable()){get('center').innerHTML=`<div class="blank" role="status"><h2>${clip.title}</h2>${clip.status==='Failed'?'<p>Render failed during export. Your source is intact.</p><button class="primary" id="remake">Retry render</button>':'<p>Rendering a new version…</p>'}</div>`}
+ else{
+ const list=visible(),index=list.indexOf(clip),middle=Math.floor(clip.duration/2),words=clip.body.split(' '),breakAt=Math.ceil(words.length/2)
+ clip.cues=[[0,clip.hook],[3,clip.answer],[6,words.slice(0,breakAt).join(' ')],[middle,words.slice(breakAt).join(' ')]]
+ get('center').innerHTML=`<div class="row spread"><div class="switch row"><button id="clean" aria-pressed="${!edited}">Clean</button><button id="edited" aria-pressed="${edited}">Edited</button></div><button id="safe" aria-pressed="${safe}">${icon('safe')} Safe zones</button></div>
+ <button id="screen" class="screen" aria-label="Toggle playback"><img src="${clip.image}" alt="${clip.title}"><span class="caption" id="caption"></span><span class="guides" ${safe?'':'hidden'}></span></button>
+ <div class="row spread"><span class="counter" id="time"></span><div class="row transport"><button id="prev" aria-label="Previous clip (J)" ${index?'':'disabled'}>${icon('prev')}</button><button id="play"></button><button id="next" aria-label="Next clip (K)" ${index===list.length-1?'disabled':''}>${icon('next')}</button></div><span class="counter">${clock(clip.duration)}</span></div>
+ <div class="wave">${Array.from({length:110},(_,index)=>`<i class="${index>=15&&index<95?'inside':''}" style="height:${10+76*Math.abs(Math.cos(index*7+clip.index)*Math.sin(index*.26))}%"></i>`).join('')}<input aria-label="Seek in selected moment" type="range" id="seek" min="0" max="${clip.duration}" step="0.1" style="left:14%;width:72%"></div><div class="row spread counter"><span>${clock(clip.start-6)}</span><span class="green">${clock(clip.start)} – ${clock(clip.start+clip.duration)}</span><span>${clock(clip.start+clip.duration+6)}</span></div>
+ <section class="transcript"><div class="row spread"><h2>Transcript</h2><small>Source time</small></div><div class="cue"><time>${clock(clip.start-6)}</time>${clip.before}</div>${clip.cues.map(([seconds,text])=>`<button class="cue selected" data-time="${seconds}"><time>${clock(clip.start+seconds)}</time>${text}</button>`).join('')}<div class="cue"><time>${clock(clip.start+clip.duration)}</time>${clip.after}</div></section>`
+ get('seek').oninput=event=>{position=Number(event.target.value);sync()};sync()
+ }
+ get('details').innerHTML=`<div class="row spread"><h3>Opening hook</h3><span class="counter">${String(clip.index+1).padStart(2,'0')} / 06</span></div><blockquote>“${clip.hook}”</blockquote><div class="metrics"><div><small>Story score</small><strong class="green">${clip.score}<small> / 100</small></strong></div><div><small>Retention proxy</small><strong>${clip.retention}<small> / 100</small></strong></div></div><h3>Why this clip</h3><p>${clip.why}</p>
+ ${playable()?`<div class="block"><div class="row spread"><h3>Your feedback</h3><div class="row"><button class="outline" aria-label="Like" id="like" aria-pressed="${clip.vote==='like'}">${icon('like')}</button><button class="outline" aria-label="Dislike" id="dislike" aria-pressed="${clip.vote==='dislike'}">${icon('dislike')}</button></div></div><div class="row rating" aria-label="Rate this clip">${[1,2,3,4,5].map(value=>`<button id="rate${value}" data-rate="${value}" aria-pressed="${clip.rating===value}">${value}</button>`).join('')}</div><div class="row spread"><small>Pass</small><small>Keep</small></div></div>
+ <div class="actions"><button id="approve" class="primary wide">${icon(clip.status==='Ready'?'download':'check')}${clip.status==='Ready'?'Download clip':'Approve & download'}</button><button id="remake" class="outline">${icon('remake')} Remake</button><button id="edit" class="outline">${icon('edit')} Edit in studio</button></div>`:''}
+ <section class="block taste"><h3>Creator taste</h3><small>Based on 28 past reviews</small><p><b>Keeps</b> · A question up front, a visual comparison and an answer within 35 seconds.</p><p><b>Rejects</b> · Episode intros and facts that need a previous scene to make sense.</p></section>`
+ if(focus)get(focus)?.focus({preventScroll:true})
+}
+function sync(){
+ if(!get('play'))return
+ get('time').textContent=clock(position);get('seek').value=position;get('seek').setAttribute('aria-valuetext',clock(position));get('play').innerHTML=icon(timer?'pause':'play');get('play').setAttribute('aria-label',timer?'Pause':'Play')
+ const [start,text]=current.cues.findLast(([start])=>position>=start),words=text.split(' '),end=current.cues.find(([start])=>start>position)?.[0]??current.duration
+ const offset=Math.min(Math.floor((position-start)/(end-start)*Math.ceil(words.length/4))*4,Math.floor((words.length-1)/4)*4),phrase=words.slice(offset,offset+4),last=phrase.pop()
+ get('caption').innerHTML=edited?`${phrase.join(' ')} <b>${last}</b>`:''
+ get('screen').querySelector('img').style.transform=`scale(${edited?1.03+(matchMedia('(prefers-reduced-motion: reduce)').matches?0:position/current.duration*.08):1})`
+ document.querySelectorAll('[data-time]').forEach(cue=>cue.classList.toggle('live',Number(cue.dataset.time)===start))
+}
+function toggle(){if(timer)return stop();if(position>=current.duration)position=0;timer=setInterval(()=>{position=Math.min(current.duration,position+.1);if(position>=current.duration)stop();else sync()},100);sync()}
+const reasons={hook_bad:'Weak hook',face_track_bad:'Face tracking is off',no_context:'Wrong moment / no context',captions_bad:'Captions are off',length_bad:'Too long / too short',other:'Other'}
+function ask(title,content,action,confirm){
+ stop();modal.innerHTML=`<h2 id="question">${title}</h2>${content}<div class="actions"><button class="outline" id="cancel">Close</button>${action?`<button class="primary" id="confirm">${action}</button>`:''}</div>`;get('cancel').onclick=()=>modal.close();if(action)get('confirm').onclick=()=>{modal.close();confirm()};modal.showModal()
+}
+function vote(value){
+ const clip=current
+ if(clip.vote===value){clip.vote='';clip.reasons=[];clip.note='';render();return}
+ if(value==='like'){clip.vote=value;clip.reasons=[];clip.note='';render();return}
+ ask('What missed the mark?',Object.entries(reasons).map(([code,label])=>`<label><input type="checkbox" value="${code}">${label}</label>`).join('')+'<textarea id="other" aria-label="Other reason" placeholder="Optional note" maxlength="250"></textarea>','Save dislike',()=>{clip.vote=value;clip.reasons=[...modal.querySelectorAll('input:checked')].map(input=>input.value);clip.note=get('other').value.trim();if(clip.note&&!clip.reasons.includes('other'))clip.reasons.push('other');render();toast('Feedback saved for this preview')})
+}
+function download(count){if(state.value==='Expired ticket')return ask('Download link expired','<p>Request a fresh ticket. Your approval and selection are saved.</p>','Refresh link',()=>{state.value='Full batch';download(count)});toast(`Demo download · ${count} ${count===1?'clip':'clips'} ready`)}
+function remake(list){stop();list.forEach(clip=>{clip.status='Rendering';selected.delete(clip)});filter='All';render();setTimeout(()=>{list.forEach(clip=>{clip.status='Needs review';clip.rating=0;clip.vote='';clip.reasons=[];clip.note=''});if(!modal.open){if(!current&&visible().length)current=visible()[0];render()}toast('New render ready for review')},1800)}
+get('keys').insertAdjacentHTML('afterbegin',icon('keyboard'))
+get('keys').onclick=()=>ask('Keyboard shortcuts','<p>Space · Play or pause</p><p>J / K · Previous / next visible clip</p><p>1–5 · Rate from pass to keep</p><p>Esc · Close dialog</p><p>Playback and exports are simulated. Choose a preview state in the header to test recovery.</p>')
+state.onchange=()=>{selected.clear();filter='All';choose(clips[0]);if(state.value==='Expired ticket')ask('Download link expired','<p>Your last download ticket has timed out.</p>','Refresh link',()=>{state.value='Full batch';toast('Demo link refreshed')})}
+document.onchange=event=>{const input=event.target;if(input.id==='all'||input.hasAttribute('data-select')){const targets=input.id==='all'?visible():[clips[input.dataset.select]];targets.forEach(clip=>input.checked?selected.add(clip):selected.delete(clip));document.querySelectorAll('[data-select]').forEach(box=>box.checked=selected.has(clips[box.dataset.select]));batch()}}
+document.onclick=event=>{
+ const button=event.target.closest('button,a');if(!button||button.closest('dialog'))return
+ const data=button.dataset
+ if(data.clip)return choose(clips[data.clip]);if(data.filter){filter=data.filter;choose(visible()[0]);document.querySelector(`[data-filter="${filter}"]`).focus({preventScroll:true});return}
+ if(data.time){position=Number(data.time);sync();return}if(data.rate){current.rating=current.rating===Number(data.rate)?0:Number(data.rate);render();return}
+ switch(button.id){
+ case 'reset':state.value='Full batch';state.onchange();break
+ case 'clear':selected.clear();rail();break
+ case 'retry':remake(available().filter(clip=>clip.status==='Failed'));break
+ case 'bulk':download([...selected].filter(clip=>clip.status==='Ready').length);break
+ case 'schedule':if(location.protocol==='file:'){event.preventDefault();ask('Schedule selected',`<p>${[...selected].filter(clip=>clip.status==='Ready').map(clip=>clip.title).join(' · ')}</p><p>In the app, this opens /dashboard?tab=calendar. No posts were scheduled.</p>`)}break
+ case 'approve':{const approved=current;approved.status='Ready';if(filter==='Needs review')choose(visible()[0]);else render();download(1);break}
+ case 'remake':remake([current]);break
+ case 'edit':ask('Edit in studio',`<p>${current.title} at ${clock(position)}</p><p>In the app, the editor opens paused at this frame. Sample clips stay in this preview.</p>`);break
+ case 'like':case 'dislike':vote(button.id);break
+ case 'prev':step(-1);break
+ case 'next':step(1);break
+ case 'play':case 'screen':toggle();break
+ case 'clean':case 'edited':edited=button.id==='edited';render();break
+ case 'safe':safe=!safe;render();break
+ }
+}
+document.onkeydown=event=>{
+ if(modal.open||event.repeat||event.altKey||event.ctrlKey||event.metaKey||event.target.closest('input,select,textarea,[contenteditable]')||get('batch').hidden)return
+ if(event.key.toLowerCase()==='j')step(-1);else if(event.key.toLowerCase()==='k')step(1);else if(playable()&&/^[1-5]$/.test(event.key))get('rate'+event.key).click();else if(event.code==='Space'&&!event.target.closest('button,a')&&playable()){event.preventDefault();toggle()}
+}
+render()
+</script>
+</html>

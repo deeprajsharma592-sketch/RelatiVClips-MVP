@@ -1,0 +1,9 @@
+{
+	email admin@relativclips.com
+}
+
+# Public API only. The frontend stays on Vercel.
+api.relativclips.com {
+	encode zstd gzip
+	reverse_proxy backend:9000
+}

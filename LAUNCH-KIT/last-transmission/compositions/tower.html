@@ -1,0 +1,347 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Bebas Neue";
+      src: url("assets/fonts/BebasNeue-Regular.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter Bold";
+      src: url("assets/fonts/Inter-Bold.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0a1220;
+      color: #f2e7ca;
+      font-family: "Inter Bold", sans-serif;
+    }
+    #cam {
+      position: absolute;
+      inset: 0;
+      transform-origin: 50% 54%;
+      will-change: transform;
+    }
+    #space {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #wash {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 18, 32, 0.22);
+    }
+    #planet {
+      position: absolute;
+      left: -560px;
+      top: 660px;
+      width: 3040px;
+      height: 3040px;
+      border-radius: 50%;
+      background-color: #79bfc9;
+      background-image: radial-gradient(circle, rgba(16, 20, 25, 0.2) 2.2px, transparent 2.7px);
+      background-size: 16px 16px;
+      border-top: 10px solid #f2e7ca;
+      box-shadow: inset 0 80px 0 rgba(242, 231, 202, 0.3);
+    }
+    .cloud {
+      position: absolute;
+      background: #f2e7ca;
+      border: 6px solid #101419;
+      border-bottom: none;
+      border-radius: 50% 50% 0 0;
+    }
+    .cloud .lump {
+      position: absolute;
+      bottom: 0;
+      background: #f2e7ca;
+      border: 6px solid #101419;
+      border-bottom: none;
+      border-radius: 50% 50% 0 0;
+    }
+    #cloud-back-1 {
+      left: -180px;
+      top: 690px;
+      width: 760px;
+      height: 190px;
+    }
+    #cloud-back-1 .lump {
+      left: 120px;
+      bottom: 0;
+      width: 300px;
+      height: 150px;
+    }
+    #cloud-back-2 {
+      left: 900px;
+      top: 650px;
+      width: 980px;
+      height: 210px;
+    }
+    #cloud-back-2 .lump {
+      left: 240px;
+      bottom: 0;
+      width: 360px;
+      height: 160px;
+    }
+    #cloud-back-3 {
+      left: 1620px;
+      top: 710px;
+      width: 620px;
+      height: 170px;
+    }
+    #cloud-mid-1 {
+      left: 180px;
+      top: 820px;
+      width: 720px;
+      height: 220px;
+    }
+    #cloud-mid-1 .lump {
+      left: 210px;
+      bottom: 0;
+      width: 320px;
+      height: 140px;
+    }
+    #cloud-mid-2 {
+      left: 1180px;
+      top: 790px;
+      width: 820px;
+      height: 230px;
+    }
+    #cloud-mid-2 .lump {
+      left: 120px;
+      bottom: 0;
+      width: 340px;
+      height: 150px;
+    }
+    #cloud-front-1 {
+      left: -120px;
+      top: 940px;
+      width: 1120px;
+      height: 200px;
+      border-top-width: 7px;
+    }
+    #cloud-front-2 {
+      left: 860px;
+      top: 960px;
+      width: 1180px;
+      height: 190px;
+      border-top-width: 7px;
+    }
+    #tower {
+      position: absolute;
+      left: 748px;
+      top: 142px;
+      height: 872px;
+      z-index: 3;
+    }
+    #signal {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 5;
+      pointer-events: none;
+    }
+    #signal-path {
+      fill: none;
+      stroke: #ffcc00;
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-dasharray: 20 14;
+    }
+    .arc {
+      position: absolute;
+      left: 934px;
+      top: 148px;
+      width: 160px;
+      height: 160px;
+      margin: -80px 0 0 -80px;
+      border-radius: 50%;
+      border: 4px solid #ffcc00;
+      opacity: 0;
+    }
+    .line {
+      position: absolute;
+      left: 92px;
+      font-family: "Bebas Neue", sans-serif;
+      line-height: 0.92;
+      letter-spacing: 0.02em;
+      text-shadow: 10px 10px 0 rgba(16, 20, 25, 0.5);
+    }
+    .line .accent {
+      color: #ffcc00;
+    }
+    #line-1 {
+      top: 106px;
+      font-size: 116px;
+    }
+    #line-2 {
+      top: 106px;
+      font-size: 86px;
+      max-width: 740px;
+    }
+    .kicker {
+      position: absolute;
+      left: 96px;
+      top: 70px;
+      font-size: 18px;
+      letter-spacing: 0.2em;
+      color: rgba(242, 231, 202, 0.72);
+    }
+    #sign {
+      position: absolute;
+      left: 138px;
+      top: 844px;
+      z-index: 6;
+      width: 330px;
+      height: 78px;
+      background: #d8c69e;
+      border: 5px solid #101419;
+      border-radius: 5px;
+      box-shadow: 10px 12px 0 rgba(16, 20, 25, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      color: #101419;
+      font-size: 17px;
+      letter-spacing: 0.16em;
+      transform: rotate(-2deg);
+    }
+    #sign b {
+      font-family: "Bebas Neue", sans-serif;
+      font-weight: 400;
+      font-size: 40px;
+      letter-spacing: 0.08em;
+    }
+    #sign:before {
+      content: "";
+      position: absolute;
+      left: 34px;
+      top: -46px;
+      width: 4px;
+      height: 46px;
+      background: #101419;
+    }
+    #sign:after {
+      content: "";
+      position: absolute;
+      right: 54px;
+      top: -34px;
+      width: 4px;
+      height: 34px;
+      background: #101419;
+    }
+    #flood {
+      position: absolute;
+      left: 960px;
+      top: 600px;
+      width: 120px;
+      height: 120px;
+      margin: -60px 0 0 -60px;
+      border-radius: 50%;
+      background: #91dbd7;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 9;
+    }
+    #white-in {
+      position: absolute;
+      inset: 0;
+      background: #f2e7ca;
+      opacity: 1;
+      pointer-events: none;
+      z-index: 10;
+    }
+  </style>
+
+  <div id="root" data-composition-id="tower" data-width="1920" data-height="1080">
+    <div id="cam">
+      <img id="space" src="assets/space-16x9.jpg" alt="" />
+      <div id="wash"></div>
+      <div id="planet"></div>
+
+      <div id="cloud-back-1" class="cloud"><div class="lump"></div></div>
+      <div id="cloud-back-2" class="cloud"><div class="lump"></div></div>
+      <div id="cloud-back-3" class="cloud"></div>
+
+      <img id="tower" src="assets/studio-tower.png" alt="The RelatiV Studio Tower rising through clouds" />
+      <div class="arc" id="arc-1"></div>
+      <div class="arc" id="arc-2"></div>
+      <div class="arc" id="arc-3"></div>
+
+      <svg id="signal" viewBox="0 0 1920 1080">
+        <path id="signal-path" d="M -40 330 C 300 300, 560 210, 920 168" />
+      </svg>
+
+      <div id="cloud-mid-1" class="cloud"><div class="lump"></div></div>
+      <div id="cloud-mid-2" class="cloud"><div class="lump"></div></div>
+      <div id="cloud-front-1" class="cloud"></div>
+      <div id="cloud-front-2" class="cloud"></div>
+
+      <div id="sign" data-layout-ignore>EDIT BAY <b>01</b></div>
+
+      <div class="kicker" data-layout-ignore>SIGNAL LOCKED / SOUTH ATLANTIC</div>
+      <div id="line-1" class="line clip" data-start="0.9" data-duration="2" data-track-index="1">
+        IT CAME<br /><span class="accent">HOME.</span>
+      </div>
+      <div id="line-2" class="line clip" data-start="2.0" data-duration="2" data-track-index="1">
+        WHERE THE CUT<br />GETS MADE.
+      </div>
+      <div id="flood"></div>
+      <div id="white-in"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var tl = gsap.timeline({ paused: true });
+
+      gsap.set("#tower", { y: 260, opacity: 1 });
+      gsap.set("#line-1", { opacity: 0 });
+      gsap.set("#line-2", { opacity: 0 });
+      gsap.set("#arc-1", { scale: 0.4, opacity: 0 });
+      gsap.set("#arc-2", { scale: 0.4, opacity: 0 });
+      gsap.set("#arc-3", { scale: 0.4, opacity: 0 });
+
+      tl.to("#white-in", { opacity: 0, duration: 0.45, ease: "power2.inOut" }, 0);
+      tl.to("#tower", { y: 0, duration: 1.25, ease: "power3.out" }, 0.1);
+      tl.fromTo("#cloud-front-1", { x: -30 }, { x: 18, duration: 4, ease: "none" }, 0);
+      tl.fromTo("#cloud-front-2", { x: 24 }, { x: -20, duration: 4, ease: "none" }, 0);
+      tl.fromTo("#cloud-mid-1", { x: 12 }, { x: -22, duration: 4, ease: "none" }, 0);
+      tl.fromTo("#cloud-mid-2", { x: -18 }, { x: 26, duration: 4, ease: "none" }, 0);
+      tl.fromTo("#cloud-back-2", { x: -10 }, { x: 14, duration: 4, ease: "none" }, 0);
+
+      tl.fromTo("#signal-path", { strokeDashoffset: 520 }, { strokeDashoffset: 0, duration: 1.05, ease: "power2.inOut" }, 0.75);
+      tl.fromTo("#arc-1", { scale: 0.4, opacity: 0.85 }, { scale: 1.6, opacity: 0, duration: 0.9, ease: "power2.out" }, 1.35);
+      tl.fromTo("#arc-2", { scale: 0.4, opacity: 0.85 }, { scale: 1.6, opacity: 0, duration: 0.9, ease: "power2.out" }, 1.65);
+      tl.fromTo("#arc-3", { scale: 0.4, opacity: 0.85 }, { scale: 1.6, opacity: 0, duration: 0.9, ease: "power2.out" }, 1.95);
+
+      tl.to("#line-1", { opacity: 1, duration: 0.3, ease: "expo.out" }, 0.95);
+      tl.to("#line-1", { opacity: 0, duration: 0.16, ease: "power2.in" }, 1.92);
+      tl.to("#line-2", { opacity: 1, duration: 0.3, ease: "expo.out" }, 2.02);
+      tl.to("#line-2", { opacity: 0, duration: 0.16, ease: "power2.in" }, 3.55);
+
+      tl.to("#cam", { scale: 1.06, y: -10, duration: 2.4, ease: "power2.inOut" }, 0.2);
+      tl.to("#cam", { scale: 2.05, y: 210, duration: 0.95, ease: "power2.in" }, 2.95);
+      tl.to("#flood", { opacity: 1, scale: 9, duration: 0.45, ease: "power2.in" }, 3.6);
+
+      tl.seek(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["tower"] = tl;
+    })();
+  </script>
+</template>

@@ -1,0 +1,508 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Bebas Neue";
+      src: url("assets/fonts/BebasNeue-Regular.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter Bold";
+      src: url("assets/fonts/Inter-Bold.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter ExtraBold";
+      src: url("assets/fonts/Inter-ExtraBold.woff2") format("woff2");
+      font-weight: 800;
+      font-display: block;
+    }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #f2e7ca;
+      color: #101419;
+      font-family: "Inter Bold", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    #paper {
+      position: absolute;
+      inset: 0;
+      background-color: #f2e7ca;
+      background-image: radial-gradient(circle, rgba(16, 20, 25, 0.1) 1.1px, transparent 1.5px);
+      background-size: 18px 18px;
+      opacity: 0.55;
+    }
+    #rule {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 118px;
+      height: 5px;
+      background: #101419;
+      opacity: 0.12;
+    }
+
+    /* receipt */
+    #slot {
+      position: absolute;
+      left: 96px;
+      top: 46px;
+      width: 632px;
+      height: 42px;
+      background: #d8c69e;
+      border: 6px solid #101419;
+      border-radius: 6px;
+      box-shadow: 12px 13px 0 rgba(16, 20, 25, 0.18);
+      z-index: 4;
+    }
+    #slot:before {
+      content: "";
+      position: absolute;
+      left: 34px;
+      top: 10px;
+      width: 564px;
+      height: 12px;
+      background: #101419;
+      border-radius: 6px;
+    }
+    #slot-label {
+      position: absolute;
+      left: 96px;
+      top: 96px;
+      width: 632px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      letter-spacing: 0.18em;
+      opacity: 0.65;
+      z-index: 4;
+    }
+    #receipt {
+      position: absolute;
+      left: 112px;
+      top: 128px;
+      width: 600px;
+      height: 892px;
+      background: #f7efd8;
+      border: 5px solid #101419;
+      box-shadow: 18px 20px 0 rgba(16, 20, 25, 0.2);
+      z-index: 3;
+      padding: 26px 28px;
+      clip-path: polygon(
+        0 0,
+        100% 0,
+        100% 96.5%,
+        95% 98.5%,
+        90% 96.5%,
+        85% 98.5%,
+        80% 96.5%,
+        75% 98.5%,
+        70% 96.5%,
+        65% 98.5%,
+        60% 96.5%,
+        55% 98.5%,
+        50% 96.5%,
+        45% 98.5%,
+        40% 96.5%,
+        35% 98.5%,
+        30% 96.5%,
+        25% 98.5%,
+        20% 96.5%,
+        15% 98.5%,
+        10% 96.5%,
+        5% 98.5%,
+        0 96.5%
+      );
+    }
+    #receipt .head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      border-bottom: 4px solid #101419;
+      padding-bottom: 12px;
+    }
+    #receipt .head b {
+      font-family: "Bebas Neue", sans-serif;
+      font-weight: 400;
+      font-size: 36px;
+      letter-spacing: 0.05em;
+    }
+    #receipt .head span {
+      font-size: 12px;
+      letter-spacing: 0.18em;
+      opacity: 0.65;
+    }
+    .tier {
+      position: relative;
+      min-height: 216px;
+      padding: 20px 0 16px;
+      border-bottom: 3px dashed rgba(16, 20, 25, 0.45);
+    }
+    .tier:last-of-type {
+      border-bottom: none;
+    }
+    .tier .num {
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 126px;
+      line-height: 0.78;
+      letter-spacing: 0.01em;
+    }
+    .tier .unit {
+      position: absolute;
+      left: 0;
+      top: 132px;
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      opacity: 0.7;
+    }
+    .tier .price {
+      position: absolute;
+      right: 0;
+      top: 24px;
+      text-align: right;
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 78px;
+      line-height: 0.9;
+    }
+    .tier .price small {
+      display: block;
+      font-family: "Inter Bold", sans-serif;
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      margin-top: 4px;
+    }
+    .tier .stamp {
+      position: absolute;
+      right: 6px;
+      bottom: 18px;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: #d96f32;
+      border: 3px solid #d96f32;
+      padding: 3px 8px;
+      transform: rotate(-4deg);
+      opacity: 0;
+    }
+    #receipt .barcode {
+      position: absolute;
+      left: 28px;
+      bottom: 30px;
+      width: 544px;
+      height: 34px;
+      background: repeating-linear-gradient(
+        90deg,
+        #101419 0 4px,
+        transparent 4px 8px,
+        #101419 8px 10px,
+        transparent 10px 16px,
+        #101419 16px 17px,
+        transparent 17px 24px
+      );
+      opacity: 0.75;
+    }
+
+    /* copy */
+    #pricing-copy {
+      position: absolute;
+      left: 812px;
+      top: 246px;
+      width: 1000px;
+    }
+    .kicker {
+      font-size: 16px;
+      letter-spacing: 0.2em;
+      opacity: 0.65;
+      margin-bottom: 18px;
+    }
+    #headline {
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 146px;
+      line-height: 0.84;
+      letter-spacing: 0.015em;
+    }
+    #headline .w {
+      display: inline-block;
+      will-change: transform, filter, opacity;
+    }
+    #subline {
+      margin-top: 26px;
+      font-size: 29px;
+      line-height: 1.35;
+      letter-spacing: 0.005em;
+      max-width: 900px;
+      opacity: 0.82;
+    }
+    #subline b {
+      font-family: "Inter ExtraBold", sans-serif;
+      font-weight: 800;
+    }
+
+    /* claim */
+    #claim {
+      position: absolute;
+      left: 110px;
+      top: 206px;
+      width: 1600px;
+    }
+    #claim .kicker {
+      margin-bottom: 20px;
+    }
+    #claim-1,
+    #claim-2 {
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 190px;
+      line-height: 0.82;
+      letter-spacing: 0.012em;
+      position: relative;
+      display: block;
+    }
+    #claim-2 {
+      margin-top: 4px;
+    }
+    #marker {
+      position: absolute;
+      left: -12px;
+      top: 118px;
+      width: 480px;
+      height: 106px;
+      background: #ffcc00;
+      transform-origin: 0 50%;
+      z-index: 0;
+    }
+
+    /* end lockup */
+    #plate {
+      position: absolute;
+      left: 560px;
+      top: 300px;
+      width: 800px;
+      height: 330px;
+      background: #101419;
+      border: 6px solid #101419;
+      border-radius: 10px;
+      box-shadow: 20px 22px 0 rgba(16, 20, 25, 0.22);
+      z-index: 4;
+      opacity: 0;
+    }
+    #lockup {
+      position: absolute;
+      left: 596px;
+      top: 332px;
+      width: 730px;
+      height: 240px;
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      z-index: 5;
+      opacity: 0;
+    }
+    #mark {
+      width: 330px;
+      height: 179px;
+      flex: none;
+    }
+    #mark rect {
+      transform-box: fill-box;
+      transform-origin: 50% 100%;
+    }
+    #mark path {
+      transform-box: fill-box;
+      transform-origin: 50% 50%;
+    }
+    #word {
+      font-family: "Inter ExtraBold", sans-serif;
+      font-weight: 800;
+      font-size: 104px;
+      letter-spacing: -0.045em;
+      color: #f2e7ca;
+      line-height: 1;
+      clip-path: inset(0 100% 0 0);
+    }
+    #cta {
+      position: absolute;
+      left: 596px;
+      top: 640px;
+      width: 700px;
+      height: 92px;
+      background: #101419;
+      border: 5px solid #101419;
+      border-radius: 10px;
+      color: #f2e7ca;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      font-size: 30px;
+      letter-spacing: 0.01em;
+      box-shadow: 12px 13px 0 rgba(16, 20, 25, 0.2);
+      z-index: 5;
+      opacity: 0;
+    }
+    #cta .arrow {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #ffcc00;
+      color: #101419;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      line-height: 1;
+    }
+    #foot {
+      position: absolute;
+      left: 596px;
+      top: 760px;
+      width: 700px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      letter-spacing: 0.18em;
+      opacity: 0;
+      z-index: 5;
+    }
+    #tear {
+      position: absolute;
+      inset: 0;
+      background: #f2e7ca;
+      opacity: 1;
+      z-index: 30;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="endcard" data-width="1920" data-height="1080">
+    <div id="paper"></div>
+    <div id="rule"></div>
+
+    <div id="slot"></div>
+    <div id="slot-label" data-layout-ignore><span>RATE CARD / MONTHLY</span><span>NO MINUTE MATH</span></div>
+    <div id="receipt">
+      <div class="head"><b>RELATIV / CLIP PLANS</b><span data-layout-ignore>USD / MO</span></div>
+      <div class="tier">
+        <div class="num">100</div>
+        <div class="unit" data-layout-ignore>BASE CLIPS / MONTH</div>
+        <div class="price">$7.99<small data-layout-ignore>PER MONTH</small></div>
+        <div class="stamp" data-layout-ignore>DELIVERED</div>
+      </div>
+      <div class="tier">
+        <div class="num">300</div>
+        <div class="unit" data-layout-ignore>BASE CLIPS / MONTH</div>
+        <div class="price">$14.99<small data-layout-ignore>PER MONTH</small></div>
+        <div class="stamp" data-layout-ignore>DELIVERED</div>
+      </div>
+      <div class="tier">
+        <div class="num">1,000</div>
+        <div class="unit" data-layout-ignore>BASE CLIPS / MONTH</div>
+        <div class="price">$29.99<small data-layout-ignore>PER MONTH</small></div>
+        <div class="stamp" data-layout-ignore>DELIVERED</div>
+      </div>
+      <div class="barcode"></div>
+    </div>
+
+    <div id="pricing-copy">
+      <div class="kicker" data-layout-ignore>SIMPLE PRICING / DELIVERED CLIPS</div>
+      <div id="headline"><span class="w">CLIPS,</span><br /><span class="w">NOT MINUTES.</span></div>
+      <div id="subline">Delivered clips a month. Failed jobs refund.</div>
+    </div>
+
+    <div id="claim">
+      <div class="kicker" data-layout-ignore>AFTER THE ARC / AFTER THE TASTE</div>
+      <span id="claim-1">YOUR <span style="position: relative; display: inline-block; isolation: isolate"><span style="position: relative; z-index: 2">TASTE</span><span id="marker"></span></span></span>
+      <span id="claim-2">COMES FIRST.</span>
+    </div>
+
+    <div id="plate"></div>
+    <div id="lockup">
+      <svg id="mark" viewBox="0 0 192 104" fill="none" aria-label="RelatiV mark">
+        <rect id="bar-1" x="6" y="39" width="14" height="26" rx="7" fill="#FFCC00" />
+        <rect id="bar-2" x="32" y="27" width="14" height="50" rx="7" fill="#FFCC00" />
+        <rect id="bar-3" x="58" y="8" width="14" height="88" rx="7" fill="#FFCC00" />
+        <rect id="bar-4" x="84" y="26" width="14" height="52" rx="7" fill="#FFCC00" />
+        <rect id="bar-5" x="110" y="34" width="14" height="36" rx="7" fill="#FFCC00" />
+        <path
+          id="play"
+          d="M148 14.2c-4.5-3-10.6.2-10.6 5.6v64.4c0 5.4 6.1 8.6 10.6 5.6l36.5-26.2a14 14 0 0 0 0-23.2L148 14.2Z"
+          fill="#FFCC00"
+        />
+      </svg>
+      <div id="word">RelatiV</div>
+    </div>
+    <div id="cta">Get clips at <b data-var-text="cta-url">relativclips.com</b><span class="arrow">→</span></div>
+    <div id="foot" data-layout-ignore><span>100 / 300 / 1,000 CLIPS</span><span>YOUR TASTE COMES FIRST</span></div>
+
+    <div id="tear"></div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var tl = gsap.timeline({ paused: true });
+
+      gsap.set("#receipt", { y: -980 });
+      gsap.set("#headline .w", { opacity: 0, filter: "blur(8px)", y: 14 });
+      gsap.set("#subline", { opacity: 0, y: 16 });
+      gsap.set("#claim", { opacity: 0 });
+      gsap.set("#claim-1", { opacity: 0, filter: "blur(10px)", y: 20 });
+      gsap.set("#claim-2", { opacity: 0, filter: "blur(10px)", y: 20 });
+      gsap.set("#marker", { scaleX: 0 });
+      gsap.set("#plate", { opacity: 0, y: 40 });
+      gsap.set("#lockup", { opacity: 0 });
+      gsap.set("#mark rect", { scaleY: 0.06 });
+      gsap.set("#play", { clipPath: "inset(0 100% 0 0)" });
+      gsap.set("#word", { clipPath: "inset(0 100% 0 0)" });
+      gsap.set("#cta", { opacity: 0, y: 18 });
+      gsap.set("#foot", { opacity: 0 });
+      gsap.set(".tier .stamp", { opacity: 0, scale: 1.3 });
+      gsap.set("#tear", { opacity: 0 });
+
+      tl.to("#tear", { opacity: 0, duration: 0.28, ease: "power2.inOut" }, 0);
+
+      // receipt feeds from the slot
+      tl.to("#receipt", { y: 0, duration: 1.35, ease: "power3.out" }, 0.2);
+      tl.fromTo(".tier .stamp", { opacity: 0, scale: 1.3 }, { opacity: 1, scale: 1, duration: 0.14, ease: "power4.out", stagger: 0.28 }, 0.95);
+
+      // pricing copy lands word by word
+      tl.to("#headline .w", { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.3, ease: "expo.out", stagger: 0.09 }, 0.55);
+      tl.to("#subline", { opacity: 1, y: 0, duration: 0.35, ease: "expo.out" }, 0.95);
+
+      // tear the receipt away
+      tl.to(["#receipt", "#slot", "#slot-label", "#rule"], { opacity: 0, duration: 0.4, ease: "power2.in" }, 3.6);
+      tl.to("#receipt", { y: 40, rotate: 1.5, duration: 0.4, ease: "power2.in" }, 3.6);
+      tl.to("#pricing-copy", { opacity: 0, filter: "blur(6px)", duration: 0.2, ease: "power2.in" }, 3.5);
+
+      // claim
+      tl.to("#claim", { opacity: 1, duration: 0.05 }, 3.75);
+      tl.to("#claim-1", { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.34, ease: "expo.out" }, 3.77);
+      tl.to("#claim-2", { opacity: 1, filter: "blur(0px)", y: 0, duration: 0.34, ease: "expo.out" }, 3.97);
+      tl.to("#marker", { scaleX: 1, duration: 0.35, ease: "power3.inOut" }, 4.11);
+      tl.to("#claim", { opacity: 0, y: -24, duration: 0.28, ease: "power2.in" }, 5.65);
+
+      // mark lockup
+      tl.to("#plate", { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, 5.78);
+      tl.to("#lockup", { opacity: 1, duration: 0.05 }, 5.8);
+      tl.to("#mark rect", { scaleY: 1, duration: 0.55, ease: "back.out(1.6)", stagger: 0.06 }, 5.86);
+      tl.to("#play", { clipPath: "inset(0 0% 0 0)", duration: 0.35, ease: "power3.out" }, 6.26);
+      tl.to("#word", { clipPath: "inset(0 0% 0 0)", duration: 0.45, ease: "power3.inOut" }, 6.36);
+      tl.to("#cta", { opacity: 1, y: 0, duration: 0.35, ease: "expo.out" }, 6.63);
+      tl.to("#foot", { opacity: 0.55, duration: 0.35 }, 6.78);
+
+      // a real press on the CTA
+      tl.to("#cta", { scale: 0.968, duration: 0.08, ease: "power2.in" }, 7.1);
+      tl.to("#cta", { scale: 1, duration: 0.2, ease: "back.out(2)" }, 7.18);
+
+      tl.seek(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["endcard"] = tl;
+    })();
+  </script>
+</template>

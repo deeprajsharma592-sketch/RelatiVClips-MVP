@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"properties":{"start":{"type":"number","minimum":1.5},"color":{"enum":["green","red"]}},"required":["start","color"]}

@@ -211,52 +211,84 @@ class RunPodWhisperProvider(TranscriptionProvider):
         )
 
     def _result_to_transcript(self, runpod_result: dict, task_id: str) -> dict:
-        """Normalize whatever shape the RunPod worker returns into our standard
-        transcript dict: {segments, language, duration_s, task_id, source}.
+        """Validate and normalize the worker's timed transcript.
 
-        Worker output shapes vary by handler. We try the common patterns:
-          - {"output": {"text": "..."}}
-          - {"output": {"segments": [...]}}
-          - {"output": "..."} (raw text)
-          - {"output": {"transcription": "...", "segments": [...]}}
+        A plain-text or malformed response must fail explicitly: fabricating
+        zero-duration segments silently destroys caption sync downstream.
         """
-        output = runpod_result.get("output", {})
+        import math
+
+        output = runpod_result.get("output")
+        if not isinstance(output, dict):
+            raise ValueError("RunPod output must be an object with timed segments")
+
+        raw_segments = output.get("segments")
+        if not isinstance(raw_segments, list) or not raw_segments:
+            raise ValueError("RunPod output has no timed segments")
+
         segments: list[dict] = []
-        text: str = ""
+        previous_start: float | None = None
 
-        if isinstance(output, str):
-            text = output
-        elif isinstance(output, dict):
-            # segments-first
-            if "segments" in output and isinstance(output["segments"], list):
-                for i, s in enumerate(output["segments"]):
-                    if not isinstance(s, dict):
-                        continue
-                    seg = {
-                        "start": float(s.get("start", 0)),
-                        "end": float(s.get("end", s.get("start", 0))),
-                        "text": (s.get("text", "")).strip(),
-                    }
-                    if seg["text"]:
-                        segments.append(seg)
-            # plain text fallback
-            text = (
-                output.get("text")
-                or output.get("transcription")
-                or output.get("transcript")
-                or ""
-            )
-            if isinstance(text, list):
-                text = " ".join(str(t) for t in text)
-        # If we have text but no segments, synthesize one segment per line
-        if text and not segments:
-            for line in (ln.strip() for ln in text.splitlines() if ln.strip()):
-                segments.append({"start": 0.0, "end": 0.0, "text": line})
+        for raw in raw_segments:
+            if not isinstance(raw, dict):
+                raise ValueError("RunPod segment is not an object")
 
-        duration = max((s["end"] for s in segments), default=0.0)
+            start = raw.get("start")
+            end = raw.get("end")
+            for value in (start, end):
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                ):
+                    raise ValueError("RunPod segment has a non-finite timestamp")
+            start = float(start)
+            end = float(end)
+            if start < 0 or end <= start:
+                raise ValueError("RunPod segment has an invalid interval")
+            if previous_start is not None and start < previous_start:
+                raise ValueError("RunPod segments are unordered")
+            previous_start = start
+
+            text = str(raw.get("text") or "").strip()
+            if not text:
+                raise ValueError("RunPod segment has no text")
+
+            segment: dict = {"start": start, "end": end, "text": text}
+
+            words = raw.get("words")
+            if words is not None:
+                if not isinstance(words, list):
+                    raise ValueError("RunPod segment words must be a list")
+                clean_words: list[dict] = []
+                for word in words:
+                    if not isinstance(word, dict):
+                        raise ValueError("RunPod word is not an object")
+                    word_start = word.get("start")
+                    word_end = word.get("end")
+                    for value in (word_start, word_end):
+                        if (
+                            isinstance(value, bool)
+                            or not isinstance(value, (int, float))
+                            or not math.isfinite(value)
+                        ):
+                            raise ValueError("RunPod word has a non-finite timestamp")
+                    if float(word_start) < start - 0.05 or float(word_end) > end + 0.05:
+                        raise ValueError("RunPod word timing is outside its segment")
+                    clean_words.append(dict(word))
+                segment["words"] = clean_words
+
+            segments.append(segment)
+
+        language = (
+            output.get("language")
+            or runpod_result.get("language")
+            or "en"
+        )
+        duration = round(max(segment["end"] for segment in segments), 2)
         return {
-            "language": runpod_result.get("language", "en"),
-            "duration_s": round(duration, 2),
+            "language": str(language),
+            "duration_s": duration,
             "segments": segments,
             "task_id": task_id,
             "source": "runpod",
@@ -309,10 +341,59 @@ _PROVIDERS = {
 }
 
 
+class FallbackWhisperProvider(TranscriptionProvider):
+    """Try RunPod first; fall back to local Whisper on failure.
+
+    `auto` previously chose RunPod at construction time but had no runtime
+    fallback: a cold endpoint, timeout, or bad response failed the job.
+    """
+    name = "auto"
+
+    def __init__(self, primary: TranscriptionProvider, fallback: TranscriptionProvider) -> None:
+        self.primary = primary
+        self.fallback = fallback
+
+    def available(self) -> bool:
+        return self.primary.available() or self.fallback.available()
+
+    def transcribe(
+        self,
+        audio_path: str,
+        task_id: str,
+        progress: ProgressCallback = None,
+    ) -> dict:
+        try:
+            return self.primary.transcribe(audio_path, task_id, progress)
+        except Exception as exc:
+            log.warning(
+                "Transcription: %s failed (%s); falling back to %s",
+                self.primary.name,
+                exc,
+                self.fallback.name,
+            )
+            if progress:
+                progress(f"{self.primary.name} unavailable; using local Whisper")
+            return self.fallback.transcribe(audio_path, task_id, progress)
+
+
+def _runpod_endpoint_id() -> str:
+    """Resolve the endpoint id from either the id or the full /run URL."""
+    endpoint_id = os.environ.get("RUNPOD_WHISPER_ENDPOINT_ID", "").strip()
+    if endpoint_id:
+        return endpoint_id
+    url = os.environ.get("RUNPOD_ENDPOINT_URL", "").strip()
+    if not url:
+        return ""
+    parts = url.rstrip("/").split("/")
+    if len(parts) >= 2 and parts[-1] == "run":
+        return parts[-2]
+    return parts[-1] if parts else ""
+
+
 def _build_runpod() -> RunPodWhisperProvider:
     return RunPodWhisperProvider(
         api_key=os.environ.get("RUNPOD_API_KEY", ""),
-        endpoint_id=os.environ.get("RUNPOD_WHISPER_ENDPOINT_ID", ""),
+        endpoint_id=_runpod_endpoint_id(),
         model=os.environ.get("RUNPOD_WHISPER_MODEL", "turbo"),
     )
 
@@ -344,8 +425,8 @@ def select_transcription_provider() -> TranscriptionProvider:
     # auto
     runpod = _build_runpod()
     if runpod.available():
-        log.info(f"Transcription: runpod (auto-selected, model={runpod.model})")
-        return runpod
+        log.info(f"Transcription: runpod (auto-selected, model={runpod.model}) with local fallback")
+        return FallbackWhisperProvider(runpod, LocalWhisperProvider())
     log.info("Transcription: local (auto-selected, no RunPod creds)")
     return LocalWhisperProvider()
 

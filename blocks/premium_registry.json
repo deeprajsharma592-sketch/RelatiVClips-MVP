@@ -1,0 +1,13 @@
+{
+  "opening": {
+    "flash_fast": {"component":"opening","duration":0.19,"sfx":"open/impact.wav"},
+    "flash_slow": {"component":"opening","duration":0.6,"sfx":"open/riser.wav"},
+    "zoom_in": {"component":"opening","duration":0.4,"sfx":"open/whoosh_in.wav"},
+    "zoom_out": {"component":"opening","duration":0.5,"sfx":"open/whoosh_out.wav"},
+    "none": {"component":"opening","duration":0,"sfx":null}
+  },
+  "color_layers": {
+    "green": {"component":"color_layer","sfx":"positive/chime.wav"},
+    "red": {"component":"color_layer","sfx":"negative/thud.wav"}
+  }
+}
