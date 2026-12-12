@@ -9,9 +9,9 @@ import styles from "./FeatureSection.module.css";
 const figtree = Figtree({ subsets: ["latin"], display: "swap" });
 const media = "/feature-demos";
 const clips = [
-  { title: "A different perspective", time: "04:12", start: "14%", width: "12%", id: "perspective" },
-  { title: "The turning point", time: "12:47", start: "40%", width: "14%", id: "turning-point" },
-  { title: "One last thought", time: "23:06", start: "75%", width: "14%", id: "last-thought" },
+  { title: "The arrival", time: "00:30", start: "1.2%", width: "10%", id: "togi-1" },
+  { title: "The walkthrough", time: "25:00", start: "62%", width: "14%", id: "togi-2" },
+  { title: "The last word", time: "38:00", start: "94.5%", width: "5%", id: "togi-3" },
 ];
 
 function FeatureCard({ title, copy, children }: { title: string; copy: ReactNode; children: ReactNode }) {
@@ -40,8 +40,8 @@ function Timeline() {
   return (
     <div className={styles.discovery} aria-hidden="true">
       <div className={`${styles.panel} ${styles.timeline}`}>
-        <div className={styles.toolbar}><span><Film size={13} /> Source timeline</span><span>32:00</span></div>
-        <div className={styles.ruler}><span>00:00</span><span>08:00</span><span>16:00</span><span>24:00</span><span>32:00</span></div>
+        <div className={styles.toolbar}><span><Film size={13} /> Source timeline</span><span>40:07</span></div>
+        <div className={styles.ruler}><span>00:00</span><span>10:00</span><span>20:00</span><span>30:00</span><span>40:00</span></div>
         <div className={styles.track}>
           <div className={styles.waveform}>
             {Array.from({ length: 76 }, (_, index) => (
@@ -67,29 +67,24 @@ function Timeline() {
 }
 
 function Framing() {
-  const [speaker, setSpeaker] = useState<number | null>(null);
-
   return (
-    <div className={styles.framing} data-speaker={speaker ?? "auto"}>
+    <div className={styles.framing}>
       <div className={`${styles.panel} ${styles.source}`}>
         <div className={styles.toolbar}><span>Original</span><span>16:9</span></div>
         <div className={styles.wideShot}>
-          <Image src={`${media}/podcast.webp`} alt="Two podcast guests with microphones" width={1920} height={1080} unoptimized />
+          <Image src={`${media}/togi-source.webp`} alt="Togi in a wide house-tour room, before vertical reframing" width={1280} height={720} unoptimized />
           <span className={styles.cropBox} aria-hidden="true"><i /><i /><i /><i /></span>
         </div>
-        <div className={styles.speakerButtons} role="group" aria-label="Choose a speaker to frame">
-          {[0, 1].map((index) => (
-            <button key={index} type="button" aria-pressed={speaker === index} onClick={() => setSpeaker(index)}>
-              Speaker {index + 1}
-            </button>
-          ))}
-        </div>
+        <p className={styles.frameStatus}>
+          <span className={styles.trackingDot} aria-hidden="true" />
+          Subject tracked · 9:16
+        </p>
       </div>
       <ArrowRight className={styles.frameArrow} size={16} aria-hidden="true" />
       <div className={`${styles.panel} ${styles.vertical}`}>
         <div className={styles.toolbar}><span>9:16</span><span className={styles.trackingDot} /></div>
         <div className={styles.verticalShot}>
-          <Image src={`${media}/podcast.webp`} alt="Vertical crop following the selected speaker" width={1920} height={1080} unoptimized />
+          <Image src={`${media}/togi-source.webp`} alt="Vertical crop following Togi through the house tour" width={1280} height={720} unoptimized />
         </div>
       </div>
     </div>
@@ -154,8 +149,8 @@ function CaptionDemo() {
       <div className={styles.captionScreen}>
         <video
           ref={video}
-          src={`${media}/caption.mp4`}
-          poster={`${media}/caption.webp`}
+          src={`${media}/togi-caption.mp4`}
+          poster={`${media}/togi-caption.webp`}
           muted
           playsInline
           preload="none"
