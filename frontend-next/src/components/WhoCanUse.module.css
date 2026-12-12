@@ -1,5 +1,5 @@
 .section {
-  width: min(100% - 40px, 1120px);
+  width: min(100% - 40px, 1280px);
   margin: clamp(48px, 6vw, 88px) auto clamp(36px, 5vw, 64px);
   color: #141519;
   scroll-margin-top: 84px;
@@ -33,7 +33,7 @@
 /* ── Desktop & Tablet Radial Constellation ── */
 .constellationWrap {
   position: relative;
-  width: min(100%, 960px);
+  width: min(100%, 1160px);
   aspect-ratio: 1000 / 460;
   margin-inline: auto;
 }
@@ -188,8 +188,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 54px;
-  padding: 11px 22px;
+  min-height: 64px;
+  padding: 14px 28px;
   border: 1px solid rgb(20 21 25 / 15%);
   border-radius: 9999px;
   background: #ffffff;
@@ -232,14 +232,14 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 0 16px;
+  min-height: 50px;
+  padding: 0 22px;
   border: 1px solid rgb(20 21 25 / 13%);
   border-radius: 9999px;
   background: #ffffff;
   color: #141519;
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 550;
   letter-spacing: -0.015em;
   white-space: nowrap;

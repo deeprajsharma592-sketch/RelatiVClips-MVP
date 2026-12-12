@@ -237,8 +237,8 @@ export default function WhoCanUse() {
             aria-label={`RelatiV hub. Highlighting ${activeRole.label}. Click to highlight next role.`}
           >
             <BrandLogo
-              iconWidth={28}
-              wordmarkClassName="font-display text-[17px] font-bold tracking-[-0.03em] text-[#141519]"
+              iconWidth={34}
+              wordmarkClassName="font-display text-[20px] font-bold tracking-[-0.03em] text-[#141519]"
             />
           </button>
         </div>
@@ -272,7 +272,7 @@ export default function WhoCanUse() {
                 top: `${(pos.y / 460) * 100}%`,
               }}
             >
-              <Icon size={15} strokeWidth={2} aria-hidden="true" />
+              <Icon size={18} strokeWidth={2} aria-hidden="true" />
               <span>{role.label}</span>
             </button>
           );
