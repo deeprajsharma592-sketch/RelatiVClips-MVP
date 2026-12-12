@@ -4,17 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  ArrowLeft,
   ArrowUpRight,
   Clock3,
   Film,
-  Info,
-  Maximize2,
+  Play,
   X,
 } from "lucide-react";
 import demoClips from "@/data/demoClips.json";
 import styles from "./RelatiVInAction.module.css";
 
 type DemoSource = {
+  category: string;
+  thumb: string;
   id: string;
   title: string;
   shortTitle: string;
@@ -44,43 +46,19 @@ type DemoClip = {
 };
 
 type DemoData = {
-  generatedAt: string;
-  syncedAt: string;
-  snapshotDate: string;
-  totalClips: number;
   sources: DemoSource[];
   clips: DemoClip[];
 };
 
 const DATA = demoClips as DemoData;
 const CLIPS = DATA.clips.filter((clip) => Boolean(clip.thumb));
-const SOURCES = DATA.sources.filter((source) =>
-  CLIPS.some((clip) => clip.sourceId === source.id),
-);
+const SOURCES = DATA.sources.map((source) => ({
+  ...source,
+  clips: CLIPS.filter((clip) => clip.sourceId === source.id),
+})).filter((source) => source.clips.length > 0);
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
-function formatSnapshotDate(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Current snapshot";
-  return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
-}
-
-function countFor(sourceId: string) {
-  return CLIPS.filter((clip) => clip.sourceId === sourceId).length;
+function clipCount(count: number) {
+  return `${count} ${count === 1 ? "clip" : "clips"}`;
 }
 
 function cutLabel(position: number) {
@@ -88,18 +66,25 @@ function cutLabel(position: number) {
 }
 
 export default function RelatiVInAction() {
-  const [activeSource, setActiveSource] = useState("all");
+  const [activeSource, setActiveSource] = useState<(typeof SOURCES)[number] | null>(null);
   const [selected, setSelected] = useState<DemoClip | null>(null);
+  const [playbackError, setPlaybackError] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const returnId = useRef<string | null>(null);
 
-  const visibleClips =
-    activeSource === "all"
-      ? CLIPS
-      : CLIPS.filter((clip) => clip.sourceId === activeSource);
-  const activeSourceEntry =
-    activeSource === "all"
-      ? null
-      : SOURCES.find((source) => source.id === activeSource) ?? null;
+  useEffect(() => {
+    if (activeSource) {
+      returnId.current = activeSource.id;
+      backRef.current?.focus({ preventScroll: true });
+      backRef.current?.scrollIntoView({ block: "start" });
+    } else if (returnId.current) {
+      const card = document.getElementById(`demo-${returnId.current}`);
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: "center" });
+      returnId.current = null;
+    }
+  }, [activeSource]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -117,133 +102,133 @@ export default function RelatiVInAction() {
     };
   }, [selected]);
 
-  if (CLIPS.length === 0) return null;
-
-  const snapshot =
-    DATA.snapshotDate || formatSnapshotDate(DATA.syncedAt || DATA.generatedAt);
+  if (!SOURCES.length) return null;
 
   return (
     <section
       id="in-action"
       className={styles.section}
       aria-labelledby="in-action-title"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !selected) setActiveSource(null);
+      }}
     >
       <header className={styles.header}>
-        <div className={styles.headerCopy}>
-          <p className={styles.eyebrow}>
-            <span aria-hidden="true" className={styles.eyebrowLine} />
-            RelatiV in action
-          </p>
-          <h2 id="in-action-title" className={`${styles.heading} font-display`}>
-            The clips,{" "}
-            <span className={styles.headingAccent}>not the promise.</span>
-          </h2>
-          <p className={styles.deck}>
-            These are real cuts from the demo sources in this batch: actual
-            thumbnails, exact source ranges, and the durations that came out of
-            the render. No stock frames, no mockups.
-          </p>
-        </div>
-        <div className={styles.headerMeta}>
-          <span>
-            {CLIPS.length} cuts · {SOURCES.length} sources
-          </span>
-          <span aria-hidden="true" className={styles.metaRule} />
-          <span>Snapshot {snapshot}</span>
-        </div>
+        <p className={styles.eyebrow}>
+          <span aria-hidden="true" className={styles.eyebrowLine} />
+          RelatiV in action
+        </p>
+        <h2 id="in-action-title" className={`${styles.heading} font-display`}>
+          The clips,{" "}
+          <span className={styles.headingAccent}>not the promise.</span>
+        </h2>
+        <p className={styles.deck}>
+          Choose an original video to see the clips RelatiV made from it,
+          including each hook, duration, and exact source range.
+        </p>
       </header>
 
-      <div className={styles.toolbar}>
-        <div
-          className={styles.tabs}
-          role="group"
-          aria-label="Filter clips by source"
-        >
-          <button
-            type="button"
-            className={styles.tab}
-            aria-pressed={activeSource === "all"}
-            onClick={() => setActiveSource("all")}
-          >
-            <span>All</span>
-            <span className={styles.count}>{CLIPS.length}</span>
-          </button>
+      {!activeSource ? (
+        <div className={styles.sources}>
           {SOURCES.map((source) => (
             <button
               key={source.id}
+              id={`demo-${source.id}`}
               type="button"
-              className={styles.tab}
-              aria-pressed={activeSource === source.id}
-              onClick={() => setActiveSource(source.id)}
-              title={source.title}
+              className={styles.cardButton}
+              onClick={() => setActiveSource(source)}
             >
-              <span className={styles.tabTitle}>{source.shortTitle}</span>
-              <span className={styles.count}>{countFor(source.id)}</span>
+              <span className={styles.original}>
+                <Image
+                  src={source.thumb}
+                  alt=""
+                  fill
+                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                  className={styles.thumb}
+                />
+                {source.durationS > 0 && (
+                  <span className={styles.durationBadge}>{source.durationLabel}</span>
+                )}
+              </span>
+              <span className={styles.cardBody}>
+                <span className={styles.cardTitle}>{source.title}</span>
+                <span className={styles.sourceMeta}>
+                  {source.category}
+                  <span>View {clipCount(source.clips.length)}</span>
+                </span>
+              </span>
             </button>
           ))}
         </div>
-        <p className={styles.syncNote}>
-          <span aria-hidden="true" className={styles.liveDot} />
-          Synced from the render output
-        </p>
-      </div>
-
-      <p className={styles.visuallyHidden} role="status">
-        Showing {visibleClips.length} of {CLIPS.length} cuts
-        {activeSourceEntry ? ` from ${activeSourceEntry.title}` : ""}.
-      </p>
-
-      <div
-        key={activeSource}
-        className={styles.grid}
-      >
-        {visibleClips.map((clip) => (
-          <article key={clip.id} className={styles.card}>
-            <button
-              type="button"
-              className={styles.cardButton}
-              onClick={() => setSelected(clip)}
-              aria-label={`Open ${cutLabel(clip.position)}: ${clip.title}, from ${clip.sourceTitle}`}
-            >
-              <span className={styles.thumbFrame}>
-                <Image
-                  src={clip.thumb}
-                  alt=""
-                  fill
-                  sizes="(min-width: 1280px) 19vw, (min-width: 1024px) 24vw, (min-width: 640px) 31vw, 46vw"
-                  className={styles.thumb}
-                />
-                <span className={styles.durationBadge}>
-                  <Clock3 size={11} aria-hidden="true" />
-                  {clip.durationLabel}
-                </span>
-                <span aria-hidden="true" className={styles.expandGlyph}>
-                  <Maximize2 size={13} strokeWidth={2} />
-                </span>
-              </span>
-              <span className={styles.cardBody}>
-                <span className={styles.sourceLine}>
-                  {clip.sourceShortTitle}
-                </span>
-                <span className={styles.cardTitle}>{clip.title}</span>
-                {clip.hook ? (
-                  <span className={styles.cardHook}>{clip.hook}</span>
-                ) : null}
-              </span>
-            </button>
-          </article>
-        ))}
-      </div>
-
-      <div className={styles.footer}>
-        <p className={styles.footerNote}>
-          <Info size={13} aria-hidden="true" />
-          Thumbnails only. The full demo renders stay on the render server.
-        </p>
-        <p className={styles.footerCount}>
-          {visibleClips.length} of {CLIPS.length} cuts
-        </p>
-      </div>
+      ) : (
+        <>
+          <button
+            ref={backRef}
+            type="button"
+            className={styles.back}
+            onClick={() => setActiveSource(null)}
+          >
+            <ArrowLeft size={16} aria-hidden="true" /> All videos
+          </button>
+          <div className={styles.sourceHeader}>
+            <div className={styles.original}>
+              <Image
+                src={activeSource.thumb}
+                alt=""
+                fill
+                sizes="(max-width: 600px) 94vw, 280px"
+                className={styles.thumb}
+              />
+              {activeSource.durationS > 0 && (
+                <span className={styles.durationBadge}>{activeSource.durationLabel}</span>
+              )}
+            </div>
+            <div>
+              <h3 id="demo-source-title" className={styles.sourceTitle}>
+                {activeSource.title}
+              </h3>
+              <p className={styles.summary}>
+                {activeSource.category} · {clipCount(activeSource.clips.length)}
+              </p>
+            </div>
+          </div>
+          <div className={styles.grid} role="group" aria-labelledby="demo-source-title">
+            {activeSource.clips.map((clip) => (
+              <article key={clip.id} className={styles.card}>
+                <button
+                  type="button"
+                  className={styles.cardButton}
+                  onClick={() => {
+                    setPlaybackError(false);
+                    setSelected(clip);
+                  }}
+                  aria-label={`Play ${cutLabel(clip.position)}: ${clip.title}, from ${clip.sourceTitle}`}
+                >
+                  <span className={styles.thumbFrame}>
+                    <Image
+                      src={clip.thumb}
+                      alt=""
+                      fill
+                      sizes="(min-width: 1024px) 24vw, (min-width: 640px) 31vw, 46vw"
+                      className={styles.thumb}
+                    />
+                    <span className={styles.durationBadge}>
+                      <Clock3 size={11} aria-hidden="true" />
+                      {clip.durationLabel}
+                    </span>
+                    <span aria-hidden="true" className={styles.expandGlyph}>
+                      <Play size={19} fill="currentColor" />
+                    </span>
+                  </span>
+                  <span className={styles.cardBody}>
+                    <span className={styles.cardTitle}>{clip.title}</span>
+                  </span>
+                </button>
+              </article>
+            ))}
+          </div>
+        </>
+      )}
 
       <dialog
         ref={dialogRef}
@@ -267,18 +252,27 @@ export default function RelatiVInAction() {
 
             <div className={styles.modalMedia}>
               <div className={styles.modalFrame}>
-                <Image
-                  src={selected.thumb}
-                  alt={`${selected.title} — vertical clip thumbnail from ${selected.sourceTitle}`}
-                  fill
-                  sizes="(min-width: 900px) 360px, 82vw"
-                  className={styles.modalImage}
-                />
+                {playbackError ? (
+                  <p role="alert" className={styles.error}>
+                    This clip couldn’t play.{' '}
+                    <button type="button" onClick={() => setPlaybackError(false)}>
+                      Try again
+                    </button>
+                  </p>
+                ) : (
+                  <video
+                    key={selected.id}
+                    className={styles.player}
+                    aria-label={selected.title}
+                    src={`/demo/${selected.sourceId}/${selected.id}.preview.mp4`}
+                    poster={selected.thumb}
+                    controls
+                    playsInline
+                    autoPlay
+                    onError={() => setPlaybackError(true)}
+                  />
+                )}
               </div>
-              <span className={styles.modalDuration}>
-                <Clock3 size={12} aria-hidden="true" />
-                {selected.durationLabel}
-              </span>
             </div>
 
             <div className={styles.modalBody}>
@@ -328,10 +322,6 @@ export default function RelatiVInAction() {
                 Open in Studio
                 <ArrowUpRight size={15} aria-hidden="true" />
               </Link>
-              <p className={styles.modalNote}>
-                <Info size={12} aria-hidden="true" />
-                Thumbnail only — the full render is not bundled with this page.
-              </p>
             </div>
           </div>
         ) : null}

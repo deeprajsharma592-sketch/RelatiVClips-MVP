@@ -7,9 +7,10 @@ The batch agent writes its source of truth on the render box:
     <remote-root>/outputs/demo/<source-id>/<clip-id>_thumb.jpg
     <remote-root>/outputs/demo/<source-id>/<clip-id>.mp4
 
-This script never writes to the render box and never downloads the MP4s.
-It copies the manifest snapshot and thumbnails into the frontend, then
+The render box is read-only. Missing previews require ffmpeg and a temporary MP4 download.
+It caches YouTube originals as source.jpg, copies the manifest and clip thumbnails, then
 generates a clean, typed-friendly JSON payload for the gallery.
+On macOS with a Python installation missing CA certificates, set SSL_CERT_FILE=/etc/ssl/cert.pem.
 
 Typical run (after the batch has produced a few more sources):
 
@@ -43,6 +44,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
+from urllib.request import urlopen
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LOCAL_MANIFEST = REPO_ROOT / "outputs" / "demo" / "manifest.json"
@@ -193,6 +195,14 @@ HOOK_OVERRIDES = {
 
 # Short labels used in tabs and clip cards; the full source title stays in
 # the detail dialog. New sources fall back to an automatic short title.
+SOURCE_CATEGORIES = {
+    "tjfaAsbaayc": "Business",
+    "FUtgcOxRrqY": "Documentary",
+    "E9P8rXGnzHc": "Entertainment",
+    "AhP7zqoNbe8": "Gaming",
+    "NQ6gWHMvna8": "Podcast",
+}
+
 SOURCE_SHORT_OVERRIDES = {
     "tjfaAsbaayc": "How I Made $20M with AI",
     "FUtgcOxRrqY": "NYC's Worst Blizzard",
@@ -290,6 +300,23 @@ def collect_remote_thumbs(
 
 def is_jpeg(data: bytes) -> bool:
     return len(data) >= MIN_JPEG_BYTES and data.startswith(b"\xff\xd8")
+
+
+def source_thumbnail(source_id: str) -> bytes:
+    cached = PUBLIC_DEMO / source_id / "source.jpg"
+    if cached.is_file():
+        data = cached.read_bytes()
+        if is_jpeg(data):
+            return data
+    for quality in ("maxresdefault", "hqdefault"):
+        try:
+            with urlopen(f"https://i.ytimg.com/vi/{source_id}/{quality}.jpg", timeout=12) as response:
+                data = response.read()
+            if is_jpeg(data):
+                return data
+        except OSError as error:
+            log(f"  {source_id} {quality}: {error}")
+    raise RuntimeError(f"no original thumbnail for {source_id}")
 
 
 def load_local_thumbs(
@@ -638,6 +665,8 @@ def build_payload(
         source_entries.append(
             {
                 "id": source_id,
+                "category": SOURCE_CATEGORIES.get(source_id, "Video"),
+                "thumb": f"/demo/{source_id}/source.jpg",
                 "title": source_title,
                 "shortTitle": SOURCE_SHORT_OVERRIDES.get(
                     source_id, source_short_title(source_title)
@@ -673,6 +702,36 @@ def atomic_write(path: Path, data: bytes) -> None:
         temp_name = Path(handle.name)
     os.chmod(temp_name, 0o644)
     temp_name.replace(path)
+
+
+def ensure_preview(clip: dict, source_dir: Path | None, host: str, remote_root: str) -> None:
+    source_id, clip_id = clip["sourceId"], clip["id"]
+    if not all(re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in (source_id, clip_id)):
+        raise ValueError("Invalid demo media ID")
+    relative = Path(source_id) / f"{clip_id}.mp4"
+    destination = PUBLIC_DEMO / source_id / f"{clip_id}.preview.mp4"
+    if destination.is_file() and destination.stat().st_size:
+        return
+    log(f"  encoding {clip_id}")
+    with tempfile.TemporaryDirectory() as folder:
+        if source_dir:
+            original = source_dir / relative
+        else:
+            original = Path(folder) / "original.mp4"
+            remote = Path(remote_root) / REMOTE_DEMO_SUBDIR / relative
+            with original.open("wb") as stream:
+                subprocess.run(
+                    ["ssh", "-o", "BatchMode=yes", host, f"cat {shlex.quote(str(remote))}"],
+                    stdout=stream, check=True,
+                )
+        preview = Path(folder) / "preview.mp4"
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", str(original),
+            "-map", "0:v:0", "-map", "0:a:0", "-vf", "scale=432:768:flags=lanczos,setsar=1",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "80k", "-movflags", "+faststart", str(preview),
+        ], check=True)
+        atomic_write(destination, preview.read_bytes())
 
 
 def main() -> int:
@@ -729,7 +788,6 @@ def main() -> int:
     manifest_bytes = (
         json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
     )
-    data_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
 
     if args.dry_run:
         log("  dry run: no files written")
@@ -738,6 +796,24 @@ def main() -> int:
         log(f"  total: {payload['totalClips']} clips")
         return 0
 
+    for source in payload["sources"]:
+        try:
+            used_thumbs[(source["id"], "source.jpg")] = source_thumbnail(source["id"])
+        except RuntimeError as error:
+            log(f"error: {error}; leaving gallery untouched")
+            return 1
+
+    for clip in payload["clips"]:
+        ensure_preview(clip, source_dir, args.host, args.remote_root)
+        preview = PUBLIC_DEMO / clip["sourceId"] / f"{clip['id']}.preview.mp4"
+        duration = float(run([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "csv=p=0", str(preview),
+        ]))
+        clip["durationS"] = round(duration, 1)
+        clip["durationLabel"] = clock(duration)
+
+    data_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
     atomic_write(LOCAL_MANIFEST, manifest_bytes)
     log(f"  snapshot: {LOCAL_MANIFEST.relative_to(REPO_ROOT)}")
 
