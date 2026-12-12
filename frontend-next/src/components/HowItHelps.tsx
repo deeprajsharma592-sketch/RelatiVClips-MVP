@@ -10,10 +10,8 @@ const steps = [
     icon: SlidersHorizontal,
     head: "Hyper-personalized",
     end: "content.",
-    sub: "Same video. Different audiences.",
-    copy: "Tell RelatiV who you create for, what they ask in the comments, and which posts they love. Along with trends in your niche, these details help RelatiV pick clips that fit your audience.",
-    labels: ["Students", "Office workers", "Vintage fans"],
-    title: "Choose an audience",
+    sub: "RelatiV learns your style.",
+    copy: "The clips you make teach RelatiV which moments you like and how you cut them. If you keep trimming big reactions to 12 seconds, RelatiV looks for similar moments in your next upload.",
   },
   {
     icon: Clock,
@@ -33,30 +31,12 @@ const steps = [
     labels: ["Campus style", "Workwear", "Vintage looks"],
     title: "One video, three ways in",
   },
-];
-const samples = [
-  [
-    "“What can I wear to class at 8 AM?”",
-    "The hoodie look takes just two pieces to put together.",
-    "Easy campus outfit",
-    66,
-    28,
-  ],
-  [
-    "“Can I wear bright colours to work?”",
-    "The blazer segment shows how to pair two bold colours for the office.",
-    "Colour at work",
-    221,
-    42,
-  ],
-  [
-    "“How do I style a vintage hat?”",
-    "The close-up shows how the hat and earrings work together.",
-    "Retro accessories",
-    398,
-    19,
-  ],
 ] as const;
+const samples = [
+  { name: "Easy campus outfit", length: 28 },
+  { name: "Colour at work", length: 42 },
+  { name: "Retro accessories", length: 19 },
+];
 const edits = [
   [
     "Keep the best 42 seconds",
@@ -94,7 +74,58 @@ const photos = ["purple-hoodie", "lime-blazer", "orange-visor"].map(
 const stamp = (t: number) =>
   Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
 
+function PersonalizationVideo() {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current!;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    let visible = false;
+    const sync = () => {
+      if (!visible || motion.matches) {
+        video.pause();
+      } else {
+        // Native controls remain available if the browser blocks autoplay.
+        void video.play().catch(() => {});
+      }
+    };
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.intersectionRatio >= 0.3;
+        sync();
+      },
+      { threshold: 0.3 },
+    );
+    observer.observe(video);
+    motion.addEventListener("change", sync);
+    return () => {
+      observer.disconnect();
+      motion.removeEventListener("change", sync);
+      video.pause();
+    };
+  }, []);
+
+  return (
+    <video
+      ref={ref}
+      className={s.personalization}
+      src="/videos/personalized.mp4"
+      poster="/videos/personalized.jpg"
+      aria-label="Over a year, RelatiV learns from three short reaction clips and picks a similar 12-second moment."
+      muted
+      playsInline
+      loop
+      controls
+      preload="none"
+    />
+  );
+}
+
 function Demo({ index, active = true }: { index: number; active?: boolean }) {
+  if (index === 0) return active ? <PersonalizationVideo /> : null;
+  return <InteractiveDemo index={index === 1 ? 1 : 2} active={active} />;
+}
+
+function InteractiveDemo({ index, active }: { index: 1 | 2; active: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [choice, select] = useState(0);
@@ -119,14 +150,14 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
     if (!running) return;
     const timer = setInterval(
       () => select((x) => (x + 1) % steps[index].labels.length),
-      index === 0 ? 7500 : 6500,
+      6500,
     );
     return () => clearInterval(timer);
   }, [running, index]);
   const { title, labels } = steps[index];
   const editing = index === 1,
     reach = index === 2;
-  const [comment, why, name, start, length] = samples[editing ? 1 : choice];
+  const { name, length } = samples[choice];
   const shot = (
     <div className={s.shot}>
       {photos.map((src, i) => (
@@ -149,8 +180,8 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
       ref={ref}
       className={[
         s.demo,
-        index !== 0 ? s.extra : "",
-        editing ? s.editor : reach ? s.reach : "",
+        s.extra,
+        editing ? s.editor : s.reach,
         running ? s.running : "",
       ].join(" ")}
       data-step={choice}
@@ -198,16 +229,13 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
         </div>
       ) : (
         <div className={s.example}>
-          {reach && shot}
+          {shot}
           <div className={s.reason}>
-            <small>{reach ? "Opening line" : "Viewer comment"}</small>
-            <blockquote>{reach ? hooks[choice][0] : comment}</blockquote>
-            <small>
-              {reach ? "Who might stop scrolling?" : "Why this clip?"}
-            </small>
-            <div className={s.why}>{reach ? hooks[choice][1] : why}</div>
+            <small>Opening line</small>
+            <blockquote>{hooks[choice][0]}</blockquote>
+            <small>Who might stop scrolling?</small>
+            <div className={s.why}>{hooks[choice][1]}</div>
           </div>
-          {!reach && shot}
         </div>
       )}
       <div className={s.sourcefilm}>
@@ -224,20 +252,11 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
               3 ways to style colour <span>08:00</span>
             </div>
             <div className={s.track}>
-              <i
-                style={{
-                  left: (start / 480) * 100 + "%",
-                  width: (length / 480) * 100 + "%",
-                }}
-              />
+              <i />
             </div>
             <footer>
-              {editing ? "03:41 – 04:23" : "Selected clip"}
-              <strong>
-                {editing
-                  ? edits[choice][2]
-                  : stamp(start) + " – " + stamp(start + length)}
-              </strong>
+              03:41 – 04:23
+              <strong>{edits[choice][2]}</strong>
             </footer>
           </>
         )}
@@ -298,12 +317,6 @@ export default function HowItHelps() {
               </h3>
               <h4>{sub}</h4>
               <p>{copy}</p>
-              {i === 0 && (
-                <p className={s.hint}>
-                  Try switching audiences to see which part of the same fashion
-                  video gets picked.
-                </p>
-              )}
               {i === 2 && (
                 <a
                   className={s.source}
@@ -316,14 +329,17 @@ export default function HowItHelps() {
                 </a>
               )}
               <Link href="/dashboard">Open Studio</Link>
-              <div className={`${s.stage} ${s.mobile}`}>
+              <div
+                className={`${s.stage} ${s.mobile}`}
+                data-personalized={i === 0}
+              >
                 <Demo index={i} />
               </div>
             </article>
           ))}
         </div>
         <div className={s.desktop}>
-          <div className={s.stage}>
+          <div className={s.stage} data-personalized={active === 0}>
             {steps.map(({ head }, i) => (
               <div
                 key={head}

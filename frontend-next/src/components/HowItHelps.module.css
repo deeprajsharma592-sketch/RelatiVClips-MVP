@@ -513,11 +513,18 @@
     transition: none;
   }
 }
-.step .hint {
-  margin-top: 12px;
-  color: #2446d8;
-  font-weight: 550;
-  font-size: 15px;
+.stage[data-personalized="true"] {
+  aspect-ratio: 16 / 9;
+  background: #f7f4ed;
+}
+.stage[data-personalized="true"]::before {
+  display: none;
+}
+.personalization {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .extra .work {
   display: grid;
