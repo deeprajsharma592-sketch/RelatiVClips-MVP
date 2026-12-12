@@ -189,7 +189,7 @@ export default function ProcessingShowcase() {
       {/* ── Main Elevated Widescreen Stage ── */}
       <div
         ref={containerRef}
-        className="relative rounded-2xl sm:rounded-3xl border border-white/10 bg-[#07090e] shadow-[0_30px_90px_rgba(0,0,0,0.95)] overflow-hidden group"
+        className="relative rounded-2xl sm:rounded-3xl border border-[#141519]/12 bg-[#07090e] shadow-[0_24px_64px_rgba(20,21,25,0.2)] overflow-hidden group"
       >
         {/* Subtle Ambient Backlight Dispersion */}
         <div
@@ -367,41 +367,41 @@ export default function ProcessingShowcase() {
 
       {/* ── Stage Phase Summary Cards ── */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-        <div className="rounded-2xl border border-white/10 bg-[#090b11]/80 p-5 space-y-2 backdrop-blur-md">
+        <div className="rounded-2xl border border-[#141519]/10 bg-white p-5 space-y-2 shadow-sm">
           <div className="flex items-center gap-2 text-cyan-400 text-xs font-mono font-semibold">
             <span className="w-2 h-2 rounded-full bg-cyan-400" />
             <span>01 · SOURCE INGESTION</span>
           </div>
-          <h4 className="font-display font-semibold text-white text-sm sm:text-base">
+          <h4 className="font-display font-semibold text-[#141519] text-sm sm:text-base">
             Long-Form Candidate Detection
           </h4>
-          <p className="text-xs text-zinc-400 leading-relaxed font-sans">
+          <p className="text-xs text-[#4B5260] leading-relaxed font-sans">
             Scans audio waveforms and transcription boundaries to find where compelling hooks and self-contained arguments begin and end.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#090b11]/80 p-5 space-y-2 backdrop-blur-md">
+        <div className="rounded-2xl border border-[#141519]/10 bg-white p-5 space-y-2 shadow-sm">
           <div className="flex items-center gap-2 text-violet-400 text-xs font-mono font-semibold">
             <span className="w-2 h-2 rounded-full bg-violet-400" />
             <span>02 · INTELLIGENT REFRAMING</span>
           </div>
-          <h4 className="font-display font-semibold text-white text-sm sm:text-base">
+          <h4 className="font-display font-semibold text-[#141519] text-sm sm:text-base">
             Dynamic Speaker Centering
           </h4>
-          <p className="text-xs text-zinc-400 leading-relaxed font-sans">
+          <p className="text-xs text-[#4B5260] leading-relaxed font-sans">
             Converts 16:9 landscape footage into stacked split-screen podcasts or action-tracked 9:16 vertical video without losing context.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-[#090b11]/80 p-5 space-y-2 backdrop-blur-md">
-          <div className="flex items-center gap-2 text-amber-300 text-xs font-mono font-semibold">
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
+        <div className="rounded-2xl border border-[#141519]/10 bg-white p-5 space-y-2 shadow-sm">
+          <div className="flex items-center gap-2 text-amber-700 text-xs font-mono font-semibold">
+            <span className="w-2 h-2 rounded-full bg-amber-600" />
             <span>03 · MULTI-PLATFORM OUTPUT</span>
           </div>
-          <h4 className="font-display font-semibold text-white text-sm sm:text-base">
+          <h4 className="font-display font-semibold text-[#141519] text-sm sm:text-base">
             Viral Polish & 1-Click Publishing
           </h4>
-          <p className="text-xs text-zinc-400 leading-relaxed font-sans">
+          <p className="text-xs text-[#4B5260] leading-relaxed font-sans">
             Burns word-level animated subtitles, evaluates hook scores, and delivers 1080p clips ready for YouTube Shorts, TikTok, and Reels.
           </p>
         </div>

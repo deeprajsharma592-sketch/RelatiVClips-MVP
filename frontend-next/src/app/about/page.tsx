@@ -21,7 +21,7 @@ export default function AboutPage() {
   const dashboardUrl = getAppDashboardUrl();
 
   return (
-    <div className="relative w-full bg-[#F7F8FA] dark:bg-[#05060A] text-[#111318] dark:text-white selection:bg-amber-400 selection:text-black overflow-hidden transition-colors">
+    <div className="relative w-full bg-[#F6F3EC] text-[#141519] selection:bg-[#2546D8] selection:text-white overflow-hidden transition-colors">
       {/* ── Subtle Atmospheric Grid & Ambient Lighting ── */}
       <div
         className="absolute inset-0 pointer-events-none opacity-20"
@@ -167,11 +167,11 @@ export default function AboutPage() {
 
             {/* Block 3: Reframing & Rendering */}
             <div className="rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/90 p-7 sm:p-8 space-y-4 shadow-sm dark:shadow-xl backdrop-blur-xl relative overflow-hidden group hover:border-black/20 dark:hover:border-white/20 transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 dark:text-amber-300">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-600/25 flex items-center justify-center text-amber-700">
                 <Video className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <span className="text-[11px] font-mono text-amber-600 dark:text-amber-300 font-semibold block">
+                <span className="text-[11px] font-mono text-amber-700 font-semibold block">
                   STAGE 03 · OUTPUT GENERATION
                 </span>
                 <h3 className="font-display font-bold text-xl text-zinc-900 dark:text-white">
@@ -183,7 +183,7 @@ export default function AboutPage() {
               </p>
               <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
                 <span>1080P FFmpeg RENDERER</span>
-                <span className="text-amber-600 dark:text-amber-300 font-semibold">VERIFIED</span>
+                <span className="text-amber-700 font-semibold">VERIFIED</span>
               </div>
             </div>
           </div>
@@ -202,7 +202,7 @@ export default function AboutPage() {
           />
 
           <div className="max-w-3xl space-y-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-500/20 bg-amber-500/10 text-xs font-mono text-amber-600 dark:text-amber-300">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-600/25 bg-amber-500/10 text-xs font-mono text-amber-800">
               <Clock className="w-3.5 h-3.5" />
               <span>THE MISSION</span>
             </div>
@@ -308,7 +308,7 @@ export default function AboutPage() {
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               href={dashboardUrl}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#111318] text-white hover:bg-black dark:bg-white dark:text-black dark:hover:bg-zinc-100 font-semibold text-sm shadow-md transition-all active:scale-[0.98]"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#141519] text-[#FAF8F3] hover:bg-[#2546D8] font-semibold text-sm shadow-md transition-all active:scale-[0.98]"
             >
               <span>Start creating</span>
               <ArrowRight className="w-4 h-4" />

@@ -24,9 +24,9 @@ const DASHBOARD_HREF: Record<UserRole, string> = {
 };
 
 const navPillClass = (active: boolean) =>
-  `inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70 ${active
-    ? "bg-white/20 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4)] ring-1 ring-inset ring-white/30"
-    : "text-white/85 hover:bg-white/12 hover:text-white"
+  `inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-sm font-medium transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8]/60 ${active
+    ? "bg-[#141519] text-[#FAF8F3] shadow-[0_2px_8px_rgba(20,21,25,0.16)]"
+    : "text-[#4B5260] hover:bg-[#141519]/[0.06] hover:text-[#141519]"
   }`;
 
 export default function Header() {
@@ -84,12 +84,12 @@ export default function Header() {
         {/* Brand Logo (Clean, crisp white) */}
         <div className="flex items-center gap-3">
           <Link href="/" className="group" onClick={closeMenu} aria-label="RelatiV home">
-            <BrandLogo iconWidth={46} wordmarkClassName="font-display text-base font-bold tracking-tight text-white" />
+            <BrandLogo iconWidth={46} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" />
           </Link>
         </div>
 
         {/* Center Desktop Navigation */}
-        <nav className="relative hidden items-center gap-0.5 rounded-full border border-white/25 bg-gradient-to-b from-white/[0.15] via-white/[0.08] to-white/[0.06] p-1 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.45),inset_0_-1px_0_rgba(255,255,255,0.12),0_8px_32px_rgba(0,0,0,0.28)] lg:flex">
+        <nav className="relative hidden items-center gap-0.5 rounded-full border border-[#141519]/12 bg-white/80 p-1 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_24px_rgba(20,21,25,0.08)] lg:flex">
           <Link
             href="/"
             aria-current={pathname === "/" ? "page" : undefined}
@@ -111,7 +111,7 @@ export default function Header() {
               <span>Solutions</span>
               <ChevronDown
                 className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                  solutionsOpen ? "rotate-180 text-white" : "text-white/75"
+                  solutionsOpen ? "rotate-180 text-current" : "text-current opacity-75"
                 }`}
               />
             </button>
@@ -123,7 +123,7 @@ export default function Header() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 6, scale: 0.99 }}
                   transition={{ duration: 0.16, ease: "easeOut" }}
-                  className="absolute left-1/2 -translate-x-1/2 top-full mt-1 w-[min(820px,calc(100vw-3rem))] rounded-2xl border border-white/10 bg-[#0B0B0F]/98 backdrop-blur-2xl p-6 sm:p-7 shadow-[0_20px_50px_rgba(0,0,0,0.85)] z-50 text-left"
+                  className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-[min(820px,calc(100vw-3rem))] rounded-2xl border border-[#141519]/12 bg-[#FAF8F3]/98 backdrop-blur-2xl p-6 sm:p-7 shadow-[0_20px_50px_rgba(20,21,25,0.14)] z-50 text-left"
                 >
                   <div className="grid grid-cols-3 gap-6">
                     {SOLUTIONS_COLUMNS.map((col, colIdx) => (
@@ -133,12 +133,12 @@ export default function Header() {
                             key={item.id}
                             href={item.href}
                             onClick={() => setSolutionsOpen(false)}
-                            className="group block p-2 rounded-lg hover:bg-white/[0.04] transition-colors"
+                            className="group block p-2 rounded-lg hover:bg-[#141519]/[0.05] transition-colors"
                           >
-                            <h4 className="text-[14px] font-semibold text-white group-hover:text-amber-300 transition-colors">
+                            <h4 className="text-[14px] font-semibold text-[#141519] group-hover:text-[#2546D8] transition-colors">
                               {item.title}
                             </h4>
-                            <p className="text-[12px] text-zinc-400 leading-snug mt-1 group-hover:text-zinc-300 transition-colors">
+                            <p className="text-[12px] text-[#4B5260] leading-snug mt-1 group-hover:text-[#141519] transition-colors">
                               {item.description}
                             </p>
                           </Link>
@@ -180,13 +180,13 @@ export default function Header() {
             <>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition"
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-[#141519]/15 bg-white/80 hover:bg-white text-[#141519] text-xs font-semibold transition shadow-[0_1px_2px_rgba(20,21,25,0.05)]"
               >
                 My dashboard
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex items-center justify-center whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-bold text-black shadow-[0_4px_18px_#ff5d821c] transition hover:bg-zinc-200"
+                className="inline-flex items-center justify-center whitespace-nowrap rounded-full bg-[#141519] px-4 py-2 text-xs font-bold text-[#FAF8F3] shadow-[0_4px_14px_rgba(20,21,25,0.18)] transition hover:bg-[#2546D8]"
               >
                 Get started
               </Link>
@@ -195,18 +195,18 @@ export default function Header() {
             <>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs font-semibold transition"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-[#141519]/15 bg-white/80 hover:bg-white text-[#141519] text-xs font-semibold transition"
               >
                 Open Studio
               </Link>
               <div className="relative">
                 <button
                   onClick={() => setUserMenuOpen((v) => !v)}
-                  className="flex items-center gap-2 p-1 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 transition"
+                  className="flex items-center gap-2 p-1 rounded-lg border border-[#141519]/12 bg-white/80 hover:bg-white transition"
                   aria-label="User menu"
                   aria-expanded={userMenuOpen}
                 >
-                  <div className="h-7 w-7 rounded-md bg-zinc-800 border border-white/15 flex items-center justify-center font-bold text-xs text-white">
+                  <div className="h-7 w-7 rounded-md bg-[#141519] border border-[#141519]/15 flex items-center justify-center font-bold text-xs text-[#FAF8F3]">
                     {user.name.slice(0, 1).toUpperCase()}
                   </div>
                 </button>
@@ -222,23 +222,23 @@ export default function Header() {
                         initial={{ opacity: 0, y: -6, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                        className="absolute right-0 mt-2 w-48 rounded-xl border border-white/10 bg-[#0E0E12] p-2 shadow-2xl z-40 space-y-1 text-xs"
+                        className="absolute right-0 mt-2 w-48 rounded-xl border border-[#141519]/12 bg-[#FAF8F3] p-2 shadow-[0_16px_40px_rgba(20,21,25,0.14)] z-40 space-y-1 text-xs"
                       >
-                        <div className="px-3 py-2 border-b border-white/5">
-                          <p className="font-semibold text-white truncate">{user.name}</p>
-                          <p className="text-[10px] text-zinc-500 truncate">{user.email}</p>
+                        <div className="px-3 py-2 border-b border-[#141519]/10">
+                          <p className="font-semibold text-[#141519] truncate">{user.name}</p>
+                          <p className="text-[10px] text-[#666E7D] truncate">{user.email}</p>
                         </div>
                         <Link
                           href="/dashboard"
                           onClick={closeUserMenu}
-                          className="block px-3 py-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/5 transition"
+                          className="block px-3 py-1.5 rounded-lg text-[#4B5260] hover:text-[#141519] hover:bg-[#141519]/[0.05] transition"
                         >
                           Studio Dashboard
                         </Link>
                         <Link
                           href="/account"
                           onClick={closeUserMenu}
-                          className="block px-3 py-1.5 rounded-lg text-zinc-300 hover:text-white hover:bg-white/5 transition"
+                          className="block px-3 py-1.5 rounded-lg text-[#4B5260] hover:text-[#141519] hover:bg-[#141519]/[0.05] transition"
                         >
                           Account Settings
                         </Link>
@@ -259,7 +259,7 @@ export default function Header() {
           {/* Mobile hamburger */}
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="lg:hidden p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5"
+            className="lg:hidden p-2 rounded-lg text-[#4B5260] hover:text-[#141519] hover:bg-[#141519]/[0.06]"
             aria-label="Toggle menu"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -280,12 +280,12 @@ export default function Header() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="lg:hidden border-t border-white/5 bg-[#08080A] px-6 py-4 space-y-3 text-sm"
+            className="lg:hidden border-t border-[#141519]/10 bg-[#F6F3EC] px-6 py-4 space-y-3 text-sm"
           >
             <Link
               href="/"
               onClick={closeMenu}
-              className="block py-1.5 text-zinc-400 hover:text-white"
+              className="block py-1.5 text-[#4B5260] hover:text-[#141519]"
             >
               Home
             </Link>
@@ -294,18 +294,18 @@ export default function Header() {
             <div>
               <button
                 onClick={() => setMobileSolutionsOpen(!mobileSolutionsOpen)}
-                className="flex items-center justify-between w-full py-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                className="flex items-center justify-between w-full py-1.5 text-[#4B5260] hover:text-[#141519] cursor-pointer"
               >
                 <span>Solutions</span>
                 <ChevronDown
                   className={`w-4 h-4 transition-transform ${
-                    mobileSolutionsOpen ? "rotate-180 text-white" : "text-zinc-500"
+                    mobileSolutionsOpen ? "rotate-180 text-[#141519]" : "text-[#666E7D]"
                   }`}
                 />
               </button>
 
               {mobileSolutionsOpen && (
-                <div className="pl-3 mt-2 space-y-2.5 border-l border-white/10 py-1">
+                <div className="pl-3 mt-2 space-y-2.5 border-l border-[#141519]/12 py-1">
                   {SOLUTIONS_LIST.map((item) => (
                     <Link
                       key={item.id}
@@ -313,8 +313,8 @@ export default function Header() {
                       onClick={closeMenu}
                       className="block py-1"
                     >
-                      <p className="text-xs font-semibold text-white">{item.title}</p>
-                      <p className="text-[11px] text-zinc-500 truncate">{item.description}</p>
+                      <p className="text-xs font-semibold text-[#141519]">{item.title}</p>
+                      <p className="text-[11px] text-[#666E7D] truncate">{item.description}</p>
                     </Link>
                   ))}
                 </div>
@@ -324,30 +324,30 @@ export default function Header() {
             <Link
               href="/plans"
               onClick={closeMenu}
-              className="block py-1.5 text-zinc-400 hover:text-white"
+              className="block py-1.5 text-[#4B5260] hover:text-[#141519]"
             >
               Pricing
             </Link>
             <Link
               href="/blog"
               onClick={closeMenu}
-              className="block py-1.5 text-zinc-400 hover:text-white"
+              className="block py-1.5 text-[#4B5260] hover:text-[#141519]"
             >
               Blog
             </Link>
             <Link
               href="/about"
               onClick={closeMenu}
-              className="block py-1.5 text-zinc-400 hover:text-white"
+              className="block py-1.5 text-[#4B5260] hover:text-[#141519]"
             >
               About
             </Link>
 
-            <div className="pt-2 border-t border-white/5">
+            <div className="pt-2 border-t border-[#141519]/10">
               <Link
                 href="/dashboard"
                 onClick={closeMenu}
-                className="block py-2 text-white font-semibold"
+                className="block py-2 text-[#141519] font-semibold"
               >
                 Open Studio Dashboard →
               </Link>

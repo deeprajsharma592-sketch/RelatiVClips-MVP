@@ -72,26 +72,26 @@ export default function BlogWriterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#08080A] text-white selection:bg-white selection:text-black">
+    <div className="min-h-screen bg-[#F6F3EC] text-[#141519] selection:bg-[#2546D8] selection:text-white">
       {/* Top Header */}
-      <header className="h-16 border-b border-white/[0.08] px-6 sm:px-12 flex items-center justify-between sticky top-0 bg-[#08080A]/95 backdrop-blur-md z-20">
+      <header className="h-16 border-b border-[#141519]/10 px-6 sm:px-12 flex items-center justify-between sticky top-0 bg-[#F6F3EC]/95 backdrop-blur-md z-20">
         <div className="flex items-center gap-3">
           <Link
             href="/blog"
-            className="p-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white transition"
+            className="p-1.5 rounded-lg border border-[#141519]/12 bg-white hover:bg-[#EDE8DD] text-[#4B5260] hover:text-[#141519] transition"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
-          <span className="text-xs font-semibold text-zinc-300">RelatiV Editorial Desk</span>
+          <span className="text-xs font-semibold text-[#141519]">RelatiV Editorial Desk</span>
         </div>
 
         <div className="flex items-center gap-2">
           {/* View toggle */}
-          <div className="flex items-center bg-white/5 border border-white/10 rounded-lg p-0.5 text-xs">
+          <div className="flex items-center bg-white border border-[#141519]/12 rounded-lg p-0.5 text-xs">
             <button
               onClick={() => setMode("write")}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-md font-medium transition cursor-pointer ${
-                mode === "write" ? "bg-white/15 text-white" : "text-zinc-400 hover:text-white"
+                mode === "write" ? "bg-[#141519] text-[#FAF8F3]" : "text-[#4B5260] hover:text-[#141519]"
               }`}
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -100,7 +100,7 @@ export default function BlogWriterPage() {
             <button
               onClick={() => setMode("preview")}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-md font-medium transition cursor-pointer ${
-                mode === "preview" ? "bg-white/15 text-white" : "text-zinc-400 hover:text-white"
+                mode === "preview" ? "bg-[#141519] text-[#FAF8F3]" : "text-[#4B5260] hover:text-[#141519]"
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
@@ -111,7 +111,7 @@ export default function BlogWriterPage() {
           {/* Publish / Save */}
           <button
             onClick={handleSave}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white text-black hover:bg-zinc-200 text-xs font-bold transition shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#141519] text-[#FAF8F3] hover:bg-[#2546D8] text-xs font-bold transition shadow-sm cursor-pointer"
           >
             {saved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
             <span>{saved ? "Published!" : "Publish to Blog"}</span>
@@ -128,7 +128,7 @@ export default function BlogWriterPage() {
               <select
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
-                className="bg-white/5 border border-white/10 text-zinc-300 text-xs font-medium rounded-lg px-3 py-1.5 focus:outline-none focus:border-white/30 cursor-pointer"
+                className="bg-white border border-[#141519]/12 text-[#141519] text-xs font-medium rounded-lg px-3 py-1.5 focus:outline-none focus:border-[#2546D8] cursor-pointer"
               >
                 <option value="Creator tips">Creator tips</option>
                 <option value="Product teardown">Product teardown</option>
@@ -137,7 +137,7 @@ export default function BlogWriterPage() {
                 <option value="AI research">AI research</option>
               </select>
 
-              <span className="text-xs text-zinc-500 font-mono">
+              <span className="text-xs text-[#666E7D] font-mono">
                 {readTime} read · {wordCount} words
               </span>
             </div>
@@ -149,7 +149,7 @@ export default function BlogWriterPage() {
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Title of your post..."
-                className="w-full bg-transparent text-3xl sm:text-4xl font-display font-bold text-white placeholder-zinc-600 focus:outline-none tracking-tight"
+                className="w-full bg-transparent text-3xl sm:text-4xl font-display font-bold text-[#141519] placeholder-[#8A919E] focus:outline-none tracking-tight"
               />
             </div>
 
@@ -160,28 +160,28 @@ export default function BlogWriterPage() {
                 onChange={(e) => setDek(e.target.value)}
                 rows={2}
                 placeholder="Write a compelling subtitle or summary (1-2 sentences)..."
-                className="w-full bg-transparent text-sm sm:text-base text-zinc-400 placeholder-zinc-600 focus:outline-none resize-none leading-relaxed"
+                className="w-full bg-transparent text-sm sm:text-base text-[#4B5260] placeholder-[#8A919E] focus:outline-none resize-none leading-relaxed"
               />
             </div>
 
-            <div className="h-px w-full bg-white/[0.08]" />
+            <div className="h-px w-full bg-[#141519]/10" />
 
             {/* Author details */}
             <div className="flex items-center gap-3 text-xs">
-              <span className="text-zinc-500">Author:</span>
+              <span className="text-[#666E7D]">Author:</span>
               <input
                 type="text"
                 value={authorName}
                 onChange={(e) => setAuthorName(e.target.value)}
                 placeholder="Author name"
-                className="bg-white/5 border border-white/10 text-zinc-300 px-2.5 py-1 rounded-md focus:outline-none text-xs"
+                className="bg-white border border-[#141519]/12 text-[#141519] px-2.5 py-1 rounded-md focus:outline-none text-xs"
               />
               <input
                 type="text"
                 value={authorHandle}
                 onChange={(e) => setAuthorHandle(e.target.value)}
                 placeholder="@handle"
-                className="bg-white/5 border border-white/10 text-zinc-400 px-2.5 py-1 rounded-md focus:outline-none text-xs font-mono"
+                className="bg-white border border-[#141519]/12 text-[#4B5260] px-2.5 py-1 rounded-md focus:outline-none text-xs font-mono"
               />
             </div>
 
@@ -197,32 +197,32 @@ Share your observations on viral pacing, hook retention, and creative workflows.
 
 - Key takeaway one
 - Key takeaway two"
-                className="w-full bg-white/[0.02] border border-white/10 rounded-xl p-5 text-sm text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-white/20 resize-y font-sans leading-relaxed"
+                className="w-full bg-white border border-[#141519]/12 rounded-xl p-5 text-sm text-[#141519] placeholder-[#8A919E] focus:outline-none focus:border-[#2546D8] resize-y font-sans leading-relaxed"
               />
             </div>
           </div>
         ) : (
           /* PREVIEW MODE */
           <div className="space-y-8">
-            <div className="space-y-3 border-b border-white/[0.08] pb-6">
-              <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-                <span className="text-white font-semibold">{tag}</span>
+            <div className="space-y-3 border-b border-[#141519]/10 pb-6">
+              <div className="flex items-center gap-2 text-xs font-mono text-[#666E7D]">
+                <span className="text-[#2546D8] font-semibold">{tag}</span>
                 <span>·</span>
                 <span>{readTime} read</span>
                 <span>·</span>
                 <span>{new Date().toLocaleDateString()}</span>
               </div>
-              <h1 className="text-3xl sm:text-4xl font-display font-bold text-white tracking-tight">
+              <h1 className="text-3xl sm:text-4xl font-display font-bold text-[#141519] tracking-tight">
                 {title || "Untitled Blog Post"}
               </h1>
-              {dek && <p className="text-base text-zinc-400 leading-relaxed">{dek}</p>}
-              <div className="pt-2 text-xs text-zinc-500">
-                By <span className="text-white font-medium">{authorName}</span> ({authorHandle})
+              {dek && <p className="text-base text-[#4B5260] leading-relaxed">{dek}</p>}
+              <div className="pt-2 text-xs text-[#666E7D]">
+                By <span className="text-[#141519] font-medium">{authorName}</span> ({authorHandle})
               </div>
             </div>
 
             {/* Rendered content */}
-            <div className="prose prose-invert max-w-none text-zinc-300 leading-relaxed space-y-4 whitespace-pre-wrap text-sm sm:text-base">
+            <div className="prose max-w-none text-[#141519] leading-relaxed space-y-4 whitespace-pre-wrap text-sm sm:text-base">
               {content || "No content written yet. Switch to the 'Write' tab to start composing."}
             </div>
           </div>

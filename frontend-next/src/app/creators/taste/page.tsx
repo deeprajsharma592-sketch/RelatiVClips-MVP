@@ -65,7 +65,7 @@ const STEPS = [
     icon: Smartphone,
     label: "Where do clips go?",
     sublabel: "Choose your primary platform",
-    color: "#FFD24A",
+    color: "#B45309",
     options: [
       { value: "tiktok", label: "TikTok" },
       { value: "instagram", label: "Instagram Reels" },
@@ -80,7 +80,7 @@ const STEPS = [
     icon: Users,
     label: "Who's watching?",
     sublabel: "Select your primary audience age",
-    color: "#FF77E9",
+    color: "#2546D8",
     options: [
       { value: "13-17", label: "13–17" },
       { value: "18-24", label: "18–24" },
@@ -96,7 +96,7 @@ const STEPS = [
     icon: Globe,
     label: "Where are they?",
     sublabel: "Type countries or regions, comma-separated",
-    color: "#FFD24A",
+    color: "#B45309",
     options: null, // text input
     placeholder: "India, US, UK, Bangladesh…",
   },
@@ -106,7 +106,7 @@ const STEPS = [
     icon: Zap,
     label: "How should clips feel?",
     sublabel: "Pick the vibe that matches your content",
-    color: "#FF77E9",
+    color: "#2546D8",
     options: [
       { value: "hype", label: "🔥 Hype", desc: "Fast cuts, loud energy, reactions" },
       { value: "educational", label: "📚 Educational", desc: "Explains, breaks down, informs" },
@@ -122,7 +122,7 @@ const STEPS = [
     icon: Mic,
     label: "How does it start?",
     sublabel: "How should each clip open?",
-    color: "#FFD24A",
+    color: "#B45309",
     options: [
       { value: "question", label: "❓ Open with a question", desc: "Ask the viewer something immediately" },
       { value: "statement", label: "⚡ Bold statement", desc: "Drop a provocative claim first" },
@@ -244,8 +244,8 @@ export default function TastePage() {
           <div
             className="w-20 h-20 rounded-full flex items-center justify-center"
             style={{
-              background: "linear-gradient(135deg, #FFD24A 0%, #FF77E9 100%)",
-              boxShadow: "0 0 40px rgba(255, 210, 74, 0.35)",
+              background: "linear-gradient(135deg, #141519 0%, #2546D8 100%)",
+              boxShadow: "0 10px 28px rgba(37, 70, 216, 0.22)",
             }}
           >
             <Sparkles className="h-9 w-9 text-black" />
@@ -269,8 +269,8 @@ export default function TastePage() {
         <div
           className="grid grid-cols-2 gap-3 text-left mb-8"
           style={{
-            background: "rgba(255,255,255,0.03)",
-            border: "1px solid rgba(255,255,255,0.06)",
+            background: "#FFFFFF",
+            border: "1px solid rgba(20, 21, 25, 0.10)",
             borderRadius: "var(--radius-xl)",
             padding: "1.25rem",
           }}
@@ -286,7 +286,7 @@ export default function TastePage() {
             <div key={label} className="flex items-start gap-2">
               <Icon
                 className="h-3.5 w-3.5 mt-0.5 shrink-0"
-                style={{ color: "#FFD24A" }}
+                style={{ color: "#B45309" }}
               />
               <div>
                 <div className="text-[10px] uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>
@@ -305,9 +305,9 @@ export default function TastePage() {
             href="/dashboard"
             className="px-5 py-2.5 text-[13px] font-semibold rounded-xl"
             style={{
-              background: "rgba(255,255,255,0.08)",
+              background: "#FFFFFF",
               color: "var(--color-text-primary)",
-              border: "1px solid rgba(255,255,255,0.10)",
+              border: "1px solid rgba(20, 21, 25, 0.14)",
             }}
           >
             Back to dashboard
@@ -317,8 +317,8 @@ export default function TastePage() {
               setPhase(1);
               setSaveState("idle");
             }}
-            className="px-5 py-2.5 text-[13px] font-semibold rounded-xl text-black"
-            style={{ background: "#FFD24A" }}
+            className="px-5 py-2.5 text-[13px] font-semibold rounded-xl text-[#FAF8F3]"
+            style={{ background: "#141519" }}
           >
             Edit preferences
           </button>
@@ -334,9 +334,9 @@ export default function TastePage() {
         <div
           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-mono uppercase tracking-widest mb-3"
           style={{
-            background: "rgba(255, 210, 74, 0.12)",
-            border: "1px solid rgba(255, 210, 74, 0.25)",
-            color: "#FFD24A",
+            background: "rgba(180, 83, 9, 0.10)",
+            border: "1px solid rgba(180, 83, 9, 0.25)",
+            color: "#92400E",
           }}
         >
           <Target className="h-3 w-3" />
@@ -363,7 +363,7 @@ export default function TastePage() {
               background:
                 phase >= s.id
                   ? s.color
-                  : "rgba(255,255,255,0.08)",
+                  : "rgba(20, 21, 25, 0.14)",
               opacity: phase >= s.id ? 1 : 0.4,
             }}
           />
@@ -380,8 +380,8 @@ export default function TastePage() {
             exit={{ opacity: 0, x: -24 }}
             transition={{ type: "spring", stiffness: 280, damping: 28 }}
             style={{
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.08)",
+              background: "#FFFFFF",
+              border: "1px solid rgba(20, 21, 25, 0.10)",
               borderRadius: "var(--radius-2xl)",
               padding: "1.5rem",
             }}
@@ -433,10 +433,10 @@ export default function TastePage() {
                       style={{
                         background: isSelected
                           ? `${currentStep.color}18`
-                          : "rgba(255,255,255,0.03)",
+                          : "#FAF8F3",
                         border: isSelected
                           ? `1px solid ${currentStep.color}60`
-                          : "1px solid rgba(255,255,255,0.06)",
+                          : "1px solid rgba(20, 21, 25, 0.10)",
                       }}
                     >
                       <div
@@ -444,14 +444,14 @@ export default function TastePage() {
                         style={{
                           background: isSelected
                             ? currentStep.color
-                            : "rgba(255,255,255,0.08)",
+                            : "#FFFFFF",
                           border: isSelected
                             ? "none"
-                            : "1px solid rgba(255,255,255,0.15)",
+                            : "1px solid rgba(20, 21, 25, 0.20)",
                         }}
                       >
                         {isSelected && (
-                          <Check className="h-3 w-3 text-black" />
+                          <Check className="h-3 w-3 text-white" />
                         )}
                       </div>
                       <div>
@@ -492,8 +492,8 @@ export default function TastePage() {
                   }
                   className="w-full px-4 py-3 rounded-xl text-[13px] outline-none"
                   style={{
-                    background: "rgba(255,255,255,0.06)",
-                    border: "1px solid rgba(255,255,255,0.12)",
+                    background: "#FAF8F3",
+                    border: "1px solid rgba(20, 21, 25, 0.14)",
                     color: "var(--color-text-primary)",
                   }}
                   autoFocus
@@ -509,7 +509,7 @@ export default function TastePage() {
 
             {/* Duration slider (step 5) */}
             {phase === 5 && (
-              <div className="mt-5 pt-4 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+              <div className="mt-5 pt-4 border-t" style={{ borderColor: "rgba(20, 21, 25, 0.10)" }}>
                 <div
                   className="flex items-center justify-between text-[11px] mb-2"
                   style={{ color: "var(--color-text-muted)" }}
@@ -517,7 +517,7 @@ export default function TastePage() {
                   <span>Preferred clip length</span>
                   <span
                     className="font-mono font-bold"
-                    style={{ color: "#FF77E9" }}
+                    style={{ color: "#2546D8" }}
                   >
                     ~{preferredDuration}s
                   </span>
@@ -531,11 +531,11 @@ export default function TastePage() {
                   onChange={(e) =>
                     setPreferredDuration(Number(e.target.value))
                   }
-                  className="w-full accent-[#FF77E9]"
+                  className="w-full accent-[#2546D8]"
                 />
                 <div
                   className="flex justify-between text-[10px] mt-1"
-                  style={{ color: "rgba(255,255,255,0.2)" }}
+                  style={{ color: "#666E7D" }}
                 >
                   <span>10s</span>
                   <span>30s</span>
@@ -547,7 +547,7 @@ export default function TastePage() {
 
             {/* Niche field (last step) */}
             {phase === 5 && (
-              <div className="mt-5 pt-4 border-t" style={{ borderColor: "rgba(255,255,255,0.06)" }}>
+              <div className="mt-5 pt-4 border-t" style={{ borderColor: "rgba(20, 21, 25, 0.10)" }}>
                 <div
                   className="text-[11px] font-mono uppercase tracking-wider mb-2"
                   style={{ color: "var(--color-text-muted)" }}
@@ -563,8 +563,8 @@ export default function TastePage() {
                   }
                   className="w-full px-4 py-3 rounded-xl text-[13px] outline-none"
                   style={{
-                    background: "rgba(255,255,255,0.06)",
-                    border: "1px solid rgba(255,255,255,0.12)",
+                    background: "#FAF8F3",
+                    border: "1px solid rgba(20, 21, 25, 0.14)",
                     color: "var(--color-text-primary)",
                   }}
                 />
@@ -582,16 +582,16 @@ export default function TastePage() {
                         style={{
                           background:
                             textInputs.niche === n
-                              ? "rgba(255, 210, 74, 0.15)"
-                              : "rgba(255,255,255,0.04)",
+                              ? "rgba(37, 70, 216, 0.10)"
+                              : "#FAF8F3",
                           border: `1px solid ${
                             textInputs.niche === n
-                              ? "rgba(255, 210, 74, 0.4)"
-                              : "rgba(255,255,255,0.08)"
+                              ? "rgba(37, 70, 216, 0.40)"
+                              : "rgba(20, 21, 25, 0.10)"
                           }`,
                           color:
                             textInputs.niche === n
-                              ? "#FFD24A"
+                              ? "#2546D8"
                               : "var(--color-text-muted)",
                         }}
                       >
@@ -634,9 +634,9 @@ export default function TastePage() {
         <button
           onClick={handleNext}
           disabled={saveState === "saving"}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-bold text-black transition-all"
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13px] font-bold text-[#FAF8F3] transition-all"
           style={{
-            background: "#FFD24A",
+            background: "#141519",
             opacity: saveState === "saving" ? 0.7 : 1,
           }}
         >
