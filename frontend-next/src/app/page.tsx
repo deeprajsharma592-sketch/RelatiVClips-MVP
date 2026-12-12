@@ -8,6 +8,7 @@ export const metadata: Metadata = {
 
 import HeroStudio from "@/components/HeroStudio";
 import TasteVideo from "@/components/TasteVideo";
+import FeatureSection from "@/components/FeatureSection";
 import StickyInputBar from "@/components/StickyInputBar";
 import SolutionsSection from "@/components/SolutionsSection";
 import StudioTower from "@/components/StudioTower";
@@ -30,6 +31,8 @@ export default function HomePage() {
       <HeroStudio />
 
       <TasteVideo />
+
+      <FeatureSection />
 
       {/* ── SECTION: SOLUTIONS FOR EVERY CREATOR & TEAM ── */}
       <SolutionsSection />
