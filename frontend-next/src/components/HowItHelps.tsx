@@ -1,9 +1,12 @@
 "use client";
+import useEmblaCarousel from "embla-carousel-react";
 import Image from "next/image";
 import Link from "next/link";
-import { Clock, SlidersHorizontal, TrendingUp } from "lucide-react";
+import { Clock, Pause, Play, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
 import s from "./HowItHelps.module.css";
+
+const compactLayout = "(max-width: 800px), (max-height: 580px)";
 
 const steps = [
   {
@@ -76,16 +79,28 @@ const stamp = (t: number) =>
 
 function PersonalizationVideo() {
   const ref = useRef<HTMLVideoElement>(null);
+  const pausedByUser = useRef(false);
+  const [playing, setPlaying] = useState(false);
+
+  function togglePlayback() {
+    const video = ref.current!;
+    pausedByUser.current = !video.paused;
+    if (video.paused) {
+      void video.play().catch(() => setPlaying(false));
+    } else {
+      video.pause();
+    }
+  }
+
   useEffect(() => {
     const video = ref.current!;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     let visible = false;
     const sync = () => {
-      if (!visible || motion.matches) {
+      if (!visible || motion.matches || pausedByUser.current) {
         video.pause();
       } else {
-        // Native controls remain available if the browser blocks autoplay.
-        void video.play().catch(() => {});
+        void video.play().catch(() => setPlaying(false));
       }
     };
     const observer = new IntersectionObserver(
@@ -105,18 +120,30 @@ function PersonalizationVideo() {
   }, []);
 
   return (
-    <video
-      ref={ref}
-      className={s.personalization}
-      src="/videos/personalized.mp4"
-      poster="/videos/personalized.jpg"
-      aria-label="Over a year, RelatiV learns from three short reaction clips and picks a similar 12-second moment."
-      muted
-      playsInline
-      loop
-      controls
-      preload="none"
-    />
+    <>
+      <video
+        ref={ref}
+        className={s.personalization}
+        src="/videos/personalized.mp4?v=2"
+        poster="/videos/personalized.jpg?v=2"
+        aria-label="Over a year, RelatiV learns from three short reaction clips and picks a similar moment."
+        muted
+        playsInline
+        disablePictureInPicture
+        loop
+        preload="none"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+      />
+      <button
+        type="button"
+        className={s.videoToggle}
+        aria-label={playing ? "Pause video" : "Play video"}
+        onClick={togglePlayback}
+      >
+        {playing ? <Pause size={18} /> : <Play size={18} />}
+      </button>
+    </>
   );
 }
 
@@ -150,7 +177,7 @@ function InteractiveDemo({ index, active }: { index: 1 | 2; active: boolean }) {
     if (!running) return;
     const timer = setInterval(
       () => select((x) => (x + 1) % steps[index].labels.length),
-      6500,
+      matchMedia(compactLayout).matches ? 3800 : 6500,
     );
     return () => clearInterval(timer);
   }, [running, index]);
@@ -268,10 +295,67 @@ function InteractiveDemo({ index, active }: { index: 1 | 2; active: boolean }) {
 export default function HowItHelps() {
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const [viewport, carousel] = useEmblaCarousel({
+    active: false,
+    loop: true,
+    align: "start",
+    breakpoints: {
+      [compactLayout]: { active: true },
+      "(prefers-reduced-motion: reduce)": { duration: 0 },
+    },
+  });
+  const [slide, setSlide] = useState<number | null>(null);
+  const [paused, setPaused] = useState(false);
+  const [inView, setInView] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!carousel) return;
+    const compact = matchMedia(compactLayout);
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setSlide(compact.matches ? carousel.selectedScrollSnap() : null);
+    const syncMotion = () => setPaused(motion.matches);
+    const hold = () => setDragging(true);
+    const release = () => setDragging(false);
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(entry.intersectionRatio >= 0.35),
+      { threshold: 0.35 },
+    );
+    observer.observe(carousel.rootNode());
+    carousel
+      .on("select", sync)
+      .on("reInit", sync)
+      .on("pointerDown", hold)
+      .on("pointerUp", release)
+      .on("reInit", release);
+    motion.addEventListener("change", syncMotion);
+    sync();
+    syncMotion();
+    return () => {
+      observer.disconnect();
+      carousel
+        .off("select", sync)
+        .off("reInit", sync)
+        .off("pointerDown", hold)
+        .off("pointerUp", release)
+        .off("reInit", release);
+      motion.removeEventListener("change", syncMotion);
+    };
+  }, [carousel]);
+
+  useEffect(() => {
+    if (!carousel || slide === null || paused || dragging || !inView) return;
+    const timer = setTimeout(() => carousel.scrollNext(), 12000);
+    return () => clearTimeout(timer);
+  }, [carousel, slide, paused, dragging, inView]);
+
+
   useEffect(() => {
     // Use the article closest to the viewport centre, even when their heights differ.
+    const compact = matchMedia(compactLayout);
     const articles = Array.from(track.current!.children);
     const update = () => {
+      if (compact.matches) return;
       const centre = window.innerHeight / 2;
       const i = articles.findIndex(
         (a) => a.getBoundingClientRect().bottom > centre,
@@ -306,37 +390,74 @@ export default function HowItHelps() {
             </a>
           ))}
         </nav>
-        <div ref={track}>
-          {steps.map(({ icon: Icon, head, end, sub, copy }, i) => (
-            <article key={head} className={s.step} id={`helps-${i}`}>
-              <div className={s.label}>
-                <Icon size={19} />0{i + 1} / 03
-              </div>
-              <h3>
-                {head} <span>{end}</span>
-              </h3>
-              <h4>{sub}</h4>
-              <p>{copy}</p>
-              {i === 2 && (
-                <a
-                  className={s.source}
-                  href="https://clippedin.co/insights/world-cup-clipping-campaign-case-study"
-                  target="_blank"
-                  rel="noopener noreferrer"
+        <div className={s.carousel}>
+          <div className={s.pagination} role="group" aria-label="How it helps slides">
+            {steps.map(({ head, end }, i) => (
+              <button
+                key={head}
+                type="button"
+                aria-label={head + " " + end}
+                aria-current={(slide ?? 0) === i ? "step" : undefined}
+                onClick={() => {
+                  setPaused(true);
+                  carousel?.scrollTo(i);
+                }}
+              />
+            ))}
+            <button
+              type="button"
+              aria-label={paused ? "Start automatic slides" : "Pause automatic slides"}
+              onClick={() => setPaused(!paused)}
+            >
+              {paused ? <Play size={15} /> : <Pause size={15} />}
+            </button>
+          </div>
+          <div
+            ref={viewport}
+            className={s.viewport}
+            onFocusCapture={() => setPaused(true)}
+            onClickCapture={(event) => {
+              if ((event.target as Element).closest("button")) setPaused(true);
+            }}
+          >
+            <div ref={track} className={s.slides}>
+              {steps.map(({ icon: Icon, head, end, sub, copy }, i) => (
+                <article
+                  key={head}
+                  className={s.step}
+                  id={`helps-${i}`}
+                  inert={slide !== null && slide !== i}
                 >
-                  ClippedIn reported 13M views across 160 clips in one paid 2026
-                  campaign. Read the case study ↗
-                </a>
-              )}
-              <Link href="/dashboard">Open Studio</Link>
-              <div
-                className={`${s.stage} ${s.mobile}`}
-                data-personalized={i === 0}
-              >
-                <Demo index={i} />
-              </div>
-            </article>
-          ))}
+                  <div className={s.label}>
+                    <Icon size={19} />0{i + 1} / 03
+                  </div>
+                  <h3>
+                    {head} <span>{end}</span>
+                  </h3>
+                  <h4>{sub}</h4>
+                  <p>{copy}</p>
+                  {i === 2 && (
+                    <a
+                      className={s.source}
+                      href="https://clippedin.co/insights/world-cup-clipping-campaign-case-study"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      ClippedIn reported 13M views across 160 clips in one paid 2026
+                      campaign. Read the case study ↗
+                    </a>
+                  )}
+                  <Link href="/dashboard">Open Studio</Link>
+                  <div
+                    className={`${s.stage} ${s.mobile}`}
+                    data-personalized={i === 0}
+                  >
+                    <Demo index={i} active={slide !== null && (i === 0 || slide === i)} />
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
         </div>
         <div className={s.desktop}>
           <div className={s.stage} data-personalized={active === 0}>

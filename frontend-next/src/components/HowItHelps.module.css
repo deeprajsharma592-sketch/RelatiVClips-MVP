@@ -58,6 +58,12 @@
 .step a:hover {
   background: #1838cb;
 }
+.carousel {
+  min-width: 0;
+}
+.pagination {
+  display: none;
+}
 .desktop,
 .rail {
   position: sticky;
@@ -150,9 +156,48 @@
     display: block;
     max-width: 540px;
   }
+  .pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: 6px auto 12px;
+  }
+  .pagination button {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 40px;
+    color: #2446d8;
+    cursor: pointer;
+  }
+  .pagination button:not(:last-child)::before {
+    content: "";
+    width: 34px;
+    height: 4px;
+    border-radius: 4px;
+    background: #ccd2e2;
+  }
+  .pagination button[aria-current]::before {
+    background: currentColor;
+  }
+  .pagination button:focus-visible {
+    outline: 2px solid currentColor;
+    border-radius: 8px;
+  }
+  .viewport {
+    overflow: hidden;
+  }
+  .slides {
+    display: flex;
+    gap: 24px;
+    touch-action: pan-y pinch-zoom;
+  }
   .step {
+    flex: 0 0 100%;
+    min-width: 0;
     min-height: auto;
-    margin: 56px 0;
+    justify-content: flex-start;
+    padding-bottom: 4px;
   }
   .rail,
   .desktop {
@@ -227,9 +272,7 @@
   .section {
     padding: 42px 6%;
   }
-  .step {
-    margin: 42px 0 72px;
-  }
+
   .step h3 {
     font-size: clamp(30px, 7vw, 42px);
   }
@@ -526,6 +569,31 @@
   height: 100%;
   object-fit: contain;
 }
+.videoToggle {
+  position: absolute;
+  right: 2.5%;
+  bottom: 4%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #ffffff70;
+  border-radius: 50%;
+  background: #0b1022cc;
+  color: white;
+  cursor: pointer;
+}
+.videoToggle svg {
+  fill: currentColor;
+}
+.videoToggle:hover {
+  background: #0b1022;
+}
+.videoToggle:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px #0b1022;
+}
 .extra .work {
   display: grid;
   grid-template-columns: 49% 1fr;
@@ -658,7 +726,32 @@
   .extra .notes p {
     font-size: 2.85cqw;
   }
-  .extra .work {
+  .videoToggle {
+  position: absolute;
+  right: 2.5%;
+  bottom: 4%;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #ffffff70;
+  border-radius: 50%;
+  background: #0b1022cc;
+  color: white;
+  cursor: pointer;
+}
+.videoToggle svg {
+  fill: currentColor;
+}
+.videoToggle:hover {
+  background: #0b1022;
+}
+.videoToggle:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px #0b1022;
+}
+.extra .work {
     height: 38cqw;
   }
   .extra .choices button {

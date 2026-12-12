@@ -112,7 +112,7 @@ export default function HeroStudio() {
         id="homepage-hero"
         data-section-name="hero-message"
         aria-label="Hero message"
-        className={`relative flex min-h-[calc(100svh-4rem)] w-full items-center justify-center overflow-hidden px-5 py-20 text-[#141519] sm:px-8`}
+        className={`relative flex w-full items-center justify-center overflow-hidden px-5 pt-12 pb-6 text-[#141519] sm:px-8 md:min-h-[calc(100svh-4rem)] md:py-20`}
       >
         <div className={styles.wheel} aria-hidden="true">
           {WHEEL_PHOTOS.map((photo, index) => (
@@ -164,7 +164,7 @@ export default function HeroStudio() {
               Paste a link or drop a raw take. Give RelatiV your creative preferences and intended audience to guide personalized clip selection, captions and vertical framing.
             </p>
           </div>
-          <div className="mt-12 w-full max-w-[64rem] pointer-events-auto lg:mt-10 lg:max-w-[52rem]">
+          <div className="mt-8 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">
             <form
               onSubmit={handleSubmit}
               aria-label="Create clips"
