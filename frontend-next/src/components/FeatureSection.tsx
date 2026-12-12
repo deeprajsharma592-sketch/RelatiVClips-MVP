@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
+import { Figtree } from "next/font/google";
 import { ArrowRight, Captions, Check, Download, Film, Pause, Play, Scissors } from "lucide-react";
 import styles from "./FeatureSection.module.css";
 
+const figtree = Figtree({ subsets: ["latin"], display: "swap" });
 const media = "/feature-demos";
 const clips = [
   { title: "A different perspective", time: "04:12", start: "14%", width: "12%", id: "perspective" },
@@ -12,7 +14,7 @@ const clips = [
   { title: "One last thought", time: "23:06", start: "75%", width: "14%", id: "last-thought" },
 ];
 
-function FeatureCard({ title, copy, children }: { title: string; copy: string; children: ReactNode }) {
+function FeatureCard({ title, copy, children }: { title: string; copy: ReactNode; children: ReactNode }) {
   const card = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);
 
@@ -55,7 +57,7 @@ function Timeline() {
       <div className={styles.extracted}>
         {clips.map((clip, index) => (
           <div key={clip.id} className={`${styles.panel} ${styles.extractedClip}`} style={{ animationDelay: `${0.62 + index * 0.65}s` }}>
-            <Image src={`${media}/${clip.id}.webp`} alt="" width={270} height={480} unoptimized />
+            <Image src={`${media}/${clip.id}.webp`} alt="" width={540} height={960} unoptimized />
             <span><Scissors size={10} /> {clip.time}</span>
           </div>
         ))}
@@ -72,7 +74,7 @@ function Framing() {
       <div className={`${styles.panel} ${styles.source}`}>
         <div className={styles.toolbar}><span>Original</span><span>16:9</span></div>
         <div className={styles.wideShot}>
-          <Image src={`${media}/podcast.webp`} alt="Two podcast guests with microphones" width={720} height={405} unoptimized />
+          <Image src={`${media}/podcast.webp`} alt="Two podcast guests with microphones" width={1920} height={1080} unoptimized />
           <span className={styles.cropBox} aria-hidden="true"><i /><i /><i /><i /></span>
         </div>
         <div className={styles.speakerButtons} role="group" aria-label="Choose a speaker to frame">
@@ -87,7 +89,7 @@ function Framing() {
       <div className={`${styles.panel} ${styles.vertical}`}>
         <div className={styles.toolbar}><span>9:16</span><span className={styles.trackingDot} /></div>
         <div className={styles.verticalShot}>
-          <Image src={`${media}/podcast.webp`} alt="Vertical crop following the selected speaker" width={720} height={405} unoptimized />
+          <Image src={`${media}/podcast.webp`} alt="Vertical crop following the selected speaker" width={1920} height={1080} unoptimized />
         </div>
       </div>
     </div>
@@ -191,7 +193,7 @@ function StudioDemo() {
         <div className={styles.clipList} role="group" aria-label="Select a sample clip">
           {clips.map((item, index) => (
             <button type="button" key={item.id} aria-pressed={selected === index} onClick={() => { setSelected(index); setPreview(false); }}>
-              <Image src={`${media}/${item.id}.webp`} alt="" width={270} height={480} unoptimized />
+              <Image src={`${media}/${item.id}.webp`} alt="" width={540} height={960} unoptimized />
               <span>{item.title}</span>
               {selected === index && <Check size={12} aria-hidden="true" />}
             </button>
@@ -202,7 +204,7 @@ function StudioDemo() {
             {preview ? (
               <video src={`${media}/${clip.id}.mp4`} poster={`${media}/${clip.id}.webp`} aria-label={clip.title} autoPlay muted playsInline onEnded={() => setPreview(false)} />
             ) : (
-              <Image src={`${media}/${clip.id}.webp`} alt="" width={270} height={480} unoptimized />
+              <Image src={`${media}/${clip.id}.webp`} alt="" width={540} height={960} unoptimized />
             )}
             <button type="button" className={styles.playButton} onClick={() => setPreview(!preview)} aria-label={preview ? "Stop clip preview" : `Preview ${clip.title}`}>
               {preview ? <Pause size={13} /> : <Play size={13} />}
@@ -217,19 +219,31 @@ function StudioDemo() {
 
 export default function FeatureSection() {
   return (
-    <section id="features" className={styles.section} aria-labelledby="feature-heading">
+    <section id="features" className={`${styles.section} ${figtree.className}`} aria-labelledby="feature-heading">
       <h2 id="feature-heading">From long video to shareable clips</h2>
       <div className={styles.grid}>
-        <FeatureCard title="Find the moments worth clipping" copy="Paste a YouTube link or upload a video. RelatiV finds moments that can stand on their own.">
+        <FeatureCard
+          title="Find the moments worth clipping"
+          copy={<>Paste a YouTube link or upload a video. RelatiV finds <strong>moments that can stand on their own.</strong></>}
+        >
           <Timeline />
         </FeatureCard>
-        <FeatureCard title="Keep the speaker in frame" copy="Turn widescreen footage into vertical clips that follow the speaker.">
+        <FeatureCard
+          title="Keep the speaker in frame"
+          copy={<>Turn widescreen footage into <strong>vertical clips that follow the speaker.</strong></>}
+        >
           <Framing />
         </FeatureCard>
-        <FeatureCard title="Give every clip captions" copy="Add automatic captions and choose a style that fits your video.">
+        <FeatureCard
+          title="Give every clip captions"
+          copy={<>Add <strong>automatic captions</strong> and choose a style that fits your video.</>}
+        >
           <CaptionDemo />
         </FeatureCard>
-        <FeatureCard title="Review and share your clips" copy="Preview the cuts, pick your favorites, and download them to share.">
+        <FeatureCard
+          title="Review and share your clips"
+          copy={<>Preview the cuts, <strong>pick your favorites,</strong> and download them to share.</>}
+        >
           <StudioDemo />
         </FeatureCard>
       </div>
