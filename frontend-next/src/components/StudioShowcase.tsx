@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Figtree } from "next/font/google";
+import { ArrowLeft, ArrowRight, Bell, ChevronDown, ChevronsLeft, Clapperboard, Zap } from "lucide-react";
+import BrandLogo from "./BrandLogo";
+import { CREATE, PUBLISH, type NavItem } from "./dashboard/studioNavigation";
 import styles from "./StudioShowcase.module.css";
 
 const figtree = Figtree({ subsets: ["latin"], display: "swap" });
@@ -18,6 +21,17 @@ const VIDEOS: StudioVideo[] = [
   { title: "Finding the best moments", poster: "/feature-demos/togi-source.webp", src: "" },
   { title: "Framing speakers and adding captions", poster: "/feature-demos/podcast.webp", src: "" },
 ];
+
+function PreviewGroup({ title, items }: { title: string; items: NavItem[] }) {
+  return (
+    <div className={styles.group}>
+      <div className={styles.groupTitle}>{title}<ChevronDown /></div>
+      {items.map(({ id, label, icon: Icon }) => (
+        <div className={styles.navItem} key={id}><Icon />{label}</div>
+      ))}
+    </div>
+  );
+}
 
 export default function StudioShowcase() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -108,16 +122,26 @@ export default function StudioShowcase() {
         <div className={styles.inside}>
           <aside className={styles.aside} aria-hidden="true">
             <div className={styles.brand}>
-              <b>▶</b> RelatiV
+              <BrandLogo className={styles.logo} wordmarkClassName={styles.wordmark} />
+              <ChevronsLeft />
             </div>
-            <div className={styles.active}>▦ &nbsp; My clips</div>
-            <div className={styles.navItem}>▤ &nbsp; Projects</div>
-            <div className={styles.navItem}>☆ &nbsp; Favorites</div>
+            <PreviewGroup title="Create" items={CREATE} />
+            <div className={styles.active}><Clapperboard /> My clips</div>
+            <PreviewGroup title="Publish" items={PUBLISH} />
+            <div className={styles.profile}>
+              <Image src="/hero-wheel/lime-blazer-4x5.jpg" width={40} height={40} alt="" />
+              <span>Creator<small>RelatiV Pro</small></span>
+              <ChevronDown />
+            </div>
           </aside>
 
           <div className={styles.main}>
             <div className={styles.headerRow}>
               <h2 className={styles.heading}>Studio</h2>
+              <div className={styles.account} aria-hidden="true">
+                <Bell />
+                <span><Zap /> 60 credits</span>
+              </div>
               <div className={styles.controls}>
                 <span aria-live="polite">
                   {active + 1} / {VIDEOS.length}
@@ -128,7 +152,7 @@ export default function StudioShowcase() {
                   disabled={active === 0}
                   aria-label="Previous video"
                 >
-                  ←
+                  <ArrowLeft aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -136,7 +160,7 @@ export default function StudioShowcase() {
                   disabled={active === VIDEOS.length - 1}
                   aria-label="Next video"
                 >
-                  →
+                  <ArrowRight aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -188,7 +212,7 @@ export default function StudioShowcase() {
                       onClick={() => go(index)}
                     >
                       <span>
-                        Scroll<b>→</b>
+                        Scroll<ArrowRight aria-hidden="true" />
                       </span>
                     </button>
                   </figure>

@@ -1,33 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ComponentType } from "react";
+import { useState } from "react";
 import {
-  Home, FolderOpen, Calendar, BarChart2, Share2, Zap, HelpCircle,
-  Key, Layers, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound,
+  Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound,
 } from "lucide-react";
 import { getAccountPlan } from "@/lib/account-plan";
 import { useAuth } from "@/lib/AuthContext";
 import BrandLogo from "@/components/BrandLogo";
 
-export type StudioTab = "home" | "projects" | "brand-kit" | "assets" | "analyse" | "socials" | "calendar";
+import { CREATE, PUBLISH, type NavItem, type StudioTab } from "./studioNavigation";
+
+export type { StudioTab } from "./studioNavigation";
 
 interface StudioSidebarProps {
   activeTab: StudioTab;
   onSelectTab: (tab: StudioTab) => void;
 }
-
-type NavItem = { id: StudioTab; label: string; icon: ComponentType<{ size?: number; className?: string }> };
-const CREATE: NavItem[] = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "projects", label: "Clip Vault", icon: FolderOpen },
-  { id: "assets", label: "Asset library", icon: Layers },
-];
-const PUBLISH: NavItem[] = [
-  { id: "calendar", label: "Calendar", icon: Calendar },
-  { id: "analyse", label: "Analytics", icon: BarChart2 },
-  { id: "socials", label: "Social accounts", icon: Share2 },
-];
 
 export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarProps) {
   const { user, logout } = useAuth();
