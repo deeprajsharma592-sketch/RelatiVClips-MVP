@@ -43,7 +43,17 @@ type DemoClip = {
   endS: number;
   endLabel: string;
   thumb: string;
+  videoUrl?: string;
 };
+
+const DEFAULT_DEMO_MEDIA_BASE = "https://media.relativclips.com";
+const DEMO_MEDIA_BASE = (
+  process.env.NEXT_PUBLIC_DEMO_MEDIA_BASE?.trim() || DEFAULT_DEMO_MEDIA_BASE
+).replace(/\/+$/, "");
+
+function clipVideoUrl(clip: DemoClip): string {
+  return clip.videoUrl || `${DEMO_MEDIA_BASE}/demo/${clip.sourceId}/${clip.id}.preview.mp4`;
+}
 
 type DemoData = {
   sources: DemoSource[];
@@ -264,7 +274,7 @@ export default function RelatiVInAction() {
                     key={selected.id}
                     className={styles.player}
                     aria-label={selected.title}
-                    src={`/demo/${selected.sourceId}/${selected.id}.preview.mp4`}
+                    src={clipVideoUrl(selected)}
                     poster={selected.thumb}
                     controls
                     playsInline

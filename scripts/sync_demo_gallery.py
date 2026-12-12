@@ -704,12 +704,51 @@ def atomic_write(path: Path, data: bytes) -> None:
     temp_name.replace(path)
 
 
+def demo_preview_path(source_id: str, clip_id: str) -> Path:
+    return REPO_ROOT / "outputs" / "demo" / "previews" / source_id / f"{clip_id}.preview.mp4"
+
+
+def upload_preview_to_r2(preview: Path, source_id: str, clip_id: str) -> bool:
+    import os
+    import ssl
+    import urllib.parse
+    import urllib.request
+
+    token = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    bucket = os.environ.get("R2_DEMO_BUCKET", "relativ-demo-media").strip() or "relativ-demo-media"
+    if not token or not account_id:
+        return False
+    key = f"demo/{source_id}/{clip_id}.preview.mp4"
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/{account_id}"
+        f"/r2/buckets/{bucket}/objects/{urllib.parse.quote(key, safe='/')}"
+    )
+    req = urllib.request.Request(
+        url,
+        data=preview.read_bytes(),
+        method="PUT",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "video/mp4",
+            "Cache-Control": "public, max-age=31536000, immutable",
+        },
+    )
+    ca_file = "/etc/ssl/cert.pem"
+    ctx = ssl.create_default_context(cafile=ca_file) if Path(ca_file).exists() else ssl.create_default_context()
+    with urllib.request.urlopen(req, timeout=120, context=ctx) as resp:
+        res = json.loads(resp.read().decode())
+    if not res.get("success"):
+        raise RuntimeError(f"R2 upload failed for {key}: {res}")
+    return True
+
+
 def ensure_preview(clip: dict, source_dir: Path | None, host: str, remote_root: str) -> None:
     source_id, clip_id = clip["sourceId"], clip["id"]
     if not all(re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in (source_id, clip_id)):
         raise ValueError("Invalid demo media ID")
     relative = Path(source_id) / f"{clip_id}.mp4"
-    destination = PUBLIC_DEMO / source_id / f"{clip_id}.preview.mp4"
+    destination = demo_preview_path(source_id, clip_id)
     if destination.is_file() and destination.stat().st_size:
         return
     log(f"  encoding {clip_id}")
@@ -803,15 +842,22 @@ def main() -> int:
             log(f"error: {error}; leaving gallery untouched")
             return 1
 
+    uploaded_count = 0
     for clip in payload["clips"]:
         ensure_preview(clip, source_dir, args.host, args.remote_root)
-        preview = PUBLIC_DEMO / clip["sourceId"] / f"{clip['id']}.preview.mp4"
+        preview = demo_preview_path(clip["sourceId"], clip["id"])
+        if upload_preview_to_r2(preview, clip["sourceId"], clip["id"]):
+            uploaded_count += 1
         duration = float(run([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
             "-of", "csv=p=0", str(preview),
         ]))
         clip["durationS"] = round(duration, 1)
         clip["durationLabel"] = clock(duration)
+    if uploaded_count:
+        print(f"Uploaded {uploaded_count} demo preview(s) to R2.")
+    else:
+        print("Note: skipped R2 upload (set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID to upload previews to R2).")
 
     data_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
     atomic_write(LOCAL_MANIFEST, manifest_bytes)

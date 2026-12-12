@@ -26,7 +26,6 @@ yolov10n.pt
 *.mp4
 !frontend-next/public/videos/audience-network.mp4
 !frontend-next/public/videos/personalized.mp4
-!frontend-next/public/demo/*/*.preview.mp4
 *.wav
 demo_test/
 e2e_youtube_run/
