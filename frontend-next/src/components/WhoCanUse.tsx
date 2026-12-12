@@ -296,23 +296,28 @@ export default function WhoCanUse() {
           <span className={styles.mobileStem} aria-hidden="true" />
         </div>
 
-        <div className={styles.mobileGrid} role="group" aria-label="Who uses RelatiV">
-          {AUDIENCES.map((role) => {
-            const Icon = role.icon;
-            const isActive = role.id === activeId;
-            return (
-              <button
-                key={role.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => selectRole(role.id)}
-                className={`${styles.mobilePill} ${isActive ? styles.nodePillActive : ""}`}
-              >
-                <Icon size={15} strokeWidth={2} aria-hidden="true" />
-                <span>{role.label}</span>
-              </button>
-            );
-          })}
+        <div className={styles.mobileMarquee} role="group" aria-label="Who uses RelatiV">
+          <div className={styles.mobileTrack}>
+            {[...AUDIENCES, ...AUDIENCES].map((role, index) => {
+              const Icon = role.icon;
+              const isActive = role.id === activeId;
+              const isDuplicate = index >= AUDIENCES.length;
+              return (
+                <button
+                  key={`${role.id}-${index}`}
+                  type="button"
+                  aria-pressed={isActive}
+                  aria-hidden={isDuplicate || undefined}
+                  tabIndex={isDuplicate ? -1 : undefined}
+                  onClick={() => selectRole(role.id)}
+                  className={`${styles.mobilePill} ${isActive ? styles.nodePillActive : ""}`}
+                >
+                  <Icon size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>{role.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>
