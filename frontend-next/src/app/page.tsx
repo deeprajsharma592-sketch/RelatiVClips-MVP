@@ -13,6 +13,7 @@ import WhoCanUse from "@/components/WhoCanUse";
 import HomeComparison from "@/components/HomeComparison";
 import HomeFaq from "@/components/HomeFaq";
 import FeatureSection from "@/components/FeatureSection";
+import RelatiVInAction from "@/components/RelatiVInAction";
 import StickyInputBar from "@/components/StickyInputBar";
 // import StudioTower from "@/components/StudioTower";
 import styles from "./homepage.module.css";
@@ -34,6 +35,8 @@ export default function HomePage() {
       <HeroStudio />
 
       <StudioShowcase />
+
+      <RelatiVInAction />
 
       <FeatureSection />
 

@@ -1,0 +1,800 @@
+#!/usr/bin/env python3
+"""Sync the RelatiV demo batch into the homepage gallery.
+
+The batch agent writes its source of truth on the render box:
+
+    <remote-root>/outputs/demo/manifest.json
+    <remote-root>/outputs/demo/<source-id>/<clip-id>_thumb.jpg
+    <remote-root>/outputs/demo/<source-id>/<clip-id>.mp4
+
+This script never writes to the render box and never downloads the MP4s.
+It copies the manifest snapshot and thumbnails into the frontend, then
+generates a clean, typed-friendly JSON payload for the gallery.
+
+Typical run (after the batch has produced a few more sources):
+
+    python3 scripts/sync_demo_gallery.py
+
+Options:
+    --host HOST             SSH host (default: relativserver, env RELATIV_DEMO_HOST)
+    --remote-root PATH      Repo root on the render box
+                            (default: "/home/deeprajsharma/relativ server",
+                            env RELATIV_SERVER_ROOT)
+    --source-dir PATH       Read from a local demo directory instead of SSH
+    --keep-stale            Do not prune thumbnails that left the manifest
+    --dry-run               Report what would change without writing
+
+Exit codes: 0 on success, 1 on a manifest/transport failure.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any, Iterable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LOCAL_MANIFEST = REPO_ROOT / "outputs" / "demo" / "manifest.json"
+PUBLIC_DEMO = REPO_ROOT / "frontend-next" / "public" / "demo"
+DATA_FILE = REPO_ROOT / "frontend-next" / "src" / "data" / "demoClips.json"
+
+DEFAULT_HOST = os.environ.get("RELATIV_DEMO_HOST", "relativserver")
+DEFAULT_REMOTE_ROOT = os.environ.get(
+    "RELATIV_SERVER_ROOT", "/home/deeprajsharma/relativ server"
+)
+REMOTE_DEMO_SUBDIR = Path("outputs") / "demo"
+
+MIN_JPEG_BYTES = 4 * 1024
+MAX_TITLE_CHARS = 74
+MAX_TITLE_WORDS = 14
+MAX_HOOK_CHARS = 118
+
+ACRONYMS = {
+    "AI",
+    "API",
+    "CEO",
+    "CFO",
+    "CTO",
+    "DIY",
+    "GPU",
+    "KSI",
+    "MTV",
+    "NBA",
+    "NFL",
+    "NYC",
+    "TV",
+    "UFO",
+    "UK",
+    "US",
+    "USA",
+    "USD",
+    "VLM",
+}
+
+# Words that make a title look unfinished when they land at the end.
+DANGLING_TAIL = {
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "but",
+    "by",
+    "for",
+    "from",
+    "in",
+    "into",
+    "is",
+    "of",
+    "on",
+    "only",
+    "or",
+    "over",
+    "so",
+    "than",
+    "that",
+    "the",
+    "then",
+    "to",
+    "using",
+    "was",
+    "when",
+    "where",
+    "which",
+    "while",
+    "with",
+}
+
+# Filler that adds nothing when a transcript fragment becomes a title.
+FILLER_PREFIX = re.compile(
+    r"^(?:(?:yeah|yep|okay|ok|so|well|um|uh|hey|and|but|i mean)\b[\s,.;:\-–—]*)+",
+    re.IGNORECASE,
+)
+
+PHRASE_FIXES = ((re.compile(r"\bafter when\b", re.IGNORECASE), "after"),)
+
+SMALL_WORDS = {
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "but",
+    "by",
+    "for",
+    "from",
+    "in",
+    "into",
+    "nor",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "vs",
+    "with",
+}
+
+SUBORDINATE_CLAUSE = re.compile(
+    r"\b(after|before|when|while|because|if|though|although)\b", re.IGNORECASE
+)
+
+QUESTION_START = re.compile(
+    r"^(who|what|when|where|why|how|do|does|did|can|could|would|should|"
+    r"is|are|was|were|will|have|has|had)\b",
+    re.IGNORECASE,
+)
+
+ABBREVIATION = re.compile(r"\b([ap])\.m\.", re.IGNORECASE)
+
+# Hand-polished titles for the first snapshot where an automatic trim would
+# land on a dangling phrase. New clips fall through to the generic cleaner.
+TITLE_OVERRIDES = {
+    # How I Made $20M with AI in One Year
+    "tjfaAsbaayc_1_540s": "Hi, I'm Pulsia",
+    "tjfaAsbaayc_2_639s": "Passing it on",
+    "tjfaAsbaayc_3_940s": "We're in Tokyo",
+    "tjfaAsbaayc_4_430s": "This dashboard shows our migration",
+    "tjfaAsbaayc_1_500s": "By May",
+    # NYC's Worst Blizzard in a Decade, hour by hour
+    "FUtgcOxRrqY_2_71s": "Now 2:00 p.m.",
+    # I Assembled The Asian Avengers! (ft. Kimchi & Ray)
+    "E9P8rXGnzHc_1_1391s": "Who am I?",
+    "E9P8rXGnzHc_2_1597s": "What was the locker room like?",
+    "E9P8rXGnzHc_4_1754s": "I would have destroyed you",
+    "E9P8rXGnzHc_1_1370s": "Yo, what up?",
+    "E9P8rXGnzHc_2_1811s": "I know what that is",
+    "E9P8rXGnzHc_4_2644s": "See you",
+    # JasonTheWeen Hits 100,000 Twitch Subscribers!
+    "AhP7zqoNbe8_2_156s": "It's y'all changing my life",
+    "AhP7zqoNbe8_3_2s": "Joining FaZe Without Hesitation",
+}
+
+# An explicit empty string suppresses a hook that only repeats a fragment.
+HOOK_OVERRIDES = {
+    "FUtgcOxRrqY_2_71s": "",
+    "E9P8rXGnzHc_1_1391s": "",
+    "E9P8rXGnzHc_2_1597s": "",
+    "AhP7zqoNbe8_1_781s": "",
+    "AhP7zqoNbe8_2_156s": "",
+    "AhP7zqoNbe8_3_2s": "",
+}
+
+# Short labels used in tabs and clip cards; the full source title stays in
+# the detail dialog. New sources fall back to an automatic short title.
+SOURCE_SHORT_OVERRIDES = {
+    "tjfaAsbaayc": "How I Made $20M with AI",
+    "FUtgcOxRrqY": "NYC's Worst Blizzard",
+    "E9P8rXGnzHc": "The Asian Avengers",
+    "AhP7zqoNbe8": "JasonTheWeen Hits 100K",
+}
+
+
+
+def log(message: str) -> None:
+    print(message, flush=True)
+
+
+def run(command: list[str], *, input_bytes: bytes | None = None) -> bytes:
+    result = subprocess.run(command, capture_output=True)
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"{' '.join(command)} failed: {detail[:400]}")
+    return result.stdout
+
+
+def read_manifest(
+    host: str | None, remote_root: str, source_dir: Path | None
+) -> tuple[dict[str, Any], str]:
+    """Read the live manifest, retrying because the batch may be mid-write."""
+    attempts = 3
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            if source_dir is not None:
+                raw = (source_dir / "manifest.json").read_bytes()
+            else:
+                remote_manifest = remote_root.rstrip("/") + "/outputs/demo/manifest.json"
+                command = f"cat {shlex.quote(remote_manifest)}"
+                raw = run(["ssh", "-o", "BatchMode=yes", host or DEFAULT_HOST, command])
+            manifest = json.loads(raw.decode("utf-8"))
+            if not isinstance(manifest, dict) or not isinstance(
+                manifest.get("sources"), list
+            ):
+                raise ValueError("manifest has no sources[] array")
+            return manifest, "local" if source_dir is not None else f"ssh:{host}"
+        except (RuntimeError, OSError, ValueError, json.JSONDecodeError) as error:
+            last_error = error
+            if attempt < attempts:
+                log(f"  manifest read attempt {attempt} failed; retrying…")
+                time.sleep(1.2)
+    raise RuntimeError(f"could not read demo manifest: {last_error}")
+
+
+def collect_remote_thumbs(
+    host: str, remote_root: str, relative_paths: Iterable[str]
+) -> dict[tuple[str, str], bytes]:
+    """Pull only the requested thumbnails over one SSH tar stream."""
+    paths = sorted(set(relative_paths))
+    if not paths:
+        return {}
+
+    remote_demo = remote_root.rstrip("/") + "/outputs/demo"
+    quoted = " ".join(shlex.quote(path) for path in paths)
+    command = f"cd {shlex.quote(remote_demo)} && tar -cf - {quoted}"
+
+    files: dict[tuple[str, str], bytes] = {}
+    try:
+        archive = run(["ssh", "-o", "BatchMode=yes", host, command])
+        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
+            for member in tar:
+                if not member.isfile():
+                    continue
+                parsed = PurePosixPath(member.name)
+                if parsed.is_absolute() or ".." in parsed.parts:
+                    continue
+                source_id = parsed.parent.name
+                data = tar.extractfile(member)
+                if data is not None:
+                    files[(source_id, parsed.name)] = data.read()
+        return files
+    except RuntimeError:
+        # Fall back to one read per file; slower but works on minimal boxes.
+        log("  tar stream failed; falling back to per-thumbnail reads")
+        for relative in paths:
+            try:
+                files[tuple(Path(relative).parts[-2:])] = run(
+                    [
+                        "ssh",
+                        "-o",
+                        "BatchMode=yes",
+                        host,
+                        f"cat {shlex.quote(remote_demo + '/' + relative)}",
+                    ]
+                )
+            except RuntimeError as error:
+                log(f"  missing thumbnail {relative}: {error}")
+        return files
+
+
+def is_jpeg(data: bytes) -> bool:
+    return len(data) >= MIN_JPEG_BYTES and data.startswith(b"\xff\xd8")
+
+
+def load_local_thumbs(
+    source_dir: Path, relative_paths: Iterable[str]
+) -> dict[tuple[str, str], bytes]:
+    files: dict[tuple[str, str], bytes] = {}
+    for relative in relative_paths:
+        path = source_dir / relative
+        try:
+            files[tuple(Path(relative).parts[-2:])] = path.read_bytes()
+        except OSError:
+            log(f"  missing thumbnail {relative}")
+    return files
+
+
+def clean_space(text: str) -> str:
+    text = text.replace("\u00a0", " ")
+    text = re.sub(r"\s+", " ", text)
+    return text.strip(" \t\r\n,;:-–—")
+
+
+def is_headline(text: str) -> bool:
+    letters = [char for char in text if char.isalpha()]
+    if len(letters) < 8:
+        return False
+    words = text.split()
+    if len(words) < 2:
+        return False
+    uppercase = sum(char.isupper() for char in letters)
+    return uppercase / len(letters) >= 0.72
+
+
+def sentence_case(text: str) -> str:
+    """Convert an all-caps pipeline headline into readable title case."""
+    words = text.split()
+    output: list[str] = []
+    for index, word in enumerate(words):
+        match = re.match(r"^([^A-Za-z0-9$]*)(.*?)([^A-Za-z0-9]*)$", word)
+        if not match:
+            output.append(word)
+            continue
+        lead, core, tail = match.groups()
+        if not core:
+            output.append(word)
+            continue
+        upper_core = core.upper()
+        possessive = ""
+        if upper_core.endswith("'S") and upper_core[:-2] in ACRONYMS:
+            possessive = "'s"
+            upper_core = upper_core[:-2]
+            core = core[:-2]
+        if upper_core in ACRONYMS:
+            cleaned = upper_core + possessive
+        elif any(char.isdigit() for char in core) and core.isupper():
+            cleaned = core
+        else:
+            cleaned = core.lower()
+            if (
+                index == 0
+                or index == len(words) - 1
+                or cleaned.lower() not in SMALL_WORDS
+            ):
+                cleaned = cleaned[:1].upper() + cleaned[1:]
+            cleaned += possessive
+        output.append(lead + cleaned + tail)
+    return clean_space(" ".join(output))
+
+
+def strip_filler(text: str) -> str:
+    previous = None
+    current = clean_space(text)
+    while current != previous:
+        previous = current
+        current = FILLER_PREFIX.sub("", current).strip()
+        current = clean_space(current)
+        if current.startswith("I mean "):
+            current = current[7:].strip()
+    return current
+
+
+def trim_dangling(text: str) -> str:
+    words = text.split()
+    while len(words) > 1 and words[-1].lower().strip(".,!?") in DANGLING_TAIL:
+        words.pop()
+    return clean_space(" ".join(words))
+
+
+def strip_unfinished_subclause(text: str) -> str:
+    words = text.split()
+    if len(words) <= 4:
+        return text
+    match = SUBORDINATE_CLAUSE.search(text)
+    if not match:
+        return text
+    prefix = text[: match.start()].strip(" ,;:-")
+    if len(prefix.split()) >= 4:
+        return prefix
+    return text
+
+
+def clamp_words(
+    text: str, max_chars: int, max_words: int, *, trim_tail: bool = True
+) -> str:
+    words = text.split()
+    kept: list[str] = []
+    for word in words[:max_words]:
+        candidate = " ".join([*kept, word])
+        if len(candidate) > max_chars and kept:
+            break
+        kept.append(word)
+    joined = " ".join(kept)
+    return trim_dangling(joined) if trim_tail else clean_space(joined)
+
+
+def finish_title(text: str, *, guess_question: bool = True) -> str:
+    for pattern, replacement in PHRASE_FIXES:
+        text = pattern.sub(replacement, text)
+    text = strip_filler(text)
+    terminal = text.endswith((".", "?", "!"))
+    if not terminal:
+        text = strip_unfinished_subclause(text)
+    text = clamp_words(
+        text, MAX_TITLE_CHARS, MAX_TITLE_WORDS, trim_tail=not terminal
+    )
+    text = text.strip(" \t\r\n,;:-–—\"'")
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    if guess_question and not text.endswith((".", "?", "!")) and QUESTION_START.match(
+        text
+    ):
+        text += "?"
+    if text.endswith(".") and not re.search(r"\b[ap]\.m\.$", text, re.IGNORECASE):
+        text = text[:-1].rstrip()
+    return text
+
+
+def complete_sentences(text: str) -> list[str]:
+    """Return sentence-sized pieces, keeping a.m./p.m. abbreviations intact."""
+    protected = ABBREVIATION.sub(lambda match: match.group(1) + "‹m›", text)
+    pieces = re.findall(r"[^.!?]+[.!?]+", protected)
+    restored = [piece.replace("‹m›", ".m.") for piece in pieces]
+    if not restored:
+        restored = [protected.replace("‹m›", ".m.")]
+    return [clean_space(piece) for piece in restored if clean_space(piece)]
+
+
+def score_sentence(sentence: str) -> int:
+    words = sentence.split()
+    if not 2 <= len(words) <= 18:
+        return -99
+    letters = [char for char in sentence if char.isalpha()]
+    if not letters:
+        return -99
+    if len(set(word.lower().strip(".,!?") for word in words)) == 1:
+        return -99
+    score = 0
+    if sentence[0].isupper() or sentence[0].isdigit():
+        score += 2
+    if sentence.startswith("I "):
+        score += 1
+    if sentence.endswith((".", "?", "!")):
+        score += 1
+    if 3 <= len(words) <= 12:
+        score += 1
+    if not (sentence[0].isupper() or sentence[0].isdigit()):
+        score -= 2
+    if words[0].lower().strip(".,!?") in {
+        "couple",
+        "myself",
+        "born",
+        "want",
+        "listening",
+        "to",
+        "and",
+        "but",
+    }:
+        score -= 1
+    if words[-1].lower().strip(".,!?") in DANGLING_TAIL:
+        score -= 2
+    return score
+
+
+def dedupe_repeats(text: str) -> str:
+    words = text.split()
+    output: list[str] = []
+    for word in words:
+        if output and word.lower() == output[-1].lower():
+            continue
+        output.append(word)
+    return " ".join(output)
+
+
+def clean_title(raw_title: str, raw_hook: str, position: int) -> tuple[str, str | None]:
+    raw_title = clean_space(raw_title)
+    raw_hook = clean_space(raw_hook)
+
+    sentences = complete_sentences(raw_title)
+    best: tuple[int, str] | None = None
+    for sentence in sentences:
+        score = score_sentence(sentence)
+        if score > -99 and (best is None or score > best[0]):
+            best = (score, sentence)
+
+    if is_headline(raw_title):
+        title = sentence_case(raw_title)
+    elif best is not None and best[0] >= 0:
+        title = finish_title(best[1])
+    elif raw_hook:
+        title = finish_title(raw_hook)
+    else:
+        # No complete sentence: use the first readable piece. Filler removal
+        # and whole-word clamping keep this from showing a half word.
+        segments = re.split(r"(?<=[.!?])\s+", raw_title)
+        chosen = ""
+        for segment in segments:
+            candidate = finish_title(segment)
+            if len(candidate.split()) >= 2:
+                chosen = candidate
+                break
+        title = chosen or f"Cut {position:02d}"
+
+    title = dedupe_repeats(title)
+
+    hook = ""
+    if raw_hook:
+        hook = finish_title(raw_hook, guess_question=False)
+        hook = dedupe_repeats(hook)
+        if hook and not hook.endswith((".", "?", "!")) and len(hook.split()) >= 8:
+            # A long hook without a stop looks like a raw transcript slice.
+            hook = ""
+        if hook.lower().strip(" .,!?") == title.lower().strip(" .,!?"):
+            hook = ""
+        if hook and not is_headline(raw_title):
+            # When the title already came from the hook, don't repeat it.
+            if title.lower().strip(" .,!?") in hook.lower():
+                hook = ""
+
+    return title, hook or None
+
+
+def source_short_title(title: str, max_chars: int = 40) -> str:
+    text = clean_space(title)
+    text = re.sub(r"\s*\([^)]*\)\s*$", "", text).strip()
+    if len(text) > max_chars:
+        text = re.split(r",\s+(?!\d)", text, maxsplit=1)[0].strip()
+    if len(text) > max_chars:
+        words = text.split()
+        kept: list[str] = []
+        for word in words:
+            candidate = " ".join([*kept, word])
+            if len(candidate) > max_chars and kept:
+                break
+            kept.append(word)
+        text = " ".join(kept)
+    return text.rstrip(" ,;:-–—") or title
+
+
+def clock(seconds: float) -> str:
+    total = max(0, int(round(float(seconds))))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+def build_payload(
+    manifest: dict[str, Any], thumbs: dict[tuple[str, str], bytes]
+) -> tuple[dict[str, Any], dict[tuple[str, str], bytes]]:
+    source_entries: list[dict[str, Any]] = []
+    clip_entries: list[dict[str, Any]] = []
+    used_thumbs: dict[tuple[str, str], bytes] = {}
+    skipped: list[str] = []
+    now = datetime.now().astimezone()
+
+    for source in manifest.get("sources", []):
+        source_id = str(source.get("id") or "").strip()
+        if not source_id:
+            continue
+        source_title = clean_space(str(source.get("title") or source_id))
+        source_url = str(source.get("url") or "")
+        source_duration = float(source.get("duration_s") or 0)
+        source_clips: list[dict[str, Any]] = []
+
+        for clip in source.get("clips") or []:
+            clip_id = str(clip.get("clip_id") or "").strip()
+            thumb_path = str(clip.get("thumb_path") or "")
+            if not clip_id or not thumb_path:
+                skipped.append(f"{source_id}/{clip_id or '?'} (missing path)")
+                continue
+            filename = Path(thumb_path).name
+            key = (source_id, filename)
+            data = thumbs.get(key)
+            if not data:
+                skipped.append(f"{source_id}/{clip_id} (thumbnail not copied)")
+                continue
+            if not is_jpeg(data):
+                skipped.append(f"{source_id}/{clip_id} (thumbnail still writing)")
+                continue
+
+            position = len(source_clips) + 1
+            raw_title = str(clip.get("title") or "")
+            raw_hook = str(clip.get("hook_text") or "")
+            title, auto_hook = clean_title(raw_title, raw_hook, position)
+            if clip_id in TITLE_OVERRIDES:
+                title = TITLE_OVERRIDES[clip_id]
+            if clip_id in HOOK_OVERRIDES:
+                hook = HOOK_OVERRIDES[clip_id] or None
+            else:
+                hook = auto_hook or None
+
+            start = float(clip.get("start") or clip.get("source_start") or 0)
+            end = float(clip.get("end") or clip.get("source_end") or 0)
+            duration = float(clip.get("duration_s") or max(0, end - start))
+            duration = round(duration, 1)
+            destination = f"/demo/{source_id}/{clip_id}.jpg"
+            used_thumbs[(source_id, f"{clip_id}.jpg")] = data
+            source_short = SOURCE_SHORT_OVERRIDES.get(
+                source_id, source_short_title(source_title)
+            )
+
+            source_clips.append(
+                {
+                    "id": clip_id,
+                    "sourceId": source_id,
+                    "sourceTitle": source_title,
+                    "sourceShortTitle": source_short,
+                    "sourceUrl": source_url,
+                    "position": position,
+                    "index": int(clip.get("index") or position),
+                    "title": title,
+                    "hook": hook,
+                    "durationS": duration,
+                    "durationLabel": clock(duration),
+                    "startS": round(start, 2),
+                    "startLabel": clock(start),
+                    "endS": round(end, 2),
+                    "endLabel": clock(end),
+                    "thumb": destination,
+                }
+            )
+
+        if not source_clips:
+            continue
+        source_entries.append(
+            {
+                "id": source_id,
+                "title": source_title,
+                "shortTitle": SOURCE_SHORT_OVERRIDES.get(
+                    source_id, source_short_title(source_title)
+                ),
+                "url": source_url,
+                "durationS": round(source_duration, 1),
+                "durationLabel": clock(source_duration),
+                "clipCount": len(source_clips),
+            }
+        )
+        clip_entries.extend(source_clips)
+
+    payload = {
+        "generatedAt": manifest.get("generated_at") or "",
+        "syncedAt": now.astimezone(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z"),
+        "snapshotDate": f"{now:%b} {now.day}, {now.year}",
+        "totalClips": len(clip_entries),
+        "sources": source_entries,
+        "clips": clip_entries,
+    }
+    return payload, used_thumbs
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="wb", dir=path.parent, prefix=f".{path.name}.", delete=False
+    ) as handle:
+        handle.write(data)
+        temp_name = Path(handle.name)
+    os.chmod(temp_name, 0o644)
+    temp_name.replace(path)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default=DEFAULT_HOST)
+    parser.add_argument("--remote-root", default=DEFAULT_REMOTE_ROOT)
+    parser.add_argument("--source-dir", type=Path, default=None)
+    parser.add_argument("--keep-stale", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    source_dir = args.source_dir.resolve() if args.source_dir else None
+    if source_dir is not None and not source_dir.is_dir():
+        log(f"error: source directory not found: {source_dir}")
+        return 1
+
+    log("RelatiV demo gallery sync")
+    log(f"  repo:   {REPO_ROOT}")
+    log(
+        "  source: "
+        + (str(source_dir) if source_dir else f"ssh://{args.host}{args.remote_root}")
+    )
+
+    try:
+        manifest, origin = read_manifest(args.host, args.remote_root, source_dir)
+    except RuntimeError as error:
+        log(f"error: {error}")
+        return 1
+
+    log(f"  manifest read from {origin}")
+
+    relative_paths: list[str] = []
+    for source in manifest.get("sources", []):
+        source_id = str(source.get("id") or "")
+        for clip in source.get("clips") or []:
+            thumb_path = str(clip.get("thumb_path") or "")
+            if source_id and thumb_path:
+                relative_paths.append(f"{source_id}/{Path(thumb_path).name}")
+
+    if source_dir is not None:
+        thumbs = load_local_thumbs(source_dir, relative_paths)
+    else:
+        thumbs = collect_remote_thumbs(args.host, args.remote_root, relative_paths)
+
+    payload, used_thumbs = build_payload(manifest, thumbs)
+    if payload["totalClips"] == 0:
+        log("error: no clips with valid thumbnails; leaving gallery untouched")
+        for source in manifest.get("sources", []):
+            log(
+                f"  {source.get('id')}: {len(source.get('clips') or [])} clips in manifest"
+            )
+        return 1
+
+    manifest_bytes = (
+        json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+    )
+    data_bytes = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+
+    if args.dry_run:
+        log("  dry run: no files written")
+        for source in payload["sources"]:
+            log(f"  {source['id']}: {source['clipCount']} clips")
+        log(f"  total: {payload['totalClips']} clips")
+        return 0
+
+    atomic_write(LOCAL_MANIFEST, manifest_bytes)
+    log(f"  snapshot: {LOCAL_MANIFEST.relative_to(REPO_ROOT)}")
+
+    written = 0
+    unchanged = 0
+    PUBLIC_DEMO.mkdir(parents=True, exist_ok=True)
+    expected_paths: set[Path] = set()
+    for (source_id, filename), data in used_thumbs.items():
+        destination = PUBLIC_DEMO / source_id / filename
+        expected_paths.add(destination.resolve())
+        if destination.exists() and destination.read_bytes() == data:
+            unchanged += 1
+            os.chmod(destination, 0o644)
+            continue
+        atomic_write(destination, data)
+        written += 1
+    log(f"  thumbnails: {written} written, {unchanged} unchanged")
+
+    pruned = 0
+    if not args.keep_stale:
+        for candidate in PUBLIC_DEMO.rglob("*.jpg"):
+            if candidate.resolve() not in expected_paths:
+                candidate.unlink()
+                pruned += 1
+        for directory in sorted(PUBLIC_DEMO.rglob("*"), reverse=True):
+            if directory.is_dir() and not any(directory.iterdir()):
+                directory.rmdir()
+        if pruned:
+            log(f"  stale thumbnails pruned: {pruned}")
+
+    atomic_write(DATA_FILE, data_bytes)
+    log(f"  data: {DATA_FILE.relative_to(REPO_ROOT)}")
+    log("")
+    for source in payload["sources"]:
+        log(f"  {source['clipCount']:>2}  {source['id']}  {source['title']}")
+    log(f"  {payload['totalClips']:>2}  total clips")
+
+    skipped = []
+    for source in manifest.get("sources", []):
+        manifest_count = len(source.get("clips") or [])
+        synced = next(
+            (
+                entry["clipCount"]
+                for entry in payload["sources"]
+                if entry["id"] == source.get("id")
+            ),
+            0,
+        )
+        if manifest_count != synced:
+            skipped.append(
+                f"{source.get('id')}: {manifest_count} in manifest, {synced} synced"
+            )
+    if skipped:
+        log("  note: " + "; ".join(skipped))
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
