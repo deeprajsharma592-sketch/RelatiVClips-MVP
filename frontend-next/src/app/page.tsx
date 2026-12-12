@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 import HeroStudio from "@/components/HeroStudio";
 import TasteVideo from "@/components/TasteVideo";
 import HowItHelps from "@/components/HowItHelps";
+import WhoCanUse from "@/components/WhoCanUse";
 import HomeComparison from "@/components/HomeComparison";
 import HomeFaq from "@/components/HomeFaq";
 import FeatureSection from "@/components/FeatureSection";
@@ -37,6 +38,8 @@ export default function HomePage() {
       <FeatureSection />
 
       <HowItHelps />
+
+      <WhoCanUse />
 
       <HomeComparison />
 
