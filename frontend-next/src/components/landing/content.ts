@@ -29,13 +29,13 @@ export type FaqItem = {
   answer: string;
 };
 
-// ASTRA SWAP: replace hero.video and hero.poster with the generated film.
+// ASTRA SWAP: set hero.video to the generated film and keep hero.poster.
 export const MEDIA = {
   hero: {
-    video: "/relativ-hero-5s.mp4",
-    poster: "/relativ-hero-5s-poster.jpg",
+    video: "",
+    poster: "/landing/hero-slate.jpg",
     label: "The RelatiV film",
-    note: "Astra film slot · replace the src when the cut is ready",
+    note: "Astra film slot · drop the 90s cut here",
   },
   learns: {
     video: "/relativ-learns-5s.mp4",
@@ -46,10 +46,10 @@ export const MEDIA = {
     poster: "/relativ-brain-5s-poster.jpg",
   },
   sourceA: {
-    image: "/relativ-hero-5s-poster.jpg",
+    image: "/landing/source-b.jpg",
   },
   sourceB: {
-    image: "/relativ-learns-5s-poster.jpg",
+    image: "/landing/source-a.jpg",
   },
 } as const;
 
@@ -57,17 +57,17 @@ export const SOURCES: SourceCard[] = [
   {
     id: "podcast",
     image: MEDIA.sourceA.image,
-    kind: "Podcast",
-    title: "The founder interview",
-    meta: "1h 24m · 2 speakers · 1 upload",
+    kind: "Interview",
+    title: "How I Made $20M with AI",
+    meta: "16:44 · 1 speaker · 1 upload",
     clips: ["/thumb_r1.jpg", "/thumb_r4.jpg", "/hero-wheel/red-coat-4x5.jpg"],
   },
   {
     id: "interview",
     image: MEDIA.sourceB.image,
-    kind: "Interview",
-    title: "The creator sit-down",
-    meta: "48m · 1 camera · 1 upload",
+    kind: "Podcast",
+    title: "TOGI'S CHRISTMAS SPECIAL",
+    meta: "23:26 · 2 speakers · 1 upload",
     clips: ["/thumb_r3.jpg", "/hero-wheel/neon-profile-4x5.jpg", "/hero-wheel/gold-visor-4x5.jpg"],
   },
 ];

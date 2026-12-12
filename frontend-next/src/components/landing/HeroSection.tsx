@@ -16,7 +16,7 @@ const darkFocusRing =
 export default function HeroSection() {
   const heroClip = CLIPS[0];
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(Boolean(MEDIA.hero.video));
 
   useEffect(() => {
     const video = videoRef.current;
@@ -158,63 +158,91 @@ export default function HeroSection() {
                       ))}
                     </span>
                     <span className="font-mono text-[11px] tabular-nums text-[#F3EFE4]/55">
-                      16:9 · 5s
+                      {MEDIA.hero.video ? "16:9 · 5s" : "16:9 · slate"}
                     </span>
                   </div>
                 </div>
 
                 <div className="relative aspect-video w-full overflow-hidden bg-[#101114]">
-                  <video
-                    ref={videoRef}
-                    aria-label="The RelatiV film, a muted five second loop"
-                    autoPlay
-                    muted
-                    loop
-                    playsInline
-                    preload="metadata"
-                    poster={MEDIA.hero.poster}
-                    tabIndex={-1}
-                    onPlay={() => setIsPlaying(true)}
-                    onPause={() => setIsPlaying(false)}
-                    className="absolute inset-0 h-full w-full object-cover"
-                  >
-                    <source src={MEDIA.hero.video} type="video/mp4" />
-                  </video>
+                  {MEDIA.hero.video ? (
+                    <video
+                      ref={videoRef}
+                      aria-label="The RelatiV film, a muted five second loop"
+                      autoPlay
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                      poster={MEDIA.hero.poster}
+                      tabIndex={-1}
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    >
+                      <source src={MEDIA.hero.video} type="video/mp4" />
+                    </video>
+                  ) : (
+                    <Image
+                      src={MEDIA.hero.poster}
+                      alt="The RelatiV film slate: a 90 second cut shaped by your taste, Astra cut coming soon"
+                      fill
+                      priority
+                      sizes="(min-width: 1024px) 56vw, 100vw"
+                      className="object-cover"
+                    />
+                  )}
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-[#F3EFE4]/[0.06]"
                   />
                 </div>
 
-                <div className="flex h-11 items-center gap-3 border-t border-[#F3EFE4]/10 px-3.5 sm:px-4">
-                  <button
-                    type="button"
-                    onClick={togglePlayback}
-                    aria-label={isPlaying ? "Pause the film" : "Play the film"}
-                    className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border border-[#F3EFE4]/20 text-[#F3EFE4] transition-colors duration-200 hover:border-[#FFCC00] hover:text-[#FFCC00] motion-reduce:transition-none ${darkFocusRing}`}
-                  >
-                    {isPlaying ? (
-                      <Pause aria-hidden="true" className="h-3 w-3 fill-current" />
-                    ) : (
-                      <Play
-                        aria-hidden="true"
-                        className="h-3 w-3 translate-x-px fill-current"
-                      />
-                    )}
-                  </button>
+                {MEDIA.hero.video ? (
+                  <div className="flex h-11 items-center gap-3 border-t border-[#F3EFE4]/10 px-3.5 sm:px-4">
+                    <button
+                      type="button"
+                      onClick={togglePlayback}
+                      aria-label={isPlaying ? "Pause the film" : "Play the film"}
+                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border border-[#F3EFE4]/20 text-[#F3EFE4] transition-colors duration-200 hover:border-[#FFCC00] hover:text-[#FFCC00] motion-reduce:transition-none ${darkFocusRing}`}
+                    >
+                      {isPlaying ? (
+                        <Pause aria-hidden="true" className="h-3 w-3 fill-current" />
+                      ) : (
+                        <Play
+                          aria-hidden="true"
+                          className="h-3 w-3 translate-x-px fill-current"
+                        />
+                      )}
+                    </button>
 
-                  <div
-                    aria-hidden="true"
-                    className="relative h-[3px] flex-1 overflow-hidden rounded-full bg-[#F3EFE4]/15"
-                  >
-                    <span className="absolute inset-y-0 left-0 w-[38%] rounded-full bg-[#FFCC00]" />
-                    <span className="absolute left-[38%] top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#F3EFE4]" />
+                    <div
+                      aria-hidden="true"
+                      className="relative h-[3px] flex-1 overflow-hidden rounded-full bg-[#F3EFE4]/15"
+                    >
+                      <span className="absolute inset-y-0 left-0 w-[38%] rounded-full bg-[#FFCC00]" />
+                      <span className="absolute left-[38%] top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#F3EFE4]" />
+                    </div>
+
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#F3EFE4]/55">
+                      00:02 / 00:05
+                    </span>
                   </div>
-
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#F3EFE4]/55">
-                    00:02 / 00:05
-                  </span>
-                </div>
+                ) : (
+                  <div className="flex h-11 items-center gap-3 border-t border-[#F3EFE4]/10 px-3.5 sm:px-4">
+                    <span className="shrink-0 font-mono text-[10px] tracking-[0.04em] text-[#FFCC00]/85">
+                      ASTRA CUT
+                    </span>
+                    <div
+                      aria-hidden="true"
+                      className="relative h-[3px] flex-1 overflow-hidden rounded-full bg-[#F3EFE4]/15"
+                    >
+                      <span className="absolute inset-y-0 left-0 w-[3%] rounded-full bg-[#FFCC00]" />
+                    </div>
+                    <span className="shrink-0 font-mono text-[10px] text-[#F3EFE4]/50">
+                      coming soon
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-5 flex items-start gap-4 lg:absolute lg:bottom-[52px] lg:-left-9 lg:z-10 lg:mt-0 lg:block lg:w-[140px] xl:w-[160px]">
