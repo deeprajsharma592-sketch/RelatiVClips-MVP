@@ -156,7 +156,10 @@ class RunPodWhisperProvider(TranscriptionProvider):
     def _build_input(self, audio_b64: str) -> dict:
         return {
             "input": {
-                "audio": audio_b64,
+                # This worker (faster-whisper) accepts `audio` as a URL/path
+                # and `audio_base64` for inline bytes. Sending base64 in
+                # `audio` makes it try to open a file named "None".
+                "audio_base64": audio_b64,
                 "model": self.model,
                 "transcription": self.transcription_format,
                 "translate": self.translate,
@@ -281,7 +284,8 @@ class RunPodWhisperProvider(TranscriptionProvider):
             segments.append(segment)
 
         language = (
-            output.get("language")
+            output.get("detected_language")
+            or output.get("language")
             or runpod_result.get("language")
             or "en"
         )

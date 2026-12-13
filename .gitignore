@@ -24,8 +24,17 @@ temp/
 yolov10n.pt
 .venv_framing/
 *.mp4
+!/frontend-next/public/relativ-brain-5s.mp4
+!/videos/relativ-brain-5s/relativ-brain-5s.mp4
 !frontend-next/public/videos/audience-network.mp4
 !frontend-next/public/videos/personalized.mp4
+!frontend-next/public/relativ-taste-loop.mp4
+!frontend-next/public/relativ-taste-story.mp4
+!frontend-next/public/relativ-learns-5s.mp4
+!frontend-next/public/relativ-hero-5s.mp4
+!frontend-next/public/relativ-hero-split.mp4
+!videos/relativ-hero-split/assets/*.mp4
+!videos/relativ-hero-split/relativ-hero-split-master.mp4
 *.wav
 demo_test/
 e2e_youtube_run/
