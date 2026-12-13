@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RelatiV — quieter directions</title>
+<style>
+  @font-face {
+    font-family: "RelatiV Sans";
+    src: url("../backend/assets/fonts/Inter-ExtraBold.ttf") format("truetype");
+    font-weight: 800;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #080a09; color: #f6f3ec; }
+  body { font-family: "RelatiV Sans", ui-sans-serif, system-ui, sans-serif; }
+  .sheet { width: 1680px; padding: 54px 64px 64px; }
+  .kicker { font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: #7d8782; margin: 0 0 10px; }
+  h1 { font-size: 42px; line-height: 1.03; letter-spacing: -.04em; margin: 0 0 12px; }
+  .lede { font-size: 15px; line-height: 1.5; color: #a8b2ad; max-width: 860px; margin: 0 0 34px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+  .card { border: 1px solid #222824; border-radius: 22px; overflow: hidden; background: #0e1110; display: grid; grid-template-columns: 1.1fr 1fr; }
+  .stage { min-height: 250px; display: flex; align-items: center; justify-content: center; padding: 34px 28px; }
+  .stage.dark { background: #0e1110; color: #4ce0b3; }
+  .stage.light { background: #f6f3ec; color: #141519; }
+  .lockup { display: flex; align-items: center; gap: 22px; }
+  .mark { width: 104px; height: 104px; flex: none; }
+  .wordmark { width: 196px; height: auto; display: block; }
+  .copy { padding: 34px 34px 30px 10px; display: flex; flex-direction: column; justify-content: center; }
+  .copy h2 { font-size: 24px; letter-spacing: -.03em; margin: 0 0 8px; }
+  .copy p { font-size: 13px; line-height: 1.6; color: #a8b2ad; margin: 0 0 14px; }
+  .logic { font-size: 12px; line-height: 1.5; color: #7d8782; border-left: 2px solid #2c3530; padding-left: 12px; }
+  .logic strong { color: #d9dedb; font-weight: 600; }
+  .tag { display: inline-flex; align-items: center; gap: 7px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #7d8782; margin-bottom: 14px; }
+  .tag .dot { width: 6px; height: 6px; border-radius: 50%; background: #4ce0b3; }
+  .rec { color: #4ce0b3; }
+  .footer { display: flex; justify-content: space-between; gap: 26px; margin-top: 26px; color: #6c766f; font-size: 12px; line-height: 1.5; }
+  .footer strong { color: #a8b2ad; }
+  .small { display: flex; align-items: center; gap: 14px; margin-top: 16px; color: #7d8782; font-size: 10px; }
+  .favicon { width: 32px; height: 32px; display: block; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <p class="kicker">RelatiV · direction round 2</p>
+  <h1>The product is the hero, not the letter R.</h1>
+  <p class="lede">Round one was a badge: a big R that announced itself. These three ideas start from what RelatiV actually does — find the moment worth keeping — and then look for the simplest mark that says it.</p>
+
+  <div class="grid">
+    <!-- 1 -->
+    <div class="card">
+      <div class="stage dark">
+        <div class="lockup">
+          <svg class="mark" viewBox="0 0 96 96" fill="none" aria-label="The Peak">
+            <path d="M10 68C22 68 23 55 35 55C43 55 45 42 55 39" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+            <path d="M55 27L78 39L55 51V27Z" fill="currentColor"/>
+          </svg>
+          <img class="wordmark" src="relativ-wordmark-dark.svg" alt="RelatiV wordmark">
+        </div>
+      </div>
+      <div class="copy">
+        <div class="tag"><span class="dot"></span> recommended</div>
+        <h2>1 · The Peak</h2>
+        <p>Every long video has a moment people return to. The line is the audience signal; the play sits at the peak.</p>
+        <div class="logic"><strong>What it says:</strong> “We find the part worth replaying.” It maps directly to Most Replayed, watch curves and transcript heat — the data the product already uses.</div>
+        <div class="small"><span class="favicon"><svg viewBox="0 0 96 96" fill="none" style="color:#4ce0b3"><path d="M10 68C22 68 23 55 35 55C43 55 45 42 55 39" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><path d="M55 27L78 39L55 51V27Z" fill="currentColor"/></svg></span> 32px favicon still reads as “play the peak”.</div>
+      </div>
+    </div>
+
+    <!-- 2 -->
+    <div class="card">
+      <div class="stage light">
+        <div class="lockup">
+          <svg class="mark" viewBox="0 0 96 96" fill="none" aria-label="The Keep">
+            <path d="M18 34V18H34M62 18H78V34M18 62V78H34M62 78H78V62" stroke="currentColor" stroke-width="6.5" stroke-linecap="round"/>
+            <path d="M40 34L62 48L40 62V34Z" fill="currentColor"/>
+          </svg>
+          <img class="wordmark" src="relativ-wordmark-light.svg" alt="RelatiV wordmark">
+        </div>
+      </div>
+      <div class="copy">
+        <div class="tag"><span class="dot"></span> most restrained</div>
+        <h2>2 · The Keep</h2>
+        <p>Crop marks around a play. RelatiV doesn’t invent the moment; it finds and frames the part worth keeping.</p>
+        <div class="logic"><strong>What it says:</strong> “Keep this.” It borrows the language of a viewfinder and an edit timeline — selection, not self-promotion.</div>
+        <div class="small"><span class="favicon"><svg viewBox="0 0 96 96" fill="none" style="color:#141519"><path d="M18 34V18H34M62 18H78V34M18 62V78H34M62 78H78V62" stroke="currentColor" stroke-width="6.5" stroke-linecap="round"/><path d="M40 34L62 48L40 62V34Z" fill="currentColor"/></svg></span> 32px favicon is a frame, not a monogram.</div>
+      </div>
+    </div>
+
+    <!-- 3 -->
+    <div class="card">
+      <div class="stage dark">
+        <div class="lockup">
+          <svg class="mark" viewBox="0 0 96 96" fill="none" aria-label="The Relative Frame">
+            <mask id="cut">
+              <rect width="96" height="96" fill="white"/>
+              <path d="M54 44L72 54L54 64V44Z" fill="black"/>
+            </mask>
+            <rect x="12" y="16" width="42" height="42" rx="10" stroke="currentColor" stroke-width="6" fill="none"/>
+            <rect x="42" y="38" width="42" height="42" rx="10" fill="currentColor" mask="url(#cut)"/>
+          </svg>
+          <img class="wordmark" src="relativ-wordmark-dark.svg" alt="RelatiV wordmark">
+        </div>
+      </div>
+      <div class="copy">
+        <div class="tag"><span class="dot"></span> name-led</div>
+        <h2>3 · The Relative Frame</h2>
+        <p>Two frames, offset. Long-form and short-form are relative; the overlap is where the clip lives.</p>
+        <div class="logic"><strong>What it says:</strong> “RelatiV” as an idea — one format relative to another — without drawing the letter R. More conceptual, slightly more abstract at 16px.</div>
+        <div class="small"><span class="favicon"><svg viewBox="0 0 96 96" fill="none" style="color:#4ce0b3"><mask id="cut2"><rect width="96" height="96" fill="white"/><path d="M54 44L72 54L54 64V44Z" fill="black"/></mask><rect x="12" y="16" width="42" height="42" rx="10" stroke="currentColor" stroke-width="6" fill="none"/><rect x="42" y="38" width="42" height="42" rx="10" fill="currentColor" mask="url(#cut2)"/></svg></span> 32px favicon needs the play cutout to stay legible.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div><strong>Inspiration, not imitation</strong><br>Descript’s waveform-as-brand, Frame.io’s frame marks, Opus Clip’s play/clip logic, Linear’s single-gesture marks.</div>
+    <div><strong>Rule</strong><br>The mark must explain a product truth in one sentence before it tries to look like a tech logo.</div>
+    <div><strong>Next</strong><br>Pick one direction; I’ll build the final lockup, app icon, favicon and in-app header.</div>
+  </div>
+</div>
+</body>
+</html>

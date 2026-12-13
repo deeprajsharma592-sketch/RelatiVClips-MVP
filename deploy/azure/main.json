@@ -1,0 +1,208 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "westindia"
+    },
+    "vmSize": {
+      "type": "string",
+      "metadata": {
+        "description": "Required: choose only after quota and total cost validation."
+      }
+    },
+    "adminUsername": {
+      "type": "string",
+      "defaultValue": "relativadmin"
+    },
+    "sshPublicKey": {
+      "type": "string",
+      "minLength": 40
+    },
+    "adminSourceCidr": {
+      "type": "string",
+      "metadata": {
+        "description": "Required administrator public IPv4 /32. Never use 0.0.0.0/0."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Network/networkSecurityGroups",
+      "apiVersion": "2023-11-01",
+      "name": "relativ-candidate-nsg",
+      "location": "[parameters('location')]",
+      "tags": {
+        "application": "relativ",
+        "environment": "candidate"
+      },
+      "properties": {
+        "securityRules": [
+          {
+            "name": "SSH-admin-only",
+            "properties": {
+              "priority": 100,
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourcePortRange": "*",
+              "destinationPortRange": "22",
+              "sourceAddressPrefix": "[parameters('adminSourceCidr')]",
+              "destinationAddressPrefix": "*"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2023-11-01",
+      "name": "relativ-candidate-vnet",
+      "location": "[parameters('location')]",
+      "tags": {
+        "application": "relativ",
+        "environment": "candidate"
+      },
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.41.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "app",
+            "properties": {
+              "addressPrefix": "10.41.1.0/24",
+              "networkSecurityGroup": {
+                "id": "[resourceId('Microsoft.Network/networkSecurityGroups','relativ-candidate-nsg')]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkSecurityGroups','relativ-candidate-nsg')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2023-11-01",
+      "name": "relativ-candidate-ip",
+      "location": "[parameters('location')]",
+      "tags": {
+        "application": "relativ",
+        "environment": "candidate"
+      },
+      "properties": {
+        "publicIPAllocationMethod": "Static",
+        "publicIPAddressVersion": "IPv4"
+      },
+      "sku": {
+        "name": "Standard"
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkInterfaces",
+      "apiVersion": "2023-11-01",
+      "name": "relativ-candidate-nic",
+      "location": "[parameters('location')]",
+      "tags": {
+        "application": "relativ",
+        "environment": "candidate"
+      },
+      "properties": {
+        "ipConfigurations": [
+          {
+            "name": "primary",
+            "properties": {
+              "privateIPAllocationMethod": "Dynamic",
+              "subnet": {
+                "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets','relativ-candidate-vnet','app')]"
+              },
+              "publicIPAddress": {
+                "id": "[resourceId('Microsoft.Network/publicIPAddresses','relativ-candidate-ip')]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks','relativ-candidate-vnet')]",
+        "[resourceId('Microsoft.Network/publicIPAddresses','relativ-candidate-ip')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2024-03-01",
+      "name": "relativ-candidate",
+      "location": "[parameters('location')]",
+      "tags": {
+        "application": "relativ",
+        "environment": "candidate"
+      },
+      "properties": {
+        "hardwareProfile": {
+          "vmSize": "[parameters('vmSize')]"
+        },
+        "storageProfile": {
+          "imageReference": {
+            "publisher": "Canonical",
+            "offer": "ubuntu-24_04-lts",
+            "sku": "server",
+            "version": "latest"
+          },
+          "osDisk": {
+            "createOption": "FromImage",
+            "diskSizeGB": 64,
+            "managedDisk": {
+              "storageAccountType": "StandardSSD_LRS"
+            },
+            "deleteOption": "Detach"
+          }
+        },
+        "osProfile": {
+          "computerName": "relativ-candidate",
+          "adminUsername": "[parameters('adminUsername')]",
+          "customData": "IyEvdXNyL2Jpbi9lbnYgYmFzaAojIFVidW50dSAyNC4wNCBmaXJzdC1ib290IHNldHVwLiBDb250YWlucyBubyBhcHBsaWNhdGlvbiBjcmVkZW50aWFscy4Kc2V0IC1ldW8gcGlwZWZhaWwKZXhwb3J0IERFQklBTl9GUk9OVEVORD1ub25pbnRlcmFjdGl2ZQphcHQtZ2V0IHVwZGF0ZQphcHQtZ2V0IGluc3RhbGwgLXkgLS1uby1pbnN0YWxsLXJlY29tbWVuZHMgY2EtY2VydGlmaWNhdGVzIGN1cmwgZ2l0IGpxIGRvY2tlci5pbyBkb2NrZXItY29tcG9zZS12MgpzeXN0ZW1jdGwgZW5hYmxlIC0tbm93IGRvY2tlcgppbnN0YWxsIC1kIC1tIDA3NTUgL29wdC9yZWxhdGl2IC9zcnYvcmVsYXRpdgpmb3IgZGlyZWN0b3J5IGluIG91dHB1dHMgdGVtcCBjYWNoZSBjaHJvbWE7IGRvCiAgaW5zdGFsbCAtZCAtbSAwNzUwIC1vIDEwMDEgLWcgMTAwMSAiL3Nydi9yZWxhdGl2LyRkaXJlY3RvcnkiCmRvbmUKaW5zdGFsbCAtZCAtbSAwNzAwIC9zcnYvcmVsYXRpdi9iYWNrdXBzCiMgTmV2ZXIgb3ZlcndyaXRlIGEgcHJldmlvdXNseSBzdXBwbGllZCBjb29raWVzIGZpbGUgd2hlbiBib290c3RyYXAgaXMgcmVydW4uCmlmIFsgISAtZSAvc3J2L3JlbGF0aXYvY29va2llcy50eHQgXTsgdGhlbgogIGluc3RhbGwgLW0gMDY0NCAvZGV2L251bGwgL3Nydi9yZWxhdGl2L2Nvb2tpZXMudHh0CmZpCgo=",
+          "linuxConfiguration": {
+            "disablePasswordAuthentication": true,
+            "ssh": {
+              "publicKeys": [
+                {
+                  "path": "[concat('/home/',parameters('adminUsername'),'/.ssh/authorized_keys')]",
+                  "keyData": "[parameters('sshPublicKey')]"
+                }
+              ]
+            }
+          }
+        },
+        "networkProfile": {
+          "networkInterfaces": [
+            {
+              "id": "[resourceId('Microsoft.Network/networkInterfaces','relativ-candidate-nic')]",
+              "properties": {
+                "deleteOption": "Detach"
+              }
+            }
+          ]
+        },
+        "diagnosticsProfile": {
+          "bootDiagnostics": {
+            "enabled": true
+          }
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkInterfaces','relativ-candidate-nic')]"
+      ]
+    }
+  ],
+  "outputs": {
+    "publicIp": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses','relativ-candidate-ip'),'2023-11-01').ipAddress]"
+    }
+  }
+}

@@ -18,11 +18,14 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     title: `${post.title} — RelatiV Blog`,
     description: post.dek,
     alternates: { canonical: `/blog/${post.slug}` },
+    twitter: { card: "summary_large_image", title: post.title, description: post.dek },
     openGraph: {
       title: post.title,
       description: post.dek,
       type: "article",
       url: `https://relativclips.com/blog/${post.slug}`,
+      publishedTime: post.date,
+      authors: [post.author.name],
     },
   };
 }
@@ -35,6 +38,16 @@ export default async function BlogPostPage({ params }: { params: Params }) {
 
   return (
     <article className="relative pt-28 md:pt-32 pb-24 px-4 md:px-6">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        "@context": "https://schema.org", "@type": "BlogPosting",
+        headline: post.title, description: post.dek,
+        datePublished: post.date,
+        mainEntityOfPage: `https://relativclips.com/blog/${post.slug}`,
+        author: post.author.name === "RelatiV team"
+          ? { "@type": "Organization", name: "RelatiV", "@id": "https://relativclips.com/#organization" }
+          : { "@type": "Person", name: post.author.name },
+        publisher: { "@id": "https://relativclips.com/#organization" },
+      }).replace(/</g, "\\u003c") }} />
       <div className="max-w-2xl mx-auto">
         <Link
           href="/blog"
@@ -59,7 +72,7 @@ export default async function BlogPostPage({ params }: { params: Params }) {
         </p>
 
         <div className="flex items-center gap-2 text-sm font-mono text-muted-foreground pb-10 mb-10 border-b border-border">
-          <div className="h-8 w-8 rounded-full bg-gradient-to-br from-accent to-violet-500 flex items-center justify-center text-text-primary text-xs font-bold">
+          <div className="h-8 w-8 rounded-full bg-gradient-to-br from-[#2546D8] to-violet-600 flex items-center justify-center text-white text-xs font-bold">
             {post.author.name[0]}
           </div>
           <span>{post.author.name}</span>
@@ -89,7 +102,7 @@ export default async function BlogPostPage({ params }: { params: Params }) {
         .prose-relativ blockquote { border-left: 2px solid var(--color-accent); padding-left: 1.25em; margin: 1.5em 0; font-style: italic; color: var(--color-muted-foreground); }
         .prose-relativ strong { color: var(--color-foreground); font-weight: 600; }
         .prose-relativ em { font-style: italic; }
-        .prose-relativ code { font-family: var(--font-mono); font-size: 0.875em; padding: 0.15em 0.4em; background: rgba(255,255,255,0.06); border-radius: 0.25em; }
+        .prose-relativ code { font-family: var(--font-mono); font-size: 0.875em; padding: 0.15em 0.4em; background: rgba(20,21,25,0.07); border-radius: 0.25em; }
         .prose-relativ ul, .prose-relativ ol { margin: 1em 0 1.25em 1.25em; }
         .prose-relativ li { margin-bottom: 0.4em; line-height: 1.7; }
         .prose-relativ a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }

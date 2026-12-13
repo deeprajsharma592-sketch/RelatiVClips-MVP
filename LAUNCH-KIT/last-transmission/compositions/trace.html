@@ -1,0 +1,415 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Bebas Neue";
+      src: url("assets/fonts/BebasNeue-Regular.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter Bold";
+      src: url("assets/fonts/Inter-Bold.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0a1220;
+      color: #f2e7ca;
+      font-family: "Inter Bold", sans-serif;
+    }
+    #cam {
+      position: absolute;
+      inset: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    #space {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #wash {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 18, 32, 0.3);
+    }
+    #earth {
+      position: absolute;
+      left: 1390px;
+      top: 220px;
+      width: 1700px;
+      height: 1700px;
+      border-radius: 50%;
+      background-color: #79bfc9;
+      background-image: radial-gradient(circle, rgba(16, 20, 25, 0.2) 2.2px, transparent 2.7px);
+      background-size: 16px 16px;
+      border: 7px solid #101419;
+      box-shadow: inset 40px 30px 0 rgba(242, 231, 202, 0.55);
+    }
+    #earth-rim {
+      position: absolute;
+      left: 1372px;
+      top: 202px;
+      width: 1736px;
+      height: 1736px;
+      border-radius: 50%;
+      border: 10px solid #f2e7ca;
+      opacity: 0.65;
+    }
+
+    /* the reel the signal leaves */
+    #reel {
+      position: absolute;
+      left: -330px;
+      top: 190px;
+      width: 760px;
+      height: 760px;
+      border-radius: 50%;
+      border: 7px solid #101419;
+      background: #d8c69e;
+      box-shadow: 24px 28px 0 rgba(16, 20, 25, 0.3);
+    }
+    #reel:before {
+      content: "";
+      position: absolute;
+      inset: 118px;
+      border-radius: 50%;
+      border: 6px solid #101419;
+      background: #efe3c6;
+    }
+    #reel:after {
+      content: "";
+      position: absolute;
+      inset: 292px;
+      border-radius: 50%;
+      border: 6px solid #101419;
+      background: #1a2029;
+    }
+    .spoke {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 6px;
+      height: 372px;
+      margin-left: -3px;
+      background: #101419;
+      transform-origin: 50% 0;
+    }
+    #rings {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 3px solid rgba(242, 231, 202, 0.22);
+      transform-origin: 50% 50%;
+    }
+    .ring.dash {
+      border-style: dashed;
+      border-width: 2px;
+      border-color: rgba(242, 231, 202, 0.3);
+    }
+    #r1 {
+      left: 380px;
+      top: -440px;
+      width: 1720px;
+      height: 1720px;
+    }
+    #r2 {
+      left: 505px;
+      top: -315px;
+      width: 1470px;
+      height: 1470px;
+    }
+    #r3 {
+      left: 625px;
+      top: -195px;
+      width: 1230px;
+      height: 1230px;
+    }
+    #r4 {
+      left: 740px;
+      top: -80px;
+      width: 1000px;
+      height: 1000px;
+    }
+    #r5 {
+      left: 845px;
+      top: 25px;
+      width: 790px;
+      height: 790px;
+    }
+    #r6 {
+      left: 940px;
+      top: 120px;
+      width: 600px;
+      height: 600px;
+    }
+    #r7 {
+      left: 1030px;
+      top: 210px;
+      width: 420px;
+      height: 420px;
+    }
+    #signal {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #signal-path {
+      fill: none;
+      stroke: #ffcc00;
+      stroke-width: 6;
+      stroke-linecap: round;
+      stroke-dasharray: 22 16;
+      filter: none;
+    }
+    #spark {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 34px;
+      height: 34px;
+      margin: -17px 0 0 -17px;
+      border-radius: 50%;
+      background: #ffcc00;
+      border: 4px solid #101419;
+    }
+    #spark-core {
+      position: absolute;
+      inset: 6px;
+      border-radius: 50%;
+      background: #fff6cc;
+    }
+
+    .scrap {
+      z-index: 2;
+      position: absolute;
+      background: #f2e7ca;
+      border: 4px solid #101419;
+      padding: 10px 18px 28px;
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 38px;
+      line-height: 1;
+      color: #101419;
+      letter-spacing: 0.02em;
+      box-shadow: 10px 11px 0 rgba(16, 20, 25, 0.24);
+      white-space: nowrap;
+    }
+    .scrap .wave {
+      display: block;
+      width: 100%;
+      height: 14px;
+      margin-top: 7px;
+      background-image: repeating-linear-gradient(
+        90deg,
+        #101419 0 3px,
+        transparent 3px 7px,
+        #101419 7px 8px,
+        transparent 8px 14px
+      );
+      opacity: 0.55;
+    }
+    #s1 {
+      left: 720px;
+      top: 120px;
+      transform: rotate(-7deg);
+    }
+    #s2 {
+      left: 1470px;
+      top: 620px;
+      transform: rotate(5deg);
+    }
+    #s3 {
+      left: 1030px;
+      top: 800px;
+      transform: rotate(9deg);
+    }
+    #s4 {
+      left: 290px;
+      top: 760px;
+      transform: rotate(-4deg);
+    }
+    #s5 {
+      left: 1660px;
+      top: 180px;
+      transform: rotate(12deg);
+    }
+    #s6 {
+      left: 580px;
+      top: 420px;
+      transform: rotate(-11deg);
+    }
+    #s7 {
+      left: 1280px;
+      top: 330px;
+      transform: rotate(3deg);
+    }
+    #s8 {
+      left: 260px;
+      top: 300px;
+      transform: rotate(7deg);
+    }
+
+    .line {
+      position: absolute;
+      left: 132px;
+      z-index: 6;
+      font-family: "Bebas Neue", sans-serif;
+      letter-spacing: 0.02em;
+      line-height: 0.93;
+      text-shadow: 10px 10px 0 rgba(16, 20, 25, 0.45);
+    }
+    .line .accent {
+      color: #ffcc00;
+    }
+    #line-1 {
+      top: 112px;
+      font-size: 92px;
+      max-width: 880px;
+    }
+    #line-2 {
+      top: 112px;
+      font-size: 128px;
+    }
+    .kicker {
+      position: absolute;
+      left: 136px;
+      top: 76px;
+      font-size: 19px;
+      letter-spacing: 0.2em;
+      color: rgba(242, 231, 202, 0.7);
+    }
+    #flash {
+      position: absolute;
+      left: 54%;
+      top: 50%;
+      width: 60px;
+      height: 60px;
+      margin: -30px 0 0 -30px;
+      border-radius: 50%;
+      background: #f2e7ca;
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="trace" data-width="1920" data-height="1080">
+    <div id="cam" data-layout-allow-overflow>
+      <img id="space" src="assets/space-16x9.jpg" alt="" />
+      <div id="wash"></div>
+      <div id="earth"></div>
+      <div id="earth-rim"></div>
+
+      <div id="reel">
+        <div class="spoke" style="transform: rotate(0deg)"></div>
+        <div class="spoke" style="transform: rotate(45deg)"></div>
+        <div class="spoke" style="transform: rotate(90deg)"></div>
+        <div class="spoke" style="transform: rotate(135deg)"></div>
+      </div>
+
+      <div id="rings" data-layout-ignore>
+        <div id="r1" class="ring"></div>
+        <div id="r2" class="ring dash"></div>
+        <div id="r3" class="ring"></div>
+        <div id="r4" class="ring dash"></div>
+        <div id="r5" class="ring"></div>
+        <div id="r6" class="ring dash"></div>
+        <div id="r7" class="ring"></div>
+      </div>
+
+      <svg id="signal" viewBox="0 0 1920 1080" data-layout-ignore>
+        <path
+          id="signal-path"
+          d="M -60 548 C 250 444, 470 642, 742 528 S 1160 430, 1442 546 S 1740 468, 2010 516"
+        />
+      </svg>
+      <div id="spark"><div id="spark-core"></div></div>
+
+      <div id="s1" class="scrap" data-layout-allow-overlap>SO BASICALLY—<span class="wave"></span></div>
+      <div id="s2" class="scrap" data-layout-allow-overlap>AND THAT'S WHY—<span class="wave"></span></div>
+      <div id="s3" class="scrap" data-layout-allow-overlap>*LAUGHS*<span class="wave"></span></div>
+      <div id="s4" class="scrap" data-layout-allow-overlap>WAIT, WAIT—<span class="wave"></span></div>
+      <div id="s5" class="scrap" data-layout-allow-overlap>ANYWAY<span class="wave"></span></div>
+      <div id="s6" class="scrap" data-layout-allow-overlap>—AND THEN<span class="wave"></span></div>
+      <div id="s7" class="scrap" data-layout-allow-overlap>NO PAYOFF<span class="wave"></span></div>
+      <div id="s8" class="scrap" data-layout-allow-overlap>CUT.<span class="wave"></span></div>
+
+      <div class="kicker" data-layout-ignore>TRACING SIGNAL / ORBITAL RELAY</div>
+      <div id="line-1" class="line clip" data-start="0.2" data-duration="2.45" data-track-index="1">
+        EVERY CLIPPER<br />SHIPS THE<br /><span class="accent">FRAGMENT.</span>
+      </div>
+      <div id="line-2" class="line clip" data-start="2.8" data-duration="2.2" data-track-index="1">
+        WE <span class="accent">TRACE</span><br />IT BACK.
+      </div>
+
+      <div id="flash"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var tl = gsap.timeline({ paused: true });
+
+      gsap.set("#line-1", { opacity: 0 });
+      gsap.set("#line-2", { opacity: 0 });
+      gsap.set("#spark", { x: 1680, y: 520, opacity: 0 });
+
+      tl.fromTo("#cam", { scale: 1, x: 0, y: 0 }, { scale: 1.14, x: -30, y: -16, duration: 4.2, ease: "none" }, 0);
+      tl.to("#r1", { rotate: 16, duration: 5, ease: "none" }, 0);
+      tl.to("#r2", { rotate: -22, duration: 5, ease: "none" }, 0);
+      tl.to("#r3", { rotate: 28, duration: 5, ease: "none" }, 0);
+      tl.to("#r4", { rotate: -34, duration: 5, ease: "none" }, 0);
+      tl.to("#r5", { rotate: 40, duration: 5, ease: "none" }, 0);
+      tl.to("#r6", { rotate: -46, duration: 5, ease: "none" }, 0);
+      tl.to("#r7", { rotate: 52, duration: 5, ease: "none" }, 0);
+      tl.to("#reel", { rotate: -18, duration: 5, ease: "none" }, 0);
+
+      tl.fromTo("#s1", { x: 280, y: -40 }, { x: -780, y: 40, duration: 4.8, ease: "none" }, 0);
+      tl.fromTo("#s2", { x: 150, y: 30 }, { x: -980, y: -60, duration: 3.8, ease: "none" }, 0);
+      tl.fromTo("#s3", { x: 360, y: 10 }, { x: -880, y: -70, duration: 4.4, ease: "none" }, 0);
+      tl.fromTo("#s4", { x: 60, y: 20 }, { x: -720, y: -30, duration: 4.1, ease: "none" }, 0);
+      tl.fromTo("#s5", { x: 120, y: -30 }, { x: -1100, y: 60, duration: 4.6, ease: "none" }, 0);
+      tl.fromTo("#s6", { x: 220, y: 40 }, { x: -980, y: -20, duration: 3.6, ease: "none" }, 0);
+      tl.fromTo("#s7", { x: 300, y: 10 }, { x: -860, y: 40, duration: 4.9, ease: "none" }, 0);
+      tl.fromTo("#s8", { x: 120, y: -20 }, { x: -1160, y: 20, duration: 4.2, ease: "none" }, 0);
+
+      // the yellow transmission draws backwards from Earth toward the receiver
+      tl.fromTo("#signal-path", { strokeDashoffset: 0 }, { strokeDashoffset: 980, duration: 2.8, ease: "power1.inOut" }, 0.2);
+      tl.fromTo("#spark", { x: 1680, y: 520, opacity: 0 }, { opacity: 1, duration: 0.15 }, 0.35);
+      tl.to("#spark", { x: 1442, y: 546, duration: 0.7, ease: "none" }, 0.4);
+      tl.to("#spark", { x: 1120, y: 470, duration: 0.7, ease: "none" }, 1.1);
+      tl.to("#spark", { x: 742, y: 528, duration: 0.75, ease: "none" }, 1.8);
+      tl.to("#spark", { x: 400, y: 486, duration: 0.7, ease: "none" }, 2.55);
+      tl.to("#spark", { x: 60, y: 548, duration: 0.55, ease: "none" }, 3.25);
+
+      tl.to("#line-1", { opacity: 1, duration: 0.3, ease: "expo.out" }, 0.25);
+      tl.to("#line-1", { opacity: 0, duration: 0.16, ease: "power2.in" }, 2.45);
+      tl.to("#line-2", { opacity: 1, duration: 0.3, ease: "expo.out" }, 2.82);
+      tl.to("#line-2", { opacity: 0, duration: 0.16, ease: "power2.in" }, 4.4);
+
+      tl.fromTo("#flash", { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 2.2, duration: 0.35, ease: "power3.in" }, 3.35);
+      tl.to("#cam", { scale: 1.32, duration: 0.9, ease: "power2.in" }, 4.2);
+
+      tl.seek(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["trace"] = tl;
+    })();
+  </script>
+</template>

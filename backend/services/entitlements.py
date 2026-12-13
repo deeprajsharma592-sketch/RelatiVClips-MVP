@@ -25,7 +25,7 @@ PLAN_CATALOG = {
     "creator_go": {
         "credits": GO_MONTHLY_CREDITS,
         "clips": GO_MONTHLY_CLIPS,
-        "price_cents": 999,
+        "price_cents": 799,
         "source_limit_seconds": GO_MAX_SOURCE_SECONDS,
         "concurrency": 1,
     },
@@ -39,7 +39,7 @@ PLAN_CATALOG = {
     "creator_max": {
         "credits": MAX_MONTHLY_CREDITS,
         "clips": MAX_MONTHLY_CLIPS,
-        "price_cents": 2499,
+        "price_cents": 2999,
         "source_limit_seconds": MAX_MAX_SOURCE_SECONDS,
         "concurrency": 2,
     },

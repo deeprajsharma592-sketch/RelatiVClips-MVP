@@ -14,10 +14,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <NextThemesProvider
       attribute="class"
-      defaultTheme="system"
-      enableSystem
+      defaultTheme="light"
+      forcedTheme="light"
+      enableSystem={false}
       storageKey="relativ-theme"
-      themes={["light", "dark", "system"]}
+      themes={["light"]}
       disableTransitionOnChange={false}
     >
       {children}

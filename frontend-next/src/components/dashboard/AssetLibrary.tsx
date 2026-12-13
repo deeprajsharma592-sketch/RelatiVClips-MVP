@@ -50,8 +50,8 @@ function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset)
   const isImage = file.type.startsWith("image/");
   const isVideo = file.type.startsWith("video/");
   return (
-    <article className="min-w-0 overflow-hidden rounded-xl border border-white/10 bg-[#121215]">
-      <div className="relative grid aspect-video shrink-0 place-items-center overflow-hidden bg-black/40 text-zinc-400">
+    <article className="min-w-0 overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+      <div className="relative grid aspect-video shrink-0 place-items-center overflow-hidden bg-[#EDE8DD] text-[#8A919E]">
         {url && isImage ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt="" className="absolute inset-0 h-full w-full object-contain" />
@@ -93,7 +93,7 @@ function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset)
       <div className="flex items-center gap-2 p-3">
         <p title={file.name} className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</p>
         {url && (
-          <a href={url} download={file.name} aria-label={`Download ${file.name}`} className="rounded-lg p-2 text-zinc-300 hover:bg-white/10">
+          <a href={url} download={file.name} aria-label={`Download ${file.name}`} className="rounded-lg p-2 text-[#4B5260] hover:bg-[#141519]/[0.06]">
             <Download className="h-4 w-4" aria-hidden="true" />
           </a>
         )}
@@ -108,7 +108,7 @@ function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset)
             await onDelete(asset);
             setDeleting(false);
           }}
-          className="rounded-lg p-2 text-zinc-300 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+          className="rounded-lg p-2 text-[#4B5260] hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -172,8 +172,8 @@ export default function AssetLibrary({ owner }: { owner: string }) {
   return (
     <section className="space-y-5" aria-labelledby="asset-library-title">
       <header>
-        <h2 id="asset-library-title" className="text-2xl font-semibold text-white">Asset &amp; B-roll Library</h2>
-        <p className="mt-1 text-sm text-zinc-400">Keep memes, sound effects, and B-roll together. Files are saved in this browser.</p>
+        <h2 id="asset-library-title" className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">Asset &amp; B-roll Library</h2>
+        <p className="mt-1 text-sm text-[#666E7D]">Keep memes, sound effects, and B-roll together. Files are saved in this browser.</p>
       </header>
       <div
         onDragOver={(event) => {
@@ -189,15 +189,15 @@ export default function AssetLibrary({ owner }: { owner: string }) {
           setDragging(false);
           void addFiles(Array.from(event.dataTransfer.files));
         }}
-        className={`flex flex-col items-center gap-3 rounded-2xl border border-dashed px-5 py-10 text-center ${dragging ? "border-amber-300 bg-amber-300/10" : "border-white/20 bg-[#121215]"}`}
+        className={`flex flex-col items-center gap-3 rounded-2xl border border-dashed px-5 py-10 text-center ${dragging ? "border-[#2546D8] bg-[#2546D8]/[0.05]" : "border-[#141519]/20 bg-[#FAF8F3]"}`}
       >
-        <div className="flex items-center gap-3 text-amber-300" aria-hidden="true">
+        <div className="flex items-center gap-3 text-[#B45309]" aria-hidden="true">
           <ImageIcon className="h-5 w-5" />
           <Film className="h-5 w-5" />
           <Music className="h-5 w-5" />
         </div>
         <p className="font-semibold">Drag and drop assets here</p>
-        <p className="text-sm text-zinc-400">Images, GIFs, audio, and video · Up to 100 MB per file</p>
+        <p className="text-sm text-[#666E7D]">Images, GIFs, audio, and video · Up to 100 MB per file</p>
         <input
           ref={input}
           type="file"
@@ -209,12 +209,12 @@ export default function AssetLibrary({ owner }: { owner: string }) {
             event.currentTarget.value = "";
           }}
         />
-        <button type="button" disabled={loading || saving} onClick={() => input.current?.click()} className="inline-flex items-center gap-2 rounded-lg bg-amber-300 px-4 py-2 text-sm font-semibold text-black hover:bg-amber-200 disabled:opacity-50">
+        <button type="button" disabled={loading || saving} onClick={() => input.current?.click()} className="inline-flex items-center gap-2 rounded-lg bg-[#141519] px-4 py-2 text-sm font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:opacity-50">
           <Upload className="h-4 w-4" aria-hidden="true" />
           {saving ? "Adding assets…" : "Upload assets"}
         </button>
       </div>
-      <p role="status" className="break-words text-sm text-zinc-300 empty:hidden">{notice}</p>
+      <p role="status" className="break-words text-sm text-[#4B5260] empty:hidden">{notice}</p>
       {assets.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {assets.map((asset) => <AssetCard key={asset.id} asset={asset} onDelete={deleteAsset} />)}

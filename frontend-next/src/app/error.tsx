@@ -29,7 +29,7 @@ export default function Error({
           style={{
             fontSize: "clamp(2.5rem, 8vw, 5rem)",
             lineHeight: 1,
-            background: "linear-gradient(135deg, #FF77E9 0%, #FFD24D 100%)",
+            background: "linear-gradient(135deg, #141519 0%, #2546D8 100%)",
             WebkitBackgroundClip: "text",
             backgroundClip: "text",
             color: "transparent",
@@ -55,13 +55,13 @@ export default function Error({
       <div className="flex gap-3">
         <button
           onClick={reset}
-          className="px-5 py-2.5 bg-accent text-text-primary text-sm font-semibold rounded-[4px] hover:opacity-90 transition-opacity"
+          className="px-5 py-2.5 bg-[#141519] text-[#FAF8F3] text-sm font-semibold rounded-full hover:bg-[#2546D8] transition-colors"
         >
           Try again
         </button>
         <Link
           href="/"
-          className="px-5 py-2.5 bg-transparent border border-border text-text-primary text-sm font-semibold rounded-[4px] hover:border-accent transition-colors"
+          className="px-5 py-2.5 bg-white border border-border text-text-primary text-sm font-semibold rounded-full hover:border-accent transition-colors"
         >
           Go home
         </Link>

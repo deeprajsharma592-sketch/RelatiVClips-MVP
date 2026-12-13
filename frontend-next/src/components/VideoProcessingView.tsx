@@ -43,7 +43,7 @@ export default function VideoProcessingView({
   return (
     <div className="w-full max-w-3xl mx-auto py-6 sm:py-9 px-3 sm:px-6 flex flex-col items-center justify-center font-sans select-none">
       {/* ── Centerpiece: Submitted Video Thumbnail in 16:9 Frame ── */}
-      <div className="relative aspect-video w-full max-w-2xl mx-auto rounded-2xl overflow-hidden border border-white/15 bg-[#090A0E] shadow-[0_20px_60px_rgba(0,0,0,0.85)] group">
+      <div className="relative aspect-video w-full max-w-2xl mx-auto rounded-2xl overflow-hidden border border-[#141519]/15 bg-[#0B0C10] shadow-[0_18px_48px_rgba(20,21,25,0.22)] group">
         {/* Background Image / Slate */}
         {imgSrc ? (
           <img

@@ -61,8 +61,9 @@ curl -fsS https://relativclips.com/ | head
 - `.env.server` is backend secrets. Never put it in user-data (user-data is
   readable from instance metadata).
 - `API_DOMAIN` and `WEB_DOMAIN` live in `.env`; Caddy uses them for TLS.
-- `PUBLIC_URL=https://api.relativclips.com` must be in `.env.server` so signed
-  media tickets point at the public API, not the container.
+- `PUBLIC_BACKEND_URL=https://api.relativclips.com` must be in `.env.server`
+  so signed media tickets point at the public API, not the container. Without
+  it, clips fall back to the slower Vercel proxy.
 - Keep `ENABLE_OPS_ROUTES=0` on the public box. If you ever need a legacy
   `/debug/*` route, set `OPS_TOKEN` and send `X-Ops-Token`; otherwise the guard
   returns 404.

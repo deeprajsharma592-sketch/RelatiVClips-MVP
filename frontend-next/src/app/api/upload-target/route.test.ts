@@ -32,6 +32,13 @@ describe("/api/upload-target", () => {
     expect(await res.json()).toEqual({ uploadUrl: "https://api.relativ.video/upload" });
   });
 
+  it("routes Access-protected loq uploads to the public API origin", async () => {
+    delete process.env.NEXT_PUBLIC_DIRECT_UPLOAD_URL;
+    process.env.BACKEND_BASE_URL = "https://loq.relativclips.com";
+    const res = await GET();
+    expect(await res.json()).toEqual({ uploadUrl: "https://api.relativclips.com/upload" });
+  });
+
   it("honors explicit NEXT_PUBLIC_DIRECT_UPLOAD_URL override", async () => {
     process.env.NEXT_PUBLIC_DIRECT_UPLOAD_URL = "https://uploads.relativ.video/direct";
     const res = await GET();

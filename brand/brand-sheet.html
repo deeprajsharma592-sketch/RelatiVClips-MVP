@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RelatiV — brand sheet</title>
+<style>
+  @font-face {
+    font-family: "RelatiV Sans";
+    src: url("../backend/assets/fonts/Inter-ExtraBold.ttf") format("truetype");
+    font-weight: 800;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #080a09; color: #f6f3ec; }
+  body { font-family: "RelatiV Sans", ui-sans-serif, system-ui, sans-serif; }
+  .sheet { width: 1680px; padding: 54px 64px 64px; }
+  .kicker { font-size: 12px; letter-spacing: .22em; text-transform: uppercase; color: #7d8782; margin: 0 0 10px; }
+  h1 { font-size: 42px; line-height: 1.02; letter-spacing: -.04em; margin: 0 0 12px; }
+  .lede { font-size: 15px; line-height: 1.5; color: #a8b2ad; max-width: 720px; margin: 0 0 36px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .card { border: 1px solid #222824; border-radius: 22px; overflow: hidden; background: #0e1110; }
+  .label { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 22px 0; }
+  .label h2 { font-size: 15px; letter-spacing: -.01em; margin: 0; }
+  .label span { font-size: 11px; color: #7d8782; }
+  .stage { min-height: 230px; display: flex; align-items: center; justify-content: center; padding: 34px 28px; }
+  .dark { background: #0e1110; }
+  .light { background: #f6f3ec; }
+  .lockup { width: 520px; max-width: 88%; height: auto; display: block; }
+  .app-row { display: flex; align-items: flex-end; gap: 34px; }
+  .app-icon { width: 128px; height: 128px; display: block; }
+  .favicon { width: 34px; height: 34px; display: block; }
+  .mark { width: 96px; height: 96px; display: block; }
+  .icon-item { display: flex; flex-direction: column; align-items: center; gap: 10px; font-size: 10px; color: #7d8782; }
+  .wordmark { width: 420px; max-width: 100%; display: block; }
+  .stack { display: flex; flex-direction: column; gap: 16px; align-items: center; }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
+  .chip { display: flex; align-items: center; gap: 10px; border: 1px solid #222824; border-radius: 999px; padding: 9px 13px; font-size: 11px; color: #a8b2ad; }
+  .swatch { width: 14px; height: 14px; border-radius: 4px; }
+  .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 26px; }
+  .note { border-top: 1px solid #222824; padding-top: 14px; font-size: 12px; line-height: 1.55; color: #7d8782; }
+  .note strong { display: block; color: #d9dedb; font-size: 12px; margin-bottom: 4px; }
+  .wide { grid-column: 1 / -1; }
+  .nav-mock { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-radius: 14px; background: #0e1110; border: 1px solid #222824; }
+  .nav-mock.light { background: #f6f3ec; border-color: #ded8cc; }
+  .nav-logo { width: 150px; display: block; }
+  .nav-links { display: flex; gap: 20px; font-size: 11px; color: #8b958f; letter-spacing: .02em; }
+  .nav-cta { border-radius: 8px; padding: 8px 12px; background: #4ce0b3; color: #0e1110; font-size: 11px; }
+  .footer { display: flex; justify-content: space-between; gap: 30px; margin-top: 28px; color: #6c766f; font-size: 12px; line-height: 1.5; }
+  .footer strong { color: #a8b2ad; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <p class="kicker">RelatiV · identity</p>
+  <h1>The R is the clip. The counter is the play.</h1>
+  <p class="lede">A refined mark built from one continuous mint form: a readable R at 32px, a play triangle in the counter, and a forward-slash leg. The wordmark stays quiet so the mark can do the work.</p>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label"><h2>Primary lockup</h2><span>on ink</span></div>
+      <div class="stage dark"><img class="lockup" src="relativ-logo-dark.svg" alt="RelatiV logo on dark"></div>
+    </div>
+    <div class="card">
+      <div class="label"><h2>Primary lockup</h2><span>on chalk</span></div>
+      <div class="stage light"><img class="lockup" src="relativ-logo-light.svg" alt="RelatiV logo on light"></div>
+    </div>
+
+    <div class="card">
+      <div class="label"><h2>App icon</h2><span>dark rounded square</span></div>
+      <div class="stage dark">
+        <div class="app-row">
+          <div class="icon-item"><img class="app-icon" src="relativ-app-icon.svg" alt="RelatiV app icon"><span>128px app icon</span></div>
+          <div class="icon-item"><img class="favicon" src="relativ-favicon.svg" alt=""><span>32px favicon</span></div>
+          <div class="icon-item"><img class="mark" src="relativ-mark.svg" alt=""><span>96px mark</span></div>
+        </div>
+      </div>
+      <div class="stage light">
+        <div class="app-row">
+          <div class="icon-item" style="color:#6d756f">
+            <svg width="128" height="128" viewBox="0 0 96 96" aria-hidden="true">
+              <rect width="96" height="96" rx="22" fill="#f6f3ec"/>
+              <g transform="translate(4 4) scale(0.916667)">
+                <rect x="12" y="12" width="16" height="72" rx="8" fill="#141519"/>
+                <path fill-rule="evenodd" clip-rule="evenodd" d="M28 12H54C68.8 12 80 23.2 80 38C80 52.8 68.8 64 54 64H28V12ZM44 27V49L63 38L44 27Z" fill="#141519"/>
+                <path d="M52 62L78 88" stroke="#141519" stroke-width="16" stroke-linecap="round"/>
+              </g>
+            </svg>
+            <span>light app icon</span>
+          </div>
+          <div class="icon-item" style="color:#6d756f"><img class="mark" src="relativ-mark-ink.svg" alt=""><span>ink mark</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label"><h2>Wordmark</h2><span>Inter ExtraBold · tight tracking</span></div>
+      <div class="stage dark"><img class="wordmark" src="relativ-wordmark-dark.svg" alt="RelatiV wordmark"></div>
+      <div class="stage light"><img class="wordmark" src="relativ-wordmark-light.svg" alt="RelatiV wordmark on light"></div>
+    </div>
+
+    <div class="card wide">
+      <div class="label"><h2>In context</h2><span>at product scale</span></div>
+      <div class="stage dark" style="gap:22px;flex-direction:column;align-items:stretch">
+        <div class="nav-mock">
+          <img class="nav-logo" src="relativ-logo-dark.svg" alt="">
+          <div class="nav-links"><span>Product</span><span>How it works</span><span>Pricing</span><span>For creators</span></div>
+          <div class="nav-cta">Start free</div>
+        </div>
+        <div class="nav-mock light">
+          <img class="nav-logo" src="relativ-logo-light.svg" alt="">
+          <div class="nav-links"><span>Product</span><span>How it works</span><span>Pricing</span><span>For creators</span></div>
+          <div class="nav-cta" style="background:#141519;color:#f6f3ec">Start free</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chips">
+    <div class="chip"><span class="swatch" style="background:#4CE0B3"></span>Mint #4CE0B3</div>
+    <div class="chip"><span class="swatch" style="background:#0F9F7F"></span>Deep mint #0F9F7F</div>
+    <div class="chip"><span class="swatch" style="background:#0E1110"></span>Ink #0E1110</div>
+    <div class="chip"><span class="swatch" style="background:#F6F3EC"></span>Chalk #F6F3EC</div>
+    <div class="chip"><span class="swatch" style="background:#141519"></span>Graphite #141519</div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><strong>Do</strong>Use the mark alone at small sizes. Keep the V mint in the full lockup. Use ink-on-chalk when the surface is light.</div>
+    <div class="note"><strong>Don't</strong>Don't add a gradient, glow, or shadow to the mark. Don't recolor the V separately from the mark. Don't stretch the lockup.</div>
+    <div class="note"><strong>Files</strong>relativ-mark.svg · relativ-logo-dark.svg · relativ-logo-light.svg · relativ-app-icon.svg · relativ-favicon.svg</div>
+  </div>
+
+  <div class="footer">
+    <div><strong>Built for</strong><br>RelatiV · AI clips shaped by your taste</div>
+    <div><strong>Type</strong><br>Inter ExtraBold, outlined for the wordmark</div>
+    <div><strong>Mark</strong><br>96 × 96, 12 px optical margin</div>
+  </div>
+</div>
+</body>
+</html>

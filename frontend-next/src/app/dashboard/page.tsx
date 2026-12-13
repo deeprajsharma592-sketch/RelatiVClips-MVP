@@ -2,8 +2,8 @@
 
 /**
  * /dashboard — RelatiV Creative Studio Master Dashboard
- * Design standard: Crisp edges (rounded-lg / rounded-xl), monochrome palette with subtle gold accents,
- * zero cheesy grids, zero double navbar. Matches OpusClip studio reference.
+ * Design standard: warm light studio surface (cream base, white cards, cobalt accent),
+ * crisp edges (rounded-lg / rounded-xl), zero cheesy grids, zero double navbar.
  */
 
 import React, { Suspense, useState, useEffect, Component, type ErrorInfo, type ReactNode } from "react";
@@ -432,15 +432,15 @@ function DashboardContent() {
     const placeholderCount = Math.max(0, totalCount - readyCount);
     return (
     <div className="space-y-4 pt-2">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#141519]/10 pb-4">
         <div>
-          <h2 className="text-base sm:text-lg font-medium text-zinc-200">
+          <h2 className="text-base sm:text-lg font-semibold text-[#141519]">
             {project.title && project.title !== "My Clips Project"
               ? formatProjectTitle(project.title)
               : "Give me highlight compilations of all the exciting moments in this video"}{" "}
-            <span className="text-zinc-400 font-normal">({readyCount}{totalCount > readyCount ? ` / ${totalCount}` : ""})</span>
+            <span className="text-[#666E7D] font-normal">({readyCount}{totalCount > readyCount ? ` / ${totalCount}` : ""})</span>
           </h2>
-          <span suppressHydrationWarning className="text-xs text-zinc-500 mt-0.5 block">
+          <span suppressHydrationWarning className="text-xs text-[#666E7D] mt-0.5 block">
             Generated {project.createdAt ? new Date(project.createdAt).toLocaleDateString() : "Today"} · 1080×1920 Vertical HD
           </span>
         </div>
@@ -448,7 +448,7 @@ function DashboardContent() {
         <div className="flex items-center gap-2.5">
           <button
             onClick={() => setActiveTab("socials")}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 bg-white/5 hover:bg-white/10 text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5" />
             <span>Publish to Socials</span>
@@ -458,7 +458,7 @@ function DashboardContent() {
             onClick={() => {
               if (project.clips?.[0]) handleRequestDownload(project.clips[0]);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-white text-black hover:bg-zinc-200 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-[#141519] text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download All</span>
@@ -493,14 +493,14 @@ function DashboardContent() {
 
   if (!mounted) {
     return (
-      <div className="flex min-h-screen bg-[#09090C] text-white items-center justify-center font-sans">
+      <div className="flex min-h-screen bg-[#F6F3EC] text-[#141519] items-center justify-center font-sans">
         <DashboardLoading />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen text-white selection:bg-[#E7B84B] selection:text-black font-sans">
+    <div className="flex min-h-screen text-[#141519] selection:bg-[#2546D8] selection:text-white font-sans">
       {/* ── Studio Sidebar (Flush to top, sharp edges) ── */}
       <StudioSidebar
         activeTab={activeTab}
@@ -515,15 +515,15 @@ function DashboardContent() {
         {/* Content Pane */}
         <main className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
           {paymentSucceeded && (
-            <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
-              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+            <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
               <div><span className="font-semibold">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
             </div>
           )}
           {/* TAB 1: HOME STUDIO */}
           {activeTab === "home" && (
             <div className="mx-auto max-w-[1120px] space-y-6 sm:space-y-7">
-              <h1 className="mx-auto text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#F4F1E8]">Make a clip from any long video.</h1>
+              <h1 className="mx-auto text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#141519]">Make a clip from any long video.</h1>
               {/* Studio Central Hero Intake Station */}
               <StudioHero
                 isGenerating={isGenerating}
@@ -541,7 +541,7 @@ function DashboardContent() {
 
               {/* ── ACTIVE GENERATION / WAITING STATE (Only when actively processing and project is not ready) ── */}
               {isGenerating && (!activeProject || (activeProject.status !== "ready" && (activeProject.clips?.length || 0) === 0)) && (
-                <div className="rounded-2xl border border-white/10 bg-[#121215]/80 backdrop-blur-xl p-4 sm:p-6 shadow-2xl">
+                <div className="rounded-2xl border border-[#141519]/10 bg-white p-4 sm:p-6 shadow-[0_16px_42px_rgba(20,21,25,0.07)]">
                   <VideoProcessingView
                     thumbnailUrl={
                       getYouTubeThumbnail(urlParam) ||
@@ -556,33 +556,33 @@ function DashboardContent() {
 
               {/* ── Error Banner ── */}
               {generationError && !isGenerating && (
-                <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/20 flex items-center justify-between gap-3 text-xs text-rose-300">
+                <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-600/20 flex items-center justify-between gap-3 text-xs font-medium text-rose-800">
                   <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                     <span>{generationError}</span>
                   </div>
                   <button
                     onClick={() => setGenerationError(null)}
-                    className="text-xs text-rose-300 hover:text-white underline cursor-pointer"
+                    className="text-xs font-semibold text-rose-800 hover:text-rose-950 underline cursor-pointer"
                   >
                     Dismiss
                   </button>
                 </div>
               )}
 
-              {generationSummary && <p role="status" className="text-sm text-white/70">{generationSummary}</p>}
+              {generationSummary && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
               {!!activeProject?.clips?.length && renderProjectClips(activeProject, false, isGenerating ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
               {!isGenerating && (!activeProject || (activeProject.clips?.length || 0) === 0) && (
-                <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151619] px-5 py-8 sm:px-8 sm:py-9">
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,rgba(231,184,75,0.08),transparent_55%)]" />
+                <div className="relative overflow-hidden rounded-2xl border border-[#141519]/10 bg-white px-5 py-8 shadow-[0_1px_2px_rgba(20,21,25,0.04)] sm:px-8 sm:py-9">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,rgba(37,70,216,0.06),transparent_55%)]" />
                   <div className="relative mx-auto flex max-w-lg flex-col items-center text-center">
-                    <div className="mb-4 grid size-12 place-items-center rounded-2xl border border-white/[0.1] bg-white/[0.04] text-[#d7d4ca] shadow-[inset_0_1px_rgba(255,255,255,.06)]">
+                    <div className="mb-4 grid size-12 place-items-center rounded-2xl border border-[#141519]/10 bg-[#FAF8F3] text-[#4B5260]">
                       <Video className="size-5" />
                     </div>
-                    <h3 className="text-sm font-semibold text-[#F4F1E8]">Your clips will show up here</h3>
-                    <p className="mt-1.5 text-xs leading-5 text-[#85868c]">Paste a video link or upload footage to create your first set of clips.</p>
+                    <h3 className="text-sm font-semibold text-[#141519]">Your clips will show up here</h3>
+                    <p className="mt-1.5 text-xs leading-5 text-[#666E7D]">Paste a video link or upload footage to create your first set of clips.</p>
                   </div>
                 </div>
               )}
@@ -595,15 +595,15 @@ function DashboardContent() {
                 <button
                   type="button"
                   onClick={() => setVaultProjectId(null)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/5 hover:text-white"
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#141519]/12 bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:bg-[#FAF8F3] hover:text-[#141519]"
                 >
                   <ArrowLeft size={14} aria-hidden="true" />
                   Back to Clip Vault
                 </button>
                 {vaultProject.clips?.length ? renderProjectClips(vaultProject, true) : (
-                  <div className="rounded-xl border border-white/10 px-5 py-8">
+                  <div className="rounded-xl border border-[#141519]/10 bg-white px-5 py-8">
                     <h2 className="text-lg font-medium">{vaultProject.title}</h2>
-                    <p className="mt-2 text-sm text-zinc-400">
+                    <p className="mt-2 text-sm text-[#666E7D]">
                       {vaultProject.status === "processing" ? "This project is still generating clips." : "There are no clips in this folder yet."}
                     </p>
                   </div>
@@ -634,25 +634,25 @@ function DashboardContent() {
 
           {/* TAB 5: BRAND KIT (PRO GATED) */}
           {activeTab === "brand-kit" && (
-            <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-10 text-center space-y-4">
-              <div className="w-10 h-10 rounded-lg bg-white/5 border border-white/10 text-zinc-400 flex items-center justify-center mx-auto">
+            <div className="rounded-xl border border-[#141519]/10 bg-white p-10 text-center space-y-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+              <div className="w-10 h-10 rounded-lg bg-[#FAF8F3] border border-[#141519]/10 text-[#4B5260] flex items-center justify-center mx-auto">
                 <Palette className="w-5 h-5" />
               </div>
               <div className="max-w-sm mx-auto space-y-1.5">
-                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-600/25">
                   👑 Pro Feature
                 </span>
-                <h2 className="text-base font-bold text-white">Brand Kits & Custom Watermarks</h2>
-                <p className="text-xs text-zinc-400">
+                <h2 className="text-base font-bold text-[#141519]">Brand Kits & Custom Watermarks</h2>
+                <p className="text-xs text-[#666E7D]">
                   Set custom brand fonts, logo stamps, and remove default watermark exports across all generated clips.
                 </p>
               </div>
               <button
                 onClick={() => setIsUpgradeModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#141519] text-[#FAF8F3] font-semibold text-xs hover:bg-[#2546D8] transition cursor-pointer"
               >
                 <Crown className="w-3.5 h-3.5" />
-                <span>Upgrade to Pro (<span className="line-through text-zinc-500 font-normal">$24.99</span> $14.99/mo)</span>
+                <span>Upgrade to Pro (<span className="line-through text-[#8A919E] font-normal">$24.99</span> $14.99/mo)</span>
               </button>
             </div>
           )}
@@ -763,12 +763,12 @@ function ClipCard({
   ];
 
   return (
-    <article className="relative min-w-0 rounded-2xl border border-transparent p-2 transition-colors hover:border-amber-300/15 hover:bg-amber-300/5 focus-within:border-amber-300/15 focus-within:bg-amber-300/5 sm:p-3">
+    <article className="relative min-w-0 rounded-2xl border border-transparent p-2 transition-colors hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70 sm:p-3">
       <button
         type="button"
         onClick={onSelect}
         aria-label={`Preview ${title}`}
-        className="group relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-xl bg-[#141418] text-zinc-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+        className="group relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-xl bg-[#EDE8DD] text-[#8A919E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8]"
       >
         <div className="absolute inset-0 flex items-center justify-center">
           <Video className="h-8 w-8" aria-hidden="true" />
@@ -789,7 +789,7 @@ function ClipCard({
       </button>
 
       <div className="mt-2 flex items-start justify-between gap-1">
-        <h3 className="min-w-0 text-sm font-semibold leading-snug text-zinc-100 sm:text-base" title={title}>
+        <h3 className="min-w-0 text-sm font-semibold leading-snug text-[#141519] sm:text-base" title={title}>
           <span className="line-clamp-2">{title}</span>
         </h3>
         <details
@@ -807,11 +807,11 @@ function ClipCard({
         >
           <summary
             aria-label={`Actions for ${title}`}
-            className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-lg text-zinc-300 hover:bg-white/10 hover:text-white [&::-webkit-details-marker]:hidden"
+            className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-lg text-[#4B5260] hover:bg-[#141519]/[0.06] hover:text-[#141519] [&::-webkit-details-marker]:hidden"
           >
             <EllipsisVertical className="h-5 w-5" aria-hidden="true" />
           </summary>
-          <div className="absolute right-0 top-full mt-1 w-48 rounded-xl border border-white/10 bg-[#1b1c20] p-1 shadow-xl">
+          <div className="absolute right-0 top-full mt-1 w-48 rounded-xl border border-[#141519]/12 bg-white p-1 shadow-[0_14px_38px_rgba(20,21,25,0.14)]">
             {actions.map(({ label, badge, icon: Icon, run }) => (
               <button
                 key={label}
@@ -824,12 +824,12 @@ function ClipCard({
                   }
                   run();
                 }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 hover:bg-white/10 focus-visible:bg-white/10"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#323741] hover:bg-[#F6F3EC] focus-visible:bg-[#F6F3EC]"
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">{label}</span>
                 {badge && (
-                  <span className="ml-auto rounded bg-amber-300/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-200">
+                  <span className="ml-auto rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-800 border border-amber-600/20">
                     {badge}
                   </span>
                 )}
@@ -838,7 +838,7 @@ function ClipCard({
           </div>
         </details>
       </div>
-      <div className="mt-1 text-xs font-medium text-zinc-400">Clip score <span className="text-amber-300">{score}</span></div>
+      <div className="mt-1 text-xs font-medium text-[#666E7D]">Clip score <span className="font-semibold text-[#B45309]">{score}</span></div>
     </article>
   );
 }
@@ -863,13 +863,13 @@ class DashboardErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#09090C] flex flex-col items-center justify-center p-6 text-center text-white font-sans">
-          <div className="max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#121216] p-8 shadow-2xl">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
+        <div className="min-h-screen bg-[#F6F3EC] flex flex-col items-center justify-center p-6 text-center text-[#141519] font-sans">
+          <div className="max-w-md space-y-4 rounded-2xl border border-[#141519]/10 bg-white p-8 shadow-[0_16px_42px_rgba(20,21,25,0.08)]">
+            <div className="w-12 h-12 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 text-[#B45309] flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
-            <h1 className="text-lg font-bold text-white">Studio Session Recovered</h1>
-            <p className="text-xs text-zinc-400 leading-relaxed">
+            <h1 className="text-lg font-bold text-[#141519]">Studio Session Recovered</h1>
+            <p className="text-xs text-[#666E7D] leading-relaxed">
               A temporary browser state occurred. Click below to refresh your workspace.
             </p>
             <div className="pt-2 flex flex-col gap-2">
@@ -878,7 +878,7 @@ class DashboardErrorBoundary extends Component<
                   this.setState({ hasError: false, error: null });
                   window.location.reload();
                 }}
-                className="w-full py-2.5 px-4 rounded-lg bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#141519] text-[#FAF8F3] font-semibold text-xs hover:bg-[#2546D8] transition cursor-pointer"
               >
                 Reload Studio
               </button>
@@ -888,7 +888,7 @@ class DashboardErrorBoundary extends Component<
                   this.setState({ hasError: false, error: null });
                   window.location.href = "/dashboard";
                 }}
-                className="w-full py-2 px-4 rounded-lg bg-white/5 border border-white/10 text-zinc-400 hover:text-white font-medium text-xs transition cursor-pointer"
+                className="w-full py-2 px-4 rounded-lg bg-white border border-[#141519]/12 text-[#4B5260] hover:text-[#141519] font-medium text-xs transition cursor-pointer"
               >
                 Reset Studio Cache
               </button>

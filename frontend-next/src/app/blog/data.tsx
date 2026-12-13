@@ -1,3 +1,5 @@
+import { personalizationPosts, personalizationBodies } from "./personalization-posts";
+
 export type BlogPost = {
   slug: string;
   date: string; // YYYY-MM-DD
@@ -9,6 +11,7 @@ export type BlogPost = {
 };
 
 export const posts: BlogPost[] = [
+  ...personalizationPosts,
   {
     slug: "why-three-sided",
     date: "2026-06-12",
@@ -33,6 +36,7 @@ export const posts: BlogPost[] = [
 // Inlined to keep the build hermetic — these can move to MDX once we
 // exceed ~6 posts.
 export const postBodies: Record<string, React.ReactNode> = {
+  ...personalizationBodies,
   "why-three-sided": (
     <>
       <p>
@@ -51,9 +55,9 @@ export const postBodies: Record<string, React.ReactNode> = {
         is paid less than a barista in San Francisco.
       </p>
       <p>
-        Worse: that editor has no leverage. They can't see which clips
-        performed. They can't negotiate CPMs. They don't know if the brand
-        renewed because of <em>their</em> work or because of someone else's.
+        Worse: that editor has no leverage. They can&apos;t see which clips
+        performed. They can&apos;t negotiate CPMs. They don&apos;t know if the brand
+        renewed because of <em>their</em> work or because of someone else&apos;s.
       </p>
 
       <h2>Three-sided is the only honest answer</h2>
@@ -76,8 +80,8 @@ export const postBodies: Record<string, React.ReactNode> = {
         </li>
       </ul>
       <p>
-        The same dashboard tile that shows a brand "your $400 campaign earned
-        38K views" shows a clipper "your clip earned $228." Same number. Same
+        The same dashboard tile that shows a brand &quot;your $400 campaign earned
+        38K views&quot; shows a clipper &quot;your clip earned $228.&quot; Same number. Same
         source. That transparency is the product.
       </p>
 
@@ -90,7 +94,7 @@ export const postBodies: Record<string, React.ReactNode> = {
         itself.
       </p>
       <blockquote>
-        The point of the marketplace isn't to clip a video. It's to make
+        The point of the marketplace isn&apos;t to clip a video. It&apos;s to make
         clipping a <em>job</em>.
       </blockquote>
 
@@ -103,15 +107,15 @@ export const postBodies: Record<string, React.ReactNode> = {
         Nobody in the middle.
       </p>
       <p>
-        That's the entire thesis. The rest is execution.
+        That&apos;s the entire thesis. The rest is execution.
       </p>
     </>
   ),
   "taste-not-length": (
     <>
       <p>
-        Most "AI clip" tools do the same thing: run silence detection,
-        split the audio at long pauses, and call each segment a "clip."
+        Most &quot;AI clip&quot; tools do the same thing: run silence detection,
+        split the audio at long pauses, and call each segment a &quot;clip.&quot;
         Then they score by duration — shorter is better, they think, because
         short-form audiences have no attention. <em>Wrong on both counts.</em>
       </p>
@@ -123,13 +127,13 @@ export const postBodies: Record<string, React.ReactNode> = {
       </p>
       <ul>
         <li>
-          <strong>Lexical hook density</strong> — words like "the secret,"
-          "here's why," "the problem," "no one tells you." These are
+          <strong>Lexical hook density</strong> — words like &quot;the secret,&quot;
+          &quot;here&apos;s why,&quot; &quot;the problem,&quot; &quot;no one tells you.&quot; These are
           attention spikes. We weight them.
         </li>
         <li>
           <strong>Energy peak</strong> — the audio energy curve from
-          ffmpeg's RMS, normalized per-episode, peaks vs. rolling mean.
+          ffmpeg&apos;s RMS, normalized per-episode, peaks vs. rolling mean.
           A 2σ spike is almost always a punchline.
         </li>
         <li>
@@ -151,16 +155,16 @@ export const postBodies: Record<string, React.ReactNode> = {
         <li>
           <strong>Multi-speaker shows</strong> — the audio energy model
           assumes one voice. A heated debate reads as flat energy. We
-          detect this and fall back to lexical-only, but it's worse.
+          detect this and fall back to lexical-only, but it&apos;s worse.
         </li>
         <li>
           <strong>Long-form jokes</strong> — a 30-second setup with a
           5-second punchline scores low on hook density but is the
-          funniest bit in the episode. We don't pick these.
+          funniest bit in the episode. We don&apos;t pick these.
         </li>
         <li>
-          <strong>Personal anecdotes</strong> — "when I was 17" hooks
-          the listener for 10 more minutes, but doesn't score well
+          <strong>Personal anecdotes</strong> — &quot;when I was 17&quot; hooks
+          the listener for 10 more minutes, but doesn&apos;t score well
           on lexical density. We miss these.
         </li>
       </ol>
@@ -168,15 +172,15 @@ export const postBodies: Record<string, React.ReactNode> = {
       <h2>What this looks like in the product</h2>
       <p>
         When a brand posts a campaign with a brief, our clipper-facing
-        dashboard shows the AI's score next to each candidate clip. The
-        clipper can override — sometimes a "low-score" clip is the right
-        call for the brief. The override feeds back into the model. That's
+        dashboard shows the AI&apos;s score next to each candidate clip. The
+        clipper can override — sometimes a &quot;low-score&quot; clip is the right
+        call for the brief. The override feeds back into the model. That&apos;s
         the loop. The model gets better by watching humans override it
         with intent.
       </p>
 
       <p>
-        We don't claim to be smarter than Opus 4. We claim to be
+        We don&apos;t claim to be smarter than Opus 4. We claim to be
         <em> listening</em>. The day we stop being wrong is the day we
         stop shipping.
       </p>

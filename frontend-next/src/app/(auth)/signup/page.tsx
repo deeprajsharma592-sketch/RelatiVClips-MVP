@@ -91,7 +91,7 @@ function SignupForm() {
   };
 
   return (
-    <div className="relative min-h-[calc(100vh-68px)] bg-[#F7F8FA] dark:bg-[#05060A] text-[#111318] dark:text-[#F3F4F6] flex flex-col justify-between selection:bg-cyan-500/20 selection:text-cyan-800 dark:selection:text-cyan-200">
+    <div className="relative min-h-[calc(100vh-68px)] bg-[#F6F3EC] text-[#141519] flex flex-col justify-between selection:bg-[#2546D8]/20 selection:text-[#141519]">
       {/* Soft, faint ambient glow centered behind the form */}
       <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] bg-indigo-500/[0.04] dark:bg-indigo-600/[0.06] rounded-full blur-[140px]" />
 
@@ -229,7 +229,7 @@ function SignupForm() {
                     placeholder="Alex Morgan"
                     disabled={submitting}
                     autoComplete="name"
-                    className="w-full h-12 bg-[#F0F2F6] dark:bg-[#131620] border border-black/10 dark:border-white/10 rounded-xl px-4 text-sm sm:text-base text-zinc-950 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 font-sans focus:outline-none focus:border-black/30 dark:focus:border-white/30 focus:ring-1 focus:ring-black/10 dark:focus:ring-white/20 transition-all disabled:opacity-50"
+                    className="w-full h-12 bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 text-sm sm:text-base text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                   />
                 </div>
 
@@ -250,7 +250,7 @@ function SignupForm() {
                     placeholder="name@work.com"
                     disabled={submitting}
                     autoComplete="email"
-                    className="w-full h-12 bg-[#F0F2F6] dark:bg-[#131620] border border-black/10 dark:border-white/10 rounded-xl px-4 text-sm sm:text-base text-zinc-950 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 font-sans focus:outline-none focus:border-black/30 dark:focus:border-white/30 focus:ring-1 focus:ring-black/10 dark:focus:ring-white/20 transition-all disabled:opacity-50"
+                    className="w-full h-12 bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 text-sm sm:text-base text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                   />
                 </div>
 
@@ -276,7 +276,7 @@ function SignupForm() {
                       placeholder="••••••••"
                       disabled={submitting}
                       autoComplete="new-password"
-                      className="w-full h-12 bg-[#F0F2F6] dark:bg-[#131620] border border-black/10 dark:border-white/10 rounded-xl px-4 pr-11 text-sm sm:text-base text-zinc-950 dark:text-white placeholder-zinc-400 dark:placeholder-zinc-500 font-sans focus:outline-none focus:border-black/30 dark:focus:border-white/30 focus:ring-1 focus:ring-black/10 dark:focus:ring-white/20 transition-all disabled:opacity-50"
+                      className="w-full h-12 bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 pr-11 text-sm sm:text-base text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                     />
                     <button
                       type="button"
@@ -363,7 +363,7 @@ function SignupForm() {
 
 export default function SignupPage() {
   return (
-    <Suspense fallback={<div className="min-h-[calc(100vh-80px)] bg-[#05060A]" />}>
+    <Suspense fallback={<div className="min-h-[calc(100vh-80px)] bg-[#F6F3EC]" />}>
       <SignupForm />
     </Suspense>
   );

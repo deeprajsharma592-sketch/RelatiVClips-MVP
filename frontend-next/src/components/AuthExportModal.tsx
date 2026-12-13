@@ -50,12 +50,12 @@ export default function AuthExportModal({
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative z-10 w-full max-w-md rounded-3xl border border-white/10 bg-[#0c0e17] p-6 sm:p-8 text-white shadow-2xl"
+          className="relative z-10 w-full max-w-md rounded-3xl border border-[#141519]/10 bg-white p-6 sm:p-8 text-[#141519] shadow-[0_28px_80px_rgba(20,21,25,0.24)]"
         >
           {/* Close button */}
           <button
             onClick={onClose}
-            className="absolute top-5 right-5 text-slate-400 hover:text-white transition-colors"
+            className="absolute top-5 right-5 text-[#666E7D] hover:text-[#141519] transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -65,27 +65,27 @@ export default function AuthExportModal({
             <Download className="w-6 h-6 text-white" />
           </div>
 
-          <h3 className="font-display font-bold text-2xl text-white tracking-tight">
+          <h3 className="font-display font-bold text-2xl text-[#141519] tracking-tight">
             Your 9:16 clips are ready!
           </h3>
-          <p className="mt-2 text-xs sm:text-sm text-slate-400 leading-relaxed">
+          <p className="mt-2 text-xs sm:text-sm text-[#4B5260] leading-relaxed">
             Sign in to save clips to your creator workspace. Once you return, choose the clip again to export it.
           </p>
 
           {clipTitle && (
-            <div className="mt-4 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-slate-300 truncate">
+            <div className="mt-4 px-3 py-2 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 text-xs font-mono text-[#4B5260] truncate">
               📹 {clipTitle}
             </div>
           )}
 
-          {error && <p className="mt-4 text-xs text-rose-300" role="alert">{error}</p>}
+          {error && <p className="mt-4 text-xs font-medium text-rose-700" role="alert">{error}</p>}
 
           <div className="mt-6 space-y-3">
             {/* 1-Click Google OAuth */}
             <button
               onClick={handleGoogleAuth}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl font-medium text-sm text-slate-950 bg-white hover:bg-slate-100 active:scale-[0.99] transition-all shadow-md font-semibold"
+              className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl font-medium text-sm text-[#141519] bg-white border border-[#141519]/12 hover:bg-[#FAF8F3] active:scale-[0.99] transition-all shadow-[0_1px_2px_rgba(20,21,25,0.06)] font-semibold"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                 <path
@@ -108,13 +108,13 @@ export default function AuthExportModal({
               <span>Continue with Google</span>
             </button>
 
-            <Link href={`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`} onClick={onClose} className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs text-slate-400 hover:text-white hover:bg-white/5 border border-white/5 transition-all">
+            <Link href={`/login?next=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`} onClick={onClose} className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs font-medium text-[#4B5260] hover:text-[#141519] hover:bg-[#FAF8F3] border border-[#141519]/10 transition-all">
               Sign in with email
             </Link>
           </div>
 
-          <div className="mt-5 flex items-center justify-center gap-2 text-[11px] text-slate-500 font-mono">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+          <div className="mt-5 flex items-center justify-center gap-2 text-[11px] text-[#8A919E] font-mono">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
             <span>Protected by Supabase Auth</span>
           </div>
         </motion.div>

@@ -370,15 +370,15 @@ export default function CopyFormatModal({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-xl rounded-2xl border border-white/10 bg-[#121215] p-6 text-white shadow-[0_24px_80px_rgba(0,0,0,0.9)] font-sans">
+      <div className="relative z-10 w-full max-w-xl rounded-2xl border border-[#141519]/10 bg-white p-6 text-[#141519] shadow-[0_28px_80px_rgba(20,21,25,0.24)] font-sans">
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#141519]/10 pb-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-amber-300">
+            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-amber-700">
               <Sparkles className="size-3" />
               <span>Next Step · Copy Video Format</span>
             </div>
-            <h2 id="copy-format-title" className="mt-1 truncate text-base font-semibold text-[#F4F1E8]">
+            <h2 id="copy-format-title" className="mt-1 truncate text-base font-semibold text-[#141519]">
               Match pacing, grade &amp; style to {clip.viral_title || `Clip ${clip.clip_id}`}
             </h2>
           </div>
@@ -386,21 +386,21 @@ export default function CopyFormatModal({
             type="button"
             onClick={onClose}
             aria-label="Close copy format modal"
-            className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white/10 hover:text-white cursor-pointer"
+            className="rounded-lg p-1.5 text-[#666E7D] transition hover:bg-[#141519]/[0.06] hover:text-[#141519] cursor-pointer"
           >
             <X className="size-4" />
           </button>
         </div>
 
         {/* Input tabs */}
-        <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-white/[0.08] bg-[#0B0C0F] p-1">
+        <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[#141519]/10 bg-[#F3EFE6] p-1">
           <button
             type="button"
             onClick={() => { setTab("upload"); setError(null); }}
             className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
               tab === "upload"
-                ? "bg-white/10 text-white"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.08)]"
+                : "text-[#666E7D] hover:text-[#141519]"
             }`}
           >
             <Upload className="size-3.5" />
@@ -411,8 +411,8 @@ export default function CopyFormatModal({
             onClick={() => { setTab("url"); setError(null); }}
             className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition cursor-pointer ${
               tab === "url"
-                ? "bg-white/10 text-white"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.08)]"
+                : "text-[#666E7D] hover:text-[#141519]"
             }`}
           >
             <Link2 className="size-3.5" />
@@ -443,36 +443,36 @@ export default function CopyFormatModal({
                 }}
                 className={`flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-6 text-center transition cursor-pointer ${
                   isDragging
-                    ? "border-amber-300/60 bg-amber-300/10"
-                    : "border-white/15 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]"
+                    ? "border-[#2546D8]/50 bg-[#2546D8]/[0.05]"
+                    : "border-[#141519]/15 bg-[#FAF8F3] hover:border-[#141519]/25 hover:bg-[#F6F3EC]"
                 }`}
               >
-                <Film className="size-5 text-amber-300" />
+                <Film className="size-5 text-amber-600" />
                 {selectedFile ? (
                   <>
-                    <span className="text-xs font-medium text-[#F4F1E8]">{selectedFile.name}</span>
-                    <span className="font-mono text-[10px] text-zinc-400">
+                    <span className="text-xs font-medium text-[#141519]">{selectedFile.name}</span>
+                    <span className="font-mono text-[10px] text-[#666E7D]">
                       {(selectedFile.size / (1024 * 1024)).toFixed(1)} MB · click to replace
                     </span>
                   </>
                 ) : (
                   <>
-                    <span className="text-xs font-medium text-[#E8E6DF]">
+                    <span className="text-xs font-medium text-[#141519]">
                       Drop a reference MP4/MOV or click to browse
                     </span>
-                    <span className="font-mono text-[10px] text-zinc-500">
+                    <span className="font-mono text-[10px] text-[#8A919E]">
                       Up to 60s · max 100 MB · cuts, color grade &amp; caption cadence
                     </span>
                   </>
                 )}
               </button>
               {fileDurationWarning && (
-                <p className="mt-2 text-[11px] text-amber-300">{fileDurationWarning}</p>
+                <p className="mt-2 text-[11px] text-amber-700">{fileDurationWarning}</p>
               )}
             </div>
           ) : (
             <div className="space-y-2">
-              <label htmlFor="copy-format-url" className="block font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400">
+              <label htmlFor="copy-format-url" className="block font-mono text-[10px] uppercase tracking-[0.12em] text-[#666E7D]">
                 Reference Short or YouTube URL
               </label>
               <input
@@ -481,7 +481,7 @@ export default function CopyFormatModal({
                 value={referenceUrl}
                 onChange={(event) => setReferenceUrl(event.target.value)}
                 placeholder="https://www.youtube.com/shorts/..."
-                className="w-full rounded-xl border border-white/15 bg-[#0B0C0F] px-3.5 py-2.5 text-xs text-white placeholder:text-zinc-600 focus:border-amber-300/60 focus:outline-none"
+                className="w-full rounded-xl border border-[#141519]/12 bg-white px-3.5 py-2.5 text-xs text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
               />
             </div>
           )}
@@ -490,7 +490,7 @@ export default function CopyFormatModal({
             type="button"
             onClick={handleAnalyze}
             disabled={analyzing || (tab === "upload" ? !selectedFile : !referenceUrl.trim())}
-            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-black transition hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
+            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#141519] px-4 py-2.5 text-xs font-bold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
           >
             {analyzing ? (
               <>
@@ -508,8 +508,8 @@ export default function CopyFormatModal({
 
         {/* Task-queue step readout */}
         {(analyzing || blueprint || applying || applied) && (
-          <div className="mt-4 rounded-xl border border-white/[0.08] bg-[#0B0C0F] px-4 py-3">
-            <div className="mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-zinc-500">
+          <div className="mt-4 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] px-4 py-3">
+            <div className="mb-2 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-[#8A919E]">
               <span>Format Queue</span>
               <span>{applied ? "Preview ready · no render queued" : "Live edit.json preview only"}</span>
             </div>
@@ -521,10 +521,10 @@ export default function CopyFormatModal({
                     <span
                       className={`grid size-4 shrink-0 place-items-center rounded-full border font-mono text-[9px] ${
                         status === "done"
-                          ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300"
+                          ? "border-emerald-600/35 bg-emerald-50 text-emerald-700"
                           : status === "active"
-                            ? "border-amber-300/40 bg-amber-300/15 text-amber-200"
-                            : "border-white/10 bg-white/[0.03] text-zinc-500"
+                            ? "border-amber-600/35 bg-amber-50 text-amber-700"
+                            : "border-[#141519]/10 bg-white text-[#8A919E]"
                       }`}
                     >
                       {status === "done" ? (
@@ -538,10 +538,10 @@ export default function CopyFormatModal({
                     <span
                       className={
                         status === "done"
-                          ? "text-zinc-200"
+                          ? "text-[#323741]"
                           : status === "active"
-                            ? "text-amber-200 font-medium"
-                            : "text-zinc-500"
+                            ? "text-amber-700 font-medium"
+                            : "text-[#8A919E]"
                       }
                     >
                       {index + 1}. {label}
@@ -556,36 +556,36 @@ export default function CopyFormatModal({
         {/* Blueprint summary card */}
         {blueprint && matchedMeta && (
           <div
-            className="mt-4 rounded-xl border border-amber-300/25 bg-amber-300/[0.05] p-4 space-y-3"
+            className="mt-4 rounded-xl border border-amber-600/25 bg-amber-50 p-4 space-y-3"
             data-testid="format-blueprint-card"
           >
             <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-lg border border-white/[0.08] bg-[#0B0C0F]/80 px-3 py-2">
-                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
+              <div className="rounded-lg border border-[#141519]/10 bg-white px-3 py-2">
+                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#666E7D]">
                   Shots / min
                 </div>
-                <div className="mt-1 text-xs font-semibold text-[#F4F1E8]">
+                <div className="mt-1 text-xs font-semibold text-[#141519]">
                   {computeShotsPerMin(blueprint)}
                 </div>
               </div>
-              <div className="rounded-lg border border-white/[0.08] bg-[#0B0C0F]/80 px-3 py-2">
-                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
+              <div className="rounded-lg border border-[#141519]/10 bg-white px-3 py-2">
+                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#666E7D]">
                   Detected Look
                 </div>
-                <div className="mt-1 flex items-center gap-1 truncate text-xs font-semibold text-[#F4F1E8]">
-                  <Palette className="size-3 shrink-0 text-amber-300" />
+                <div className="mt-1 flex items-center gap-1 truncate text-xs font-semibold text-[#141519]">
+                  <Palette className="size-3 shrink-0 text-amber-600" />
                   <span className="truncate">
                     {blueprint.grade?.look || "Balanced"}
                     {blueprint.grade?.tone ? ` · ${blueprint.grade.tone}` : ""}
                   </span>
                 </div>
               </div>
-              <div className="rounded-lg border border-white/[0.08] bg-[#0B0C0F]/80 px-3 py-2">
-                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400">
+              <div className="rounded-lg border border-[#141519]/10 bg-white px-3 py-2">
+                <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#666E7D]">
                   Matched Style
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-amber-200">
-                  <span className="rounded border border-amber-300/40 bg-amber-300/15 px-1 py-0.5 font-mono text-[9px]">
+                <div className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                  <span className="rounded border border-amber-600/30 bg-amber-100 px-1 py-0.5 font-mono text-[9px]">
                     {matchedMeta.badge}
                   </span>
                   <span className="truncate">{matchedMeta.label}</span>
@@ -593,14 +593,14 @@ export default function CopyFormatModal({
               </div>
             </div>
 
-            <p className="text-xs leading-relaxed text-zinc-300">
+            <p className="text-xs leading-relaxed text-[#4B5260]">
               {blueprint.match_reason}
             </p>
           </div>
         )}
 
         {error && (
-          <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+          <p role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-rose-600/25 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
             <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
             <span>{error}</span>
           </p>
@@ -608,12 +608,12 @@ export default function CopyFormatModal({
 
         {/* Footer actions */}
         {blueprint && (
-          <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-white/[0.08] pt-4">
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2.5 border-t border-[#141519]/10 pt-4">
             <button
               type="button"
               onClick={handleApplyToPreview}
               disabled={applying}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E7B84B] px-4 py-2.5 text-xs font-bold text-black transition hover:bg-[#F0C96A] disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#141519] px-4 py-2.5 text-xs font-bold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
             >
               {applying ? (
                 <Loader2 className="size-3.5 animate-spin" />
@@ -630,7 +630,7 @@ export default function CopyFormatModal({
                 type="button"
                 onClick={handleOpenInStudio}
                 disabled={applying}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#141519]/12 bg-[#FAF8F3] px-4 py-2.5 text-xs font-semibold text-[#141519] transition hover:bg-[#F1EDE3] disabled:opacity-50 cursor-pointer"
               >
                 <span>Open in Studio</span>
                 <ArrowUpRight className="size-3.5" />

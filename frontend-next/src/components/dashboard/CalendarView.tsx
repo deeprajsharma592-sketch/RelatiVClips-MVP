@@ -255,10 +255,10 @@ export default function CalendarView({
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#F4F1E8]">
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">
             Publishing calendar
           </h1>
-          <p className="mt-1 text-xs text-[#85868b]">
+          <p className="mt-1 text-xs text-[#666E7D]">
             Schedule and auto-publish clips to your connected YouTube and Instagram accounts.
           </p>
         </div>
@@ -268,9 +268,9 @@ export default function CalendarView({
             <button
               type="button"
               onClick={onOpenSocials}
-              className="flex h-9 items-center gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 text-xs text-red-200 hover:bg-red-500/20 cursor-pointer"
+              className="flex h-9 items-center gap-2 rounded-md border border-rose-600/25 bg-rose-50 px-3 text-xs font-medium text-rose-800 hover:bg-rose-100 cursor-pointer"
             >
-              <YoutubeIcon className="w-3.5 h-3.5 text-red-400" />
+              <YoutubeIcon className="w-3.5 h-3.5 text-rose-600" />
               <span>Connect YouTube Auto-Upload</span>
             </button>
           )}
@@ -278,14 +278,14 @@ export default function CalendarView({
           <button
             type="button"
             onClick={onOpenSocials}
-            className="flex h-9 items-center gap-2 rounded-md border border-white/[0.08] bg-[#18191b] px-3 text-xs text-[#c2c3c6] hover:text-white cursor-pointer"
+            className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
           >
             <span
-              className={`h-2 w-2 rounded-full ${ytAccount ? "bg-emerald-400" : "bg-zinc-600"}`}
+              className={`h-2 w-2 rounded-full ${ytAccount ? "bg-emerald-500" : "bg-[#C9C2B4]"}`}
             />
             <span>YouTube</span>
             <span
-              className={`ml-1 h-2 w-2 rounded-full ${igAccount ? "bg-emerald-400" : "bg-zinc-600"}`}
+              className={`ml-1 h-2 w-2 rounded-full ${igAccount ? "bg-emerald-500" : "bg-[#C9C2B4]"}`}
             />
             <span>Instagram</span>
           </button>
@@ -293,7 +293,7 @@ export default function CalendarView({
           <button
             type="button"
             onClick={() => openScheduleModal()}
-            className="flex h-9 items-center gap-2 rounded-md bg-[#F4F1E8] px-4 text-xs font-semibold text-[#151515] hover:bg-white transition cursor-pointer"
+            className="flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
           >
             <Plus size={14} />
             <span>Schedule post</span>
@@ -303,9 +303,9 @@ export default function CalendarView({
 
       {/* Auto-upload prompt when YouTube is not connected */}
       {!loading && !ytAccount && (
-        <div className="flex flex-col gap-3 rounded-xl border border-red-500/20 bg-red-500/[0.05] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5 text-xs text-red-200">
-            <YoutubeIcon className="w-4 h-4 shrink-0 text-red-400" />
+        <div className="flex flex-col gap-3 rounded-xl border border-rose-600/20 bg-rose-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-rose-800">
+            <YoutubeIcon className="w-4 h-4 shrink-0 text-rose-600" />
             <span>
               Connect YouTube to auto-upload and schedule clips directly as YouTube Shorts.
             </span>
@@ -313,7 +313,7 @@ export default function CalendarView({
           <button
             type="button"
             onClick={onOpenSocials}
-            className="h-8 shrink-0 rounded-md bg-[#F4F1E8] px-3 text-xs font-semibold text-[#151515] hover:bg-white cursor-pointer"
+            className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
           >
             Connect Auto-Upload
           </button>
@@ -322,9 +322,9 @@ export default function CalendarView({
 
       {/* Prompt if neither YouTube nor Instagram is connected */}
       {!loading && !anyConnected && (
-        <div className="flex flex-col gap-3 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5 text-xs text-amber-200">
-            <AlertCircle size={15} className="shrink-0 text-amber-400" />
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-600/25 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-amber-900">
+            <AlertCircle size={15} className="shrink-0 text-amber-600" />
             <span>
               Connect your YouTube or Instagram API account first to schedule and publish posts directly from the calendar.
             </span>
@@ -332,7 +332,7 @@ export default function CalendarView({
           <button
             type="button"
             onClick={onOpenSocials}
-            className="h-8 shrink-0 rounded-md bg-[#F4F1E8] px-3 text-xs font-semibold text-[#151515] hover:bg-white cursor-pointer"
+            className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
           >
             Connect accounts
           </button>
@@ -340,29 +340,29 @@ export default function CalendarView({
       )}
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+        <div className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
           {error}
         </div>
       )}
 
       {/* Calendar Grid */}
-      <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#161719]">
-        <div className="flex h-14 items-center justify-between border-b border-white/[0.06] px-4">
+      <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+        <div className="flex h-14 items-center justify-between border-b border-[#141519]/[0.08] px-4">
           <button
             type="button"
             onClick={() => move(-1)}
-            className="grid h-8 w-8 place-items-center rounded-md border border-white/[0.07] text-[#85868b] hover:text-white cursor-pointer"
+            className="grid h-8 w-8 place-items-center rounded-md border border-[#141519]/10 bg-[#FAF8F3] text-[#4B5260] hover:text-[#141519] cursor-pointer"
           >
             <ChevronLeft size={15} />
           </button>
           <div className="flex items-center gap-3">
-            <b className="text-sm font-medium text-white">
+            <b className="text-sm font-semibold text-[#141519]">
               {cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
             </b>
             <button
               type="button"
               onClick={() => setCursor(new Date())}
-              className="rounded border border-white/[0.08] px-2 py-0.5 text-[10px] text-[#a5a6aa] hover:text-white cursor-pointer"
+              className="rounded border border-[#141519]/10 bg-[#FAF8F3] px-2 py-0.5 text-[10px] font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
             >
               Today
             </button>
@@ -370,15 +370,15 @@ export default function CalendarView({
           <button
             type="button"
             onClick={() => move(1)}
-            className="grid h-8 w-8 place-items-center rounded-md border border-white/[0.07] text-[#85868b] hover:text-white cursor-pointer"
+            className="grid h-8 w-8 place-items-center rounded-md border border-[#141519]/10 bg-[#FAF8F3] text-[#4B5260] hover:text-[#141519] cursor-pointer"
           >
             <ChevronRight size={15} />
           </button>
         </div>
 
-        <div className="grid grid-cols-7 border-b border-white/[0.06]">
+        <div className="grid grid-cols-7 border-b border-[#141519]/[0.08]">
           {WEEK.map((day) => (
-            <div key={day} className="p-3 text-center text-[10px] font-medium text-[#77787d]">
+            <div key={day} className="p-3 text-center text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
               {day}
             </div>
           ))}
@@ -395,19 +395,19 @@ export default function CalendarView({
               <div
                 key={key}
                 onClick={() => openScheduleModal(day)}
-                className={`group min-h-24 border-b border-r border-white/[0.05] p-2 text-left align-top hover:bg-white/[0.025] sm:min-h-28 cursor-pointer transition ${
-                  inMonth ? "text-[#a5a6aa]" : "text-[#4f5054]"
+                className={`group min-h-24 border-b border-r border-[#141519]/[0.07] p-2 text-left align-top hover:bg-[#FAF8F3] sm:min-h-28 cursor-pointer transition ${
+                  inMonth ? "text-[#323741]" : "text-[#A8AEB9]"
                 }`}
               >
                 <div className="flex items-center justify-between">
                   <span
                     className={`inline-grid h-6 min-w-6 place-items-center rounded-full px-1 text-[11px] ${
-                      isToday ? "bg-[#E7B84B] font-semibold text-black" : ""
+                      isToday ? "bg-[#2546D8] font-semibold text-white" : ""
                     }`}
                   >
                     {day.getDate()}
                   </span>
-                  <span className="opacity-0 group-hover:opacity-100 text-[10px] text-[#77787d] transition">
+                  <span className="opacity-0 group-hover:opacity-100 text-[10px] text-[#666E7D] transition">
                     +
                   </span>
                 </div>
@@ -433,16 +433,16 @@ export default function CalendarView({
                           e.stopPropagation();
                           openPostDetail(post);
                         }}
-                        className="flex w-full items-center gap-1.5 rounded border border-white/[0.08] bg-[#202226] px-1.5 py-1 text-left text-[10px] text-white hover:border-white/25 transition cursor-pointer"
+                        className="flex w-full items-center gap-1.5 rounded border border-[#141519]/10 bg-[#F3EFE6] px-1.5 py-1 text-left text-[10px] font-medium text-[#141519] hover:border-[#141519]/25 transition cursor-pointer"
                       >
                         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusDot}`} />
                         <span className="truncate flex-1 font-medium">{post.title}</span>
-                        <span className="text-[9px] text-[#85868b] shrink-0">{timeStr}</span>
+                        <span className="text-[9px] text-[#666E7D] shrink-0">{timeStr}</span>
                       </button>
                     );
                   })}
                   {dayPosts.length > 3 && (
-                    <div className="px-1 text-[10px] text-[#85868b]">
+                    <div className="px-1 text-[10px] text-[#666E7D]">
                       +{dayPosts.length - 3} more
                     </div>
                   )}
@@ -453,7 +453,7 @@ export default function CalendarView({
         </div>
       </div>
 
-      <p className="flex items-center gap-2 text-[11px] text-[#6f7075]">
+      <p className="flex items-center gap-2 text-[11px] text-[#666E7D]">
         <Clock3 size={13} />
         Times use your device timezone: {Intl.DateTimeFormat().resolvedOptions().timeZone}
       </p>
@@ -461,13 +461,13 @@ export default function CalendarView({
       {/* Schedule New Post Modal */}
       {isScheduleOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-xl border border-white/[0.1] bg-[#141517] p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3.5">
-              <h3 className="text-sm font-semibold text-white">Schedule post</h3>
+          <div className="w-full max-w-lg rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)] max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#141519]/10 pb-3.5">
+              <h3 className="text-sm font-semibold text-[#141519]">Schedule post</h3>
               <button
                 type="button"
                 onClick={() => setIsScheduleOpen(false)}
-                className="rounded-md p-1 text-[#85868b] hover:text-white cursor-pointer"
+                className="rounded-md p-1 text-[#666E7D] hover:text-[#141519] cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -476,7 +476,7 @@ export default function CalendarView({
             <div className="mt-4 space-y-4">
               {/* Target platforms */}
               <div>
-                <label className="mb-1.5 block text-[11px] font-medium text-[#a5a6aa]">
+                <label className="mb-1.5 block text-[11px] font-medium text-[#4B5260]">
                   Platforms
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -486,10 +486,10 @@ export default function CalendarView({
                     onClick={() => togglePlatform("youtube")}
                     className={`flex items-center justify-between rounded-lg border p-2.5 text-left text-xs transition ${
                       !ytAccount
-                        ? "border-white/[0.05] bg-white/[0.01] text-[#5a5b60] cursor-not-allowed"
+                        ? "border-[#141519]/[0.07] bg-[#FAF8F3] text-[#A8AEB9] cursor-not-allowed"
                         : targetPlatforms.includes("youtube")
-                        ? "border-white/30 bg-white/10 text-white cursor-pointer"
-                        : "border-white/[0.08] bg-white/[0.02] text-[#a5a6aa] cursor-pointer"
+                        ? "border-[#2546D8] bg-[#F5F7FF] text-[#141519] ring-1 ring-[#2546D8]/20 cursor-pointer"
+                        : "border-[#141519]/10 bg-white text-[#4B5260] cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -498,13 +498,13 @@ export default function CalendarView({
                       </span>
                       <div className="min-w-0">
                         <div className="font-medium truncate">YouTube Shorts</div>
-                        <div className="text-[10px] text-[#77787d] truncate">
+                        <div className="text-[10px] text-[#666E7D] truncate">
                           {ytAccount ? ytAccount.handle : "Not connected"}
                         </div>
                       </div>
                     </div>
                     {targetPlatforms.includes("youtube") && (
-                      <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
                     )}
                   </button>
 
@@ -514,10 +514,10 @@ export default function CalendarView({
                     onClick={() => togglePlatform("instagram")}
                     className={`flex items-center justify-between rounded-lg border p-2.5 text-left text-xs transition ${
                       !igAccount
-                        ? "border-white/[0.05] bg-white/[0.01] text-[#5a5b60] cursor-not-allowed"
+                        ? "border-[#141519]/[0.07] bg-[#FAF8F3] text-[#A8AEB9] cursor-not-allowed"
                         : targetPlatforms.includes("instagram")
-                        ? "border-white/30 bg-white/10 text-white cursor-pointer"
-                        : "border-white/[0.08] bg-white/[0.02] text-[#a5a6aa] cursor-pointer"
+                        ? "border-[#2546D8] bg-[#F5F7FF] text-[#141519] ring-1 ring-[#2546D8]/20 cursor-pointer"
+                        : "border-[#141519]/10 bg-white text-[#4B5260] cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
@@ -526,13 +526,13 @@ export default function CalendarView({
                       </span>
                       <div className="min-w-0">
                         <div className="font-medium truncate">Instagram Reels</div>
-                        <div className="text-[10px] text-[#77787d] truncate">
+                        <div className="text-[10px] text-[#666E7D] truncate">
                           {igAccount ? igAccount.handle : "Not connected"}
                         </div>
                       </div>
                     </div>
                     {targetPlatforms.includes("instagram") && (
-                      <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
                     )}
                   </button>
                 </div>
@@ -541,13 +541,13 @@ export default function CalendarView({
               {/* Clip selector or URL */}
               {availableClips.length > 0 && (
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                     Select generated clip
                   </label>
                   <select
                     value={selectedClipId}
                     onChange={(e) => handleClipSelect(e.target.value)}
-                    className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white focus:border-white/25 focus:outline-none"
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                   >
                     <option value="">Custom video URL...</option>
                     {availableClips.map((c) => (
@@ -560,23 +560,23 @@ export default function CalendarView({
               )}
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                   Video URL (MP4 / public clip URL)
                 </label>
                 <div className="relative">
-                  <Film size={13} className="absolute left-3 top-2.5 text-[#6f7075]" />
+                  <Film size={13} className="absolute left-3 top-2.5 text-[#8A919E]" />
                   <input
                     type="text"
                     value={videoUrl}
                     onChange={(e) => setVideoUrl(e.target.value)}
                     placeholder="https://..."
-                    className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] pl-8 pr-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none"
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white pl-8 pr-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                   Title
                 </label>
                 <input
@@ -584,12 +584,12 @@ export default function CalendarView({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Clip title for YouTube Shorts..."
-                  className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none"
+                  className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                   Caption
                 </label>
                 <textarea
@@ -597,49 +597,49 @@ export default function CalendarView({
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="Post description..."
-                  className="w-full rounded-md border border-white/[0.08] bg-[#0e0f11] p-2.5 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none resize-none"
+                  className="w-full rounded-md border border-[#141519]/12 bg-white p-2.5 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none resize-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                     Date
                   </label>
                   <input
                     type="date"
                     value={scheduleDate}
                     onChange={(e) => setScheduleDate(e.target.value)}
-                    className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white focus:border-white/25 focus:outline-none"
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                     Time
                   </label>
                   <input
                     type="time"
                     value={scheduleTime}
                     onChange={(e) => setScheduleTime(e.target.value)}
-                    className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white focus:border-white/25 focus:outline-none"
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                   Hashtags
                 </label>
                 <input
                   type="text"
                   value={hashtags}
                   onChange={(e) => setHashtags(e.target.value)}
-                  className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white font-mono focus:border-white/25 focus:outline-none"
+                  className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] font-mono focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                 />
               </div>
 
               {modalError && (
-                <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+                <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
                   {modalError}
                 </p>
               )}
@@ -649,7 +649,7 @@ export default function CalendarView({
                   type="button"
                   disabled={saving}
                   onClick={() => handleCreateSchedule(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-white/[0.1] bg-white/[0.05] px-3.5 text-xs font-medium text-white hover:bg-white/[0.1] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#141519]/12 bg-white px-3.5 text-xs font-medium text-[#141519] hover:bg-[#FAF8F3] disabled:opacity-50 cursor-pointer"
                 >
                   <Send size={13} />
                   <span>Publish now</span>
@@ -658,7 +658,7 @@ export default function CalendarView({
                   type="button"
                   disabled={saving}
                   onClick={() => handleCreateSchedule(false)}
-                  className="inline-flex h-9 items-center gap-2 rounded-md bg-[#F4F1E8] px-4 text-xs font-semibold text-[#151515] hover:bg-white disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
                 >
                   {saving && <Loader2 size={13} className="animate-spin" />}
                   <span>Save to calendar</span>
@@ -672,32 +672,32 @@ export default function CalendarView({
       {/* Existing Post Detail Modal */}
       {activePost && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.1] bg-[#141517] p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-white/[0.07] pb-3.5">
+          <div className="w-full max-w-md rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)] space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 pb-3.5">
               <div className="min-w-0">
-                <span className="text-[10px] uppercase tracking-wider text-[#85868b]">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
                   {activePost.status}
                 </span>
-                <h3 className="truncate text-sm font-semibold text-white">{activePost.title}</h3>
+                <h3 className="truncate text-sm font-semibold text-[#141519]">{activePost.title}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setActivePost(null)}
-                className="rounded-md p-1 text-[#85868b] hover:text-white cursor-pointer"
+                className="rounded-md p-1 text-[#666E7D] hover:text-[#141519] cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
             {activePost.caption && (
-              <p className="text-xs text-[#a5a6aa] leading-relaxed">{activePost.caption}</p>
+              <p className="text-xs text-[#4B5260] leading-relaxed">{activePost.caption}</p>
             )}
 
             <div className="flex flex-wrap gap-1.5">
               {activePost.platforms.map((p) => (
                 <span
                   key={p}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] text-white"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#141519]/10 bg-[#FAF8F3] px-2.5 py-1 text-[11px] font-medium text-[#141519]"
                 >
                   {p === "youtube" ? (
                     <YoutubeIcon className="w-3 h-3 text-red-500" />
@@ -710,28 +710,28 @@ export default function CalendarView({
             </div>
 
             {activePost.error_message && (
-              <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+              <div className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
                 {activePost.error_message}
               </div>
             )}
 
             {activePost.publish_results && Object.keys(activePost.publish_results).length > 0 && (
-              <div className="space-y-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3 text-xs">
+              <div className="space-y-1.5 rounded-lg border border-[#141519]/[0.08] bg-[#FAF8F3] p-3 text-xs">
                 {Object.entries(activePost.publish_results).map(([plat, res]) => (
                   <div key={plat} className="flex items-center justify-between gap-2">
-                    <span className="capitalize text-[#a5a6aa]">{plat}</span>
+                    <span className="capitalize text-[#4B5260]">{plat}</span>
                     {res.post_url ? (
                       <a
                         href={res.post_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                        className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
                       >
                         <span>View post</span>
                         <ExternalLink size={11} />
                       </a>
                     ) : (
-                      <span className="text-red-300 text-[11px] truncate">{res.error || res.status}</span>
+                      <span className="text-rose-700 text-[11px] truncate">{res.error || res.status}</span>
                     )}
                   </div>
                 ))}
@@ -744,23 +744,23 @@ export default function CalendarView({
                   type="date"
                   value={rescheduleDate}
                   onChange={(e) => setRescheduleDate(e.target.value)}
-                  className="h-9 rounded-md border border-white/[0.08] bg-[#0e0f11] px-2.5 text-xs text-white"
+                  className="h-9 rounded-md border border-[#141519]/12 bg-white px-2.5 text-xs text-[#141519]"
                 />
                 <input
                   type="time"
                   value={rescheduleTime}
                   onChange={(e) => setRescheduleTime(e.target.value)}
-                  className="h-9 rounded-md border border-white/[0.08] bg-[#0e0f11] px-2.5 text-xs text-white"
+                  className="h-9 rounded-md border border-[#141519]/12 bg-white px-2.5 text-xs text-[#141519]"
                 />
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t border-white/[0.07] pt-3">
+            <div className="flex items-center justify-between border-t border-[#141519]/10 pt-3">
               <button
                 type="button"
                 disabled={postBusy}
                 onClick={handleDeletePost}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs text-red-300 hover:bg-red-500/10 cursor-pointer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
               >
                 <Trash2 size={13} />
                 <span>Delete</span>
@@ -772,7 +772,7 @@ export default function CalendarView({
                     type="button"
                     disabled={postBusy}
                     onClick={handleReschedule}
-                    className="h-8 rounded-md border border-white/[0.1] px-3 text-xs text-white hover:bg-white/[0.06] cursor-pointer"
+                    className="h-8 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#141519] hover:bg-[#FAF8F3] cursor-pointer"
                   >
                     Reschedule
                   </button>
@@ -780,7 +780,7 @@ export default function CalendarView({
                     type="button"
                     disabled={postBusy}
                     onClick={handlePublishNow}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#F4F1E8] px-3 text-xs font-semibold text-[#151515] hover:bg-white cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
                   >
                     {postBusy && <Loader2 size={12} className="animate-spin" />}
                     <span>Publish now</span>

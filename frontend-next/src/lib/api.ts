@@ -164,6 +164,20 @@ export async function uploadVideoFile(
   file: File,
   onProgress?: (percent: number) => void
 ): Promise<{ filePath: string; taskId: string; fileName: string }> {
+  // Direct uploads to api.relativclips.com need the Supabase bearer: the
+  // browser has no RelatiV session cookie for that origin and the endpoint is
+  // authenticated. The proxy path ignores this header and mints its own.
+  let accessToken: string | null = null;
+  try {
+    const { data } = await getSupabaseBrowserClient().auth.getSession();
+    accessToken = data.session?.access_token ?? null;
+  } catch {
+    accessToken = null;
+  }
+  if (!accessToken) {
+    throw new Error("Please sign in to upload a video.");
+  }
+
   // Resolve direct upload endpoint to bypass Vercel's 4.5MB serverless limit
   let targetEndpoint = apiPath("/upload");
   try {
@@ -177,6 +191,7 @@ export async function uploadVideoFile(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", targetEndpoint);
+    xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
 
     if (xhr.upload && onProgress) {
       xhr.upload.onprogress = (e) => {

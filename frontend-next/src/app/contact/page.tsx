@@ -112,7 +112,7 @@ export default function ContactPage() {
   );
 
   return (
-    <div className="relative min-h-[calc(100vh-80px)] bg-[#F7F8FA] dark:bg-[#05060A] text-[#111318] dark:text-[#F3F4F6] overflow-hidden selection:bg-indigo-500/30 selection:text-white">
+    <div className="relative min-h-[calc(100vh-80px)] bg-[#F6F3EC] text-[#141519] overflow-hidden selection:bg-[#2546D8]/20 selection:text-[#141519]">
       {/* Background optical effects & subtle dot matrix */}
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#CBD5E1_1px,transparent_1px)] dark:bg-[radial-gradient(#1A1F2C_1px,transparent_1px)] [background-size:24px_24px] opacity-40 dark:opacity-30" />
 
@@ -338,7 +338,7 @@ export default function ContactPage() {
                           placeholder="you@example.com"
                           disabled={sending}
                           autoComplete="email"
-                          className="w-full bg-[#F0F2F6] dark:bg-[#06070B] border border-black/[0.1] dark:border-white/[0.1] rounded-xl px-4 py-3.5 text-sm text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-white/30 font-sans focus:outline-none focus:border-zinc-500 dark:focus:border-white/40 focus:ring-1 focus:ring-zinc-400/20 dark:focus:ring-white/20 transition-all disabled:opacity-50"
+                          className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                         />
                       </div>
 
@@ -357,7 +357,7 @@ export default function ContactPage() {
                           onChange={(e) => setSubject(e.target.value)}
                           placeholder="What would you like to discuss?"
                           disabled={sending}
-                          className="w-full bg-[#F0F2F6] dark:bg-[#06070B] border border-black/[0.1] dark:border-white/[0.1] rounded-xl px-4 py-3.5 text-sm text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-white/30 font-sans focus:outline-none focus:border-zinc-500 dark:focus:border-white/40 focus:ring-1 focus:ring-zinc-400/20 dark:focus:ring-white/20 transition-all disabled:opacity-50"
+                          className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                         />
                       </div>
 
@@ -376,7 +376,7 @@ export default function ContactPage() {
                           onChange={(e) => setMessage(e.target.value)}
                           placeholder="Tell us a little about your question or project..."
                           disabled={sending}
-                          className="w-full bg-[#F0F2F6] dark:bg-[#06070B] border border-black/[0.1] dark:border-white/[0.1] rounded-xl px-4 py-3.5 text-sm text-zinc-900 dark:text-white placeholder-zinc-400 dark:placeholder-white/30 font-sans focus:outline-none focus:border-zinc-500 dark:focus:border-white/40 focus:ring-1 focus:ring-zinc-400/20 dark:focus:ring-white/20 transition-all resize-none disabled:opacity-50"
+                          className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all resize-none disabled:opacity-50"
                         />
                       </div>
 
@@ -385,7 +385,7 @@ export default function ContactPage() {
                         <button
                           type="submit"
                           disabled={sending}
-                          className="w-full sm:w-auto px-8 py-3.5 bg-zinc-900 text-white dark:bg-white dark:text-black font-semibold rounded-full hover:bg-zinc-800 dark:hover:bg-[#F4F6FA] transition-all flex items-center justify-center gap-2 text-sm shadow-md dark:shadow-[0_0_25px_rgba(255,255,255,0.12)] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          className="w-full sm:w-auto px-8 py-3.5 bg-[#141519] text-[#FAF8F3] font-semibold rounded-full hover:bg-[#2546D8] transition-all flex items-center justify-center gap-2 text-sm shadow-md active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                         >
                           {sending ? (
                             <>

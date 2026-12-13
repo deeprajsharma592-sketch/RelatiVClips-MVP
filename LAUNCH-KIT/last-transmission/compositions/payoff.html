@@ -1,0 +1,502 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Bebas Neue";
+      src: url("assets/fonts/BebasNeue-Regular.woff2") format("woff2");
+      font-weight: 400;
+      font-display: block;
+    }
+    @font-face {
+      font-family: "Inter Bold";
+      src: url("assets/fonts/Inter-Bold.woff2") format("woff2");
+      font-weight: 700;
+      font-display: block;
+    }
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #0a1220;
+      color: #f2e7ca;
+      font-family: "Inter Bold", sans-serif;
+    }
+    #cam {
+      position: absolute;
+      inset: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    #space {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #wash {
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 18, 32, 0.24);
+    }
+    #planet {
+      position: absolute;
+      left: -700px;
+      top: 850px;
+      width: 2800px;
+      height: 2800px;
+      border-radius: 50%;
+      background-color: #dccba2;
+      background-image: radial-gradient(circle, rgba(16, 20, 25, 0.24) 2.1px, transparent 2.6px);
+      background-size: 15px 15px;
+      border: 6px solid #101419;
+      box-shadow: inset 0 34px 0 rgba(255, 255, 255, 0.22);
+    }
+    #floor {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: 176px;
+      background: #151b24;
+      border-top: 6px solid #0a0f16;
+      background-image: repeating-linear-gradient(
+        90deg,
+        rgba(242, 231, 202, 0.08) 0 2px,
+        transparent 2px 180px
+      );
+    }
+    #floor-lip {
+      position: absolute;
+      left: 0;
+      top: -16px;
+      width: 100%;
+      height: 12px;
+      background: #e8d9b8;
+      border-top: 5px solid #101419;
+    }
+
+    /* receiver */
+    #receiver {
+      position: absolute;
+      left: 74px;
+      top: 528px;
+      width: 520px;
+      height: 430px;
+    }
+    #rec-cab {
+      position: absolute;
+      inset: 0;
+      background: #efe3c6;
+      border: 6px solid #101419;
+      border-radius: 22px;
+      box-shadow: 18px 20px 0 rgba(16, 20, 25, 0.3), inset 0 10px 0 rgba(255, 255, 255, 0.5);
+    }
+    #rec-top {
+      color: #101419;
+      position: absolute;
+      left: 18px;
+      top: 16px;
+      width: 484px;
+      height: 44px;
+      background: #d8c69e;
+      border: 4px solid #101419;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-size: 14px;
+      letter-spacing: 0.12em;
+    }
+    #rec-grille {
+      position: absolute;
+      left: 28px;
+      top: 78px;
+      width: 238px;
+      height: 238px;
+      border-radius: 50%;
+      border: 6px solid #101419;
+      background-color: #1a2029;
+      background-image: radial-gradient(circle, #0a0f16 3.2px, transparent 3.8px);
+      background-size: 13px 13px;
+      box-shadow: inset 0 0 0 16px #2a333f, inset 0 0 0 21px #101419;
+    }
+    #rec-cone {
+      position: absolute;
+      inset: 54px;
+      border-radius: 50%;
+      background: repeating-radial-gradient(circle at 50% 50%, #141a22 0 7px, #222b37 7px 14px);
+      border: 4px solid #0a0f16;
+    }
+    #rec-hub {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin: -24px 0 0 -24px;
+      border-radius: 50%;
+      background: #d8c69e;
+      border: 4px solid #101419;
+    }
+    #rec-meter {
+      position: absolute;
+      left: 300px;
+      top: 78px;
+      width: 184px;
+      height: 118px;
+      background: #f7efd8;
+      border: 5px solid #101419;
+      border-radius: 9px;
+      overflow: hidden;
+    }
+    #rec-meter .face {
+      position: absolute;
+      inset: 8px 9px 22px;
+      border: 3px solid #101419;
+      border-radius: 5px;
+      background: repeating-conic-gradient(from -118deg at 50% 100%, #101419 0 1.3deg, transparent 1.3deg 11deg);
+      opacity: 0.8;
+    }
+    #rec-meter .needle {
+      position: absolute;
+      left: 50%;
+      bottom: 24px;
+      width: 4px;
+      height: 70px;
+      margin-left: -2px;
+      background: #d96f32;
+      transform-origin: 50% 100%;
+    }
+    #rec-meter .needle:after {
+      content: "";
+      position: absolute;
+      left: -6px;
+      bottom: -6px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #101419;
+    }
+    #rec-meter .lbl {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 3px;
+      text-align: center;
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      color: #101419;
+    }
+    #rec-knob {
+      position: absolute;
+      left: 332px;
+      top: 220px;
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      background: #1a2029;
+      border: 5px solid #101419;
+    }
+    #rec-knob:after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 7px;
+      width: 4px;
+      height: 24px;
+      margin-left: -2px;
+      background: #f2e7ca;
+      border-radius: 2px;
+    }
+    #rec-lamp {
+      position: absolute;
+      left: 432px;
+      top: 238px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: #c8402f;
+      border: 4px solid #101419;
+      opacity: 0.4;
+    }
+    #rec-lamp-lbl {
+      position: absolute;
+      left: 414px;
+      top: 286px;
+      width: 80px;
+      text-align: center;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: #101419;
+    }
+    #rec-slot {
+      position: absolute;
+      left: 300px;
+      top: 330px;
+      width: 184px;
+      height: 26px;
+      background: #0a0f16;
+      border: 4px solid #101419;
+      border-radius: 4px;
+    }
+    #rec-antenna {
+      position: absolute;
+      left: 238px;
+      top: -186px;
+      width: 5px;
+      height: 196px;
+      background: #101419;
+      transform-origin: 50% 100%;
+    }
+    #rec-antenna:after {
+      content: "";
+      position: absolute;
+      left: -9px;
+      top: -18px;
+      width: 23px;
+      height: 23px;
+      border-radius: 50%;
+      background: #d96f32;
+      border: 4px solid #101419;
+    }
+    #rec-base {
+      position: absolute;
+      left: 214px;
+      top: 4px;
+      width: 54px;
+      height: 12px;
+      background: #101419;
+    }
+    #complete-flag {
+      position: absolute;
+      left: 322px;
+      top: 372px;
+      width: 176px;
+      height: 52px;
+      background: #ffcc00;
+      border: 4px solid #101419;
+      border-radius: 3px;
+      box-shadow: 6px 7px 0 rgba(16, 20, 25, 0.24);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Bebas Neue", sans-serif;
+      font-size: 34px;
+      letter-spacing: 0.05em;
+      color: #101419;
+      transform-origin: 0 50%;
+      opacity: 0;
+      z-index: 3;
+    }
+
+    /* television */
+    #tv {
+      position: absolute;
+      left: 982px;
+      top: 42px;
+      width: 626px;
+      height: 1002px;
+      background: #d8c69e;
+      border: 8px solid #101419;
+      border-radius: 34px;
+      box-shadow: 26px 30px 0 rgba(16, 20, 25, 0.32), inset 0 12px 0 rgba(255, 255, 255, 0.4);
+      z-index: 4;
+    }
+    #tv-inner {
+      position: absolute;
+      left: 30px;
+      top: 30px;
+      width: 550px;
+      height: 926px;
+      background: #05070a;
+      border: 6px solid #101419;
+      border-radius: 18px;
+      overflow: hidden;
+    }
+    #real-clip {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+    #tv-scan {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.2) 0 2px, rgba(0, 0, 0, 0) 2px 5px);
+      pointer-events: none;
+    }
+    #tv-glass {
+      position: absolute;
+      left: -80px;
+      top: -160px;
+      width: 280px;
+      height: 900px;
+      background: rgba(255, 255, 255, 0.08);
+      transform: rotate(18deg);
+      z-index: 3;
+    }
+    #tv-plate {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 12px;
+      text-align: center;
+      font-size: 12px;
+      letter-spacing: 0.2em;
+      color: #101419;
+      opacity: 0.7;
+    }
+
+    .line {
+      position: absolute;
+      left: 88px;
+      font-family: "Bebas Neue", sans-serif;
+      line-height: 0.92;
+      letter-spacing: 0.02em;
+      text-shadow: 10px 10px 0 rgba(16, 20, 25, 0.45);
+      z-index: 7;
+    }
+    .line .accent {
+      color: #ffcc00;
+    }
+    #line-1 {
+      top: 92px;
+      font-size: 104px;
+    }
+    #line-2 {
+      top: 92px;
+      font-size: 94px;
+    }
+    #line-3 {
+      top: 92px;
+      font-size: 86px;
+    }
+    .kicker {
+      position: absolute;
+      left: 92px;
+      top: 58px;
+      font-size: 17px;
+      letter-spacing: 0.2em;
+      color: rgba(242, 231, 202, 0.7);
+      z-index: 7;
+    }
+    #cream-in {
+      position: absolute;
+      inset: 0;
+      background: #f2e7ca;
+      opacity: 1;
+      z-index: 20;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="payoff" data-width="1920" data-height="1080">
+    <div id="cam">
+      <img id="space" src="assets/space-16x9.jpg" alt="" />
+      <div id="wash"></div>
+      <div id="planet"></div>
+      <div id="floor"><div id="floor-lip"></div></div>
+
+      <div id="receiver">
+        <div id="rec-base"></div>
+        <div id="rec-antenna"></div>
+        <div id="rec-cab">
+          <div id="rec-top" data-layout-ignore><span>ORBITAL RECEIVER</span><span>UNIT 07</span></div>
+          <div id="rec-grille"><div id="rec-cone"></div><div id="rec-hub"></div></div>
+          <div id="rec-meter">
+            <div class="face"></div>
+            <div class="needle"></div>
+            <div class="lbl" data-layout-ignore>SIGNAL</div>
+          </div>
+          <div id="rec-knob"></div>
+          <div id="rec-lamp"></div>
+          <div id="rec-lamp-lbl" data-layout-ignore>ON AIR</div>
+          <div id="rec-slot"></div>
+        </div>
+        <div id="complete-flag">COMPLETE</div>
+      </div>
+
+      <div id="tv">
+        <div id="tv-inner">
+          <video
+            id="real-clip"
+            class="clip"
+            src="assets/real-clip.mp4"
+            data-start="0.15"
+            data-duration="8.8"
+            data-media-start="8"
+            data-has-audio="true"
+            data-volume="0.92"
+            data-track-index="1"
+            playsinline
+          ></video>
+          <div id="tv-scan"></div>
+          <div id="tv-glass"></div>
+        </div>
+        <div id="tv-plate" data-layout-ignore>RECEIVING / CHANNEL 07</div>
+      </div>
+
+
+      <div class="kicker" data-layout-ignore>COMPLETE TRANSMISSION / 21 SEC</div>
+      <div id="line-1" class="line clip" data-start="0.35" data-duration="2.45" data-track-index="2">
+        THE WHOLE<br /><span class="accent">THOUGHT.</span>
+      </div>
+      <div id="line-2" class="line clip" data-start="2.7" data-duration="2.5" data-track-index="2">
+        THE WHOLE<br /><span class="accent">REACTION.</span>
+      </div>
+      <div id="line-3" class="line clip" data-start="5.2" data-duration="3.25" data-track-index="2">
+        NOTHING<br /><span class="accent">MISSING.</span>
+      </div>
+
+      <div id="cream-in"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var tl = gsap.timeline({ paused: true });
+
+      gsap.set("#line-1", { opacity: 0 });
+      gsap.set("#line-2", { opacity: 0 });
+      gsap.set("#line-3", { opacity: 0 });
+      gsap.set("#complete-flag", { opacity: 0, scale: 0.4, rotate: -8 });
+      gsap.set("#cam", { scale: 1 });
+      gsap.set("#rec-meter .needle", { rotate: -104 });
+
+      tl.to("#cream-in", { opacity: 0, duration: 0.32, ease: "power2.inOut" }, 0);
+      tl.to("#cam", { scale: 1.02, duration: 4.4, ease: "power2.out" }, 0.1);
+
+      tl.to("#line-1", { opacity: 1, duration: 0.3, ease: "expo.out" }, 0.4);
+      tl.to("#line-1", { opacity: 0, duration: 0.16, ease: "power2.in" }, 2.55);
+      tl.to("#line-2", { opacity: 1, duration: 0.3, ease: "expo.out" }, 2.75);
+      tl.to("#line-2", { opacity: 0, duration: 0.16, ease: "power2.in" }, 4.9);
+      tl.to("#line-3", { opacity: 1, duration: 0.3, ease: "expo.out" }, 5.2);
+      tl.to("#line-3", { opacity: 0, duration: 0.16, ease: "power2.in" }, 8.2);
+
+      tl.to("#rec-meter .needle", { rotate: 58, duration: 0.45, ease: "elastic.out(1, 0.55)" }, 0.8);
+      tl.to("#rec-lamp", { opacity: 1, duration: 0.08 }, 0.85);
+      tl.to("#rec-meter .needle", { rotate: 34, duration: 0.7, ease: "power2.inOut" }, 1.4);
+      tl.to("#rec-meter .needle", { rotate: 72, duration: 0.4, ease: "power3.out" }, 3.0);
+      tl.to("#rec-meter .needle", { rotate: 48, duration: 0.8, ease: "power2.inOut" }, 3.6);
+
+      tl.to("#complete-flag", { opacity: 1, scale: 1, rotate: 0, duration: 0.35, ease: "back.out(1.6)" }, 5.0);
+      tl.to("#rec-antenna", { rotate: -9, duration: 0.3, ease: "power3.out" }, 5.0);
+      tl.to("#rec-antenna", { rotate: 0, duration: 0.7, ease: "elastic.out(1, 0.45)" }, 5.35);
+
+
+      tl.seek(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["payoff"] = tl;
+    })();
+  </script>
+</template>

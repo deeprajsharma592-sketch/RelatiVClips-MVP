@@ -11,7 +11,16 @@ export default function robots(): MetadataRoute.Robots {
     "/clippers/clips",
     "/clippers/campaigns",
     "/creators/dashboard",
-    "/(auth)/",
+    "/login",
+    "/signup",
+    "/reset-password",
+    "/forgot-password",
+    "/verify-email",
+    "/auth/",
+    "/dashboard",
+    "/editor/",
+    "/process",
+    "/checkout",
   ];
 
   return {

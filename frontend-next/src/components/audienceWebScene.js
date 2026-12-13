@@ -6,7 +6,7 @@ export function mountAudienceWeb(canvas, reducedMotion) {
   const raw = atob(fiberData);
   const bytes = Uint8Array.from(raw,c=>c.charCodeAt(0));
   const data = new DataView(bytes.buffer);
-  const palette = ['#ece6df','#fffaf2','#cdc0b8','#e5d5cc','#bfaea8'];
+  const palette = ['#2B313D','#161A22','#464F60','#333A47','#5C6678'];
   const strands = [];
   for(let offset=0;offset<bytes.length;) {
     const color = data.getUint8(offset++);
@@ -103,7 +103,7 @@ export function mountAudienceWeb(canvas, reducedMotion) {
     const scale=Math.min(30,4+end*.054)*spread;
     const vertical=card.ux===0;
     const handSide=vertical?Math.sign(card.uy):Math.sign(card.ux);
-    const handOffset=handSide*Math.min(85,end*.72);
+    const handOffset=handSide*Math.min(28,end*.3);
     const driftBend=Math.hypot(driftX,driftY)*.42;
     const roll=.34+Math.sin(floatTime+card.ux*2)*.16;
     const onSide=card.w*.5*Math.abs(card.uy)<halfH*Math.abs(card.ux);

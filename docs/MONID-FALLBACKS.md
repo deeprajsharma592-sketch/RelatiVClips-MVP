@@ -1,6 +1,6 @@
 # Monid fallbacks for the production pipeline (#1 transcript, #2 metadata)
 
-Status: **plan** · Target branch: `main` · Owner: pipeline
+Status: **shipped** in `28618b8` · Server enabled 2026-12-09 · Owner: pipeline
 
 ## Answer to "are YouTube transcripts good for English videos?"
 

@@ -1,9 +1,13 @@
 .typography {
-  --dashboard-glass: rgb(29 31 35 / 76%);
+  --dashboard-glass: #ffffff;
+  --dashboard-surface: #ffffff;
+  --dashboard-surface-muted: #faf8f3;
+  --dashboard-border: rgb(20 21 25 / 10%);
   min-height: 100svh;
   background:
-    radial-gradient(ellipse at 22% 0%, #1b1e24 0%, transparent 58%),
-    radial-gradient(ellipse at 100% 54%, #15171c 0%, transparent 53%),
-    #050506;
+    radial-gradient(ellipse 85% 50% at 24% 0%, rgba(255, 255, 255, 0.78) 0%, transparent 62%),
+    radial-gradient(ellipse 70% 45% at 96% 52%, rgba(37, 70, 216, 0.045) 0%, transparent 58%),
+    #f6f3ec;
+  color: #141519;
   font-family: var(--font-body);
 }

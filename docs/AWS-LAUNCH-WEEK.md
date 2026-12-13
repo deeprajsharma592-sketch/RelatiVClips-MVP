@@ -162,6 +162,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_...
 ```ini
 APP_ENV=production
 PUBLIC_URL=https://api.relativclips.com
+PUBLIC_BACKEND_URL=https://api.relativclips.com
 PUBLIC_API_URL=https://api.relativclips.com
 FRONTEND_URL=https://relativclips.com
 BACKEND_BASE_URL=https://api.relativclips.com
@@ -195,9 +196,10 @@ R2_SECRET_ACCESS_KEY=
 R2_PUBLIC_URL=
 ```
 
-> `PUBLIC_URL` matters: signed download tickets use it to build
-> `https://api.relativclips.com/download/...`. If it stays `localhost`, media
-> URLs will point at the container and break.
+> `PUBLIC_BACKEND_URL` matters: signed download tickets use it to build
+> `https://api.relativclips.com/download/...`. If it stays `localhost` (or is
+> blank), clips fall back to `/api/proxy` and stream through Vercel, which is
+> slower and burns Fast Origin Transfer quota.
 
 ### Deploy
 

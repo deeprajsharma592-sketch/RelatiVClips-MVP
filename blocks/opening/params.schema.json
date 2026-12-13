@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"properties":{"start":{"const":0},"type":{"enum":["flash_fast","flash_slow","zoom_in","zoom_out","none"]}},"required":["start","type"]}

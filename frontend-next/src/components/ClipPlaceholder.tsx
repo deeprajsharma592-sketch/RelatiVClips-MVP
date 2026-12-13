@@ -18,36 +18,36 @@ export default function ClipPlaceholder({
 
   if (variant === "process") {
     return (
-      <div className="mx-auto w-full max-w-[320px] rounded-3xl border border-white/10 bg-white/[0.03] p-3">
-        <div className="relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-white/[0.04]">
+      <div className="mx-auto w-full max-w-[320px] rounded-3xl border border-[#141519]/10 bg-white p-3 shadow-xs">
+        <div className="relative aspect-[9/16] w-full overflow-hidden rounded-2xl bg-[#F6F3EC]">
           <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[0.07] via-transparent to-white/[0.02]" />
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center">
-            <Loader2 className="h-6 w-6 animate-spin text-[#E7B84B]" />
-            <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+            <Loader2 className="h-6 w-6 animate-spin text-[#B45309]" />
+            <span className="font-mono text-[11px] uppercase tracking-wider text-[#666E7D]">
               {label}
             </span>
           </div>
         </div>
         <div className="mt-3 space-y-2">
-          <div className="h-3 w-3/4 animate-pulse rounded bg-white/[0.08]" />
-          <div className="h-3 w-1/2 animate-pulse rounded bg-white/[0.05]" />
+          <div className="h-3 w-3/4 animate-pulse rounded bg-[#EDE8DD]" />
+          <div className="h-3 w-1/2 animate-pulse rounded bg-[#F3EFE6]" />
         </div>
       </div>
     );
   }
 
   return (
-    <article className="relative min-w-0 rounded-2xl border border-white/[0.06] p-2 sm:p-3">
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-white/[0.06] bg-[#141418]">
+    <article className="relative min-w-0 rounded-2xl border border-[#141519]/10 bg-white p-2 sm:p-3 shadow-xs">
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-[#141519]/10 bg-[#EDE8DD]">
         <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[0.07] via-transparent to-white/[0.02]" />
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-zinc-500">
-          <Loader2 className="h-5 w-5 animate-spin text-amber-300/80" />
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-[#666E7D]">
+          <Loader2 className="h-5 w-5 animate-spin text-[#B45309]" />
           <span className="font-mono text-[10px] uppercase tracking-wider">{label}</span>
         </div>
       </div>
       <div className="mt-2 space-y-2">
-        <div className="h-3 w-3/4 animate-pulse rounded bg-white/[0.08]" />
-        <div className="h-3 w-1/2 animate-pulse rounded bg-white/[0.05]" />
+        <div className="h-3 w-3/4 animate-pulse rounded bg-[#EDE8DD]" />
+        <div className="h-3 w-1/2 animate-pulse rounded bg-[#F3EFE6]" />
       </div>
     </article>
   );

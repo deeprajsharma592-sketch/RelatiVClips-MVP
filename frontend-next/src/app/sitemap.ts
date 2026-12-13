@@ -1,12 +1,14 @@
 import type { MetadataRoute } from "next";
+import { DEMO_SOURCES } from "@/lib/demo-clips";
 import { posts } from "./blog/data";
+import { USE_CASES } from "@/lib/useCases";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://relativclips.com";
-  const now = new Date();
 
   const staticPaths = [
     "",
+    "/demos",
     "/campaigns",
     "/plans",
     "/about",
@@ -22,22 +24,35 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/learning-center",
     "/api-access",
     "/press",
-    "/process",
+    "/features/creator-taste",
+    "/personalization",
+    "/use-cases",
   ];
 
   const publicRoutes: MetadataRoute.Sitemap = staticPaths.map((path) => ({
     url: `${baseUrl}${path}`,
-    lastModified: now,
     changeFrequency: "weekly" as const,
     priority: path === "" ? 1.0 : path === "/plans" || path === "/creators" || path === "/clippers" ? 0.9 : 0.7,
   }));
 
   const blogRoutes: MetadataRoute.Sitemap = posts.map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,
-    lastModified: now,
+    lastModified: new Date(post.date),
     changeFrequency: "monthly" as const,
     priority: 0.8,
   }));
 
-  return [...publicRoutes, ...blogRoutes];
+  const demoRoutes: MetadataRoute.Sitemap = DEMO_SOURCES.map((source) => ({
+    url: `${baseUrl}/demos/${source.id}`,
+    changeFrequency: "weekly" as const,
+    priority: 0.8,
+  }));
+
+  const useCaseRoutes: MetadataRoute.Sitemap = USE_CASES.map((useCase) => ({
+    url: `${baseUrl}/use-cases/${useCase.slug}`,
+    changeFrequency: "monthly" as const,
+    priority: 0.8,
+  }));
+
+  return [...publicRoutes, ...demoRoutes, ...useCaseRoutes, ...blogRoutes];
 }

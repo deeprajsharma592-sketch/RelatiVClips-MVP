@@ -1,0 +1,27 @@
+# Public ingress overlay. Use only at cutover:
+#   docker compose -f docker-compose.yml -f docker-compose.public.yml up -d
+# The base file keeps the backend on loopback for candidate testing.
+services:
+  caddy:
+    image: caddy:2-alpine
+    init: true
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -15,7 +15,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Fastest way to gain your next 1 million views without burnout",
     column: 1,
     archetype: "streamer",
-    href: "/dashboard?archetype=streamer",
+    href: "/use-cases/creators",
   },
   {
     id: "podcasters",
@@ -23,7 +23,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Get your next 1 million views in weeks via consistent posting",
     column: 1,
     archetype: "podcast",
-    href: "/dashboard?archetype=podcast",
+    href: "/use-cases/podcasters",
   },
   {
     id: "advertisers",
@@ -31,7 +31,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Create high-performing ad creatives at scale",
     column: 1,
     archetype: "advertisers",
-    href: "/dashboard?archetype=advertisers",
+    href: "/use-cases/advertisers",
   },
   {
     id: "real-estate",
@@ -39,7 +39,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Get more leads through shorts to become the top-selling realtor",
     column: 1,
     archetype: "realestate",
-    href: "/dashboard?archetype=realestate",
+    href: "/use-cases/real-estate",
   },
 
   // Column 2
@@ -49,7 +49,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Streamline video creation workflow & reach 10x more audiences",
     column: 2,
     archetype: "entertainment",
-    href: "/dashboard?archetype=entertainment",
+    href: "/use-cases/media-entertainment",
   },
   {
     id: "agencies",
@@ -57,7 +57,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Scale your business and save $2,700 monthly on editing cost",
     column: 2,
     archetype: "agencies",
-    href: "/dashboard?archetype=agencies",
+    href: "/use-cases/agencies",
   },
   {
     id: "church",
@@ -65,7 +65,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Evangelize digitally to reach more people & get more donations",
     column: 2,
     archetype: "church",
-    href: "/dashboard?archetype=church",
+    href: "/use-cases/church",
   },
 
   // Column 3
@@ -75,7 +75,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Make every marketer a pro video editor",
     column: 3,
     archetype: "marketers",
-    href: "/dashboard?archetype=marketers",
+    href: "/use-cases/marketers",
   },
   {
     id: "livestreamers",
@@ -83,7 +83,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Drive more traffic back to your livestreams through shorts",
     column: 3,
     archetype: "streamer",
-    href: "/dashboard?archetype=streamer",
+    href: "/use-cases/livestreamers",
   },
   {
     id: "ecommerce",
@@ -91,7 +91,7 @@ export const SOLUTIONS_LIST: SolutionItem[] = [
     description: "Sell more products & increase exposure with viral shorts",
     column: 3,
     archetype: "ecommerce",
-    href: "/dashboard?archetype=ecommerce",
+    href: "/use-cases/ecommerce",
   },
 ];
 

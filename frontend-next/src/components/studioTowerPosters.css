@@ -6,12 +6,12 @@
   max-height: none;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #ffffff69;
+  border: 1px solid rgb(20 21 25 / 14%);
   border-radius: 18px;
   background: var(--poster-color);
   color: #101918;
   transform-origin: 0 0;
-  box-shadow: 0 20px 58px #0009;
+  box-shadow: 0 20px 50px rgb(20 21 25 / 18%);
 }
 .tower-poster-panel::backdrop { background: transparent; }
 .tower-poster-skin {
