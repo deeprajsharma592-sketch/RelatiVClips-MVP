@@ -73,81 +73,82 @@ SOURCES = [
         "duration_s": 2049,
         "target": 10,
     },
-    # Explore batch. Targets are deliberately uneven (1-4) so the gallery
+    # Explore batch. Targets are deliberately uneven (4-7) so the gallery
     # shows different source lengths instead of a constant per-video count.
     {
         "id": "bEqtbBYGbqQ",
         "url": "https://youtu.be/bEqtbBYGbqQ",
         "title": "SONG WARS: UNDERGROUND EDITION ft. Baby Osama, Iyrus, JayBay & more!",
         "duration_s": 3496,
-        "target": 3,
+        "target": 6,
     },
     {
         "id": "QGIY1frbVik",
         "url": "https://youtu.be/QGIY1frbVik",
         "title": "Why the Internet is Dying.",
         "duration_s": 1484,
-        "target": 2,
+        "target": 4,
     },
     {
         "id": "mIq16gw7kQ4",
         "url": "https://youtu.be/mIq16gw7kQ4",
         "title": "How a Group of Interns Became Billionaires",
         "duration_s": 583,
-        "target": 4,
+        "target": 7,
     },
     {
         "id": "xWk9MP4ed-4",
         "url": "https://youtu.be/xWk9MP4ed-4",
         "title": "Harvard Just Discovered AI Isn’t Actually Working",
         "duration_s": 867,
-        "target": 1,
+        "target": 4,
     },
     {
         "id": "psF4pveajSI",
         "url": "https://youtu.be/psF4pveajSI",
         "title": "rakai is officially a lamb bro..",
         "duration_s": 3433,
-        "target": 3,
+        "target": 5,
     },
     {
         "id": "xGoQcOIONVs",
         "url": "https://youtu.be/xGoQcOIONVs",
         "title": "Joe & Matt Walsh Go Back and Forth on the Moon Landing Conspiracy",
         "duration_s": 894,
-        "target": 2,
+        "target": 4,
     },
     {
         "id": "bASwlpgUBR8",
         "url": "https://youtu.be/bASwlpgUBR8",
         "title": "Inside Nettspend’s Vans Half Cab Release in Los Angeles",
         "duration_s": 338,
-        "target": 1,
+        "target": 4,
     },
     {
         "id": "CVh_dWt0KW0",
         "url": "https://youtu.be/CVh_dWt0KW0",
         "title": "I Bought a $10,000,000 House!",
         "duration_s": 913,
-        "target": 4,
+        "target": 7,
     },
     {
         "id": "EXbbK6FqAk8",
         "url": "https://youtu.be/EXbbK6FqAk8",
         "title": "Clix x Madison Beer",
         "duration_s": 976,
-        "target": 2,
+        "target": 5,
     },
     {
         "id": "moRYAnvYBYw",
         "url": "https://youtu.be/moRYAnvYBYw",
         "title": "I Helped Rakai Shop For His First Car!",
         "duration_s": 1830,
-        "target": 3,
+        "target": 6,
     },
 ]
 
 TARGET_PER_SOURCE = 10
+CREDITS_PER_CLIP = 200
 MAX_JOBS_PER_SOURCE = 6
 JOB_PLAN = [4, 4, 2]          # first three jobs; extras are 4 clips each
 EXTRA_JOB_SIZE = 4
@@ -663,6 +664,11 @@ def poll_job(api: Api, task_id: str) -> tuple[dict | None, str | None]:
 def run_one_source(api: Api, manifest: dict, source: dict, dry_run: bool) -> dict:
     entry = source_entry(manifest, source)
     target = int(source.get("target") or TARGET_PER_SOURCE)
+    if target > int(entry.get("target") or target):
+        entry["prior_jobs"] = entry["jobs"]
+        entry["prior_attempts"] = entry["attempts"]
+    prior_jobs = int(entry.get("prior_jobs", 0))
+    attempt_limit = int(entry.get("prior_attempts", 0)) + MAX_JOBS_PER_SOURCE * 2
     entry["target"] = target
     ensure_source_assets(source["id"], entry)
     save_manifest(manifest)
@@ -675,10 +681,10 @@ def run_one_source(api: Api, manifest: dict, source: dict, dry_run: bool) -> dic
     retry_size: int | None = None
     retry_used = False
 
-    while len(entry["clips"]) < target and int(entry.get("jobs", 0)) < MAX_JOBS_PER_SOURCE:
+    while len(entry["clips"]) < target and int(entry["jobs"]) - prior_jobs < MAX_JOBS_PER_SOURCE:
         attempts = int(entry.get("attempts", 0))
-        jobs = int(entry.get("jobs", 0))
-        if attempts >= MAX_JOBS_PER_SOURCE * 2:
+        jobs = int(entry["jobs"]) - prior_jobs
+        if attempts >= attempt_limit:
             log(f"submission safety cap reached for {source['id']}", "ERROR")
             break
         remaining = target - len(entry["clips"])
@@ -694,6 +700,10 @@ def run_one_source(api: Api, manifest: dict, source: dict, dry_run: bool) -> dic
         if dry_run:
             log(f"dry-run: would submit clip_count={size} for {source['id']}")
             break
+
+        if int(manifest["account_balance_end"]) < size * CREDITS_PER_CLIP:
+            log(f"insufficient credits for {size} clips; stopping batch", "ERROR")
+            raise SystemExit(1)
 
         entry["attempts"] = attempts + 1
         save_manifest(manifest)
@@ -716,7 +726,7 @@ def run_one_source(api: Api, manifest: dict, source: dict, dry_run: bool) -> dic
             entry["failures"] = int(entry.get("failures", 0)) + 1
             log(f"job {str(task_id)[:8]} for {source['id']} failed after {elapsed}s: {error}", "ERROR")
             save_manifest(manifest)
-            if not retry_used and int(entry.get("attempts", 0)) < MAX_JOBS_PER_SOURCE * 2:
+            if not retry_used and int(entry["attempts"]) < attempt_limit:
                 log(f"retrying {source['id']} once at clip_count={size}")
                 retry_size = size
                 retry_used = True

@@ -34,6 +34,7 @@ import argparse
 import io
 import json
 import os
+import random
 import re
 import shlex
 import subprocess
@@ -61,6 +62,24 @@ MIN_JPEG_BYTES = 4 * 1024
 MAX_TITLE_CHARS = 74
 MAX_TITLE_WORDS = 14
 MAX_HOOK_CHARS = 118
+
+DISPLAY_TARGETS = {
+    "tjfaAsbaayc": 8,
+    "FUtgcOxRrqY": 6,
+    "E9P8rXGnzHc": 9,
+    "AhP7zqoNbe8": 5,
+    "NQ6gWHMvna8": 7,
+    "bEqtbBYGbqQ": 6,
+    "QGIY1frbVik": 4,
+    "mIq16gw7kQ4": 7,
+    "xWk9MP4ed-4": 4,
+    "psF4pveajSI": 5,
+    "xGoQcOIONVs": 4,
+    "bASwlpgUBR8": 4,
+    "CVh_dWt0KW0": 7,
+    "EXbbK6FqAk8": 5,
+    "moRYAnvYBYw": 6,
+}
 
 ACRONYMS = {
     "AI",
@@ -166,30 +185,36 @@ ABBREVIATION = re.compile(r"\b([ap])\.m\.", re.IGNORECASE)
 # land on a dangling phrase. New clips fall through to the generic cleaner.
 TITLE_OVERRIDES = {
     # How I Made $20M with AI in One Year
-    "tjfaAsbaayc_1_540s": "Hi, I'm Pulsia",
-    "tjfaAsbaayc_2_639s": "Passing it on",
+    "tjfaAsbaayc_1_540s": "Pulsia's founder responds to the AI slop critics",
+    "tjfaAsbaayc_2_639s": "What happened when Pulsia cut its price from $50 to $20?",
     "tjfaAsbaayc_3_940s": "We're in Tokyo",
-    "tjfaAsbaayc_4_430s": "This dashboard shows our migration",
+    "tjfaAsbaayc_4_430s": "The plan to cut a $1M AI bill to $50K",
     "tjfaAsbaayc_1_500s": "By May",
     # NYC's Worst Blizzard in a Decade, hour by hour
-    "FUtgcOxRrqY_2_71s": "Now 2:00 p.m.",
+    "FUtgcOxRrqY_2_71s": "Will there be enough snow for tubing?",
     # I Assembled The Asian Avengers! (ft. Kimchi & Ray)
-    "E9P8rXGnzHc_1_1391s": "Who am I?",
-    "E9P8rXGnzHc_2_1597s": "What was the locker room like?",
-    "E9P8rXGnzHc_4_1754s": "I would have destroyed you",
+    "E9P8rXGnzHc_1_1391s": "Who gets to be Captain America?",
+    "E9P8rXGnzHc_2_1597s": "Was it game one or game seven against Chet?",
+    "E9P8rXGnzHc_4_1754s": "One win and he's calling out KSI",
     "E9P8rXGnzHc_1_1370s": "Yo, what up?",
-    "E9P8rXGnzHc_2_1811s": "I know what that is",
+    "E9P8rXGnzHc_2_1811s": "Delete that footage",
+    "E9P8rXGnzHc_fill_92_2198s": "Chinese or Vietnamese? Settling the debate",
     "E9P8rXGnzHc_4_2644s": "See you",
     # JasonTheWeen Hits 100,000 Twitch Subscribers!
-    "AhP7zqoNbe8_2_156s": "It's y'all changing my life",
+    "AhP7zqoNbe8_2_156s": "From college classes to 100K subscribers",
     "AhP7zqoNbe8_3_2s": "Joining FaZe Without Hesitation",
     # SONG WARS: UNDERGROUND EDITION
     "bEqtbBYGbqQ_1_2531s": "The song was already out",
-    "bEqtbBYGbqQ_2_651s": "Identify as, bro",
+    "bEqtbBYGbqQ_2_651s": "I don't know how to race",
     "bEqtbBYGbqQ_1_3102s": "He made the beat himself",
+    "bEqtbBYGbqQ_1_3136s": "The Zelda beat takedown",
+    "bEqtbBYGbqQ_3_246s": "Between nine and ten",
+    "bEqtbBYGbqQ_1_3291s": "The judges forget names",
     # Why the Internet is Dying
     "QGIY1frbVik_1_94s": "The Dead Internet Theory",
     "QGIY1frbVik_2_1221s": "The AI medical advice problem",
+    "QGIY1frbVik_1_665s": "Follow the money online",
+    "QGIY1frbVik_1_0s": "The AI creator who doesn't exist",
     # How a Group of Interns Became Billionaires
     "mIq16gw7kQ4_1_110s": "The lunch that started the PayPal Mafia",
     "mIq16gw7kQ4_2_169s": "The group Wang was talking about",
@@ -197,38 +222,69 @@ TITLE_OVERRIDES = {
     "mIq16gw7kQ4_4_0s": "The intern photo nobody expected",
     # Harvard Just Discovered AI Isn't Actually Working
     "xWk9MP4ed-4_1_810s": "The prompt factory",
+    "xWk9MP4ed-4_1_729s": "The AI productivity question",
+    "xWk9MP4ed-4_2_459s": "Amazon's six-hour outage",
+    "xWk9MP4ed-4_3_294s": "Does AI speed up coding?",
     # rakai is officially a lamb bro..
     "psF4pveajSI_1_3103s": "The age math backfires",
     "psF4pveajSI_2_2588s": "The age guess, corrected",
     "psF4pveajSI_3_2166s": "Thirteen cars, counted out",
+    "psF4pveajSI_1_2429s": "Five jobs before the fame",
+    "psF4pveajSI_2_2031s": "The real estate broker plan",
     # Joe & Matt Walsh Go Back and Forth on the Moon Landing Conspiracy
     "xGoQcOIONVs_1_30s": "Why not the Russians?",
     "xGoQcOIONVs_2_846s": "Can we survive space?",
     # Inside Nettspend's Vans Half Cab Release in Los Angeles
     "bASwlpgUBR8_1_108s": "Best friend Laila is a fan",
+    "bASwlpgUBR8_2_252s": "Fan meets his idol",
     # I Bought a $10,000,000 House!
     "CVh_dWt0KW0_1_883s": "Five years of streaming",
-    "CVh_dWt0KW0_1_801s": "The glasses that won't go",
+    "CVh_dWt0KW0_1_801s": "The glasses I'll never wear again",
     "CVh_dWt0KW0_1_575s": "First crib with a pool",
+    "CVh_dWt0KW0_1_360s": "The living situation lie",
+    "CVh_dWt0KW0_1_807s": "A million streams in three days",
     # Clix x Madison Beer
     "EXbbK6FqAk8_1_910s": "This one's all about you",
     "EXbbK6FqAk8_2_189s": "I need a better shotgun",
+    "EXbbK6FqAk8_2_269s": "Nerves fade with time",
+    "EXbbK6FqAk8_2_739s": "Nervous before the push",
     # I Helped Rakai Shop For His First Car!
     "moRYAnvYBYw_1_97s": "You can't return a car",
     "moRYAnvYBYw_2_180s": "Trying to get in the Lamb Bros chat",
     "moRYAnvYBYw_3_418s": "If you crash, you buy two cars",
+    "moRYAnvYBYw_1_104s": "The cheap car costs more",
+    "moRYAnvYBYw_1_372s": "What the Lambo warranty covers",
+    "moRYAnvYBYw_2_648s": "Minor accident, major resale hit",
+}
+
+# Near-duplicate cuts that should not appear twice in the same source.
+EXCLUDED_CLIPS = {
+    "bASwlpgUBR8_2_254s",
 }
 
 # An explicit empty string suppresses a hook that only repeats a fragment.
 HOOK_OVERRIDES = {
     "FUtgcOxRrqY_2_71s": "",
+    "FUtgcOxRrqY_fill_90_129s": "Can you take me to get my car?",
     "E9P8rXGnzHc_1_1391s": "",
     "E9P8rXGnzHc_2_1597s": "",
     "AhP7zqoNbe8_1_781s": "",
     "AhP7zqoNbe8_2_156s": "",
     "AhP7zqoNbe8_3_2s": "",
+    "bEqtbBYGbqQ_1_3102s": "",
+    "bEqtbBYGbqQ_1_3136s": "",
+    "bEqtbBYGbqQ_3_246s": "",
+    "bEqtbBYGbqQ_1_3291s": "",
+    "psF4pveajSI_3_2166s": "",
+    "psF4pveajSI_1_2429s": "",
+    "psF4pveajSI_2_2031s": "",
+    "bASwlpgUBR8_1_108s": "",
+    "bASwlpgUBR8_2_252s": "About to meet Nettspend. How are you feeling?",
+    "EXbbK6FqAk8_2_269s": "",
     "EXbbK6FqAk8_1_910s": "",
     "EXbbK6FqAk8_2_189s": "You want to go fight Madison?",
+    "moRYAnvYBYw_1_372s": "",
+    "moRYAnvYBYw_2_648s": "",
 }
 
 # Short labels used in tabs and clip cards; the full source title stays in
@@ -275,7 +331,7 @@ def log(message: str) -> None:
 
 
 def run(command: list[str], *, input_bytes: bytes | None = None) -> bytes:
-    result = subprocess.run(command, capture_output=True)
+    result = subprocess.run(command, input=input_bytes, capture_output=True)
     if result.returncode != 0:
         detail = result.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"{' '.join(command)} failed: {detail[:400]}")
@@ -661,7 +717,16 @@ def build_payload(
         source_duration = float(source.get("duration_s") or 0)
         source_clips: list[dict[str, Any]] = []
 
-        for clip in source.get("clips") or []:
+        clips = [
+            clip for clip in (source.get("clips") or [])
+            if str(clip.get("clip_id") or "") not in EXCLUDED_CLIPS
+        ]
+        target = DISPLAY_TARGETS.get(source_id, len(clips))
+        if len(clips) > target:
+            rng = random.Random(f"demo-display:{source_id}")
+            picked = sorted(rng.sample(range(len(clips)), target))
+            clips = [clips[index] for index in picked]
+        for clip in sorted(clips, key=lambda item: float(item.get("start") or item.get("source_start") or 0)):
             clip_id = str(clip.get("clip_id") or "").strip()
             thumb_path = str(clip.get("thumb_path") or "")
             if not clip_id or not thumb_path:
@@ -719,6 +784,8 @@ def build_payload(
                 }
             )
 
+        if len(source_clips) < target:
+            log(f"  shortfall: {source_id} has {len(source_clips)}/{target} displayable clips")
         if not source_clips:
             continue
         source_entries.append(
@@ -955,6 +1022,11 @@ def main() -> int:
     PUBLIC_DEMO.mkdir(parents=True, exist_ok=True)
     expected_paths: set[Path] = set()
     for (source_id, filename), data in used_thumbs.items():
+        if filename != "source.jpg":
+            data = run([
+                "ffmpeg", "-v", "error", "-i", "pipe:0", "-frames:v", "1",
+                "-vf", "scale=540:-2:flags=lanczos", "-q:v", "3", "-f", "mjpeg", "pipe:1",
+            ], input_bytes=data)
         destination = PUBLIC_DEMO / source_id / filename
         expected_paths.add(destination.resolve())
         if destination.exists() and destination.read_bytes() == data:
@@ -995,7 +1067,7 @@ def main() -> int:
             ),
             0,
         )
-        if manifest_count != synced:
+        if min(manifest_count, DISPLAY_TARGETS.get(source.get("id"), manifest_count)) != synced:
             skipped.append(
                 f"{source.get('id')}: {manifest_count} in manifest, {synced} synced"
             )
