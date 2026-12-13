@@ -7,11 +7,12 @@
 
 .section::before {
   position: absolute;
-  inset: -10% -8%;
+  inset: -10% -20%;
   z-index: -1;
   background:
-    radial-gradient(ellipse 46% 52% at 14% 52%, rgba(119, 138, 255, 0.13), transparent 70%),
-    radial-gradient(ellipse 46% 52% at 88% 54%, rgba(117, 235, 181, 0.15), transparent 70%);
+    /* Keep each glow's transparent perimeter inside the background box. */
+    radial-gradient(ellipse 25% 44% at 26% 52%, rgba(119, 138, 255, 0.13) 0%, rgba(119, 138, 255, 0.08) 40%, rgba(119, 138, 255, 0.025) 70%, rgba(119, 138, 255, 0) 100%),
+    radial-gradient(ellipse 25% 44% at 74% 54%, rgba(117, 235, 181, 0.15) 0%, rgba(117, 235, 181, 0.09) 40%, rgba(117, 235, 181, 0.03) 70%, rgba(117, 235, 181, 0) 100%);
   pointer-events: none;
   content: "";
 }
