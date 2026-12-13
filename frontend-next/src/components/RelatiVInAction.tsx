@@ -15,10 +15,6 @@ export default function RelatiVInAction() {
     >
       <header className={styles.headerRow}>
         <div className={styles.header}>
-          <p className={styles.eyebrow}>
-            <span aria-hidden="true" className={styles.eyebrowLine} />
-            RelatiV in action
-          </p>
           <h2 id="in-action-title" className={`${styles.heading} font-display`}>
             The clips,{" "}
             <span className={styles.headingAccent}>not the promise.</span>
