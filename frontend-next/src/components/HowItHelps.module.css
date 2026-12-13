@@ -1,8 +1,16 @@
 .section {
   color: #0b1022;
   --step-height: clamp(460px, 37vw, 560px);
+  /* Helvetica-style display face for this section only, matching the
+     "The clips, not the promise." reference. */
+  --font-display: "Helvetica Neue", Helvetica, Arial, sans-serif;
   padding: 0 5% 3svh;
   scroll-margin-top: 64px;
+}
+
+.section h2 {
+  font-weight: 700;
+  letter-spacing: -0.05em;
 }
 .layout {
   max-width: 1390px;
@@ -30,8 +38,8 @@
 .step h3 {
   margin: 14px 0 20px;
   font-size: clamp(34px, 3.35vw, 54px);
-  font-weight: 650;
-  letter-spacing: -0.055em;
+  font-weight: 700;
+  letter-spacing: -0.05em;
   line-height: 1.07;
   text-wrap: balance;
 }
@@ -200,7 +208,7 @@
   }
 }
 .step h3 {
-  font-weight: 750;
+  font-weight: 700;
 }
 .rail a {
   width: clamp(36px, 3.6vw, 58px);
@@ -292,8 +300,8 @@
 .step h3 {
   width: 100%;
   font-size: min(13cqw, 76px);
-  letter-spacing: -0.062em;
-  font-weight: 800;
+  letter-spacing: -0.05em;
+  font-weight: 700;
   line-height: 1.02;
   margin: 18px 0 22px;
 }
@@ -310,7 +318,7 @@
   line-height: 1.22;
   letter-spacing: -0.032em;
   margin-bottom: 10px;
-  font-weight: 650;
+  font-weight: 700;
 }
 .step p {
   color: #424759;

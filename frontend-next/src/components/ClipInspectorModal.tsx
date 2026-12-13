@@ -292,12 +292,12 @@ export default function ClipInspectorModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 12 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="relative w-full max-w-5xl bg-[#121215] border border-white/10 rounded-2xl shadow-[0_25px_80px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col text-white font-sans z-10"
+          className="relative w-full max-w-5xl bg-white border border-[#141519]/10 rounded-2xl shadow-[0_28px_80px_rgba(20,21,25,0.24)] overflow-hidden flex flex-col text-[#141519] font-sans z-10"
         >
           {/* Close button top right */}
           <button
             onClick={onClose}
-            className="absolute top-4 right-4 z-20 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            className="absolute top-4 right-4 z-20 p-1.5 rounded-lg text-[#666E7D] hover:text-[#141519] hover:bg-[#141519]/[0.06] transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -315,8 +315,8 @@ export default function ClipInspectorModal({
                     title="Favorite clip"
                     className={`p-1.5 rounded-lg border transition cursor-pointer ${
                       liked === "heart"
-                        ? "bg-rose-500/20 border-rose-500/50 text-rose-400"
-                        : "border-white/10 text-zinc-400 hover:text-rose-400 hover:border-white/20"
+                        ? "bg-rose-50 border-rose-600/40 text-rose-600"
+                        : "border-[#141519]/10 text-[#666E7D] hover:text-rose-600 hover:border-rose-600/30"
                     }`}
                   >
                     <Heart className="w-4 h-4" />
@@ -326,8 +326,8 @@ export default function ClipInspectorModal({
                     title="Not interested / dislike"
                     className={`p-1.5 rounded-lg border transition cursor-pointer ${
                       liked === "dislike"
-                        ? "bg-zinc-700/50 border-zinc-500 text-zinc-200"
-                        : "border-white/10 text-zinc-400 hover:text-zinc-200 hover:border-white/20"
+                        ? "bg-[#EDE8DD] border-[#141519]/20 text-[#141519]"
+                        : "border-[#141519]/10 text-[#666E7D] hover:text-[#141519] hover:border-[#141519]/20"
                     }`}
                   >
                     <ThumbsDown className="w-4 h-4" />
@@ -344,35 +344,35 @@ export default function ClipInspectorModal({
 
                 {/* Score Number: 89/100 */}
                 <div className="flex items-baseline gap-1 my-1">
-                  <span className="text-3xl sm:text-4xl font-extrabold text-[#22c55e] tracking-tight leading-none drop-shadow-[0_0_12px_rgba(34,197,94,0.35)] font-mono">
+                  <span className="text-3xl sm:text-4xl font-extrabold text-[#15803D] tracking-tight leading-none font-mono">
                     {score}
                   </span>
-                  <span className="text-xs font-mono text-zinc-400 font-normal">/100</span>
+                  <span className="text-xs font-mono text-[#8A919E] font-normal">/100</span>
                 </div>
 
                 {/* Pillar Ratings (Hook, Flow, Value, Trend) */}
                 <div className="space-y-1.5 text-xs font-sans mt-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-[#22c55e] font-bold w-6 font-mono text-xs">{hookGrade}</span>
-                    <span className="text-zinc-400 text-xs font-medium">Hook</span>
+                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{hookGrade}</span>
+                    <span className="text-[#666E7D] text-xs font-medium">Hook</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[#22c55e] font-bold w-6 font-mono text-xs">{flowGrade}</span>
-                    <span className="text-zinc-400 text-xs font-medium">Flow</span>
+                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{flowGrade}</span>
+                    <span className="text-[#666E7D] text-xs font-medium">Flow</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[#22c55e] font-bold w-6 font-mono text-xs">{valueGrade}</span>
-                    <span className="text-zinc-400 text-xs font-medium">Value</span>
+                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{valueGrade}</span>
+                    <span className="text-[#666E7D] text-xs font-medium">Value</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[#22c55e] font-bold w-6 font-mono text-xs">{trendGrade}</span>
-                    <span className="text-zinc-400 text-xs font-medium">Trend</span>
+                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{trendGrade}</span>
+                    <span className="text-[#666E7D] text-xs font-medium">Trend</span>
                   </div>
                 </div>
               </div>
 
               {/* 9:16 Video Frame */}
-              <div className="relative aspect-[9/16] w-full max-w-[270px] bg-black rounded-xl overflow-hidden border border-white/15 shadow-2xl shrink-0 mx-auto">
+              <div className="relative aspect-[9/16] w-full max-w-[270px] bg-[#0B0C10] rounded-xl overflow-hidden border border-[#141519]/25 shadow-[0_18px_40px_rgba(20,21,25,0.22)] shrink-0 mx-auto">
                 {/* LOW-RES PREVIEW Badge matching screenshot */}
                 <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none">
                   <span className="px-2 py-0.5 rounded text-[10px] font-sans font-bold bg-black/60 text-zinc-300 border border-white/10 backdrop-blur-sm uppercase tracking-wider">
@@ -409,19 +409,19 @@ export default function ClipInspectorModal({
             {/* ── CENTER: Scene Analysis & Transcript (4 cols) ── */}
             <div className="lg:col-span-4 space-y-4">
               {/* Title */}
-              <h2 className="text-base sm:text-lg font-bold text-white leading-snug line-clamp-2 pr-6">
+              <h2 className="text-base sm:text-lg font-bold text-[#141519] leading-snug line-clamp-2 pr-6">
                 #{index + 1} {clip.viral_title || "Danny Duncan's Wild Real Estate"}
               </h2>
 
               {/* Sub-bar with Scene Analysis & Transcript only checkbox */}
-              <div className="flex items-center justify-between text-xs border-b border-white/[0.08] pb-2.5">
-                <span className="font-semibold text-white">Scene analysis</span>
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-zinc-400 hover:text-zinc-200 select-none">
+              <div className="flex items-center justify-between text-xs border-b border-[#141519]/10 pb-2.5">
+                <span className="font-semibold text-[#141519]">Scene analysis</span>
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-[#666E7D] hover:text-[#141519] select-none">
                   <input
                     type="checkbox"
                     checked={transcriptOnly}
                     onChange={(e) => setTranscriptOnly(e.target.checked)}
-                    className="rounded bg-black/60 border-white/20 text-emerald-500 focus:ring-0 cursor-pointer w-3.5 h-3.5"
+                    className="rounded bg-white border-[#141519]/20 text-emerald-600 focus:ring-0 cursor-pointer w-3.5 h-3.5"
                   />
                   <span>Transcript only</span>
                 </label>
@@ -429,20 +429,20 @@ export default function ClipInspectorModal({
 
               {/* Timestamp Range & Content */}
               <div className="space-y-2">
-                <div className="font-mono text-xs text-zinc-400 font-semibold">
+                <div className="font-mono text-xs text-[#8A919E] font-semibold">
                   [00:00 - {totalDurationStr}]
                 </div>
 
                 {transcriptOnly ? (
-                  <div className="text-xs text-zinc-300 leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-2 font-mono">
+                  <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-2 font-mono">
                     <p>{clip.caption || "Full verbatim speech transcript synchronized with word-by-word karaoke timing."}</p>
                     {clip.hashtags && (
-                      <p className="text-emerald-400/80 pt-2 font-sans">{clip.hashtags}</p>
+                      <p className="text-emerald-700 pt-2 font-sans">{clip.hashtags}</p>
                     )}
                   </div>
                 ) : (
-                  <div className="text-xs text-zinc-300 leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
-                    <p className="text-zinc-300 leading-relaxed">
+                  <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
+                    <p className="text-[#323741] leading-relaxed">
                       {sceneAnalysisText}
                     </p>
                   </div>
@@ -450,9 +450,9 @@ export default function ClipInspectorModal({
 
                 <button
                   onClick={handleCopyCaption}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-white/5 hover:bg-white/10 border border-white/10 text-white transition cursor-pointer mt-2"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] transition cursor-pointer mt-2"
                 >
-                  {copiedCaption ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedCaption ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedCaption ? "Copied to Clipboard" : "Copy Title & Caption"}</span>
                 </button>
               </div>
@@ -465,7 +465,7 @@ export default function ClipInspectorModal({
                   {/* Button 1: Publish on Social (with calendar icon) */}
                   <button
                     onClick={() => setShowScheduler(true)}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#1e1e24] hover:bg-[#282830] border border-white/10 text-white text-xs font-semibold transition cursor-pointer text-left"
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer text-left"
                   >
                     <span className="text-base leading-none">📅</span>
                     <span>Publish on Social</span>
@@ -474,7 +474,7 @@ export default function ClipInspectorModal({
                   {/* Button 2: Export XML */}
                   <button
                     onClick={handleExportXml}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#1e1e24] hover:bg-[#282830] border border-white/10 text-white text-xs font-semibold transition cursor-pointer text-left"
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer text-left"
                   >
                     <span className="flex items-center gap-1 font-mono text-[11px] font-bold">
                       <span className="text-purple-400">Pr</span>
@@ -486,21 +486,21 @@ export default function ClipInspectorModal({
                   {/* Button 3: Download > */}
                   <button
                     onClick={handleDownloadClick}
-                    className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#1e1e24] hover:bg-[#282830] border border-white/10 text-white text-xs font-semibold transition cursor-pointer"
+                    className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
-                      <span className="text-amber-400 text-base leading-none">📥</span>
+                      <span className="text-amber-600 text-base leading-none">📥</span>
                       <span>Download</span>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-zinc-400" />
+                    <ChevronRight className="w-4 h-4 text-[#666E7D]" />
                   </button>
 
                   {/* Button 4: Duplicate */}
                   <button
                     onClick={handleDuplicate}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#1e1e24] hover:bg-[#282830] border border-white/10 text-white text-xs font-semibold transition cursor-pointer text-left"
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer text-left"
                   >
-                    <DuplicateIcon className="w-4 h-4 text-zinc-300" />
+                    <DuplicateIcon className="w-4 h-4 text-[#666E7D]" />
                     <span>{duplicated ? "Clip Duplicated" : "Duplicate"}</span>
                   </button>
 
@@ -508,9 +508,9 @@ export default function ClipInspectorModal({
                   {onOpenEditor && (
                     <button
                       onClick={() => onOpenEditor(clip)}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-xs font-medium transition cursor-pointer mt-2"
+                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] hover:bg-white text-[#4B5260] hover:text-[#141519] text-xs font-medium transition cursor-pointer mt-2"
                     >
-                      <Pencil className="w-3.5 h-3.5 text-[#4FD1C5]" />
+                      <Pencil className="w-3.5 h-3.5 text-[#0F766E]" />
                       <span>Open in Studio Editor</span>
                     </button>
                   )}
@@ -519,17 +519,17 @@ export default function ClipInspectorModal({
                 /* YouTube Scheduling Drawer */
                 <form
                   onSubmit={handleScheduleSubmit}
-                  className="p-4 rounded-xl bg-white/[0.03] border border-red-500/30 space-y-3.5"
+                  className="p-4 rounded-xl bg-[#FAF8F3] border border-rose-600/25 space-y-3.5"
                 >
-                  <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-red-400">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#141519]/10">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700">
                       <YouTubeIcon className="w-4 h-4 text-red-500" />
                       <span>YouTube Shorts API</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowScheduler(false)}
-                      className="text-[11px] text-zinc-400 hover:text-white"
+                      className="text-[11px] text-[#666E7D] hover:text-[#141519]"
                     >
                       Cancel
                     </button>
@@ -537,17 +537,17 @@ export default function ClipInspectorModal({
 
                   {scheduleSuccess ? (
                     <div className="py-6 text-center space-y-2">
-                      <div className="w-9 h-9 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
+                      <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                         <Check className="w-5 h-5" />
                       </div>
-                      <div className="text-xs font-bold text-white">Scheduled to YouTube!</div>
-                      <p className="text-[11px] text-zinc-400 leading-relaxed">
+                      <div className="text-xs font-bold text-[#141519]">Scheduled to YouTube!</div>
+                      <p className="text-[11px] text-[#666E7D] leading-relaxed">
                         Your short will automatically publish at your specified time.
                       </p>
                       <button
                         type="button"
                         onClick={() => setShowScheduler(false)}
-                        className="mt-2 text-xs text-emerald-400 hover:underline"
+                        className="mt-2 text-xs font-medium text-emerald-700 hover:underline"
                       >
                         Back to clip details
                       </button>
@@ -555,48 +555,48 @@ export default function ClipInspectorModal({
                   ) : (
                     <>
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-zinc-400 uppercase">
+                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
                           Short Title
                         </label>
                         <input
                           type="text"
                           value={scheduleTitle}
                           onChange={(e) => setScheduleTitle(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-white/15 text-xs text-white focus:outline-none focus:border-red-500"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
                           placeholder="Viral Hook Title #Shorts"
                           required
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-zinc-400 uppercase">
+                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
                           Schedule Date & Time
                         </label>
                         <input
                           type="datetime-local"
                           value={scheduleDate}
                           onChange={(e) => setScheduleDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-white/15 text-xs text-white focus:outline-none focus:border-red-500"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
                           required
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-zinc-400 uppercase">
+                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
                           Caption & Hashtags
                         </label>
                         <textarea
                           rows={3}
                           value={scheduleCaption}
                           onChange={(e) => setScheduleCaption(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-black border border-white/15 text-xs text-white focus:outline-none focus:border-red-500 resize-none font-sans"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15 resize-none font-sans"
                         />
                       </div>
 
                       <button
                         type="submit"
                         disabled={isScheduling}
-                        className="w-full py-2.5 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-red-600/30 transition cursor-pointer disabled:opacity-50"
+                        className="w-full py-2.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-red-600/30 transition cursor-pointer disabled:opacity-50"
                       >
                         <Calendar className="w-3.5 h-3.5" />
                         <span>{isScheduling ? "Publishing Schedule..." : "Confirm Schedule"}</span>

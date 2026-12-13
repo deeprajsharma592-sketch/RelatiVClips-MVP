@@ -194,12 +194,12 @@ export default function SocialAccountsView({
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
       {/* Clean Header */}
-      <div className="flex flex-col gap-3 border-b border-white/[0.07] pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#141519]/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#F4F1E8]">
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">
             Social accounts
           </h1>
-          <p className="mt-1 text-xs text-[#85868b]">
+          <p className="mt-1 text-xs text-[#666E7D]">
             Connect YouTube and Instagram to schedule posts on the calendar and pull live analytics.
           </p>
         </div>
@@ -207,7 +207,7 @@ export default function SocialAccountsView({
           <button
             type="button"
             onClick={onOpenCalendar}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-white/[0.08] bg-[#18191b] px-3.5 text-xs font-medium text-white hover:bg-[#202226] transition cursor-pointer"
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3.5 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:bg-[#FAF8F3] transition cursor-pointer"
           >
             <Calendar size={14} />
             <span>Open calendar</span>
@@ -216,14 +216,14 @@ export default function SocialAccountsView({
       </div>
 
       {oauthError && (
-        <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+        <p role="alert" className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
           {oauthError === "access_denied"
             ? "Google access was declined. Connect YouTube again when you’re ready."
             : "The connection could not be completed. Try connecting again."}
         </p>
       )}
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+        <div className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
           {error}
         </div>
       )}
@@ -234,7 +234,7 @@ export default function SocialAccountsView({
           {[0, 1].map((i) => (
             <div
               key={i}
-              className="h-48 animate-pulse rounded-xl border border-white/[0.06] bg-[#141517]"
+              className="h-48 animate-pulse rounded-xl border border-[#141519]/[0.08] bg-white"
             />
           ))}
         </div>
@@ -247,7 +247,7 @@ export default function SocialAccountsView({
             return (
               <div
                 key={plat.id}
-                className="flex flex-col justify-between rounded-xl border border-white/[0.08] bg-[#141517] p-5 transition hover:border-white/[0.14]"
+                className="flex flex-col justify-between rounded-xl border border-[#141519]/10 bg-white p-5 shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#141519]/20 hover:shadow-[0_10px_28px_rgba(20,21,25,0.07)]"
               >
                 {/* Top row */}
                 <div className="flex items-start justify-between gap-3">
@@ -256,7 +256,7 @@ export default function SocialAccountsView({
                       <img
                         src={acc.avatar_url}
                         alt={acc.name}
-                        className="h-10 w-10 rounded-lg object-cover border border-white/10 shrink-0"
+                        className="h-10 w-10 rounded-lg object-cover border border-[#141519]/10 shrink-0"
                       />
                     ) : (
                       <div
@@ -271,43 +271,43 @@ export default function SocialAccountsView({
                     )}
 
                     <div className="min-w-0">
-                      <h2 className="truncate text-sm font-semibold text-white">
+                      <h2 className="truncate text-sm font-semibold text-[#141519]">
                         {acc ? acc.name : plat.label}
                       </h2>
-                      <p className="truncate text-xs text-[#85868b]">
+                      <p className="truncate text-xs text-[#666E7D]">
                         {acc ? acc.handle : plat.subtitle}
                       </p>
                     </div>
                   </div>
 
                   {acc ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 shrink-0">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/25 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
                       <CheckCircle2 size={11} />
                       Connected
                     </span>
                   ) : (
-                    <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-0.5 text-[11px] text-[#77787d] shrink-0">
+                    <span className="rounded-full border border-[#141519]/10 bg-[#FAF8F3] px-2.5 py-0.5 text-[11px] font-medium text-[#666E7D] shrink-0">
                       Not linked
                     </span>
                   )}
                 </div>
 
                 {/* Middle metadata */}
-                <div className="my-4 rounded-lg border border-white/[0.05] bg-white/[0.02] px-3.5 py-2.5 text-xs">
+                <div className="my-4 rounded-lg border border-[#141519]/[0.08] bg-[#FAF8F3] px-3.5 py-2.5 text-xs">
                   {acc ? (
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#85868b]">Audience</span>
-                      <span className="font-medium text-white">{acc.followers}</span>
+                      <span className="text-[#666E7D]">Audience</span>
+                      <span className="font-semibold text-[#141519]">{acc.followers}</span>
                     </div>
                   ) : (
-                    <p className="text-[#77787d] leading-relaxed">
+                    <p className="text-[#4B5260] leading-relaxed">
                       Link via {plat.id === "youtube" ? "Google OAuth or YouTube API Key" : "Meta OAuth or Graph Access Token"}{" "}to enable scheduling &amp; analytics.
                     </p>
                   )}
                   {acc && (
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[#6f7075]">Capabilities</span>
-                      <span className="text-[#a5a6aa]">
+                      <span className="text-[#666E7D]">Capabilities</span>
+                      <span className="text-[#4B5260]">
                         {acc.can_publish ? "Publish + Schedule + Analytics" : "Analytics & Schedule"}
                       </span>
                     </div>
@@ -316,7 +316,7 @@ export default function SocialAccountsView({
 
                 {/* Bottom actions */}
                 {acc ? (
-                  <div className="flex items-center justify-between border-t border-white/[0.06] pt-3">
+                  <div className="flex items-center justify-between border-t border-[#141519]/[0.08] pt-3">
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
                         type="checkbox"
@@ -325,8 +325,8 @@ export default function SocialAccountsView({
                         onChange={() => handleToggleAutoPublish(acc)}
                         className="sr-only peer"
                       />
-                      <div className="relative h-4 w-7 rounded-full bg-zinc-800 after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full" />
-                      <span className="text-xs text-[#a5a6aa]">Auto-post</span>
+                      <div className="relative h-4 w-7 rounded-full bg-[#D6D0C2] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full" />
+                      <span className="text-xs text-[#4B5260]">Auto-post</span>
                     </label>
 
                     <div className="flex items-center gap-1">
@@ -341,7 +341,7 @@ export default function SocialAccountsView({
                           }
                         }}
                         disabled={isBusy || submitting}
-                        className="rounded-md px-2 py-1 text-[11px] text-[#a5a6aa] hover:bg-white/[0.06] hover:text-white transition cursor-pointer"
+                        className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] transition cursor-pointer"
                         title={plat.id === "youtube" && oauthAvailable.youtube ? "Reconnect YouTube" : "Update API credentials"}
                       >
                         <KeyRound size={13} />
@@ -350,7 +350,7 @@ export default function SocialAccountsView({
                         type="button"
                         onClick={() => handleRefresh(acc)}
                         disabled={isBusy}
-                        className="rounded-md px-2 py-1 text-[11px] text-[#a5a6aa] hover:bg-white/[0.06] hover:text-white transition cursor-pointer"
+                        className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] transition cursor-pointer"
                         title="Refresh channel stats"
                       >
                         <RefreshCw size={13} className={isBusy ? "animate-spin" : ""} />
@@ -359,7 +359,7 @@ export default function SocialAccountsView({
                         type="button"
                         onClick={() => handleDisconnect(acc)}
                         disabled={isBusy}
-                        className="rounded-md px-2 py-1 text-[11px] text-[#a5a6aa] hover:bg-red-500/10 hover:text-red-300 transition cursor-pointer"
+                        className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
                         title="Disconnect account"
                       >
                         <Trash2 size={13} />
@@ -378,7 +378,7 @@ export default function SocialAccountsView({
                         openModal(plat.id);
                       }
                     }}
-                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#F4F1E8] text-xs font-semibold text-[#151515] hover:bg-white transition cursor-pointer"
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
                   >
                     <Plus size={14} />
                     <span>Connect {plat.label}</span>
@@ -393,8 +393,8 @@ export default function SocialAccountsView({
       {/* Connect / API Credentials Modal */}
       {modalPlatform && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.1] bg-[#141517] p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.07] pb-4">
+          <div className="w-full max-w-md rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)]">
+            <div className="flex items-center justify-between border-b border-[#141519]/10 pb-4">
               <div className="flex items-center gap-2.5">
                 <div
                   className={`flex h-8 w-8 items-center justify-center rounded-lg ${
@@ -410,10 +410,10 @@ export default function SocialAccountsView({
                   )}
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="text-sm font-semibold text-[#141519]">
                     Connect {modalPlatform === "youtube" ? "YouTube" : "Instagram"}
                   </h3>
-                  <p className="text-[11px] text-[#85868b]">
+                  <p className="text-[11px] text-[#666E7D]">
                     {modalPlatform === "youtube"
                       ? "YouTube Data & Analytics API"
                       : "Instagram Graph API"}
@@ -423,7 +423,7 @@ export default function SocialAccountsView({
               <button
                 type="button"
                 onClick={() => setModalPlatform(null)}
-                className="rounded-md p-1 text-[#85868b] hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                className="rounded-md p-1 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -431,7 +431,7 @@ export default function SocialAccountsView({
 
             <div className="mt-4 space-y-4">
               {modalPlatform === "youtube" && !oauthAvailable.youtube && (
-                <p className="rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300">
+                <p className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2 text-xs text-[#4B5260]">
                   Google sign-in for YouTube hasn’t been enabled on this deployment.
                 </p>
               )}
@@ -441,7 +441,7 @@ export default function SocialAccountsView({
                     type="button"
                     disabled={submitting}
                     onClick={() => handleOAuth(modalPlatform)}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#F4F1E8] text-xs font-semibold text-[#151515] hover:bg-white transition cursor-pointer disabled:opacity-50"
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50"
                   >
                     <Link2 size={14} />
                     <span>
@@ -449,11 +449,11 @@ export default function SocialAccountsView({
                     </span>
                   </button>
                   <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-white/[0.08]" />
-                    <span className="mx-3 text-[10px] uppercase tracking-wider text-[#6f7075]">
+                    <div className="flex-grow border-t border-[#141519]/[0.08]" />
+                    <span className="mx-3 text-[10px] uppercase tracking-wider text-[#666E7D]">
                       or enter API credentials
                     </span>
-                    <div className="flex-grow border-t border-white/[0.08]" />
+                    <div className="flex-grow border-t border-[#141519]/[0.08]" />
                   </div>
                 </>
               )}
@@ -461,40 +461,40 @@ export default function SocialAccountsView({
               <form onSubmit={handleConnectSubmit} className="space-y-3" autoComplete="off">
                 {modalPlatform === "youtube" ? (
                   <>
-                    <div className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 py-2.5 text-[11px] leading-relaxed text-[#b6b7bc] space-y-1">
-                      <p className="font-medium text-white/90">Where to get these credentials:</p>
-                      <ul className="list-disc pl-4 space-y-0.5 text-[#9c9da3]">
+                    <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
+                      <p className="font-semibold text-[#141519]">Where to get these credentials:</p>
+                      <ul className="list-disc pl-4 space-y-0.5 text-[#4B5260]">
                         <li>
-                          <span className="text-white/80">API Key:</span>{" "}
+                          <span className="font-medium text-[#141519]">API Key:</span>{" "}
                           <a
                             href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
                             target="_blank"
                             rel="noreferrer"
-                            className="underline decoration-white/30 hover:text-white"
+                            className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
                           >
                             Google Cloud Console
                           </a>{" "}
                           → enable <strong>YouTube Data API v3</strong> → Credentials → Create API Key.
                         </li>
                         <li>
-                          <span className="text-white/80">Channel ID / @Handle:</span> YouTube Studio → Settings → Channel → Advanced settings (or your <code className="text-white/75">@handle</code>).
+                          <span className="font-medium text-[#141519]">Channel ID / @Handle:</span> YouTube Studio → Settings → Channel → Advanced settings (or your <code className="text-[#141519]">@handle</code>).
                         </li>
                         <li>
-                          <span className="text-white/80">OAuth Access Token:</span>{" "}
+                          <span className="font-medium text-[#141519]">OAuth Access Token:</span>{" "}
                           <a
                             href="https://developers.google.com/oauthplayground/"
                             target="_blank"
                             rel="noreferrer"
-                            className="underline decoration-white/30 hover:text-white"
+                            className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
                           >
                             OAuth Playground
                           </a>{" "}
-                          with <code className="text-white/75">youtube.upload</code> &amp; <code className="text-white/75">youtube.readonly</code> scopes (optional, only needed for direct Shorts publishing).
+                          with <code className="text-[#141519]">youtube.upload</code> &amp; <code className="text-[#141519]">youtube.readonly</code> scopes (optional, only needed for direct Shorts publishing).
                         </li>
                       </ul>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                         YouTube API Key (Data / Analytics)
                       </label>
                       <input
@@ -503,11 +503,11 @@ export default function SocialAccountsView({
                         value={apiKeyInput}
                         onChange={(e) => setApiKeyInput(e.target.value)}
                         placeholder="AIzaSy..."
-                        className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none font-mono"
+                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                         Channel ID or @Handle
                       </label>
                       <input
@@ -515,13 +515,13 @@ export default function SocialAccountsView({
                         value={channelIdInput}
                         onChange={(e) => setChannelIdInput(e.target.value)}
                         placeholder="UC... or @yourchannel"
-                        className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none"
+                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                         OAuth Access Token{" "}
-                        <span className="text-[#6f7075]">(optional, required for direct Shorts upload)</span>
+                        <span className="text-[#666E7D]">(optional, required for direct Shorts upload)</span>
                       </label>
                       <input
                         type="password"
@@ -529,34 +529,34 @@ export default function SocialAccountsView({
                         value={accessTokenInput}
                         onChange={(e) => setAccessTokenInput(e.target.value)}
                         placeholder="ya29...."
-                        className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none font-mono"
+                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                       />
-                      <p className="mt-1 text-[10px] text-[#71727a]">
+                      <p className="mt-1 text-[10px] text-[#666E7D]">
                         Optional. Leave empty if you only want channel stats &amp; metrics.
                       </p>
                     </div>
                   </>
                 ) : (
                   <>
-                    <div className="rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 py-2.5 text-[11px] leading-relaxed text-[#b6b7bc] space-y-1">
-                      <p className="font-medium text-white/90">Where to get this token:</p>
-                      <p className="text-[#9c9da3]">
+                    <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
+                      <p className="font-semibold text-[#141519]">Where to get this token:</p>
+                      <p className="text-[#4B5260]">
                         Open{" "}
                         <a
                           href="https://developers.facebook.com/tools/explorer/"
                           target="_blank"
                           rel="noreferrer"
-                          className="underline decoration-white/30 hover:text-white"
+                          className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
                         >
                           Meta Graph API Explorer
                         </a>{" "}
                         with a Business/Creator Instagram account linked to a Facebook Page and generate a token with{" "}
-                        <code className="text-white/75">instagram_basic</code> and{" "}
-                        <code className="text-white/75">instagram_content_publish</code>.
+                        <code className="text-[#141519]">instagram_basic</code> and{" "}
+                        <code className="text-[#141519]">instagram_content_publish</code>.
                       </p>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                         Instagram Graph API Access Token
                       </label>
                       <input
@@ -566,27 +566,27 @@ export default function SocialAccountsView({
                         value={accessTokenInput}
                         onChange={(e) => setAccessTokenInput(e.target.value)}
                         placeholder="EAA..."
-                        className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none font-mono"
+                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#a5a6aa]">
+                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                         Instagram Business Account ID{" "}
-                        <span className="text-[#6f7075]">(optional, auto-detected)</span>
+                        <span className="text-[#666E7D]">(optional, auto-detected)</span>
                       </label>
                       <input
                         type="text"
                         value={channelIdInput}
                         onChange={(e) => setChannelIdInput(e.target.value)}
                         placeholder="178414..."
-                        className="h-9 w-full rounded-md border border-white/[0.08] bg-[#0e0f11] px-3 text-xs text-white placeholder-[#5a5b60] focus:border-white/25 focus:outline-none font-mono"
+                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                       />
                     </div>
                   </>
                 )}
 
                 {modalError && (
-                  <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+                  <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
                     {modalError}
                   </p>
                 )}
@@ -595,14 +595,14 @@ export default function SocialAccountsView({
                   <button
                     type="button"
                     onClick={() => setModalPlatform(null)}
-                    className="h-9 rounded-md border border-white/[0.08] px-3.5 text-xs text-[#a5a6aa] hover:text-white cursor-pointer"
+                    className="h-9 rounded-md border border-[#141519]/12 px-3.5 text-xs font-medium text-[#4B5260] hover:bg-[#FAF8F3] hover:text-[#141519] cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex h-9 items-center gap-2 rounded-md bg-[#F4F1E8] px-4 text-xs font-semibold text-[#151515] hover:bg-white disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
                   >
                     {submitting && <Loader2 size={13} className="animate-spin" />}
                     <span>Save &amp; Verify</span>

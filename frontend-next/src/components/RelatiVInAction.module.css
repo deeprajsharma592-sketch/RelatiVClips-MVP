@@ -107,6 +107,10 @@
   --yellow: #ffcc00;
   --muted: #4b5260;
   --faint: #8a919e;
+  /* Helvetica-style display face for this section only (matches the
+     "The clips, not the promise." reference). Arial is the closest
+     metric-compatible fallback on systems without Helvetica. */
+  --font-display: "Helvetica Neue", Helvetica, Arial, sans-serif;
   width: min(100% - 40px, 1240px);
   margin: clamp(52px, 6vw, 88px) auto clamp(18px, 3vw, 36px);
   color: var(--ink);
@@ -144,6 +148,13 @@
   letter-spacing: -0.052em;
   line-height: 0.97;
   text-wrap: balance;
+}
+
+/* Match the Helvetica reference: heavier weight and tighter tracking. */
+.section .heading {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.05em;
 }
 
 .headingAccent {

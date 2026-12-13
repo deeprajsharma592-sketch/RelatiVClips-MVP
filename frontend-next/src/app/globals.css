@@ -10,14 +10,14 @@
   width: min(70vw, 620px);
   aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 204, 0, .09), rgba(255, 204, 0, .035) 35%, transparent 70%);
-  filter: blur(12px);
+  background: radial-gradient(circle, rgba(255, 204, 0, .18), rgba(37, 70, 216, .06) 42%, transparent 72%);
+  filter: blur(16px);
 }
 
 .dashboard-loading__mark {
   width: 112px;
   color: #FFCC00;
-  filter: drop-shadow(0 0 24px rgba(255, 204, 0, .2));
+  filter: drop-shadow(0 2px 4px rgba(20, 21, 25, .24));
 }
 
 .dashboard-loading__mark svg { display: block; width: 100%; overflow: visible; }

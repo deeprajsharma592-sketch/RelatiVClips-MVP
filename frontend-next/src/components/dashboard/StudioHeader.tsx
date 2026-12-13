@@ -80,15 +80,15 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   }, [notificationsOpen]);
 
   return (
-    <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-black/55 backdrop-blur-xl">
+    <header className="sticky top-0 z-20 border-b border-[#141519]/[0.08] bg-[#F6F3EC]/85 backdrop-blur-xl">
       <div className="flex min-h-14 items-center gap-3 px-4 py-2 lg:px-7">
-        <div className="flex items-center gap-3 lg:hidden"><BrandLogo iconWidth={28} wordmarkClassName="text-sm font-semibold text-white" /></div>
+        <div className="flex items-center gap-3 lg:hidden"><BrandLogo iconWidth={28} wordmarkClassName="font-display text-sm font-bold tracking-tight text-[#141519]" /></div>
         {isFree && <div className="hidden min-w-0 flex-1 items-center justify-center gap-3 px-2 text-center sm:flex lg:gap-5">
-          <span className="min-w-0 text-base font-medium leading-snug text-zinc-200 lg:text-lg">Export without watermarks and keep every clip on-brand.</span>
+          <span className="min-w-0 text-sm font-medium leading-snug text-[#323741] lg:text-base">Export without watermarks and keep every clip on-brand.</span>
           <button
             type="button"
             onClick={onOpenUpgrade}
-            className="shrink-0 rounded-full bg-linear-to-r from-amber-300 via-orange-300 to-pink-400 px-4 py-1.5 text-sm font-semibold text-zinc-950 transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E7B84B]"
+            className="shrink-0 cursor-pointer rounded-full bg-[#141519] px-4 py-1.5 text-xs font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] sm:text-sm"
           >
             View plans
           </button>
@@ -101,7 +101,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
             aria-expanded={notificationsOpen}
             aria-controls={panelId}
             onClick={() => setNotificationsOpen((open) => !open)}
-            className="grid size-9 cursor-pointer place-items-center rounded-lg text-zinc-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-[#E7B84B] aria-expanded:bg-white/10 aria-expanded:text-white"
+            className="grid size-9 cursor-pointer place-items-center rounded-lg text-[#4B5260] transition hover:bg-[#141519]/[0.06] hover:text-[#141519] focus-visible:outline-2 focus-visible:outline-[#2546D8] aria-expanded:bg-[#141519]/[0.08] aria-expanded:text-[#141519]"
           >
             <Bell size={17} aria-hidden="true" />
           </button>
@@ -110,22 +110,22 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
             id={panelId}
             aria-label="What's new"
             hidden={!notificationsOpen}
-            className="absolute right-0 top-full z-30 mt-2 max-h-[min(50dvh,22rem)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-white/[0.08] bg-[#18181b] p-3 text-left shadow-xl"
+            className="absolute right-0 top-full z-30 mt-2 max-h-[min(50dvh,22rem)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain rounded-xl border border-[#141519]/12 bg-white p-3.5 text-left shadow-[0_16px_40px_rgba(20,21,25,0.12)]"
           >
-            <div className="divide-y divide-white/10">
+            <div className="divide-y divide-[#141519]/[0.08]">
               {updates.map((update) => (
                 <article key={update.title} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 py-2.5 first:pt-0 last:pb-0">
                   <div>
-                    <h2 className="text-sm font-medium leading-snug text-[#f4f4f5]">{update.title}</h2>
-                    <p className="mt-1 text-xs leading-relaxed text-[#a1a1aa]">{update.description}</p>
+                    <h2 className="text-sm font-semibold leading-snug text-[#141519]">{update.title}</h2>
+                    <p className="mt-1 text-xs leading-relaxed text-[#4B5260]">{update.description}</p>
                   </div>
-                  <ExternalLink size={14} aria-hidden="true" className="mt-1 text-[#a1a1aa]" />
+                  <ExternalLink size={14} aria-hidden="true" className="mt-1 text-[#666E7D]" />
                 </article>
               ))}
             </div>
           </section>
           <span
-            className="flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-white"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-[#141519]/10 bg-white px-3 text-xs font-semibold text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)]"
             title={
               isOffline
                 ? hasVerifiedBalance
@@ -134,7 +134,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
                 : undefined
             }
           >
-            <Zap size={13} className="fill-[#E7B84B] text-[#E7B84B]" />
+            <Zap size={13} className="fill-[#F59E0B] text-[#D97706]" />
             <span className="tabular-nums">
               {isAdmin ? "∞ Unlimited" : hasVerifiedBalance && typeof displayedBalance === "number"
                 ? displayedBalance.toLocaleString()
@@ -143,13 +143,13 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
             {isOffline && (
               <span
                 role="status"
-                className="rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                className="rounded-full border border-amber-600/30 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
               >
                 Offline
               </span>
             )}
           </span>
-          {isFree && <button onClick={onOpenUpgrade} className="h-8 rounded-md border border-white/[0.08] bg-[#242529] px-3 text-xs font-medium text-white hover:bg-[#2d2e32]">Add credits</button>}
+          {isFree && <button onClick={onOpenUpgrade} className="h-8 cursor-pointer rounded-full border border-[#141519]/12 bg-white px-3 text-xs font-semibold text-[#141519] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF]">Add credits</button>}
         </div>
       </div>
     </header>

@@ -164,19 +164,19 @@ export default function PreGenConfigModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 14 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="relative w-full max-w-lg bg-[#0C0D12] border border-white/10 rounded-2xl shadow-2xl p-5 sm:p-7 overflow-y-auto max-h-[92vh] z-10 font-sans"
+          className="relative w-full max-w-lg bg-white border border-[#141519]/10 rounded-2xl shadow-[0_32px_80px_rgba(20,21,25,0.28)] p-5 sm:p-7 overflow-y-auto max-h-[92vh] z-10 font-sans"
         >
           {/* Subtle Glow */}
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-72 h-72 bg-emerald-500/[0.09] rounded-full blur-3xl pointer-events-none" />
 
           {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-white/10">
+          <div className="flex items-center justify-between pb-4 border-b border-[#141519]/10">
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
-                <Sliders size={16} className="text-emerald-400" />
+              <h2 className="text-base sm:text-lg font-bold text-[#141519] tracking-tight flex items-center gap-2">
+                <Sliders size={16} className="text-emerald-600" />
                 Clip Settings
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-[#666E7D] mt-0.5">
                 Configure caption style, niche, and clip finishing options
               </p>
             </div>
@@ -184,7 +184,7 @@ export default function PreGenConfigModal({
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+              className="w-8 h-8 rounded-full bg-[#F6F3EC] hover:bg-[#EDE8DD] text-[#666E7D] hover:text-[#141519] flex items-center justify-center transition cursor-pointer"
               aria-label="Close modal"
             >
               <X size={15} />
@@ -195,23 +195,23 @@ export default function PreGenConfigModal({
           <div className="py-5 space-y-5">
             {/* 1. Niche Dropdown (No Emojis) */}
             <div className="space-y-1.5">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold flex items-center gap-1.5">
-                <Layers size={13} className="text-emerald-400" />
+              <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold flex items-center gap-1.5">
+                <Layers size={13} className="text-emerald-600" />
                 Content Niche
               </label>
               <div className="relative">
                 <select
                   value={template}
                   onChange={(e) => setTemplate(e.target.value as RecipeConfig["template"])}
-                  className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#13141B] border border-white/10 text-xs font-medium text-white shadow-lg shadow-black/40 hover:border-white/20 focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/50 outline-none transition cursor-pointer"
+                  className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-emerald-600/60 focus:ring-2 focus:ring-emerald-600/20 outline-none transition cursor-pointer"
                 >
                   {NICHE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value} className="bg-[#13141B] text-white py-1">
+                    <option key={opt.value} value={opt.value} className="bg-white text-[#141519] py-1">
                       {opt.label}
                     </option>
                   ))}
                 </select>
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
+                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
                   <ChevronDown size={14} />
                 </div>
               </div>
@@ -219,12 +219,12 @@ export default function PreGenConfigModal({
 
             {/* 1b. Number of Clips Selector */}
             <div className="space-y-1.5">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold flex items-center justify-between">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
-                  <Film size={13} className="text-emerald-400" />
+                  <Film size={13} className="text-emerald-600" />
                   Number of Clips
                 </span>
-                <span className="text-[10px] font-normal normal-case text-zinc-500">
+                <span className="text-[10px] font-normal normal-case text-[#666E7D]">
                   {totalCredits} credits total
                 </span>
               </label>
@@ -239,8 +239,8 @@ export default function PreGenConfigModal({
                       aria-pressed={isSelected}
                       className={`h-10 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                         isSelected
-                          ? "bg-emerald-500/15 border-emerald-500/60 text-emerald-300 shadow-lg shadow-emerald-500/10"
-                          : "bg-[#13141B] border-white/10 text-zinc-400 hover:border-white/20 hover:text-white"
+                          ? "bg-emerald-50 border-emerald-600/50 text-emerald-700 shadow-[0_1px_2px_rgba(5,150,105,0.12)]"
+                          : "bg-white border-[#141519]/10 text-[#4B5260] hover:border-[#141519]/20 hover:text-[#141519]"
                       }`}
                     >
                       {count} {count === 1 ? "Clip" : "Clips"}
@@ -253,30 +253,30 @@ export default function PreGenConfigModal({
             {/* 2. Captions: Style Preset & Language Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold flex items-center gap-1.5">
-                  <Type size={13} className="text-cyan-400" />
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold flex items-center gap-1.5">
+                  <Type size={13} className="text-cyan-600" />
                   Caption Style
                 </label>
                 <div className="relative">
                   <select
                     value={captionPreset}
                     onChange={(e) => setCaptionPreset(e.target.value as "impact" | "stack" | "hookcard")}
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#13141B] border border-white/10 text-xs font-medium text-white shadow-lg shadow-black/40 hover:border-white/20 focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/50 outline-none transition cursor-pointer"
+                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-emerald-600/60 focus:ring-2 focus:ring-emerald-600/20 outline-none transition cursor-pointer"
                   >
                     {CAPTION_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-[#13141B] text-white py-1">
+                      <option key={p.id} value={p.id} className="bg-white text-[#141519] py-1">
                         {p.label}
                       </option>
                     ))}
                   </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
                     <ChevronDown size={14} />
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold">
                   Captions Language
                 </label>
                 <div className="relative">
@@ -286,15 +286,15 @@ export default function PreGenConfigModal({
                     onChange={(e) =>
                       setCaptionLanguage(e.target.value as "en" | "hi" | "hinglish" | "ur")
                     }
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#13141B] border border-white/10 text-xs font-medium text-white shadow-lg shadow-black/40 hover:border-white/20 focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/50 outline-none transition cursor-pointer"
+                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-emerald-600/60 focus:ring-2 focus:ring-emerald-600/20 outline-none transition cursor-pointer"
                   >
                     {CAPTION_LANGUAGES.map((lang) => (
-                      <option key={lang.value} value={lang.value} className="bg-[#13141B] text-white py-1">
+                      <option key={lang.value} value={lang.value} className="bg-white text-[#141519] py-1">
                         {lang.label}
                       </option>
                     ))}
                   </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
                     <ChevronDown size={14} />
                   </div>
                 </div>
@@ -305,7 +305,7 @@ export default function PreGenConfigModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {/* Position */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold">
                   Caption Position
                 </label>
                 <div className="relative">
@@ -314,15 +314,15 @@ export default function PreGenConfigModal({
                     onChange={(e) =>
                       setCaptionPosition(e.target.value as "auto" | "lower" | "middle" | "upper")
                     }
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#13141B] border border-white/10 text-xs font-medium text-white shadow-lg shadow-black/40 hover:border-white/20 focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/50 outline-none transition cursor-pointer"
+                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-emerald-600/60 focus:ring-2 focus:ring-emerald-600/20 outline-none transition cursor-pointer"
                   >
                     {POSITION_OPTIONS.map((pos) => (
-                      <option key={pos.value} value={pos.value} className="bg-[#13141B] text-white py-1">
+                      <option key={pos.value} value={pos.value} className="bg-white text-[#141519] py-1">
                         {pos.label}
                       </option>
                     ))}
                   </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
                     <ChevronDown size={14} />
                   </div>
                 </div>
@@ -330,10 +330,10 @@ export default function PreGenConfigModal({
 
               {/* Accent Color Swatches */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold">
                   Accent Color
                 </label>
-                <div className="h-11 px-3 rounded-xl bg-[#13141B] border border-white/10 flex items-center justify-between shadow-lg shadow-black/40">
+                <div className="h-11 px-3 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between">
                   {ACCENT_COLORS.map((color) => {
                     const isSelected = colorway === color.name;
                     return (
@@ -343,7 +343,7 @@ export default function PreGenConfigModal({
                         onClick={() => setColorway(color.name)}
                         title={color.label}
                         className={`w-6 h-6 rounded-full transition-transform cursor-pointer relative flex items-center justify-center ${
-                          isSelected ? "scale-115 ring-2 ring-white ring-offset-2 ring-offset-[#13141B]" : "hover:scale-105 opacity-80"
+                          isSelected ? "scale-115 ring-2 ring-[#141519] ring-offset-2 ring-offset-[#FAF8F3]" : "hover:scale-105 opacity-80"
                         }`}
                         style={{ backgroundColor: color.hex }}
                       >
@@ -357,21 +357,21 @@ export default function PreGenConfigModal({
 
             {/* 4. AI Polish, Finishing & End Screen */}
             <div className="pt-2 space-y-3">
-              <label className="text-[11px] font-mono uppercase tracking-wider text-zinc-400 font-semibold flex items-center gap-1.5">
-                <Film size={13} className="text-amber-400" />
+              <label className="text-[11px] font-mono uppercase tracking-wider text-[#4B5260] font-semibold flex items-center gap-1.5">
+                <Film size={13} className="text-amber-600" />
                 AI Editing, Finishing &amp; End Screen
               </label>
 
               {/* Optional +50 credits/clip AI Motion & Director Polish */}
-              <div className="p-3.5 rounded-xl bg-[#13141B] border border-white/10 flex items-center justify-between gap-3 shadow-lg shadow-black/40">
+              <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#141519]">
                     <span>AI Motion &amp; Director Polish</span>
-                    <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-mono text-emerald-300">
+                    <span className="rounded-full bg-emerald-50 border border-emerald-600/25 px-2 py-0.5 text-[10px] font-mono font-semibold text-emerald-700">
                       +50 credits/clip
                     </span>
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                  <div className="text-[11px] text-[#666E7D] mt-0.5 leading-snug">
                     +50 credits/clip for AI motion &amp; director polish (kinetic headlines, punch-ins, and HyperFrames pacing)
                   </div>
                 </div>
@@ -382,7 +382,7 @@ export default function PreGenConfigModal({
                   aria-checked={enableEditing}
                   onClick={() => setEnableEditing(!enableEditing)}
                   className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                    enableEditing ? "bg-emerald-500" : "bg-white/15"
+                    enableEditing ? "bg-emerald-600" : "bg-[#D6D0C2]"
                   }`}
                 >
                   <div
@@ -394,12 +394,12 @@ export default function PreGenConfigModal({
               </div>
 
               {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
-              <div className="p-3.5 rounded-xl bg-[#13141B] border border-white/10 flex items-center justify-between gap-3 shadow-lg shadow-black/40">
+              <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-[#141519]">
                     Add Blurred Thumbnail Outro (End Screen)
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                  <div className="text-[11px] text-[#666E7D] mt-0.5 leading-snug">
                     Append a 4-second blurred thumbnail card with audio tail to tease full video
                   </div>
                 </div>
@@ -409,7 +409,7 @@ export default function PreGenConfigModal({
                   aria-checked={includeThumbnailOutro}
                   onClick={() => setIncludeThumbnailOutro(!includeThumbnailOutro)}
                   className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                    includeThumbnailOutro ? "bg-emerald-500" : "bg-white/15"
+                    includeThumbnailOutro ? "bg-emerald-600" : "bg-[#D6D0C2]"
                   }`}
                 >
                   <div
@@ -421,12 +421,12 @@ export default function PreGenConfigModal({
               </div>
 
               {/* Natural Scene Ending (+5s Tail Buffer) */}
-              <div className="p-3.5 rounded-xl bg-[#13141B] border border-white/10 flex items-center justify-between gap-3 shadow-lg shadow-black/40">
+              <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-[#141519]">
                     Natural Scene Ending (+5s Tail Buffer)
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                  <div className="text-[11px] text-[#666E7D] mt-0.5 leading-snug">
                     Avoid abrupt cutoffs by extending 5 seconds past the last sentence boundary
                   </div>
                 </div>
@@ -436,7 +436,7 @@ export default function PreGenConfigModal({
                   aria-checked={includeNaturalTail}
                   onClick={() => setIncludeNaturalTail(!includeNaturalTail)}
                   className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                    includeNaturalTail ? "bg-emerald-500" : "bg-white/15"
+                    includeNaturalTail ? "bg-emerald-600" : "bg-[#D6D0C2]"
                   }`}
                 >
                   <div
@@ -450,17 +450,17 @@ export default function PreGenConfigModal({
           </div>
 
           {/* Footer with "Clip Now" Green Button */}
-          <div className="pt-4 border-t border-white/10 space-y-3">
+          <div className="pt-4 border-t border-[#141519]/10 space-y-3">
             <button
               type="button"
               onClick={handleStart}
-              className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-black font-extrabold text-sm sm:text-base tracking-wide transition-all shadow-[0_0_25px_rgba(16,185,129,0.35)] hover:shadow-[0_0_35px_rgba(16,185,129,0.5)] flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold text-sm sm:text-base tracking-wide transition-all shadow-[0_10px_24px_rgba(5,150,105,0.28)] hover:shadow-[0_14px_30px_rgba(5,150,105,0.36)] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Zap size={16} className="fill-black text-black" />
+              <Zap size={16} className="fill-white text-white" />
               <span>Clip Now</span>
             </button>
 
-            <div className="flex items-center justify-between text-[11px] text-zinc-500 font-mono px-1">
+            <div className="flex items-center justify-between text-[11px] text-[#666E7D] font-mono px-1">
               <span>
                 {totalCredits} credits ({clipCount} × {creditsPerClip}
                 {enableEditing ? " incl. +50 AI polish" : ""})

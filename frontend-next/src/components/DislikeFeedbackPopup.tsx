@@ -117,10 +117,10 @@ export default function DislikeFeedbackPopup({
         exit={{ opacity: 0, y: 10, scale: 0.95 }}
         transition={{ duration: 0.18, ease: "easeOut" }}
         onClick={(e) => e.stopPropagation()}
-        className="absolute z-50 left-0 top-12 w-80 sm:w-96 bg-[#16161a] border border-white/15 rounded-xl shadow-[0_12px_40px_rgba(0,0,0,0.85)] text-white font-sans p-4 select-none backdrop-blur-md"
+        className="absolute z-50 left-0 top-12 w-80 sm:w-96 bg-white border border-[#141519]/12 rounded-xl shadow-[0_18px_48px_rgba(20,21,25,0.18)] text-[#141519] font-sans p-4 select-none backdrop-blur-md"
       >
         {/* Countdown Bar */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-white/10 rounded-t-xl overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-[#EDE8DD] rounded-t-xl overflow-hidden">
           <motion.div
             className={`h-full transition-all duration-100 ${
               isTyping ? "bg-amber-400" : "bg-emerald-500"
@@ -130,15 +130,15 @@ export default function DislikeFeedbackPopup({
         </div>
 
         {/* Header */}
-        <div className="flex items-center justify-between pb-2 mb-3 border-b border-white/10">
+        <div className="flex items-center justify-between pb-2 mb-3 border-b border-[#141519]/10">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-zinc-100">Why didn't this clip work?</span>
+            <span className="text-sm font-semibold text-[#141519]">Why didn't this clip work?</span>
             {isTyping ? (
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-600/20">
                 Timer Paused
               </span>
             ) : (
-              <span className="text-[11px] font-mono text-zinc-400">
+              <span className="text-[11px] font-mono text-[#666E7D]">
                 {Math.ceil(timeLeftMs / 1000)}s
               </span>
             )}
@@ -149,7 +149,7 @@ export default function DislikeFeedbackPopup({
               onSubmit({ reason_codes: [] });
               onClose();
             }}
-            className="p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition"
+            className="p-1 rounded-md text-[#666E7D] hover:text-[#141519] hover:bg-[#141519]/[0.06] transition"
             title="Dismiss popup"
           >
             <X className="w-3.5 h-3.5" />
@@ -167,11 +167,11 @@ export default function DislikeFeedbackPopup({
                 onClick={() => toggleReason(opt.id)}
                 className={`text-xs px-2.5 py-1.5 rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
                   isSelected
-                    ? "bg-emerald-500/20 border-emerald-500/60 text-emerald-300 font-medium shadow-[0_0_8px_rgba(16,185,129,0.2)]"
-                    : "bg-white/5 border-white/10 text-zinc-300 hover:border-white/25 hover:text-white"
+                    ? "bg-emerald-50 border-emerald-600/50 text-emerald-700 font-medium shadow-[0_1px_2px_rgba(5,150,105,0.12)]"
+                    : "bg-white border-[#141519]/10 text-[#4B5260] hover:border-[#141519]/25 hover:text-[#141519]"
                 }`}
               >
-                {isSelected && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                {isSelected && <Check className="w-3 h-3 text-emerald-600 shrink-0" />}
                 <span>{opt.label}</span>
               </button>
             );
@@ -193,9 +193,9 @@ export default function DislikeFeedbackPopup({
                 onFocus={() => setIsTyping(true)}
                 onBlur={() => setIsTyping(false)}
                 rows={2}
-                className="w-full text-xs bg-black/50 border border-white/20 focus:border-emerald-500 rounded-lg p-2 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none transition"
+                className="w-full text-xs bg-white border border-[#141519]/12 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15 rounded-lg p-2 text-[#141519] placeholder:text-[#8A919E] focus:outline-none resize-none transition"
               />
-              <span className="absolute bottom-1.5 right-2 text-[10px] font-mono text-zinc-500">
+              <span className="absolute bottom-1.5 right-2 text-[10px] font-mono text-[#8A919E]">
                 {otherText.length}/280
               </span>
             </div>
@@ -204,11 +204,11 @@ export default function DislikeFeedbackPopup({
 
         {/* Submit Button (saves immediately on tap) */}
         <div className="flex items-center justify-between pt-1">
-          <span className="text-[10px] text-zinc-500">Auto-saves on timeout</span>
+          <span className="text-[10px] text-[#8A919E]">Auto-saves on timeout</span>
           <button
             type="button"
             onClick={handleManualSubmit}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition cursor-pointer shadow-sm flex items-center gap-1"
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition cursor-pointer shadow-sm flex items-center gap-1"
           >
             <span>Submit</span>
           </button>
