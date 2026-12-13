@@ -79,7 +79,7 @@ const photos = ["purple-hoodie", "lime-blazer", "orange-visor"].map(
 const stamp = (t: number) =>
   Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
 
-function PersonalizationVideo() {
+function LoopVideo({ src, poster, label }: { src: string; poster: string; label: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const pausedByUser = useRef(false);
   const [playing, setPlaying] = useState(false);
@@ -126,9 +126,9 @@ function PersonalizationVideo() {
       <video
         ref={ref}
         className={s.personalization}
-        src="/videos/personalized.mp4?v=2"
-        poster="/videos/personalized.jpg?v=2"
-        aria-label="Over a year, RelatiV learns from three short reaction clips and picks a similar moment."
+        src={src}
+        poster={poster}
+        aria-label={label}
         muted
         playsInline
         disablePictureInPicture
@@ -150,8 +150,25 @@ function PersonalizationVideo() {
 }
 
 function Demo({ index, active = true }: { index: number; active?: boolean }) {
-  if (index === 0) return active ? <PersonalizationVideo /> : null;
-  return <InteractiveDemo index={index === 1 ? 1 : 2} active={active} />;
+  if (index === 0) {
+    return active ? (
+      <LoopVideo
+        src="/videos/personalized.mp4?v=2"
+        poster="/videos/personalized.jpg?v=2"
+        label="Over a year, RelatiV learns from three short reaction clips and picks a similar moment."
+      />
+    ) : null;
+  }
+  if (index === 1) {
+    return active ? (
+      <LoopVideo
+        src="/videos/relativ-reframe-card.mp4"
+        poster="/videos/relativ-reframe-card-poster.jpg"
+        label="Trim, reframe and caption: RelatiV cuts the best moment, narrows the crop to 9:16 and syncs captions."
+      />
+    ) : null;
+  }
+  return <InteractiveDemo index={2} active={active} />;
 }
 
 function InteractiveDemo({ index, active }: { index: 1 | 2; active: boolean }) {
