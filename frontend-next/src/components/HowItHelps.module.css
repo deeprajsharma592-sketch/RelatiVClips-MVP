@@ -54,9 +54,6 @@
 .carousel {
   min-width: 0;
 }
-.pagination {
-  display: none;
-}
 .desktop,
 .rail {
   position: sticky;
@@ -149,53 +146,43 @@
     display: block;
     max-width: 540px;
   }
-  .pagination {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    margin: 6px auto 12px;
-  }
-  .pagination button {
-    display: grid;
-    place-items: center;
-    width: 42px;
-    height: 40px;
-    color: #2446d8;
-    cursor: pointer;
-  }
-  .pagination button:not(:last-child)::before {
-    content: "";
-    width: 34px;
-    height: 4px;
-    border-radius: 4px;
-    background: #ccd2e2;
-  }
-  .pagination button[aria-current]::before {
-    background: currentColor;
-  }
-  .pagination button:focus-visible {
-    outline: 2px solid currentColor;
-    border-radius: 8px;
-  }
   .viewport {
     overflow: hidden;
     margin-inline: max(-6vw, -36px);
+    padding-block: 8px 22px;
   }
   .slides {
     display: flex;
-    align-items: flex-start;
-    gap: 16px;
+    align-items: stretch;
     touch-action: pan-y pinch-zoom;
+    user-select: none;
+    -webkit-touch-callout: none;
   }
   .step {
     flex: 0 0 74%;
-    min-width: 0;
-    min-height: auto;
     justify-content: flex-start;
-    padding-bottom: 4px;
+    margin-right: 16px;
+    min-width: 0;
+    padding: 10px 10px 18px;
+    border: 1px solid #d9dce5;
+    border-radius: 22px;
+    background: #fff;
+    box-shadow: 0 5px 14px #17234a12;
   }
-  .slides .step > * {
+  .step > :not(.mobile) {
+    margin-inline: 6px;
+    max-width: calc(100% - 12px);
+  }
+  .step > * {
     flex-shrink: 0;
+  }
+  .slides .stage.mobile {
+    order: -1;
+    aspect-ratio: 1.14;
+    border-radius: 14px;
+  }
+  .slides .mobile .personalization {
+    object-fit: contain;
   }
   .rail,
   .desktop {
@@ -204,7 +191,6 @@
   .mobile {
     position: relative;
     display: grid;
-    margin-top: 28px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -265,7 +251,6 @@
   }
 
   .mobile {
-    order: -1;
     margin: 0 0 16px;
   }
 }
@@ -333,19 +318,29 @@
 }
 @media (max-width: 800px), (max-height: 580px) {
   .step h3 {
+    min-height: 27cqw;
     margin: 10px 0 14px;
   }
   .step h4 {
-    font-size: clamp(16px, 5.5cqw, 19px);
+    font-size: clamp(14px, 5.8cqw, 19px);
     margin-bottom: 6px;
   }
   .step p {
     font-size: clamp(14px, 5cqw, 16px);
   }
-  .step a:not(.source) {
-    margin-top: 16px;
+  .step > a:last-of-type {
+    margin-top: auto;
     padding: 11px 21px;
     font-size: 15px;
+  }
+  .step p, .step a.source {
+    margin-bottom: 16px;
+  }
+  .step a.source {
+    margin-top: 0;
+  }
+  .citation {
+    display: none;
   }
 }
 @media (min-width: 801px) and (min-height: 581px) {

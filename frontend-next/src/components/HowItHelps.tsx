@@ -300,28 +300,43 @@ export default function HowItHelps() {
   const [viewport, carousel] = useEmblaCarousel({
     active: false,
     loop: true,
+    dragFree: true,
     align: "center",
     breakpoints: {
       [compactLayout]: { active: true },
       "(prefers-reduced-motion: reduce)": { duration: 0 },
     },
-  }, [AutoScroll({ speed: 1.05, startDelay: 0, playOnInit: false })]);
+  }, [AutoScroll({ speed: 1.05, startDelay: 0, playOnInit: false, stopOnFocusIn: false })]);
   const [slide, setSlide] = useState<number | null>(null);
-  const [paused, setPaused] = useState(false);
-  const [inView, setInView] = useState(false);
-  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     if (!carousel) return;
     const compact = matchMedia(compactLayout);
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => setSlide(compact.matches ? carousel.selectedScrollSnap() : null);
-    const syncMotion = () => setPaused(motion.matches);
-    const hold = () => setDragging(true);
-    const release = () => setDragging(false);
-    const observer = new IntersectionObserver(
-      ([entry]) => setInView(entry.isIntersecting),
-    );
+    let holding = false;
+    let visible = false;
+    const syncPlayback = () => {
+      if (!compact.matches) return;
+      const autoScroll = carousel.plugins().autoScroll;
+      if (holding || !visible || document.hidden || motion.matches) {
+        autoScroll.stop();
+      } else {
+        autoScroll.play();
+      }
+    };
+    const hold = () => {
+      holding = true;
+      syncPlayback();
+    };
+    const release = () => {
+      holding = false;
+      syncPlayback();
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      syncPlayback();
+    });
     observer.observe(carousel.rootNode());
     carousel
       .on("select", sync)
@@ -329,9 +344,10 @@ export default function HowItHelps() {
       .on("pointerDown", hold)
       .on("pointerUp", release)
       .on("reInit", release);
-    motion.addEventListener("change", syncMotion);
+    motion.addEventListener("change", syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
+    window.addEventListener("blur", release);
     sync();
-    syncMotion();
     return () => {
       observer.disconnect();
       carousel
@@ -340,30 +356,11 @@ export default function HowItHelps() {
         .off("pointerDown", hold)
         .off("pointerUp", release)
         .off("reInit", release);
-      motion.removeEventListener("change", syncMotion);
+      motion.removeEventListener("change", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
+      window.removeEventListener("blur", release);
     };
   }, [carousel]);
-
-  useEffect(() => {
-    if (!carousel) return;
-    const syncPlayback = () => {
-      const autoScroll = carousel.plugins()?.autoScroll;
-      if (!autoScroll) return;
-      if (paused || dragging || !inView || document.hidden) {
-        autoScroll.stop();
-      } else {
-        autoScroll.play();
-      }
-    };
-    syncPlayback();
-    carousel.on("reInit", syncPlayback);
-    document.addEventListener("visibilitychange", syncPlayback);
-    return () => {
-      carousel.off("reInit", syncPlayback);
-      document.removeEventListener("visibilitychange", syncPlayback);
-    };
-  }, [carousel, paused, dragging, inView]);
-
 
   useEffect(() => {
     // Use the article closest to the viewport centre, even when their heights differ.
@@ -406,49 +403,13 @@ export default function HowItHelps() {
           ))}
         </nav>
         <div className={s.carousel}>
-          <div className={s.pagination} role="group" aria-label="How it helps slides">
-            {steps.map(({ head, end }, i) => (
-              <button
-                key={head}
-                type="button"
-                aria-label={head + " " + end}
-                aria-current={(slide ?? 0) === i ? "step" : undefined}
-                onClick={() => {
-                  carousel?.plugins()?.autoScroll?.stop();
-                  setPaused(true);
-                  carousel?.scrollTo(i);
-                }}
-              />
-            ))}
-            <button
-              type="button"
-              aria-label={paused ? "Start automatic slides" : "Pause automatic slides"}
-              onClick={() => {
-                if (!paused && carousel) {
-                  carousel.plugins().autoScroll.stop();
-                  carousel.scrollTo(carousel.selectedScrollSnap());
-                }
-                setPaused(!paused);
-              }}
-            >
-              {paused ? <Play size={15} /> : <Pause size={15} />}
-            </button>
-          </div>
-          <div
-            ref={viewport}
-            className={s.viewport}
-            onFocusCapture={() => setPaused(true)}
-            onClickCapture={(event) => {
-              if ((event.target as Element).closest("button")) setPaused(true);
-            }}
-          >
+          <div ref={viewport} className={s.viewport}>
             <div ref={track} className={s.slides}>
               {steps.map(({ icon: Icon, head, end, sub, copy }, i) => (
                 <article
                   key={head}
                   className={s.step}
                   id={`helps-${i}`}
-                  inert={slide !== null && slide !== i}
                 >
                   <div className={s.label}>
                     <Icon size={19} />0{i + 1} / 03
@@ -465,8 +426,8 @@ export default function HowItHelps() {
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      ClippedIn reported 13M views across 160 clips in one paid 2026
-                      campaign. Read the case study ↗
+                      <span className={s.citation}>ClippedIn reported 13M views across 160 clips in one paid 2026 campaign. </span>
+                      Read the case study ↗
                     </a>
                   )}
                   <Link href="/dashboard">Open Studio</Link>
