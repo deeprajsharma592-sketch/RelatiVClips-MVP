@@ -21,6 +21,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database.models import ScheduledPostModel, SocialAccountModel, UserModel
 from ..database.session import get_session
+from ..services.social_platforms.base import SocialPlatformError
+from ..services.social_platforms.facebook import (
+    fetch_account_info as fetch_facebook_account_info,
+)
+from ..services.social_platforms.linkedin import (
+    fetch_account_info as fetch_linkedin_account_info,
+)
+from ..services.social_platforms.tiktok import (
+    fetch_account_info as fetch_tiktok_account_info,
+)
 from ..services.social_publishing import (
     GOOGLE_TOKEN_URL,
     YOUTUBE_SCOPES,
@@ -42,6 +52,11 @@ from .auth_router import get_current_user
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/socials", tags=["socials"])
+
+OAUTH_PLATFORMS = {"youtube", "instagram"}
+TOKEN_PLATFORMS = {"tiktok", "linkedin", "facebook"}
+LIVE_PLATFORMS = OAUTH_PLATFORMS | TOKEN_PLATFORMS
+
 
 def _oauth_state_secret(platform: str) -> str:
     if platform == "youtube":
@@ -184,6 +199,9 @@ async def get_connected_accounts(
         "oauth_available": {
             "youtube": bool(google_id and google_sec),
             "instagram": bool(meta_id and meta_sec),
+            "tiktok": False,
+            "linkedin": False,
+            "facebook": False,
         },
     }
 
@@ -197,7 +215,7 @@ async def start_oauth(
     plat = platform.lower().strip()
     base_url = (os.getenv("PUBLIC_API_URL") or str(request.base_url)).rstrip("/")
     redirect_uri = f"{base_url}/api/v1/socials/oauth/{plat}/callback"
-    if plat not in {"youtube", "instagram"}:
+    if plat not in OAUTH_PLATFORMS:
         raise HTTPException(status_code=400, detail=f"Unsupported OAuth platform: {plat}")
     if plat == "youtube" and not all(_google_oauth_creds()):
         raise HTTPException(status_code=503, detail="YouTube connections are currently unavailable.")
@@ -312,22 +330,47 @@ async def connect_account(
     session: AsyncSession = Depends(get_session),
 ) -> Dict[str, Any]:
     plat = req.platform.lower().strip()
-    if plat not in {"youtube", "instagram"}:
-        raise HTTPException(status_code=400, detail="Only YouTube and Instagram connections are supported.")
+    if plat not in LIVE_PLATFORMS:
+        raise HTTPException(
+            status_code=400,
+            detail="Connect YouTube, Instagram, TikTok, LinkedIn, or Facebook.",
+        )
+
+    access_token = (req.access_token or "").strip()
+    channel_id = (req.channel_id or "").strip() or None
+    if plat in TOKEN_PLATFORMS and not access_token:
+        raise HTTPException(status_code=400, detail=f"A {plat.title()} access token is required.")
+    if plat == "facebook" and not channel_id:
+        raise HTTPException(status_code=400, detail="A Facebook Page ID is required.")
 
     try:
         if plat == "youtube":
             info = await fetch_youtube_channel_info(
                 api_key=(req.api_key or "").strip() or None,
-                access_token=(req.access_token or "").strip() or None,
-                channel_identifier=(req.channel_id or "").strip() or None,
+                access_token=access_token or None,
+                channel_identifier=channel_id,
+            )
+        elif plat == "instagram":
+            info = await fetch_instagram_account_info(
+                access_token=access_token,
+                ig_user_id=channel_id,
+            )
+        elif plat == "tiktok":
+            info = await fetch_tiktok_account_info(
+                access_token=access_token,
+                account_id=channel_id,
+            )
+        elif plat == "linkedin":
+            info = await fetch_linkedin_account_info(
+                access_token=access_token,
+                account_id=channel_id,
             )
         else:
-            info = await fetch_instagram_account_info(
-                access_token=(req.access_token or "").strip(),
-                ig_user_id=(req.channel_id or "").strip() or None,
+            info = await fetch_facebook_account_info(
+                access_token=access_token,
+                account_id=channel_id,
             )
-    except ValueError as exc:
+    except (ValueError, SocialPlatformError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     acc = await _upsert_social_account(
@@ -406,17 +449,37 @@ async def refresh_account(
                 access_token=acc.access_token or "",
                 ig_user_id=acc.platform_account_id,
             )
+        elif acc.platform == "tiktok":
+            info = await fetch_tiktok_account_info(
+                access_token=acc.access_token or "",
+                account_id=acc.platform_account_id,
+            )
+        elif acc.platform == "linkedin":
+            info = await fetch_linkedin_account_info(
+                access_token=acc.access_token or "",
+                account_id=acc.platform_account_id,
+            )
+        elif acc.platform == "facebook":
+            info = await fetch_facebook_account_info(
+                access_token=acc.access_token or "",
+                account_id=acc.platform_account_id,
+            )
         else:
             return {"success": True, "account": _serialize_account(acc)}
-    except ValueError as exc:
+    except (ValueError, SocialPlatformError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    extra = info.get("extra_metadata") if isinstance(info.get("extra_metadata"), dict) else {}
     acc.account_name = info.get("account_name") or acc.account_name
     acc.account_handle = info.get("account_handle") or acc.account_handle
     acc.avatar_url = info.get("avatar_url") or acc.avatar_url
     acc.followers_text = info.get("followers_text") or acc.followers_text
     acc.platform_account_id = info.get("platform_account_id") or acc.platform_account_id
-    acc.extra_metadata = {**(acc.extra_metadata or {}), **{k: v for k, v in info.items() if k != "avatar_url"}}
+    acc.extra_metadata = {
+        **(acc.extra_metadata or {}),
+        **{k: v for k, v in info.items() if k not in {"avatar_url", "extra_metadata"}},
+        **extra,
+    }
     acc.updated_at = utc_now_naive()
     await session.commit()
     await session.refresh(acc)
@@ -473,9 +536,9 @@ async def create_scheduled_post(
     user: UserModel = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Dict[str, Any]:
-    platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in {"youtube", "instagram"}]
+    platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in LIVE_PLATFORMS]
     if not platforms:
-        raise HTTPException(status_code=400, detail="Select at least one target platform (YouTube or Instagram).")
+        raise HTTPException(status_code=400, detail="Select at least one target platform.")
 
     connected = (
         await session.execute(
@@ -561,7 +624,7 @@ async def update_scheduled_post(
     if req.hashtags is not None:
         post.hashtags = req.hashtags.strip() or None
     if req.platforms is not None:
-        post.platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in {"youtube", "instagram"}]
+        post.platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in LIVE_PLATFORMS]
     if req.scheduled_at is not None:
         try:
             dt = datetime.fromisoformat(req.scheduled_at.replace("Z", "+00:00"))
@@ -749,6 +812,10 @@ async def get_analytics(
                 dt = d["date"]
                 cur = daily_map.setdefault(dt, {"date": dt, "views": 0, "watch_time_minutes": 0.0})
                 cur["views"] += int(d.get("views") or 0)
+        elif acc.platform in TOKEN_PLATFORMS:
+            notes.append(
+                f"{acc.platform.title()} publishing is connected; analytics for this platform is not available yet."
+            )
 
     all_videos.sort(key=lambda v: v.get("views") or 0, reverse=True)
     daily_series = sorted(daily_map.values(), key=lambda x: x["date"])
@@ -792,7 +859,11 @@ async def _upsert_social_account(
         )
     ).scalar_one_or_none()
 
-    meta = {k: v for k, v in info.items() if k != "avatar_url"}
+    extra = info.get("extra_metadata") if isinstance(info.get("extra_metadata"), dict) else {}
+    meta = {
+        **{k: v for k, v in info.items() if k not in {"avatar_url", "extra_metadata"}},
+        **extra,
+    }
     if existing:
         existing.platform_account_id = info.get("platform_account_id") or existing.platform_account_id
         existing.account_name = info.get("account_name") or existing.account_name

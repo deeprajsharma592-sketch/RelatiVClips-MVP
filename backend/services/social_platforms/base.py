@@ -29,6 +29,19 @@ def account_info(
     }
 
 
+def format_compact_count(value: Any, suffix: str = "") -> str:
+    """Format followers/page counts without importing the publishing service."""
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return f"0{suffix}"
+    if number >= 1_000_000:
+        return f"{number / 1_000_000:.1f}M{suffix}"
+    if number >= 1_000:
+        return f"{number / 1_000:.1f}K{suffix}"
+    return f"{number}{suffix}"
+
+
 def published_result(
     *,
     post_id: str,

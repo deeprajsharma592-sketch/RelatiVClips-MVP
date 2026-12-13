@@ -26,7 +26,29 @@ import {
   publishScheduledPostNow,
   updateScheduledPost,
 } from "@/lib/socials";
-import { InstagramIcon, YoutubeIcon } from "./SocialAccountsView";
+import { PlatformMark } from "./SocialAccountsView";
+
+const SOCIAL_PLATFORM_OPTIONS: Array<{
+  id: SocialPlatform;
+  label: string;
+  shortLabel: string;
+  accentClass: string;
+}> = [
+  { id: "youtube", label: "YouTube Shorts", shortLabel: "Shorts", accentClass: "bg-red-600 text-white" },
+  {
+    id: "instagram",
+    label: "Instagram Reels",
+    shortLabel: "Reels",
+    accentClass: "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white",
+  },
+  { id: "tiktok", label: "TikTok", shortLabel: "TikTok", accentClass: "bg-[#010101] text-white" },
+  { id: "linkedin", label: "LinkedIn", shortLabel: "LinkedIn", accentClass: "bg-[#0A66C2] text-white" },
+  { id: "facebook", label: "Facebook Reels", shortLabel: "Facebook", accentClass: "bg-[#1877F2] text-white" },
+];
+
+const CALENDAR_PLATFORMS = new Set<SocialPlatform>(
+  SOCIAL_PLATFORM_OPTIONS.map((platform) => platform.id),
+);
 
 const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -91,7 +113,7 @@ export default function CalendarView({
       setTargetPlatforms(
         accList
           .map((a) => a.platform)
-          .filter((p): p is SocialPlatform => p === "youtube" || p === "instagram")
+          .filter((p): p is SocialPlatform => CALENDAR_PLATFORMS.has(p)),
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load calendar.");
@@ -128,9 +150,7 @@ export default function CalendarView({
     return map;
   }, [posts]);
 
-  const ytAccount = accounts.find((a) => a.platform === "youtube");
-  const igAccount = accounts.find((a) => a.platform === "instagram");
-  const anyConnected = Boolean(ytAccount || igAccount);
+  const anyConnected = accounts.length > 0;
 
   const move = (amount: number) =>
     setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + amount, 1));
@@ -170,7 +190,7 @@ export default function CalendarView({
       return;
     }
     if (targetPlatforms.length === 0) {
-      setModalError("Select at least one connected platform (YouTube or Instagram).");
+      setModalError("Select at least one connected platform.");
       return;
     }
     const iso = new Date(`${scheduleDate}T${scheduleTime}:00`).toISOString();
@@ -259,35 +279,20 @@ export default function CalendarView({
             Publishing calendar
           </h1>
           <p className="mt-1 text-xs text-[#666E7D]">
-            Schedule and auto-publish clips to your connected YouTube and Instagram accounts.
+            Schedule and auto-publish clips to your connected social accounts.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!ytAccount && (
-            <button
-              type="button"
-              onClick={onOpenSocials}
-              className="flex h-9 items-center gap-2 rounded-md border border-rose-600/25 bg-rose-50 px-3 text-xs font-medium text-rose-800 hover:bg-rose-100 cursor-pointer"
-            >
-              <YoutubeIcon className="w-3.5 h-3.5 text-rose-600" />
-              <span>Connect YouTube Auto-Upload</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={onOpenSocials}
             className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
           >
             <span
-              className={`h-2 w-2 rounded-full ${ytAccount ? "bg-emerald-500" : "bg-[#C9C2B4]"}`}
+              className={`h-2 w-2 rounded-full ${anyConnected ? "bg-emerald-500" : "bg-[#C9C2B4]"}`}
             />
-            <span>YouTube</span>
-            <span
-              className={`ml-1 h-2 w-2 rounded-full ${igAccount ? "bg-emerald-500" : "bg-[#C9C2B4]"}`}
-            />
-            <span>Instagram</span>
+            <span>{anyConnected ? `${accounts.length} connected` : "No accounts connected"}</span>
           </button>
 
           <button
@@ -301,13 +306,13 @@ export default function CalendarView({
         </div>
       </div>
 
-      {/* Auto-upload prompt when YouTube is not connected */}
-      {!loading && !ytAccount && (
-        <div className="flex flex-col gap-3 rounded-xl border border-rose-600/20 bg-rose-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5 text-xs font-medium text-rose-800">
-            <YoutubeIcon className="w-4 h-4 shrink-0 text-rose-600" />
+      {/* Prompt when no account is connected */}
+      {!loading && !anyConnected && (
+        <div className="flex flex-col gap-3 rounded-xl border border-[#2546D8]/20 bg-[#F5F7FF] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5 text-xs font-medium text-[#2546D8]">
+            <span className="h-2 w-2 rounded-full bg-[#2546D8]" />
             <span>
-              Connect YouTube to auto-upload and schedule clips directly as YouTube Shorts.
+              Connect a social account to schedule and auto-publish clips.
             </span>
           </div>
           <button
@@ -315,7 +320,7 @@ export default function CalendarView({
             onClick={onOpenSocials}
             className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
           >
-            Connect Auto-Upload
+            Connect an account
           </button>
         </div>
       )}
@@ -480,61 +485,42 @@ export default function CalendarView({
                   Platforms
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={!ytAccount}
-                    onClick={() => togglePlatform("youtube")}
-                    className={`flex items-center justify-between rounded-lg border p-2.5 text-left text-xs transition ${
-                      !ytAccount
-                        ? "border-[#141519]/[0.07] bg-[#FAF8F3] text-[#A8AEB9] cursor-not-allowed"
-                        : targetPlatforms.includes("youtube")
-                        ? "border-[#2546D8] bg-[#F5F7FF] text-[#141519] ring-1 ring-[#2546D8]/20 cursor-pointer"
-                        : "border-[#141519]/10 bg-white text-[#4B5260] cursor-pointer"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="flex h-6 w-6 items-center justify-center rounded bg-red-600 text-white shrink-0">
-                        <YoutubeIcon className="w-3.5 h-3.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">YouTube Shorts</div>
-                        <div className="text-[10px] text-[#666E7D] truncate">
-                          {ytAccount ? ytAccount.handle : "Not connected"}
+                  {SOCIAL_PLATFORM_OPTIONS.map((option) => {
+                    const account = accounts.find((a) => a.platform === option.id);
+                    const selected = targetPlatforms.includes(option.id);
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        disabled={!account}
+                        onClick={() => togglePlatform(option.id)}
+                        className={`flex items-center justify-between rounded-lg border p-2.5 text-left text-xs transition ${
+                          !account
+                            ? "border-[#141519]/[0.07] bg-[#FAF8F3] text-[#A8AEB9] cursor-not-allowed"
+                            : selected
+                              ? "border-[#2546D8] bg-[#F5F7FF] text-[#141519] ring-1 ring-[#2546D8]/20 cursor-pointer"
+                              : "border-[#141519]/10 bg-white text-[#4B5260] cursor-pointer"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`flex h-6 w-6 items-center justify-center rounded shrink-0 ${option.accentClass}`}
+                          >
+                            <PlatformMark platform={option.id} compact />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{option.label}</div>
+                            <div className="text-[10px] text-[#666E7D] truncate">
+                              {account ? account.handle : "Not connected"}
+                            </div>
+                          </div>
                         </div>
-                      </div>
-                    </div>
-                    {targetPlatforms.includes("youtube") && (
-                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!igAccount}
-                    onClick={() => togglePlatform("instagram")}
-                    className={`flex items-center justify-between rounded-lg border p-2.5 text-left text-xs transition ${
-                      !igAccount
-                        ? "border-[#141519]/[0.07] bg-[#FAF8F3] text-[#A8AEB9] cursor-not-allowed"
-                        : targetPlatforms.includes("instagram")
-                        ? "border-[#2546D8] bg-[#F5F7FF] text-[#141519] ring-1 ring-[#2546D8]/20 cursor-pointer"
-                        : "border-[#141519]/10 bg-white text-[#4B5260] cursor-pointer"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="flex h-6 w-6 items-center justify-center rounded bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white shrink-0">
-                        <InstagramIcon className="w-3.5 h-3.5" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">Instagram Reels</div>
-                        <div className="text-[10px] text-[#666E7D] truncate">
-                          {igAccount ? igAccount.handle : "Not connected"}
-                        </div>
-                      </div>
-                    </div>
-                    {targetPlatforms.includes("instagram") && (
-                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                    )}
-                  </button>
+                        {selected && (
+                          <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -699,11 +685,7 @@ export default function CalendarView({
                   key={p}
                   className="inline-flex items-center gap-1.5 rounded-md border border-[#141519]/10 bg-[#FAF8F3] px-2.5 py-1 text-[11px] font-medium text-[#141519]"
                 >
-                  {p === "youtube" ? (
-                    <YoutubeIcon className="w-3 h-3 text-red-500" />
-                  ) : (
-                    <InstagramIcon className="w-3 h-3 text-pink-400" />
-                  )}
+                  <PlatformMark platform={p} compact />
                   <span className="capitalize">{p}</span>
                 </span>
               ))}

@@ -16,6 +16,10 @@ from urllib.parse import quote
 
 import httpx
 
+from .social_platforms import facebook as facebook_connector
+from .social_platforms import linkedin as linkedin_connector
+from .social_platforms import tiktok as tiktok_connector
+
 logger = logging.getLogger(__name__)
 
 YOUTUBE_DATA_BASE = "https://www.googleapis.com/youtube/v3"
@@ -674,6 +678,7 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
     results: Dict[str, Any] = {}
     any_success = False
     errors: List[str] = []
+    video_cache: Optional[bytes] = None
 
     for platform in (post.platforms or []):
         acc = accounts_by_platform.get(platform)
@@ -689,6 +694,23 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
             elif platform == "instagram":
                 res = await publish_to_instagram(acc, post.video_url or "", full_caption)
                 results["instagram"] = res
+                any_success = True
+            elif platform in {"tiktok", "linkedin", "facebook"}:
+                if video_cache is None:
+                    video_cache = await _load_video_bytes(post.video_url or "")
+                if platform == "tiktok":
+                    res = await tiktok_connector.publish_video(
+                        acc, video_cache, post.title, full_caption
+                    )
+                elif platform == "linkedin":
+                    res = await linkedin_connector.publish_video(
+                        acc, video_cache, post.title, full_caption
+                    )
+                else:
+                    res = await facebook_connector.publish_video(
+                        acc, video_cache, post.title, full_caption
+                    )
+                results[platform] = res
                 any_success = True
             else:
                 results[platform] = {"status": "failed", "error": f"Direct API publishing for {platform} not configured"}

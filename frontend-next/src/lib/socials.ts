@@ -1,6 +1,11 @@
 import { apiPath } from "./apiBase";
 
-export type SocialPlatform = "youtube" | "instagram";
+export type SocialPlatform =
+  | "youtube"
+  | "instagram"
+  | "tiktok"
+  | "linkedin"
+  | "facebook";
 
 export interface ConnectedAccount {
   id: string;
@@ -25,6 +30,9 @@ export interface AccountsResponse {
   oauth_available: {
     youtube: boolean;
     instagram: boolean;
+    tiktok: boolean;
+    linkedin: boolean;
+    facebook: boolean;
   };
 }
 

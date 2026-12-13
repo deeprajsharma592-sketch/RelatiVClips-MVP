@@ -12,8 +12,13 @@ from urllib.parse import quote
 
 import httpx
 
-from ..social_publishing import format_compact_count
-from .base import SocialPlatformError, account_info, published_result, safe_error
+from .base import (
+    SocialPlatformError,
+    account_info,
+    format_compact_count,
+    published_result,
+    safe_error,
+)
 
 GRAPH_API_BASE = "https://graph.facebook.com/v20.0"
 REEL_PUBLIC_URL = "https://www.facebook.com/reel"

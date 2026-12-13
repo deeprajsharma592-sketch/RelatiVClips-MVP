@@ -58,6 +58,61 @@ type PlatformCard = {
   soonCopy?: string;
 };
 
+const CONNECT_COPY: Record<
+  string,
+  {
+    title: string;
+    subtitle: string;
+    hint: string;
+    channelLabel: string;
+    channelPlaceholder: string;
+    channelRequired: boolean;
+    docsUrl: string;
+    docsLabel: string;
+  }
+> = {
+  instagram: {
+    title: "Connect Instagram",
+    subtitle: "Instagram Graph API",
+    hint: "Use a Meta Graph API token with instagram_basic and instagram_content_publish. Link the Instagram account to a Facebook Page first.",
+    channelLabel: "Instagram Business Account ID (optional, auto-detected)",
+    channelPlaceholder: "178414...",
+    channelRequired: false,
+    docsUrl: "https://developers.facebook.com/tools/explorer/",
+    docsLabel: "Meta Graph API Explorer",
+  },
+  tiktok: {
+    title: "Connect TikTok",
+    subtitle: "TikTok Content Posting API",
+    hint: "Use an access token with user.info.basic and video.publish. The TikTok app must have Content Posting API approval.",
+    channelLabel: "TikTok open_id (optional, auto-detected)",
+    channelPlaceholder: "open_id...",
+    channelRequired: false,
+    docsUrl: "https://developers.tiktok.com/doc/content-posting-api-get-started/",
+    docsLabel: "TikTok Content Posting API docs",
+  },
+  linkedin: {
+    title: "Connect LinkedIn",
+    subtitle: "LinkedIn video API",
+    hint: "Use an access token with w_member_social. The member URN is auto-detected from the token.",
+    channelLabel: "Person URN (optional, auto-detected)",
+    channelPlaceholder: "urn:li:person:...",
+    channelRequired: false,
+    docsUrl: "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api",
+    docsLabel: "LinkedIn Videos API docs",
+  },
+  facebook: {
+    title: "Connect Facebook",
+    subtitle: "Facebook Page Reels API",
+    hint: "Use a Page access token with pages_manage_posts and pages_read_engagement.",
+    channelLabel: "Facebook Page ID",
+    channelPlaceholder: "1234567890",
+    channelRequired: true,
+    docsUrl: "https://developers.facebook.com/docs/video-api/guides/reels-publishing/",
+    docsLabel: "Facebook Reels publishing docs",
+  },
+};
+
 const PLATFORMS: PlatformCard[] = [
   {
     id: "youtube",
@@ -76,18 +131,16 @@ const PLATFORMS: PlatformCard[] = [
   {
     id: "tiktok",
     label: "TikTok",
-    subtitle: "Short-form publishing & analytics",
+    subtitle: "Short-form video publishing",
     accentClass: "bg-[#010101] text-white",
-    status: "soon",
-    soonCopy: "TikTok’s Content Posting API review is still in progress.",
+    status: "live",
   },
   {
     id: "linkedin",
     label: "LinkedIn",
-    subtitle: "B2B video posts & page insights",
+    subtitle: "B2B video posts",
     accentClass: "bg-[#0A66C2] text-white",
-    status: "soon",
-    soonCopy: "LinkedIn video publishing is next on the integration roadmap.",
+    status: "live",
   },
   {
     id: "x",
@@ -100,10 +153,9 @@ const PLATFORMS: PlatformCard[] = [
   {
     id: "facebook",
     label: "Facebook",
-    subtitle: "Reels publishing & Page insights",
+    subtitle: "Page Reels publishing",
     accentClass: "bg-[#1877F2] text-white",
-    status: "soon",
-    soonCopy: "Facebook Reels publishing is being prepared.",
+    status: "live",
   },
   {
     id: "threads",
@@ -131,10 +183,17 @@ const PLATFORMS: PlatformCard[] = [
   },
 ];
 
-function PlatformMark({ platform }: { platform: string }) {
-  if (platform === "youtube") return <YoutubeIcon className="w-5 h-5" />;
-  if (platform === "instagram") return <InstagramIcon className="w-5 h-5" />;
-  if (platform === "tiktok") return <TiktokIcon className="w-5 h-5" />;
+export function PlatformMark({
+  platform,
+  compact = false,
+}: {
+  platform: string;
+  compact?: boolean;
+}) {
+  const iconClass = compact ? "w-3.5 h-3.5" : "w-5 h-5";
+  if (platform === "youtube") return <YoutubeIcon className={iconClass} />;
+  if (platform === "instagram") return <InstagramIcon className={iconClass} />;
+  if (platform === "tiktok") return <TiktokIcon className={iconClass} />;
   const mark: Record<string, string> = {
     linkedin: "in",
     x: "X",
@@ -143,7 +202,11 @@ function PlatformMark({ platform }: { platform: string }) {
     pinterest: "P",
     bluesky: "B",
   };
-  return <span className="text-[15px] font-black leading-none tracking-tight">{mark[platform] ?? "•"}</span>;
+  return (
+    <span className={`${compact ? "text-[10px]" : "text-[15px]"} font-black leading-none tracking-tight`}>
+      {mark[platform] ?? "•"}
+    </span>
+  );
 }
 
 export default function SocialAccountsView({
@@ -154,16 +217,24 @@ export default function SocialAccountsView({
   const searchParams = useSearchParams();
   const oauthError = searchParams.get("oauth_error");
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
-  const [oauthAvailable, setOauthAvailable] = useState<{ youtube: boolean; instagram: boolean }>({
+  const [oauthAvailable, setOauthAvailable] = useState<{
+    youtube: boolean;
+    instagram: boolean;
+    tiktok: boolean;
+    linkedin: boolean;
+    facebook: boolean;
+  }>({
     youtube: false,
     instagram: false,
+    tiktok: false,
+    linkedin: false,
+    facebook: false,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Only Instagram supports manual setup.
-  const [instagramOpen, setInstagramOpen] = useState(false);
+  const [modalPlatform, setModalPlatform] = useState<SocialPlatform | null>(null);
   const [channelIdInput, setChannelIdInput] = useState("");
   const [accessTokenInput, setAccessTokenInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -176,7 +247,13 @@ export default function SocialAccountsView({
       .then((res) => {
         if (!current) return;
         setAccounts(res.accounts);
-        setOauthAvailable(res.oauth_available);
+        setOauthAvailable({
+          youtube: Boolean(res.oauth_available.youtube),
+          instagram: Boolean(res.oauth_available.instagram),
+          tiktok: Boolean(res.oauth_available.tiktok),
+          linkedin: Boolean(res.oauth_available.linkedin),
+          facebook: Boolean(res.oauth_available.facebook),
+        });
         setError(null);
       })
       .catch((err) => {
@@ -194,7 +271,7 @@ export default function SocialAccountsView({
       void handleOAuth("youtube");
       return;
     }
-    setInstagramOpen(true);
+    setModalPlatform(platform);
     setChannelIdInput(existing?.platform_account_id || existing?.handle || "");
     setAccessTokenInput("");
     setModalError(null);
@@ -208,7 +285,7 @@ export default function SocialAccountsView({
       window.location.assign(auth_url);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not start OAuth flow.";
-      if (platform === "instagram") setModalError(message);
+      if (platform === "instagram" && modalPlatform) setModalError(message);
       else setError(message);
       setSubmitting(false);
     }
@@ -216,16 +293,25 @@ export default function SocialAccountsView({
 
   const handleConnectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!instagramOpen) return;
+    if (!modalPlatform) return;
+    const copy = CONNECT_COPY[modalPlatform];
+    if (!accessTokenInput.trim()) {
+      setModalError("Enter an access token to verify this account.");
+      return;
+    }
+    if (copy?.channelRequired && !channelIdInput.trim()) {
+      setModalError("Enter the Facebook Page ID for this account.");
+      return;
+    }
     setModalError(null);
     setSubmitting(true);
     try {
       await connectSocialAccount({
-        platform: "instagram",
+        platform: modalPlatform,
         channel_id: channelIdInput.trim() || undefined,
-        access_token: accessTokenInput.trim() || undefined,
+        access_token: accessTokenInput.trim(),
       });
-      setInstagramOpen(false);
+      setModalPlatform(null);
       setLoading(true);
       setReload((value) => value + 1);
     } catch (err) {
@@ -272,6 +358,10 @@ export default function SocialAccountsView({
   };
 
   const byPlatform = new Map(accounts.map((a) => [a.platform, a]));
+  const modalCopy = modalPlatform ? CONNECT_COPY[modalPlatform] : null;
+  const modalCard = modalPlatform
+    ? PLATFORMS.find((platform) => platform.id === modalPlatform)
+    : undefined;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
@@ -282,8 +372,8 @@ export default function SocialAccountsView({
             Social accounts
           </h1>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#666E7D]">
-            YouTube and Instagram are live for publishing, scheduling, and analytics.
-            TikTok, LinkedIn, X, Facebook, Threads, Pinterest, and Bluesky are next.
+            YouTube, Instagram, TikTok, LinkedIn, and Facebook are live for publishing.
+            X, Threads, Pinterest, and Bluesky are next.
           </p>
         </div>
         {onOpenCalendar && (
@@ -397,14 +487,19 @@ export default function SocialAccountsView({
                         ? unavailable
                           ? "YouTube connections are currently unavailable. Please try again later."
                           : "Choose your channel in Google and approve access. RelatiV will sync your channel automatically."
-                        : "Link via Meta OAuth or Graph Access Token to enable scheduling and analytics."}
+                        : CONNECT_COPY[plat.id]?.hint ??
+                          "Connect this platform to enable scheduling and publishing."}
                     </p>
                   )}
                   {acc && (
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-[#666E7D]">Capabilities</span>
                       <span className="text-[#4B5260]">
-                        {acc.can_publish ? "Publish + Schedule + Analytics" : "Analytics & Schedule"}
+                        {acc.can_publish
+                          ? acc.platform === "youtube" || acc.platform === "instagram"
+                            ? "Publish + Schedule + Analytics"
+                            : "Publish + Schedule"
+                          : "Analytics & Schedule"}
                       </span>
                     </div>
                   )}
@@ -488,22 +583,22 @@ export default function SocialAccountsView({
       </p>
 
       {/* Connect / API Credentials Modal */}
-      {instagramOpen && (
+      {modalPlatform && modalCopy && modalCard && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)]">
             <div className="flex items-center justify-between border-b border-[#141519]/10 pb-4">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white">
-                  <InstagramIcon className="w-4 h-4" />
+                <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${modalCard.accentClass}`}>
+                  <PlatformMark platform={modalPlatform} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[#141519]">Connect Instagram</h3>
-                  <p className="text-[11px] text-[#666E7D]">Instagram Graph API</p>
+                  <h3 className="text-sm font-semibold text-[#141519]">{modalCopy.title}</h3>
+                  <p className="text-[11px] text-[#666E7D]">{modalCopy.subtitle}</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setInstagramOpen(false)}
+                onClick={() => setModalPlatform(null)}
                 className="rounded-md p-1 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] cursor-pointer"
               >
                 <X size={16} />
@@ -511,7 +606,7 @@ export default function SocialAccountsView({
             </div>
 
             <div className="mt-4 space-y-4">
-              {oauthAvailable.instagram && (
+              {modalPlatform === "instagram" && oauthAvailable.instagram && (
                 <>
                   <button
                     type="button"
@@ -520,9 +615,7 @@ export default function SocialAccountsView({
                     className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50"
                   >
                     <Link2 size={14} />
-                    <span>
-                      Continue with Meta
-                    </span>
+                    <span>Continue with Meta</span>
                   </button>
                   <div className="relative flex items-center py-1">
                     <div className="flex-grow border-t border-[#141519]/[0.08]" />
@@ -537,24 +630,19 @@ export default function SocialAccountsView({
               <form onSubmit={handleConnectSubmit} className="space-y-3" autoComplete="off">
                 <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
                   <p className="font-semibold text-[#141519]">Where to get this token:</p>
-                  <p className="text-[#4B5260]">
-                    Open{" "}
-                    <a
-                      href="https://developers.facebook.com/tools/explorer/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                    >
-                      Meta Graph API Explorer
-                    </a>{" "}
-                    with a Business/Creator Instagram account linked to a Facebook Page and generate a token with{" "}
-                    <code className="text-[#141519]">instagram_basic</code> and{" "}
-                    <code className="text-[#141519]">instagram_content_publish</code>.
-                  </p>
+                  <p>{modalCopy.hint}</p>
+                  <a
+                    href={modalCopy.docsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block underline decoration-[#141519]/30 hover:text-[#2546D8]"
+                  >
+                    {modalCopy.docsLabel}
+                  </a>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                    Instagram Graph API Access Token
+                    Access token
                   </label>
                   <input
                     type="password"
@@ -562,24 +650,23 @@ export default function SocialAccountsView({
                     required
                     value={accessTokenInput}
                     onChange={(e) => setAccessTokenInput(e.target.value)}
-                    placeholder="EAA..."
+                    placeholder="Paste access token"
                     className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                    Instagram Business Account ID{" "}
-                    <span className="text-[#666E7D]">(optional, auto-detected)</span>
+                    {modalCopy.channelLabel}
                   </label>
                   <input
                     type="text"
+                    required={modalCopy.channelRequired}
                     value={channelIdInput}
                     onChange={(e) => setChannelIdInput(e.target.value)}
-                    placeholder="178414..."
+                    placeholder={modalCopy.channelPlaceholder}
                     className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                   />
                 </div>
-
 
                 {modalError && (
                   <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
@@ -590,7 +677,7 @@ export default function SocialAccountsView({
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setInstagramOpen(false)}
+                    onClick={() => setModalPlatform(null)}
                     className="h-9 rounded-md border border-[#141519]/12 px-3.5 text-xs font-medium text-[#4B5260] hover:bg-[#FAF8F3] hover:text-[#141519] cursor-pointer"
                   >
                     Cancel
