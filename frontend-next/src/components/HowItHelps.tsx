@@ -169,7 +169,14 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
       />
     ) : null;
   }
-  return <InteractiveDemo index={2} active={active} />;
+  return active ? (
+    <LoopVideo
+      src="/videos/relativ-clipping-economy.mp4"
+      poster="/videos/relativ-clipping-economy-poster.jpg"
+      label="The clipping economy: 2.2 billion views for Clavicular, 430 million for an Adin Ross campaign, and paid per-view clippers."
+      videoClassName={s.reframeVideo}
+    />
+  ) : null;
 }
 
 function InteractiveDemo({ index, active }: { index: 1 | 2; active: boolean }) {
