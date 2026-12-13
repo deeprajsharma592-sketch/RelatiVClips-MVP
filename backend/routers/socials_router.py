@@ -23,6 +23,8 @@ from ..database.models import ScheduledPostModel, SocialAccountModel, UserModel
 from ..database.session import get_session
 from ..services.social_publishing import (
     GOOGLE_TOKEN_URL,
+    YOUTUBE_SCOPES,
+    refresh_youtube_token,
     META_GRAPH_BASE,
     _google_oauth_creds,
     _meta_oauth_creds,
@@ -197,6 +199,8 @@ async def start_oauth(
     redirect_uri = f"{base_url}/api/v1/socials/oauth/{plat}/callback"
     if plat not in {"youtube", "instagram"}:
         raise HTTPException(status_code=400, detail=f"Unsupported OAuth platform: {plat}")
+    if plat == "youtube" and not all(_google_oauth_creds()):
+        raise HTTPException(status_code=503, detail="YouTube connections are currently unavailable.")
     state = _sign_state(user.id, plat)
 
     try:
@@ -253,6 +257,8 @@ async def oauth_callback(
                 if tok_resp.status_code != 200:
                     return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=token_exchange_failed")
                 tok = tok_resp.json()
+            if "scope" in tok and not set(YOUTUBE_SCOPES).issubset(tok["scope"].split()):
+                return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=missing_permissions")
             access_token = tok["access_token"]
             refresh_token = tok.get("refresh_token")
             if not refresh_token:
@@ -392,7 +398,7 @@ async def refresh_account(
         if acc.platform == "youtube":
             info = await fetch_youtube_channel_info(
                 api_key=acc.api_key,
-                access_token=acc.access_token,
+                access_token=await refresh_youtube_token(acc),
                 channel_identifier=acc.platform_account_id or acc.account_handle,
             )
         elif acc.platform == "instagram":
@@ -709,7 +715,10 @@ async def get_analytics(
 
     for acc in filtered:
         if acc.platform == "youtube":
+            previous_grant = (acc.access_token, acc.expires_at)
             yt_data = await fetch_youtube_analytics(acc, days=days)
+            if previous_grant != (acc.access_token, acc.expires_at):
+                await session.commit()
             s = yt_data.get("summary") or {}
             total_views += int(s.get("views") or 0)
             total_likes += int(s.get("likes") or 0)

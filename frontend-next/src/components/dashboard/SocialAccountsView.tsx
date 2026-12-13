@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Calendar,
   CheckCircle2,
@@ -62,7 +62,7 @@ const PLATFORMS: PlatformCard[] = [
   {
     id: "youtube",
     label: "YouTube",
-    subtitle: "Shorts publishing & YouTube Analytics API",
+    subtitle: "Shorts publishing & analytics",
     accentClass: "bg-red-600 text-white",
     status: "live",
   },
@@ -162,36 +162,40 @@ export default function SocialAccountsView({
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Connect / Update modal state
-  const [modalPlatform, setModalPlatform] = useState<SocialPlatform | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState("");
+  // Only Instagram supports manual setup.
+  const [instagramOpen, setInstagramOpen] = useState(false);
   const [channelIdInput, setChannelIdInput] = useState("");
   const [accessTokenInput, setAccessTokenInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  const loadAccounts = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchSocialAccounts();
-      setAccounts(res.accounts || []);
-      if (res.oauth_available) setOauthAvailable(res.oauth_available);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load social accounts.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [reload, setReload] = useState(0);
   useEffect(() => {
-    loadAccounts();
-  }, [loadAccounts]);
+    let current = true;
+    fetchSocialAccounts()
+      .then((res) => {
+        if (!current) return;
+        setAccounts(res.accounts);
+        setOauthAvailable(res.oauth_available);
+        setError(null);
+      })
+      .catch((err) => {
+        if (current) setError(err instanceof Error ? err.message : "Failed to load social accounts.");
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => { current = false; };
+  }, [reload]);
 
-  const openModal = (platform: SocialPlatform, existing?: ConnectedAccount) => {
-    setModalPlatform(platform);
+  const connect = (platform: SocialPlatform, existing?: ConnectedAccount) => {
+    if (platform === "youtube") {
+      setError(null);
+      void handleOAuth("youtube");
+      return;
+    }
+    setInstagramOpen(true);
     setChannelIdInput(existing?.platform_account_id || existing?.handle || "");
-    setApiKeyInput("");
     setAccessTokenInput("");
     setModalError(null);
   };
@@ -201,10 +205,10 @@ export default function SocialAccountsView({
     setSubmitting(true);
     try {
       const { auth_url } = await startSocialOAuth(platform);
-      window.location.href = auth_url;
+      window.location.assign(auth_url);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not start OAuth flow.";
-      if (modalPlatform) setModalError(message);
+      if (platform === "instagram") setModalError(message);
       else setError(message);
       setSubmitting(false);
     }
@@ -212,18 +216,18 @@ export default function SocialAccountsView({
 
   const handleConnectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!modalPlatform) return;
+    if (!instagramOpen) return;
     setModalError(null);
     setSubmitting(true);
     try {
       await connectSocialAccount({
-        platform: modalPlatform,
+        platform: "instagram",
         channel_id: channelIdInput.trim() || undefined,
-        api_key: apiKeyInput.trim() || undefined,
         access_token: accessTokenInput.trim() || undefined,
       });
-      setModalPlatform(null);
-      await loadAccounts();
+      setInstagramOpen(false);
+      setLoading(true);
+      setReload((value) => value + 1);
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Connection failed.");
     } finally {
@@ -298,7 +302,9 @@ export default function SocialAccountsView({
         <p role="alert" className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
           {oauthError === "access_denied"
             ? "The platform connection was declined. Try again when you’re ready."
-            : "The connection could not be completed. Try connecting again."}
+            : oauthError === "missing_permissions"
+              ? "Approve all requested YouTube permissions to connect your channel."
+              : "The connection could not be completed. Try connecting again."}
         </p>
       )}
       {error && (
@@ -322,6 +328,7 @@ export default function SocialAccountsView({
           {PLATFORMS.map((plat) => {
             const platform = plat.id as SocialPlatform;
             const acc = byPlatform.get(platform);
+            const unavailable = plat.id === "youtube" && !oauthAvailable.youtube;
             const isBusy = acc ? busyId === acc.id : false;
             const isSoon = plat.status === "soon";
 
@@ -386,7 +393,11 @@ export default function SocialAccountsView({
                     </p>
                   ) : (
                     <p className="text-[#4B5260] leading-relaxed">
-                      Link via {platform === "youtube" ? "Google OAuth or YouTube API Key" : "Meta OAuth or Graph Access Token"}{" "}to enable scheduling &amp; analytics.
+                      {plat.id === "youtube"
+                        ? unavailable
+                          ? "YouTube connections are currently unavailable. Please try again later."
+                          : "Choose your channel in Google and approve access. RelatiV will sync your channel automatically."
+                        : "Link via Meta OAuth or Graph Access Token to enable scheduling and analytics."}
                     </p>
                   )}
                   {acc && (
@@ -417,17 +428,10 @@ export default function SocialAccountsView({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (platform === "youtube" && oauthAvailable.youtube) {
-                            setError(null);
-                            void handleOAuth("youtube");
-                          } else {
-                            openModal(platform, acc);
-                          }
-                        }}
-                        disabled={isBusy || submitting}
+                        onClick={() => connect(platform, acc)}
+                        disabled={isBusy || submitting || unavailable}
                         className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] transition cursor-pointer"
-                        title={platform === "youtube" && oauthAvailable.youtube ? "Reconnect YouTube" : "Update API credentials"}
+                        title={unavailable ? "YouTube reconnection unavailable" : plat.id === "youtube" ? "Reconnect YouTube" : "Update API credentials"}
                       >
                         <KeyRound size={13} />
                       </button>
@@ -463,19 +467,12 @@ export default function SocialAccountsView({
                 ) : (
                   <button
                     type="button"
-                    disabled={submitting}
-                    onClick={() => {
-                      if (platform === "youtube" && oauthAvailable.youtube) {
-                        setError(null);
-                        void handleOAuth("youtube");
-                      } else {
-                        openModal(platform);
-                      }
-                    }}
-                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+                    disabled={submitting || unavailable}
+                    onClick={() => connect(platform)}
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Plus size={14} />
-                    <span>Connect {plat.label}</span>
+                    <span>{unavailable ? "YouTube unavailable" : "Connect " + plat.label}</span>
                   </button>
                 )}
               </div>
@@ -491,38 +488,22 @@ export default function SocialAccountsView({
       </p>
 
       {/* Connect / API Credentials Modal */}
-      {modalPlatform && (
+      {instagramOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)]">
             <div className="flex items-center justify-between border-b border-[#141519]/10 pb-4">
               <div className="flex items-center gap-2.5">
-                <div
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                    modalPlatform === "youtube"
-                      ? "bg-red-600 text-white"
-                      : "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white"
-                  }`}
-                >
-                  {modalPlatform === "youtube" ? (
-                    <YoutubeIcon className="w-4 h-4" />
-                  ) : (
-                    <InstagramIcon className="w-4 h-4" />
-                  )}
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white">
+                  <InstagramIcon className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[#141519]">
-                    Connect {modalPlatform === "youtube" ? "YouTube" : "Instagram"}
-                  </h3>
-                  <p className="text-[11px] text-[#666E7D]">
-                    {modalPlatform === "youtube"
-                      ? "YouTube Data & Analytics API"
-                      : "Instagram Graph API"}
-                  </p>
+                  <h3 className="text-sm font-semibold text-[#141519]">Connect Instagram</h3>
+                  <p className="text-[11px] text-[#666E7D]">Instagram Graph API</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setModalPlatform(null)}
+                onClick={() => setInstagramOpen(false)}
                 className="rounded-md p-1 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] cursor-pointer"
               >
                 <X size={16} />
@@ -530,22 +511,17 @@ export default function SocialAccountsView({
             </div>
 
             <div className="mt-4 space-y-4">
-              {modalPlatform === "youtube" && !oauthAvailable.youtube && (
-                <p className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2 text-xs text-[#4B5260]">
-                  Google sign-in for YouTube hasn’t been enabled on this deployment.
-                </p>
-              )}
-              {oauthAvailable[modalPlatform] && (
+              {oauthAvailable.instagram && (
                 <>
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={() => handleOAuth(modalPlatform)}
+                    onClick={() => handleOAuth("instagram")}
                     className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50"
                   >
                     <Link2 size={14} />
                     <span>
-                      Continue with {modalPlatform === "youtube" ? "Google OAuth" : "Meta OAuth"}
+                      Continue with Meta
                     </span>
                   </button>
                   <div className="relative flex items-center py-1">
@@ -559,131 +535,51 @@ export default function SocialAccountsView({
               )}
 
               <form onSubmit={handleConnectSubmit} className="space-y-3" autoComplete="off">
-                {modalPlatform === "youtube" ? (
-                  <>
-                    <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
-                      <p className="font-semibold text-[#141519]">Where to get these credentials:</p>
-                      <ul className="list-disc pl-4 space-y-0.5 text-[#4B5260]">
-                        <li>
-                          <span className="font-medium text-[#141519]">API Key:</span>{" "}
-                          <a
-                            href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                          >
-                            Google Cloud Console
-                          </a>{" "}
-                          → enable <strong>YouTube Data API v3</strong> → Credentials → Create API Key.
-                        </li>
-                        <li>
-                          <span className="font-medium text-[#141519]">Channel ID / @Handle:</span> YouTube Studio → Settings → Channel → Advanced settings (or your <code className="text-[#141519]">@handle</code>).
-                        </li>
-                        <li>
-                          <span className="font-medium text-[#141519]">OAuth Access Token:</span>{" "}
-                          <a
-                            href="https://developers.google.com/oauthplayground/"
-                            target="_blank"
-                            rel="noreferrer"
-                            className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                          >
-                            OAuth Playground
-                          </a>{" "}
-                          with <code className="text-[#141519]">youtube.upload</code> &amp; <code className="text-[#141519]">youtube.readonly</code> scopes (optional, only needed for direct Shorts publishing).
-                        </li>
-                      </ul>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                        YouTube API Key (Data / Analytics)
-                      </label>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={apiKeyInput}
-                        onChange={(e) => setApiKeyInput(e.target.value)}
-                        placeholder="AIzaSy..."
-                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                        Channel ID or @Handle
-                      </label>
-                      <input
-                        type="text"
-                        value={channelIdInput}
-                        onChange={(e) => setChannelIdInput(e.target.value)}
-                        placeholder="UC... or @yourchannel"
-                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                        OAuth Access Token{" "}
-                        <span className="text-[#666E7D]">(optional, required for direct Shorts upload)</span>
-                      </label>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={accessTokenInput}
-                        onChange={(e) => setAccessTokenInput(e.target.value)}
-                        placeholder="ya29...."
-                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
-                      />
-                      <p className="mt-1 text-[10px] text-[#666E7D]">
-                        Optional. Leave empty if you only want channel stats &amp; metrics.
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
-                      <p className="font-semibold text-[#141519]">Where to get this token:</p>
-                      <p className="text-[#4B5260]">
-                        Open{" "}
-                        <a
-                          href="https://developers.facebook.com/tools/explorer/"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                        >
-                          Meta Graph API Explorer
-                        </a>{" "}
-                        with a Business/Creator Instagram account linked to a Facebook Page and generate a token with{" "}
-                        <code className="text-[#141519]">instagram_basic</code> and{" "}
-                        <code className="text-[#141519]">instagram_content_publish</code>.
-                      </p>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                        Instagram Graph API Access Token
-                      </label>
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        required
-                        value={accessTokenInput}
-                        onChange={(e) => setAccessTokenInput(e.target.value)}
-                        placeholder="EAA..."
-                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                        Instagram Business Account ID{" "}
-                        <span className="text-[#666E7D]">(optional, auto-detected)</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={channelIdInput}
-                        onChange={(e) => setChannelIdInput(e.target.value)}
-                        placeholder="178414..."
-                        className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
-                      />
-                    </div>
-                  </>
-                )}
+                <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
+                  <p className="font-semibold text-[#141519]">Where to get this token:</p>
+                  <p className="text-[#4B5260]">
+                    Open{" "}
+                    <a
+                      href="https://developers.facebook.com/tools/explorer/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
+                    >
+                      Meta Graph API Explorer
+                    </a>{" "}
+                    with a Business/Creator Instagram account linked to a Facebook Page and generate a token with{" "}
+                    <code className="text-[#141519]">instagram_basic</code> and{" "}
+                    <code className="text-[#141519]">instagram_content_publish</code>.
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                    Instagram Graph API Access Token
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={accessTokenInput}
+                    onChange={(e) => setAccessTokenInput(e.target.value)}
+                    placeholder="EAA..."
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                    Instagram Business Account ID{" "}
+                    <span className="text-[#666E7D]">(optional, auto-detected)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={channelIdInput}
+                    onChange={(e) => setChannelIdInput(e.target.value)}
+                    placeholder="178414..."
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
+                  />
+                </div>
+
 
                 {modalError && (
                   <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
@@ -694,7 +590,7 @@ export default function SocialAccountsView({
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setModalPlatform(null)}
+                    onClick={() => setInstagramOpen(false)}
                     className="h-9 rounded-md border border-[#141519]/12 px-3.5 text-xs font-medium text-[#4B5260] hover:bg-[#FAF8F3] hover:text-[#141519] cursor-pointer"
                   >
                     Cancel

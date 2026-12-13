@@ -1,20 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CalendarDays,
   ExternalLink,
   Filter,
-  KeyRound,
   Link2,
   Loader2,
   MoveUpRight,
   RefreshCw,
-  X,
 } from "lucide-react";
 import {
   AnalyticsResponse,
-  configureYouTubeAnalytics,
+  startSocialOAuth,
   fetchSocialAnalytics,
 } from "@/lib/socials";
 import { InstagramIcon, YoutubeIcon } from "./SocialAccountsView";
@@ -43,58 +41,49 @@ export default function AnalyseView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // YouTube Analytics API entry modal
-  const [isYtModalOpen, setIsYtModalOpen] = useState(false);
-  const [ytModalTab, setYtModalTab] = useState<"option1" | "option2">("option1");
-  const [ytApiKey, setYtApiKey] = useState("");
-  const [ytChannelId, setYtChannelId] = useState("");
-  const [ytOAuthToken, setYtOAuthToken] = useState("");
-  const [savingYt, setSavingYt] = useState(false);
-  const [ytError, setYtError] = useState<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
 
-  const loadAnalytics = useCallback(async () => {
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let current = true;
+    fetchSocialAnalytics(days, platform)
+      .then((result) => {
+        if (current) setData(result);
+      })
+      .catch((err) => {
+        if (current) setError(err instanceof Error ? err.message : "Failed to load analytics.");
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => { current = false; };
+  }, [days, platform, refresh]);
+
+  const loadAnalytics = () => {
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetchSocialAnalytics(days, platform);
-      setData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load analytics.");
-    } finally {
-      setLoading(false);
-    }
-  }, [days, platform]);
+    setRefresh((value) => value + 1);
+  };
 
-  useEffect(() => {
-    loadAnalytics();
-  }, [loadAnalytics]);
-
-  const handleSaveYouTubeApi = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setYtError(null);
-    setSavingYt(true);
+  const connectYouTube = async () => {
+    setConnecting(true);
+    setError(null);
     try {
-      await configureYouTubeAnalytics({
-        api_key: ytApiKey.trim() || undefined,
-        channel_id: ytChannelId.trim() || undefined,
-        access_token: ytOAuthToken.trim() || undefined,
-      });
-      setIsYtModalOpen(false);
-      setYtApiKey("");
-      setYtOAuthToken("");
-      await loadAnalytics();
+      const { auth_url } = await startSocialOAuth("youtube");
+      window.location.assign(auth_url);
     } catch (err) {
-      setYtError(err instanceof Error ? err.message : "Could not verify YouTube API credentials.");
-    } finally {
-      setSavingYt(false);
+      setError(err instanceof Error ? err.message : "Could not connect YouTube.");
+      setConnecting(false);
     }
   };
 
   const cycleDays = () => {
+    loadAnalytics();
     setDays((prev) => (prev === 7 ? 28 : prev === 28 ? 90 : 7));
   };
 
   const cyclePlatform = () => {
+    loadAnalytics();
     setPlatform((prev) =>
       prev === "all" ? "youtube" : prev === "youtube" ? "instagram" : "all"
     );
@@ -119,18 +108,18 @@ export default function AnalyseView({
             Analytics
           </h1>
           <p className="mt-1.5 max-w-xl text-xs leading-5 text-[#666E7D]">
-            Live metrics pulled directly from your YouTube &amp; Instagram APIs. No sample numbers.
+            Track views and watch time across your connected channels.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setIsYtModalOpen(true)}
+            onClick={connectYouTube} disabled={connecting}
             className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:bg-[#FAF8F3] cursor-pointer"
           >
-            <KeyRound size={13} className="text-[#B45309]" />
-            <span>YouTube Analytics API</span>
+            {connecting ? <Loader2 size={14} className="animate-spin" /> : <YoutubeIcon className="h-4 w-4 text-red-600" />}
+            <span>{data?.accounts?.some((a) => a.platform === "youtube") ? "Reconnect YouTube" : "Connect YouTube"}</span>
           </button>
           <button
             type="button"
@@ -191,16 +180,16 @@ export default function AnalyseView({
             </span>
             <h2 className="mt-4 text-base font-semibold text-[#141519]">Connect where you publish</h2>
             <p className="mt-2 text-xs leading-5 text-[#666E7D]">
-              Enter your YouTube Analytics API key or link your YouTube &amp; Instagram accounts to view real views, watch time, and video performance.
+              Connect YouTube or Instagram to see views, watch time, and video performance.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
-                onClick={() => setIsYtModalOpen(true)}
+                onClick={connectYouTube} disabled={connecting}
                 className="flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
               >
-                <KeyRound size={13} />
-                <span>Enter YouTube API</span>
+                {connecting ? <Loader2 size={14} className="animate-spin" /> : <YoutubeIcon />}
+                <span>Connect YouTube</span>
               </button>
               {onConnectAccount && (
                 <button
@@ -382,193 +371,6 @@ export default function AnalyseView({
                 ))}
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* YouTube Analytics API Modal */}
-      {isYtModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)]">
-            <div className="flex items-center justify-between border-b border-[#141519]/10 pb-3.5">
-              <div className="flex items-center gap-2">
-                <YoutubeIcon className="w-4 h-4 text-red-500" />
-                <h3 className="text-sm font-semibold text-[#141519]">YouTube Analytics API</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsYtModalOpen(false)}
-                className="rounded-md p-1 text-[#666E7D] hover:text-[#141519] cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Option Tabs */}
-            <div className="mt-4 grid grid-cols-2 gap-1 rounded-lg border border-[#141519]/10 bg-[#F3EFE6] p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setYtModalTab("option1");
-                  setYtError(null);
-                }}
-                className={`rounded-md py-1.5 text-xs font-medium transition cursor-pointer ${
-                  ytModalTab === "option1"
-                    ? "bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.08)]"
-                    : "text-[#666E7D] hover:text-[#141519]"
-                }`}
-              >
-                Option 1: API Key (Stats)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setYtModalTab("option2");
-                  setYtError(null);
-                }}
-                className={`rounded-md py-1.5 text-xs font-medium transition cursor-pointer ${
-                  ytModalTab === "option2"
-                    ? "bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.08)]"
-                    : "text-[#666E7D] hover:text-[#141519]"
-                }`}
-              >
-                Option 2: OAuth (Retention)
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveYouTubeApi} className="mt-4 space-y-3.5" autoComplete="off">
-              {ytModalTab === "option1" ? (
-                <>
-                  <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
-                    <p className="font-semibold text-[#141519]">Option 1 — Quick YouTube Channel Stats:</p>
-                    <ul className="list-disc pl-4 space-y-1 text-[#4B5260]">
-                      <li>
-                        <span className="font-medium text-[#141519]">API Key:</span> In{" "}
-                        <a
-                          href="https://console.cloud.google.com/apis/credentials"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                        >
-                          Google Cloud Credentials
-                        </a>
-                        , click <strong>Show key</strong> next to your API key (starts with <code className="text-[#141519]">AIzaSy...</code>) and copy it.
-                      </li>
-                      <li>
-                        <span className="font-medium text-[#141519]">Channel ID / @Handle:</span> Your YouTube channel ID (e.g. <code className="text-[#141519]">UCfitaW1RjKzcXd6Y_MT_72Q</code>) or <code className="text-[#141519]">@handle</code>.
-                      </li>
-                    </ul>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                      YouTube API Key
-                    </label>
-                    <input
-                      type="password"
-                      value={ytApiKey}
-                      onChange={(e) => setYtApiKey(e.target.value)}
-                      placeholder="AIzaSy..."
-                      required
-                      className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
-                    />
-                    <p className="mt-1 text-[10px] text-[#666E7D]">
-                      Ensure you copy the full key string starting with AIzaSy... from Google Cloud.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                      Channel ID or @Handle
-                    </label>
-                    <input
-                      type="text"
-                      value={ytChannelId}
-                      onChange={(e) => setYtChannelId(e.target.value)}
-                      placeholder="UCfitaW1RjKzcXd6Y_MT_72Q or @yourchannel"
-                      required
-                      className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
-                    />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
-                    <p className="font-semibold text-[#141519]">Option 2 — Deep Analytics &amp; Retention (OAuth):</p>
-                    <ul className="list-disc pl-4 space-y-1 text-[#4B5260]">
-                      <li>
-                        Open{" "}
-                        <a
-                          href="https://developers.google.com/oauthplayground/"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                        >
-                          OAuth 2.0 Playground
-                        </a>.
-                      </li>
-                      <li>
-                        In Step 1, select <code className="text-[#141519]">yt-analytics.readonly</code> &amp; <code className="text-[#141519]">youtube.readonly</code>.
-                      </li>
-                      <li>
-                        Click <strong>Authorize APIs</strong>, sign in with your channel, and in Step 2 click <strong>Exchange authorization code for tokens</strong>.
-                      </li>
-                    </ul>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                      Channel ID or @Handle
-                    </label>
-                    <input
-                      type="text"
-                      value={ytChannelId}
-                      onChange={(e) => setYtChannelId(e.target.value)}
-                      placeholder="UC... or @yourchannel"
-                      className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                      OAuth Access Token
-                    </label>
-                    <input
-                      type="password"
-                      value={ytOAuthToken}
-                      onChange={(e) => setYtOAuthToken(e.target.value)}
-                      placeholder="ya29...."
-                      required
-                      className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
-                    />
-                  </div>
-                </>
-              )}
-
-              {ytError && (
-                <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
-                  {ytError}
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsYtModalOpen(false)}
-                  className="h-9 rounded-md border border-[#141519]/12 px-3.5 text-xs font-medium text-[#4B5260] hover:bg-[#FAF8F3] hover:text-[#141519] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingYt}
-                  className="inline-flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingYt && <Loader2 size={13} className="animate-spin" />}
-                  <span>Connect &amp; Load Analytics</span>
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

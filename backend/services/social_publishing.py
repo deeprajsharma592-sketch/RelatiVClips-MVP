@@ -6,6 +6,7 @@ for account verification, real analytics retrieval, and video publishing/schedul
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -40,11 +41,30 @@ def format_compact_count(value: Any, suffix: str = "") -> str:
     return f"{n}{suffix}"
 
 
+YOUTUBE_SCOPES = (
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+)
+
+
 def _google_oauth_creds() -> tuple[str, str]:
-    return (
-        os.getenv("GOOGLE_CLIENT_ID", "").strip(),
-        os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
-    )
+    """Use one complete server-side web client, never a mix of two clients."""
+    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+    secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+    if client_id and secret:
+        return client_id, secret
+
+    path = os.getenv("GOOGLE_OAUTH_CLIENT_FILE", "").strip()
+    if path:
+        try:
+            web = json.loads(Path(path).read_text(encoding="utf-8"))["web"]
+            client_id, secret = web["client_id"], web["client_secret"]
+            if isinstance(client_id, str) and isinstance(secret, str):
+                return client_id.strip(), secret.strip()
+        except (OSError, ValueError, KeyError, TypeError):
+            logger.warning("Cannot load the Google OAuth web client configuration")
+    return "", ""
 
 
 def _meta_oauth_creds() -> tuple[str, str]:
@@ -141,7 +161,7 @@ async def fetch_youtube_channel_info(
     if resp.status_code != 200:
         # If /channels returned 403 (insufficient scopes), check if access_token has youtube.upload scope
         # via Google's tokeninfo. If valid, accept the connection for direct Shorts publishing!
-        if resp.status_code == 403 and access_token:
+        if resp.status_code == 403 and access_token and channel_identifier:
             try:
                 async with httpx.AsyncClient(timeout=10.0) as check_client:
                     t_resp = await check_client.get(
@@ -334,15 +354,13 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
                     }
                 else:
                     analytics_note = (
-                        "Channel metrics loaded via YouTube Data API v3. "
-                        "Connect Google OAuth with yt-analytics.readonly scope for daily watch-time & retention."
+                        "Watch time and retention are unavailable. Check your YouTube connection."
                     )
         except Exception as exc:
             logger.warning(f"[Analytics] YouTube Analytics v2 error: {exc}")
     else:
         analytics_note = (
-            "Live channel & video metrics loaded via YouTube Data API v3 key. "
-            "Watch time & audience retention require OAuth yt-analytics.readonly."
+            "Reconnect YouTube through Google to see watch time and audience retention."
         )
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
@@ -729,11 +747,7 @@ def build_google_oauth_url(state: str, redirect_uri: str) -> str:
     client_id, _ = _google_oauth_creds()
     if not client_id:
         raise ValueError("GOOGLE_CLIENT_ID is not configured on the server.")
-    scopes = " ".join([
-        "https://www.googleapis.com/auth/youtube.upload",
-        "https://www.googleapis.com/auth/youtube.readonly",
-        "https://www.googleapis.com/auth/yt-analytics.readonly",
-    ])
+    scopes = " ".join(YOUTUBE_SCOPES)
     return (
         "https://accounts.google.com/o/oauth2/v2/auth"
         f"?client_id={quote(client_id)}"

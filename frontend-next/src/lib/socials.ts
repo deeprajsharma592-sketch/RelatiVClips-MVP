@@ -102,6 +102,9 @@ export async function startSocialOAuth(platform: SocialPlatform): Promise<{ auth
   const res = await fetch(apiPath(`/api/v1/socials/oauth/${platform}/start`), {
     credentials: "include",
   });
+  if (platform === "youtube" && (res.status === 501 || res.status === 503)) {
+    throw new Error("YouTube connections are currently unavailable. Please try again later.");
+  }
   return parseJsonOrThrow<{ auth_url: string }>(res);
 }
 
@@ -233,18 +236,4 @@ export async function fetchSocialAnalytics(
     { credentials: "include" }
   );
   return parseJsonOrThrow<AnalyticsResponse>(res);
-}
-
-export async function configureYouTubeAnalytics(payload: {
-  api_key?: string;
-  channel_id?: string;
-  access_token?: string;
-}): Promise<{ success: boolean; account: ConnectedAccount }> {
-  const res = await fetch(apiPath("/api/v1/socials/youtube-analytics/config"), {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return parseJsonOrThrow(res);
 }
