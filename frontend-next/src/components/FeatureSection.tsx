@@ -31,7 +31,7 @@ function FeatureCard({ title, copy, children }: { title: string; copy: ReactNode
   }, []);
 
   return (
-    <article ref={card} className={styles.card} data-visible={visible}>
+    <article ref={card} className={styles.card} data-visible={visible} data-reveal>
       <div className={styles.scene}>{children}</div>
       <div className={styles.copy}>
         <h3>{title}</h3>
@@ -193,8 +193,8 @@ function StudioDemo() {
 export default function FeatureSection() {
   return (
     <section id="features" className={`${styles.section} ${figtree.className}`} aria-labelledby="feature-heading">
-      <h2 id="feature-heading">From long video to shareable clips</h2>
-      <div className={styles.grid}>
+      <h2 id="feature-heading" data-reveal>From long video to shareable clips</h2>
+      <div className={styles.grid} data-reveal-group>
         <FeatureCard
           title="Find the moments worth clipping"
           copy={<>Paste a YouTube link or upload a video. RelatiV finds <strong>moments that can stand on their own.</strong></>}
