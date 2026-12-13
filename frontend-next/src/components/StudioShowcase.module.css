@@ -357,63 +357,53 @@
   opacity: 0;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 800px), (max-height: 500px) and (pointer: coarse) {
   .section {
     width: calc(100% - 32px);
   }
 
-  .panel {
-    border-radius: 14px;
-  }
-
-  .inside {
-    border-radius: 12.5px;
-    grid-template-columns: 22% 1fr;
-  }
-
-  .aside, .groupTitle {
-    font-size: 1.7cqw;
-  }
-
-  .wordmark {
-    font-size: 3cqw;
-  }
-
-  .account, .profile small {
+  .section::before,
+  .aside,
+  .headerRow,
+  .rail::after,
+  .peek,
+  .slide:not(:has(video)) {
     display: none;
   }
 
-  .active {
-    margin-left: -3.5cqw;
-    font-size: 2.35cqw;
-    padding: 1.5cqw 1.6cqw;
+  .panel,
+  .inside,
+  .main {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    border-radius: 0;
   }
 
-  .heading {
-    font-size: 4.5cqw;
+  .panel {
+    transform: none !important;
+    will-change: auto;
   }
 
-  .controls {
-    font-size: 2.4cqw;
+  .rail,
+  .slide {
+    border-radius: 14px;
   }
 
-  .controls button {
-    width: 5.6cqw;
-    height: 5.6cqw;
-    font-size: 3.2cqw;
+  .rail {
+    gap: 12px;
   }
 
-  .peek span {
-    font-size: 2.6cqw;
+  .slide {
+    flex-basis: 100%;
+    scroll-snap-stop: always;
   }
 
-  .peek svg {
-    width: 4cqw;
-    height: 4cqw;
-  }
-
-  .caption {
-    font-size: 3.1cqw;
+  .slide:not(.current) video {
+    filter: none;
+    transform: none;
   }
 }
 

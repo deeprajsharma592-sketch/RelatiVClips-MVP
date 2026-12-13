@@ -22,6 +22,8 @@ const VIDEOS: StudioVideo[] = [
   { title: "Framing speakers and adding captions", poster: "/feature-demos/podcast.webp", src: "" },
 ];
 
+const MOBILE_VIDEOS = VIDEOS.filter((video) => video.src);
+
 function PreviewGroup({ title, items }: { title: string; items: NavItem[] }) {
   return (
     <div className={styles.group}>
@@ -39,12 +41,26 @@ export default function StudioShowcase() {
   const railRef = useRef<HTMLDivElement>(null);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
+  const [compact, setCompact] = useState(false);
   const [active, setActive] = useState(0);
+  const videos = compact ? MOBILE_VIDEOS : VIDEOS;
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 800px), (max-height: 500px) and (pointer: coarse)");
+    const syncLayout = () => {
+      setCompact(query.matches);
+      setActive(0);
+      railRef.current?.scrollTo({ left: 0, behavior: "instant" });
+    };
+    syncLayout();
+    query.addEventListener("change", syncLayout);
+    return () => query.removeEventListener("change", syncLayout);
+  }, []);
 
   useEffect(() => {
     const section = sectionRef.current;
     const panel = panelRef.current;
-    if (!section || !panel) return;
+    if (compact || !section || !panel) return;
 
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let amount = 0;
@@ -79,7 +95,7 @@ export default function StudioShowcase() {
       window.removeEventListener("resize", onScroll);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, []);
+  }, [compact]);
 
   useEffect(() => {
     const player = videoRefs.current[active];
@@ -112,9 +128,10 @@ export default function StudioShowcase() {
       document.removeEventListener("visibilitychange", syncPlayback);
       player.pause();
     };
-  }, [active]);
+  }, [active, compact]);
 
   const getStep = () => {
+    if (videos.length < 2) return 1;
     const first = slideRefs.current[0];
     const second = slideRefs.current[1];
     if (!first || !second) return 1;
@@ -124,7 +141,7 @@ export default function StudioShowcase() {
   const go = (index: number) => {
     const rail = railRef.current;
     if (!rail) return;
-    const clamped = Math.max(0, Math.min(index, VIDEOS.length - 1));
+    const clamped = Math.max(0, Math.min(index, videos.length - 1));
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     rail.scrollTo({
       left: clamped * getStep(),
@@ -135,7 +152,7 @@ export default function StudioShowcase() {
   const handleRailScroll = () => {
     const rail = railRef.current;
     if (!rail) return;
-    const index = Math.min(VIDEOS.length - 1, Math.max(0, Math.round(rail.scrollLeft / getStep())));
+    const index = Math.min(videos.length - 1, Math.max(0, Math.round(rail.scrollLeft / getStep())));
     if (index !== active) setActive(index);
   };
 
@@ -171,7 +188,7 @@ export default function StudioShowcase() {
               </div>
               <div className={styles.controls}>
                 <span aria-live="polite">
-                  {active + 1} / {VIDEOS.length}
+                  {active + 1} / {videos.length}
                 </span>
                 <button
                   type="button"
@@ -184,7 +201,7 @@ export default function StudioShowcase() {
                 <button
                   type="button"
                   onClick={() => go(active + 1)}
-                  disabled={active === VIDEOS.length - 1}
+                  disabled={active === videos.length - 1}
                   aria-label="Next video"
                 >
                   <ArrowRight aria-hidden="true" />
@@ -206,7 +223,7 @@ export default function StudioShowcase() {
                 }
               }}
             >
-              {VIDEOS.map((video, index) => {
+              {videos.map((video, index) => {
                 const isCurrent = index === active;
                 return (
                   <figure
