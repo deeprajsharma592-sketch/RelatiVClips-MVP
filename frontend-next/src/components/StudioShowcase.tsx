@@ -18,7 +18,7 @@ interface StudioVideo {
 
 const VIDEOS: StudioVideo[] = [
   { title: "How RelatiV works", poster: "/relativ-hero-split-poster.jpg", src: "/relativ-hero-split.mp4" },
-  { title: "Finding the best moments", poster: "/feature-demos/togi-source.webp", src: "" },
+  { title: "Finding the best moments", poster: "/relativ-tracking-demo-poster.jpg", src: "/relativ-tracking-demo.mp4" },
   { title: "Framing speakers and adding captions", poster: "/feature-demos/podcast.webp", src: "" },
 ];
 
