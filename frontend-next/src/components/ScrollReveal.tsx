@@ -6,9 +6,9 @@ import { useEffect } from "react";
  * Reveal-once micro animation for [data-reveal] elements.
  *
  * Behaviour
- * - opacity 0 → 1, translateY(16px) → 0, 680ms expo-out
- * - staggers siblings inside [data-reveal-group] by 80ms (max 6 steps)
- * - reveals each element once, only when ≥15% visible
+ * - opacity 0 → 1, translateY(22px) → 0, 1150ms soft ease-out
+ * - staggers siblings inside [data-reveal-group] by 110ms (max 5 steps)
+ * - reveals each element once, when 8% visible +10% pre-roll
  * - honours prefers-reduced-motion and degrades to visible without JS
  */
 export default function ScrollReveal() {
@@ -38,7 +38,7 @@ export default function ScrollReveal() {
           observer.unobserve(entry.target);
         }
       },
-      { threshold: 0.15, rootMargin: "0px 0px -6% 0px" },
+      { threshold: 0.08, rootMargin: "0px 0px 10% 0px" },
     );
 
     const assign = (scope: ParentNode) => {
@@ -53,8 +53,8 @@ export default function ScrollReveal() {
             el.style.setProperty("--reveal-delay", `${delay}ms`);
           } else if (group) {
             const peers = Array.from(group.querySelectorAll<HTMLElement>("[data-reveal]"));
-            const index = Math.min(peers.indexOf(el), 6);
-            el.style.setProperty("--reveal-delay", `${index * 80}ms`);
+            const index = Math.min(peers.indexOf(el), 5);
+            el.style.setProperty("--reveal-delay", `${index * 110}ms`);
           }
         }
 

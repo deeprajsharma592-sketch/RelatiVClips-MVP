@@ -2201,9 +2201,9 @@ pre *:focus-visible,
 
 /* ── Scroll reveal system (micro, reveal-once) ───────────────────────────── */
 :root {
-  --reveal-distance: 16px;
-  --reveal-duration: 680ms;
-  --reveal-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --reveal-distance: 22px;
+  --reveal-duration: 1150ms;
+  --reveal-ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 [data-reveal] {
