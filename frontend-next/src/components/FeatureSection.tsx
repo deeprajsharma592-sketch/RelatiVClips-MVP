@@ -25,7 +25,7 @@ function FeatureCard({ title, copy, children }: { title: string; copy: ReactNode
 
   useEffect(() => {
     if (!card.current) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.3 });
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.12 });
     observer.observe(card.current);
     return () => observer.disconnect();
   }, []);
