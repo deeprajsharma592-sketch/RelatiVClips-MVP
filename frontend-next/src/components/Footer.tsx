@@ -10,6 +10,8 @@ const sections = {
   Product: [
     ["How it works", "/services"],
     ["Creator taste", "/features/creator-taste"],
+    ["Use cases", "/use-cases"],
+    ["For streamers", "/use-cases/livestreamers"],
     ["Plans & pricing", "/plans"],
     ["Sign up", "/signup"],
   ],

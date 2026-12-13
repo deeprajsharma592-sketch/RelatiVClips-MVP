@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { ROLE_LABEL, type UserRole } from "@/lib/auth";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -145,6 +145,17 @@ export default function Header() {
                         ))}
                       </div>
                     ))}
+                  </div>
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#141519]/10 pt-4">
+                    <span className="text-[11px] text-[#666E7D]">One clipper for every format.</span>
+                    <Link
+                      href="/use-cases"
+                      onClick={() => setSolutionsOpen(false)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2546D8] transition hover:text-[#1D3AC7]"
+                    >
+                      All use cases
+                      <ArrowUpRight size={12} aria-hidden="true" />
+                    </Link>
                   </div>
                 </motion.div>
               )}
@@ -317,6 +328,13 @@ export default function Header() {
                       <p className="text-[11px] text-[#666E7D] truncate">{item.description}</p>
                     </Link>
                   ))}
+                  <Link
+                    href="/use-cases"
+                    onClick={closeMenu}
+                    className="block pt-2 text-xs font-semibold text-[#2546D8]"
+                  >
+                    All use cases →
+                  </Link>
                 </div>
               )}
             </div>

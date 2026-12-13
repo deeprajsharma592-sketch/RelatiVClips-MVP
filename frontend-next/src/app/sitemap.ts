@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { DEMO_SOURCES } from "@/lib/demo-clips";
 import { posts } from "./blog/data";
+import { USE_CASES } from "@/lib/useCases";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://relativclips.com";
@@ -25,6 +26,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/press",
     "/features/creator-taste",
     "/personalization",
+    "/use-cases",
   ];
 
   const publicRoutes: MetadataRoute.Sitemap = staticPaths.map((path) => ({
@@ -46,5 +48,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
-  return [...publicRoutes, ...demoRoutes, ...blogRoutes];
+  const useCaseRoutes: MetadataRoute.Sitemap = USE_CASES.map((useCase) => ({
+    url: `${baseUrl}/use-cases/${useCase.slug}`,
+    changeFrequency: "monthly" as const,
+    priority: 0.8,
+  }));
+
+  return [...publicRoutes, ...demoRoutes, ...useCaseRoutes, ...blogRoutes];
 }
