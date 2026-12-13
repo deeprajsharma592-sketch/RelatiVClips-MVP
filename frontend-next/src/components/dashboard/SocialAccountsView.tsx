@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Calendar,
   CheckCircle2,
+  Clock3,
   KeyRound,
   Link2,
   Loader2,
@@ -48,25 +49,102 @@ export function InstagramIcon({ className = "w-4 h-4" }: { className?: string })
   );
 }
 
-const PLATFORMS: Array<{
-  id: SocialPlatform;
+type PlatformCard = {
+  id: string;
   label: string;
   subtitle: string;
   accentClass: string;
-}> = [
+  status: "live" | "soon";
+  soonCopy?: string;
+};
+
+const PLATFORMS: PlatformCard[] = [
   {
     id: "youtube",
     label: "YouTube",
     subtitle: "Shorts publishing & YouTube Analytics API",
     accentClass: "bg-red-600 text-white",
+    status: "live",
   },
   {
     id: "instagram",
     label: "Instagram",
     subtitle: "Reels publishing & Graph API insights",
     accentClass: "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white",
+    status: "live",
+  },
+  {
+    id: "tiktok",
+    label: "TikTok",
+    subtitle: "Short-form publishing & analytics",
+    accentClass: "bg-[#010101] text-white",
+    status: "soon",
+    soonCopy: "TikTok’s Content Posting API review is still in progress.",
+  },
+  {
+    id: "linkedin",
+    label: "LinkedIn",
+    subtitle: "B2B video posts & page insights",
+    accentClass: "bg-[#0A66C2] text-white",
+    status: "soon",
+    soonCopy: "LinkedIn video publishing is next on the integration roadmap.",
+  },
+  {
+    id: "x",
+    label: "X",
+    subtitle: "Posts, threads & audience insights",
+    accentClass: "bg-[#141519] text-white",
+    status: "soon",
+    soonCopy: "X publishing is planned after OAuth review.",
+  },
+  {
+    id: "facebook",
+    label: "Facebook",
+    subtitle: "Reels publishing & Page insights",
+    accentClass: "bg-[#1877F2] text-white",
+    status: "soon",
+    soonCopy: "Facebook Reels publishing is being prepared.",
+  },
+  {
+    id: "threads",
+    label: "Threads",
+    subtitle: "Threads video posts & insights",
+    accentClass: "bg-[#101010] text-white",
+    status: "soon",
+    soonCopy: "Threads publishing is on the roadmap.",
+  },
+  {
+    id: "pinterest",
+    label: "Pinterest",
+    subtitle: "Video Pins & analytics",
+    accentClass: "bg-[#E60023] text-white",
+    status: "soon",
+    soonCopy: "Pinterest video Pins are planned.",
+  },
+  {
+    id: "bluesky",
+    label: "Bluesky",
+    subtitle: "Short posts & custom feeds",
+    accentClass: "bg-[#0285FF] text-white",
+    status: "soon",
+    soonCopy: "Bluesky publishing is planned.",
   },
 ];
+
+function PlatformMark({ platform }: { platform: string }) {
+  if (platform === "youtube") return <YoutubeIcon className="w-5 h-5" />;
+  if (platform === "instagram") return <InstagramIcon className="w-5 h-5" />;
+  if (platform === "tiktok") return <TiktokIcon className="w-5 h-5" />;
+  const mark: Record<string, string> = {
+    linkedin: "in",
+    x: "X",
+    facebook: "f",
+    threads: "@",
+    pinterest: "P",
+    bluesky: "B",
+  };
+  return <span className="text-[15px] font-black leading-none tracking-tight">{mark[platform] ?? "•"}</span>;
+}
 
 export default function SocialAccountsView({
   onOpenCalendar,
@@ -199,8 +277,9 @@ export default function SocialAccountsView({
           <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">
             Social accounts
           </h1>
-          <p className="mt-1 text-xs text-[#666E7D]">
-            Connect YouTube and Instagram to schedule posts on the calendar and pull live analytics.
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#666E7D]">
+            YouTube and Instagram are live for publishing, scheduling, and analytics.
+            TikTok, LinkedIn, X, Facebook, Threads, Pinterest, and Bluesky are next.
           </p>
         </div>
         {onOpenCalendar && (
@@ -218,7 +297,7 @@ export default function SocialAccountsView({
       {oauthError && (
         <p role="alert" className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
           {oauthError === "access_denied"
-            ? "Google access was declined. Connect YouTube again when you’re ready."
+            ? "The platform connection was declined. Try again when you’re ready."
             : "The connection could not be completed. Try connecting again."}
         </p>
       )}
@@ -231,7 +310,7 @@ export default function SocialAccountsView({
       {/* Platform Connection Cards */}
       {loading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[0, 1].map((i) => (
+          {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
               className="h-48 animate-pulse rounded-xl border border-[#141519]/[0.08] bg-white"
@@ -241,8 +320,10 @@ export default function SocialAccountsView({
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {PLATFORMS.map((plat) => {
-            const acc = byPlatform.get(plat.id);
+            const platform = plat.id as SocialPlatform;
+            const acc = byPlatform.get(platform);
             const isBusy = acc ? busyId === acc.id : false;
+            const isSoon = plat.status === "soon";
 
             return (
               <div
@@ -262,11 +343,7 @@ export default function SocialAccountsView({
                       <div
                         className={`flex h-10 w-10 items-center justify-center rounded-lg shrink-0 ${plat.accentClass}`}
                       >
-                        {plat.id === "youtube" ? (
-                          <YoutubeIcon className="w-5 h-5" />
-                        ) : (
-                          <InstagramIcon className="w-5 h-5" />
-                        )}
+                        <PlatformMark platform={plat.id} />
                       </div>
                     )}
 
@@ -280,7 +357,11 @@ export default function SocialAccountsView({
                     </div>
                   </div>
 
-                  {acc ? (
+                  {isSoon ? (
+                    <span className="rounded-full border border-amber-600/25 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 shrink-0">
+                      Coming soon
+                    </span>
+                  ) : acc ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/25 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
                       <CheckCircle2 size={11} />
                       Connected
@@ -299,9 +380,13 @@ export default function SocialAccountsView({
                       <span className="text-[#666E7D]">Audience</span>
                       <span className="font-semibold text-[#141519]">{acc.followers}</span>
                     </div>
+                  ) : isSoon ? (
+                    <p className="text-[#4B5260] leading-relaxed">
+                      {plat.soonCopy}
+                    </p>
                   ) : (
                     <p className="text-[#4B5260] leading-relaxed">
-                      Link via {plat.id === "youtube" ? "Google OAuth or YouTube API Key" : "Meta OAuth or Graph Access Token"}{" "}to enable scheduling &amp; analytics.
+                      Link via {platform === "youtube" ? "Google OAuth or YouTube API Key" : "Meta OAuth or Graph Access Token"}{" "}to enable scheduling &amp; analytics.
                     </p>
                   )}
                   {acc && (
@@ -333,16 +418,16 @@ export default function SocialAccountsView({
                       <button
                         type="button"
                         onClick={() => {
-                          if (plat.id === "youtube" && oauthAvailable.youtube) {
+                          if (platform === "youtube" && oauthAvailable.youtube) {
                             setError(null);
                             void handleOAuth("youtube");
                           } else {
-                            openModal(plat.id, acc);
+                            openModal(platform, acc);
                           }
                         }}
                         disabled={isBusy || submitting}
                         className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] transition cursor-pointer"
-                        title={plat.id === "youtube" && oauthAvailable.youtube ? "Reconnect YouTube" : "Update API credentials"}
+                        title={platform === "youtube" && oauthAvailable.youtube ? "Reconnect YouTube" : "Update API credentials"}
                       >
                         <KeyRound size={13} />
                       </button>
@@ -366,16 +451,25 @@ export default function SocialAccountsView({
                       </button>
                     </div>
                   </div>
+                ) : isSoon ? (
+                  <button
+                    type="button"
+                    disabled
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#141519]/10 bg-[#F1EDE4] text-xs font-semibold text-[#8A8F99] cursor-not-allowed"
+                  >
+                    <Clock3 size={14} />
+                    <span>Coming soon</span>
+                  </button>
                 ) : (
                   <button
                     type="button"
                     disabled={submitting}
                     onClick={() => {
-                      if (plat.id === "youtube" && oauthAvailable.youtube) {
+                      if (platform === "youtube" && oauthAvailable.youtube) {
                         setError(null);
                         void handleOAuth("youtube");
                       } else {
-                        openModal(plat.id);
+                        openModal(platform);
                       }
                     }}
                     className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
@@ -389,6 +483,12 @@ export default function SocialAccountsView({
           })}
         </div>
       )}
+
+      <p className="text-[11px] leading-relaxed text-[#666E7D]">
+        A platform moves from Coming soon to Live only after its publishing API
+        and app review are complete. We don’t accept credentials for platforms
+        that can’t publish yet.
+      </p>
 
       {/* Connect / API Credentials Modal */}
       {modalPlatform && (
