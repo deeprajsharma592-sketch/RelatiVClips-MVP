@@ -177,30 +177,18 @@ export default function HomeComparison() {
       aria-labelledby="compare-title"
       className="relative mx-auto w-full max-w-[1180px] scroll-mt-24 px-5 pb-16 pt-14 sm:px-8 sm:pt-20 lg:pb-24 lg:pt-24"
     >
-      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
-        <div className="max-w-[830px]">
-          <p className="flex items-center gap-3 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#2546D8]">
-            <span aria-hidden="true" className="h-px w-8 bg-[#2546D8]" />
-            Comparison / 01
-          </p>
-          <h2
-            id="compare-title"
-            className="mt-5 font-display text-[clamp(2.45rem,5vw,4.35rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
-          >
-            A taste model,{" "}
-            <span className="text-[#2546D8]">not a highlight reel.</span>
-          </h2>
-          <p className="mt-6 max-w-[700px] font-sans text-[15px] leading-relaxed text-[#4B5260] sm:text-[17px]">
-            The honest read: RelatiV is the clipper that learns your taste. The
-            others are built to find a hook.
-          </p>
-        </div>
-
-        <div className="hidden shrink-0 flex-col items-end gap-1.5 pb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A919E] lg:flex">
-          <span>12 rows · 3 tools</span>
-          <span aria-hidden="true" className="h-px w-14 bg-[#141519]/15" />
-          <span>December 2026</span>
-        </div>
+      <div className="max-w-[830px]">
+        <h2
+          id="compare-title"
+          className="font-display text-[clamp(2.45rem,5vw,4.35rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
+        >
+          A taste model,{" "}
+          <span className="text-[#2546D8]">not a highlight reel.</span>
+        </h2>
+        <p className="mt-6 max-w-[700px] font-sans text-[15px] leading-relaxed text-[#4B5260] sm:text-[17px]">
+          The honest read: RelatiV is the clipper that learns your taste. The
+          others are built to find a hook.
+        </p>
       </div>
 
       <div className="mt-10 overflow-hidden rounded-[22px] border border-[#141519] bg-[#101114] text-[#F6F3EC] shadow-[0_36px_90px_-42px_rgba(20,21,25,0.62)] sm:mt-12">
