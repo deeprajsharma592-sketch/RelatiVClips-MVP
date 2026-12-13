@@ -79,7 +79,7 @@ const photos = ["purple-hoodie", "lime-blazer", "orange-visor"].map(
 const stamp = (t: number) =>
   Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
 
-function LoopVideo({ src, poster, label }: { src: string; poster: string; label: string }) {
+function LoopVideo({ src, poster, label, videoClassName = "" }: { src: string; poster: string; label: string; videoClassName?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const pausedByUser = useRef(false);
   const [playing, setPlaying] = useState(false);
@@ -125,7 +125,7 @@ function LoopVideo({ src, poster, label }: { src: string; poster: string; label:
     <>
       <video
         ref={ref}
-        className={s.personalization}
+        className={`${s.personalization} ${videoClassName}`}
         src={src}
         poster={poster}
         aria-label={label}
@@ -165,6 +165,7 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
         src="/videos/relativ-reframe-card.mp4"
         poster="/videos/relativ-reframe-card-poster.jpg"
         label="Trim, reframe and caption: RelatiV cuts the best moment, narrows the crop to 9:16 and syncs captions."
+        videoClassName={s.reframeVideo}
       />
     ) : null;
   }
