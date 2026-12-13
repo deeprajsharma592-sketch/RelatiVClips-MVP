@@ -11,6 +11,7 @@ export async function GET(request: NextRequest) {
 
   const redirect = (destination: URL) => {
     const response = NextResponse.redirect(destination);
+    response.headers.set("Cache-Control", "private, no-store");
     response.cookies.set(GOOGLE_AUTH_NEXT_COOKIE, "", {
       path: "/auth/callback",
       maxAge: 0,
@@ -33,8 +34,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) {
+    const flowId = url.searchParams.get("sb_flow_id");
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined);
+    if (error || !data.session) {
       return loginError("confirmation");
     }
   } catch {

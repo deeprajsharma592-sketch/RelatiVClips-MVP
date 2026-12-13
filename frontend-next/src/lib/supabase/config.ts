@@ -16,3 +16,16 @@ export function getSupabasePublicConfig() {
   return { url, key };
 }
 
+
+// The browser writes the PKCE verifier and the callback writes the session.
+// Both must use the same cookie scope, including after a token refresh.
+export function authCookieOptions(hostname: string) {
+  const shared = hostname === "relativclips.com" || hostname.endsWith(".relativclips.com");
+  return {
+    domain: shared ? ".relativclips.com" : undefined,
+    path: "/",
+    sameSite: "lax" as const,
+    secure: shared,
+    maxAge: 60 * 60 * 24 * 365,
+  };
+}

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
-import { getSupabasePublicConfig } from "./config";
+import { cookies, headers } from "next/headers";
+import { authCookieOptions, getSupabasePublicConfig } from "./config";
 
 export async function createSupabaseServerClient() {
   const config = getSupabasePublicConfig();
@@ -9,7 +9,9 @@ export async function createSupabaseServerClient() {
   }
 
   const cookieStore = await cookies();
+  const hostname = (await headers()).get("host")?.split(":")[0].toLowerCase() ?? "";
   return createServerClient(config.url, config.key, {
+    cookieOptions: authCookieOptions(hostname),
     cookies: {
       getAll() {
         return cookieStore.getAll();

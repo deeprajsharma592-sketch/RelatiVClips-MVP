@@ -18,7 +18,11 @@ function LoginForm() {
   const [submitting, setSubmitting] = useState(false);
   const [socialLoading, setSocialLoading] = useState<string | null>(null);
   const [backendOffline, setBackendOffline] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    search.get("auth_error") === "confirmation" || search.get("auth_error") === "configuration"
+      ? "We couldn’t finish signing you in. Please try again."
+      : null
+  );
   const emailValid = email ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) : null;
 
   const handleGoogleSignIn = async () => {

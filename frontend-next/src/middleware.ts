@@ -25,7 +25,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { authPageHref, safeAuthDestination } from "@/lib/auth-destination";
-import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { authCookieOptions, getSupabasePublicConfig } from "@/lib/supabase/config";
 
 // Workspace routes that REQUIRE auth. Note: /brands, /creators, /clippers
 // at the TOP level are public marketing pages — only the workspace subpaths
@@ -64,13 +64,35 @@ function hasSessionCookie(req: NextRequest): boolean {
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
-  const isAuthed = hasSessionCookie(req);
+  // Supabase can fall back to its configured Site URL instead of /auth/callback.
+  // Finish PKCE before the homepage can consume the single-use code client-side.
+  if (pathname === "/auth/callback") return NextResponse.next();
+  const code = req.nextUrl.searchParams.get("code");
+  const supabaseConfig = getSupabasePublicConfig();
+  if (pathname === "/" && code && supabaseConfig) {
+    const project = new URL(supabaseConfig.url).hostname.split(".")[0];
+    const prefix = `sb-${project}-auth-token`;
+    const pending = req.cookies.getAll().some(({ name, value }) =>
+      value && (name === `${prefix}-code-verifier` ||
+        (name.startsWith(`${prefix}-flow-`) && name.endsWith("-code-verifier")))
+    );
+    if (pending) {
+      const callback = new URL("/auth/callback", req.url);
+      callback.searchParams.set("code", code);
+      const flow = req.nextUrl.searchParams.get("sb_flow_id");
+      if (flow) callback.searchParams.set("sb_flow_id", flow);
+      const response = NextResponse.redirect(callback);
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
+  }
+  let isAuthed = hasSessionCookie(req);
 
   const refreshedCookies: Array<{ name: string; value: string; options?: Record<string, unknown> }> = [];
-  const supabaseConfig = getSupabasePublicConfig();
   if (supabaseConfig && isAuthed) {
     try {
       const supabase = createServerClient(supabaseConfig.url, supabaseConfig.key, {
+        cookieOptions: authCookieOptions(req.nextUrl.hostname),
         cookies: {
           getAll: () => req.cookies.getAll(),
           setAll: (cookiesToSet) => {
@@ -83,7 +105,10 @@ export async function middleware(req: NextRequest) {
       // Read cookie session locally in Edge middleware to avoid hammering
       // Supabase /auth/v1/user (429 over_request_rate_limit) on every navigation;
       // protected views verify via /api/v1/auth/me and downloads still call getUser().
-      await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
+      if (!error || refreshedCookies.some((cookie) => cookie.options?.maxAge === 0)) {
+        isAuthed = Boolean(data.session);
+      }
     } catch {
       // Transient auth/network error: keep existing cookie state and let client recover.
     }
@@ -116,7 +141,7 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith("/dashboard/") || (isStudioHost && pathname === "/");
   if (!isAuthed && isStudioRoute) {
     const nextPath = `${pathname}${req.nextUrl.search}`;
-    return NextResponse.redirect(new URL(authPageHref("/login", nextPath), req.url));
+    return withRefreshedCookies(NextResponse.redirect(new URL(authPageHref("/login", nextPath), req.url)));
   }
 
   // Case A: studio.relativclips.com (or studio.localhost / dash. / app.) -> Creator Studio Workspace
@@ -151,10 +176,10 @@ export async function middleware(req: NextRequest) {
   }
 
   // Let the workspace request a fresh login when its session check fails.
-  const needsFreshSession = req.nextUrl.searchParams.get("auth_error") === "session";
+  const needsFreshSession = req.nextUrl.searchParams.has("auth_error");
   if (isAuthed && !needsFreshSession && AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
     const next = safeAuthDestination(req.nextUrl.searchParams.get("next"));
-    return withRefreshedCookies(NextResponse.redirect(new URL(next || "/account", req.url)));
+    return withRefreshedCookies(NextResponse.redirect(new URL(next || "/dashboard", req.url)));
   }
 
   // 2. Anonymous users hitting protected routes → /signup (with a hint)
@@ -165,7 +190,7 @@ export async function middleware(req: NextRequest) {
     const url = req.nextUrl.clone();
     url.pathname = "/signup";
     url.searchParams.set("next", pathname);
-    return NextResponse.redirect(url);
+    return withRefreshedCookies(NextResponse.redirect(url));
   }
 
   return withRefreshedCookies(NextResponse.next());

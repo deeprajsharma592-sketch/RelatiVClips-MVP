@@ -6,7 +6,7 @@
 // Fallback uses HTTP on the Hetzner IP (Caddy handles HTTPS termination).
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { getSupabasePublicConfig } from "@/lib/supabase/config";
+import { authCookieOptions, getSupabasePublicConfig } from "@/lib/supabase/config";
 
 import { getBackendBase } from "@/lib/backend-base";
 
@@ -100,6 +100,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const supabaseConfig = getSupabasePublicConfig();
   if (supabaseConfig) {
     const supabase = createServerClient(supabaseConfig.url, supabaseConfig.key, {
+      cookieOptions: authCookieOptions(req.nextUrl.hostname),
       cookies: {
         getAll: () => req.cookies.getAll(),
         setAll: (cookies) => { supabaseCookiesToSet = cookies; },
