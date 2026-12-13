@@ -188,7 +188,7 @@
     touch-action: pan-y pinch-zoom;
   }
   .step {
-    flex: 0 0 88%;
+    flex: 0 0 74%;
     min-width: 0;
     min-height: auto;
     justify-content: flex-start;
@@ -264,12 +264,9 @@
     padding: 0 6% 24px;
   }
 
-  .step h3 {
-    font-size: clamp(30px, 7vw, 42px);
-  }
   .mobile {
     order: -1;
-    margin: 0 0 26px;
+    margin: 0 0 16px;
   }
 }
 
@@ -333,6 +330,23 @@
 .step p {
   color: #424759;
   line-height: 1.48;
+}
+@media (max-width: 800px), (max-height: 580px) {
+  .step h3 {
+    margin: 10px 0 14px;
+  }
+  .step h4 {
+    font-size: clamp(16px, 5.5cqw, 19px);
+    margin-bottom: 6px;
+  }
+  .step p {
+    font-size: clamp(14px, 5cqw, 16px);
+  }
+  .step a:not(.source) {
+    margin-top: 16px;
+    padding: 11px 21px;
+    font-size: 15px;
+  }
 }
 @media (min-width: 801px) and (min-height: 581px) {
   .step {
