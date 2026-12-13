@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import BrandLogo from "@/components/BrandLogo";
 import ClipStudioClient from "@/components/clip-studio/ClipStudioClient";
 import styles from "@/components/clip-studio/clip-studio.module.css";
 import { authPageHref } from "@/lib/auth-destination";
@@ -66,7 +67,7 @@ export default async function StudioPage({ searchParams }: StudioPageProps) {
       <section className={styles.studio} aria-labelledby="studio-unavailable-title">
         <header className={styles.projectHeader}>
           <div className={styles.brandGroup}>
-            <span className={styles.brand}>RelatiV</span>
+            <BrandLogo iconWidth={30} />
             <span className={styles.headerDivider} aria-hidden="true" />
             <span className={styles.studioTitle}>Clip Studio</span>
           </div>

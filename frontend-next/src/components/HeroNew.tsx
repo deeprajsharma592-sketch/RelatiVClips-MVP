@@ -34,7 +34,7 @@ const TRUST = [
   "No signup required",
   "Any public YouTube link",
   "9:16 · 1:1 · 16:9 renders",
-  "Free during beta",
+  "Free to start",
 ];
 
 // ─── Pipeline steps shown inside phone ───────────────────────────────────
@@ -610,7 +610,7 @@ export default function HeroNew() {
       >
         {/* ── LEFT: copy + input ─────────────────────────────────────────── */}
         <div>
-          {/* Beta badge */}
+          {/* Launch badge */}
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -635,7 +635,7 @@ export default function HeroNew() {
                   style={{ background: "#10B981" }}
                 />
               </span>
-              Public beta · free while in beta
+              RelatiV 2.0 · start free
             </span>
           </motion.div>
 

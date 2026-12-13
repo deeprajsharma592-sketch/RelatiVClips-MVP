@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Landing-page demo clip batch.
 
-Generates a fixed number of unique vertical clips per YouTube source through
+Generates a target number of unique vertical clips per YouTube source through
 the production API, copies them into ``outputs/demo/<video_id>/``, creates
 540px-wide public thumbnails, and maintains ``outputs/demo/manifest.json``.
 
@@ -43,30 +43,107 @@ SOURCES = [
         "url": "https://youtu.be/tjfaAsbaayc",
         "title": "How I Made $20M with AI in One Year",
         "duration_s": 1004,
+        "target": 10,
     },
     {
         "id": "FUtgcOxRrqY",
         "url": "https://youtu.be/FUtgcOxRrqY",
         "title": "NYC's Worst Blizzard in a Decade, hour by hour",
         "duration_s": 568,
+        "target": 10,
     },
     {
         "id": "E9P8rXGnzHc",
         "url": "https://youtu.be/E9P8rXGnzHc",
         "title": "I Assembled The Asian Avengers! (ft. Kimchi & Ray)",
         "duration_s": 2878,
+        "target": 10,
     },
     {
         "id": "AhP7zqoNbe8",
         "url": "https://youtu.be/AhP7zqoNbe8",
         "title": "JasonTheWeen Hits 100,000 Twitch Subscribers!",
         "duration_s": 914,
+        "target": 10,
     },
     {
         "id": "NQ6gWHMvna8",
         "url": "https://youtu.be/NQ6gWHMvna8",
         "title": "INDIA'S GOT LATENT S2 Bonus EP 4 ft. Ayushmann Khurrana, Suhani Shah, Kullu, Rajat Sood",
         "duration_s": 2049,
+        "target": 10,
+    },
+    # Explore batch. Targets are deliberately uneven (1-4) so the gallery
+    # shows different source lengths instead of a constant per-video count.
+    {
+        "id": "bEqtbBYGbqQ",
+        "url": "https://youtu.be/bEqtbBYGbqQ",
+        "title": "SONG WARS: UNDERGROUND EDITION ft. Baby Osama, Iyrus, JayBay & more!",
+        "duration_s": 3496,
+        "target": 3,
+    },
+    {
+        "id": "QGIY1frbVik",
+        "url": "https://youtu.be/QGIY1frbVik",
+        "title": "Why the Internet is Dying.",
+        "duration_s": 1484,
+        "target": 2,
+    },
+    {
+        "id": "mIq16gw7kQ4",
+        "url": "https://youtu.be/mIq16gw7kQ4",
+        "title": "How a Group of Interns Became Billionaires",
+        "duration_s": 583,
+        "target": 4,
+    },
+    {
+        "id": "xWk9MP4ed-4",
+        "url": "https://youtu.be/xWk9MP4ed-4",
+        "title": "Harvard Just Discovered AI Isn’t Actually Working",
+        "duration_s": 867,
+        "target": 1,
+    },
+    {
+        "id": "psF4pveajSI",
+        "url": "https://youtu.be/psF4pveajSI",
+        "title": "rakai is officially a lamb bro..",
+        "duration_s": 3433,
+        "target": 3,
+    },
+    {
+        "id": "xGoQcOIONVs",
+        "url": "https://youtu.be/xGoQcOIONVs",
+        "title": "Joe & Matt Walsh Go Back and Forth on the Moon Landing Conspiracy",
+        "duration_s": 894,
+        "target": 2,
+    },
+    {
+        "id": "bASwlpgUBR8",
+        "url": "https://youtu.be/bASwlpgUBR8",
+        "title": "Inside Nettspend’s Vans Half Cab Release in Los Angeles",
+        "duration_s": 338,
+        "target": 1,
+    },
+    {
+        "id": "CVh_dWt0KW0",
+        "url": "https://youtu.be/CVh_dWt0KW0",
+        "title": "I Bought a $10,000,000 House!",
+        "duration_s": 913,
+        "target": 4,
+    },
+    {
+        "id": "EXbbK6FqAk8",
+        "url": "https://youtu.be/EXbbK6FqAk8",
+        "title": "Clix x Madison Beer",
+        "duration_s": 976,
+        "target": 2,
+    },
+    {
+        "id": "moRYAnvYBYw",
+        "url": "https://youtu.be/moRYAnvYBYw",
+        "title": "I Helped Rakai Shop For His First Car!",
+        "duration_s": 1830,
+        "target": 3,
     },
 ]
 
@@ -585,30 +662,34 @@ def poll_job(api: Api, task_id: str) -> tuple[dict | None, str | None]:
 
 def run_one_source(api: Api, manifest: dict, source: dict, dry_run: bool) -> dict:
     entry = source_entry(manifest, source)
+    target = int(source.get("target") or TARGET_PER_SOURCE)
+    entry["target"] = target
     ensure_source_assets(source["id"], entry)
     save_manifest(manifest)
 
-    if len(entry["clips"]) >= TARGET_PER_SOURCE:
+    if len(entry["clips"]) >= target:
         log(f"source {source['id']} already has {len(entry['clips'])} clips; skipping")
         return entry
 
-    log(f"source {source['id']} starting with {len(entry['clips'])}/{TARGET_PER_SOURCE} clips")
+    log(f"source {source['id']} starting with {len(entry['clips'])}/{target} clips")
     retry_size: int | None = None
     retry_used = False
 
-    while len(entry["clips"]) < TARGET_PER_SOURCE and int(entry.get("jobs", 0)) < MAX_JOBS_PER_SOURCE:
+    while len(entry["clips"]) < target and int(entry.get("jobs", 0)) < MAX_JOBS_PER_SOURCE:
         attempts = int(entry.get("attempts", 0))
         jobs = int(entry.get("jobs", 0))
         if attempts >= MAX_JOBS_PER_SOURCE * 2:
             log(f"submission safety cap reached for {source['id']}", "ERROR")
             break
+        remaining = target - len(entry["clips"])
         if retry_size is not None:
-            size = retry_size
+            size = min(retry_size, remaining)
         elif jobs < len(JOB_PLAN):
-            size = JOB_PLAN[jobs]
+            size = min(JOB_PLAN[jobs], remaining)
         else:
-            size = EXTRA_JOB_SIZE
+            size = min(EXTRA_JOB_SIZE, remaining)
         retry_size = None
+        size = max(1, size)
 
         if dry_run:
             log(f"dry-run: would submit clip_count={size} for {source['id']}")
@@ -649,20 +730,20 @@ def run_one_source(api: Api, manifest: dict, source: dict, dry_run: bool) -> dic
             raw_clips,
             entry["clips"],
             source["id"],
-            TARGET_PER_SOURCE - len(entry["clips"]),
+            target - len(entry["clips"]),
         )
         entry["clips"].extend(new_clips)
         ensure_source_assets(source["id"], entry)
         save_manifest(manifest)
         log(
             f"job {task_id[:8]} done in {elapsed}s: +{len(new_clips)} new unique "
-            f"({len(entry['clips'])}/{TARGET_PER_SOURCE})"
+            f"({len(entry['clips'])}/{target})"
         )
 
-    if len(entry["clips"]) < TARGET_PER_SOURCE:
-        missing = TARGET_PER_SOURCE - len(entry["clips"])
+    if len(entry["clips"]) < target:
+        missing = target - len(entry["clips"])
         entry["shortfall"] = (
-            f"only {len(entry['clips'])}/{TARGET_PER_SOURCE} unique clips "
+            f"only {len(entry['clips'])}/{target} unique clips "
             f"after {entry.get('jobs', 0)} completed job(s) ({entry.get('attempts', 0)} submissions); "
             f"{missing} short"
         )
@@ -774,7 +855,7 @@ def main() -> int:
 
     complete = all(
         len(next((e for e in manifest["sources"] if e.get("id") == s["id"]), {}).get("clips", []))
-        >= TARGET_PER_SOURCE
+        >= int(s.get("target") or TARGET_PER_SOURCE)
         for s in SOURCES
     )
     if complete and not args.keep_creds:

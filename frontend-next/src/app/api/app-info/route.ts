@@ -1,6 +1,6 @@
 // App Info — proxies backend /version so the Next.js layer never hardcodes
-// the beta marker. This keeps the footer/header BETA pill, JSON-LD, and
-// future "what's new" UI all reading from one source of truth.
+// the lifecycle marker. This keeps JSON-LD and future "what's new" UI
+// reading from one source of truth.
 //
 // Cached for 5 minutes — version + stage change only at deploy time, not
 // per request. The Cache-Control header is what saves the backend from
@@ -14,9 +14,9 @@ const BACKEND_BASE_URL =
 const FALLBACK = {
   name: "RelatiV",
   version: "2.0.0",
-  stage: "beta",
+  stage: "stable",
   built_at: "unknown",
-  is_beta: true,
+  is_beta: false,
   support_url: "https://discord.gg/relativ",
   source: "fallback",
 };
@@ -46,7 +46,7 @@ export async function GET() {
     );
   } catch {
     // Backend unreachable (Vercel cold start, tunnel down, etc.) — serve
-    // the fallback so the UI never breaks. The footer still shows BETA.
+    // the fallback so the UI never breaks.
     return NextResponse.json(FALLBACK, {
       headers: {
         "Cache-Control": "public, max-age=60, s-maxage=60",

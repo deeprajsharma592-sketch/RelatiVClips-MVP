@@ -23,7 +23,7 @@ export default function PricingSection() {
             <span className="text-[#2546D8]">Cancel anytime.</span>
           </h2>
           <p className="mt-3 text-sm sm:text-base text-[#4B5260]">
-            Start for free during the public beta. Upgrade when you need more minutes and 1080p 60fps export.
+            Start free. Upgrade when you need more minutes and 1080p export.
           </p>
 
           {/* Monthly / Annual Pill Toggle */}

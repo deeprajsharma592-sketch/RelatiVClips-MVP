@@ -136,6 +136,9 @@ export default function HeroStudio() {
         <div className={styles.thumbnailLayer} data-thumbnail-layer aria-hidden="true" />
         <div className="pointer-events-none relative z-[1] mx-auto flex w-full max-w-[1500px] flex-col items-center text-center">
           <div className={`${styles.entryCopy} pointer-events-auto flex w-full flex-col items-center cursor-default`}>
+            <p className="mb-5 text-[11px] font-medium tracking-[0.08em] text-[#2546D8] sm:text-xs">
+              The best tool for the new generation of clipping.
+            </p>
             <h1 className="w-full max-w-[1200px] text-[clamp(2.625rem,6.8vw,7rem)] font-sans font-medium leading-[0.98] tracking-[-0.05em] text-[#141519] lg:text-[clamp(3.75rem,5.8vw,5.25rem)]">
               Turn{" "}
               <span className={styles.headlineEnd}>

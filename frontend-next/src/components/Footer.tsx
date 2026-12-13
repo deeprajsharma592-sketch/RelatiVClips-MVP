@@ -118,7 +118,7 @@ export default function Footer() {
         <div className="grid gap-9 py-10 lg:grid-cols-[1fr_3fr] lg:py-14">
           <div>
             <Link href="/" aria-label="RelatiV home" className="inline-flex text-white">
-              <BrandLogo iconWidth={54} wordmarkClassName="font-display text-3xl font-bold tracking-tight" />
+              <BrandLogo iconWidth={54} onDark />
             </Link>
             <p className="mt-4 max-w-[32ch] text-base">Turn long videos into short clips that sound like you, with captions and framing to match.</p>
           </div>

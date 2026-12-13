@@ -304,11 +304,11 @@ app.include_router(format_router.edit_alias_router)
 
 
 # ─── App identity ───────────────────────────────────────────────────────────
-# RelatiV is in public beta. Single source of truth for the version + status
-# so the frontend, JSON-LD, /health, and /version endpoints all stay in sync.
+# Single source of truth for the version + lifecycle status so the frontend,
+# JSON-LD, /health, and /version endpoints all stay in sync.
 APP_NAME = "RelatiV"
 APP_VERSION = "2.0.0"
-APP_STAGE = "beta"   # beta | rc | stable
+APP_STAGE = "stable"   # beta | rc | stable
 APP_BUILT_AT = "2026-06-15"
 
 

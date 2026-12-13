@@ -126,6 +126,8 @@ FILLER_PREFIX = re.compile(
 
 PHRASE_FIXES = ((re.compile(r"\bafter when\b", re.IGNORECASE), "after"),)
 
+MASKED_PROFANITY = re.compile(r"\[\s*_+\s*\]", re.IGNORECASE)
+
 SMALL_WORDS = {
     "a",
     "an",
@@ -181,6 +183,40 @@ TITLE_OVERRIDES = {
     # JasonTheWeen Hits 100,000 Twitch Subscribers!
     "AhP7zqoNbe8_2_156s": "It's y'all changing my life",
     "AhP7zqoNbe8_3_2s": "Joining FaZe Without Hesitation",
+    # SONG WARS: UNDERGROUND EDITION
+    "bEqtbBYGbqQ_1_2531s": "The song was already out",
+    "bEqtbBYGbqQ_2_651s": "Identify as, bro",
+    "bEqtbBYGbqQ_1_3102s": "He made the beat himself",
+    # Why the Internet is Dying
+    "QGIY1frbVik_1_94s": "The Dead Internet Theory",
+    "QGIY1frbVik_2_1221s": "The AI medical advice problem",
+    # How a Group of Interns Became Billionaires
+    "mIq16gw7kQ4_1_110s": "The lunch that started the PayPal Mafia",
+    "mIq16gw7kQ4_2_169s": "The group Wang was talking about",
+    "mIq16gw7kQ4_3_413s": "FTX collapsed. He built the fix",
+    "mIq16gw7kQ4_4_0s": "The intern photo nobody expected",
+    # Harvard Just Discovered AI Isn't Actually Working
+    "xWk9MP4ed-4_1_810s": "The prompt factory",
+    # rakai is officially a lamb bro..
+    "psF4pveajSI_1_3103s": "The age math backfires",
+    "psF4pveajSI_2_2588s": "The age guess, corrected",
+    "psF4pveajSI_3_2166s": "Thirteen cars, counted out",
+    # Joe & Matt Walsh Go Back and Forth on the Moon Landing Conspiracy
+    "xGoQcOIONVs_1_30s": "Why not the Russians?",
+    "xGoQcOIONVs_2_846s": "Can we survive space?",
+    # Inside Nettspend's Vans Half Cab Release in Los Angeles
+    "bASwlpgUBR8_1_108s": "Best friend Laila is a fan",
+    # I Bought a $10,000,000 House!
+    "CVh_dWt0KW0_1_883s": "Five years of streaming",
+    "CVh_dWt0KW0_1_801s": "The glasses that won't go",
+    "CVh_dWt0KW0_1_575s": "First crib with a pool",
+    # Clix x Madison Beer
+    "EXbbK6FqAk8_1_910s": "This one's all about you",
+    "EXbbK6FqAk8_2_189s": "I need a better shotgun",
+    # I Helped Rakai Shop For His First Car!
+    "moRYAnvYBYw_1_97s": "You can't return a car",
+    "moRYAnvYBYw_2_180s": "Trying to get in the Lamb Bros chat",
+    "moRYAnvYBYw_3_418s": "If you crash, you buy two cars",
 }
 
 # An explicit empty string suppresses a hook that only repeats a fragment.
@@ -191,6 +227,8 @@ HOOK_OVERRIDES = {
     "AhP7zqoNbe8_1_781s": "",
     "AhP7zqoNbe8_2_156s": "",
     "AhP7zqoNbe8_3_2s": "",
+    "EXbbK6FqAk8_1_910s": "",
+    "EXbbK6FqAk8_2_189s": "You want to go fight Madison?",
 }
 
 # Short labels used in tabs and clip cards; the full source title stays in
@@ -201,6 +239,16 @@ SOURCE_CATEGORIES = {
     "E9P8rXGnzHc": "Entertainment",
     "AhP7zqoNbe8": "Gaming",
     "NQ6gWHMvna8": "Podcast",
+    "bEqtbBYGbqQ": "Music",
+    "QGIY1frbVik": "Tech",
+    "mIq16gw7kQ4": "Business",
+    "xWk9MP4ed-4": "Tech",
+    "psF4pveajSI": "Entertainment",
+    "xGoQcOIONVs": "Podcast",
+    "bASwlpgUBR8": "Documentary",
+    "CVh_dWt0KW0": "Entertainment",
+    "EXbbK6FqAk8": "Gaming",
+    "moRYAnvYBYw": "Entertainment",
 }
 
 SOURCE_SHORT_OVERRIDES = {
@@ -208,6 +256,16 @@ SOURCE_SHORT_OVERRIDES = {
     "FUtgcOxRrqY": "NYC's Worst Blizzard",
     "E9P8rXGnzHc": "The Asian Avengers",
     "AhP7zqoNbe8": "JasonTheWeen Hits 100K",
+    "bEqtbBYGbqQ": "Song Wars: Underground",
+    "QGIY1frbVik": "Why the Internet Is Dying",
+    "mIq16gw7kQ4": "How Interns Became Billionaires",
+    "xWk9MP4ed-4": "Harvard on AI",
+    "psF4pveajSI": "Rakai Is a Lamb",
+    "xGoQcOIONVs": "The Moon Landing Debate",
+    "bASwlpgUBR8": "Nettspend's Vans Release",
+    "CVh_dWt0KW0": "I Bought a $10M House",
+    "EXbbK6FqAk8": "Clix x Madison Beer",
+    "moRYAnvYBYw": "Rakai's First Car",
 }
 
 
@@ -334,6 +392,7 @@ def load_local_thumbs(
 
 def clean_space(text: str) -> str:
     text = text.replace("\u00a0", " ")
+    text = MASKED_PROFANITY.sub("", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip(" \t\r\n,;:-–—")
 
@@ -743,6 +802,32 @@ def upload_preview_to_r2(preview: Path, source_id: str, clip_id: str) -> bool:
     return True
 
 
+def upload_preview_with_r2_keys(preview: Path, source_id: str, clip_id: str) -> bool:
+    """Fallback uploader for boxes that hold R2 S3 keys but no API token."""
+    import sys
+
+    sys.path.insert(0, str(REPO_ROOT))
+    from backend.services import clip_storage
+
+    cfg = clip_storage._r2_config()
+    if not cfg:
+        return False
+    cfg = dict(cfg)
+    cfg["bucket"] = (
+        os.environ.get("R2_DEMO_BUCKET", "relativ-demo-media").strip()
+        or "relativ-demo-media"
+    )
+    key = f"demo/{source_id}/{clip_id}.preview.mp4"
+    url = clip_storage._upload_to_r2(
+        preview,
+        key,
+        content_type="video/mp4",
+        cfg=cfg,
+        enforce_budget=False,
+    )
+    return bool(url)
+
+
 def ensure_preview(clip: dict, source_dir: Path | None, host: str, remote_root: str) -> None:
     source_id, clip_id = clip["sourceId"], clip["id"]
     if not all(re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in (source_id, clip_id)):
@@ -846,7 +931,9 @@ def main() -> int:
     for clip in payload["clips"]:
         ensure_preview(clip, source_dir, args.host, args.remote_root)
         preview = demo_preview_path(clip["sourceId"], clip["id"])
-        if upload_preview_to_r2(preview, clip["sourceId"], clip["id"]):
+        if upload_preview_to_r2(preview, clip["sourceId"], clip["id"]) or upload_preview_with_r2_keys(
+            preview, clip["sourceId"], clip["id"]
+        ):
             uploaded_count += 1
         duration = float(run([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",

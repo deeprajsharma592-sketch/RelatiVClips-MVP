@@ -166,7 +166,7 @@ export default function StudioShowcase() {
         <div className={styles.inside}>
           <aside className={styles.aside} aria-hidden="true">
             <div className={styles.brand}>
-              <BrandLogo className={styles.logo} wordmarkClassName={styles.wordmark} />
+              <BrandLogo className={styles.logo} iconWidth={30} />
               <ChevronsLeft />
             </div>
             <PreviewGroup title="Create" items={CREATE} />

@@ -35,6 +35,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
+import BrandLogo from "@/components/BrandLogo";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import { useAuth } from "@/lib/AuthContext";
 import { authPageHref } from "@/lib/auth-destination";
@@ -322,7 +323,7 @@ function StudioSkeleton({ label }: { label: string }) {
     <section className={styles.studio} aria-busy="true" aria-label={label}>
       <header className={styles.projectHeader}>
         <div className={styles.brandGroup}>
-          <span className={styles.brand}>RelatiV</span>
+          <BrandLogo iconWidth={30} />
           <span className={styles.headerDivider} aria-hidden="true" />
           <h1 id="studio-title" className={styles.studioTitle}>Clip Studio</h1>
         </div>
@@ -364,7 +365,7 @@ function StudioGate({
     <section className={styles.studio} aria-labelledby="studio-gate-title">
       <header className={styles.projectHeader}>
         <div className={styles.brandGroup}>
-          <span className={styles.brand}>RelatiV</span>
+          <BrandLogo iconWidth={30} />
           <span className={styles.headerDivider} aria-hidden="true" />
           <span className={styles.studioTitle}>Clip Studio</span>
         </div>
@@ -1326,7 +1327,7 @@ function StudioWorkspace({
       <section className={styles.studio} aria-labelledby="studio-title">
         <header className={styles.projectHeader}>
           <div className={styles.brandGroup}>
-            <span className={styles.brand}>RelatiV</span>
+            <BrandLogo iconWidth={30} />
             <span className={styles.headerDivider} aria-hidden="true" />
             <h1 id="studio-title" className={styles.studioTitle}>Clip Studio</h1>
           </div>
@@ -1362,7 +1363,7 @@ function StudioWorkspace({
       <section className={styles.studio} aria-labelledby="studio-title">
         <header className={styles.projectHeader}>
           <div className={styles.brandGroup}>
-            <span className={styles.brand}>RelatiV</span>
+            <BrandLogo iconWidth={30} />
             <span className={styles.headerDivider} aria-hidden="true" />
             <h1 id="studio-title" className={styles.studioTitle}>Clip Studio</h1>
           </div>
@@ -1408,7 +1409,7 @@ function StudioWorkspace({
 
       <header className={styles.projectHeader}>
         <div className={styles.brandGroup}>
-          <span className={styles.brand}>RelatiV</span>
+          <BrandLogo iconWidth={30} />
           <span className={styles.headerDivider} aria-hidden="true" />
           <h1 id="studio-title" className={styles.studioTitle}>Clip Studio</h1>
         </div>

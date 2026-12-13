@@ -83,7 +83,7 @@ const TRUST_ITEMS = [
   "No signup required",
   "Works on any public YouTube link",
   "H.264 output · 9:16 + 1:1 + 16:9",
-  "Free during beta",
+  "Free to start",
 ];
 
 export default function HeroNature() {
@@ -165,7 +165,7 @@ export default function HeroNature() {
         className="relative z-10 max-w-4xl mx-auto px-6 pt-24 md:pt-32"
         style={{ textAlign: "center" }}
       >
-        {/* Beta badge */}
+        {/* Launch badge */}
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -191,7 +191,7 @@ export default function HeroNature() {
                 style={{ background: "#3B82F6" }}
               />
             </span>
-            v2.0 · Public beta · Free while in beta
+            v2.0 · Start free
           </span>
         </motion.div>
 
