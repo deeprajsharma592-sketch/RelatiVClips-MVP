@@ -4,6 +4,7 @@ import { Geist, Geist_Mono, Inter, Fraunces } from "next/font/google";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import SmoothScroll from "@/components/SmoothScroll";
+import ScrollReveal from "@/components/ScrollReveal";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/lib/AuthContext";
 import "./globals.css";
@@ -120,6 +121,10 @@ export default function RootLayout({
       className={`${geist.variable} ${inter.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <script
+          dangerouslySetInnerHTML={{ __html: `try{var r=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;if(!r&&'IntersectionObserver' in window){document.documentElement.classList.add('reveal-ready');}setTimeout(function(){if(!document.querySelector('[data-revealed=\"true\"]')){document.documentElement.classList.add('reveal-fallback');}},2800);}catch(e){}` }}
+        />
+        <ScrollReveal />
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-fuchsia-500 focus:text-white focus:text-sm focus:rounded-md"

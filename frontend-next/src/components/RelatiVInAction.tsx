@@ -14,7 +14,7 @@ export default function RelatiVInAction() {
       aria-labelledby="in-action-title"
     >
       <header className={styles.headerRow}>
-        <div className={styles.header}>
+        <div className={styles.header} data-reveal>
           <h2 id="in-action-title" className={`${styles.heading} font-display`}>
             The clips,{" "}
             <span className={styles.headingAccent}>not the promise.</span>
@@ -25,13 +25,15 @@ export default function RelatiVInAction() {
           </p>
         </div>
 
-        <Link href="/demos" className={styles.exploreLink}>
-          Explore all demos
-          <ArrowUpRight size={15} aria-hidden="true" />
-        </Link>
+        <div data-reveal data-reveal-delay="80">
+          <Link href="/demos" className={styles.exploreLink}>
+            Explore all demos
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
       </header>
 
-      <div className={styles.sources}>
+      <div className={styles.sources} data-reveal data-reveal-delay="120">
         {DEMO_SOURCES.map((source) => (
           <DemoSourceCard key={source.id} source={source} />
         ))}

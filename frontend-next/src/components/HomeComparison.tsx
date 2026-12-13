@@ -178,7 +178,7 @@ export default function HomeComparison() {
       aria-labelledby="compare-title"
       className="relative mx-auto w-full max-w-[1180px] scroll-mt-24 px-5 pb-16 pt-14 sm:px-8 sm:pt-20 lg:pb-24 lg:pt-24"
     >
-      <div className="max-w-[830px]">
+      <div className="max-w-[830px]" data-reveal>
         <h2
           id="compare-title"
           className="font-display text-[clamp(2.45rem,5vw,4.35rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
@@ -192,7 +192,7 @@ export default function HomeComparison() {
         </p>
       </div>
 
-      <div className="mt-10 overflow-hidden rounded-[22px] border border-[#141519] bg-[#101114] text-[#F6F3EC] shadow-[0_36px_90px_-42px_rgba(20,21,25,0.62)] sm:mt-12">
+      <div data-reveal data-reveal-delay="90" className="mt-10 overflow-hidden rounded-[22px] border border-[#141519] bg-[#101114] text-[#F6F3EC] shadow-[0_36px_90px_-42px_rgba(20,21,25,0.62)] sm:mt-12">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-5 py-4 sm:px-7">
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#F6F3EC]/55">
             Feature comparison · 12 rows

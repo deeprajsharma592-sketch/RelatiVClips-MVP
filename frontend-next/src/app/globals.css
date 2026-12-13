@@ -2198,3 +2198,45 @@ pre *:focus-visible,
     }
   }
 }
+
+/* ── Scroll reveal system (micro, reveal-once) ───────────────────────────── */
+:root {
+  --reveal-distance: 16px;
+  --reveal-duration: 680ms;
+  --reveal-ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+[data-reveal] {
+  transition:
+    opacity var(--reveal-duration) var(--reveal-ease) var(--reveal-delay, 0ms),
+    transform var(--reveal-duration) var(--reveal-ease) var(--reveal-delay, 0ms);
+}
+
+html.reveal-ready [data-reveal]:not([data-revealed="true"]) {
+  opacity: 0;
+  transform: translate3d(0, var(--reveal-distance), 0);
+  will-change: opacity, transform;
+}
+
+html.reveal-ready [data-reveal][data-revealed="true"] {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+
+/* If JS never runs or Observer is unavailable, never leave content hidden. */
+html.reveal-fallback [data-reveal],
+html.reveal-fallback [data-reveal]:not([data-revealed="true"]) {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal],
+  html.reveal-ready [data-reveal]:not([data-revealed="true"]) {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

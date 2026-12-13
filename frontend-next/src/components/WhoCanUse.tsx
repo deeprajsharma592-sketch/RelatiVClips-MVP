@@ -166,7 +166,7 @@ export default function WhoCanUse() {
       data-visible={visible}
       aria-labelledby="who-can-use-heading"
     >
-      <header className={styles.header}>
+      <header className={styles.header} data-reveal>
         <SectionHeading
           id="who-can-use-heading"
           lead="Who really uses"
