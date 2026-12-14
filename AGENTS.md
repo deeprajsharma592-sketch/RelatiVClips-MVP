@@ -1,0 +1,226 @@
+# AGENTS.md — RelatiV agent guide
+
+Canonical instructions for AI coding agents working in this repository.
+Last reviewed: 2026-12-15.
+
+Deep-dive references live in `docs/`, `OPERATIONS.md`, and `deploy/`. When code,
+commands, or deployment change, update this file in the same commit.
+
+## What this repo is
+
+RelatiV (https://relativclips.com) is an AI clipping product:
+
+```
+YouTube URL / upload
+  → transcription
+  → moment + story selection (LLM / taste model)
+  → vertical render (FFmpeg or HyperFrames edit document)
+  → Clip Vault (Cloudflare R2, signed download tickets)
+  → publish to YouTube, Instagram, TikTok, LinkedIn, Facebook
+  → analytics + preference learning
+```
+
+It also includes a Studio editor, campaign tooling for brands/clippers, outreach,
+billing, an admin console, and marketing pages.
+
+## Repo map
+
+| Path | What it is |
+|---|---|
+| `frontend-next/` | Next.js 16 App Router UI (the product + marketing site) |
+| `backend/` | FastAPI API, clip pipeline, workers, database models, tests |
+| `backend/pipeline/` | Download → transcript → moments → selection → render → captions |
+| `backend/routers/` | HTTP surface (`youtube`, `local`, `socials`, `credits`, `editor`, `campaigns`, `admin`, …) |
+| `backend/services/` | Credits, dispatch/queue, publishing, storage, transcription, auth |
+| `backend/taste/` | Taste/preference prompting and clip selection |
+| `composer/`, `hyperframes/` | HyperFrames edit-document composer and renderer |
+| `deploy/` | Homelab systemd units, Azure candidate, AWS notes |
+| `scripts/` | Deploy, healthcheck, quality gate, demos, maintenance |
+| `docs/` | Architecture, launch, E2E, security and remediation runbooks |
+| `videos/`, `LAUNCH-KIT/` | HyperFrames video projects (each has its own generated `AGENTS.md`) |
+
+## Current stack
+
+- **Frontend:** Next.js 16.2, React 19, TypeScript, Tailwind CSS 4,
+  Framer Motion, GSAP, Lucide, Supabase auth. Lives in `frontend-next/`.
+- **Backend:** FastAPI, Python **3.12**, SQLAlchemy 2 async + asyncpg, pytest.
+  Entry point `backend.main:app`, default port **9000**.
+- **Database / auth:** Supabase PostgreSQL and Supabase Auth. Browser API
+  traffic normally goes through the same-origin proxy at
+  `frontend-next/src/app/api/proxy/[...path]/route.ts`, which forwards the
+  Supabase bearer token to `BACKEND_BASE_URL`. Large uploads may use the
+  backend URL returned by `/api/upload-target` with the same bearer token.
+- **Storage:** Cloudflare R2 is the primary clip/media store; Supabase Storage
+  is the fallback. Downloads use short-lived signed tickets.
+- **Media / AI:** FFmpeg, faster-whisper, RunPod serverless Whisper, YOLO,
+  Claude / OpenRouter / JarvisLabs models, HyperFrames rendering.
+- **Infra:** Vercel hosts the frontend. As of the December 2026 runbooks, the
+  public backend origin is a homelab host behind a Cloudflare Tunnel
+  (`deploy/systemd/`). A Docker Compose stack (`docker-compose.yml`, Caddy) can
+  run the full stack on one host. The Azure candidate, RunPod premium worker and
+  LOQ free worker are separate roles; read the newest runbook before changing
+  topology.
+
+## Local setup
+
+Frontend:
+
+```bash
+cd frontend-next
+npm install
+npm run dev            # http://localhost:3000
+```
+
+Backend:
+
+```bash
+python3.12 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements.txt
+cp .env.example .env   # fill in real values; never commit it
+backend/.venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 9000
+```
+
+Do **not** run uvicorn with `--reload` on a worker that may be processing jobs;
+the reload supervisor kills in-flight renders.
+
+Frontend API calls: use `apiPath()` / `apiBase()` from `frontend-next/src/lib/apiBase.ts`.
+`NEXT_PUBLIC_API_URL` is for SSR only. Browser requests go through `/api/proxy`.
+
+## Verify before pushing
+
+```bash
+# Frontend
+cd frontend-next
+npx tsc --noEmit
+npx eslint src
+npx vitest run
+npm run build
+
+# Backend
+backend/.venv/bin/python -m pytest backend/tests -q
+
+# Both, CI-style
+bash scripts/quality-gate.sh
+```
+
+Notes:
+
+- `scripts/quality-gate.sh` expects `backend/.venv` and `frontend-next/node_modules`.
+- Some tests need network access or paid keys (`test_e2e_youtube.py`,
+  `test_claude_live.py`, LLM/RunPod tests). Skip them for ordinary changes.
+- The backend suite is large; run the focused file first, then the suite when
+  the change touches shared pipeline/credit/social code.
+
+## Where to change what
+
+| Area | Primary files |
+|---|---|
+| Credits / plans | `backend/services/credits.py`, `backend/services/entitlements.py`, `backend/routers/credits_router.py`, header chip in `frontend-next/src/components/dashboard/StudioHeader.tsx` |
+| Publishing + calendar | `backend/routers/socials_router.py`, `backend/services/social_publishing.py`, `frontend-next/src/lib/socials.ts`, `frontend-next/src/components/dashboard/CalendarView.tsx`, `frontend-next/src/components/dashboard/SocialAccountsView.tsx` |
+| Clip generation | `backend/routers/youtube_router.py`, `local_router.py`, `backend/pipeline/*`, `backend/services/dispatch.py`, `backend/worker.py` |
+| Queue / workers | `backend/services/dispatch.py`, `backend/utils/task_queue.py`, `backend/utils/task_store.py`, `backend/worker.py` |
+| Storage / vault | `backend/services/clip_storage.py`, `backend/main.py` (`/api/v1/vault`, download tickets) |
+| Auth | `backend/services/supabase_auth.py`, `backend/routers/auth_router.py`, `frontend-next/src/lib/auth.ts`, `AuthContext.tsx` |
+| Taste / feedback | `backend/taste/*`, `backend/feedback/*`, `backend/routers/taste_router.py`, `feedback_router.py` |
+| Editor / HyperFrames | `composer/*`, `hyperframes/*`, `backend/routers/editor_router.py`, `frontend-next/src/app/editor`, `frontend-next/src/lib/edit-*` |
+| Campaigns / clippers | `backend/routers/campaigns_router.py`, `claims_router.py`, `dashboard_router.py`, `frontend-next/src/app/campaigns`, `frontend-next/src/app/clippers` |
+| Admin / outreach | `backend/routers/admin_router.py`, `outreach_router.py`, `frontend-next/src/app/admin`, `frontend-next/src/lib/admin.ts` |
+| Billing | `backend/routers/billing_router.py` (Polar), `razorpay_router.py`, `frontend-next/src/lib/polar.ts` |
+
+## Current product facts
+
+- **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
+  400 starter credits. Pricing constants live in
+  `backend/services/entitlements.py` — do not duplicate them in new UI without a
+  reason. `GET /api/v1/credits` returns `balance`, lifetime `used`, rates and the
+  latest 30 ledger entries.
+- **Plans:** `free`, `go`, `pro`, `max` (`frontend-next/src/lib/account-plan.ts`).
+  Paid plans are Polar-managed; Razorpay exists for regional checkout.
+- **Social platforms:** YouTube, Instagram, TikTok, LinkedIn, Facebook.
+- **Dashboard tabs:** Home, Clip Vault (`projects`), Asset library, Calendar,
+  Analytics (`analyse`), Social accounts.
+- **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
+  claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
+  (default); `1` is legacy.
+- **Workers:** `backend/worker.py` claims one leased job at a time and keeps
+  rendering in a killable process group. Premium/free worker hosts are split in
+  current deployments; do not assume every server renders.
+
+## Agent working rules
+
+1. **Check `git status` before editing.** This repo frequently carries unrelated
+   WIP from parallel agents/machines. Never `git add -A`; stage only the files you
+   changed. Never revert or reformat someone else's WIP.
+2. **`main` is shared.** Fetch before pushing. Local `main` can be behind or
+   diverged from `origin/main` because several machines push. Do not rewrite
+   remote history. If your local branch is diverged and the worktree is dirty,
+   cherry-pick your commit onto `origin/main` in a temporary worktree instead of
+   rebasing the dirty tree.
+3. **Commit style:** `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`.
+   Keep commits scoped to one change.
+4. **Never commit secrets or runtime data:** `.env`, `.env.server`, `.env*.local`,
+   `cookies.txt`, `.residential_token`, tokens, `outputs/`, `temp/`, `cache/`,
+   `logs/`, user media.
+5. **Do not run paid operations unasked:** real generation jobs can spend RunPod
+   GPU money and write production rows. Use focused unit tests and fixtures.
+6. **Respect the API-path split.** Most routers are mounted at `/api/v1/...`.
+   Core legacy routes (`process`, `upload`, `download`, `status`, `health`) also
+   exist without the prefix. The Next proxy strips `api/v1` only for those core
+   routes — don't "fix" it globally.
+7. **Use the shared client helpers** (`lib/api.ts`, `lib/socials.ts`,
+   `lib/apiBase.ts`) instead of raw backend URLs in components.
+8. **Follow the existing UI language:** warm off-white surfaces (`#FAF8F3`,
+   `#F6F3EC`), ink text (`#141519`), blue accent (`#2546D8`), small radii,
+   tabular numerals for counts. Use Lucide icons. Keep new controls keyboard
+   accessible.
+9. **Database changes:** the schema is created/patched at startup in
+   `backend/database/session.py` (including idempotent `ALTER TABLE`s). Be
+   careful with DDL and legacy rows; add a migration-style patch rather than
+   assuming a fresh database.
+10. **Update docs when behavior changes.** If you alter deployment, commands,
+    env vars, credits, pricing, or agent rules, update this file and the relevant
+    `docs/` runbook.
+
+## Deployment
+
+- **Frontend:** pushing to `main` triggers a Vercel build from `frontend-next/`
+  (`vercel.json`). Production is live within a few minutes.
+- **Backend:** **not** deployed by Vercel. Production runs on the homelab host
+  via systemd (`deploy/systemd/`) behind Cloudflare Tunnel, or via the Docker
+  Compose stack (`make deploy` / `scripts/deploy.sh`). The Azure candidate,
+  RunPod premium worker and LOQ free worker are separate roles.
+- **Health:** `GET /health` (liveness + `db_available`), `GET /ready` (readiness),
+  and `GET /api/proxy/health` through the Next proxy.
+- **Current ops runbooks:** `docs/PRODUCTION-HANDOFF-2026-12-12.md`,
+  `docs/AZURE-CANDIDATE-E2E-STATUS.md`, `deploy/systemd/README.md`,
+  `docs/ONE-PIPELINE.md`. Read the newest one before touching deployment.
+
+## Gotchas
+
+- Python pins matter: `numpy<2`, `av<18`, pinned `anthropic`, `yt-dlp` and the
+  bgutil PO-token provider. Don't bump them casually.
+- HyperFrames needs **Node 22** on the backend host; Node 18 fails with
+  `hyperframes_cli_unavailable`.
+- YouTube downloads may use the residential/LoQ bridge; failures there often
+  show up as generic download errors. Check `RESIDENTIAL_*`/`YTAGENT_*` config.
+- Supabase auth failures usually mean the proxy is missing the bearer token or
+  `BACKEND_BASE_URL` is wrong, not that the FastAPI code is broken.
+- Some routes are intentionally fail-closed behind `ENABLE_OPS_ROUTES=1` and
+  `OPS_TOKEN`; leave them closed in production.
+- HyperFrames video folders under `videos/` and `LAUNCH-KIT/` have their own
+  generated `AGENTS.md`. Follow those when working inside a video project; this
+  root file governs the product code.
+- The knowledge-graph tooling mentioned in older docs (`graphify-out/`) is not
+  checked in and `graphify` is not installed. Use it only if
+  `graphify-out/graph.json` actually exists.
+
+## Keeping this file current
+
+Update this file whenever you change:
+
+- repo layout, stack versions, or commands;
+- credits/pricing/plans or publishing behavior;
+- deployment topology, health checks, or worker roles;
+- agent rules.
+
+`CODEX.md`, `GEMINI.md`, and `CLAUDE.md` are compatibility pointers to this file.
