@@ -635,10 +635,10 @@ async def run_youtube_orchestrator(
         )
 
     moments, info = await asyncio.to_thread(_detect_source_moments)
+    task_store.update_task(task_id, source_duration_s=float(info.get("duration_s") or 0))
     info["creative_options"] = creative_options or {}
     if (creative_options or {}).get("niche"):
         info["niche"] = creative_options["niche"]
-    callback("Source analyzed", step=1, sub_progress=1.0)
 
     source_duration = float(info.get("duration_s") or 0)
     if max_source_duration_s and source_duration > max_source_duration_s:
@@ -654,17 +654,22 @@ async def run_youtube_orchestrator(
             if info.get("error") else False
         )
         if auth_error:
-            callback("YouTube auth failed — cookies may be expired. Please re-export cookies from your browser and update them in the backend.", step=2, sub_progress=0.0)
             raise RuntimeError(
-                "YOUTUBE_AUTH_EXPIRED: YouTube cookies appear to be expired. "
-                "Please re-export cookies from your browser (EditThisCookie or browser dev tools) "
-                "and save to /app/RelatiV/cookies.txt, then restart the backend."
+                "YOUTUBE_AUTH_EXPIRED: YouTube requested sign-in. Please retry later or upload the video file."
             )
+        if info.get("failure_stage") == "audio_download":
+            raise RuntimeError(
+                "YouTube captions were unavailable and we couldn't download the audio. "
+                "Please retry later or upload the video file."
+            )
+        if info.get("failure_stage") == "transcription":
+            raise RuntimeError("We couldn't transcribe the downloaded audio. Please retry later.")
         raise RuntimeError(
             "No usable speech or clip moments could be extracted from this video. "
             "Please retry or try a different video."
         )
 
+    callback("Source analyzed", step=1, sub_progress=1.0)
     from ..pipeline.clip_count import resolve_target_clip_count
     target_clip_count = resolve_target_clip_count(
         info.get("duration_s", 0),
@@ -1578,6 +1583,9 @@ def _run_moment_pipeline(
             clip["face_data"] = None
 
             # 2. Render
+            if not clip.get("video_path") and os.getenv("PIPELINE_ROLE") in {"premium", "free"}:
+                _bridge("render", f"Video segment {i+1} unavailable")
+                return None
             source_for_renderer = (
                 clip.get("video_path")
                 or clip.get("audio_path")
@@ -2012,7 +2020,7 @@ async def run_youtube_pipeline_async(
             tb = traceback.format_exc()
             print(f"[PIPELINE ERROR TRACEBACK]:\n{tb}")
             task_store.update_task(
-                task_id, status=TaskStatus.FAILED, error=f"{e} | {tb.splitlines()[-2] if len(tb.splitlines()) > 1 else ''}",
+                task_id, status=TaskStatus.FAILED, error=str(e),
             )
             callback(f"FAILED: {e}", step=6, progress=0)
             await settle_credits(failed=True)
@@ -2169,6 +2177,18 @@ async def process_youtube_url(
         if requested_clip_count < 1 or requested_clip_count > 4:
             raise HTTPException(status_code=422, detail="clip_count must be between 1 and 4")
 
+    from ..services.dispatch import admit, role
+    if role() == "api":
+        return await admit(
+            session, user.id, kind="youtube", source=url, clip_count=requested_clip_count,
+            submission_key=request.get("idempotency_key"),
+            options={
+                "platform": platform, "caption_font": caption_font, "caption_style": caption_style,
+                "requested_clip_count": requested_clip_count, "is_remake": is_remake,
+                "tail_buffer_seconds": tail_buffer_seconds, "thumbnail_outro_seconds": thumbnail_outro_seconds,
+                "enable_editing": enable_editing, "creative_options": creative_options,
+            },
+        )
     plan_concurrency = concurrency_limit(effective_plan_tier(user))
     conflict_detail = {
         "code": "ACTIVE_JOB_LIMIT",

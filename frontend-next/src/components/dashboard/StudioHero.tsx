@@ -135,13 +135,15 @@ export default function StudioHero({
 
             <button
               type="button"
-              aria-pressed={activeTab === "auto-edit"}
-              onClick={() => setActiveTab("auto-edit")}
+              aria-pressed={false}
+              aria-disabled="true"
+              disabled
+              title="Auto-edit footage is coming soon"
               className={styles.mode}
             >
               <Wand2 size={16} className="hidden sm:block" aria-hidden="true" />
               <span>Auto-edit footage</span>
-              <span className="rounded-full bg-accent-2-soft px-1.5 py-0.5 text-[10px] font-bold text-[#5B35AB]">New</span>
+              <span className="whitespace-nowrap rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[10px] font-bold text-[#666E7D]">Coming soon</span>
             </button>
           </div>
           {/* Input Bar */}

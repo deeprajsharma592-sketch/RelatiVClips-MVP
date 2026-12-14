@@ -436,6 +436,7 @@ async def process_local_video(
         persist=False,
         clips_requested=2,
         enable_editing=True,
+        source_duration_s=float(duration_s or 0),
         base_estimate_seconds=initial_estimate_s,
         source_name=Path(request.file_name or request.file_path).stem,
         source_thumbnail_url=f"/source-thumbnail/{task['task_id']}",

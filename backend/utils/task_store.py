@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional
@@ -12,6 +13,15 @@ class TaskStatus(str, Enum):
     PROCESSING = "processing"
     COMPLETE = "complete"
     FAILED = "failed"
+
+
+def public_task_error(error: Optional[str]) -> Optional[str]:
+    """Strip the source line appended to errors by older YouTube workers."""
+    if error and error.endswith("raise RuntimeError("):
+        message, separator, suffix = error.rpartition(" | ")
+        if separator and suffix.strip() == "raise RuntimeError(":
+            return message
+    return error
 
 
 def clip_count_status(task: dict, completed: int) -> dict:
@@ -121,14 +131,15 @@ class TaskStore:
         self._lock = threading.Lock()
         self._max_concurrent = max_concurrent
 
-    def create_task(self, url: str, user_id: str | None = None, *, persist: bool = True) -> dict:
+    def create_task(self, url: str, user_id: str | None = None, *, persist: bool = True,
+                    defer: bool = False, task_id: str | None = None) -> dict:
         """Create a new task and assign it a slot or queue position."""
-        task_id = str(uuid.uuid4())
+        task_id = task_id or str(uuid.uuid4())
 
         with self._lock:
             active_count = self._count_by_status(TaskStatus.PROCESSING)
 
-            if active_count < self._max_concurrent:
+            if not defer and active_count < self._max_concurrent:
                 status = TaskStatus.PROCESSING
                 position = None
             else:
@@ -161,6 +172,11 @@ class TaskStore:
 
         return task
 
+    def hydrate_task(self, task_id, url, status, user_id=None):
+        task = self.create_task(url, user_id, persist=False, defer=True, task_id=task_id)
+        task["status"] = status
+        return task
+
     async def _db_create_task(self, task_id: str, url: str, status: str, user_id: str | None = None):
         try:
             from ..database.session import async_session
@@ -174,28 +190,38 @@ class TaskStore:
         """Retrieve task by ID."""
         return self._tasks.get(task_id)
 
-    async def get_persisted_status(self, task_id: str) -> Optional[dict]:
+    async def get_persisted_status(self, task_id: str, *, user_id: str | None = None) -> Optional[dict]:
         """Read durable task state after a worker restart without caching it."""
-        import re
         from ..database.session import async_session
         from ..database.repository import TaskRepository, ClipRepository
-        from .config import OUTPUTS_DIR
-        from .time_estimate import compute_buffered_time_estimate
 
         async with async_session() as session:
             task = await TaskRepository.get(session, task_id)
-            if task is None:
+            if task is None or (user_id is not None and task.user_id != user_id):
                 return None
-            clips = await ClipRepository.get_by_task(session, task_id)
+            position = None
+            if task.status == TaskStatus.QUEUED and getattr(task, "worker_pool", None):
+                from sqlalchemy import func, select, tuple_
+                from ..database.models import TaskModel
+
+                # Count the running job too: "position 1" is only honest when
+                # nothing ahead is being processed. Including `processing`
+                # keeps the queue wait from claiming zero jobs ahead.
+                position = await session.scalar(select(func.count()).select_from(TaskModel).where(
+                    TaskModel.worker_pool == task.worker_pool,
+                    TaskModel.status.in_(("queued", "processing")),
+                    tuple_(TaskModel.created_at, TaskModel.task_id) <= tuple_(task.created_at, task.task_id),
+                ))
             serialized_clips = []
             if task.status == TaskStatus.COMPLETE:
                 from ..services.clip_storage import resolve_clip_urls
 
+                clips = await ClipRepository.get_by_task(session, task_id)
                 for clip in clips:
                     c_dict = {
                         column.name: getattr(clip, column.name)
                         for column in clip.__table__.columns
-                        if column.name not in {"file_path", "created_at"}
+                        if column.name not in {"file_path", "created_at", "storage_key"}
                     }
                     resolved_url, resolved_thumb = resolve_clip_urls(
                         clip.storage_key,
@@ -209,10 +235,38 @@ class TaskStore:
                         c_dict["thumb_storage_url"] = resolved_thumb
                         c_dict["thumbnail_url"] = resolved_thumb
                     serialized_clips.append(c_dict)
+            # Worker-pool rows store naive UTC (see the 2026-06 token-refresh
+            # fix); legacy local tasks store wall-clock time. Pick per row so
+            # elapsed never goes negative.
+            now = datetime.utcnow() if getattr(task, "worker_pool", None) else datetime.now()
+            end = getattr(task, "updated_at", None) if task.status in (TaskStatus.COMPLETE, TaskStatus.FAILED) else None
+            elapsed_seconds = max(0, int(((end or now) - task.created_at).total_seconds())) if task.created_at else 0
 
-            yt_match = re.search(r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})", task.url or "", re.IGNORECASE)
+            from .time_estimate import compute_buffered_time_estimate
+            from .config import OUTPUTS_DIR
+
+            payload = getattr(task, "job_payload", None) or {}
+            time_estimate, time_estimate_total = compute_buffered_time_estimate({
+                "status": task.status,
+                "progress": task.progress or 0,
+                "step_number": task.step_number,
+                "clips_requested": task.clips_requested,
+                "position": position,
+                "total_steps": 9 if getattr(task, "worker_pool", None) else 6,
+                "is_local": getattr(task, "job_kind", None) == "local",
+                "source_duration_s": payload.get("duration_s") or 0,
+            }, elapsed_seconds)
+
+            yt_match = re.search(
+                r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})",
+                task.url or "",
+                re.IGNORECASE,
+            )
             yt_id = yt_match.group(1) if yt_match else None
-            first_cloud_thumb = next((c.get("thumb_storage_url") for c in serialized_clips if c.get("thumb_storage_url")), None)
+            first_cloud_thumb = next(
+                (c.get("thumb_storage_url") for c in serialized_clips if c.get("thumb_storage_url")),
+                None,
+            )
             if yt_id:
                 source_thumbnail_url = f"https://img.youtube.com/vi/{yt_id}/hqdefault.jpg"
                 source_name = f'Youtube Video : "{yt_id}"'
@@ -226,31 +280,24 @@ class TaskStore:
                 source_thumbnail_url = None
                 source_name = task.url
 
-            elapsed_seconds = int((datetime.now() - task.created_at).total_seconds()) if task.created_at else 0
-            remaining_seconds, total_seconds = compute_buffered_time_estimate(
-                {
-                    "status": task.status,
-                    "progress": task.progress or 0,
-                    "clips_requested": getattr(task, "clips_requested", None),
-                    "clips": serialized_clips,
-                },
-                elapsed_seconds,
-            )
-
             return {
                 "task_id": task.task_id,
+                "queue_position": position,
                 "source_name": source_name,
                 "source_thumbnail_url": source_thumbnail_url,
+                "clips_ready": len(serialized_clips),
+                "clips_total": task.clips_requested,
                 "status": task.status,
                 "current_step": task.current_step,
                 "progress": task.progress,
                 "step_number": task.step_number,
                 "step_name": task.step_name,
-                "total_steps": 6,
+                "total_steps": 9 if getattr(task, "worker_pool", None) else 6,
                 "time_elapsed_seconds": elapsed_seconds,
-                "time_estimate_seconds": remaining_seconds,
-                "time_estimate_total_seconds": total_seconds,
-                "error": task.error,
+                "time_estimate_seconds": time_estimate,
+                "time_estimate_total_seconds": time_estimate_total,
+                "time_estimate_is_upper_bound": True,
+                "error": public_task_error(task.error),
                 "started_at": task.created_at.isoformat(),
                 "clips": serialized_clips,
                 **clip_count_status({"status": task.status, "clips_requested": getattr(task, "clips_requested", None), "clips_selected": getattr(task, "clips_selected", None)}, len(serialized_clips)),
@@ -464,7 +511,9 @@ class TaskStore:
         progress = task.get("progress", 0)
 
         from .time_estimate import compute_buffered_time_estimate
-        time_estimate, total_estimate = compute_buffered_time_estimate(task, elapsed_seconds)
+
+        task.setdefault("total_steps", 6)
+        time_estimate, time_estimate_total = compute_buffered_time_estimate(task, elapsed_seconds)
 
         # Build per-step durations for the frontend.
         # step_times is a list of {step, started_at}; diff successive ones
@@ -501,8 +550,9 @@ class TaskStore:
             "step_name": task.get("step_name", "Processing"),
             "time_elapsed_seconds": elapsed_seconds,
             "time_estimate_seconds": time_estimate,
-            "time_estimate_total_seconds": total_estimate,
+            "time_estimate_total_seconds": time_estimate_total,
             "llm_estimated_seconds": task.get("llm_estimated_seconds"),
+            "time_estimate_is_upper_bound": True,
             "clips": (
                 task.get("clips", [])
                 if task["status"] == TaskStatus.COMPLETE
@@ -517,7 +567,7 @@ class TaskStore:
                 else len(task.get("partial_clips", []) or [])
             ),
             **clip_count_status(task, len(task.get("clips" if task["status"] == TaskStatus.COMPLETE else "partial_clips", []) or [])),
-            "error": task.get("error"),
+            "error": public_task_error(task.get("error")),
             # Cost data (added with the verified-picks flow)
             "llm_cost_usd": task.get("llm_cost_usd"),
             "cost_per_clip_usd": task.get("cost_per_clip_usd"),
@@ -534,31 +584,24 @@ class TaskStore:
             "started_at": created_at.isoformat() if hasattr(created_at, "isoformat") else str(created_at),
         }
 
-    def _calculate_eta(self, task: dict, elapsed_seconds: int) -> int:
-        """Calculate estimated remaining time based on progress."""
-        progress = task.get("progress", 0)
-
-        if progress <= 0:
-            return max(60, elapsed_seconds)
-
-        if progress >= 100:
-            return 0
-
-        step_times = task.get("step_times", [])
-
-        if len(step_times) >= 2:
-            total_time = 0
-            for i in range(len(step_times) - 1):
-                t1 = step_times[i]["started_at"]
-                t2 = step_times[i + 1]["started_at"]
-                total_time += (t2 - t1).total_seconds()
-
-            avg_per_percent = total_time / progress if progress > 0 else 60
-            remaining = (100 - progress) * avg_per_percent
-            return max(10, int(remaining))
-        else:
-            estimated_total = elapsed_seconds * (100 / max(progress, 1))
-            return max(10, int(estimated_total - elapsed_seconds))
+    # Worst-case stage budgets (seconds) as functions of source duration (min)
+    # and clip count. Deliberately pessimistic: an ETA that lands early and
+    # overshoots reads as broken; one that lands late reads as cautious.
+    @staticmethod
+    def _stage_budget(step: int, duration_min: float, clips: int) -> float:
+        d = max(0.0, min(duration_min, 90.0))
+        n = max(1, min(clips, 4))
+        budgets = {
+            1: 75 + 1.6 * d,          # fetch + captions/audio download
+            2: 15 + 0.5 * d,          # audio analysis / energy peaks
+            3: 30 + 3.2 * d,          # transcript (captions fast, whisper slow)
+            4: 25 + 12 * n,           # LLM clip selection + critic loop
+            5: 20 + 2.2 * d,          # face tracking
+            6: 70 * n + 0.7 * d,      # ffmpeg render per clip
+        }
+        if step in budgets:
+            return budgets[step]
+        return 90.0
 
     def try_promote_queued(self) -> None:
         """

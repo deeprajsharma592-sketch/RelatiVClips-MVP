@@ -160,6 +160,7 @@ export async function submitYouTubeUrl(
 
 export interface CreditSummary {
   balance: number;
+  used: number;
   starter_credits: number;
   credits_per_clip: number;
   edit_polish_credits?: number;
@@ -169,6 +170,8 @@ export interface CreditSummary {
     amount: number;
     balance_after: number;
     kind: string;
+    reference_id?: string;
+    details?: Record<string, unknown> | null;
     created_at: string;
   }>;
 }

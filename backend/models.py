@@ -105,6 +105,7 @@ class ProcessResponse(BaseModel):
 
 class StatusResponse(BaseModel):
     task_id: str
+    queue_position: Optional[int] = None
     source_name: Optional[str] = None
     source_thumbnail_url: Optional[str] = None
     status: TaskStatus
@@ -116,6 +117,7 @@ class StatusResponse(BaseModel):
     time_elapsed_seconds: Optional[int] = None
     time_estimate_seconds: Optional[int] = None
     time_estimate_total_seconds: Optional[int] = None
+    time_estimate_is_upper_bound: Optional[bool] = None
     llm_estimated_seconds: Optional[int] = None
     # The pipeline can produce two clip shapes depending on whether the
     # renderer succeeded. Use a permissive type so /status never 500s —

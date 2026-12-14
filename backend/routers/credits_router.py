@@ -1,5 +1,7 @@
+from datetime import timezone
+
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database.models import CreditTransactionModel, UserModel
@@ -15,6 +17,31 @@ from ..services.credits import (
 
 router = APIRouter(prefix="/api/v1/credits", tags=["credits"])
 
+# Ledger kinds that consume credits, and the ones that give committed credits
+# back. Grants and expired subscription credits never count as usage.
+USAGE_KINDS = ("generation_reservation", "remake_reservation")
+REFUND_KINDS = ("failed_job_refund", "job_settlement")
+HISTORY_LIMIT = 30
+
+
+def _iso_utc(value):
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
+async def _sum_kinds(session: AsyncSession, user_id: str, kinds: tuple[str, ...]) -> int:
+    total = (await session.execute(
+        select(func.coalesce(func.sum(CreditTransactionModel.amount), 0))
+        .where(
+            CreditTransactionModel.user_id == user_id,
+            CreditTransactionModel.kind.in_(kinds),
+        )
+    )).scalar()
+    return int(total or 0)
+
 
 @router.get("")
 async def get_credits(
@@ -25,10 +52,14 @@ async def get_credits(
         select(CreditTransactionModel)
         .where(CreditTransactionModel.user_id == user.id)
         .order_by(CreditTransactionModel.created_at.desc())
-        .limit(30)
+        .limit(HISTORY_LIMIT)
     )).scalars().all()
+    charged = -(await _sum_kinds(session, user.id, USAGE_KINDS))
+    refunded = await _sum_kinds(session, user.id, REFUND_KINDS)
+    used = max(0, charged - refunded)
     return {
         "balance": user.credit_balance,
+        "used": used,
         "starter_credits": STARTER_CREDITS,
         "credits_per_clip": CREDITS_PER_CLIP,
         "edit_polish_credits": EDIT_POLISH_CREDITS,
@@ -41,7 +72,7 @@ async def get_credits(
                 "kind": row.kind,
                 "reference_id": row.reference_id,
                 "details": row.details or {},
-                "created_at": row.created_at.isoformat(),
+                "created_at": _iso_utc(row.created_at),
             }
             for row in rows
         ],
