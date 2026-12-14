@@ -48,6 +48,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
+import { latestHomeBatch } from "@/lib/homeClips";
 import { parseClipRatio } from "@/lib/clipSize";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
@@ -179,6 +180,9 @@ function DashboardContent() {
   const [currentStepName, setCurrentStepName] = useState<string>("Analyzing video stream...");
   const [elapsedSec, setElapsedSec] = useState(0);
   const owner = user?.id;
+  const homeKey = `relativ:home-batch:${owner}`;
+  const [vaultTaskIds, setVaultTaskIds] = useState<Set<string>>(() => new Set());
+  const [lastCompletedTaskId, setLastCompletedTaskId] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState("");
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -204,7 +208,10 @@ function DashboardContent() {
   useEffect(() => {
     let active = true;
     setProjects(getStoredProjects());
-    void syncVaultProjects().then(async (synced) => {
+    try {
+      setLastCompletedTaskId(localStorage.getItem(homeKey));
+    } catch { /* The authenticated Vault can still restore Home. */ }
+    void syncVaultProjects(ids => { if (active) setVaultTaskIds(ids); }).then(async (synced) => {
       if (!active) return;
       setProjects(synced);
       const id = returningFromConnect && sessionStorage.getItem(draftKey);
@@ -224,7 +231,7 @@ function DashboardContent() {
     return () => {
       active = false;
     };
-  }, [draftKey, returningFromConnect]);
+  }, [draftKey, returningFromConnect, homeKey]);
 
   const refreshProjects = () => setProjects(getStoredProjects());
 
@@ -320,6 +327,8 @@ function DashboardContent() {
     }
     setProjects(getStoredProjects());
     setActiveProjectId(newProj.id);
+    setGenerationSummary(null);
+    setGenerationError(null);
     setIsGenerating(true);
     setElapsedSec(0);
     setGenerationProgress(20);
@@ -393,10 +402,12 @@ function DashboardContent() {
             setGenerationProgress(100);
             if (owner) void finishStudioUpload(owner, tid, status.clips.map(c => c.clip_id || ""), setUploadNotice);
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100);
+            setLastCompletedTaskId(tid);
+            try { localStorage.setItem(homeKey, tid); } catch { /* In-memory selection still works. */ }
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
             window.setTimeout(() => {
-              void syncVaultProjects().then((synced) => setProjects(synced));
+              void syncVaultProjects(setVaultTaskIds).then((synced) => setProjects(synced));
             }, 3000);
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
@@ -516,7 +527,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
+  }, [owner, homeKey, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
 
   // Elapsed timer only — progress and the worst-case ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -534,13 +545,10 @@ function DashboardContent() {
   const folders = React.useMemo(() => groupFolders(projects), [projects]);
   const vaultProject = folders.find((project) => project.id === vaultProjectId);
 
-  // Whenever the active project is ready or has completed clips, ensure generation state is dismissed
-  useEffect(() => {
-    if (activeProject && activeProject.status === "ready" && (activeProject.clips?.length || 0) > 0) {
-      setIsGenerating(false);
-      if (activeTab !== "home") setActiveProjectId(null);
-    }
-  }, [activeTab, activeProject?.id, activeProject?.status, activeProject?.clips?.length]);
+  const latestBatch = latestHomeBatch(projects, vaultTaskIds, lastCompletedTaskId);
+  const homeProject = activeProject?.clips.length && (isGenerating || activeProject.status === "ready")
+    ? activeProject
+    : latestBatch;
 
   // Real download handler
   const handleRequestDownload = (clip: Clip) => {
@@ -743,11 +751,11 @@ function DashboardContent() {
                 </div>
               )}
 
-              {generationSummary && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
-              {!!activeProject?.clips?.length && renderProjectClips(activeProject, false, isGenerating ? generationTotal : null)}
+              {generationSummary && homeProject === activeProject && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
+              {homeProject && renderProjectClips(homeProject, false, isGenerating && homeProject === activeProject ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
-              {!isGenerating && (!activeProject || (activeProject.clips?.length || 0) === 0) && (
+              {!isGenerating && !homeProject && (
                 <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
                   <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl bg-linear-to-b from-[#9AB8FF] via-[#7566C2] to-[#202355] shadow-md">
                     <svg viewBox="0 0 54 96" className="absolute inset-0 size-full">

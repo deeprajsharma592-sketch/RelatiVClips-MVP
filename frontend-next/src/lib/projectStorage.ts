@@ -528,11 +528,13 @@ export async function fetchVaultProjects(): Promise<StoredProject[] | null> {
   }
 }
 
-export async function syncVaultProjects(): Promise<StoredProject[]> {
-  const local = getStoredProjects();
-  if (typeof window === "undefined") return local;
+export async function syncVaultProjects(onVaultTasks?: (ids: Set<string>) => void): Promise<StoredProject[]> {
+  if (typeof window === "undefined") return [];
   const server = await fetchVaultProjects();
+  // A generation may finish while the Vault request is in flight.
+  const local = getStoredProjects();
   if (server === null) return local;
+  onVaultTasks?.(new Set(server.flatMap(project => project.taskId ? [project.taskId] : [])));
 
   const merged = mergeVaultProjects(local, server);
   try {
