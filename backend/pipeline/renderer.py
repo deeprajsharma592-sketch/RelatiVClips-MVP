@@ -896,6 +896,9 @@ def render_clip(
     """
     start = clip["start"]
     end = clip["end"]
+    window = (clip.get("creative_options") or {}).get("source_window")
+    if window and not window[0] <= start < end <= window[1]:
+        raise ValueError("Render would exceed the selected time range")
     # FIX 2026-06-16: segments are LOCAL FILES. FFmpeg's -ss/-t use
     # RELATIVE positions within the input file, not absolute video time.
     # Without this fix, -ss 130.4 on a 35s segment file → 0 frames → 0KB.
@@ -933,6 +936,10 @@ def render_clip(
         width, height = OUTPUT_SIZES[ratio]
         # A second export of the same moment must not overwrite the first size.
         clip_id += f"_{width}x{height}"
+    # Different runs of the same moment must never overwrite an earlier export.
+    if window or ratio or (clip.get("creative_options") or {}).get("folder_task_id"):
+        import uuid
+        clip_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id}/{clip_id}"))
     output_filename = f"{clip_id}.mp4"
     output_path = OUTPUTS_DIR / output_filename
 
@@ -1287,6 +1294,8 @@ def render_clip(
             4.0,
             max(0.0, float(clip.get("thumbnail_outro_seconds", CTA_OUTRO_SECONDS))),
         )
+        if window:
+            requested_outro_seconds = min(requested_outro_seconds, max(0, window[1] - end))
         if (
             CTA_OUTRO_ENABLED
             and requested_outro_seconds > 0

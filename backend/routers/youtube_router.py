@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from ..pipeline.output_size import OUTPUT_SIZES
+from ..pipeline.source_window import constrain_pick, focus_source, parse_window, youtube_id
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, text
@@ -647,6 +648,9 @@ async def run_youtube_orchestrator(
             f"{max_source_duration_s // 60} minutes; this video is {source_duration / 60:.1f} minutes."
         )
 
+    window = (creative_options or {}).get("source_window")
+    if window and (moments or info.get("transcript")):
+        moments, info = focus_source(moments, info, window)
     if not moments:
         # Check if this is a cookie/auth error by looking at info
         auth_error = info.get("auth_error") or (
@@ -1292,6 +1296,10 @@ def _run_moment_pipeline(
             else:
                 continue
 
+            bounds = constrain_pick(clip_start, clip_end, (creative_options or {}).get("source_window"))
+            if bounds is None:
+                continue
+            clip_start, clip_end = bounds
             # Prevent duplicate / overlapping clips (IoU < 0.25)
             is_overlapping = False
             for prev in final_clips:
@@ -1473,6 +1481,12 @@ def _run_moment_pipeline(
         )
     except Exception as exc:
         _bridge("taste", f"Social copy safeguard skipped: {type(exc).__name__}")
+
+    window = (creative_options or {}).get("source_window")
+    if window:
+        final_clips = [c for c in final_clips if window[0] <= c["start"] < c["end"] <= window[1]]
+        if not final_clips:
+            raise RuntimeError("No complete clips in the selected time range.")
 
     # 3b. Re-fetch VIDEO for the LLM-picked moments. The audio-only surgical
     # pass above is great for cheap LLM scoring, but the renderer needs
@@ -1948,7 +1962,7 @@ async def run_youtube_pipeline_async(
         # Cache must never break the pipeline — log and continue
         print(f"[CACHE] Database cache check failed (continuing): {e}")
 
-    if PIPELINE_VERSION == 2:
+    if PIPELINE_VERSION == 2 or (creative_options or {}).get("source_window"):
         # Delegate to the new orchestrator.
         try:
             result = await run_youtube_orchestrator(
@@ -2110,6 +2124,53 @@ def _get_youtube_video_title(video_id: str) -> Optional[str]:
 router = APIRouter(prefix="/process/youtube", tags=["YouTube"])
 
 
+def _source_preview(video_id: str) -> dict:
+    # Only return thumbnails and timing, never direct media URLs or request headers.
+    result = subprocess.run(
+        [YTDLP_PATH, "--ignore-config", "--no-playlist", "--skip-download",
+         "--no-warnings", "--retries", "0", "--socket-timeout", "5", "-J",
+         f"https://www.youtube.com/watch?v={video_id}"],
+        capture_output=True, text=True, timeout=14, check=True,
+    )
+    data = json.loads(result.stdout)
+    duration = int(data.get("duration") or 0)
+    if duration <= 0 or data.get("is_live"):
+        raise ValueError("Duration unavailable")
+    frames = []
+    for fmt in data.get("formats") or []:
+        if fmt.get("protocol") != "mhtml" or not fmt.get("fragments"):
+            continue
+        rows, cols = int(fmt.get("rows") or 0), int(fmt.get("columns") or 0)
+        if rows < 1 or cols < 1:
+            continue
+        fragments = fmt["fragments"]
+        for i in range(10):
+            frame = int((i + 0.5) * duration * (fmt.get("fps") or 0) / 10)
+            sheet, cell = divmod(frame, rows * cols)
+            image = fragments[min(sheet, len(fragments) - 1)].get("url", "")
+            if re.match(r"^https://[a-z0-9.-]+\.ytimg\.com/", image):
+                frames.append({"url": image, "cols": cols, "rows": rows,
+                               "x": cell % cols, "y": cell // cols})
+        if frames:
+            break
+    return {"duration": duration, "title": data.get("title"), "frames": frames}
+
+
+@router.get("/preview")
+async def youtube_preview(video_id: str, user: UserModel = Depends(get_current_user)):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise HTTPException(422, "Invalid video ID.")
+    try:
+        return await asyncio.to_thread(_source_preview, video_id)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        from ..services.monid_client import monid_enabled, youtube_metadata
+        if monid_enabled():
+            meta = await asyncio.to_thread(youtube_metadata, video_id)
+            if meta and meta.get("duration_s"):
+                return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
+        raise HTTPException(503, "Video duration unavailable.") from None
+
+
 @router.get("/title")
 async def get_youtube_title_endpoint(video_id: Optional[str] = None, url: Optional[str] = None):
     """Return formatted YouTube video title."""
@@ -2165,6 +2226,23 @@ async def process_youtube_url(
         if not isinstance(ratio, str) or ratio not in OUTPUT_SIZES:
             raise HTTPException(422, "aspect_ratio must be 9:16, 16:9, 1:1 or 4:5")
         creative_options["aspect_ratio"] = ratio
+    try:
+        window = parse_window(request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if window:
+        creative_options["source_window"] = window
+    folder_id = request.get("folder_task_id")
+    if folder_id is not None:
+        if not isinstance(folder_id, str) or not 1 <= len(folder_id) <= 36:
+            raise HTTPException(422, "Invalid destination folder.")
+        parent = await session.scalar(select(TaskModel).where(
+            TaskModel.task_id == folder_id, TaskModel.user_id == user.id,
+            TaskModel.status == "complete", TaskModel.folder_task_id.is_(None),
+        ))
+        if not parent or not youtube_id(url) or youtube_id(parent.url) != youtube_id(url):
+            raise HTTPException(422, "Choose a folder for this video or save as new.")
+        creative_options["folder_task_id"] = folder_id
     raw_clip_count = request.get("clip_count")
     # Two clips is the default first run and exactly matches the two starter
     # credits granted during onboarding. Users may explicitly request 1..4.
@@ -2202,7 +2280,8 @@ async def process_youtube_url(
         conflict_detail=conflict_detail,
     )
 
-    task = task_store.create_task(f"YouTube [{platform}]: {url[:50]}", user_id=user.id, persist=False)
+    task = task_store.create_task(f"YouTube [{platform}]: {url}", user_id=user.id, persist=False)
+    task["folder_task_id"] = folder_id
     from ..pipeline.transcript_fetcher import _extract_video_id
     video_id = _extract_video_id(url)
     video_title = await asyncio.to_thread(_get_youtube_video_title, video_id) if video_id else None

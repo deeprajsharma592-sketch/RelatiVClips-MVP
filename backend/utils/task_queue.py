@@ -336,6 +336,7 @@ async def persist_task_and_reserve(
             user_id=user_id,
             status=task["status"].value,
             clips_requested=clips_requested,
+            folder_task_id=task.get("folder_task_id"),
             commit=False,
         )
         reservation = await reserve_for_job(

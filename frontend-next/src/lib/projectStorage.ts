@@ -1,4 +1,5 @@
 import type { Clip } from "@/types";
+import { extractYouTubeVideoId } from "./youtube";
 import { apiPath } from "./apiBase";
 
 export interface CloudClipFields {
@@ -17,6 +18,8 @@ export interface StoredProject {
   status: "processing" | "ready" | "failed";
   progress?: number;
   taskId?: string;
+  folderTaskId?: string;
+  sourceVideoId?: string;
   sourceThumbnailUrl?: string;
   clips: Clip[];
 }
@@ -132,6 +135,8 @@ export function getStoredProjects(): StoredProject[] {
           expiresAt,
           status,
           progress,
+          folderTaskId: typeof p.folderTaskId === "string" ? p.folderTaskId : undefined,
+          sourceVideoId: typeof p.sourceVideoId === "string" ? p.sourceVideoId : undefined,
           taskId: typeof p.taskId === "string" ? p.taskId : undefined,
           sourceThumbnailUrl: typeof p.sourceThumbnailUrl === "string" ? p.sourceThumbnailUrl : undefined,
           clips,
@@ -141,9 +146,7 @@ export function getStoredProjects(): StoredProject[] {
         (p) =>
           (p.expiresAt > now || p.clips.some((c) => Boolean(getClipCloudUrl(c)))) &&
           (p.clips.length > 0 || (p.status === "processing" && now - p.createdAt < 30 * 60 * 1000)) &&
-          !p.id.startsWith("proj-demo-") &&
-          !p.title.toLowerCase().includes("joe rogan") &&
-          !p.title.toLowerCase().includes("huberman")
+          !p.id.startsWith("proj-demo-")
       );
 
     const byTaskId = new Map<string, StoredProject>();
@@ -189,7 +192,7 @@ export function saveProject(project: StoredProject): void {
   } catch {}
 }
 
-export function createNewProject(title: string, taskId?: string): StoredProject {
+export function createNewProject(title: string, taskId?: string, folderTaskId?: string): StoredProject {
   const now = Date.now();
   const project: StoredProject = {
     id: "proj-" + Math.random().toString(36).substring(2, 9),
@@ -199,6 +202,7 @@ export function createNewProject(title: string, taskId?: string): StoredProject 
     status: "processing",
     progress: 10,
     taskId,
+    folderTaskId,
     clips: [],
   };
   saveProject(project);
@@ -250,7 +254,9 @@ export function updateProjectStatus(
 export function deleteProject(id: string): void {
   if (typeof window === "undefined" || !id) return;
   try {
-    const list = getStoredProjects().filter((p) => p.id !== id);
+    const projects = getStoredProjects();
+    const taskId = projects.find(p => p.id === id)?.taskId;
+    const list = projects.filter(p => p.id !== id && (!taskId || p.folderTaskId !== taskId));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
   } catch {}
 }
@@ -409,12 +415,32 @@ function normalizeServerVaultProject(raw: unknown): StoredProject | null {
     status,
     progress: typeof item.progress === "number" ? item.progress : status === "ready" ? 100 : 0,
     taskId,
+    folderTaskId: typeof item.folder_task_id === "string" ? item.folder_task_id : undefined,
+    sourceVideoId: typeof item.url === "string" ? extractYouTubeVideoId(item.url) ?? undefined : undefined,
     sourceThumbnailUrl:
       typeof item.source_thumbnail_url === "string" && item.source_thumbnail_url.trim()
         ? item.source_thumbnail_url.trim()
         : firstClipThumb,
     clips,
   };
+}
+
+// Keep each job separate in storage so polling and auto-upload only touch its own clips.
+export function groupFolders(projects: StoredProject[]): StoredProject[] {
+  const roots = new Map(projects.filter(p => p.taskId && !p.folderTaskId).map(p => [p.taskId, p]));
+  const standalone: StoredProject[] = [];
+  for (const project of projects) {
+    if (!project.taskId) { standalone.push(project); continue; }
+    if (!project.folderTaskId) continue;
+    const parent = roots.get(project.folderTaskId);
+    if (!parent || project.status !== "ready") { standalone.push(project); continue; }
+    roots.set(project.folderTaskId, {
+      ...parent,
+      clips: mergeClipLists(parent.clips, project.clips),
+      expiresAt: Math.max(parent.expiresAt, project.expiresAt),
+    });
+  }
+  return [...roots.values(), ...standalone].sort((a, b) => b.createdAt - a.createdAt);
 }
 
 export function mergeVaultProjects(
@@ -462,6 +488,8 @@ export function mergeVaultProjects(
 
     const mergedProject: StoredProject = {
       ...existing,
+      folderTaskId: server.folderTaskId ?? existing.folderTaskId,
+      sourceVideoId: server.sourceVideoId ?? existing.sourceVideoId,
       title: mergedTitle,
       status: mergedStatus,
       progress: mergedStatus === "ready" ? 100 : Math.max(existing.progress || 0, server.progress || 0),

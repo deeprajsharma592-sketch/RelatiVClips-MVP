@@ -1183,6 +1183,7 @@ async def get_clip_vault(
 
         projects.append({
             "id": f"task-{task.task_id}",
+            "folder_task_id": task.folder_task_id,
             "task_id": task.task_id,
             "url": task.url,
             "title": title,

@@ -1,0 +1,100 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+import pytest
+from fastapi import HTTPException
+from backend.pipeline.moment_detector import Moment
+from backend.pipeline.source_window import constrain_pick, focus_source, parse_window, youtube_id
+from backend.routers import youtube_router as router
+
+
+@pytest.mark.parametrize("payload", [{"start_sec": 1}, {"start_sec": -1, "end_sec": 2},
+                                    {"start_sec": 2, "end_sec": 2}, {"start_sec": True, "end_sec": 3}])
+def test_invalid_window(payload):
+    with pytest.raises(ValueError):
+        parse_window(payload)
+
+
+def test_only_selected_chapter_reaches_selector():
+    moments = [Moment(1, 0, 20, "density", 1, "before")]
+    info = {"duration_s": 120, "transcript": {"text": "before inside after", "segments": [
+        {"start": 2, "end": 10, "text": "before"},
+        {"start": 58, "end": 85, "text": "inside"},
+        {"start": 91, "end": 120, "text": "after"},
+    ]}}
+    chosen, filtered = focus_source(moments, info, (60, 90))
+    assert filtered["transcript"]["text"] == "inside"
+    assert filtered["transcript"]["segments"][0]["start"] == 60
+    assert chosen and all(60 <= m.start < m.end <= 90 for m in chosen)
+    assert constrain_pick(20, 70, (60, 90)) == (60, 70)
+    assert constrain_pick(95, 115, (60, 90)) is None
+    assert constrain_pick(60, 120, (60, 90)) == (60, 90)
+    assert info["transcript"]["segments"][1]["start"] == 58
+
+
+def test_matching_legacy_folder():
+    assert youtube_id("YouTube [universal]: https://youtu.be/abcdefghijk?t=4") == youtube_id(
+        "https://www.youtube.com/watch?v=abcdefghijk") == "abcdefghijk"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("parent", [None, SimpleNamespace(url="https://youtu.be/12345678901")])
+async def test_unavailable_or_wrong_video_folder_rejected_before_reserving(parent):
+    session = AsyncMock()
+    session.scalar.return_value = parent
+    with pytest.raises(HTTPException) as error:
+        await router.process_youtube_url({"url": "https://youtu.be/abcdefghijk", "folder_task_id": "old"},
+                                         user=SimpleNamespace(id="owner"), session=session)
+    assert error.value.status_code == 422
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_submission_forwards_folder_and_bounds(monkeypatch):
+    from backend.services import dispatch
+    monkeypatch.setattr(dispatch, "role", lambda: "api")
+    admit = AsyncMock(return_value="ok")
+    monkeypatch.setattr(dispatch, "admit", admit)
+    session = AsyncMock()
+    session.scalar.return_value = SimpleNamespace(url="YouTube [universal]: https://youtu.be/abcdefghijk")
+    await router.process_youtube_url({"url": "https://youtube.com/watch?v=abcdefghijk", "folder_task_id": "old",
+                                      "start_sec": 75, "end_sec": 200},
+                                     user=SimpleNamespace(id="owner"), session=session)
+    options = admit.await_args.kwargs["options"]["creative_options"]
+    assert options["folder_task_id"] == "old"
+    assert options["source_window"] == (75, 200)
+
+
+@pytest.mark.asyncio
+async def test_vault_reloads_complete_folder_across_batch_limit():
+    from datetime import datetime, timedelta
+    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from backend.database.models import Base, TaskModel, ClipModel
+    from backend.database.repository import TaskRepository
+
+    engine = create_async_engine("sqlite+aiosqlite://")
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all, tables=[TaskModel.__table__, ClipModel.__table__])
+    async with async_sessionmaker(engine)() as session:
+        for i, (task_id, owner, parent) in enumerate([
+            ("first", "owner", None), ("other", "owner", None),
+            ("second", "owner", "first"), ("unrelated", "other", None),
+        ]):
+            session.add(TaskModel(task_id=task_id, url="https://youtu.be/abcdefghijk",
+                                  created_at=datetime.now() + timedelta(seconds=i), user_id=owner,
+                                  folder_task_id=parent, status="complete"))
+        await session.commit()
+        rows = await TaskRepository.get_vault_for_user(session, "owner", limit=1)
+        assert [t.task_id for t in rows] == ["second", "first"]
+    await engine.dispose()
+
+
+def test_preview_samples_real_storyboard_frames(monkeypatch):
+    import json
+    data = {"duration": 100, "title": "Test", "formats": [{
+        "protocol": "mhtml", "rows": 2, "columns": 5, "fps": 0.1,
+        "fragments": [{"url": "https://i.ytimg.com/sb/abcdefghijk/0.jpg"}],
+    }]}
+    monkeypatch.setattr(router.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=json.dumps(data)))
+    preview = router._source_preview("abcdefghijk")
+    assert preview["duration"] == 100
+    assert [(f["x"], f["y"]) for f in preview["frames"]] == [(i % 5, i // 5) for i in range(10)]

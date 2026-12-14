@@ -110,6 +110,8 @@ export async function submitYouTubeUrl(
     tailBufferSeconds?: number;
     thumbnailOutroSeconds?: number;
     aspectRatio?: import("./clipSize").ClipRatio;
+    sourceRange?: import("./sourceRange").SourceRange;
+    folderTaskId?: string;
     enableEditing?: boolean;
     niche?: string;
     enableMotionGraphics?: boolean;
@@ -124,6 +126,9 @@ export async function submitYouTubeUrl(
       url,
       enable_editing: enableEditing,
       aspect_ratio: options?.aspectRatio,
+      start_sec: options?.sourceRange?.start,
+      end_sec: options?.sourceRange?.end,
+      folder_task_id: options?.folderTaskId,
       niche: options?.niche,
       enable_motion_graphics: options?.enableMotionGraphics,
       enable_auto_sfx: options?.enableAutoSfx,

@@ -20,6 +20,7 @@ class TaskRepository:
         status: str = TaskStatus.QUEUED.value,
         clips_requested: int | None = None,
         commit: bool = True,
+        folder_task_id: str | None = None,
     ) -> TaskModel:
         task = TaskModel(
             task_id=task_id,
@@ -27,6 +28,7 @@ class TaskRepository:
             user_id=user_id,
             status=status,
             clips_requested=clips_requested,
+            folder_task_id=folder_task_id,
         )
         session.add(task)
         if commit:
@@ -118,12 +120,15 @@ class TaskRepository:
         limit: int = 50,
     ) -> list[TaskModel]:
         """Return recent tasks and eagerly loaded clips for a user's Clip Vault."""
+        # Limit folders, not batches, so a recent append includes its older parent.
+        folder = func.coalesce(TaskModel.folder_task_id, TaskModel.task_id)
+        recent = (select(folder).where(TaskModel.user_id == user_id)
+                  .group_by(folder).order_by(func.max(TaskModel.created_at).desc()).limit(limit))
         result = await session.execute(
             select(TaskModel)
             .options(selectinload(TaskModel.clips))
-            .where(TaskModel.user_id == user_id)
+            .where(TaskModel.user_id == user_id, folder.in_(recent))
             .order_by(TaskModel.created_at.desc())
-            .limit(limit)
         )
         return list(result.scalars().all())
 

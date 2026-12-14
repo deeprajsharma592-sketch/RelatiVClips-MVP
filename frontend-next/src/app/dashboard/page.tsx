@@ -55,6 +55,7 @@ import { getDirectMediaUrl } from "@/lib/directMedia";
 import { estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
 import {
   getStoredProjects,
+  groupFolders,
   saveProject,
   createNewProject,
   updateProjectStatus,
@@ -90,10 +91,15 @@ function DashboardContent() {
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
+  const folderTaskId = searchParams.get("folder") || undefined;
+  const startParam = searchParams.get("startSec");
+  const endParam = searchParams.get("endSec");
+  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam]);
   const aspectRatio = parseClipRatio(searchParams.get("aspectRatio"));
   const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
   const tabParam = searchParams.get("tab") as StudioTab | "edit-studio" | null;
+
 
   // Active Navigation Tab
   const [activeTab, setActiveTab] = useState<StudioTab>(
@@ -241,7 +247,7 @@ function DashboardContent() {
     }
 
     let restoredTaskId = taskIdParam || undefined;
-    let savedJob: { taskId?: string; url?: string | null; aspectRatio?: string; sourceThumbnailUrl?: string | null; clipCount?: number; savedAt?: number } | null = null;
+    let savedJob: { selectionKey?: string; taskId?: string; url?: string | null; aspectRatio?: string; sourceThumbnailUrl?: string | null; clipCount?: number; savedAt?: number } | null = null;
     try {
       savedJob = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null");
     } catch {
@@ -249,7 +255,7 @@ function DashboardContent() {
     }
     const savedFresh = Boolean(savedJob?.savedAt && Date.now() - savedJob.savedAt < 24 * 60 * 60 * 1000);
     if (!restoredTaskId && urlParam) {
-      if (savedFresh && savedJob?.taskId && savedJob.url === urlParam && savedJob.aspectRatio === aspectRatio) {
+      if (savedFresh && savedJob?.taskId && savedJob.url === urlParam && savedJob.aspectRatio === aspectRatio && savedJob.selectionKey === selectionKey) {
         restoredTaskId = savedJob.taskId;
       }
     }
@@ -288,7 +294,7 @@ function DashboardContent() {
     const enableEditingFlag = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
     const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag);
 
-    const newProj = existing || createNewProject(sourceName, restoredTaskId);
+    const newProj = existing || createNewProject(sourceName, restoredTaskId, folderTaskId);
     if (initialThumb && !existing?.sourceThumbnailUrl) {
       updateProjectSource(newProj.id, sourceName, initialThumb);
     }
@@ -329,7 +335,8 @@ function DashboardContent() {
           JSON.stringify({
             taskId: tid,
             url: urlParam || (savedFresh && savedJob?.taskId === tid ? savedJob?.url || null : null),
-            aspectRatio,
+            aspectRatio: urlParam ? aspectRatio : savedJob?.aspectRatio,
+            selectionKey: urlParam ? selectionKey : savedJob?.selectionKey,
             sourceThumbnailUrl: persistedThumb,
             clipCount: requestedCountForEstimate,
             savedAt: Date.now(),
@@ -457,6 +464,9 @@ function DashboardContent() {
           const init = await submitYouTubeUrl(urlParam, {
             clipCount: parsedClipCount,
             aspectRatio,
+            folderTaskId,
+            sourceRange: startParam !== null && endParam !== null
+              ? { start: Number(startParam), end: Number(endParam) } : undefined,
             captionStyle,
             tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
             thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
@@ -501,7 +511,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio]);
+  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, selectionKey]);
 
   // Elapsed timer only — progress and the worst-case ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -516,7 +526,8 @@ function DashboardContent() {
   // Active genuine project
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
 
-  const vaultProject = projects.find((project) => project.id === vaultProjectId);
+  const folders = React.useMemo(() => groupFolders(projects), [projects]);
+  const vaultProject = folders.find((project) => project.id === vaultProjectId);
 
   // Whenever the active project is ready or has completed clips, ensure generation state is dismissed
   useEffect(() => {
@@ -680,7 +691,10 @@ function DashboardContent() {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
                   const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
                   setGenerationTotal(config.clipCount);
-                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}`);
+                  const range = config.sourceRange;
+                  const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}` : "";
+                  const folderQuery = config.folderTaskId ? `&folder=${encodeURIComponent(config.folderTaskId)}` : "";
+                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />
@@ -780,7 +794,7 @@ function DashboardContent() {
               </section>
             ) : <>
               <ProjectsView
-                projects={projects}
+                projects={folders}
                 onSelectProject={setVaultProjectId}
                 onRefresh={refreshProjects}
                 onNewClip={() => {

@@ -109,6 +109,7 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
                                         enable_editing=settings.get("enable_editing", False), commit=False)
     row = TaskModel(task_id=task_id, user_id=user_id, url=source, status="queued", position=depth + 1,
                     current_step="Waiting for a worker", step_name="Queued", clips_requested=clip_count,
+                    folder_task_id=(settings.get("creative_options") or {}).get("folder_task_id"),
                     worker_pool=pool, job_kind=kind, submission_key=submission_key, request_hash=fingerprint,
                     created_at=_now(), updated_at=_now(),
                     job_payload={"options": settings, "source_key": source_key,

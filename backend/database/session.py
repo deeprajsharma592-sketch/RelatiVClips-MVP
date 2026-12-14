@@ -101,6 +101,7 @@ async def init_db():
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS polar_current_period_end TIMESTAMP"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS polar_cancel_at_period_end BOOLEAN NOT NULL DEFAULT false"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL"))
+        await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS folder_task_id VARCHAR(36)"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS clips_requested INTEGER"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS clips_selected INTEGER"))
         # One-time denomination migration: old credits represented clips; v2

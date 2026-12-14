@@ -1,0 +1,11 @@
+.panel { color:#191b23; font-size:13px; font-weight:500; }
+.track { position:relative; display:flex; height:48px; background:#292c33; border-radius:9px; overflow:hidden; }
+.track span { flex:1; background:center/cover; }
+.window { position:absolute; inset-block:0; border:2px solid #fff; border-radius:7px; box-shadow:0 0 0 600px #090e1ca8; }
+.track input { position:absolute; inset:0; margin:0; width:100%; appearance:none; background:none; pointer-events:none; }
+.track input::-webkit-slider-thumb { appearance:none; width:15px; height:46px; border-radius:6px; cursor:ew-resize; pointer-events:auto; background:linear-gradient(#202433 0 0) center/3px 16px no-repeat white; box-shadow:0 0 4px #0004; }
+.track input::-moz-range-thumb { width:15px; height:44px; border:0; border-radius:6px; cursor:ew-resize; pointer-events:auto; background:linear-gradient(#202433 0 0) center/3px 16px no-repeat white; }
+.track input:focus-visible { outline:2px solid #2546d8; outline-offset:-2px; z-index:2; }
+.times { display:flex; align-items:center; justify-content:space-between; gap:4px; margin:7px 0; font-size:11px; font-variant-numeric:tabular-nums; color:#666e7d; }
+.times input { background:#f4f5f8; color:#191b23; width:7em; padding:6px 2px; text-align:center; border-radius:7px; font-size:12px; }
+.times input:last-of-type { order:2; }

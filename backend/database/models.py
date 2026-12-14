@@ -50,6 +50,7 @@ class TaskModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now)
 
+    folder_task_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     clips_requested: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     clips_selected: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 

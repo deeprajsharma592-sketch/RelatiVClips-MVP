@@ -1,0 +1,68 @@
+"""Absolute YouTube source times. Never rebase timestamps used by surgical downloads."""
+from dataclasses import replace
+import re
+
+
+def youtube_id(source: str) -> str | None:
+    match = re.search(r"(?:[?&]v=|youtu\.be/|/(?:shorts|embed|live|v)/)([\w-]{11})(?![\w-])", source or "", re.ASCII)
+    return match[1] if match else None
+
+
+def parse_window(request: dict) -> tuple[int, int] | None:
+    if "start_sec" not in request and "end_sec" not in request:
+        return None
+    start, end = request.get("start_sec"), request.get("end_sec")
+    if type(start) is not int or type(end) is not int or not 0 <= start < end:
+        raise ValueError("Choose a valid start and end time.")
+    return start, end
+
+
+def focus_source(moments, info, window):
+    """Restrict both the shortlist and the full-transcript selection path."""
+    start, end = window
+    duration = float(info.get("duration_s") or 0)
+    # The last caption often precedes the actual end of the video.
+    if duration and start >= duration:
+        raise ValueError("Selected timestamps exceed the video duration.")
+    if duration:
+        end = min(end, duration)
+    transcript = info.get("transcript") or {}
+    segments = []
+    for seg in transcript.get("segments") or []:
+        left, right = max(start, float(seg["start"])), min(end, float(seg["end"]))
+        if right > left:
+            segment = {**seg, "start": left, "end": right}
+            if seg.get("words"):
+                words = [w for w in seg["words"] if start <= w.get("start", -1) and w.get("end", end + 1) <= end]
+                segment["words"] = words
+                segment["text"] = " ".join(str(w.get("word") or w.get("text") or "").strip() for w in words)
+            segments.append(segment)
+    focused = []
+    for moment in moments:
+        left, right = max(start, moment.start), min(end, moment.end)
+        if right <= left:
+            continue
+        text = " ".join(s.get("text", "") for s in segments if s["end"] > left and s["start"] < right)
+        focused.append(replace(moment, start=left, end=right, snippet=text or (moment.snippet if start <= moment.start and moment.end <= end else "")))
+    # Global top moments may all fall outside a short selected chapter.
+    if not focused and segments:
+        from .moment_detector import Moment
+        for seg in segments:
+            left = seg["start"]
+            if focused and left < focused[-1].end:
+                continue
+            focused.append(Moment(len(focused), left, min(left + 25, end), "density", 0.5,
+                                  snippet=seg.get("text", ""), source="selected_range"))
+    if not focused:
+        raise ValueError("No usable moments in this range. Choose a longer section.")
+    selected = {**transcript, "segments": segments, "text": " ".join(s.get("text", "") for s in segments)}
+    for key in ("words", "sentences"):
+        if isinstance(transcript.get(key), list):
+            selected[key] = [w for w in transcript[key] if start <= w["start"] and w["end"] <= end]
+    return focused, {**info, "transcript": selected, "story_plan": {}}
+
+
+def constrain_pick(start, end, window):
+    if window:
+        start, end = max(start, window[0]), min(end, window[1])
+    return (start, end) if end > start else None

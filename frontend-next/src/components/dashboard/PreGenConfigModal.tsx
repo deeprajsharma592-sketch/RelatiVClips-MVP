@@ -1,5 +1,7 @@
 "use client";
 
+import SourceSelection from "./SourceSelection";
+import type { SourceRange } from "@/lib/sourceRange";
 import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
 import YouTubeAutoUpload from "./YouTubeAutoUpload";
@@ -47,6 +49,8 @@ export interface RecipeConfig {
   enableEditing: boolean;
   clipCount: number;
   aspectRatio: ClipRatio;
+  sourceRange?: SourceRange;
+  folderTaskId?: string;
   captionStyle: CaptionStyleValue;
 }
 
@@ -56,6 +60,7 @@ const EDIT_POLISH_CREDITS_PER_CLIP = 50;
 interface PreGenConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onRemove: () => void;
   videoUrl: string;
   onConfirm: (config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
@@ -103,10 +108,13 @@ const ACCENT_COLORS = [
 export default function PreGenConfigModal({
   isOpen,
   onClose,
+  onRemove,
   videoUrl,
   onConfirm,
 }: PreGenConfigModalProps) {
   const [template, setTemplate] = useState<RecipeConfig["template"]>("podcast");
+  const [sourceRange, setSourceRange] = useState<SourceRange | null>();
+  const [folderTaskId, setFolderTaskId] = useState<string>();
   const [aspectRatio, setAspectRatio] = useState<ClipRatio>("9:16");
   const [clipCount, setClipCount] = useState<number>(2);
   const [captionPreset, setCaptionPreset] = useState<"impact" | "stack" | "hookcard">("impact");
@@ -149,6 +157,8 @@ export default function PreGenConfigModal({
       enableEditing,
       clipCount,
       aspectRatio,
+      sourceRange: sourceRange ?? undefined,
+      folderTaskId,
       captionStyle,
     });
   };
@@ -197,6 +207,8 @@ export default function PreGenConfigModal({
 
           <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-4">
+              <SourceSelection url={videoUrl} remove={onRemove} onRange={setSourceRange}
+                folder={folderTaskId} onFolder={setFolderTaskId} />
               {/* 1. Niche Dropdown (No Emojis) */}
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
@@ -461,7 +473,7 @@ export default function PreGenConfigModal({
               </details>
               <button
                 type="button"
-                disabled={savingUpload}
+                disabled={savingUpload || sourceRange === null}
                 onClick={handleStart}
                 className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:opacity-60"
               >

@@ -260,6 +260,12 @@ export default function StudioHero({
 
       {/* Pre-generation Recipe Configuration Modal */}
       <PreGenConfigModal
+        key={isConfigModalOpen ? inputText : "closed"}
+        onRemove={() => {
+          setIsConfigModalOpen(false);
+          setInputText("");
+          urlInputRef.current?.focus();
+        }}
         isOpen={isConfigModalOpen}
         onClose={() => setIsConfigModalOpen(false)}
         videoUrl={inputText}
