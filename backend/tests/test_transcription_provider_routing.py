@@ -34,7 +34,18 @@ def test_edit_transcription_uses_configured_provider_and_cleans_scratch(monkeypa
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     monkeypatch.setattr(edit_stages.tempfile, "mkdtemp", lambda **kwargs: str(scratch))
-    monkeypatch.setattr(edit_stages, "_extract_audio", lambda clip, workdir: workdir / "audio.wav")
+    import wave
+
+    def fake_extract(clip, workdir):
+        # Real 16 kHz mono WAV so the provider's audio probe can read it.
+        path = workdir / "audio.wav"
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(16000)
+            wf.writeframes(b"\x00\x00" * 3200)
+        return path
+    monkeypatch.setattr(edit_stages, "_extract_audio", fake_extract)
     expected = {"segments": [{"start": 0, "end": 1, "text": "hello"}]}
     cloud = Mock(return_value=expected)
     local = Mock(side_effect=AssertionError("local transcription must not run"))

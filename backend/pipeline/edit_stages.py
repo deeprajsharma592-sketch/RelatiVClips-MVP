@@ -197,10 +197,11 @@ def default_transcript_provider(clip: ClipWindow, progress: Progress) -> dict[st
         progress("extracting audio")
         audio = _extract_audio(clip, workdir)
         progress("transcribing")
-        from .transcription import transcribe_audio
+        # Route through the provider abstraction so TRANSCRIPTION_PROVIDER
+        # (local GPU / RunPod fallback) is honored on every host.
+        from ..services.transcription import transcribe
 
-        transcript = transcribe_audio(str(audio), task_id=f"edit3_{clip.clip_id[:12]}")
-        return transcript
+        return transcribe(str(audio), task_id=f"edit3_{clip.clip_id[:12]}")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
