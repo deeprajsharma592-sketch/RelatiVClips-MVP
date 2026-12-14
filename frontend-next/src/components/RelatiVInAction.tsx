@@ -4,6 +4,8 @@ import { DEMO_SOURCES } from "@/lib/demo-clips";
 import DemoSourceCard from "./demos/DemoSourceCard";
 import styles from "./RelatiVInAction.module.css";
 
+const VISIBLE_SOURCES = 12; // 3 rows of 4 on desktop, 6 rows of 2 on mobile
+
 export default function RelatiVInAction() {
   if (!DEMO_SOURCES.length) return null;
 
@@ -34,10 +36,19 @@ export default function RelatiVInAction() {
       </header>
 
       <div className={styles.sources} data-reveal data-reveal-delay="120">
-        {DEMO_SOURCES.map((source) => (
+        {DEMO_SOURCES.slice(0, VISIBLE_SOURCES).map((source) => (
           <DemoSourceCard key={source.id} source={source} />
         ))}
       </div>
+
+      {DEMO_SOURCES.length > VISIBLE_SOURCES && (
+        <div className={styles.moreRow}>
+          <Link href="/demos" className={styles.moreLink}>
+            View more demo clips
+            <ArrowUpRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
     </section>
   );
 }
