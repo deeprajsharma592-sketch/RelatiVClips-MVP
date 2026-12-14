@@ -692,7 +692,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
               )}
 
               {activeCue && (
-                <div className="pointer-events-none absolute bottom-4 left-4 z-40">
+                <div className="pointer-events-none absolute bottom-11 left-3 z-40">
                   <span className="rounded border border-amber-300/30 bg-amber-300/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-amber-200">
                     SFX cue · {activeCue.id} · {activeCue.lufs} LUFS
                   </span>

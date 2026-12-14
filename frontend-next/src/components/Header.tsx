@@ -44,8 +44,8 @@ export default function Header() {
   }, []);
   const closeUserMenu = useCallback(() => setUserMenuOpen(false), []);
 
-  // Hide the global website header completely on Studio Dashboard and Onboarding
-  if (pathname?.startsWith("/dashboard") || pathname?.startsWith("/onboarding")) {
+  // Hide the global website header completely on Studio Dashboard, Editor, and Onboarding
+  if (pathname?.startsWith("/dashboard") || pathname?.startsWith("/onboarding") || pathname?.startsWith("/editor")) {
     return null;
   }
 

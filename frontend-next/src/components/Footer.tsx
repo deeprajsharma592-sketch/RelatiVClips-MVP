@@ -209,7 +209,7 @@ function ClipTimeline() {
 export default function Footer() {
   const pathname = usePathname();
   if (
-    pathname.startsWith("/dashboard") || pathname.startsWith("/onboarding") ||
+    pathname.startsWith("/dashboard") || pathname.startsWith("/onboarding") || pathname.startsWith("/editor") ||
     ["/login", "/signup", "/forgot-password", "/reset-password"].includes(pathname)
   ) return null;
 

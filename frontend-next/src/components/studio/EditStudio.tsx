@@ -550,33 +550,39 @@ export default function EditStudio({
                 </span>
               </div>
 
-              <div className="relative mb-1 h-2 overflow-hidden rounded-sm bg-white/[0.05]">
-                {bandList.map((band, index) => (
+              <div className="relative flex h-5 items-center">
+                <div className="relative h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                  {bandList.map((band, index) => (
+                    <span
+                      key={`${band.kind}-${band.t0}-${index}`}
+                      title={`${band.kind}: ${band.label} @ ${band.t0.toFixed(2)}s`}
+                      className={`absolute top-0 h-full ${BAND_STYLE[band.kind]}`}
+                      style={{
+                        left: `${Math.max(0, Math.min(100, (band.t0 / effectiveDuration) * 100))}%`,
+                        width: `${Math.max(0.35, Math.min(100, ((band.t1 - band.t0) / effectiveDuration) * 100))}%`,
+                      }}
+                    />
+                  ))}
                   <span
-                    key={`${band.kind}-${band.t0}-${index}`}
-                    title={`${band.kind}: ${band.label} @ ${band.t0.toFixed(2)}s`}
-                    className={`absolute top-0 h-full ${BAND_STYLE[band.kind]}`}
-                    style={{
-                      left: `${Math.max(0, Math.min(100, (band.t0 / effectiveDuration) * 100))}%`,
-                      width: `${Math.max(0.35, Math.min(100, ((band.t1 - band.t0) / effectiveDuration) * 100))}%`,
-                    }}
+                    className="absolute top-0 h-full bg-[#E7B84B]/35"
+                    style={{ width: `${Math.max(0, Math.min(100, (currentTime / effectiveDuration) * 100))}%` }}
                   />
-                ))}
+                </div>
                 <span
-                  className="absolute top-0 z-10 h-full w-px bg-white"
+                  className="pointer-events-none absolute top-1/2 z-10 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#08090C] bg-[#E7B84B] shadow"
                   style={{ left: `${Math.max(0, Math.min(100, (currentTime / effectiveDuration) * 100))}%` }}
                 />
+                <input
+                  type="range"
+                  min={0}
+                  max={effectiveDuration}
+                  step={0.01}
+                  value={Math.min(currentTime, effectiveDuration)}
+                  onChange={(event) => seek(Number(event.target.value))}
+                  aria-label="Seek preview"
+                  className="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
+                />
               </div>
-              <input
-                type="range"
-                min={0}
-                max={effectiveDuration}
-                step={0.01}
-                value={Math.min(currentTime, effectiveDuration)}
-                onChange={(event) => seek(Number(event.target.value))}
-                aria-label="Seek preview"
-                className="h-2 w-full cursor-pointer appearance-none rounded-sm bg-transparent accent-[#E7B84B]"
-              />
               <div className="mt-1 flex flex-wrap gap-3 font-mono text-[9px] uppercase tracking-[0.12em] text-[#66686F]">
                 <span className="flex items-center gap-1"><i className="size-1.5 bg-sky-400" /> layout</span>
                 <span className="flex items-center gap-1"><i className="size-1.5 bg-amber-300" /> captions</span>
