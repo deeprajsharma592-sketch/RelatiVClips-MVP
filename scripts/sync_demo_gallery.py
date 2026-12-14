@@ -184,6 +184,30 @@ ABBREVIATION = re.compile(r"\b([ap])\.m\.", re.IGNORECASE)
 # Hand-polished titles for the first snapshot where an automatic trim would
 # land on a dangling phrase. New clips fall through to the generic cleaner.
 TITLE_OVERRIDES = {
+    # How I Started The UK's Fastest Growing Company: My Gymshark Story
+    "MpftE7RwQnM_1_77s": "Between the gym and the brand",
+    "MpftE7RwQnM_2_128s": "Nothing like it existed yet",
+    "MpftE7RwQnM_3_196s": "Learning it all from YouTube",
+    # $10,980,000 Oceanfront Estate in West Vancouver
+    "s1Zt8lA8c7E_1_456s": "My favourite neighbourhood",
+    "s1Zt8lA8c7E_2_240s": "Whale watching from bed",
+    "s1Zt8lA8c7E_3_333s": "The room with no view",
+    # Before God Sends You, He'll Interrupt You | Sarah Jakes Roberts
+    "_w_bjzQ3yV0_1_100s": "Conviction you can't shrug off",
+    "_w_bjzQ3yV0_2_220s": "He can carry himself",
+    "_w_bjzQ3yV0_3_905s": "Nothing could separate us",
+    # Ultimate Nintendo Switch 2 Unboxing!
+    "Dlbv8VVBgnM_1_697s": "Smaller than I expected",
+    "Dlbv8VVBgnM_2_637s": "Day-one system updates",
+    "Dlbv8VVBgnM_3_316s": "Upgrades over the Pro Controller",
+    # Tour a Creative Agency - The Futur HQ w/ Chris Do
+    "4IOAbfXuv9s_1_143s": "Awards don't change anything",
+    "4IOAbfXuv9s_1_45s": "Make a modern space old",
+    "4IOAbfXuv9s_2_84s": "A new casual show format",
+    # The Only Marketing Strategy That Is Working In 2026
+    "UlfniLzuwa0_1_134s": "Google put it in writing",
+    "UlfniLzuwa0_2_340s": "Backlinks scored 1.9",
+    "UlfniLzuwa0_3_456s": "Inconsistent brands get skipped",
     # How I Made $20M with AI in One Year
     "tjfaAsbaayc_1_540s": "Pulsia's founder responds to the AI slop critics",
     "tjfaAsbaayc_2_639s": "What happened when Pulsia cut its price from $50 to $20?",

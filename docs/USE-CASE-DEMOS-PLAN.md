@@ -16,6 +16,29 @@ reference those entries, never duplicate or mutate the creator/video selection.
 
 ## What shipped on media & entertainment
 
+**Update 2026-12-14 (evening): every page now ships real clips.** The six
+remaining pages were sourced via the Monid YouTube queue below, processed
+through the production pipeline on the render box (`scripts/demo_batch.py`:
+18 clips, 3,600 credits, balance 4,400 → 1,000), synced with
+`scripts/sync_demo_gallery.py` (97 gallery clips / 21 sources; previews
+re-encoded locally at 432×768 and uploaded to `media.relativclips.com`), and
+wired with the same reference contract. Commit `4fe89d0`.
+
+| Page | Source(s) | Clips |
+|---|---|---|
+| Media & entertainment | E9P8rXGnzHc · NQ6gWHMvna8 · bASwlpgUBR8 | 3 real |
+| Creators | tjfaAsbaayc · QGIY1frbVik · xWk9MP4ed-4 | 3 real |
+| Livestreamers | EXbbK6FqAk8 · AhP7zqoNbe8 · psF4pveajSI | 3 real |
+| Podcasters | xGoQcOIONVs · NQ6gWHMvna8 | 2 real + 1 honest placeholder |
+| Advertisers | MpftE7RwQnM (Gymshark founder story) | 3 real |
+| Real estate | s1Zt8lA8c7E ($10.98M oceanfront estate) | 3 real |
+| Agencies | 4IOAbfXuv9s (The Futur HQ w/ Chris Do) | 3 real |
+| Church | _w_bjzQ3yV0 (Sarah Jakes Roberts) | 3 real |
+| Marketers | UlfniLzuwa0 (Neil Patel) | 3 real |
+| E-commerce | Dlbv8VVBgnM (Switch 2 unboxing) | 3 real |
+
+### Media & entertainment detail (shipped first)
+
 | Slot | Source | Clip | Duration | Why it fits |
 |---|---|---|---|---|
 | 01 · Episode highlight | I Assembled The Asian Avengers! (ft. Kimchi & Ray) · 47:58 | `E9P8rXGnzHc_3_1893s` — “33 Years to Grow This Mustache” | 0:42 | Reality-show ensemble moment, bright event footage, burned-in caption, full-bleed vertical. |
