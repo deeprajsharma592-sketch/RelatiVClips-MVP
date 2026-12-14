@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, FolderOpen, Trash2 } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
 import { fetchVaultProjects, groupFolders, type StoredProject } from "@/lib/projectStorage";
 import { extractYouTubeVideoId } from "@/lib/youtube";
-import { formatTime, readTime, validRange, type SourceRange } from "@/lib/sourceRange";
+import { formatSelection, formatTime, readTime, validRange, type SourceRange } from "@/lib/sourceRange";
 import ClipThumbnail from "./ClipThumbnail";
 import styles from "./SourceSelection.module.css";
 
@@ -24,17 +24,12 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   const [times, setTimes] = useState<[string, string]>(["0:00:00", ""]);
   const [open, setOpen] = useState(false);
   const selected = folders?.find(p => p.taskId === folder);
-  const [portion, setPortion] = useState<[number, number]>([0, 100]);
   const duration = preview?.duration;
-  const relative = !duration;
-  const drag = useRef<[number, number] | null>(null);
-  const [lo, hi] = portion;
-  const limit = duration || 100;
   const start = readTime(times[0]);
   const end = readTime(times[1]);
   const pristine = !duration && start === 0 && !times[1];
   const valid = validRange(start, end, duration);
-  const full = relative ? lo === 0 && hi === 100 : pristine || (start === 0 && end === duration);
+  const full = pristine || (start === 0 && end === duration);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -52,35 +47,34 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         if (!response.ok) throw new Error();
         const data: Preview = await response.json();
         if (signal.aborted) return;
+        if (!Number.isSafeInteger(data.duration) || data.duration <= 0) throw new Error();
         setPreview(data);
-        const bounds = drag.current;
-        if (bounds) setTimes([formatTime(Math.floor(bounds[0] * data.duration / 100)), formatTime(Math.ceil(bounds[1] * data.duration / 100))]);
-        else setTimes(([a, b]) => [a, b || formatTime(data.duration)]);
+        setTimes(([a, b]) => [a, b || formatTime(data.duration)]);
       }).catch(() => { if (!signal.aborted) setPreview(null); });
     return () => controller.abort();
   }, [id]);
 
   useEffect(() => {
-    onRange(full ? undefined : relative ? { start: lo, end: hi, percent: true } : valid ? { start, end } : null);
-  }, [full, valid, start, end, onRange, relative, lo, hi]);
+    onRange(full ? undefined : valid ? { start, end } : null);
+  }, [full, valid, start, end, onRange]);
 
   function change(index: number, value: string) {
     setTimes(([a, b]) => index === 0 ? [value, b] : [a, value]);
   }
-  const left = relative ? lo : valid && duration ? start / duration * 100 : 0;
-  const right = relative ? 100 - hi : valid && duration ? 100 - end / duration * 100 : 0;
+  const left = valid && duration ? start / duration * 100 : 0;
+  const right = valid && duration ? 100 - end / duration * 100 : 0;
 
   return (
     <section className={styles.panel}>
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1 truncate font-semibold" title={preview?.title}>{preview?.title || "Source video"}</span>
-        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { drag.current = null; setPortion([0, 100]); setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
+        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
         <button type="button" aria-label="Remove source video" title="Remove source video" onClick={remove}
           className="cursor-pointer rounded-lg bg-[#f2f3f6] p-2 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button>
       </div>
       <div className="mt-2 mb-2 flex justify-between text-xs">
         <span>Adjust range</span>
-        {duration ? <span>{formatTime(duration)}</span> : null}
+        {duration ? <span>{formatTime(duration)}</span> : <span>{preview === undefined ? "Loading duration…" : "Enter start and end times"}</span>}
       </div>
       <div className={styles.track}>
         {Array.from({ length: 10 }, (_, i) => {
@@ -92,35 +86,26 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
             backgroundPosition: `${100 * frame.x / Math.max(1, frame.cols - 1)}% ${100 * frame.y / Math.max(1, frame.rows - 1)}%,center`,
           } : { backgroundImage: `url("${thumb}")` }} />;
         })}
-        {(relative || duration) && <>
+        {duration && <>
           <div className={styles.window} style={{ left: left + "%", right: right + "%" }} />
           {[0, 1].map(i => <input key={i} type="range" aria-label={i ? "End time" : "Start time"}
-            min={0} max={limit} value={relative ? portion[i] : valid ? (i ? end : start) : i ? duration : 0}
-            aria-valuetext={relative ? portion[i] + "%" : times[i]} onChange={e => {
+            min={0} max={duration} value={valid ? (i ? end : start) : i ? duration : 0}
+            aria-valuetext={times[i]} onChange={e => {
               const value = e.target.valueAsNumber;
-              if (relative) {
-                drag.current = i ? [lo, Math.max(lo + 1, value)] : [Math.min(value, hi - 1), hi];
-                setPortion(drag.current);
-                return;
-              }
-              const a = valid ? start : 0, b = valid ? end : limit;
+              const a = valid ? start : 0, b = valid ? end : duration;
               setTimes([formatTime(i ? a : Math.min(value, b - 1)), formatTime(i ? Math.max(a + 1, value) : b)]);
             }} />)}
         </>}
       </div>
-      {relative ? <div className={styles.times}>
-        <strong className="text-blue-700">Start {lo}%</strong>
-        <span>{full ? "Full video" : (hi - lo) + "% selected"}</span>
-        <strong className="text-blue-700">End {hi}%</strong>
-      </div> : <div className={styles.times}>
+      <div className={styles.times}>
         {[0, 1].map(i => <input key={i} aria-label={i ? "End timestamp" : "Start timestamp"}
           placeholder={i ? "End" : "Start"} value={times[i]} maxLength={10}
           onChange={e => change(i, e.target.value)}
           onBlur={() => { const n = readTime(times[i]); if (Number.isFinite(n)) change(i, formatTime(n)); }}
           onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />)}
-        <span>{valid ? formatTime(end - start) + " selected" : full ? "Full video" : "Check times"}</span>
-      </div>}
-      {!relative && !full && !valid && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
+        <span>{valid ? formatSelection(end - start) : full ? "Full video" : "Check times"}</span>
+      </div>
+      {!full && !valid && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
       <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
         <button type="button" aria-label="Destination folder" aria-expanded={open}
           className={styles.folder} onClick={() => setOpen(!open)}>

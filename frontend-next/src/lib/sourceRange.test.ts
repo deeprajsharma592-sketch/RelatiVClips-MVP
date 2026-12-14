@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { formatTime, readTime, validRange } from "./sourceRange";
+import { formatSelection, formatTime, readTime, validRange } from "./sourceRange";
 import { groupFolders, mergeVaultProjects, type StoredProject } from "./projectStorage";
 import { submitYouTubeUrl } from "./api";
 import type { Clip } from "@/types";
@@ -49,4 +49,10 @@ it("sends percentage bounds without treating them as seconds when preview fails"
   expect(body).toMatchObject({ start_percent: 20, end_percent: 75, folder_task_id: "other-video" });
   expect(body).not.toHaveProperty("start_sec");
   expect(body).not.toHaveProperty("end_sec");
+});
+
+it("shows total minutes and remaining seconds for the selected interval", () => {
+  expect(formatSelection(35)).toBe("35 sec selected");
+  expect(formatSelection(120)).toBe("2 min selected");
+  expect(formatSelection(readTime("1:12:35") - readTime("2:05"))).toBe("70 min 30 sec selected");
 });

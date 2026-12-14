@@ -16,3 +16,9 @@ export function validRange(start: number, end: number, duration?: number) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start < end &&
     (duration === undefined || end <= duration);
 }
+
+export function formatSelection(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return [minutes && `${minutes} min`, remainder && `${remainder} sec`, "selected"].filter(Boolean).join(" ");
+}
