@@ -132,6 +132,7 @@ Notes:
 - **Brand:** The approved static R with a dark outline and red play button lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
+  Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
   The combined logo uses a 710 × 206 viewBox with the R taller than the lettering.
 
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
