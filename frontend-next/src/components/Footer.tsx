@@ -177,8 +177,9 @@ function ClipTimeline() {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
+      onClick={(event) => event.currentTarget.blur()}
       onKeyDown={handleKeyDown}
-      className="h-10 w-full cursor-pointer touch-none select-none rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:h-16"
+      className="h-10 w-full cursor-pointer touch-none select-none rounded focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:h-16"
       viewBox="0 0 1200 64"
       preserveAspectRatio="none"
       fill="none"
