@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   HelpCircle,
@@ -16,9 +16,7 @@ import {
   LifeBuoy,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
-import { apiPath } from "@/lib/apiBase";
-
-const SUPPORT_EMAIL = "support@tryrelativ.com";
+import { submitSupportMessage, SUPPORT_EMAIL } from "@/lib/supportContact";
 
 const CATEGORIES = [
   "Video Processing / Stuck Job",
@@ -51,7 +49,8 @@ const FAQS = [
 export default function HelpCenterPage() {
   const { user } = useAuth();
 
-  const [email, setEmail] = useState("");
+  const [enteredEmail, setEmail] = useState<string>();
+  const email = enteredEmail ?? user?.email ?? "";
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [priority, setPriority] = useState<"Normal" | "High">("Normal");
   const [subject, setSubject] = useState("");
@@ -61,12 +60,6 @@ export default function HelpCenterPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-
-  useEffect(() => {
-    if (user?.email && !email) {
-      setEmail(user.email);
-    }
-  }, [user?.email, email]);
 
   const handleCopyEmail = async () => {
     try {
@@ -93,25 +86,12 @@ export default function HelpCenterPage() {
     setSubmitting(true);
 
     try {
-      const res = await fetch(apiPath("/api/v1/support/contact"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          subject: `[${category} · ${priority}] ${trimmedSubject}`.slice(0, 200),
-          message: trimmedDesc.slice(0, 4000),
-        }),
+      const id = await submitSupportMessage({
+        email: trimmedEmail,
+        subject: `[${category} · ${priority}] ${trimmedSubject}`,
+        message: trimmedDesc,
       });
-
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(
-          data?.detail || `Support service is temporarily unavailable. Please email ${SUPPORT_EMAIL} directly.`
-        );
-      }
-
-      const generatedRef = `RLV-${Math.floor(100000 + Math.random() * 900000)}`;
-      setTicketId(generatedRef);
+      setTicketId(id);
       setSubject("");
       setDescription("");
     } catch (err) {
@@ -163,7 +143,7 @@ export default function HelpCenterPage() {
                 <h2 className="font-display text-xl font-semibold text-[#141519]">Raise a Support Ticket</h2>
               </div>
 
-              {ticketId ? (
+              {ticketId !== null ? (
                 <div className="mt-6 rounded-xl border border-[#15803D]/25 bg-[#15803D]/10 p-6">
                   <div className="flex items-start gap-3">
                     <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[#15803D]" />

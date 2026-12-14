@@ -1,0 +1,30 @@
+import { apiPath } from "./apiBase";
+
+export const SUPPORT_EMAIL = "support@tryrelativ.com";
+
+type Inquiry = { email: string; subject: string; message: string };
+
+export async function submitSupportMessage(inquiry: Inquiry): Promise<string> {
+  const failure = `Couldn’t confirm delivery. Your message is still here. Please email ${SUPPORT_EMAIL} directly.`;
+  if (inquiry.email.length > 200 || inquiry.subject.length > 200 || inquiry.message.length > 4000) {
+    throw new Error("Use up to 200 characters for the email and subject, and 4,000 for the message.");
+  }
+
+  const response = await fetch(apiPath("/api/v1/support/contact"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(inquiry),
+    signal: AbortSignal.timeout(30000),
+  }).catch(() => null);
+
+  if (response?.status === 429) throw new Error("Too many messages. Please try again in a minute.");
+  if (response?.status === 422) throw new Error("Please check your email, subject and message.");
+  if (!response?.ok) throw new Error(failure);
+
+  const receipt = await response.json().catch(() => null);
+  if (receipt?.ok !== true || typeof receipt.id !== "string" || !receipt.id) throw new Error(failure);
+  if (receipt.email_sent !== true) {
+    throw new Error(`Request ${receipt.id} was recorded, but email delivery failed. Please email ${SUPPORT_EMAIL} directly.`);
+  }
+  return receipt.id;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowRight,
@@ -14,34 +14,25 @@ import {
   MapPin,
   Loader2,
 } from "lucide-react";
-import { apiPath } from "@/lib/apiBase";
-
-const VERIFIED_EMAIL = "support@tryrelativ.com";
+import { submitSupportMessage, SUPPORT_EMAIL as VERIFIED_EMAIL } from "@/lib/supportContact";
 
 export default function ContactPage() {
   const [email, setEmail] = useState("");
-  const [subject, setSubject] = useState("");
+  const [subject, setSubject] = useState(() => {
+    if (typeof window === "undefined") return "";
+    switch (new URLSearchParams(window.location.search).get("intent")) {
+      case "api": return "API & High-Volume Endpoint Inquiry";
+      case "enterprise": return "Agency & Enterprise Inquiry";
+      case "billing-support": return "Billing & Subscription Support";
+      case "clip-credits": return "Clip Credits Request";
+      default: return "";
+    }
+  });
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const intent = params.get("intent");
-      if (intent === "api") {
-        setSubject("API & High-Volume Endpoint Inquiry");
-      } else if (intent === "enterprise") {
-        setSubject("Agency & Enterprise Inquiry");
-      } else if (intent === "billing-support") {
-        setSubject("Billing & Subscription Support");
-      } else if (intent === "clip-credits") {
-        setSubject("Clip Credits Request");
-      }
-    }
-  }, []);
 
   const handleCopyEmail = useCallback(async () => {
     try {
@@ -74,26 +65,11 @@ export default function ContactPage() {
       setSending(true);
 
       try {
-        const res = await fetch(apiPath("/api/v1/support/contact"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: trimmedEmail,
-            subject: trimmedSubject,
-            message: trimmedMessage,
-          }),
+        await submitSupportMessage({
+          email: trimmedEmail,
+          subject: trimmedSubject,
+          message: trimmedMessage,
         });
-
-        const data = await res.json().catch(() => null);
-
-        if (!res.ok) {
-          const detail =
-            data?.detail ||
-            data?.error ||
-            `The message service is temporarily unavailable. Please email ${VERIFIED_EMAIL} directly.`;
-          throw new Error(detail);
-        }
-
         setSent(true);
         setEmail("");
         setSubject("");
@@ -332,6 +308,7 @@ export default function ContactPage() {
                         </label>
                         <input
                           id="contact-email"
+                          maxLength={200}
                           type="email"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
@@ -352,6 +329,7 @@ export default function ContactPage() {
                         </label>
                         <input
                           id="contact-subject"
+                          maxLength={200}
                           type="text"
                           value={subject}
                           onChange={(e) => setSubject(e.target.value)}
@@ -371,6 +349,7 @@ export default function ContactPage() {
                         </label>
                         <textarea
                           id="contact-message"
+                          maxLength={4000}
                           rows={5}
                           value={message}
                           onChange={(e) => setMessage(e.target.value)}

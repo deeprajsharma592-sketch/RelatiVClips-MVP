@@ -146,7 +146,7 @@ async def _send_postmark(msg: OutgoingEmail, token: str) -> bool:
                     "Accept": "application/json",
                 },
                 json={
-                    "From": msg.from_addr,
+                    "From": _effective_from(msg),
                     "To": msg.to,
                     "Subject": msg.subject,
                     "HtmlBody": msg.html,
