@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
     ok: true,
     email_sent: false,
     email_provider: "client-relay",
-    relay_url: `https://formsubmit.co/ajax/${encodeURIComponent(SUPPORT_EMAIL)}`,
+    relay_url: `https://formsubmit.co/ajax/${SUPPORT_EMAIL}`,
     message: "Message received. We'll respond within 24 hours.",
   });
 }
