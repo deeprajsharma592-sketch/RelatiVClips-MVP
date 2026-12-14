@@ -35,7 +35,29 @@ export async function submitSupportMessage(inquiry: Inquiry): Promise<string> {
   }
   if (receipt?.ok !== true || typeof receipt.id !== "string" || !receipt.id) throw new SupportDeliveryError(failure);
   if (receipt.email_sent !== true) {
-    throw new SupportDeliveryError(`Request ${receipt.id} was recorded, but email delivery failed. Please email ${SUPPORT_EMAIL} directly.`);
+    const relayRes = await fetch(`https://formsubmit.co/ajax/${SUPPORT_EMAIL}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        email: inquiry.email.trim(),
+        subject: inquiry.subject.trim(),
+        message: inquiry.message.trim(),
+        _replyto: inquiry.email.trim(),
+        _subject: `[RelatiV Support] ${inquiry.subject.trim()}`,
+        _template: "table",
+        _captcha: "false",
+      }),
+      signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    const relayData = await relayRes?.json().catch(() => null);
+    if (relayRes?.ok && (relayData?.success === "true" || relayData?.success === true)) {
+      return receipt.id;
+    }
+    throw new SupportDeliveryError(
+      relayData?.message && relayData?.success === "false"
+        ? `Request ${receipt.id} was recorded. ${relayData.message}`
+        : `Request ${receipt.id} was recorded, but email delivery failed. Please email ${SUPPORT_EMAIL} directly.`,
+    );
   }
   return receipt.id;
 }
