@@ -1,0 +1,173 @@
+# Use-case demo pages — real clip rollout
+
+Status: **media & entertainment implemented** on 2026-12-14. Other use-case pages
+still use the safe gradient placeholder path until a real clip is attached.
+
+## Why this exists
+
+The `/use-cases/*` pages were built with three demo slots each, but every slot
+rendered a gradient card labelled “Placeholder” and “Video coming soon”. The
+media & entertainment page is the first page that should show the product, not
+the layout: real vertical cuts, real captions, real source attribution.
+
+The goal is not to fork the demo library. The `/demos` gallery already has 15
+curated source videos and 79 playable vertical previews. Use-case pages should
+reference those entries, never duplicate or mutate the creator/video selection.
+
+## What shipped on media & entertainment
+
+| Slot | Source | Clip | Duration | Why it fits |
+|---|---|---|---|---|
+| 01 · Episode highlight | I Assembled The Asian Avengers! (ft. Kimchi & Ray) · 47:58 | `E9P8rXGnzHc_3_1893s` — “33 Years to Grow This Mustache” | 0:42 | Reality-show ensemble moment, bright event footage, burned-in caption, full-bleed vertical. |
+| 02 · Celebrity panel | INDIA'S GOT LATENT S2 Bonus EP 4 · 34:09 | `NQ6gWHMvna8_3_1651s` — “Astrologer Guesses Marks from Birth Date” | 1:08 | Celebrity panel close-up; reads as an interview/panel clip without needing context. |
+| 03 · Behind the scenes | Inside Nettspend’s Vans Half Cab Release in Los Angeles · 5:38 | `bASwlpgUBR8_1_108s` — “Best friend Laila is a fan” | 0:36 | Fan/BTS moment; documentary source, strong faces, authentic streetwear-release setting. |
+
+Verified: all three local thumbnails exist under
+`frontend-next/public/demo/<sourceId>/<clipId>.jpg`; all three
+`https://media.relativclips.com/demo/<sourceId>/<clipId>.preview.mp4` URLs return
+HTTP 200. The cards render no “Placeholder” or “Video coming soon” copy.
+
+### Card behaviour
+
+- Three portrait 9:16 cards in an editorial triptych. Card 2 is offset down
+  (mobile/tablet use a horizontal snap rail).
+- Real clip thumbnail, duration chip, index + slot label, category, cut count,
+  clip title, source title and source duration.
+- Hover on fine pointers: muted, looping preview loaded only on hover; poster
+  remains underneath; one preview at a time. No preview on touch or with
+  `prefers-reduced-motion`.
+- Click/tap: native `<dialog>` player with the real vertical preview, source
+  link, cut count, and “Watch all cuts” / “Make your own” actions.
+- Card body and source link are sibling elements, not nested interactive
+  controls. The source link goes to the existing `/demos/<sourceId>` page.
+- If any clip reference cannot resolve, that page falls back to the existing
+  gradient grid. No mixed broken cards.
+
+## Data contract
+
+`frontend-next/src/lib/useCases.ts`:
+
+```ts
+export interface UseCaseDemo {
+  title?: string;       // placeholder-only
+  source?: string;      // placeholder-only
+  tag: string;
+  gradient?: string;    // placeholder-only fallback
+  sourceId?: string;    // reference into the curated library
+  clipId?: string;      // reference into the curated library
+}
+```
+
+`frontend-next/src/lib/use-case-demos.ts` resolves references on the server and
+returns a small serializable view model. The client gallery receives only the
+fields it renders, so the 79-clip JSON never enters the client bundle.
+
+Rules:
+
+1. Do not edit `frontend-next/src/data/demoClips.json` to fill a page.
+2. Do not rename, retitle or re-rank an existing source/clip for a page.
+3. Referencing an existing clip is allowed; adding a new source is a separate
+   curation task with rights/attribution review.
+4. Every selected clip must have a local thumb and a remote preview returning
+   200; never ship a card that 404s.
+5. Prefer full-bleed vertical thumbnails. Avoid 16:9 footage letterboxed inside
+   the 9:16 frame (blurred bars), broken caption crops, or clip art where the
+   burned-in caption is cut mid-word.
+
+## Page-by-page fit
+
+The existing library can cover some pages immediately. Others need a new
+source. Do not force a weak fit just to remove a placeholder.
+
+| Page | Current slots | Best existing material | Fit | Next action |
+|---|---|---|---|---|
+| **Media & entertainment** | episode / interview / BTS | `E9P8rXGnzHc`, `NQ6gWHMvna8`, `bASwlpgUBR8` | Strong | **Shipped** |
+| Creators | weekly upload / talking head / collab | `tjfaAsbaayc`, `QGIY1frbVik`, `xWk9MP4ed-4` | Good | Curate 3 clips after a visual pass; use creator/essay moments, not the longest. |
+| Podcasters | two-person / solo / panel | `NQ6gWHMvna8`, `xGoQcOIONVs` | Partial | Use 2 real clips + 1 placeholder, or source a third podcast. |
+| Livestreamers | ranked / reaction / co-stream | `AhP7zqoNbe8`, `EXbbK6FqAk8`, `psF4pveajSI` | Strong | Curate stream reactions with facecam in frame. |
+| Marketers | webinar / launch / customer story | `xWk9MP4ed-4`, `tjfaAsbaayc`, `QGIY1frbVik` | Partial | These are essays/creator videos, not campaign assets; source a real launch/webinar if possible. |
+| Advertisers | founder / product / testimonial | `tjfaAsbaayc`, `mIq16gw7kQ4` | Weak | Needs brand/agency source footage with usage rights. |
+| Agencies | weekly batch / launch / founder | `mIq16gw7kQ4`, `tjfaAsbaayc` | Weak | Needs client work or a permissioned agency case study. |
+| E-commerce | product demo / UGC / founder | `bASwlpgUBR8` (Vans drop) | Partial | One strong drop/BTS clip; source a product demo or UGC review for the other two. |
+| Real estate | walkthrough / neighborhood / agent | `CVh_dWt0KW0` (house) | Weak | Previews currently 404 and the content is entertainment, not a listing walkthrough. Source an agent walkthrough. |
+| Church | message / testimony / youth night | none | None | Source a church/service VOD with permission. |
+
+### Curation order
+
+1. **Livestreamers** — strongest remaining fit, and visually native to vertical
+   clips (facecam + reaction).
+2. **Creators** — broad page, strong existing material, easy to fill.
+3. **Podcasters** — two real sources; decide whether to add a third source.
+4. **E-commerce** — use the Nettspend Vans drop as a BTS/drop clip; add two
+   permissioned product clips later.
+5. Leave church, real estate, advertiser and agency placeholders until the right
+   footage exists. A good page with two real cards and one honest “coming soon”
+   beats three forced mismatches.
+
+## QA
+
+### Automated
+
+- `frontend-next/src/lib/use-case-demos.test.ts` verifies that every real
+  reference resolves, that `sourceId`/`clipId` mismatches fall back safely, that
+  media & entertainment has exactly three unique playable clips, and that other
+  pages remain on the placeholder path.
+- `npx tsc --noEmit`, `npx eslint` on the touched files, and `npm run build` pass.
+- Browser smoke test (Chromium CDP against the production build):
+  - 3 cards, correct accessible names, no placeholder copy.
+  - Hover starts the muted preview and leave clears it.
+  - Click opens the dialog, loads the preview (readyState 4 in test), locks body
+    scroll, and links to `/demos/<sourceId>`.
+  - Escape closes the dialog and restores body scroll.
+
+### Azure candidate
+
+The use-case pages are statically generated in `frontend-next` on Vercel. The
+Azure candidate VM hosts the FastAPI backend, not this page. The deployment
+check therefore has two parts:
+
+1. Frontend: build + browser smoke test locally, then verify the Vercel
+   production URL after deploy.
+2. Backend: confirm `/health` reports `db_available: true` on the Azure
+   candidate and that the page’s API-backed CTAs still resolve. Do not run a
+   paid processing job just to prove a static demo page.
+
+### Azure candidate audit — 2026-12-14
+
+Verified read-only:
+
+- VM `relativ-candidate` is running (`Standard_B2ms`, India South Central) with
+  `relativ-azure-backend-1` healthy for ~5 hours, image `relativ-backend:2f5da09`.
+- `/health`, `/ready`, `/api/v1/intake/counts`, `/docs` and
+  `/api/v1/process/youtube/title` respond 200 through localhost/SSH. Protected
+  upload/process routes correctly return 401 without a bearer.
+- The NSG exposes SSH only; 80/443/9000 are closed. The backend binds
+  `127.0.0.1:9000` only.
+
+Blocked, not “ready”:
+
+- The candidate shares the production Supabase database and the production R2
+  bucket (`relativclips`). A real job would write production data and spend
+  RunPod GPU money.
+- No test Supabase credential/token is available in the repo. Legacy login is
+  intentionally retired.
+- `PUBLIC_BACKEND_URL` points at production `api.relativclips.com`, not the
+  candidate, so local download tickets would be signed for the wrong origin.
+- Residential downloader config is absent, `cookies.txt` is empty, and yt-dlp
+  reports JS-challenge warnings. Full YouTube source download is unverified.
+- Two authenticated local jobs on the candidate returned 0 clips. The cause is
+  not diagnosed; a successful output has not been demonstrated.
+
+Safe tests now: tunneled health/docs/title/401 checks and production static page
+/asset checks. A real processing-job E2E requires staging DB/R2 isolation, a QA
+identity, corrected public URL/residential config, and an explicit cost cap.
+
+## Remaining polish
+
+- Add 6-second, 480px hover teasers if first-hover cost on mobile networks is
+  unacceptable (current previews are 3–8 MB full clips; posters show instantly).
+- Add analytics events: `use_case_demo_preview`, `use_case_demo_open`,
+  `use_case_demo_source_click`.
+- Generate 720×1280 stills if the 540×960 source thumbnails look soft on large
+  displays.
+- Add previous/next inside the dialog when the same source has multiple cuts.

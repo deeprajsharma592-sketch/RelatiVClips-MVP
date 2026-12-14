@@ -1,8 +1,12 @@
 export interface UseCaseDemo {
-  title: string;
-  source: string;
+  /** Used by gradient placeholders. Real demos derive these from the clip. */
+  title?: string;
+  source?: string;
   tag: string;
-  gradient: string;
+  gradient?: string;
+  /** Reference into the curated /demos library. Do not duplicate clip data. */
+  sourceId?: string;
+  clipId?: string;
 }
 
 export interface UseCaseComparisonRow {
@@ -543,25 +547,22 @@ export const USE_CASES: UseCase[] = [
     sourceNote: "YouTube links and direct uploads. Built for recurring episode formats.",
     demoTitle: "Episodes into an always-on feed.",
     demoCopy:
-      "Placeholder entertainment VODs. Real episode and interview demos will replace these cards.",
+      "Real cuts from the demo library — an episode highlight, a celebrity panel moment and a behind-the-scenes fan clip, already framed and captioned for the feed. Open any card to watch the vertical preview.",
     demos: [
       {
-        title: "Episode highlight",
-        source: "Show VOD · 44 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[0],
+        tag: "Episode highlight",
+        sourceId: "E9P8rXGnzHc",
+        clipId: "E9P8rXGnzHc_3_1893s",
       },
       {
-        title: "Red-carpet interview",
-        source: "Interview VOD · 18 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[1],
+        tag: "Celebrity panel",
+        sourceId: "NQ6gWHMvna8",
+        clipId: "NQ6gWHMvna8_3_1651s",
       },
       {
-        title: "Behind the scenes",
-        source: "BTS VOD · 22 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[2],
+        tag: "Behind the scenes",
+        sourceId: "bASwlpgUBR8",
+        clipId: "bASwlpgUBR8_1_108s",
       },
     ],
     article: {
