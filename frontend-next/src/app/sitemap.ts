@@ -27,6 +27,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/features/creator-taste",
     "/personalization",
     "/use-cases",
+    "/privacy",
+    "/terms",
   ];
 
   const publicRoutes: MetadataRoute.Sitemap = staticPaths.map((path) => ({

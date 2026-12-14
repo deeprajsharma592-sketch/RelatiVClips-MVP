@@ -138,6 +138,11 @@ export default function Footer() {
         <AgentBrief />
         <div className="flex flex-wrap items-center justify-between gap-4 py-7 text-[13px]">
           <p>© RelatiV by 80 Galaxy Media <span className="ml-4 hidden sm:inline">Built in Bengaluru</span></p>
+          <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-1">
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/contact">Contact</Link>
+          </nav>
           <a href="#main-content" className="inline-flex items-center gap-2 py-2 text-white"><Rewind size={15} aria-hidden /> Back to top</a>
         </div>
       </div>
