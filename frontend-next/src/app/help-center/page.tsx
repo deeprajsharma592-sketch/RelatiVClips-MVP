@@ -110,6 +110,28 @@ export default function HelpCenterPage() {
         );
       }
 
+      if (!data?.email_sent && data?.relay_url) {
+        const relayRes = await fetch(data.relay_url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            email: email.trim(),
+            subject: subject.trim(),
+            message: message.trim(),
+            _replyto: email.trim(),
+            _subject: `[RelatiV Support] ${subject.trim()}`,
+            _template: "table",
+            _captcha: "false",
+          }),
+        });
+        const relayData = await relayRes.json().catch(() => null);
+        if (!relayRes.ok || relayData?.success === "false" || relayData?.success === false) {
+          throw new Error(
+            relayData?.message || `Could not deliver message. Please email ${SUPPORT_EMAIL} directly.`
+          );
+        }
+      }
+
       const generatedRef = `RLV-${Math.floor(100000 + Math.random() * 900000)}`;
       setTicketId(generatedRef);
       setSubject("");
