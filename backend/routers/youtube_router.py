@@ -12,7 +12,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from ..pipeline.output_size import OUTPUT_SIZES
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, text
@@ -95,8 +94,7 @@ VIRAL_KEYWORDS = [
 class YouTubeSurgicalFunnel:
     """YouTube Surgical Funnel Pipeline"""
 
-    def __init__(self, url: str, task_id: str, progress_callback, creative_options=None):
-        self.creative_options = creative_options or {}
+    def __init__(self, url: str, task_id: str, progress_callback):
         self.url = url
         self.task_id = task_id
         self.callback = progress_callback
@@ -278,7 +276,6 @@ class YouTubeSurgicalFunnel:
                         timestamps.append({
                             "start": round(start, 2),
                             "end": round(end, 2),
-                            "copy": {key: clip.get(key, "") for key in ("description", "hashtags", "caption", "viral_title")},
                             "reason": clip.get("reason", clip.get("caption", ""))
                         })
                     if timestamps:
@@ -373,7 +370,6 @@ class YouTubeSurgicalFunnel:
                             "path": str(video_path),
                             "start": ts["start"],
                             "end": ts["end"],
-                            "copy": ts.get("copy", {}),
                             "reason": ts.get("reason", "")
                         }
                         segments.append(seg_data)
@@ -402,19 +398,8 @@ class YouTubeSurgicalFunnel:
                 "end": seg.get("end", SURGICAL_DOWNLOAD_SECONDS),
                 "caption": seg.get("reason", "Viral moment"),
                 "viral_title": "Viral Clip",
-                "hashtags": "",
-                **seg.get("copy", {}),
+                "hashtags": "#shorts #viral #relativ"
             })
-        try:
-            from ..utils.social_copy import ensure_clips_social_copy
-            from ..taste.staged_selection import director_generate
-            ensure_clips_social_copy(clips, llm_callable=lambda p: director_generate(p)[0])
-        except Exception:
-            try:
-                from ..utils.social_copy import ensure_clips_social_copy
-                ensure_clips_social_copy(clips)
-            except Exception:
-                pass
 
         try:
             from ..pipeline.face_detection import get_batch_face_data
@@ -477,7 +462,6 @@ class YouTubeSurgicalFunnel:
                 else:
                     clip_data = clips[-1].copy() if clips else {"start": 0, "end": SURGICAL_DOWNLOAD_SECONDS, "x_offset": 16}
 
-                clip_data["creative_options"] = self.creative_options
                 seg_start = seg.get("start", 0)
                 seg_end = seg.get("end", 0)
                 clip_data["start"] = max(0, clip_data.get("start", 0) - seg_start)
@@ -631,14 +615,15 @@ async def run_youtube_orchestrator(
         return detect_moments(
             source=url,
             task_id=task_id,
+            max_source_duration_s=max_source_duration_s,
             log=lambda m: callback(m, step=1, sub_progress=0.5),
         )
 
     moments, info = await asyncio.to_thread(_detect_source_moments)
+    task_store.update_task(task_id, source_duration_s=float(info.get("duration_s") or 0))
     info["creative_options"] = creative_options or {}
     if (creative_options or {}).get("niche"):
         info["niche"] = creative_options["niche"]
-    callback("Source analyzed", step=1, sub_progress=1.0)
 
     source_duration = float(info.get("duration_s") or 0)
     if max_source_duration_s and source_duration > max_source_duration_s:
@@ -654,17 +639,22 @@ async def run_youtube_orchestrator(
             if info.get("error") else False
         )
         if auth_error:
-            callback("YouTube auth failed — cookies may be expired. Please re-export cookies from your browser and update them in the backend.", step=2, sub_progress=0.0)
             raise RuntimeError(
-                "YOUTUBE_AUTH_EXPIRED: YouTube cookies appear to be expired. "
-                "Please re-export cookies from your browser (EditThisCookie or browser dev tools) "
-                "and save to /app/RelatiV/cookies.txt, then restart the backend."
+                "YOUTUBE_AUTH_EXPIRED: YouTube requested sign-in. Please retry later or upload the video file."
             )
+        if info.get("failure_stage") == "audio_download":
+            raise RuntimeError(
+                "YouTube captions were unavailable and we couldn't download the audio. "
+                "Please retry later or upload the video file."
+            )
+        if info.get("failure_stage") == "transcription":
+            raise RuntimeError("We couldn't transcribe the downloaded audio. Please retry later.")
         raise RuntimeError(
             "No usable speech or clip moments could be extracted from this video. "
             "Please retry or try a different video."
         )
 
+    callback("Source analyzed", step=1, sub_progress=1.0)
     from ..pipeline.clip_count import resolve_target_clip_count
     target_clip_count = resolve_target_clip_count(
         info.get("duration_s", 0),
@@ -735,7 +725,7 @@ async def run_youtube_orchestrator(
     # we have enough moments to give the LLM context. Fall back to the legacy
     # moment prompt for edge cases.
     # SIMPLIFIED 2026-06-15: dropped per-platform prompt guidance. All platforms
-    # (TikTok/Reels/Shorts) now share the same selection policy.
+    # (TikTok/Reels/Shorts) now share the same universal 9:16 22-30s format.
     try:
         import random
         from ..taste.icl import build_relativsauce_prompt
@@ -811,7 +801,7 @@ def _public_clip(c: dict, info: dict, task_id: str, clip_index: int) -> dict:
     if payload:
         clean["edit_engine"] = payload
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
-    # All clips are the same selection policy.
+    # All clips are the same universal 9:16 22-30s format.
     clean["platform"] = "universal"
     return clean
 
@@ -879,7 +869,7 @@ def _run_moment_pipeline(
         info["creative_options"] = dict(creative_options)
 
     # SIMPLIFIED 2026-06-15: All platforms (TikTok/Reels/Shorts) now share the
-    # same selection policy. The `platform` param is kept for
+    # same universal 9:16 22-30s format. The `platform` param is kept for
     # analytics logging but doesn't change output. The functions above are
     # aliased to the universal format variants.
 
@@ -965,17 +955,6 @@ def _run_moment_pipeline(
     from ..utils.config import LONG_VIDEO_THRESHOLD_S
 
     dur_s = float(video_duration_s or 0)
-    if dur_s > 0:
-        from ..utils.task_store import task_store as _ts
-        from ..utils.time_estimate import estimate_initial_task_seconds as _est_init
-        _ts.update_task(
-            task_id,
-            base_estimate_seconds=_est_init(
-                target_clip_count,
-                enable_editing=bool(enable_editing if enable_editing is not None else True),
-                video_duration_s=dur_s,
-            ),
-        )
     orig_transcript = info.get("transcript") or {}
     all_orig_segs = orig_transcript.get("segments") or []
 
@@ -1313,14 +1292,7 @@ def _run_moment_pipeline(
                 - max(clip_start, float(s.get("source_start", clip_start))),
                 default=None,
             )
-            from ..utils.social_copy import clean_clip_title
-            title = clean_clip_title(
-                str(p.get("title") or p.get("viral_title") or ""),
-                hook=str(p.get("hook") or p.get("hook_text") or p.get("retention_bridge") or ""),
-                description=str(p.get("description") or ""),
-                reason=str(p.get("reason") or ""),
-                fallback=m.snippet if m else "",
-            )
+            title = p.get("title") or p.get("viral_title") or (m.snippet[:40] if m else "VIRAL STORY")
             caption = p.get("retention_bridge") or p.get("caption") or ""
             clip_dur = round(clip_end - clip_start, 2)
 
@@ -1347,8 +1319,7 @@ def _run_moment_pipeline(
                 "transcript": {"segments": clip_segs} if clip_segs else None,
                 "viral_title": title,
                 "caption": caption,
-                "description": p.get("description", ""),
-                "hashtags": p.get("hashtags", ""),
+                "hashtags": p.get("hashtags", "#shorts #viral"),
                 "reason": p.get("reason", m.snippet[:60] if m else "Story-driven narrative arc"),
                 "signal_type": m.signal_type if m else "narrative_arc",
                 "llm_provider": provider_used or "fallback",
@@ -1436,7 +1407,7 @@ def _run_moment_pipeline(
             clip["tail_buffer_seconds"] = round(applied_tail, 2)
             clip["thumbnail_outro_seconds"] = round(max(0.0, min(4.0, thumbnail_outro_seconds)), 2)
             clip["caption"] = style_caption(clip.get("caption", ""))
-            clip["hashtags"] = " ".join(limit_hashtags(clip.get("hashtags", "")))
+            clip["hashtags"] = limit_hashtags(clip.get("hashtags", ""))
             adjusted.append(clip)
         final_clips = adjusted
 
@@ -1444,7 +1415,6 @@ def _run_moment_pipeline(
         # converge onto the same source range. Enforce uniqueness at the last
         # possible point before any downloads or renders are scheduled.
         from ..segmentation import deduplicate_preserving_order
-        from ..utils.social_copy import ensure_clips_social_copy
         adjusted_count = len(final_clips)
         final_clips = deduplicate_preserving_order(final_clips)
         if len(final_clips) != adjusted_count:
@@ -1452,22 +1422,11 @@ def _run_moment_pipeline(
                 "filter",
                 f"Removed {adjusted_count - len(final_clips)} duplicate range(s) after format adjustment",
             )
-        final_clips = ensure_clips_social_copy(final_clips, video_meta=video_meta)
 
         final_durations = [round(c["duration_s"], 1) for c in final_clips]
         _bridge("platform", f"Final clips approved for render: {len(final_clips)} | Durations: {final_durations}")
     except Exception as e:
         _bridge("platform", f"Format adjustment skipped: {e}")
-
-    try:
-        from ..utils.social_copy import ensure_clips_social_copy
-        ensure_clips_social_copy(
-            final_clips,
-            video_meta=video_meta,
-            llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
-        )
-    except Exception as exc:
-        _bridge("taste", f"Social copy safeguard skipped: {type(exc).__name__}")
 
     # 3b. Re-fetch VIDEO for the LLM-picked moments. The audio-only surgical
     # pass above is great for cheap LLM scoring, but the renderer needs
@@ -1578,6 +1537,9 @@ def _run_moment_pipeline(
             clip["face_data"] = None
 
             # 2. Render
+            if not clip.get("video_path") and os.getenv("PIPELINE_ROLE") in {"premium", "free"}:
+                _bridge("render", f"Video segment {i+1} unavailable")
+                return None
             source_for_renderer = (
                 clip.get("video_path")
                 or clip.get("audio_path")
@@ -1673,21 +1635,9 @@ def _run_moment_pipeline(
         )
     pool = ThreadPoolExecutor(max_workers=min(3, len(final_clips)), thread_name_prefix="stream")
     from ..utils.task_store import task_store
-    from ..utils.time_estimate import build_padded_clip_estimates
     # Progressive delivery: tell the UI how many clips are coming before the
     # first one lands, then publish each clip the moment it finishes.
-    editing_on = bool(enable_editing) if enable_editing is not None else True
-    padded_estimates = build_padded_clip_estimates(final_clips, enable_editing=editing_on)
-    for _est_clip, _padded_s in zip(final_clips, padded_estimates):
-        _est_clip.setdefault("estimated_render_seconds", _padded_s)
-    task_store.update_task(
-        task_id,
-        clips_requested=target_clip_count,
-        clips_selected=len(final_clips),
-        enable_editing=editing_on,
-        clip_render_estimates=padded_estimates,
-        llm_estimated_seconds=sum(padded_estimates),
-    )
+    task_store.update_task(task_id, clips_requested=target_clip_count, clips_selected=len(final_clips))
     task_store.set_partial_clips(task_id, [], target_clip_count)
     try:
         # Compute budget: HyperFrames motion graphics on ~10% of clips per user
@@ -1855,14 +1805,13 @@ async def run_youtube_pipeline_async(
             # pipeline's original result or make a successful clip disappear.
             print(f"[CREDITS] Settlement failed for {task_id}: {credit_error}")
 
-    cacheable_settings = False
     # Unified Database Cache Check (Supabase / PostgreSQL with local file fallback)
     # Checks by canonical 11-char video ID so all URL variants share the same entry.
     try:
         from ..caching.service import get_cached_video
         from ..database.session import async_session, _DB_AVAILABLE
         cached = None
-        cacheable_settings = not (creative_options or {}).get("aspect_ratio") and _cacheable_render_settings(
+        cacheable_settings = _cacheable_render_settings(
             caption_font,
             caption_style,
             is_remake=is_remake,
@@ -2012,7 +1961,7 @@ async def run_youtube_pipeline_async(
             tb = traceback.format_exc()
             print(f"[PIPELINE ERROR TRACEBACK]:\n{tb}")
             task_store.update_task(
-                task_id, status=TaskStatus.FAILED, error=f"{e} | {tb.splitlines()[-2] if len(tb.splitlines()) > 1 else ''}",
+                task_id, status=TaskStatus.FAILED, error=str(e),
             )
             callback(f"FAILED: {e}", step=6, progress=0)
             await settle_credits(failed=True)
@@ -2021,7 +1970,7 @@ async def run_youtube_pipeline_async(
         return
 
     # Legacy 6-stage path (PIPELINE_VERSION=1)
-    funnel = YouTubeSurgicalFunnel(url, task_id, callback, creative_options)
+    funnel = YouTubeSurgicalFunnel(url, task_id, callback)
 
     loop = asyncio.get_event_loop()
     result = await loop.run_in_executor(None, funnel.run)
@@ -2126,7 +2075,8 @@ async def process_youtube_url(
     if not YOUTUBE_URL_REGEX.match(url):
         raise HTTPException(status_code=400, detail="Invalid YouTube URL format. Must be a valid youtube.com or youtu.be link.")
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
-    # Output size is controlled by aspect_ratio, independently of platform. We keep the param for downstream analytics/logging, but no longer
+    # All platforms (TikTok/Reels/Shorts) produce the same universal 9:16 22-30s
+    # clip. We keep the param for downstream analytics/logging, but no longer
     # differentiate output. Default = "universal" for clarity.
     platform = (request.get("platform") or "universal").lower().strip() or "universal"
     from ..pipeline.captions import normalize_caption_preset
@@ -2152,11 +2102,6 @@ async def process_youtube_url(
     for option in ("enable_motion_graphics", "enable_auto_sfx"):
         if isinstance(request.get(option), bool):
             creative_options[option] = request[option]
-    if "aspect_ratio" in request:
-        ratio = request["aspect_ratio"]
-        if not isinstance(ratio, str) or ratio not in OUTPUT_SIZES:
-            raise HTTPException(422, "aspect_ratio must be 9:16, 16:9, 1:1 or 4:5")
-        creative_options["aspect_ratio"] = ratio
     raw_clip_count = request.get("clip_count")
     # Two clips is the default first run and exactly matches the two starter
     # credits granted during onboarding. Users may explicitly request 1..4.
@@ -2169,6 +2114,18 @@ async def process_youtube_url(
         if requested_clip_count < 1 or requested_clip_count > 4:
             raise HTTPException(status_code=422, detail="clip_count must be between 1 and 4")
 
+    from ..services.dispatch import admit, role
+    if role() == "api":
+        return await admit(
+            session, user.id, kind="youtube", source=url, clip_count=requested_clip_count,
+            submission_key=request.get("idempotency_key"),
+            options={
+                "platform": platform, "caption_font": caption_font, "caption_style": caption_style,
+                "requested_clip_count": requested_clip_count, "is_remake": is_remake,
+                "tail_buffer_seconds": tail_buffer_seconds, "thumbnail_outro_seconds": thumbnail_outro_seconds,
+                "enable_editing": enable_editing, "creative_options": creative_options,
+            },
+        )
     plan_concurrency = concurrency_limit(effective_plan_tier(user))
     # Serialize admission per user across backend workers. The task row is
     # committed before the advisory lock is released by TaskRepository.create.
@@ -2198,16 +2155,9 @@ async def process_youtube_url(
     else:
         source_name = "Youtube Video"
 
-    from ..utils.time_estimate import estimate_initial_task_seconds
-    initial_estimate_s = estimate_initial_task_seconds(
-        requested_clip_count,
-        enable_editing=enable_editing,
-    )
     task_store.update_task(
         task["task_id"],
         clips_requested=requested_clip_count,
-        enable_editing=enable_editing,
-        base_estimate_seconds=initial_estimate_s,
         source_name=source_name,
         source_thumbnail_url=f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg" if video_id else None,
     )
@@ -2277,7 +2227,6 @@ async def process_youtube_url(
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             enable_editing=enable_editing,
-            creative_options=creative_options,
         ),
     )
 

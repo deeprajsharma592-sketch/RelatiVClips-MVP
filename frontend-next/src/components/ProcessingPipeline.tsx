@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import ProcessingLogs from "./ProcessingLogs";
 import BentoCard from "./BentoCard";
@@ -41,6 +41,14 @@ export default function ProcessingPipeline({
   const [currentLog, setCurrentLog] = useState("Queued for processing...");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [estimateSeconds, setEstimateSeconds] = useState(60);
+  const [isUpperBound, setIsUpperBound] = useState(true);
+
+  const formatEta = useCallback((secs: number) => {
+    if (secs <= 0) return "finishing…";
+    if (secs < 60) return "under 1 min";
+    const mins = Math.ceil(secs / 60);
+    return `${mins} min`;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +65,13 @@ export default function ProcessingPipeline({
               setElapsedSeconds(response.time_elapsed_seconds);
             }
             if (response?.time_estimate_seconds != null) {
-              setEstimateSeconds(response.time_estimate_seconds);
+              setEstimateSeconds((prev) => {
+                const next = Number(response.time_estimate_seconds);
+                // The server already rounds + smooths; add a 15s display
+                // deadband so the number never twitches between polls.
+                return Math.abs(next - prev) >= 15 ? next : prev;
+              });
+              setIsUpperBound(response.time_estimate_is_upper_bound !== false);
             }
 
             const stepIndex = stepName
@@ -145,7 +159,11 @@ export default function ProcessingPipeline({
             {[
               { label: "Progress", symbol: "η", value: `${progress}%` },
               { label: "Elapsed", symbol: "Δt", value: `${elapsedSeconds}s` },
-              { label: "Est. Remaining", symbol: "ε", value: `${estimateSeconds}s` },
+              {
+                label: isUpperBound ? "Worst case left" : "Est. remaining",
+                symbol: "ε",
+                value: isUpperBound ? `≤ ${formatEta(estimateSeconds)}` : formatEta(estimateSeconds),
+              },
               { label: "Active Step", symbol: "φ", value: steps.find(s => s.status === "active")?.label || "—" },
             ].map((metric) => (
               <div key={metric.symbol} className="flex items-center justify-between p-3 bg-bg-base border border-border rounded-[4px]">
