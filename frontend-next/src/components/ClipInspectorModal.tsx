@@ -393,7 +393,7 @@ export default function ClipInspectorModal({
                   ref={videoRef}
                   src={videoUrl}
                   poster={posterUrl}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain bg-black"
                   controls
                   playsInline
                   autoPlay={false}
