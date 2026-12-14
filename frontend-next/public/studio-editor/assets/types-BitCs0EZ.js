@@ -1,0 +1,1 @@
+const t={fontFamily:"Inter",fontSize:48,fontWeight:"bold",fontStyle:"normal",color:"#ffffff",strokeColor:"#111827",strokeWidth:2,textAlign:"center",verticalAlign:"middle",lineHeight:1.2,letterSpacing:0},o={position:{x:.5,y:.5},scale:{x:1,y:1},rotation:0,anchor:{x:.5,y:.5},opacity:1};export{t as D,o as a};

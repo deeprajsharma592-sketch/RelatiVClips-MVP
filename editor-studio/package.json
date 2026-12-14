@@ -1,0 +1,67 @@
+{
+  "name": "relativ-editor",
+  "version": "2.0.1",
+  "private": true,
+  "description": "Professional video, audio, and photo editing in your browser",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @relativ-editor/web dev",
+    "build:wasm": "pnpm --filter @relativ-editor/core build:wasm",
+    "build": "pnpm build:wasm && pnpm --filter @relativ-editor/web build",
+    "preview": "pnpm --filter @relativ-editor/web preview",
+    "deploy": "pnpm build && pnpm --filter @relativ-editor/web deploy",
+    "deploy:preview": "pnpm build && pnpm --filter @relativ-editor/web deploy:preview",
+    "test": "pnpm -r test:run",
+    "test:watch": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "check:mobile-offline": "node scripts/check-mobile-offline.mjs",
+    "check:retired-cloud-gpu": "node scripts/check-retired-cloud-gpu.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "check:i18n": "node scripts/check-i18n-keys.mjs",
+    "check:i18n:ui": "node scripts/check-i18n-keys.mjs --ui",
+    "test:desktop-e2e": "pnpm --filter @relativ-editor/desktop test:desktop-e2e",
+    "clean": "pnpm -r clean",
+    "claude:help": "cat scripts/claude-review.md",
+    "issues": "gh issue list --label needs-claude-review",
+    "prs": "gh pr list --label needs-claude-review"
+  },
+  "keywords": [
+    "video-editor",
+    "audio-editor",
+    "browser-based",
+    "webcodecs",
+    "webgpu",
+    "react",
+    "typescript",
+    "open-source",
+    "video-editing",
+    "timeline",
+    "color-grading",
+    "export"
+  ],
+  "author": "RelatiV",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://relativclips.com"
+  },
+  "bugs": {
+    "url": "https://relativclips.com"
+  },
+  "homepage": "https://relativclips.com",
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "dependencies": {
+    "@ffmpeg/core": "0.12.6",
+    "@ffmpeg/core-mt": "0.12.6",
+    "mediabunny": "^1.25.3"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "devDependencies": {}
+}

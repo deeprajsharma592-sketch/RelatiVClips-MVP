@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@relativ-editor/core": ["../core/src/index.ts"],
+      "@relativ-editor/core/*": ["../core/src/*"],
+      "@relativ-editor/agent": ["./src/index.ts"],
+      "@relativ-editor/agent/*": ["./src/*"]
+    }
+  },
+  "include": ["src"]
+}

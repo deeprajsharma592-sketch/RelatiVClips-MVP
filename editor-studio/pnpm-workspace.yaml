@@ -1,0 +1,24 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+patchedDependencies:
+  "@ffmpeg/core-mt@0.12.6": "patches/@ffmpeg__core-mt@0.12.6.patch"
+  "@ffmpeg/core@0.12.6": "patches/@ffmpeg__core@0.12.6.patch"
+onlyBuiltDependencies:
+  - electron
+ignoredBuiltDependencies:
+  - core-js
+  - esbuild
+  - onnxruntime-node
+  - protobufjs
+  - sharp
+  - workerd
+allowBuilds:
+  '@astryxdesign/cli': set this to true or false
+  core-js: false
+  electron: true
+  esbuild: false
+  onnxruntime-node: false
+  protobufjs: false
+  sharp: false
+  workerd: false

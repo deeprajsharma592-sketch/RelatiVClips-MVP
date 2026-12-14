@@ -1,0 +1,1 @@
+const o={text:[],caption:[]};function r(e){return e.trim().replace(/\s+/g," ").slice(0,80)}function i(e,t){const a=t.trim().toLowerCase();return e?.find(n=>n.id===t)??e?.find(n=>n.name.toLowerCase()===a)}export{o as E,i as f,r as n};

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "default",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "tailwind.config.js",
+    "css": "src/index.css",
+    "baseColor": "neutral"
+  },
+  "aliases": {
+    "components": "@/components",
+    "ui": "@relativ-editor/ui/components",
+    "utils": "@relativ-editor/ui/lib/utils",
+    "hooks": "@relativ-editor/ui/hooks",
+    "lib": "@relativ-editor/ui/lib"
+  }
+}

@@ -1,0 +1,1 @@
+function h(n,a){const s=n.meshFrames;if(!s||s.frames.length===0||s.fps<=0)return n;const e=s.frames.length,r=Math.floor(a*s.fps),m=s.loop?(r%e+e)%e:Math.max(0,Math.min(e-1,r)),t=s.frames[m]??s.frames[e-1];if(t.length<9||s.indices.length<3)return n;const{meshFrames:o,...i}=n;return{...i,mesh:{positions:t,indices:s.indices,uvs:s.uvs,preScaled:!0}}}export{h as s};

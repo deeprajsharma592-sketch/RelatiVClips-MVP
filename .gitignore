@@ -15,6 +15,7 @@ logs/
 .env.bak*
 .envnanano
 .residential_token
+editor-studio/apps/web/dist/
 *.DS_Store
 cookies.txt
 graphify-out/
@@ -66,3 +67,4 @@ niches/*.examples.json
 .env.bak*
 .envnanano
 .residential_token
+editor-studio/apps/web/dist/

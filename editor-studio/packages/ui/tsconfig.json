@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "jsx": "react-jsx",
+    "rootDir": "src",
+    "outDir": "dist",
+    "baseUrl": ".",
+    "paths": {
+      "@relativ-editor/ui": ["./src/index.ts"],
+      "@relativ-editor/ui/*": ["./src/*"]
+    }
+  },
+  "include": ["src"]
+}

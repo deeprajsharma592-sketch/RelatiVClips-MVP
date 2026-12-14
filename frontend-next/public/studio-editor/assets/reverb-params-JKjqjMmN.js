@@ -1,0 +1,1 @@
+const s="reduce-reverb-2",E=60,t=50;function a(e,r){const n=typeof e=="number"&&Number.isFinite(e)?e:r;return Math.round(Math.max(0,Math.min(100,n))*10)/10}class c extends Error{constructor(){super("Reduce Reverb was cancelled"),this.name="ReverbCancelledError"}}export{E as D,c as R,t as a,s as b,a as s};

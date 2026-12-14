@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "baseUrl": ".",
+    "paths": {
+      "@relativ-editor/core": ["./src/index.ts"],
+      "@relativ-editor/core/*": ["./src/*"]
+    }
+  },
+  "include": ["src"],
+  "exclude": ["src/wasm/**/assembly"]
+}

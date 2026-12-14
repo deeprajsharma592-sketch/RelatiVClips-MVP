@@ -159,8 +159,23 @@ export default function EditStudio({
   const [queued, setQueued] = useState(false);
   const [exportRecord, setExportRecord] = useState<ExportRecord | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [editorMode, setEditorMode] = useState<"studio" | "preview">("studio");
   const previewRef = useRef<CompositionHandle>(null);
   const didSeekInitial = useRef(false);
+
+  const studioUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set("embed", "1");
+    params.set("title", clip.viral_title || `Clip ${clip.clip_id}`);
+    if (sourceUrl) {
+      const resolved =
+        typeof window !== "undefined" && sourceUrl.startsWith("/")
+          ? `${window.location.origin}${sourceUrl}`
+          : sourceUrl;
+      params.set("src", resolved);
+    }
+    return `/studio-editor/index.html?${params.toString()}`;
+  }, [clip.clip_id, clip.viral_title, sourceUrl]);
 
   const posterUrl = normalizeAssetUrl(clip.thumbnail_url) || (clip.clip_id ? apiPath(`/thumbnail/${clip.clip_id}`) : undefined);
 
@@ -477,7 +492,27 @@ export default function EditStudio({
               <span>{displayDoc?.size?.join("×") || "1080×1920"}</span>
             </div>
           </div>
-          <span className="hidden items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8B8D95] sm:flex">
+          <div className="hidden items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 sm:flex">
+            <button
+              type="button"
+              onClick={() => setEditorMode("studio")}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                editorMode === "studio" ? "bg-[#E7B84B] text-black font-semibold" : "text-[#9A9CA3] hover:text-white"
+              }`}
+            >
+              Studio Editor
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorMode("preview")}
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                editorMode === "preview" ? "bg-[#E7B84B] text-black font-semibold" : "text-[#9A9CA3] hover:text-white"
+              }`}
+            >
+              AI Layers
+            </button>
+          </div>
+          <span className="hidden items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8B8D95] md:flex">
             <Signal className="size-3 text-emerald-400" />
             {transportLabel(transport)}
           </span>
@@ -493,6 +528,17 @@ export default function EditStudio({
         </div>
       </header>
 
+      {editorMode === "studio" ? (
+        <div className="h-[calc(100vh-61px)] w-full bg-[#08090C]">
+          <iframe
+            key={studioUrl}
+            src={studioUrl}
+            title="RelatiV Studio Editor"
+            className="h-full w-full border-0"
+            allow="clipboard-read; clipboard-write"
+          />
+        </div>
+      ) : (
       <main className="mx-auto grid max-w-[1500px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <section className="min-w-0 space-y-4">
           <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#101116] p-4 sm:p-6">
@@ -842,6 +888,7 @@ export default function EditStudio({
           )}
         </aside>
       </main>
+      )}
 
       <CopyFormatModal
         isOpen={copyFormatOpen}

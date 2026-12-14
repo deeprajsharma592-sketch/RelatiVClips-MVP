@@ -1,0 +1,1 @@
+import{r as s,j as d}from"./react-BHW6wsRq.js";import{a as e}from"./x-C3aYkpOK.js";const t=s.forwardRef(({className:r,...a},o)=>d.jsx("div",{ref:o,className:e("rounded-lg border bg-card text-card-foreground shadow-sm",r),...a}));t.displayName="Card";export{t as C};
