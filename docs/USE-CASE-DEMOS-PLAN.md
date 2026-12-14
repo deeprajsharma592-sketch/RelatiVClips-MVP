@@ -40,8 +40,9 @@ HTTP 200. The cards render no “Placeholder” or “Video coming soon” copy.
   link, cut count, and “Watch all cuts” / “Make your own” actions.
 - Card body and source link are sibling elements, not nested interactive
   controls. The source link goes to the existing `/demos/<sourceId>` page.
-- If any clip reference cannot resolve, that page falls back to the existing
-  gradient grid. No mixed broken cards.
+- If no clip reference resolves, the page falls back to the existing gradient
+  grid. If only some resolve, the unresolved slots stay explicit “Demo slot”
+  cards; nothing renders a broken video.
 
 ## Data contract
 
