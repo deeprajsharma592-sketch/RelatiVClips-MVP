@@ -74,7 +74,7 @@ export default function ContactPage() {
       setSending(true);
 
       try {
-        const res = await fetch(apiPath("/api/v1/support/contact"), {
+        const res = await fetch("/api/support/contact", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
