@@ -104,6 +104,12 @@ async def lifespan(app: FastAPI):
     validate_fonts(strict=True)
     print("[Captions] Static caption font registry validated")
 
+    from .services.email_service import configured_provider
+    email_provider, email_from = configured_provider()
+    print(f"[Email] provider={email_provider} from={email_from}")
+    if email_provider == "console" and os.getenv("APP_ENV", "").strip().lower() == "production":
+        print("[Email] WARNING no transactional provider configured; support mail cannot be delivered")
+
     try:
         await init_db()
         print("[DB] Database tables initialized")

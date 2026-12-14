@@ -32,9 +32,28 @@ class OutgoingEmail:
     reply_to: str | None = None
 
 
+def default_from_address() -> str:
+    """Sender configured for this deployment (never a secret)."""
+    return (
+        (os.getenv("EMAIL_FROM") or os.getenv("RESEND_FROM") or os.getenv("SMTP_FROM") or "").strip()
+        or "RelatiV <noreply@relativclips.com>"
+    )
+
+
 def _effective_from(msg: OutgoingEmail) -> str:
-    env_from = (os.getenv("EMAIL_FROM") or os.getenv("RESEND_FROM") or os.getenv("SMTP_FROM") or "").strip()
-    return env_from or msg.from_addr
+    return default_from_address() or msg.from_addr
+
+
+def configured_provider() -> tuple[str, str]:
+    """Return (provider, from_addr) for startup logs; no secrets included."""
+    if (os.getenv("RESEND_API_KEY") or "").strip():
+        return "resend", default_from_address()
+    if (os.getenv("POSTMARK_TOKEN") or "").strip():
+        return "postmark", default_from_address()
+    if (os.getenv("SMTP_HOST") or "").strip():
+        port = (os.getenv("SMTP_PORT") or "587").strip()
+        return "smtp", f"{default_from_address()} via {os.getenv('SMTP_HOST')}:{port}"
+    return "console", default_from_address()
 
 
 async def send(msg: OutgoingEmail) -> bool:

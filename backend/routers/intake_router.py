@@ -9,6 +9,7 @@ Storage: in-memory via backend/store/intake.py. Swap to Postgres on
 Day 3 once the DB is online.
 """
 
+import hashlib
 import html
 import logging
 import os
@@ -138,6 +139,25 @@ class SupportMessage(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000)
 
 
+# A browser retry, a double-click, or a proxy timeout must not create a
+# second email. Successful sends are cached for five minutes under a hash of
+# the normalized message; failed attempts stay retryable and reuse the record.
+_SUPPORT_DEDUPE_SECONDS = 300
+_support_lock = Lock()
+_support_recent: dict[str, dict] = {}
+
+
+def _support_dedupe_key(email: str, subject: str, message: str) -> str:
+    raw = f"{email.strip().lower()}\0{subject.strip()}\0{message.strip()}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _prune_support_cache(now: float) -> None:
+    stale = [k for k, v in _support_recent.items() if now - v["at"] > _SUPPORT_DEDUPE_SECONDS]
+    for key in stale:
+        _support_recent.pop(key, None)
+
+
 @router.post("/support/contact")
 async def support_contact(msg: SupportMessage, request: Request) -> dict:
     """
@@ -147,13 +167,29 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
     """
     ip = _client_ip(request)
     _check_rate_limit(ip, "/support/contact")
-    record = intake.save_support_message(
-        email=msg.email,
-        subject=msg.subject,
-        message=msg.message,
-        ip=ip,
-    )
     logger = logging.getLogger("relativ.support")
+
+    dedupe_key = _support_dedupe_key(msg.email, msg.subject, msg.message)
+    now = time.monotonic()
+    with _support_lock:
+        _prune_support_cache(now)
+        cached = _support_recent.get(dedupe_key)
+        if cached and cached.get("response") and cached["response"].get("email_sent"):
+            logger.info("support_message duplicate id=%s suppressed", cached["record"]["id"])
+            return {**cached["response"], "deduplicated": True}
+        if cached:
+            # Retry of a failed delivery: reuse the same reference instead of
+            # creating a second admin record, and try the provider again.
+            record = cached["record"]
+        else:
+            record = intake.save_support_message(
+                email=msg.email,
+                subject=msg.subject,
+                message=msg.message,
+                ip=ip,
+            )
+            _support_recent[dedupe_key] = {"at": now, "record": record, "response": None}
+
     logger.info(
         "support_message id=%s ip=%s email=%s subject=%r message=%r",
         record["id"], ip, msg.email, msg.subject, msg.message,
@@ -197,11 +233,18 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
         email_detail = str(exc)
         logger.warning("Failed to forward support message %s via email: %s", record["id"], exc)
 
-    return {
+    # Never expose provider error text (hostnames, response bodies) publicly;
+    # it is already logged above for operators.
+    response = {
         "ok": True,
         "id": record["id"],
         "email_sent": email_sent,
         "email_provider": email_provider,
-        "email_detail": email_detail,
         "message": "Message received. We'll respond within 24 hours.",
     }
+    if email_sent:
+        with _support_lock:
+            cached = _support_recent.get(dedupe_key)
+            if cached and cached["record"]["id"] == record["id"]:
+                cached["response"] = response
+    return response

@@ -205,6 +205,13 @@ Notes:
   show up as generic download errors. Check `RESIDENTIAL_*`/`YTAGENT_*` config.
 - Supabase auth failures usually mean the proxy is missing the bearer token or
   `BACKEND_BASE_URL` is wrong, not that the FastAPI code is broken.
+- Transactional email is chosen in `backend/services/email_service.py` in this
+  order: Resend (`RESEND_API_KEY`) → Postmark (`POSTMARK_TOKEN`) → SMTP
+  (`SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASSWORD`) → console fallback.
+  Support mail also needs `SUPPORT_EMAIL` and `EMAIL_FROM`; startup logs
+  `[Email] provider=<name> from=<address>` so production can be checked without
+  exposing secrets. A `console` provider means support submissions are stored
+  but not emailed (the UI then offers a mailto draft).
 - Some routes are intentionally fail-closed behind `ENABLE_OPS_ROUTES=1` and
   `OPS_TOKEN`; leave them closed in production.
 - HyperFrames video folders under `videos/` and `LAUNCH-KIT/` have their own
