@@ -104,7 +104,9 @@ function ProcessInner() {
 
   const initialUrl = params.get("url") || "";
   const initialTaskId = params.get("taskId") || params.get("task_id") || "";
-  const thumbnailUrl = getYouTubeThumbnail(initialUrl);
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(() => getYouTubeThumbnail(initialUrl));
+  const [estimatedRemainingSec, setEstimatedRemainingSec] = useState<number | null>(null);
+  const [estimatedTotalSec, setEstimatedTotalSec] = useState<number | null>(null);
 
   const [state, setState] = useState<ProcessState>(initialUrl || initialTaskId ? "processing" : "idle");
   const [clips, setClips] = useState<Clip[]>([]);
@@ -215,6 +217,16 @@ function ProcessInner() {
           // Progressive delivery: show each clip the moment the backend has it.
           // The batch keeps rendering in parallel; merging is keyed by clip_id
           // so a repeated status poll can never duplicate a card.
+          if (status.source_thumbnail_url) setThumbnailUrl(status.source_thumbnail_url);
+          if (typeof status.time_elapsed_seconds === "number" && status.time_elapsed_seconds >= 0) {
+            setElapsedSec(status.time_elapsed_seconds);
+          }
+          if (typeof status.time_estimate_seconds === "number" && status.time_estimate_seconds > 0) {
+            setEstimatedRemainingSec(status.time_estimate_seconds);
+          }
+          if (typeof status.time_estimate_total_seconds === "number" && status.time_estimate_total_seconds > 0) {
+            setEstimatedTotalSec(status.time_estimate_total_seconds);
+          }
           if (typeof status.clips_total === "number") setClipsTotal(status.clips_total);
           if (typeof status.clips_requested === "number") setClipsTotal(status.clips_requested);
           if (status.clips?.length) {
@@ -437,6 +449,12 @@ function ProcessInner() {
                 <VideoProcessingView
                   thumbnailUrl={thumbnailUrl}
                   progress={progress}
+                  estimatedRemainingSeconds={estimatedRemainingSec}
+                  estimatedTotalSeconds={estimatedTotalSec}
+                  elapsedSeconds={elapsedSec}
+                  clipsRequested={clipsTotal}
+                  clipsReady={clips.length}
+                  stepName={currentStepMsg}
                 />
               </motion.div>
             )}

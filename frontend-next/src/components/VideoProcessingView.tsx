@@ -1,35 +1,64 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Video } from "lucide-react";
+import { Clock, Video } from "lucide-react";
+import { apiPath } from "@/lib/apiBase";
+import { formatEstimatedDuration } from "@/lib/timeEstimate";
 
 interface VideoProcessingViewProps {
   thumbnailUrl?: string | null;
   progress?: number;
   videoTitle?: string | null;
+  estimatedRemainingSeconds?: number | null;
+  estimatedTotalSeconds?: number | null;
+  elapsedSeconds?: number;
+  clipsRequested?: number | null;
+  clipsReady?: number;
+  stepName?: string | null;
 }
 
 const TOTAL_CROSSES = 28;
+
+function resolveThumbnailSrc(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  return path.startsWith("/api/proxy/") ? path : apiPath(path);
+}
 
 export default function VideoProcessingView({
   thumbnailUrl,
   progress = 25,
   videoTitle,
+  estimatedRemainingSeconds,
+  estimatedTotalSeconds,
+  elapsedSeconds = 0,
+  clipsRequested,
+  clipsReady = 0,
+  stepName,
 }: VideoProcessingViewProps) {
+  const resolvedInput = resolveThumbnailSrc(thumbnailUrl);
   // Fallback image handler (YouTube maxresdefault fallback to hqdefault)
-  const [imgSrc, setImgSrc] = useState<string | null>(thumbnailUrl || null);
-
-  useEffect(() => {
-    if (thumbnailUrl) {
-      setImgSrc(thumbnailUrl);
-    }
-  }, [thumbnailUrl]);
+  const [fallbackState, setFallbackState] = useState<{ src: string; mode: "hq" | "none" } | null>(null);
+  const imgSrc =
+    !resolvedInput
+      ? null
+      : fallbackState?.src === resolvedInput
+      ? fallbackState.mode === "hq"
+        ? resolvedInput.replace("maxresdefault.jpg", "hqdefault.jpg")
+        : null
+      : resolvedInput;
 
   const handleImageError = () => {
-    if (imgSrc && imgSrc.includes("maxresdefault.jpg")) {
-      setImgSrc(imgSrc.replace("maxresdefault.jpg", "hqdefault.jpg"));
+    if (!resolvedInput) return;
+    if (imgSrc?.includes("maxresdefault.jpg")) {
+      setFallbackState({ src: resolvedInput, mode: "hq" });
+      return;
     }
+    setFallbackState({ src: resolvedInput, mode: "none" });
   };
 
   // Cross lines count calculation (strictly non-percentage)
@@ -39,6 +68,13 @@ export default function VideoProcessingView({
     TOTAL_CROSSES,
     Math.max(2, Math.floor(simulatedRatio * TOTAL_CROSSES))
   );
+
+  const hasRemaining = typeof estimatedRemainingSeconds === "number" && estimatedRemainingSeconds > 0;
+  const hasTotal = typeof estimatedTotalSeconds === "number" && estimatedTotalSeconds > 0;
+  const clipLabel =
+    typeof clipsRequested === "number" && clipsRequested > 0
+      ? `${clipsReady}/${clipsRequested} ${clipsRequested === 1 ? "clip" : "clips"}`
+      : null;
 
   return (
     <div className="w-full max-w-3xl mx-auto py-6 sm:py-9 px-3 sm:px-6 flex flex-col items-center justify-center font-sans select-none">
@@ -70,14 +106,32 @@ export default function VideoProcessingView({
         {/* Cinematic dark vignette for text and HUD readability */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/60 pointer-events-none" />
 
-        {/* ── Processing state inside thumbnail (no fabricated ETA) ── */}
-        <div className="absolute top-3.5 left-3.5 z-30 pointer-events-none">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-[10px] sm:text-[11px] font-mono tracking-wider text-zinc-300 font-medium uppercase">
-              Processing
+        {/* ── Processing state + buffered time estimate inside thumbnail ── */}
+        <div className="absolute top-3.5 left-3.5 right-3.5 z-30 pointer-events-none flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg max-w-full">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="text-[10px] sm:text-[11px] font-mono tracking-wider text-zinc-200 font-medium uppercase truncate">
+              {stepName || "Processing"}
             </span>
           </div>
+
+          {(hasRemaining || hasTotal) && (
+            <div
+              data-testid="processing-time-estimate"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg"
+            >
+              <Clock className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+              <span className="text-[10px] sm:text-[11px] font-mono tracking-wide text-zinc-100 font-medium">
+                {hasRemaining
+                  ? `Est. ~${formatEstimatedDuration(estimatedRemainingSeconds!)} left`
+                  : `Est. ~${formatEstimatedDuration(estimatedTotalSeconds!)}`}
+                {hasTotal && hasRemaining && elapsedSeconds > 0
+                  ? ` · ${formatEstimatedDuration(elapsedSeconds)} elapsed`
+                  : ""}
+                {clipLabel ? ` · ${clipLabel}` : ""}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Viewfinder Technical Corner Brackets */}

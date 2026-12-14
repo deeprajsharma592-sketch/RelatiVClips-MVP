@@ -115,6 +115,8 @@ class StatusResponse(BaseModel):
     step_name: Optional[str] = None
     time_elapsed_seconds: Optional[int] = None
     time_estimate_seconds: Optional[int] = None
+    time_estimate_total_seconds: Optional[int] = None
+    llm_estimated_seconds: Optional[int] = None
     # The pipeline can produce two clip shapes depending on whether the
     # renderer succeeded. Use a permissive type so /status never 500s —
     # we already log the full clip dict in /logs if details are needed.

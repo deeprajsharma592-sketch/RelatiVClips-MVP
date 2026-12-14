@@ -1,6 +1,7 @@
 import json
 import httpx
 from ..utils.social_copy import SOCIAL_FIELDS, social_copy
+from ..utils.time_estimate import TIME_ESTIMATE_FIELD, extract_llm_clip_estimate
 from typing import Optional
 from ..utils.config import ANTHROPIC_API_KEY, CLAUDE_MODEL
 
@@ -49,6 +50,7 @@ Return a JSON object with this exact structure:
       "viral_title": "<catchy short title>",
       "caption": "<one-line description>",
       {SOCIAL_FIELDS},
+      {TIME_ESTIMATE_FIELD},
       "story_score": <int 1-100>,
       "reason": "<why this clip works>"
     }}
@@ -161,7 +163,7 @@ def _parse_claude_response(text: str) -> list:
     try:
         parsed = json.loads(json_match)
         clips = parsed.get("clips", []) if isinstance(parsed, dict) else parsed
-        return [{**c, **social_copy(c)} for c in clips if isinstance(c, dict)] if isinstance(clips, list) else []
+        return [{**c, **social_copy(c), **extract_llm_clip_estimate(c)} for c in clips if isinstance(c, dict)] if isinstance(clips, list) else []
     except json.JSONDecodeError:
         return []
 

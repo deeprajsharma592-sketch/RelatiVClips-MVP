@@ -132,6 +132,7 @@ def _parse_response(text: str) -> list:
             continue
         try:
             from ..utils.social_copy import social_copy
+            from ..utils.time_estimate import extract_llm_clip_estimate
             from ..taste.selector import story_metadata
             normalized.append({
                 **story_metadata(c),
@@ -140,6 +141,7 @@ def _parse_response(text: str) -> list:
                 "viral_title": str(c.get("viral_title", ""))[:100],
                 "caption": str(c.get("caption", ""))[:200],
                 **social_copy(c),
+                **extract_llm_clip_estimate(c),
                 "story_score": int(c.get("story_score", 0)),
                 "reason": str(c.get("reason", ""))[:500],
             })

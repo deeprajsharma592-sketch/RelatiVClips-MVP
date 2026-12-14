@@ -864,14 +864,24 @@ async def get_active_processing_tasks(request: Request):
 
         tasks = []
         for row in rows:
-            mem = task_store.get_task_status(row.task_id)
+            mem = task_store.get_task_status(row.task_id) or {}
+            thumb = mem.get("source_thumbnail_url")
+            if not thumb:
+                yt_match = _VAULT_YT_ID_RE.search(row.url or "")
+                if yt_match:
+                    thumb = f"https://img.youtube.com/vi/{yt_match.group(1)}/hqdefault.jpg"
+                elif (OUTPUTS_DIR / f"{row.task_id}_source.jpg").is_file():
+                    thumb = f"/source-thumbnail/{row.task_id}"
             tasks.append({
                 "task_id": row.task_id,
-                "status": (mem or {}).get("status", row.status),
-                "queue_position": (mem or {}).get("queue_position"),
-                "progress": (mem or {}).get("progress", row.progress or 0),
-                "source_name": (mem or {}).get("source_name") or row.url,
-                "source_thumbnail_url": (mem or {}).get("source_thumbnail_url"),
+                "status": mem.get("status", row.status),
+                "queue_position": mem.get("queue_position"),
+                "progress": mem.get("progress", row.progress or 0),
+                "source_name": mem.get("source_name") or row.url,
+                "source_thumbnail_url": thumb,
+                "clips_requested": mem.get("clips_requested") or getattr(row, "clips_requested", None),
+                "time_estimate_seconds": mem.get("time_estimate_seconds"),
+                "time_estimate_total_seconds": mem.get("time_estimate_total_seconds"),
                 "created_at": row.created_at.isoformat() if row.created_at else None,
             })
         return {"active": len(tasks) > 0, "tasks": tasks}

@@ -52,6 +52,7 @@ import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } fro
 import { canRetryTaskStatus } from "@/lib/task-status";
 import { clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
+import { estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
 import {
   getStoredProjects,
   createNewProject,
@@ -170,6 +171,9 @@ function DashboardContent() {
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generationTotal, setGenerationTotal] = useState<number | null>(null);
+  const [processingThumbnailUrl, setProcessingThumbnailUrl] = useState<string | null>(null);
+  const [estimatedRemainingSec, setEstimatedRemainingSec] = useState<number | null>(null);
+  const [estimatedTotalSec, setEstimatedTotalSec] = useState<number | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -236,22 +240,24 @@ function DashboardContent() {
     }
 
     let restoredTaskId = taskIdParam || undefined;
+    let savedJob: { taskId?: string; url?: string | null; aspectRatio?: string; sourceThumbnailUrl?: string | null; clipCount?: number; savedAt?: number } | null = null;
+    try {
+      savedJob = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null");
+    } catch {
+      savedJob = null;
+    }
+    const savedFresh = Boolean(savedJob?.savedAt && Date.now() - savedJob.savedAt < 24 * 60 * 60 * 1000);
     if (!restoredTaskId && urlParam) {
-      try {
-        const saved = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null") as
-          | { taskId?: string; url?: string; aspectRatio?: string; savedAt?: number }
-          | null;
-        const fresh = saved?.savedAt && Date.now() - saved.savedAt < 24 * 60 * 60 * 1000;
-        if (saved?.taskId && saved.url === urlParam && saved.aspectRatio === aspectRatio && fresh) restoredTaskId = saved.taskId;
-      } catch {}
+      if (savedFresh && savedJob?.taskId && savedJob.url === urlParam && savedJob.aspectRatio === aspectRatio) {
+        restoredTaskId = savedJob.taskId;
+      }
     }
 
     const existing = getStoredProjects().find((project) => restoredTaskId && project.taskId === restoredTaskId);
     if (existing && existing.status === "ready" && existing.clips.length > 0) {
+      setActiveProjectId(existing.id);
       try {
-        const pendingJob = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null");
-        if (pendingJob?.taskId === restoredTaskId) {
-          setActiveProjectId(existing.id);
+        if (savedJob?.taskId === restoredTaskId) {
           window.localStorage.removeItem("relativ:active-job");
         }
       } catch {}
@@ -266,13 +272,35 @@ function DashboardContent() {
     const sourceName = urlParam
       ? (initialYtId ? `Youtube Video : "${initialYtId}"` : "Youtube Video")
       : "Uploaded Video";
+    const initialThumb =
+      getYouTubeThumbnail(urlParam) ||
+      existing?.sourceThumbnailUrl ||
+      (savedFresh && (!restoredTaskId || savedJob?.taskId === restoredTaskId)
+        ? savedJob?.sourceThumbnailUrl || getYouTubeThumbnail(savedJob?.url)
+        : null) ||
+      null;
+    const requestedCountForEstimate = clipCountParam
+      ? Math.min(4, Math.max(1, Number(clipCountParam) || 2))
+      : savedFresh && savedJob?.clipCount
+      ? savedJob.clipCount
+      : 2;
+    const enableEditingFlag = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
+    const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag);
+
     const newProj = existing || createNewProject(sourceName, restoredTaskId);
+    if (initialThumb && !existing?.sourceThumbnailUrl) {
+      updateProjectSource(newProj.id, sourceName, initialThumb);
+    }
+    if (initialThumb) setProcessingThumbnailUrl(initialThumb);
+    setGenerationTotal((prev) => prev ?? requestedCountForEstimate);
+    setEstimatedTotalSec(initialEstimate);
+    setEstimatedRemainingSec(initialEstimate);
     if (initialYtId && (!existing || existing.title.includes(initialYtId))) {
       fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${initialYtId}`)
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.title) {
-            updateProjectSource(newProj.id, `Youtube Video : "${data.title.trim()}"`);
+            updateProjectSource(newProj.id, `Youtube Video : "${data.title.trim()}"`, initialThumb);
             setProjects(getStoredProjects());
           }
         })
@@ -289,10 +317,22 @@ function DashboardContent() {
 
     const startPolling = (tid: string) => {
       updateProjectTaskId(newProj.id, tid);
+      const persistedThumb =
+        getYouTubeThumbnail(urlParam) ||
+        existing?.sourceThumbnailUrl ||
+        (savedFresh && savedJob?.taskId === tid ? savedJob?.sourceThumbnailUrl || getYouTubeThumbnail(savedJob?.url) : null) ||
+        null;
       try {
         window.localStorage.setItem(
           "relativ:active-job",
-          JSON.stringify({ taskId: tid, url: urlParam || null, aspectRatio, savedAt: Date.now() })
+          JSON.stringify({
+            taskId: tid,
+            url: urlParam || (savedFresh && savedJob?.taskId === tid ? savedJob?.url || null : null),
+            aspectRatio,
+            sourceThumbnailUrl: persistedThumb,
+            clipCount: requestedCountForEstimate,
+            savedAt: Date.now(),
+          })
         );
       } catch {
         // Query-string taskId remains sufficient when storage is unavailable.
@@ -308,8 +348,29 @@ function DashboardContent() {
           const status = await checkProcessingStatus(tid);
           if (!isMounted) return;
           updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url);
+          if (status.source_thumbnail_url) {
+            setProcessingThumbnailUrl(status.source_thumbnail_url);
+            try {
+              const rawSaved = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null");
+              if (rawSaved && rawSaved.taskId === tid && !rawSaved.sourceThumbnailUrl) {
+                window.localStorage.setItem(
+                  "relativ:active-job",
+                  JSON.stringify({ ...rawSaved, sourceThumbnailUrl: status.source_thumbnail_url })
+                );
+              }
+            } catch {}
+          }
           const requestedTotal = status.clips_requested ?? status.clips_total;
           if (typeof requestedTotal === "number") setGenerationTotal(requestedTotal);
+          if (typeof status.time_elapsed_seconds === "number" && status.time_elapsed_seconds >= 0) {
+            setElapsedSec(status.time_elapsed_seconds);
+          }
+          if (typeof status.time_estimate_seconds === "number" && status.time_estimate_seconds > 0) {
+            setEstimatedRemainingSec(status.time_estimate_seconds);
+          }
+          if (typeof status.time_estimate_total_seconds === "number" && status.time_estimate_total_seconds > 0) {
+            setEstimatedTotalSec(status.time_estimate_total_seconds);
+          }
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
             if (pollInterval) clearInterval(pollInterval);
@@ -446,6 +507,7 @@ function DashboardContent() {
     if (!isGenerating) return;
     const interval = setInterval(() => {
       setElapsedSec((prev) => prev + 1);
+      setEstimatedRemainingSec((prev) => (typeof prev === "number" ? Math.max(15, prev - 1) : prev));
       setGenerationProgress((prev) => (prev < 90 ? prev + 3 : prev));
     }, 1000);
     return () => clearInterval(interval);
@@ -628,12 +690,20 @@ function DashboardContent() {
                 <div className="rounded-2xl border border-[#141519]/10 bg-white p-4 sm:p-6 shadow-[0_16px_42px_rgba(20,21,25,0.07)]">
                   <VideoProcessingView
                     thumbnailUrl={
+                      processingThumbnailUrl ||
                       getYouTubeThumbnail(urlParam) ||
+                      activeProject?.sourceThumbnailUrl ||
                       getClipCloudThumbnailUrl(activeProject?.clips?.[0]) ||
                       activeProject?.clips?.[0]?.thumbnail_url ||
                       null
                     }
                     progress={generationProgress}
+                    estimatedRemainingSeconds={estimatedRemainingSec}
+                    estimatedTotalSeconds={estimatedTotalSec}
+                    elapsedSeconds={elapsedSec}
+                    clipsRequested={generationTotal ?? (clipCountParam ? Number(clipCountParam) || 2 : null)}
+                    clipsReady={activeProject?.clips?.length ?? 0}
+                    stepName={currentStepName}
                   />
                 </div>
               )}

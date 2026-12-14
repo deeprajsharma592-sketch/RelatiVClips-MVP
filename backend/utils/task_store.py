@@ -176,8 +176,11 @@ class TaskStore:
 
     async def get_persisted_status(self, task_id: str) -> Optional[dict]:
         """Read durable task state after a worker restart without caching it."""
+        import re
         from ..database.session import async_session
         from ..database.repository import TaskRepository, ClipRepository
+        from .config import OUTPUTS_DIR
+        from .time_estimate import compute_buffered_time_estimate
 
         async with async_session() as session:
             task = await TaskRepository.get(session, task_id)
@@ -206,14 +209,47 @@ class TaskStore:
                         c_dict["thumb_storage_url"] = resolved_thumb
                         c_dict["thumbnail_url"] = resolved_thumb
                     serialized_clips.append(c_dict)
+
+            yt_match = re.search(r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})", task.url or "", re.IGNORECASE)
+            yt_id = yt_match.group(1) if yt_match else None
+            first_cloud_thumb = next((c.get("thumb_storage_url") for c in serialized_clips if c.get("thumb_storage_url")), None)
+            if yt_id:
+                source_thumbnail_url = f"https://img.youtube.com/vi/{yt_id}/hqdefault.jpg"
+                source_name = f'Youtube Video : "{yt_id}"'
+            elif first_cloud_thumb:
+                source_thumbnail_url = first_cloud_thumb
+                source_name = task.url
+            elif (OUTPUTS_DIR / f"{task.task_id}_source.jpg").is_file():
+                source_thumbnail_url = f"/source-thumbnail/{task.task_id}"
+                source_name = task.url
+            else:
+                source_thumbnail_url = None
+                source_name = task.url
+
+            elapsed_seconds = int((datetime.now() - task.created_at).total_seconds()) if task.created_at else 0
+            remaining_seconds, total_seconds = compute_buffered_time_estimate(
+                {
+                    "status": task.status,
+                    "progress": task.progress or 0,
+                    "clips_requested": getattr(task, "clips_requested", None),
+                    "clips": serialized_clips,
+                },
+                elapsed_seconds,
+            )
+
             return {
                 "task_id": task.task_id,
+                "source_name": source_name,
+                "source_thumbnail_url": source_thumbnail_url,
                 "status": task.status,
                 "current_step": task.current_step,
                 "progress": task.progress,
                 "step_number": task.step_number,
                 "step_name": task.step_name,
                 "total_steps": 6,
+                "time_elapsed_seconds": elapsed_seconds,
+                "time_estimate_seconds": remaining_seconds,
+                "time_estimate_total_seconds": total_seconds,
                 "error": task.error,
                 "started_at": task.created_at.isoformat(),
                 "clips": serialized_clips,
@@ -427,7 +463,8 @@ class TaskStore:
         step_number = task.get("step_number", 0)
         progress = task.get("progress", 0)
 
-        time_estimate = self._calculate_eta(task, elapsed_seconds)
+        from .time_estimate import compute_buffered_time_estimate
+        time_estimate, total_estimate = compute_buffered_time_estimate(task, elapsed_seconds)
 
         # Build per-step durations for the frontend.
         # step_times is a list of {step, started_at}; diff successive ones
@@ -464,6 +501,8 @@ class TaskStore:
             "step_name": task.get("step_name", "Processing"),
             "time_elapsed_seconds": elapsed_seconds,
             "time_estimate_seconds": time_estimate,
+            "time_estimate_total_seconds": total_estimate,
+            "llm_estimated_seconds": task.get("llm_estimated_seconds"),
             "clips": (
                 task.get("clips", [])
                 if task["status"] == TaskStatus.COMPLETE

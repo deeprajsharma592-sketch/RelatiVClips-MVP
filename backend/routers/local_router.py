@@ -243,6 +243,14 @@ async def run_local_pipeline(
                 lambda m: callback(m, step=4, progress=70)
             )
             clips = clip_result.get("clips", [])
+            from ..utils.time_estimate import build_padded_clip_estimates
+            padded_estimates = build_padded_clip_estimates(clips, enable_editing=True)
+            task_store.update_task(
+                task_id,
+                clips_selected=len(clips),
+                clip_render_estimates=padded_estimates,
+                llm_estimated_seconds=sum(padded_estimates),
+            )
             callback(f"AI selected {len(clips)} clips", step=4, progress=75)
         except Exception as e:
             callback(f"Clip selection error: {str(e)}", step=4, progress=70)
@@ -411,9 +419,14 @@ async def process_local_video(
     if active_count >= plan_concurrency:
         raise HTTPException(409, f"Your plan allows {plan_concurrency} active processing task(s) at a time.")
 
+    from ..utils.time_estimate import estimate_initial_task_seconds
+    initial_estimate_s = estimate_initial_task_seconds(2, video_duration_s=duration_s, is_local=True)
     task = task_store.create_task(f"Local: {Path(request.file_path).name}", user_id=user.id, persist=False)
     task_store.update_task(
         task["task_id"],
+        clips_requested=2,
+        enable_editing=True,
+        base_estimate_seconds=initial_estimate_s,
         source_name=Path(request.file_name or request.file_path).stem,
         source_thumbnail_url=f"/source-thumbnail/{task['task_id']}",
     )
@@ -427,6 +440,7 @@ async def process_local_video(
             user_id=user.id,
             status=task["status"].value,
         )
+        await TaskRepository.update(session, task["task_id"], clips_requested=2)
         reservation = await reserve_for_job(
             session, user_id=user.id, task_id=task["task_id"], clip_count=2,
         )

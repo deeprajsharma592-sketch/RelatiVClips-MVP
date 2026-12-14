@@ -30,6 +30,9 @@ export interface ActiveProcessingTask {
   progress: number;
   source_name?: string;
   source_thumbnail_url?: string | null;
+  clips_requested?: number | null;
+  time_estimate_seconds?: number | null;
+  time_estimate_total_seconds?: number | null;
   created_at?: string | null;
 }
 

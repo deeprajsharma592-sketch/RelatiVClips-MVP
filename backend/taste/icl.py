@@ -21,6 +21,7 @@ Strict JSON only. No prose, no markdown, no explanation.
 """
 import re
 from ..utils.social_copy import SOCIAL_FIELDS, social_copy
+from ..utils.time_estimate import TIME_ESTIMATE_FIELD, extract_llm_clip_estimate
 import json
 import hashlib
 from typing import List, Dict, Optional, Tuple, Any, Callable
@@ -133,7 +134,7 @@ def build_moment_prompt(
         f"\"trim_start\": <float, def 0>, \"trim_end\": <float, def 0>, "
         f"\"confidence\": <float 0.0-1.0 — how strong is this as a story beat?>, "
         f"\"viral_title\": \"<3-6 words ALL CAPS>\", "
-        f"\"caption\": \"<max 100 chars>\", {SOCIAL_FIELDS}, "
+        f"\"caption\": \"<max 100 chars>\", {SOCIAL_FIELDS}, {TIME_ESTIMATE_FIELD}, "
         f"\"reason\": \"<max 80 chars>\"}}, ...]}}. "
         f"Return {max_picks} picks. Use confidence honestly: 1.0 = "
         f"unmissable, 0.5 = worth showing, 0.2 = filler. JSON only, no markdown."
@@ -316,7 +317,7 @@ def build_archetype_aware_prompt(
         f"\"hook\": \"<6-10 words, the OPEN LOOP>\", "
         f"\"retention_bridge\": \"<8-15 words, the 'and then what?'>\", "
         f"\"title\": \"<3-6 words ALL CAPS>\", "
-        f"{SOCIAL_FIELDS}"
+        f"{SOCIAL_FIELDS}, {TIME_ESTIMATE_FIELD}"
         f"}}, ...]}}\n"
         f"Return {max_picks} picks. If only 1-2 candidates are real story "
         f"beats, return 1-2 picks. Honest > padded. JSON only, no markdown, "
@@ -401,6 +402,7 @@ def build_hybrid_narrative_prompt(
         '      "retention_bridge": "<8-15 words what keeps them watching>",\n'
         '      "caption": "<viral caption max 100 chars>",\n'
         f'      {SOCIAL_FIELDS},\n'
+        f'      {TIME_ESTIMATE_FIELD},\n'
         '      "reason": "<why this story beats random noise/screaming>"\n'
         "    }\n"
         "  ]\n"
@@ -709,6 +711,7 @@ def build_selection_prompt_v3(
             "   \"title\": \"<3-6 words ALL CAPS>\",",
             "   \"caption\": \"<max 100 chars, hooky>\",",
             f"   {SOCIAL_FIELDS},",
+            f"   {TIME_ESTIMATE_FIELD},",
             "   \"reason\": \"<max 120 chars: which rule this pick satisfies>\",",
             "   \"content_type\": \"<story|explanation|opinion|confession|debate|comedy|tutorial|other>\",",
             "   \"niche\": \"<specific niche>\",",
@@ -833,6 +836,7 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
             "verified": True,
             "title": str(clip.get("title") or "")[:100],
             **social_copy(clip),
+            **extract_llm_clip_estimate(clip),
             "caption": str(clip.get("caption") or "")[:200],
             "reason": str(clip.get("why_picked") or "")[:500],
             "hook_type": str(clip.get("hook_type") or "none"),
@@ -952,6 +956,7 @@ def parse_moment_response(
                         "edit_reason": str(item.get("edit_reason", ""))[:500],
                         "reason": str(item.get("edit_reason", "") or item.get("reason", ""))[:500],
                         **social_copy(item),
+                        **extract_llm_clip_estimate(item),
                     })
                 if valid:
                     return valid
@@ -1255,6 +1260,7 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             "caption": retention_bridge or str(p.get("caption", ""))[:200],  # legacy alias
             "edit_reason": reason_str,  # explicit edit_reason field for rank_candidates
             **social_copy(p),
+            **extract_llm_clip_estimate(p),
             "reason": reason_str,
         }
         # V3 asks for exact transcript quotes; keep them when the model supplies
@@ -1385,7 +1391,7 @@ def build_prompt(
         "\nReturn JSON array of picks (max 3). "
         "If only 1-2 candidates are strong, return 1-2. Honest > padded.\n"
         "[{\"candidate_index\": <int>, \"edit_reason\": \"<why this works>\", "
-        f"\"suggested_caption\": \"<hooky caption>\", {SOCIAL_FIELDS}, "
+        f"\"suggested_caption\": \"<hooky caption>\", {SOCIAL_FIELDS}, {TIME_ESTIMATE_FIELD}, "
         "\"viral_title\": \"<ALL CAPS TITLE>\", \"trim_start_offset\": <sec to trim from start>, "
         "\"trim_end_offset\": <sec to trim from end>}]"
     )
@@ -1423,6 +1429,7 @@ def parse_response(llm_output: str) -> List[Dict]:
             "suggested_caption": str(item.get("suggested_caption", ""))[:200],
             "suggested_hashtags": copy["hashtags"],
             **copy,
+            **extract_llm_clip_estimate(item),
             "viral_title": str(item.get("viral_title", ""))[:100],
         })
     return valid
