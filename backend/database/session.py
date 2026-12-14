@@ -122,6 +122,8 @@ async def init_db():
         await conn.execute(text(
             "ALTER TABLE outreach_campaigns ADD COLUMN IF NOT EXISTS message_format TEXT NOT NULL DEFAULT ''"
         ))
+        await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS youtube_auto_upload JSONB"))
+        await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS auto_upload_grant VARCHAR(36)"))
         await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS target_accounts JSONB"))
         await conn.execute(text(
             "ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS privacy_status VARCHAR(20) NOT NULL DEFAULT 'public'"

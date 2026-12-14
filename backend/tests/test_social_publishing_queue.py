@@ -190,3 +190,74 @@ def test_retry_missing_url_sends_clip_bytes_to_youtube(calendar, monkeypatch, tm
     assert saved.publish_results["youtube"]["post_id"] == "video-id"
     assert calls == (["POST", "PUT"] if local else ["GET", "POST", "PUT"])
     assert calendar.db.query(ScheduledPostModel).count() == 1
+
+
+def set_auto_upload(ctx, mode, channel_id="UC-test"):
+    req = api.UpdateAccountRequest(youtube_auto_upload=mode, expected_channel_id=channel_id)
+    return asyncio.run(api.update_account(ctx.account.id, req, ctx.user, ctx.session))["account"]
+
+
+def finish_batch(ctx, *ids):
+    from backend.database.repository import ClipRepository
+    ctx.db.get(TaskModel, "project").status = "complete"
+    rows = [dict(task_id="project", clip_id=cid, start=0, end=30, duration_s=30,
+                 viral_title=f"Title {cid}", storage_key=f"{cid}.mp4") for cid in ids]
+    asyncio.run(ClipRepository.bulk_create(ctx.session, rows))
+
+
+def test_generated_uploads_are_opt_in_persistent_and_independent_of_calendar(calendar):
+    calendar.account.platform_account_id = "UC-test"
+    assert api._serialize_account(calendar.account)["youtube_auto_upload"] == "off"
+    finish_batch(calendar, "old")
+    assert calendar.db.query(ScheduledPostModel).count() == 0
+    calendar.account.auto_publish = False
+    assert set_auto_upload(calendar, "unlisted")["youtube_auto_upload"] == "unlisted"
+    calendar.db.expire_all()
+    finish_batch(calendar, "old", "a", "b")
+    finish_batch(calendar, "a", "b")
+    finish_batch(calendar, "c")
+    posts = calendar.db.query(ScheduledPostModel).all()
+    assert {p.clip_id for p in posts} == {"a", "b", "c"}
+    assert len(posts) == 3
+    for post in posts:
+        assert post.platforms == ["youtube"] and post.target_accounts == {"youtube": "UC-test"}
+        assert post.title == f"Title {post.clip_id}" and post.privacy_status == "unlisted"
+        assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert calendar.upload.await_count == 3
+    assert all(p.status == "published" for p in posts)
+    assert set_auto_upload(calendar, "off")["youtube_auto_upload"] == "off"
+    finish_batch(calendar, "d")
+    assert not asyncio.run(worker.publish_next_due(calendar.session))
+
+
+@pytest.mark.parametrize("change", ["off", "channel", "visibility", "disconnect", "reenable"])
+def test_auto_upload_rechecks_consent_before_dispatch(calendar, change):
+    calendar.account.platform_account_id = "UC-test"
+    set_auto_upload(calendar, "public")
+    finish_batch(calendar, "new")
+    if change == "channel":
+        calendar.account.platform_account_id = "other"
+    elif change == "disconnect":
+        calendar.db.delete(calendar.account)
+    elif change == "visibility":
+        set_auto_upload(calendar, "private")
+    else:
+        set_auto_upload(calendar, "off")
+        if change == "reenable":
+            set_auto_upload(calendar, "public")
+    calendar.db.commit()
+    assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert calendar.db.query(ScheduledPostModel).one().status == "cancelled"
+    calendar.upload.assert_not_called()
+
+
+def test_auto_upload_requires_matching_authenticated_channel(calendar):
+    calendar.account.platform_account_id = "UC-test"
+    with pytest.raises(HTTPException) as mismatch:
+        set_auto_upload(calendar, "public", "stale")
+    assert mismatch.value.status_code == 409
+    calendar.account.access_token = None
+    with pytest.raises(HTTPException) as missing:
+        set_auto_upload(calendar, "private")
+    assert missing.value.status_code == 400
+    assert calendar.account.youtube_auto_upload is None

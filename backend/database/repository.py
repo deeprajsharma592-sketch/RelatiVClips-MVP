@@ -6,7 +6,7 @@ from sqlalchemy import select, func, update, delete
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import TaskModel, ClipModel, TaskStatus
+from .models import TaskModel, ClipModel, TaskStatus, ScheduledPostModel, SocialAccountModel
 
 
 class TaskRepository:
@@ -122,6 +122,7 @@ class ClipRepository:
     @staticmethod
     async def bulk_create(session: AsyncSession, clips_data: list[dict]) -> list[ClipModel]:
         clips = []
+        new_clips: dict[str, list[ClipModel]] = {}
         for data in clips_data:
             clip_id = data.get("clip_id")
             existing = None
@@ -138,6 +139,35 @@ class ClipRepository:
                 clip = ClipModel(**data)
                 session.add(clip)
                 clips.append(clip)
+                new_clips.setdefault(clip.task_id, []).append(clip)
+
+        # Commit each upload with its new clip. Repeated completion callbacks
+        # update existing clips and cannot enqueue a second copy.
+        for task_id, batch in new_clips.items():
+            accounts = (await session.execute(
+                select(SocialAccountModel)
+                .join(TaskModel, TaskModel.user_id == SocialAccountModel.user_id)
+                .where(TaskModel.task_id == task_id, TaskModel.status == TaskStatus.COMPLETE.value,
+                       SocialAccountModel.platform == "youtube")
+            )).scalars().all()
+            if len(accounts) != 1:
+                continue
+            account = accounts[0]
+            if not account.access_token or not account.platform_account_id:
+                continue
+            settings = account.youtube_auto_upload or {}
+            if (not settings.get("grant") or settings.get("channel_id") != account.platform_account_id
+                    or settings.get("visibility") not in {"private", "unlisted", "public"}):
+                continue
+            for clip in batch:
+                session.add(ScheduledPostModel(
+                    user_id=account.user_id, clip_id=clip.clip_id, platforms=["youtube"],
+                    target_accounts={"youtube": account.platform_account_id},
+                    auto_upload_grant=settings["grant"], privacy_status=settings["visibility"],
+                    title=((clip.viral_title or "").strip() or (clip.caption or "").strip() or "RelatiV Short")[:100],
+                    caption=clip.caption or "", hashtags=clip.hashtags,
+                    status="queued", scheduled_at=datetime.utcnow(),
+                ))
         await session.commit()
         for clip in clips:
             await session.refresh(clip)

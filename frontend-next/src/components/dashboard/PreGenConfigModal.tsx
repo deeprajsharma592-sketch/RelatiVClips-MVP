@@ -1,5 +1,7 @@
 "use client";
 
+import YouTubeAutoUpload from "./YouTubeAutoUpload";
+
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -114,6 +116,7 @@ export default function PreGenConfigModal({
   const [includeThumbnailOutro, setIncludeThumbnailOutro] = useState<boolean>(true);
   const [includeNaturalTail, setIncludeNaturalTail] = useState<boolean>(true);
 
+  const [savingUpload, setSavingUpload] = useState(false);
   const creditsPerClip = BASE_CREDITS_PER_CLIP + (enableEditing ? EDIT_POLISH_CREDITS_PER_CLIP : 0);
   const totalCredits = clipCount * creditsPerClip;
 
@@ -446,6 +449,7 @@ export default function PreGenConfigModal({
                   />
                 </button>
               </div>
+              <YouTubeAutoUpload onSaving={setSavingUpload} />
             </div>
           </div>
 
@@ -453,11 +457,12 @@ export default function PreGenConfigModal({
           <div className="pt-4 border-t border-[#141519]/10 space-y-3">
             <button
               type="button"
+              disabled={savingUpload}
               onClick={handleStart}
               className="w-full py-3.5 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white font-extrabold text-sm sm:text-base tracking-wide transition-all shadow-[0_10px_24px_rgba(5,150,105,0.28)] hover:shadow-[0_14px_30px_rgba(5,150,105,0.36)] flex items-center justify-center gap-2 cursor-pointer"
             >
               <Zap size={16} className="fill-white text-white" />
-              <span>Clip Now</span>
+              <span>{savingUpload ? "Saving YouTube settings…" : "Clip Now"}</span>
             </button>
 
             <div className="flex items-center justify-between text-[11px] text-[#666E7D] font-mono px-1">

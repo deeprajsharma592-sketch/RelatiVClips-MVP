@@ -777,6 +777,18 @@ async def publish_next_due(session: Any) -> bool:
             SocialAccountModel.platform.in_(post.platforms),
         )
     )).scalars().all()
+    if post.auto_upload_grant:
+        # An opt-out, channel change or visibility change invalidates waiting
+        # uploads even if the creator subsequently turns the switch back on.
+        channel = next((a for a in accounts if a.platform == "youtube"), None)
+        settings = (channel.youtube_auto_upload or {}) if channel else {}
+        if (settings.get("grant") != post.auto_upload_grant
+                or settings.get("visibility") != post.privacy_status
+                or not channel or channel.platform_account_id != (post.target_accounts or {}).get("youtube")):
+            post.status = "cancelled"
+            post.error_message = "Automatic upload cancelled because your YouTube settings changed."
+            await session.commit()
+            return True
     post.status = "publishing"
     post.updated_at = utc_now_naive()
     post_id = post.id

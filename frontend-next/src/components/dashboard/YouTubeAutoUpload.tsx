@@ -1,0 +1,110 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { YoutubeIcon } from "./SocialAccountsView";
+import {
+  fetchSocialAccounts, updateSocialAccount,
+  type ConnectedAccount, type YouTubeUploadMode,
+} from "@/lib/socials";
+
+type Props = {
+  onSaving?: (saving: boolean) => void;
+  onConnect?: () => void;
+};
+
+// Both Analytics and the clip setup dialog read the same channel preference.
+export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
+  const [channel, setChannel] = useState<ConnectedAccount | null>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+
+  const request = useRef(0);
+  useEffect(() => {
+    const id = ++request.current;
+    let active = true;
+    fetchSocialAccounts().then(({ accounts }) => {
+      if (!active || id !== request.current) return;
+      setChannel(accounts.find(a => a.platform === "youtube") ?? null);
+      setError("");
+    }).catch(() => {
+      if (active && id === request.current) setError("Couldn’t load YouTube settings.");
+    });
+    return () => { active = false; };
+  }, [reload]);
+
+  // A channel may have been connected from the setup dialog in a separate tab.
+  useEffect(() => {
+    const refresh = () => { if (!saving) setReload(value => value + 1); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [saving]);
+
+  const mode = channel?.youtube_auto_upload ?? "off";
+  const enabled = mode !== "off";
+  const ready = channel?.can_publish && channel.platform_account_id;
+  async function save(next: YouTubeUploadMode) {
+    if (!channel || saving) return;
+    request.current++;
+    setSaving(true);
+    onSaving?.(true);
+    setError("");
+    try {
+      const { account } = await updateSocialAccount(channel.id, {
+        youtube_auto_upload: next,
+        expected_channel_id: channel.platform_account_id ?? undefined,
+      });
+      if (account.youtube_auto_upload !== next) throw new Error("This server doesn’t support automatic uploads yet.");
+      setChannel(account);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn’t save YouTube settings.");
+    } finally {
+      setSaving(false);
+      onSaving?.(false);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5 text-xs text-[#141519]">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="flex items-center gap-1.5 font-semibold">
+            <YoutubeIcon className="size-4 shrink-0 text-red-600" /> Auto-upload new clips to YouTube
+          </h3>
+          <p className="mt-1 text-[11px] leading-snug text-[#666E7D]">
+            {channel === undefined ? (error ? "" : "Checking your channel…") : !ready
+              ? "Connect a YouTube channel with upload access to use this feature."
+              : enabled
+                ? `Every new clip uploads to ${channel.handle} as soon as it’s ready. This stays on until you turn it off.`
+                : `Upload every new clip to ${channel.handle} automatically. Starts private. Existing clips stay untouched.`}
+          </p>
+        </div>
+        {channel !== undefined && (ready || enabled) ? (
+          <button type="button" role="switch" aria-label="Auto-upload new clips to YouTube"
+            aria-checked={enabled} disabled={saving} onClick={() => save(enabled ? "off" : "private")}
+            className={`flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors disabled:opacity-60 ${enabled ? "bg-emerald-600" : "bg-[#D6D0C2]"}`}>
+            <span className={`grid size-5 place-items-center rounded-full bg-white shadow-sm transition-transform ${enabled ? "translate-x-5" : ""}`}>
+              {saving && <Loader2 size={12} className="animate-spin" />}
+            </span>
+          </button>
+        ) : channel !== undefined ? (
+          onConnect ? <button type="button" onClick={onConnect} className="font-semibold text-emerald-700">Connect</button>
+            : <a href="/dashboard?tab=socials" target="_blank" rel="noopener noreferrer" className="font-semibold text-emerald-700">Connect</a>
+        ) : null}
+      </div>
+      {enabled && ready && (
+        <label className="mt-3 flex items-center justify-between gap-2 border-t border-black/10 pt-2">
+          <span>Visibility for new uploads</span>
+          <select value={mode} disabled={saving} onChange={e => save(e.target.value as YouTubeUploadMode)}
+            className="min-w-0 max-w-[60%] rounded-lg border border-black/10 bg-white px-2 py-1.5">
+            <option value="private">Private · Only you</option>
+            <option value="unlisted">Unlisted · Anyone with the link</option>
+            <option value="public">Public · Everyone</option>
+          </select>
+        </label>
+      )}
+      {error && <p role="alert" className="mt-2 text-rose-700">{error} <button type="button" className="underline" onClick={() => setReload(n => n + 1)}>Refresh</button></p>}
+    </section>
+  );
+}

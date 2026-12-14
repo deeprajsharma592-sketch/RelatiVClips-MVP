@@ -5,12 +5,13 @@ scheduling/publishing, and real YouTube/Instagram analytics retrieval.
 """
 from __future__ import annotations
 
+import uuid
 import hmac
 import hashlib
 import logging
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Literal, Any, Dict, List, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -125,6 +126,7 @@ def _serialize_account(acc: SocialAccountModel) -> Dict[str, Any]:
         "avatar_url": acc.avatar_url,
         "status": "connected",
         "auto_publish": acc.auto_publish,
+        "youtube_auto_upload": (getattr(acc, "youtube_auto_upload", None) or {}).get("visibility", "off"),
         "has_oauth": bool(acc.access_token),
         "has_api_key": bool(acc.api_key),
         "can_publish": bool(acc.access_token),
@@ -162,6 +164,8 @@ class ConnectAccountRequest(BaseModel):
 
 
 class UpdateAccountRequest(BaseModel):
+    youtube_auto_upload: Optional[Literal["off", "private", "unlisted", "public"]] = None
+    expected_channel_id: Optional[str] = None
     auto_publish: Optional[bool] = None
     api_key: Optional[str] = None
     access_token: Optional[str] = None
@@ -435,18 +439,36 @@ async def update_account(
             select(SocialAccountModel).where(
                 SocialAccountModel.id == account_id,
                 SocialAccountModel.user_id == user.id,
-            )
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if not acc:
         raise HTTPException(status_code=404, detail="Account not found")
 
+    if req.youtube_auto_upload is not None:
+        if acc.platform != "youtube":
+            raise HTTPException(400, "Automatic clip uploads require YouTube.")
+        if req.youtube_auto_upload == "off":
+            acc.youtube_auto_upload = None
+        else:
+            if not acc.access_token or not acc.platform_account_id:
+                raise HTTPException(400, "Reconnect YouTube to enable automatic uploads.")
+            if req.expected_channel_id != acc.platform_account_id:
+                raise HTTPException(409, "Your channel changed. Refresh and confirm the new channel.")
+            settings = acc.youtube_auto_upload or {}
+            if settings.get("visibility") != req.youtube_auto_upload:
+                acc.youtube_auto_upload = {
+                    "visibility": req.youtube_auto_upload,
+                    "channel_id": acc.platform_account_id,
+                    "grant": str(uuid.uuid4()),
+                }
     if req.auto_publish is not None:
         acc.auto_publish = req.auto_publish
     if req.api_key is not None:
         acc.api_key = req.api_key.strip() or None
     if req.access_token is not None:
         acc.access_token = req.access_token.strip() or None
+        acc.youtube_auto_upload = None
     acc.updated_at = utc_now_naive()
     await session.commit()
     await session.refresh(acc)
@@ -507,6 +529,8 @@ async def refresh_account(
     acc.account_handle = info.get("account_handle") or acc.account_handle
     acc.avatar_url = info.get("avatar_url") or acc.avatar_url
     acc.followers_text = info.get("followers_text") or acc.followers_text
+    if info.get("platform_account_id") and info["platform_account_id"] != acc.platform_account_id:
+        acc.youtube_auto_upload = None
     acc.platform_account_id = info.get("platform_account_id") or acc.platform_account_id
     acc.extra_metadata = {
         **(acc.extra_metadata or {}),
@@ -696,6 +720,7 @@ async def update_scheduled_post(
             raise HTTPException(status_code=400, detail="privacy_status must be public, unlisted, or private.")
         post.privacy_status = privacy_status
     if req.scheduled_at is not None:
+        post.auto_upload_grant = None
         post.scheduled_at = _future_time(req.scheduled_at)
         post.status = "scheduled"
         post.error_message = None
@@ -733,6 +758,7 @@ async def publish_scheduled_post_now(
     if post.target_accounts and targets != post.target_accounts:
         raise HTTPException(409, "The connected account has changed. Create a new post.")
     post.target_accounts = targets
+    post.auto_upload_grant = None
     post.status = "queued"
     post.scheduled_at = utc_now_naive()
     post.error_message = None
@@ -938,6 +964,7 @@ async def _upsert_social_account(
     if existing:
         if info.get("platform_account_id") and info["platform_account_id"] != existing.platform_account_id:
             # A different channel must never inherit the previous channel's grant.
+            existing.youtube_auto_upload = None
             existing.access_token = existing.refresh_token = existing.api_key = None
             existing.expires_at = None
             existing.extra_metadata = {}

@@ -433,6 +433,7 @@ class SocialAccountModel(Base):
     refresh_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     scopes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    youtube_auto_upload: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     auto_publish: Mapped[bool] = mapped_column(Boolean, default=True)
     extra_metadata: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -452,6 +453,7 @@ class ScheduledPostModel(Base):
     caption: Mapped[str] = mapped_column(Text, default="")
     hashtags: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     platforms: Mapped[list] = mapped_column(JSON, default=list)  # ["youtube", "instagram"]
+    auto_upload_grant: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     target_accounts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     privacy_status: Mapped[str] = mapped_column(String(20), default="private")  # youtube: public, unlisted, private
     scheduled_at: Mapped[datetime] = mapped_column(DateTime, index=True)

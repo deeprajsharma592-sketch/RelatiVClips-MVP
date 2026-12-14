@@ -535,7 +535,7 @@ export default function SocialAccountsView({
                         className="sr-only peer"
                       />
                       <div className="relative h-4 w-7 rounded-full bg-[#D6D0C2] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full" />
-                      <span className="text-xs text-[#4B5260]">Auto-post</span>
+                      <span className="text-xs text-[#4B5260]">Auto-post scheduled clips</span>
                     </label>
 
                     <div className="flex items-center gap-1">

@@ -8,7 +8,10 @@ export type SocialPlatform =
   | "linkedin"
   | "facebook";
 
+export type YouTubeUploadMode = "off" | "private" | "unlisted" | "public";
+
 export interface ConnectedAccount {
+  youtube_auto_upload?: YouTubeUploadMode;
   id: string;
   platform: SocialPlatform;
   platform_account_id?: string | null;
@@ -134,7 +137,7 @@ export async function connectSocialAccount(payload: {
 
 export async function updateSocialAccount(
   accountId: string,
-  payload: { auto_publish?: boolean; api_key?: string; access_token?: string }
+  payload: { youtube_auto_upload?: YouTubeUploadMode; expected_channel_id?: string; auto_publish?: boolean; api_key?: string; access_token?: string }
 ): Promise<{ success: boolean; account: ConnectedAccount }> {
   const res = await fetch(apiPath(`/api/v1/socials/accounts/${encodeURIComponent(accountId)}`), {
     method: "PATCH",
