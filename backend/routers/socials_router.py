@@ -71,6 +71,15 @@ def _youtube_oauth_allowed(user: UserModel) -> bool:
     return bool(email and email in allowlist)
 
 
+def _oauth_redirect_uri(request: Request, platform: str) -> str:
+    origin = (
+        os.getenv("PUBLIC_API_URL", "").strip()
+        or os.getenv("PUBLIC_BACKEND_URL", "").strip()
+        or str(request.base_url)
+    )
+    return f"{origin.rstrip('/')}/api/v1/socials/oauth/{platform}/callback"
+
+
 def _oauth_state_secret(platform: str) -> str:
     if platform == "youtube":
         return _google_oauth_creds()[1]
@@ -229,8 +238,7 @@ async def start_oauth(
     user: UserModel = Depends(get_current_user),
 ) -> Dict[str, Any]:
     plat = platform.lower().strip()
-    base_url = (os.getenv("PUBLIC_API_URL") or str(request.base_url)).rstrip("/")
-    redirect_uri = f"{base_url}/api/v1/socials/oauth/{plat}/callback"
+    redirect_uri = _oauth_redirect_uri(request, plat)
     if plat not in OAUTH_PLATFORMS:
         raise HTTPException(status_code=400, detail=f"Unsupported OAuth platform: {plat}")
     if plat == "youtube" and not all(_google_oauth_creds()):
@@ -276,8 +284,8 @@ async def oauth_callback(
     if plat != state_platform:
         return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=state_mismatch")
 
-    base_url = (os.getenv("PUBLIC_API_URL") or str(request.base_url)).rstrip("/")
-    redirect_uri = f"{base_url}/api/v1/socials/oauth/{plat}/callback"
+    redirect_uri = _oauth_redirect_uri(request, plat)
+    failure = "token_exchange_failed"
 
     try:
         if plat == "youtube":
@@ -303,7 +311,9 @@ async def oauth_callback(
             if not refresh_token:
                 return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=missing_refresh_token")
             expires_in = int(tok.get("expires_in", 3600))
+            failure = "channel_lookup_failed"
             info = await fetch_youtube_channel_info(access_token=access_token)
+            failure = "account_save_failed"
             await _upsert_social_account(
                 session=session,
                 user_id=user_id,
@@ -329,7 +339,9 @@ async def oauth_callback(
                     return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=token_exchange_failed")
                 tok = tok_resp.json()
             access_token = tok["access_token"]
+            failure = "channel_lookup_failed"
             info = await fetch_instagram_account_info(access_token=access_token)
+            failure = "account_save_failed"
             await _upsert_social_account(
                 session=session,
                 user_id=user_id,
@@ -338,8 +350,8 @@ async def oauth_callback(
                 access_token=access_token,
             )
     except Exception as exc:
-        logger.exception(f"[OAuth] Callback failed for {plat}: {exc}")
-        return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error=connect_failed")
+        logger.error("[OAuth] %s %s (%s)", plat, failure, type(exc).__name__)
+        return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&oauth_error={failure}")
 
     return RedirectResponse(f"{frontend_url}/dashboard?tab=socials&connected={plat}")
 

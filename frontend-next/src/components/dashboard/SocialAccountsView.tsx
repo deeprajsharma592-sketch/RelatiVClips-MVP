@@ -209,6 +209,29 @@ export function PlatformMark({
   );
 }
 
+function connectionErrorMessage(reason: string) {
+  switch (reason) {
+    case "access_denied":
+      return "You declined access. Connect again when you’re ready.";
+    case "missing_permissions":
+      return "Approve all requested YouTube permissions to connect your channel.";
+    case "missing_refresh_token":
+      return "Google didn’t grant ongoing access. Reconnect YouTube and approve access when prompted.";
+    case "invalid_state":
+    case "state_mismatch":
+    case "missing_code":
+      return "The connection link expired or was incomplete. Start again from Social accounts.";
+    case "token_exchange_failed":
+      return "RelatiV couldn’t finish authorization with the provider. Reconnect once. If it fails again, contact support.";
+    case "channel_lookup_failed":
+      return "RelatiV couldn’t retrieve the channel. Check that your selected account has a channel and permission to manage it.";
+    case "account_save_failed":
+      return "RelatiV couldn’t save the connection. Please try again later.";
+    default:
+      return "The connection could not be completed. Try connecting again.";
+  }
+}
+
 export default function SocialAccountsView({
   onOpenCalendar,
 }: {
@@ -372,8 +395,7 @@ export default function SocialAccountsView({
             Social accounts
           </h1>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#666E7D]">
-            YouTube, Instagram, TikTok, LinkedIn, and Facebook are live for publishing.
-            X, Threads, Pinterest, and Bluesky are next.
+            Connect your accounts to schedule posts and track performance.
           </p>
         </div>
         {onOpenCalendar && (
@@ -390,11 +412,7 @@ export default function SocialAccountsView({
 
       {oauthError && (
         <p role="alert" className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
-          {oauthError === "access_denied"
-            ? "The platform connection was declined. Try again when you’re ready."
-            : oauthError === "missing_permissions"
-              ? "Approve all requested YouTube permissions to connect your channel."
-              : "The connection could not be completed. Try connecting again."}
+          {connectionErrorMessage(oauthError)}
         </p>
       )}
       {error && (
@@ -465,7 +483,7 @@ export default function SocialAccountsView({
                     </span>
                   ) : (
                     <span className="rounded-full border border-[#141519]/10 bg-[#FAF8F3] px-2.5 py-0.5 text-[11px] font-medium text-[#666E7D] shrink-0">
-                      Not linked
+                      {unavailable ? "Unavailable" : "Not linked"}
                     </span>
                   )}
                 </div>
@@ -485,7 +503,7 @@ export default function SocialAccountsView({
                     <p className="text-[#4B5260] leading-relaxed">
                       {plat.id === "youtube"
                         ? unavailable
-                          ? "YouTube connections are currently unavailable. Please try again later."
+                          ? "YouTube connections are currently unavailable for this account."
                           : "Choose your channel in Google and approve access. RelatiV will sync your channel automatically."
                         : CONNECT_COPY[plat.id]?.hint ??
                           "Connect this platform to enable scheduling and publishing."}

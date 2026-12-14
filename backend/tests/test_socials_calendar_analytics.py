@@ -159,3 +159,40 @@ def test_expired_youtube_token_renews_once(google_client, monkeypatch):
     assert asyncio.run(refresh_youtube_token(account)) == "new"
     assert post.await_count == 1
     assert post.await_args.kwargs["data"]["grant_type"] == "refresh_token"
+
+
+
+def test_oauth_callback_uses_deployment_origin(monkeypatch):
+    request = SimpleNamespace(base_url="http://backend:9000/")
+    monkeypatch.setenv("PUBLIC_API_URL", "")
+    monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://api.example.com/")
+    assert socials_router._oauth_redirect_uri(request, "youtube") == (
+        "https://api.example.com/api/v1/socials/oauth/youtube/callback"
+    )
+
+
+def test_social_account_defaults_match_postgres_timestamp_columns():
+    columns = socials_router.SocialAccountModel.__table__.c
+    for column in (columns.created_at, columns.updated_at):
+        assert not column.type.timezone
+        assert column.default.arg(None).tzinfo is None
+    assert columns.updated_at.onupdate.arg(None).tzinfo is None
+
+
+@pytest.mark.parametrize("failure", ["channel_lookup_failed", "account_save_failed"])
+def test_youtube_callback_reports_failed_step(google_client, monkeypatch, failure, caplog):
+    monkeypatch.setattr(httpx.AsyncClient, "post", AsyncMock(return_value=httpx.Response(
+        200, json={"access_token": "access", "refresh_token": "refresh"}
+    )))
+    lookup = AsyncMock(return_value={"platform_account_id": "UC123"})
+    save = AsyncMock()
+    failed_step = lookup if failure == "channel_lookup_failed" else save
+    failed_step.side_effect = ValueError("private-provider-detail")
+    monkeypatch.setattr(socials_router, "fetch_youtube_channel_info", lookup)
+    monkeypatch.setattr(socials_router, "_upsert_social_account", save)
+    result = asyncio.run(socials_router.oauth_callback(
+        "youtube", SimpleNamespace(base_url="https://api.example.com/"),
+        code="code", state=socials_router._sign_state("user-42", "youtube"), session=MagicMock(),
+    ))
+    assert result.headers["location"].endswith(f"&oauth_error={failure}")
+    assert "private-provider-detail" not in caplog.text
