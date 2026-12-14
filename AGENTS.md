@@ -135,6 +135,8 @@ Notes:
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
   The combined logo uses a 710 × 206 viewBox with the R taller than the lettering.
 
+- **Footer:** Public navigation lives in `frontend-next/src/components/Footer.tsx`.
+  The clipping guide uses `/learning-center`. Keep policy links and contact in the lower row.
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
   400 starter credits. Pricing constants live in
   `backend/services/entitlements.py` — do not duplicate them in new UI without a

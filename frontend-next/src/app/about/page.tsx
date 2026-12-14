@@ -12,7 +12,6 @@ import {
   Cpu,
   Video,
   Eye,
-  CheckCircle2,
 } from "lucide-react";
 import { getAppDashboardUrl } from "@/lib/domain";
 
@@ -70,7 +69,7 @@ export default function AboutPage() {
             </span>
             <span className="text-zinc-400 dark:text-zinc-600">→</span>
             <span className="px-3 py-1 rounded-full bg-black/[0.03] dark:bg-white/[0.03] border border-black/10 dark:border-white/10 text-amber-700 dark:text-amber-300">
-              9:16 Viral Shorts
+              Vertical clips
             </span>
           </div>
         </motion.section>
@@ -107,7 +106,7 @@ export default function AboutPage() {
                 </h3>
               </div>
               <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                Our audio pipeline computes spectral volume variance, silence boundaries, and pitch inflection points, paired with Whisper speech transcription to establish word-level timestamp anchors.
+                RelatiV uses the transcript and speech timing to find where a thought begins and ends.
               </p>
               <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
                 <span>SPECTRUM ENERGY ANALYSIS</span>
@@ -129,7 +128,7 @@ export default function AboutPage() {
                 </h3>
               </div>
               <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                Semantic evaluation algorithms identify high-retention conversation hooks, provocative statements, emotional peaks, and natural conclusions — scoring each candidate clip for algorithmic lift.
+                The model looks for an opening line, enough context to follow the story and a natural ending.
               </p>
               <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
                 <span>NARRATIVE ARC SCORING</span>
@@ -151,7 +150,7 @@ export default function AboutPage() {
                 </h3>
               </div>
               <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                Active speaker face tracking keeps participants centered in vertical 9:16 crops, while the caption engine burns synchronized, high-contrast karaoke subtitles into crisp 1080p MP4 exports.
+                Speaker tracking helps keep faces in frame. You can choose a caption style and review the result in Studio.
               </p>
               <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
                 <span>1080P FFmpeg RENDERER</span>
@@ -185,11 +184,11 @@ export default function AboutPage() {
             </h2>
 
             <p className="text-base sm:text-lg text-zinc-700 dark:text-zinc-300 font-sans leading-relaxed">
-              Long-form video creators often spend up to 80% of their post-production energy scrubbing through endless timelines just to isolate a few dozen seconds of engaging content.
+              Finding a single answer in an hour-long interview can mean watching the entire recording again.
             </p>
 
             <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
-              RelatiV was engineered to eliminate that mechanical grind. By automating hook detection, speaker framing, and word-by-word subtitles, we give creators the freedom to focus on what truly moves audiences: storytelling and idea generation.
+              RelatiV suggests moments and prepares captions and framing. You choose which clips tell the story and what to change before publishing.
             </p>
 
             <div className="pt-4 flex items-center gap-4 text-xs font-mono text-zinc-500">
@@ -273,7 +272,7 @@ export default function AboutPage() {
               Your next great clip starts with one video.
             </h2>
             <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
-              Bring your raw footage or paste a link to see RelatiV's AI virality engine in action.
+              Paste a YouTube link or upload a recording to get started.
             </p>
           </div>
 

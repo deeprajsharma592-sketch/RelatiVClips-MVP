@@ -5,8 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowRight,
   Mail,
-  Clock,
-  Activity,
   CheckCircle2,
   AlertCircle,
   Copy,
@@ -114,7 +112,7 @@ export default function ContactPage() {
             {/* Editorial Headline */}
             <div className="space-y-4">
               <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-bold text-zinc-950 dark:text-white tracking-tight leading-[1.08] font-display">
-                Let&apos;s make something remarkable.
+                Contact RelatiV
               </h1>
               <p className="text-base sm:text-lg text-zinc-600 dark:text-[#9CA3AF] leading-relaxed font-sans max-w-md">
                 Have a question about RelatiV, need help with your workspace, or want to discuss a custom pipeline or enterprise workflow? Send us a message.
@@ -132,7 +130,7 @@ export default function ContactPage() {
                     </div>
                     <div>
                       <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-zinc-500 dark:text-white/50 block">
-                        Direct Engineering Email
+                        Support email
                       </span>
                       <a
                         href={`mailto:${VERIFIED_EMAIL}`}
@@ -154,46 +152,6 @@ export default function ContactPage() {
                       <Copy className="w-4 h-4" />
                     )}
                   </button>
-                </div>
-              </div>
-
-              {/* Response Time Commitment */}
-              <div className="rounded-2xl bg-white dark:bg-[#0B0D12] border border-black/[0.08] dark:border-white/[0.07] p-4 sm:p-5 shadow-sm dark:shadow-none">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-white/[0.05] border border-amber-100 dark:border-white/[0.08] flex items-center justify-center text-amber-600 dark:text-amber-400">
-                    <Clock className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-zinc-500 dark:text-white/50 block">
-                      Response Commitment
-                    </span>
-                    <p className="text-sm font-medium text-zinc-900 dark:text-white font-sans">
-                      Within 1 business day
-                    </p>
-                    <p className="text-xs text-zinc-500 dark:text-[#9CA3AF] mt-0.5 font-sans">
-                      Messages route directly to our core engineering desk.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Verified Operational Status */}
-              <div className="rounded-2xl bg-white dark:bg-[#0B0D12] border border-black/[0.08] dark:border-white/[0.07] p-4 sm:p-5 shadow-sm dark:shadow-none">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-white/[0.05] border border-emerald-100 dark:border-white/[0.08] flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                    <Activity className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-zinc-500 dark:text-white/50 block">
-                      Pipeline Operational Status
-                    </span>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
-                      <span className="text-sm font-medium text-zinc-900 dark:text-white font-sans">
-                        Operational · All clipping clusters active
-                      </span>
-                    </div>
-                  </div>
                 </div>
               </div>
 
@@ -261,7 +219,7 @@ export default function ContactPage() {
                         Message received
                       </h3>
                       <p className="text-sm text-zinc-600 dark:text-[#9CA3AF] max-w-md mx-auto leading-relaxed">
-                        Thank you for reaching out. We&apos;ve logged your message and our engineering team will get back to you within one business day.
+                        We received your message. We’ll reply to the email address you provided.
                       </p>
                       <div className="pt-4">
                         <button
@@ -382,9 +340,6 @@ export default function ContactPage() {
                           )}
                         </button>
 
-                        <span className="text-xs text-zinc-500 dark:text-white/40 font-mono">
-                          Protected by CORS &amp; rate limiting
-                        </span>
                       </div>
                     </motion.form>
                   )}

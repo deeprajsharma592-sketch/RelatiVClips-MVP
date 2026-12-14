@@ -188,10 +188,10 @@ export default function PlansPage() {
               NOT SURE WHICH PLAN FITS?
             </span>
             <h2 className="font-display font-bold text-3xl sm:text-4xl lg:text-5xl text-[#141519] tracking-tight">
-              Talk to us. 20 minutes.
+              Ask us about plans
             </h2>
             <p className="text-sm sm:text-base text-[#4B5260] font-sans leading-relaxed">
-              We&apos;ll look at your channel or creator workflow together, review volume estimates, and find the right setup. No aggressive sales pitch.
+              Tell us how many videos you make each month and how long they are. We’ll help you choose a plan.
             </p>
           </div>
 
@@ -201,7 +201,7 @@ export default function PlansPage() {
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#141519] text-[#FAF8F3] hover:bg-[#2546D8] font-semibold text-sm shadow-md transition-all active:scale-[0.98]"
             >
               <MessageSquare className="w-4 h-4 text-current" />
-              <span>Book a 20-min call</span>
+              <span>Contact us</span>
             </Link>
 
             <Link

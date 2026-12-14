@@ -14,33 +14,33 @@ const SERVICES = [
   {
     num: "01",
     symbol: "Φ",
-    title: "YouTube Clip Extraction",
-    desc: "Surgical extraction from YouTube URLs with automatic subtitle generation and face tracking. Whisper large-v3 transcription, 4-stage scoring, 9:16 re-frame in 47 seconds.",
-    metrics: ["1080p output", "Auto-captioning", "YOLO face tracking", "Word-by-word captions"],
+    title: "Choose a video",
+    desc: "Paste a YouTube link or upload a recording. For YouTube videos, drag the handles or enter timestamps to focus on a specific section.",
+    metrics: ["YouTube links", "Video uploads", "Start and end times"],
     gradient: "linear-gradient(135deg, #FB7185 0%, #D946EF 100%)",
   },
   {
     num: "02",
     symbol: "Δv",
-    title: "Local File Processing",
-    desc: "Upload MP4, AVI, MOV, or WebM files. Full pipeline runs locally on your hardware — no cloud round-trip for sensitive footage. Batch mode handles 50 files in parallel.",
-    metrics: ["Multi-format", "Batch mode", "No file-size cap", "Local-only option"],
+    title: "Set up your clips",
+    desc: "Choose how many clips you want, pick a caption style and set the frame size. Add images, video or audio from your Asset Library.",
+    metrics: ["Clip count", "Captions", "Aspect ratio"],
     gradient: "linear-gradient(135deg, #06B6D4 0%, #3B82F6 100%)",
   },
   {
     num: "03",
     symbol: "ε",
-    title: "AI Virality Scoring",
-    desc: "Each clip is scored on semantic hooks, energy peaks, and visual engagement metrics. RelatiV AI v2.0 picks the top 10 from 47 candidates. 97.3% caption accuracy on the test set.",
-    metrics: ["Real-time scoring", "Hook detection", "Trend analysis", "A/B/C/D title variants"],
+    title: "Review the moments",
+    desc: "RelatiV looks for moments that make sense on their own. Watch the clips and check the opening line, framing and captions before sharing.",
+    metrics: ["Clip previews", "Clip scores", "Studio editor"],
     gradient: "linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%)",
   },
   {
     num: "04",
     symbol: "Λ",
-    title: "Custom Hook Calibration",
-    desc: "Train the engine on your voice. Upload 5 example clips, the system learns your style, and the next batch matches it. Pro and Elite only.",
-    metrics: ["5-clip onboarding", "Style transfer", "Brand voice", "Per-creator rubric"],
+    title: "Publish or download",
+    desc: "Find your clips in the Clip Vault. Download a video or connect a social account to publish now or schedule a post.",
+    metrics: ["Clip Vault", "Downloads", "Calendar"],
     gradient: "linear-gradient(135deg, #FBBF24 0%, #FB923C 100%)",
   },
 ];
@@ -72,7 +72,7 @@ export default function ServicesPage() {
         </div>
 
         <div className="relative z-10 w-full max-w-6xl mx-auto px-6 text-center">
-          <SectionMarker num="01" label="Services" />
+          <SectionMarker num="01" label="How it works" />
 
           <motion.h1
             initial={{ opacity: 0, y: 20 }}
@@ -81,8 +81,8 @@ export default function ServicesPage() {
             className="font-display font-semibold tracking-tight max-w-5xl mx-auto"
             style={{ fontSize: "clamp(2.75rem, 6vw, 5.5rem)", lineHeight: 0.98 }}
           >
-            <span style={{ color: "var(--color-text-primary)" }}>Everything you need to </span>
-            <span className="hero-text text-gradient-sunset" style={{ fontSize: "1.1em" }}>ship clips</span>
+            <span style={{ color: "var(--color-text-primary)" }}>From long video to </span>
+            <span className="hero-text text-gradient-sunset" style={{ fontSize: "1.1em" }}>short clips</span>
             <span style={{ color: "var(--color-text-primary)" }}>.</span>
           </motion.h1>
 
@@ -93,7 +93,7 @@ export default function ServicesPage() {
             className="mt-8 text-lg md:text-xl max-w-2xl mx-auto leading-relaxed"
             style={{ color: "var(--color-text-secondary)" }}
           >
-            Four production-grade services. Pick one, pick all. Same engine, same dashboard, same billing.
+            Choose a section of your video, review the clips RelatiV finds and decide where to share them.
           </motion.p>
 
           <motion.div
@@ -104,7 +104,7 @@ export default function ServicesPage() {
           >
             <Link href="/signup" className="btn-primary btn-shine inline-flex items-center gap-2">
               <Sparkles className="h-4 w-4" />
-              Try the engine
+              Start clipping
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link href="/plans" className="btn-ghost inline-flex items-center gap-2">
@@ -121,14 +121,14 @@ export default function ServicesPage() {
             <div className="flex items-center gap-3 mb-6">
               <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>02</span>
               <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
-              <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>The four services</span>
+              <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Workflow</span>
             </div>
             <h2
               className="font-display font-semibold tracking-tight"
               style={{ fontSize: "clamp(2.25rem, 4.5vw, 3.75rem)", lineHeight: 1.05 }}
             >
-              <span style={{ color: "var(--color-text-primary)" }}>One engine. </span>
-              <span className="hero-text text-gradient-ocean">Four surfaces.</span>
+              <span style={{ color: "var(--color-text-primary)" }}>Your first clips </span>
+              <span className="hero-text text-gradient-ocean">in four steps.</span>
             </h2>
           </div>
 
@@ -215,11 +215,11 @@ export default function ServicesPage() {
             className="font-display font-semibold tracking-tight"
             style={{ fontSize: "clamp(2.25rem, 5vw, 3.5rem)", lineHeight: 1.02 }}
           >
-            <span style={{ color: "var(--color-text-primary)" }}>Try the engine </span>
+            <span style={{ color: "var(--color-text-primary)" }}>Start clipping </span>
             <span className="hero-text text-gradient-sunset">today.</span>
           </h2>
           <p className="mt-5 text-lg" style={{ color: "var(--color-text-secondary)" }}>
-            Free for 60 minutes of source video a month. No card required.
+            Your starter credits cover two base clips. Optional AI polish costs extra credits.
           </p>
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link href="/signup" className="btn-primary btn-shine inline-flex items-center gap-2">
@@ -227,8 +227,8 @@ export default function ServicesPage() {
               Start clipping
               <ArrowRight className="h-4 w-4" />
             </Link>
-            <Link href="/brands" className="btn-ghost inline-flex items-center gap-2">
-              For brands
+            <Link href="/learning-center" className="btn-ghost inline-flex items-center gap-2">
+              Read the guide
             </Link>
           </div>
         </div>

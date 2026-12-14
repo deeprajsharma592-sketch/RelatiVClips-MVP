@@ -24,20 +24,16 @@ export const metadata: Metadata = {
 };
 
 const COLORS = [
-  { name: "Cream", hex: "#F6F1E7", role: "Background" },
-  { name: "Fuchsia", hex: "#D946EF", role: "Primary accent" },
-  { name: "Coral", hex: "#FB7185", role: "Sunset start" },
-  { name: "Violet", hex: "#8B5CF6", role: "Sunset end" },
-  { name: "Ocean", hex: "#06B6D4", role: "Data · trust" },
-  { name: "Emerald", hex: "#10B981", role: "Live · success" },
-  { name: "Ink", hex: "#1A1814", role: "Body text" },
-  { name: "Mute", hex: "#8B8472", role: "Meta · captions" },
+  { name: "Cream", hex: "#FAF8F3", role: "Background" },
+  { name: "Ink", hex: "#141519", role: "Text" },
+  { name: "Blue", hex: "#2546D8", role: "Studio controls" },
+  { name: "Red", hex: "#BA3935", role: "Play button" },
 ];
 
 const FONTS = [
-  { name: "Space Grotesk", role: "Display + UI", weights: "400, 500, 600, 700", url: "https://fonts.google.com/specimen/Space+Grotesk" },
-  { name: "Instrument Serif", role: "Editorial italic accent", weights: "400 (italic)", url: "https://fonts.google.com/specimen/Instrument+Serif" },
-  { name: "JetBrains Mono", role: "Meta · monospace counters", weights: "400, 500", url: "https://fonts.google.com/specimen/JetBrains+Mono" },
+  { name: "Geist", family: "var(--font-geist)", role: "Headings", url: "https://fonts.google.com/specimen/Geist" },
+  { name: "Inter", family: "var(--font-inter)", role: "Body and interface", url: "https://fonts.google.com/specimen/Inter" },
+  { name: "Geist Mono", family: "var(--font-geist-mono)", role: "Technical details", url: "https://fonts.google.com/specimen/Geist+Mono" },
 ];
 
 const ASSETS = [
@@ -161,19 +157,17 @@ export default function PressPage() {
                 <p
                   className="mb-4"
                   style={{
-                    fontFamily: f.name,
-                    fontSize: f.name === "Instrument Serif" ? "2.5rem" : "1.75rem",
-                    fontStyle: f.name === "Instrument Serif" ? "italic" : "normal",
-                    fontWeight: f.name === "Instrument Serif" ? 400 : 600,
+                    fontFamily: f.family,
+                    fontSize: "1.75rem",
+                    fontWeight: 600,
                     color: "var(--color-text-primary)",
                     lineHeight: 1.1,
                   }}
                 >
-                  {f.name === "Instrument Serif" ? "Designer moments" : "The viral clip engine"}
+                  RelatiV Studio
                 </p>
                 <p className="text-[13px] mb-3" style={{ color: "var(--color-text-secondary)" }}>{f.name}</p>
                 <div className="flex items-center justify-between text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>
-                  <span>{f.weights}</span>
                   <a href={f.url} target="_blank" rel="noopener" className="font-semibold" style={{ color: "var(--color-accent)" }}>
                     Get font ↗
                   </a>
@@ -220,53 +214,11 @@ export default function PressPage() {
         </div>
       </section>
 
-      {/* Email templates (download) */}
-      <section className="relative py-20 overflow-hidden" style={{ borderTop: "1px solid rgba(60, 50, 30, 0.08)" }}>
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="flex items-center gap-3 mb-8">
-            <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>06</span>
-            <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
-            <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Email templates</span>
-          </div>
-
-          <p className="text-[15px] mb-6 max-w-2xl" style={{ color: "var(--color-text-secondary)" }}>
-            5 transactional HTML templates built with the same brand system. Drop into Postmark, Resend, SendGrid, or any SMTP provider.
-          </p>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {[
-              { name: "Welcome", desc: "After signup", file: "/emails/welcome.html" },
-              { name: "Password reset", desc: "1-hour expiry link", file: "/emails/password-reset.html" },
-              { name: "Verify email", desc: "24-hour expiry link", file: "/emails/verify-email.html" },
-              { name: "Campaign match", desc: "Clipper network notification", file: "/emails/campaign-match.html" },
-              { name: "Payout sent", desc: "Monday receipt with breakdown", file: "/emails/payout-sent.html" },
-            ].map((e) => (
-              <a
-                key={e.file}
-                href={e.file}
-                target="_blank"
-                rel="noopener"
-                className="glass-card hover-glow p-4 flex items-center gap-3"
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ background: "var(--gradient-sunset)" }}
-                />
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold" style={{ color: "var(--color-text-primary)" }}>{e.name}</p>
-                  <p className="text-[10px] font-mono truncate" style={{ color: "var(--color-text-muted)" }}>{e.desc}</p>
-                </div>
-              </a>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Final CTA */}
       <section className="relative py-32 overflow-hidden">
         <div className="max-w-3xl mx-auto px-6 text-center">
           <div className="flex items-center justify-center gap-3 mb-6">
-            <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>07</span>
+            <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>06</span>
             <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
             <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Need more?</span>
             <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
@@ -279,16 +231,16 @@ export default function PressPage() {
             <span className="hero-text text-gradient-ocean">or a custom variant?</span>
           </h2>
           <p className="mt-5 text-lg" style={{ color: "var(--color-text-secondary)" }}>
-            Email <a href="mailto:press@relativ.video" style={{ color: "var(--color-accent)", fontWeight: 600 }}>press@relativ.video</a> — we usually reply within a few hours.
+            Tell us where you plan to use the logo and which format you need.
           </p>
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link href="/" className="btn-primary btn-shine inline-flex items-center gap-2">
               Back to homepage
               <ArrowRight className="h-4 w-4" />
             </Link>
-            <a href="mailto:press@relativ.video" className="btn-ghost inline-flex items-center gap-2">
-              Email the team
-            </a>
+            <Link href="/contact" className="btn-ghost inline-flex items-center gap-2">
+              Contact the team
+            </Link>
           </div>
         </div>
       </section>

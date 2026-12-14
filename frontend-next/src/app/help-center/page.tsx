@@ -30,15 +30,15 @@ const CATEGORIES = [
 const FAQS = [
   {
     q: "My video is taking longer than expected to process. What should I do?",
-    a: "Longer source videos (30–90+ minutes) typically complete in 2–5 minutes. If a job appears stalled for more than 10 minutes, raise a ticket below with your Project or Task ID so our engineering team can inspect the worker logs.",
+    a: "Processing time depends on video length and queue activity. Check progress on Studio Home. If it stops updating, send us the task ID and the last step you saw.",
   },
   {
     q: "How do credits work when generating clips?",
-    a: "Credits are only deducted when clips are generated. Failed jobs do not consume credits. You can view your balance in the Studio sidebar or upgrade anytime under Plans.",
+    a: "RelatiV reserves credits when a job starts and returns unused credits when it finishes. Open the credit balance at the top of Studio to check usage. Optional AI polish and remakes use extra credits.",
   },
   {
     q: "How do I schedule clips directly to YouTube Shorts?",
-    a: "Open Social Accounts in your Studio dashboard and connect your Google / YouTube channel via OAuth. Once linked, click the calendar icon on any generated clip to schedule it.",
+    a: "In Studio, open Social accounts and connect YouTube. Open Calendar, choose a date, select your clip and channel, then check the time and visibility before scheduling.",
   },
   {
     q: "How can I export or delete my feedback and preference data?",
@@ -128,11 +128,11 @@ export default function HelpCenterPage() {
             How can we help?
           </h1>
           <p className="mt-4 max-w-2xl text-base text-[#4B5260]">
-            Raise a support ticket directly with our engineering team or send an email to{" "}
+            Send a message below or email us at{" "}
             <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-[#2546D8] underline underline-offset-4">
               {SUPPORT_EMAIL}
             </a>
-            . We respond to every ticket within 24 hours.
+            .
           </p>
         </section>
 
@@ -155,7 +155,7 @@ export default function HelpCenterPage() {
                         Ticket submitted ({ticketId})
                       </p>
                       <p className="mt-1.5 text-sm text-[#4B5260]">
-                        Our support and engineering team has received your issue and will reply to your email within 24 hours.
+                        We received your ticket. We’ll reply to the email address you provided.
                       </p>
                       <button
                         type="button"

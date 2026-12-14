@@ -9,29 +9,18 @@ import BrandLogo from "@/components/BrandLogo";
 const sections = {
   Product: [
     ["How it works", "/services"],
-    ["Creator taste", "/features/creator-taste"],
     ["Use cases", "/use-cases"],
-    ["For streamers", "/use-cases/livestreamers"],
     ["Plans & pricing", "/plans"],
-    ["Sign up", "/signup"],
-  ],
-  Marketplace: [
-    ["For creators", "/creators"],
-    ["For clippers", "/clippers"],
-    ["For brands", "/brands"],
-    ["Browse campaigns", "/campaigns"],
   ],
   Resources: [
     ["Help center", "/help-center"],
-    ["Learning center", "/learning-center"],
-    ["Personalization", "/personalization"],
-    ["Blog", "/blog"],
+    ["Clipping guide", "/learning-center"],
+    ["Personalization", "/features/creator-taste"],
   ],
   Company: [
     ["About RelatiV", "/about"],
-    ["What’s new", "/changelog"],
-    ["Press", "/press"],
-    ["Contact us", "/contact"],
+    ["Blog", "/blog"],
+    ["Press kit", "/press"],
   ],
 };
 
@@ -218,14 +207,14 @@ export default function Footer() {
     <footer id="site-footer" className="relative z-[1] bg-[#141519] px-5 text-sm leading-relaxed text-[#bfc2cb] sm:px-10 [&_a:hover]:text-[#ffcc00] [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-white">
       <div className="mx-auto max-w-7xl pt-8 sm:pt-12">
         <ClipTimeline />
-        <div className="grid gap-9 py-10 lg:grid-cols-[1fr_3fr] lg:py-14">
+        <div className="grid gap-8 py-8 lg:grid-cols-[1fr_2fr] lg:py-10">
           <div>
             <Link href="/" aria-label="RelatiV home" className="inline-flex text-white">
               <BrandLogo iconWidth={54} onDark />
             </Link>
-            <p className="mt-4 max-w-[32ch] text-base">Turn long videos into short clips that sound like you, with captions and framing to match.</p>
+            <p className="mt-4 max-w-[32ch] text-base">Turn long videos into short, captioned clips.</p>
           </div>
-          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-4">
+          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-4 gap-y-6 min-[420px]:grid-cols-3">
             {Object.entries(sections).map(([title, links]) => (
               <div key={title}>
                 <h2 className="mb-3 text-base font-semibold text-white">{title}</h2>
@@ -238,8 +227,8 @@ export default function Footer() {
             ))}
           </nav>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-4 py-7 text-[13px]">
-          <p>© RelatiV by 80 Galaxy Media <span className="ml-4 hidden sm:inline">Built in Bengaluru</span></p>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 py-5 text-[13px]">
+          <p>© RelatiV by 80 Galaxy Media</p>
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
