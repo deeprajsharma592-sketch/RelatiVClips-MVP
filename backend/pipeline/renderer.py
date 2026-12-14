@@ -937,7 +937,8 @@ def render_clip(
         # A second export of the same moment must not overwrite the first size.
         clip_id += f"_{width}x{height}"
     # Different runs of the same moment must never overwrite an earlier export.
-    if window or ratio or (clip.get("creative_options") or {}).get("folder_task_id"):
+    library_media = (clip.get("creative_options") or {}).get("library_media")
+    if window or ratio or library_media or (clip.get("creative_options") or {}).get("folder_task_id"):
         import uuid
         clip_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id}/{clip_id}"))
     output_filename = f"{clip_id}.mp4"
@@ -1275,6 +1276,9 @@ def render_clip(
             raise RuntimeError(f"Render timeout for clip {clip_index}")
 
     if output_path.exists():
+        if library_media:
+            from .library_media import apply_assets
+            apply_assets(output_path, library_media, duration)
         cta_added = False
         resolved_video_id = video_id
         if (

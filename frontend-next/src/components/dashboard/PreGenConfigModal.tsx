@@ -1,5 +1,8 @@
 "use client";
 
+import ClipAssetPicker from "./ClipAssetPicker";
+import type { Asset } from "@/lib/assetLibrary";
+import { uploadClipAssets } from "@/lib/api";
 import SourceSelection from "./SourceSelection";
 import type { SourceRange } from "@/lib/sourceRange";
 import ClipSizePreview from "./ClipSizePreview";
@@ -52,6 +55,7 @@ export interface RecipeConfig {
   aspectRatio: ClipRatio;
   sourceRange?: SourceRange;
   folderTaskId?: string;
+  assetIds?: string[];
   captionStyle: CaptionStyleValue;
 }
 
@@ -126,13 +130,30 @@ export default function PreGenConfigModal({
   const [includeThumbnailOutro, setIncludeThumbnailOutro] = useState<boolean>(true);
   const [includeNaturalTail, setIncludeNaturalTail] = useState<boolean>(true);
 
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [uploading, setUploading] = useState("");
+  const [assetError, setAssetError] = useState("");
   const [savingUpload, setSavingUpload] = useState(false);
   const creditsPerClip = BASE_CREDITS_PER_CLIP + (enableEditing ? EDIT_POLISH_CREDITS_PER_CLIP : 0);
   const totalCredits = clipCount * creditsPerClip;
 
   if (!isOpen) return null;
 
-  const handleStart = () => {
+  const handleStart = async () => {
+    if (uploading || savingUpload || sourceRange === null) return;
+    let assetIds: string[] | undefined;
+    if (assets.length) {
+      setAssetError("");
+      setUploading("Preparing assets…");
+      try {
+        assetIds = await uploadClipAssets(assets.map(asset => asset.file), setUploading);
+      } catch (error) {
+        setAssetError(error instanceof Error ? error.message : "Asset upload failed. Try again.");
+        return;
+      } finally {
+        setUploading("");
+      }
+    }
     const captionStyle: CaptionStyleValue = {
       preset: captionPreset,
       overrides: {
@@ -158,6 +179,7 @@ export default function PreGenConfigModal({
       aspectRatio,
       sourceRange: sourceRange ?? undefined,
       folderTaskId,
+      assetIds,
       captionStyle,
     });
   };
@@ -170,7 +192,7 @@ export default function PreGenConfigModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={uploading ? undefined : onClose}
           className="absolute inset-0 cursor-pointer"
         />
 
@@ -196,7 +218,7 @@ export default function PreGenConfigModal({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={uploading ? undefined : onClose}
               className="w-8 h-8 rounded-full bg-[#F6F3EC] hover:bg-[#EDE8DD] text-[#666E7D] hover:text-[#141519] flex items-center justify-center transition cursor-pointer"
               aria-label="Close modal"
             >
@@ -205,9 +227,10 @@ export default function PreGenConfigModal({
           </div>
 
           <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
-            <div className="min-w-0 space-y-4">
+            <div inert={!!uploading} className="min-w-0 space-y-4">
               <SourceSelection url={videoUrl} remove={onRemove} onRange={setSourceRange}
                 folder={folderTaskId} onFolder={setFolderTaskId} />
+              <ClipAssetPicker selected={assets} onChange={items => { setAssets(items); setAssetError(""); }} />
               {/* 1. Niche Dropdown (No Emojis) */}
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
@@ -469,13 +492,15 @@ export default function PreGenConfigModal({
                   {enableEditing && <p>AI polish · {clipCount} × {EDIT_POLISH_CREDITS_PER_CLIP}</p>}
                 </div>
               </details>
+              {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
               <button
                 type="button"
-                disabled={savingUpload || sourceRange === null}
+                aria-live="polite"
+                disabled={!!uploading || savingUpload || sourceRange === null}
                 onClick={handleStart}
                 className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:opacity-60"
               >
-                {savingUpload ? "Saving YouTube settings…" : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`}
+                {uploading || (savingUpload ? "Saving YouTube settings…" : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
               </button>
             </ClipSizePreview>
           </div>

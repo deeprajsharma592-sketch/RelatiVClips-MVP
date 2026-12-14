@@ -105,7 +105,7 @@ def rule_for_path(path: str) -> Optional[str]:
     # The backend mounts every router twice: /process/... and /api/v1/process/...
     if p.startswith("/api/v1/"):
         p = p[len("/api/v1"):]
-    if p == "/upload":
+    if p in ("/upload", "/upload/clip-asset"):
         return "upload"
     if p in ("/process/youtube", "/process/local"):
         return "process"

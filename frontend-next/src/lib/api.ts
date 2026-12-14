@@ -112,6 +112,7 @@ export async function submitYouTubeUrl(
     aspectRatio?: import("./clipSize").ClipRatio;
     sourceRange?: import("./sourceRange").SourceRange;
     folderTaskId?: string;
+    assetIds?: string[];
     enableEditing?: boolean;
     niche?: string;
     enableMotionGraphics?: boolean;
@@ -130,6 +131,7 @@ export async function submitYouTubeUrl(
         ? { start_percent: options.sourceRange.start, end_percent: options.sourceRange.end }
         : { start_sec: options?.sourceRange?.start, end_sec: options?.sourceRange?.end }),
       folder_task_id: options?.folderTaskId,
+      asset_ids: options?.assetIds,
       niche: options?.niche,
       enable_motion_graphics: options?.enableMotionGraphics,
       enable_auto_sfx: options?.enableAutoSfx,
@@ -198,10 +200,7 @@ export async function fetchCredits(): Promise<CreditSummary> {
   return summary;
 }
 
-export async function uploadVideoFile(
-  file: File,
-  onProgress?: (percent: number) => void
-): Promise<{ filePath: string; taskId: string; fileName: string }> {
+async function uploadTarget() {
   // Direct uploads to api.relativclips.com need the Supabase bearer: the
   // browser has no RelatiV session cookie for that origin and the endpoint is
   // authenticated. The proxy path ignores this header and mints its own.
@@ -213,7 +212,7 @@ export async function uploadVideoFile(
     accessToken = null;
   }
   if (!accessToken) {
-    throw new Error("Please sign in to upload a video.");
+    throw new Error("Please sign in to upload files.");
   }
 
   // Resolve direct upload endpoint to bypass Vercel's 4.5MB serverless limit
@@ -226,6 +225,33 @@ export async function uploadVideoFile(
     }
   } catch {}
 
+  return { targetEndpoint, accessToken };
+}
+
+export async function uploadClipAssets(files: File[], progress: (message: string) => void) {
+  const { targetEndpoint, accessToken } = await uploadTarget();
+  const ids: string[] = [];
+  for (const file of files) {
+    progress(`Uploading asset ${ids.length + 1} of ${files.length}…`);
+    const body = new FormData();
+    body.append("file", file);
+    const response = await fetch(targetEndpoint.replace(/\/$/, "") + "/clip-asset", {
+      method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body,
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.asset_id) {
+      throw new Error(`${file.name}: ${data?.detail || "Upload failed. Try again."}`);
+    }
+    ids.push(data.asset_id);
+  }
+  return ids;
+}
+
+export async function uploadVideoFile(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<{ filePath: string; taskId: string; fileName: string }> {
+  const { targetEndpoint, accessToken } = await uploadTarget();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", targetEndpoint);

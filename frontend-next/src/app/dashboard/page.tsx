@@ -93,11 +93,12 @@ function DashboardContent() {
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
+  const assetParam = searchParams.get("assets");
   const folderTaskId = searchParams.get("folder") || undefined;
   const percent = searchParams.get("rangeUnit") === "percent";
   const startParam = searchParams.get("startSec");
   const endParam = searchParams.get("endSec");
-  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent]);
+  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent, assetParam]);
   const aspectRatio = parseClipRatio(searchParams.get("aspectRatio"));
   const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
@@ -481,6 +482,7 @@ function DashboardContent() {
             clipCount: parsedClipCount,
             aspectRatio,
             folderTaskId,
+            assetIds: assetParam?.split(","),
             sourceRange: startParam !== null && endParam !== null
               ? { start: Number(startParam), end: Number(endParam), percent } : undefined,
             captionStyle,
@@ -527,7 +529,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, homeKey, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
+  }, [owner, homeKey, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 
   // Elapsed timer only — progress and the worst-case ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -707,7 +709,8 @@ function DashboardContent() {
                   const range = config.sourceRange;
                   const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}${range.percent ? "&rangeUnit=percent" : ""}` : "";
                   const folderQuery = config.folderTaskId ? `&folder=${encodeURIComponent(config.folderTaskId)}` : "";
-                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`);
+                  const assetsQuery = config.assetIds?.length ? `&assets=${config.assetIds.join(",")}` : "";
+                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}${assetsQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />

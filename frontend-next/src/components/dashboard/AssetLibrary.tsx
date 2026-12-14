@@ -3,34 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, Film, ImageIcon, Music, Pause, Play, Trash2, Upload } from "lucide-react";
 
-type Asset = { id: string; owner: string; file: File; addedAt: number };
-const maxFileSize = 100 * 1024 * 1024;
+import { accessAssets, listAssets, maxFileSize, type Asset } from "@/lib/assetLibrary";
 
-async function accessAssets<T>(
-  mode: IDBTransactionMode,
-  operation: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("relativ-asset-library", 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore("assets", { keyPath: "id" }).createIndex("owner", "owner");
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction("assets", mode);
-      transaction.onabort = () => reject(transaction.error);
-      const request = operation(transaction.objectStore("assets"));
-      transaction.oncomplete = () => resolve(request.result);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset) => Promise<void> }) {
+export function AssetCard({ asset, onDelete, selected, onToggle }: {
+  asset: Asset;
+  onDelete?: (asset: Asset) => Promise<void>;
+  selected?: boolean;
+  onToggle?: () => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [previewError, setPreviewError] = useState(false);
@@ -50,7 +30,7 @@ function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset)
   const isImage = file.type.startsWith("image/");
   const isVideo = file.type.startsWith("video/");
   return (
-    <article className="min-w-0 overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+    <article data-selected={selected} className="relative data-[selected=true]:ring-2 data-[selected=true]:ring-[#2546D8] min-w-0 overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
       <div className="relative grid aspect-video shrink-0 place-items-center overflow-hidden bg-[#EDE8DD] text-[#8A919E]">
         {url && isImage ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -80,24 +60,30 @@ function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset)
                   if (player.paused) void player.play().catch(() => setPreviewError(true));
                   else player.pause();
                 }}
-                className={`absolute bottom-2 left-2 grid size-9 place-items-center rounded-full bg-black/75 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-amber-300 ${playing ? "opacity-70 hover:opacity-100" : ""}`}
+                className={`absolute bottom-2 left-2 z-10 grid size-9 place-items-center rounded-full bg-black/75 text-white hover:bg-black focus-visible:outline-2 focus-visible:outline-amber-300 ${playing ? "opacity-70 hover:opacity-100" : ""}`}
               >
                 {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
               </button>
             )}
           </>
         ) : url && file.type.startsWith("audio/") ? (
-          <audio src={url} controls preload="none" aria-label={file.name} className="w-11/12" />
+          <audio src={url} controls preload="none" aria-label={file.name} className="relative z-10 w-11/12" />
         ) : <Film aria-hidden="true" />}
       </div>
       <div className="flex items-center gap-2 p-3">
         <p title={file.name} className="min-w-0 flex-1 truncate text-sm font-medium">{file.name}</p>
-        {url && (
+        {onToggle && (
+          <label className="absolute inset-0 cursor-pointer rounded-xl has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4">
+            <input type="checkbox" aria-label={file.name} checked={selected} onChange={onToggle}
+              className="absolute top-2 right-2 size-5 cursor-pointer rounded accent-[#2546D8]" />
+          </label>
+        )}
+        {url && onDelete && (
           <a href={url} download={file.name} aria-label={`Download ${file.name}`} className="rounded-lg p-2 text-[#4B5260] hover:bg-[#141519]/[0.06]">
             <Download className="h-4 w-4" aria-hidden="true" />
           </a>
         )}
-        <button
+        {onDelete && <button
           type="button"
           title="Delete asset"
           aria-label={`Delete ${file.name}`}
@@ -111,7 +97,7 @@ function AssetCard({ asset, onDelete }: { asset: Asset; onDelete: (asset: Asset)
           className="rounded-lg p-2 text-[#4B5260] hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
         >
           <Trash2 className="h-4 w-4" aria-hidden="true" />
-        </button>
+        </button>}
       </div>
     </article>
   );
@@ -127,9 +113,9 @@ export default function AssetLibrary({ owner }: { owner: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    accessAssets("readonly", (store) => store.index("owner").getAll(owner))
+    listAssets(owner)
       .then((items: Asset[]) => {
-        if (!cancelled) setAssets(items.sort((a, b) => b.addedAt - a.addedAt));
+        if (!cancelled) setAssets(items);
       })
       .catch(() => { if (!cancelled) setNotice("Couldn’t open your saved assets in this browser."); })
       .finally(() => { if (!cancelled) setLoading(false); });

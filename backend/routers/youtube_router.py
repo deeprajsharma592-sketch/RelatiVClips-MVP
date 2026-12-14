@@ -820,6 +820,8 @@ def _public_clip(c: dict, info: dict, task_id: str, clip_index: int) -> dict:
         c, info or {}, task_id, clip_index + 1
     )
     clean = {k: v for k, v in c.items() if k not in ("face_data", "transcript")}
+    if "creative_options" in clean:
+        clean["creative_options"] = {k: v for k, v in (clean["creative_options"] or {}).items() if k != "library_media"}
     if payload:
         clean["edit_engine"] = payload
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
@@ -1887,7 +1889,7 @@ async def run_youtube_pipeline_async(
         from ..caching.service import get_cached_video
         from ..database.session import async_session, _DB_AVAILABLE
         cached = None
-        cacheable_settings = not (creative_options or {}).get("aspect_ratio") and _cacheable_render_settings(
+        cacheable_settings = not any((creative_options or {}).get(k) for k in ("aspect_ratio", "library_media")) and _cacheable_render_settings(
             caption_font,
             caption_style,
             is_remake=is_remake,
@@ -1965,7 +1967,7 @@ async def run_youtube_pipeline_async(
         # Cache must never break the pipeline — log and continue
         print(f"[CACHE] Database cache check failed (continuing): {e}")
 
-    if PIPELINE_VERSION == 2 or (creative_options and ("source_window" in creative_options or "source_percent" in creative_options)):
+    if PIPELINE_VERSION == 2 or any(k in (creative_options or {}) for k in ("source_window", "source_percent", "library_media")):
         # Delegate to the new orchestrator.
         try:
             result = await run_youtube_orchestrator(
@@ -2249,6 +2251,11 @@ async def process_youtube_url(
         if not parent:
             raise HTTPException(422, "Choose an available folder in your Clip Vault.")
         creative_options["folder_task_id"] = folder_id
+    if "asset_ids" in request:
+        from ..pipeline.library_media import resolve_assets
+        assets = resolve_assets(user.id, request["asset_ids"])
+        if assets:
+            creative_options["library_media"] = assets
     raw_clip_count = request.get("clip_count")
     # Two clips is the default first run and exactly matches the two starter
     # credits granted during onboarding. Users may explicitly request 1..4.

@@ -1458,6 +1458,12 @@ ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".flv", "
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2GB hard cap
 
 
+@app.post("/upload/clip-asset")
+async def upload_clip_asset(file: UploadFile = File(...), user=Depends(auth_router.get_current_user)):
+    from .pipeline.library_media import stage_asset
+    return {"asset_id": await stage_asset(file, user.id)}
+
+
 @app.post("/upload")
 async def upload_video(
     file: UploadFile = File(...),
