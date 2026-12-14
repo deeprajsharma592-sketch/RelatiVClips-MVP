@@ -642,16 +642,18 @@ async def run_youtube_orchestrator(
         info["niche"] = creative_options["niche"]
 
     source_duration = float(info.get("duration_s") or 0)
-    if max_source_duration_s and source_duration > max_source_duration_s:
-        raise RuntimeError(
-            f"SOURCE_TOO_LONG: this plan accepts source videos up to "
-            f"{max_source_duration_s // 60} minutes; this video is {source_duration / 60:.1f} minutes."
-        )
-
     window = (creative_options or {}).get("source_window")
     if creative_options and creative_options.get("source_percent"):
         window = resolve_percent(creative_options["source_percent"], source_duration)
         creative_options["source_window"] = window
+    # Keep absolute source timestamps for downloads, but budget only the selection.
+    selected_duration = window[1] - window[0] if window else source_duration
+    if max_source_duration_s and selected_duration > max_source_duration_s:
+        subject = "Selected range" if window else "Video"
+        raise RuntimeError(
+            f"SOURCE_TOO_LONG: {subject} exceeds your plan limit. "
+            f"Select up to {max_source_duration_s // 60} minutes and try again."
+        )
     if window and (moments or info.get("transcript")):
         moments, info = focus_source(moments, info, window)
     if not moments:
@@ -679,7 +681,7 @@ async def run_youtube_orchestrator(
     callback("Source analyzed", step=1, sub_progress=1.0)
     from ..pipeline.clip_count import resolve_target_clip_count
     target_clip_count = resolve_target_clip_count(
-        info.get("duration_s", 0),
+        selected_duration,
         requested_clip_count,
     )
     callback(
@@ -1889,7 +1891,9 @@ async def run_youtube_pipeline_async(
         from ..caching.service import get_cached_video
         from ..database.session import async_session, _DB_AVAILABLE
         cached = None
-        cacheable_settings = not any((creative_options or {}).get(k) for k in ("aspect_ratio", "library_media")) and _cacheable_render_settings(
+        cacheable_settings = not any((creative_options or {}).get(k) for k in (
+            "aspect_ratio", "library_media", "source_window", "source_percent"
+        )) and _cacheable_render_settings(
             caption_font,
             caption_style,
             is_remake=is_remake,

@@ -106,3 +106,35 @@ def test_relative_trim():
     for invalid in ({"end_percent": 110}, {"start_percent": 80}, {"start_sec": 1}):
         with pytest.raises(ValueError):
             parse_percent({"start_percent": 20, "end_percent": 75, **invalid})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options,allowed", [
+    ({"source_window": [1200, 4200]}, True),  # 50 minutes of an 80.3-minute video
+    ({"source_window": [1200, 4800]}, True),
+    ({"source_window": [1200, 4801]}, False),
+    ({"source_percent": [25, 85]}, True),
+    ({"source_percent": [5, 95]}, False),
+    ({}, False),
+])
+async def test_plan_limit_applies_to_selection(monkeypatch, options, allowed):
+    moments = [Moment(i, t, t + 20, "density", 1, "speech")
+               for i, t in enumerate([10, 1800, 4800])]
+    info = {"duration_s": 4818, "source": "captions", "transcript": {"segments": [
+        {"start": m.start, "end": m.end, "text": str(m.start)} for m in moments
+    ]}}
+    monkeypatch.setattr("backend.pipeline.moment_detector.detect_moments", lambda **kw: (moments, info))
+    monkeypatch.setattr(router.task_store, "update_task", lambda *args, **kw: None)
+    monkeypatch.setattr(router, "_run_moment_pipeline", lambda **kw: kw)
+    job = router.run_youtube_orchestrator(
+        "test", "https://youtu.be/abcdefghijk", lambda *args, **kw: None,
+        max_source_duration_s=3600, creative_options=options,
+    )
+    if not allowed:
+        with pytest.raises(RuntimeError, match="SOURCE_TOO_LONG"):
+            await job
+        return
+    result = await job
+    assert [m.start for m in result["moments"]] == [1800]
+    assert result["info"]["transcript"]["text"] == "1800"
+    assert result["video_duration_s"] == 4818
