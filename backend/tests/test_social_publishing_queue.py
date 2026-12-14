@@ -201,7 +201,8 @@ def finish_batch(ctx, *ids):
     from backend.database.repository import ClipRepository
     ctx.db.get(TaskModel, "project").status = "complete"
     rows = [dict(task_id="project", clip_id=cid, start=0, end=30, duration_s=30,
-                 viral_title=f"Title {cid}", storage_key=f"{cid}.mp4") for cid in ids]
+                 viral_title=f"Title {cid}", caption="ON SCREEN", description=f"Summary of {cid}.",
+                 hashtags="#Editing #Audio", storage_key=f"{cid}.mp4") for cid in ids]
     asyncio.run(ClipRepository.bulk_create(ctx.session, rows))
 
 
@@ -224,6 +225,9 @@ def test_generated_uploads_are_opt_in_persistent_and_independent_of_calendar(cal
         assert post.title == f"Title {post.clip_id}" and post.privacy_status == "unlisted"
         assert asyncio.run(worker.publish_next_due(calendar.session))
     assert calendar.upload.await_count == 3
+    assert {call.args[3] for call in calendar.upload.await_args_list} == {
+        f"Summary of {cid}.\n\n#Editing #Audio" for cid in "abc"
+    }
     assert all(p.status == "published" for p in posts)
     assert set_auto_upload(calendar, "off")["youtube_auto_upload"] == "off"
     finish_batch(calendar, "d")

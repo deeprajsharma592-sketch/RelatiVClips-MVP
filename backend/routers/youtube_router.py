@@ -276,6 +276,7 @@ class YouTubeSurgicalFunnel:
                         timestamps.append({
                             "start": round(start, 2),
                             "end": round(end, 2),
+                            "copy": {key: clip.get(key, "") for key in ("description", "hashtags", "caption", "viral_title")},
                             "reason": clip.get("reason", clip.get("caption", ""))
                         })
                     if timestamps:
@@ -370,6 +371,7 @@ class YouTubeSurgicalFunnel:
                             "path": str(video_path),
                             "start": ts["start"],
                             "end": ts["end"],
+                            "copy": ts.get("copy", {}),
                             "reason": ts.get("reason", "")
                         }
                         segments.append(seg_data)
@@ -398,7 +400,8 @@ class YouTubeSurgicalFunnel:
                 "end": seg.get("end", SURGICAL_DOWNLOAD_SECONDS),
                 "caption": seg.get("reason", "Viral moment"),
                 "viral_title": "Viral Clip",
-                "hashtags": "#shorts #viral #relativ"
+                "hashtags": "",
+                **seg.get("copy", {}),
             })
 
         try:
@@ -1313,7 +1316,8 @@ def _run_moment_pipeline(
                 "transcript": {"segments": clip_segs} if clip_segs else None,
                 "viral_title": title,
                 "caption": caption,
-                "hashtags": p.get("hashtags", "#shorts #viral"),
+                "description": p.get("description", ""),
+                "hashtags": p.get("hashtags", ""),
                 "reason": p.get("reason", m.snippet[:60] if m else "Story-driven narrative arc"),
                 "signal_type": m.signal_type if m else "narrative_arc",
                 "llm_provider": provider_used or "fallback",
@@ -1401,7 +1405,7 @@ def _run_moment_pipeline(
             clip["tail_buffer_seconds"] = round(applied_tail, 2)
             clip["thumbnail_outro_seconds"] = round(max(0.0, min(4.0, thumbnail_outro_seconds)), 2)
             clip["caption"] = style_caption(clip.get("caption", ""))
-            clip["hashtags"] = limit_hashtags(clip.get("hashtags", ""))
+            clip["hashtags"] = " ".join(limit_hashtags(clip.get("hashtags", "")))
             adjusted.append(clip)
         final_clips = adjusted
 

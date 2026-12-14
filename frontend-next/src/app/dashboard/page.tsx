@@ -49,6 +49,7 @@ import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
+import { clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
 import {
   getStoredProjects,
@@ -106,6 +107,8 @@ function DashboardContent() {
     id: string;
     title: string;
     videoUrl: string;
+    description?: string;
+    hashtags?: string;
     thumb: string;
     compose?: boolean;
   } | null>(null);
@@ -140,6 +143,7 @@ function DashboardContent() {
     }
     setSchedulingClip({
       compose,
+      ...clipPostCopy(clip),
       id,
       title: clip.viral_title || clip.caption || "Untitled clip",
       videoUrl: getClipCloudUrl(clip) || clip.download_url || "",
@@ -190,6 +194,7 @@ function DashboardContent() {
       if (id && clip) {
         sessionStorage.removeItem(draftKey);
         setSchedulingClip({
+          ...clipPostCopy(clip),
           id, compose: true, title: clip.viral_title || clip.caption || "Untitled clip",
           videoUrl: getClipCloudUrl(clip) || "", thumb: clip.thumbnail_url || "",
         });
@@ -767,6 +772,7 @@ function DashboardContent() {
               onPlacementDone={() => { setSchedulingClip(null); sessionStorage.removeItem(draftKey); }}
               availableClips={projects.flatMap((p) =>
                 (p.clips || []).filter(c => c.clip_id).map((c, idx) => ({
+                  ...clipPostCopy(c),
                   id: c.clip_id!,
                   title: c.viral_title || c.caption || `${p.title} #${idx + 1}`,
                   videoUrl: getClipCloudUrl(c) || c.download_url || "",

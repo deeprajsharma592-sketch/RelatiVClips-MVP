@@ -105,6 +105,7 @@ async def init_db():
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_polar_customer_id ON users(polar_customer_id)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_polar_subscription_id ON users(polar_subscription_id)"))
         await conn.execute(text("ALTER TABLE users ALTER COLUMN hashed_password DROP NOT NULL"))
+        await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS description TEXT"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_words JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_style JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_layout JSONB"))

@@ -16,6 +16,7 @@ import re
 import httpx
 import cv2
 import numpy as np
+from ..utils.social_copy import SOCIAL_FIELDS, social_copy
 from typing import List, Dict, Optional
 from pathlib import Path
 from datetime import datetime
@@ -339,7 +340,7 @@ CONSTRAINTS:
 - Prefer moments where energy AND meaningful dialogue align
 
 OUTPUT (ONLY valid JSON):
-{{"clips": [{{"start": 0.0, "end": 30.0, "caption": "...", "viral_title": "...", "hashtags": "..."}}]}}"""
+{{"clips": [{{"start": 0.0, "end": 30.0, "caption": "...", "viral_title": "...", {SOCIAL_FIELDS}}}]}}"""
 
     try:
         with httpx.Client(timeout=300.0) as client:
@@ -437,7 +438,7 @@ def process_clips_response(
                 "end": round(end, 2),
                 "caption": clip.get("caption", "")[:200],
                 "viral_title": clip.get("viral_title", "")[:100],
-                "hashtags": clip.get("hashtags", "")[:200]
+                **social_copy(clip)
             })
     
     if len(validated_clips) == 0:

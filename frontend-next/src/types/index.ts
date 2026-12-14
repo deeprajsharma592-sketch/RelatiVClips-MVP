@@ -8,6 +8,7 @@ export interface Clip {
   end: number;
   duration_s: number;
   caption: string;
+  description?: string;
   viral_title: string;
   hashtags: string;
   file_path: string;

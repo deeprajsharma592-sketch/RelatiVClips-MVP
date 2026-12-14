@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("./socials", () => api);
 vi.mock("./projectStorage", () => ({
-  fetchVaultProjects: async () => [{ taskId: "job", clips: [{ clip_id: "a" }, { clip_id: "b" }] }],
+  fetchVaultProjects: async () => [{ taskId: "job", clips: [{ clip_id: "a" }, { clip_id: "b", description: "A short summary.", hashtags: "#Audio #Editing" }] }],
   getClipCloudUrl: (clip: { clip_id: string }) => "https://example.org/" + clip.clip_id,
 }));
 const account = { id: "link", platform_account_id: "UC1", platform: "youtube", can_publish: true } as ConnectedAccount;
@@ -37,7 +37,7 @@ it("only submits new tasks once, scoped to the correct owner and channel", async
   expect(api.createScheduledPost).toHaveBeenCalledTimes(2);
   expect(api.createScheduledPost).toHaveBeenCalledWith(expect.objectContaining({
     platforms: ["youtube"], privacy_status: "private", clip_id: "b",
-    video_url: "https://example.org/b", publish_now: true,
+    video_url: "https://example.org/b", publish_now: true, caption: "A short summary.", hashtags: "#Audio #Editing",
   }));
 });
 

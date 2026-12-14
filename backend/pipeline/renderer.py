@@ -1341,6 +1341,7 @@ def render_clip(
             "cta_added": cta_added,
             "caption": clip.get("caption", ""),
             "viral_title": clip.get("viral_title", ""),
+            "description": clip.get("description", ""),
             "hashtags": clip.get("hashtags", ""),
             "file_path": str(output_path),
             "file_size_mb": file_size_mb,

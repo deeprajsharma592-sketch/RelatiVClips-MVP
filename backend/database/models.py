@@ -66,6 +66,7 @@ class ClipModel(Base):
     end: Mapped[float] = mapped_column(Float, nullable=False)
     duration_s: Mapped[float] = mapped_column(Float, nullable=False)
     caption: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     viral_title: Mapped[str] = mapped_column(String(200), default="")
     hashtags: Mapped[str] = mapped_column(String(500), default="")
     file_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

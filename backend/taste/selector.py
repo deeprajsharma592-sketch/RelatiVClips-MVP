@@ -186,6 +186,7 @@ def rank_candidates(
             **story_metadata(cand),
             "edit_reason": edit_reason,
             **story_metadata({**cand, **sel}),
+            "description": sel.get("description", ""),
             "caption": caption,
             "hashtags": hashtags,
             "viral_title": sel.get("viral_title", "") or _default_viral_title(edit_reason),

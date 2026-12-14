@@ -165,7 +165,7 @@ class ClipRepository:
                     target_accounts={"youtube": account.platform_account_id},
                     auto_upload_grant=settings["grant"], privacy_status=settings["visibility"],
                     title=((clip.viral_title or "").strip() or (clip.caption or "").strip() or "RelatiV Short")[:100],
-                    caption=clip.caption or "", hashtags=clip.hashtags,
+                    caption=clip.description or clip.caption or "", hashtags=clip.hashtags,
                     status="queued", scheduled_at=datetime.utcnow(),
                 ))
         await session.commit()

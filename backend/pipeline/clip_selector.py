@@ -1,5 +1,6 @@
 import json
 import re
+from ..utils.social_copy import social_copy
 from typing import List, Dict
 from pathlib import Path
 
@@ -87,7 +88,7 @@ def validate_clips(clips: list, video_duration: float) -> list:
                     "end": round(end, 2),
                     "caption": clip.get("caption", "")[:200],
                     "viral_title": clip.get("viral_title", "")[:100],
-                    "hashtags": clip.get("hashtags", "")[:200]
+                    **social_copy(clip)
                 })
     return validated
 

@@ -287,6 +287,7 @@ class TaskStore:
                 "end": clip.get("end", 0),
                 "duration_s": clip.get("duration_s", 0),
                 "caption": clip.get("caption", ""),
+                "description": clip.get("description") or "",
                 "viral_title": clip.get("viral_title", ""),
                 "hashtags": str(hashtags),
                 "file_path": clip.get("file_path", ""),

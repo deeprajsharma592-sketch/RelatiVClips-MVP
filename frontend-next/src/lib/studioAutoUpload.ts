@@ -1,3 +1,4 @@
+import { clipPostCopy } from "./clipPostCopy";
 import { getDirectMediaUrl } from "./directMedia";
 import { fetchVaultProjects, getClipCloudUrl } from "./projectStorage";
 import {
@@ -80,9 +81,10 @@ export async function finishStudioUpload(owner: string, task: string, ids: strin
         return;
       }
       notice(`Uploading clip ${sent + 1} of ${clips.length} to YouTube. Keep Studio open.`);
+      const copy = clipPostCopy(clip);
       const { post } = await createScheduledPost({
         clip_id: id, video_url: url, platforms: ["youtube"], publish_now: true,
-        privacy_status: pref.visibility, caption: clip.caption || "",
+        privacy_status: pref.visibility, caption: copy.description, hashtags: copy.hashtags || undefined,
         title: (clip.viral_title?.trim() || clip.caption?.trim() || "RelatiV Short").slice(0, 100),
       });
       if (!["queued", "publishing", "published"].includes(post.status)) throw new Error("Upload failed");

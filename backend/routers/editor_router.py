@@ -257,7 +257,7 @@ async def remake_clip(
         "clip": {
             "clip_id": clip.clip_id, "task_id": clip.task_id, "start": clip.start, "end": clip.end,
             "duration_s": clip.duration_s, "caption": clip.caption, "viral_title": clip.viral_title,
-            "hashtags": clip.hashtags, "file_size_mb": clip.file_size_mb,
+            "description": clip.description or "", "hashtags": clip.hashtags, "file_size_mb": clip.file_size_mb,
             "download_url": f"/download/{clip.clip_id}?v={version}",
             "thumbnail_url": f"/thumbnail/{clip.clip_id}?v={version}",
             "caption_words": words, "caption_style": clip.caption_style, "caption_layout": clip.caption_layout,

@@ -20,6 +20,7 @@ Why moments instead of full transcript:
 Strict JSON only. No prose, no markdown, no explanation.
 """
 import re
+from ..utils.social_copy import SOCIAL_FIELDS, social_copy
 import json
 import hashlib
 from typing import List, Dict, Optional, Tuple, Any, Callable
@@ -71,7 +72,8 @@ def build_moment_prompt(
           "trim_end": <float, seconds to trim from end>,
           "viral_title": "<3-6 word title, ALL CAPS, stop-scrolling>",
           "caption": "<max 100 chars, hooky>",
-          "hashtags": "<space-separated, max 5>",
+          "description": "<one concise sentence>",
+          "hashtags": ["#Topic", "#Subtopic", "#SpecificTerm"],
           "reason": "<max 80 chars, why this works>"
         }
       ]
@@ -131,7 +133,7 @@ def build_moment_prompt(
         f"\"trim_start\": <float, def 0>, \"trim_end\": <float, def 0>, "
         f"\"confidence\": <float 0.0-1.0 — how strong is this as a story beat?>, "
         f"\"viral_title\": \"<3-6 words ALL CAPS>\", "
-        f"\"caption\": \"<max 100 chars>\", \"hashtags\": \"<max 5 space-sep>\", "
+        f"\"caption\": \"<max 100 chars>\", {SOCIAL_FIELDS}, "
         f"\"reason\": \"<max 80 chars>\"}}, ...]}}. "
         f"Return {max_picks} picks. Use confidence honestly: 1.0 = "
         f"unmissable, 0.5 = worth showing, 0.2 = filler. JSON only, no markdown."
@@ -314,7 +316,7 @@ def build_archetype_aware_prompt(
         f"\"hook\": \"<6-10 words, the OPEN LOOP>\", "
         f"\"retention_bridge\": \"<8-15 words, the 'and then what?'>\", "
         f"\"title\": \"<3-6 words ALL CAPS>\", "
-        f"\"hashtags\": \"<3-5 space-sep tags>\""
+        f"{SOCIAL_FIELDS}"
         f"}}, ...]}}\n"
         f"Return {max_picks} picks. If only 1-2 candidates are real story "
         f"beats, return 1-2 picks. Honest > padded. JSON only, no markdown, "
@@ -398,7 +400,7 @@ def build_hybrid_narrative_prompt(
         '      "hook": "<6-10 words opening hook line>",\n'
         '      "retention_bridge": "<8-15 words what keeps them watching>",\n'
         '      "caption": "<viral caption max 100 chars>",\n'
-        '      "hashtags": "<3-5 space-separated tags>",\n'
+        f'      {SOCIAL_FIELDS},\n'
         '      "reason": "<why this story beats random noise/screaming>"\n'
         "    }\n"
         "  ]\n"
@@ -706,7 +708,7 @@ def build_selection_prompt_v3(
             "   \"confidence\": <float 0.0-1.0>,",
             "   \"title\": \"<3-6 words ALL CAPS>\",",
             "   \"caption\": \"<max 100 chars, hooky>\",",
-            "   \"hashtags\": \"<max 5 space-separated>\",",
+            f"   {SOCIAL_FIELDS},",
             "   \"reason\": \"<max 120 chars: which rule this pick satisfies>\",",
             "   \"content_type\": \"<story|explanation|opinion|confession|debate|comedy|tutorial|other>\",",
             "   \"niche\": \"<specific niche>\",",
@@ -830,6 +832,7 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
             "confidence": confidence_map.get(str(clip.get("confidence") or "").lower(), 0.5),
             "verified": True,
             "title": str(clip.get("title") or "")[:100],
+            **social_copy(clip),
             "caption": str(clip.get("caption") or "")[:200],
             "reason": str(clip.get("why_picked") or "")[:500],
             "hook_type": str(clip.get("hook_type") or "none"),
@@ -948,7 +951,7 @@ def parse_moment_response(
                         "caption": str(item.get("suggested_caption", ""))[:200],
                         "edit_reason": str(item.get("edit_reason", ""))[:500],
                         "reason": str(item.get("edit_reason", "") or item.get("reason", ""))[:500],
-                        "hashtags": str(item.get("suggested_hashtags", item.get("hashtags", "")))[:200],
+                        **social_copy(item),
                     })
                 if valid:
                     return valid
@@ -1171,6 +1174,7 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
             "completeness_score": completeness,
             "hook_strength": hook_str,
             "callbacks": callbacks,
+            **social_copy(c),
             "retention_bridge": reason,
             "caption": f"{title}\n\n{hook_text}\n\n{payoff_text}".strip() if hook_text else title,
             "reason": reason,
@@ -1250,7 +1254,7 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             "title": title,
             "caption": retention_bridge or str(p.get("caption", ""))[:200],  # legacy alias
             "edit_reason": reason_str,  # explicit edit_reason field for rank_candidates
-            "hashtags": str(p.get("hashtags", ""))[:200],
+            **social_copy(p),
             "reason": reason_str,
         }
         # V3 asks for exact transcript quotes; keep them when the model supplies
@@ -1333,7 +1337,7 @@ def build_prompt(
         "For each hook candidate, write a compelling SHORT-FORM CLIP:\n"
         "  - edit_reason: why this moment works as a hook (1 sentence)\n"
         "  - suggested_caption: max 100 chars, hooky, no generic phrases\n"
-        "  - suggested_hashtags: top 3-5 tags\n"
+        "  - hashtags: top 3-5 specific tags\n"
         "  - viral_title: 3-6 words, ALL CAPS, stop-scroll\n"
         "Output JSON: [{\"candidate_index\": <N>, \"edit_reason\": \"...\", ...}]"
     )
@@ -1381,7 +1385,7 @@ def build_prompt(
         "\nReturn JSON array of picks (max 3). "
         "If only 1-2 candidates are strong, return 1-2. Honest > padded.\n"
         "[{\"candidate_index\": <int>, \"edit_reason\": \"<why this works>\", "
-        "\"suggested_caption\": \"<hooky caption>\", \"suggested_hashtags\": \"<tags>\", "
+        f"\"suggested_caption\": \"<hooky caption>\", {SOCIAL_FIELDS}, "
         "\"viral_title\": \"<ALL CAPS TITLE>\", \"trim_start_offset\": <sec to trim from start>, "
         "\"trim_end_offset\": <sec to trim from end>}]"
     )
@@ -1410,13 +1414,15 @@ def parse_response(llm_output: str) -> List[Dict]:
             continue
         if "candidate_index" not in item:
             continue
+        copy = social_copy(item)
         valid.append({
             "candidate_index": int(item["candidate_index"]),
             "trim_start_offset": float(item.get("trim_start_offset", 0)),
             "trim_end_offset": float(item.get("trim_end_offset", 0)),
             "edit_reason": str(item.get("edit_reason", ""))[:500],
             "suggested_caption": str(item.get("suggested_caption", ""))[:200],
-            "suggested_hashtags": str(item.get("suggested_hashtags", ""))[:200],
+            "suggested_hashtags": copy["hashtags"],
+            **copy,
             "viral_title": str(item.get("viral_title", ""))[:100],
         })
     return valid

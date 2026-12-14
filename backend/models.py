@@ -40,6 +40,7 @@ class ClipCandidate(BaseModel):
     start: float
     end: float
     caption: str = ""
+    description: str = ""
     viral_title: str = ""
     hashtags: str = ""
     story_score: int = 50
@@ -81,6 +82,7 @@ class ClipMetadata(BaseModel):
     end: float
     duration_s: float
     caption: str
+    description: str = ""
     viral_title: str
     hashtags: str
     file_path: str

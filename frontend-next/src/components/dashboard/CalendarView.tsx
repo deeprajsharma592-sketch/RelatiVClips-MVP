@@ -56,15 +56,13 @@ export interface CalendarClipOption {
   id: string;
   title: string;
   videoUrl: string;
+  description?: string;
+  hashtags?: string;
   thumb?: string;
 }
 
-export interface PendingScheduleClip {
+export interface PendingScheduleClip extends CalendarClipOption {
   compose?: boolean;
-  id: string;
-  title: string;
-  videoUrl: string;
-  thumb?: string;
 }
 
 function nextSlot() {
@@ -106,8 +104,8 @@ export default function CalendarView({
   const [selectedClipId, setSelectedClipId] = useState<string>(pendingClip?.id || "");
   const [videoUrl, setVideoUrl] = useState("");
   const [title, setTitle] = useState(pendingClip?.title || "");
-  const [caption, setCaption] = useState("");
-  const [hashtags, setHashtags] = useState("#shorts #reels");
+  const [caption, setCaption] = useState(pendingClip?.description || "");
+  const [hashtags, setHashtags] = useState(pendingClip?.hashtags || "");
   const [privacyStatus, setPrivacyStatus] = useState<"public" | "unlisted" | "private">("private");
   const [targetPlatforms, setTargetPlatforms] = useState<SocialPlatform[]>([]);
   const [scheduleDate, setScheduleDate] = useState(() => toLocalDateInput(nextSlot()));
@@ -214,14 +212,8 @@ export default function CalendarView({
     setScheduleTime(toLocalDateInput(date) === toLocalDateInput(soon) ? soon.toTimeString().slice(0, 5) : "18:30");
     setPrivacyStatus("private");
     setModalError(null);
-    if (pendingClip) {
-      setSelectedClipId(pendingClip.id);
-      setVideoUrl("");
-      if (!title) setTitle(pendingClip.title);
-    } else if (availableClips.length > 0 && !selectedClipId) {
-      setSelectedClipId(availableClips[0].id);
-      setVideoUrl("");
-      if (!title) setTitle(availableClips[0].title);
+    if (pendingClip || !selectedClipId) {
+      selectClip(pendingClip ?? availableClips[0]);
     }
     setIsScheduleOpen(true);
   };
@@ -232,16 +224,12 @@ export default function CalendarView({
     );
   };
 
-  const handleClipSelect = (clipId: string) => {
-    setSelectedClipId(clipId);
-    const found = availableClips.find((c) => c.id === clipId);
-    if (found) {
-      setVideoUrl("");
-      setTitle(found.title);
-    } else {
-      setVideoUrl("");
-      setTitle("");
-    }
+  const selectClip = (clip?: CalendarClipOption) => {
+    setSelectedClipId(clip?.id || "");
+    setVideoUrl("");
+    setTitle(clip?.title || "");
+    setCaption(clip?.description || "");
+    setHashtags(clip?.hashtags || "");
   };
 
   const handleCreateSchedule = async (publishNow: boolean) => {
@@ -295,6 +283,7 @@ export default function CalendarView({
       setIsScheduleOpen(false);
       setTitle("");
       setCaption("");
+      setHashtags("");
       if (placing) {
         setJustPlacedKey(toLocalDateInput(new Date(res.post.scheduled_at)));
         setPlacing(false);
@@ -715,7 +704,7 @@ export default function CalendarView({
                   <select
                     aria-label="Select generated clip"
                     value={selectedClipId}
-                    onChange={(e) => handleClipSelect(e.target.value)}
+                    onChange={(e) => selectClip(availableClips.find(clip => clip.id === e.target.value))}
                     className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                   >
                     <option value="">Custom video URL...</option>
@@ -762,10 +751,11 @@ export default function CalendarView({
 
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                  Caption
+                  Description
                 </label>
                 <textarea
-                  rows={2}
+                  aria-label="Description"
+                  rows={3}
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="Post description..."
@@ -805,6 +795,7 @@ export default function CalendarView({
                 </label>
                 <input
                   type="text"
+                  aria-label="Hashtags"
                   value={hashtags}
                   onChange={(e) => setHashtags(e.target.value)}
                   className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] font-mono focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
@@ -862,6 +853,7 @@ export default function CalendarView({
               </button>
             </div>
 
+            {activePost.hashtags && <p className="text-xs text-[#666E7D]">{activePost.hashtags}</p>}
             {activePost.caption && (
               <p className="text-xs text-[#4B5260] leading-relaxed">{activePost.caption}</p>
             )}

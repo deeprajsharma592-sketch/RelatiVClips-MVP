@@ -131,6 +131,7 @@ def _parse_response(text: str) -> list:
         if not isinstance(c, dict):
             continue
         try:
+            from ..utils.social_copy import social_copy
             from ..taste.selector import story_metadata
             normalized.append({
                 **story_metadata(c),
@@ -138,7 +139,7 @@ def _parse_response(text: str) -> list:
                 "end": float(c.get("end", c.get("start", 0) + 15)),
                 "viral_title": str(c.get("viral_title", ""))[:100],
                 "caption": str(c.get("caption", ""))[:200],
-                "hashtags": str(c.get("hashtags", ""))[:200],
+                **social_copy(c),
                 "story_score": int(c.get("story_score", 0)),
                 "reason": str(c.get("reason", ""))[:500],
             })

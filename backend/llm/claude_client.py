@@ -1,5 +1,6 @@
 import json
 import httpx
+from ..utils.social_copy import SOCIAL_FIELDS, social_copy
 from typing import Optional
 from ..utils.config import ANTHROPIC_API_KEY, CLAUDE_MODEL
 
@@ -47,7 +48,7 @@ Return a JSON object with this exact structure:
       "end": <float seconds>,
       "viral_title": "<catchy short title>",
       "caption": "<one-line description>",
-      "hashtags": "<space-separated hashtags>",
+      {SOCIAL_FIELDS},
       "story_score": <int 1-100>,
       "reason": "<why this clip works>"
     }}
@@ -160,7 +161,7 @@ def _parse_claude_response(text: str) -> list:
     try:
         parsed = json.loads(json_match)
         clips = parsed.get("clips", []) if isinstance(parsed, dict) else parsed
-        return clips if isinstance(clips, list) else []
+        return [{**c, **social_copy(c)} for c in clips if isinstance(c, dict)] if isinstance(clips, list) else []
     except json.JSONDecodeError:
         return []
 

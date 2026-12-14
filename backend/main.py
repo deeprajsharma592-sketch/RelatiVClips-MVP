@@ -1106,6 +1106,7 @@ async def get_clip_vault(
                 "duration_s": clip.duration_s,
                 "caption": clip.caption or "",
                 "viral_title": clip.viral_title or "",
+                "description": getattr(clip, "description", None) or "",
                 "hashtags": clip.hashtags or "",
                 "file_size_mb": clip.file_size_mb or 0,
                 "story_score": clip.story_score,
