@@ -92,6 +92,8 @@ export default function CalendarView({
   onPlacementDone?: () => void;
   onClipCopyUpdated?: (clipId: string, copy: { description: string; hashtags: string; viral_title?: string }) => void;
 }) {
+  const dayDialog = useRef<HTMLDialogElement>(null);
+  const [listDay, setListDay] = useState<Date | null>(null);
   const [cursor, setCursor] = useState(() => new Date());
   const [accountData, setAccountData] = useState(cache.accounts.read);
   const [schedule, setSchedule] = useState(cache.schedule.read);
@@ -264,8 +266,13 @@ export default function CalendarView({
       arr.push(p);
       map.set(key, arr);
     }
+    for (const entries of map.values()) {
+      entries.sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
+    }
     return map;
   }, [posts]);
+
+  const listedPosts = listDay ? postsByDay.get(toLocalDateInput(listDay)) ?? [] : [];
 
   const anyConnected = accounts.some(a => a.can_publish);
   const paused = accounts.filter(a => targetPlatforms.includes(a.platform) && !a.auto_publish);
@@ -591,24 +598,29 @@ export default function CalendarView({
 
         <div className="grid grid-cols-7 border-b border-[#141519]/[0.08]">
           {WEEK.map((day) => (
-            <div key={day} className="p-3 text-center text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
+            <div key={day} className="py-3 text-center text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
               {day}
             </div>
           ))}
         </div>
 
-        <div className="grid grid-cols-7">
+        <div className="@container grid grid-cols-7">
           {cells.map((day) => {
             const inMonth = day.getMonth() === cursor.getMonth();
             const isToday = day.toDateString() === today.toDateString();
             const key = toLocalDateInput(day);
             const dayPosts = postsByDay.get(key) || [];
+            const showDay = (event: React.MouseEvent<HTMLButtonElement>) => {
+              event.stopPropagation();
+              setListDay(day);
+              dayDialog.current?.showModal();
+            };
 
             return (
               <div
                 key={key}
                 onClick={() => openScheduleModal(day)}
-                className={`group min-h-24 border-b border-r border-[#141519]/[0.07] p-2 text-left align-top hover:bg-[#FAF8F3] sm:min-h-28 cursor-pointer transition ${
+                className={`group min-w-0 h-20 @min-[700px]:h-32 border-b border-r border-[#141519]/[0.07] p-0.5 @min-[700px]:p-2 text-left align-top hover:bg-[#FAF8F3] cursor-pointer transition ${
                   inMonth ? "text-[#323741]" : "text-[#A8AEB9]"
                 }`}
               >
@@ -620,13 +632,20 @@ export default function CalendarView({
                   >
                     {day.getDate()}
                   </span>
-                  <span className="opacity-0 group-hover:opacity-100 text-[10px] text-[#666E7D] transition">
+                  <span className="hidden @min-[700px]:block opacity-0 group-hover:opacity-100 text-[10px] text-[#666E7D] transition">
                     +
                   </span>
                 </div>
 
-                <div className="mt-1.5 space-y-1">
-                  {dayPosts.map((post) => {
+                {dayPosts.length > 0 && (
+                  <button type="button" onClick={showDay}
+                    aria-label={`View ${dayPosts.length} posts for ${day.toDateString()}`}
+                    className="mt-2 block w-full rounded bg-[#2546D8]/10 py-1 text-xs font-semibold text-[#2546D8] @min-[700px]:hidden">
+                    {dayPosts.length}
+                  </button>
+                )}
+                <div className="mt-1 hidden space-y-1 @min-[700px]:block">
+                  {dayPosts.slice(0, 2).map((post) => {
                     const timeStr = new Date(post.scheduled_at).toLocaleTimeString([], {
                       hour: "2-digit",
                       minute: "2-digit",
@@ -648,7 +667,8 @@ export default function CalendarView({
                           e.stopPropagation();
                           openPostDetail(post);
                         }}
-                        className={`flex w-full items-center gap-1.5 rounded border bg-[#F3EFE6] px-1.5 py-1 text-left text-[10px] font-medium text-[#141519] transition cursor-pointer ${
+                        title={post.title}
+                        className={`flex h-6 w-full items-center gap-1.5 rounded border bg-[#F3EFE6] px-1.5 py-1 text-left text-[10px] font-medium text-[#141519] transition cursor-pointer ${
                           justPlaced
                             ? "border-[#2546D8] ring-2 ring-[#2546D8]/40 animate-pulse"
                             : "border-[#141519]/10 hover:border-[#141519]/25"
@@ -656,16 +676,48 @@ export default function CalendarView({
                       >
                         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusDot}`} />
                         <span className="truncate flex-1 font-medium">{post.title}</span>
-                        <span className="text-[9px] text-[#666E7D] shrink-0">{timeStr}</span>
+                        <span className="text-[9px] whitespace-nowrap text-[#666E7D] shrink-0">{timeStr}</span>
                       </button>
                     );
                   })}
+                  {dayPosts.length > 2 && (
+                    <button type="button" onClick={showDay}
+                      aria-label={`View all ${dayPosts.length} posts for ${day.toDateString()}`}
+                      className="block h-5 w-full cursor-pointer rounded px-1 text-left text-[11px] font-semibold text-[#2546D8] hover:bg-[#2546D8]/10">
+                      +{dayPosts.length - 2} more
+                    </button>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
       </div>
+
+      <dialog ref={dayDialog} onClose={() => setListDay(null)} aria-labelledby="day-posts-title"
+        className="fixed inset-0 m-auto w-[min(92vw,28rem)] rounded-xl bg-white text-[#141519] shadow-xl backdrop:bg-black/30">
+        <div className="flex items-center justify-between border-b border-black/10 px-4 py-3">
+          <h2 id="day-posts-title" className="text-sm font-semibold">
+            {listDay?.toLocaleDateString(undefined, { dateStyle: "full" })} · {listedPosts.length}
+          </h2>
+          <button type="button" aria-label="Close day" onClick={() => dayDialog.current?.close()}
+            className="cursor-pointer rounded p-2 hover:bg-black/5"><X size={16} /></button>
+        </div>
+        <div className="max-h-[60dvh] overflow-y-auto overscroll-contain divide-y divide-black/5">
+          {listedPosts.map(post => (
+            <button key={post.id} type="button" onClick={() => {
+              dayDialog.current?.close();
+              openPostDetail(post);
+            }} className="flex w-full cursor-pointer items-baseline gap-3 px-4 py-3 text-left text-sm hover:bg-[#FAF8F3]">
+              <span className="shrink-0 text-xs tabular-nums text-[#4B5260]">
+                {new Date(post.scheduled_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              </span>
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{post.title}</span>
+              <span className="text-xs capitalize text-[#4B5260]">{post.status}</span>
+            </button>
+          ))}
+        </div>
+      </dialog>
 
       <p className="flex items-center gap-2 text-[11px] text-[#666E7D]">
         <Clock3 size={13} />
