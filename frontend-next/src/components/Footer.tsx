@@ -133,11 +133,13 @@ function ClipTimeline() {
     }
   };
 
-  const handlePointerEnd = (event?: PointerEvent<SVGSVGElement>) => {
+  const handlePointerEnd = () => {
     dragRef.current = null;
     // Pointer interaction should not leave a focus ring around the timeline.
-    // Keyboard focus still gets the visible focus-visible outline.
-    event?.currentTarget.blur();
+    // Blur the document's active element instead of the SVG (SVGElement
+    // focus/blur support differs across browsers).
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
   };
 
   const handleKeyDown = (e: KeyboardEvent<SVGSVGElement>) => {

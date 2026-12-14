@@ -114,6 +114,10 @@ export default function WaveformTimeline({
       <div
         ref={railRef}
         className="relative h-24 touch-none select-none overflow-hidden border-y border-white/[0.08] bg-[#08090C]"
+        onPointerUpCapture={() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) active.blur();
+        }}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           const rect = event.currentTarget.getBoundingClientRect();
