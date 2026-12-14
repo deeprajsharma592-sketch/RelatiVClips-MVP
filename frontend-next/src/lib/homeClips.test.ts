@@ -1,24 +1,23 @@
 import { expect, it } from "vitest";
-import { latestHomeBatch } from "./homeClips";
+import { HOME_DURATION, latestHomeBatch, restoreHomeBatch } from "./homeClips";
 import type { StoredProject } from "./projectStorage";
 
-function batch(taskId: string, createdAt: number, status: StoredProject["status"] = "ready"): StoredProject {
-  return { id: taskId, taskId, createdAt, status, title: "Video", expiresAt: Infinity,
-    clips: [{ clip_id: taskId }] as StoredProject["clips"] };
-}
+const project: StoredProject = { id: "one", taskId: "one", createdAt: 1, status: "ready",
+  title: "Video", expiresAt: Infinity, clips: [{ clip_id: "clip" }] as StoredProject["clips"] };
+const raw = JSON.stringify({ taskId: "one", expiresAt: 100 });
 
-it("restores only the latest completed batch from the signed-in Vault", () => {
-  const current = { ...batch("second", 2), folderTaskId: "first" };
-  const projects = [batch("other-user", 5), batch("first", 1), current, batch("failed", 4, "failed"),
-    batch("pending", 3, "processing"), { ...batch("empty", 6), clips: [] }];
-  const owned = new Set(["first", "second", "pending", "failed", "empty"]);
-  expect(latestHomeBatch(projects, owned, null)).toBe(current);
-  expect(latestHomeBatch(projects, new Set(), null)).toBeNull();
+it("restores only the marked batch without extending its deadline", () => {
+  const batch = restoreHomeBatch(raw, [], 99);
+  expect(latestHomeBatch([{ ...project, taskId: "two" }, project], batch)).toBe(project);
+  expect(restoreHomeBatch(raw, [project], 100)).toBeNull();
+  expect(restoreHomeBatch("one", [project], HOME_DURATION + 1)).toBeNull();
 });
 
-it("keeps a just-finished batch through reload before the Vault catches up", () => {
-  const projects = [batch("first", 1), batch("second", 2)];
-  expect(latestHomeBatch(projects, new Set(["first"]), "second")).toBe(projects[1]);
-  expect(latestHomeBatch(projects, new Set(), "second")).toBe(projects[1]);
-  expect(latestHomeBatch([], new Set(), "second")).toBeNull();
+it("never falls back to Vault clips after clearing or deleting a batch", () => {
+  for (const value of [null, "null", "invalid"]) {
+    expect(latestHomeBatch([project], restoreHomeBatch(value, [project], 10))).toBeNull();
+  }
+  const batch = restoreHomeBatch(raw, [], 10);
+  expect(latestHomeBatch([{ ...project, taskId: "other" }], batch)).toBeNull();
+  expect(latestHomeBatch([{ ...project, status: "processing" }], batch)).toBeNull();
 });

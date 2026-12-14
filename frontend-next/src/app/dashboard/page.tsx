@@ -48,7 +48,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
-import { latestHomeBatch } from "@/lib/homeClips";
+import { HOME_DURATION, latestHomeBatch, restoreHomeBatch, type HomeBatch } from "@/lib/homeClips";
 import { parseClipRatio } from "@/lib/clipSize";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
@@ -182,8 +182,20 @@ function DashboardContent() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const owner = user?.id;
   const homeKey = `relativ:home-batch:${owner}`;
-  const [vaultTaskIds, setVaultTaskIds] = useState<Set<string>>(() => new Set());
-  const [lastCompletedTaskId, setLastCompletedTaskId] = useState<string | null>(null);
+  const [homeBatch, setHomeBatch] = useState<HomeBatch | null>(null);
+  const [showSamples, setShowSamples] = useState(false);
+  const clearHome = React.useCallback(() => {
+    setHomeBatch(null);
+    setShowSamples(false);
+    try { localStorage.setItem(homeKey, "null"); } catch { /* Storage unavailable */ }
+  }, [homeKey]);
+
+  useEffect(() => {
+    if (!homeBatch) return;
+    const timer = window.setTimeout(() => setHomeBatch(null), Math.max(0, homeBatch.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [homeBatch]);
+
   const [uploadNotice, setUploadNotice] = useState("");
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -208,11 +220,23 @@ function DashboardContent() {
   const returningFromConnect = Boolean(user?.id && searchParams.get("connected"));
   useEffect(() => {
     let active = true;
-    setProjects(getStoredProjects());
-    try {
-      setLastCompletedTaskId(localStorage.getItem(homeKey));
-    } catch { /* The authenticated Vault can still restore Home. */ }
-    void syncVaultProjects(ids => { if (active) setVaultTaskIds(ids); }).then(async (synced) => {
+    const stored = getStoredProjects();
+    setProjects(stored);
+    const restore = () => {
+      let raw = null;
+      try { raw = localStorage.getItem(homeKey); } catch { /* Storage unavailable */ }
+      setHomeBatch(restoreHomeBatch(raw, stored, Date.now()));
+      setShowSamples(raw === null);
+    };
+    restore();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === homeKey) {
+        setProjects(getStoredProjects());
+        restore();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    void syncVaultProjects().then(async (synced) => {
       if (!active) return;
       setProjects(synced);
       const id = returningFromConnect && sessionStorage.getItem(draftKey);
@@ -231,6 +255,7 @@ function DashboardContent() {
     });
     return () => {
       active = false;
+      window.removeEventListener("storage", onStorage);
     };
   }, [draftKey, returningFromConnect, homeKey]);
 
@@ -286,6 +311,7 @@ function DashboardContent() {
       return;
     }
 
+    clearHome();
     setActiveTab("home");
     const videoIdMatch = urlParam ? urlParam.match(/(?:watch\?v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/i) : null;
     const initialYtId = videoIdMatch ? videoIdMatch[1] : null;
@@ -403,12 +429,13 @@ function DashboardContent() {
             setGenerationProgress(100);
             if (owner) void finishStudioUpload(owner, tid, status.clips.map(c => c.clip_id || ""), setUploadNotice);
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100);
-            setLastCompletedTaskId(tid);
-            try { localStorage.setItem(homeKey, tid); } catch { /* In-memory selection still works. */ }
+            const batch = { taskId: tid, expiresAt: Date.now() + HOME_DURATION };
+            setHomeBatch(batch);
+            try { localStorage.setItem(homeKey, JSON.stringify(batch)); } catch { /* In-memory selection still works. */ }
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
             window.setTimeout(() => {
-              void syncVaultProjects(setVaultTaskIds).then((synced) => setProjects(synced));
+              void syncVaultProjects().then((synced) => setProjects(synced));
             }, 3000);
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
@@ -529,7 +556,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, homeKey, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
+  }, [owner, homeKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 
   // Elapsed timer only — progress and the worst-case ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -547,10 +574,9 @@ function DashboardContent() {
   const folders = React.useMemo(() => groupFolders(projects), [projects]);
   const vaultProject = folders.find((project) => project.id === vaultProjectId);
 
-  const latestBatch = latestHomeBatch(projects, vaultTaskIds, lastCompletedTaskId);
-  const homeProject = activeProject?.clips.length && (isGenerating || activeProject.status === "ready")
-    ? activeProject
-    : latestBatch;
+  const homeProject = isGenerating
+    ? (activeProject?.clips.length ? activeProject : null)
+    : taskIdParam || urlParam ? null : latestHomeBatch(projects, homeBatch);
 
   // Real download handler
   const handleRequestDownload = (clip: Clip) => {
@@ -697,6 +723,7 @@ function DashboardContent() {
               {/* Studio Central Hero Intake Station */}
               <StudioHero
                 ref={heroRef}
+                onSourceSelected={clearHome}
                 isGenerating={isGenerating}
                 onStartProcess={(tid) => {
                   if (owner) armStudioUpload(owner, tid);
@@ -754,11 +781,11 @@ function DashboardContent() {
                 </div>
               )}
 
-              {generationSummary && homeProject === activeProject && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
+              {generationSummary && homeProject && homeProject === activeProject && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
               {homeProject && renderProjectClips(homeProject, false, isGenerating && homeProject === activeProject ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
-              {!isGenerating && !homeProject && (
+              {showSamples && !isGenerating && !homeProject && (
                 <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
                   <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl bg-linear-to-b from-[#9AB8FF] via-[#7566C2] to-[#202355] shadow-md">
                     <svg viewBox="0 0 54 96" className="absolute inset-0 size-full">

@@ -1,16 +1,26 @@
 import type { StoredProject } from "./projectStorage";
 
-// Keep batches separate here, even when the Vault groups them into one folder.
-export function latestHomeBatch(
-  projects: StoredProject[],
-  vaultTaskIds: ReadonlySet<string>,
-  lastCompletedTaskId: string | null,
-) {
-  let latest: StoredProject | null = null;
-  for (const project of projects) {
-    if (!project.taskId || project.status !== "ready" || !project.clips.length) continue;
-    if (project.taskId !== lastCompletedTaskId && !vaultTaskIds.has(project.taskId)) continue;
-    if (!latest || project.createdAt > latest.createdAt) latest = project;
+export const HOME_DURATION = 30 * 60 * 1000;
+export type HomeBatch = { taskId: string; expiresAt: number };
+
+export function restoreHomeBatch(raw: string | null, projects: StoredProject[], now: number): HomeBatch | null {
+  if (!raw) return null;
+  try {
+    const batch = JSON.parse(raw);
+    if (typeof batch?.taskId === "string" && Number.isFinite(batch.expiresAt) && batch.expiresAt > now) {
+      return batch;
+    }
+  } catch {
+    // Older versions saved only the task ID.
+    const project = projects.find(p => p.taskId === raw);
+    if (project && project.createdAt + HOME_DURATION > now) {
+      return { taskId: raw, expiresAt: project.createdAt + HOME_DURATION };
+    }
   }
-  return latest;
+  return null;
+}
+
+export function latestHomeBatch(projects: StoredProject[], batch: HomeBatch | null) {
+  if (!batch) return null;
+  return projects.find(p => p.taskId === batch.taskId && p.status === "ready" && p.clips.length) ?? null;
 }

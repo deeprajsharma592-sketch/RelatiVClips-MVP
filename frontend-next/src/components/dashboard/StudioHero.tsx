@@ -39,6 +39,7 @@ export interface StudioHeroHandle {
 
 interface StudioHeroProps {
   ref?: Ref<StudioHeroHandle>;
+  onSourceSelected?: () => void;
   onStartProcess?: (taskId: string, template?: string) => void;
   onSubmitUrl?: (url: string, config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
@@ -47,6 +48,7 @@ interface StudioHeroProps {
 
 export default function StudioHero({
   ref,
+  onSourceSelected,
   onStartProcess,
   onSubmitUrl,
   onOpenUpgrade,
@@ -83,6 +85,7 @@ export default function StudioHero({
       return;
     }
 
+    onSourceSelected?.();
     setInputText(normalized);
     setError(null);
     setIsConfigModalOpen(true);
@@ -102,6 +105,7 @@ export default function StudioHero({
     }
 
     setError(null);
+    onSourceSelected?.();
     setUploadStatus("Uploading footage to Studio...");
 
     try {
@@ -168,10 +172,12 @@ export default function StudioHero({
                     const pasted = event.clipboardData.getData("text");
                     if (!pasted) return;
                     event.preventDefault();
+                    if (normalizeYouTubeUrl(pasted.trim())) onSourceSelected?.();
                     setInputText(pasted.trim());
                     setError(null);
                   }}
                   onChange={(e) => {
+                    if (normalizeYouTubeUrl(e.target.value)) onSourceSelected?.();
                     setInputText(e.target.value);
                     if (error) setError(null);
                   }}
