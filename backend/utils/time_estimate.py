@@ -110,15 +110,15 @@ STAGE_WORST_CASE = {
 # 9-stage pipeline used by PIPELINE_VERSION=2 (local uploads + pool workers):
 # analyze, energy, hooks, surgical, transcribe, taste, faces, render, captions.
 STAGE_WORST_CASE_9 = {
-    1: (75.0, 1.6, 0.0),    # analyze source
-    2: (15.0, 0.5, 0.0),    # energy peaks
-    3: (30.0, 1.5, 0.0),    # hooks / moment candidates
-    4: (20.0, 1.0, 0.0),    # surgical extraction
-    5: (30.0, 3.2, 0.0),    # per-segment transcription
-    6: (25.0, 0.0, 12.0),   # taste / LLM selection
-    7: (20.0, 2.2, 0.0),    # face tracking
-    8: (70.0, 0.7, 70.0),   # render
-    9: (30.0, 0.5, 0.0),    # captions / finalize
+    1: (30.0, 1.6, 0.0),    # analyze source
+    2: (10.0, 0.5, 0.0),    # energy peaks
+    3: (15.0, 1.5, 0.0),    # hooks / moment candidates
+    4: (15.0, 1.0, 0.0),    # surgical extraction
+    5: (15.0, 3.2, 0.0),    # per-segment transcription
+    6: (15.0, 0.0, 12.0),   # taste / LLM selection
+    7: (15.0, 2.2, 0.0),    # face tracking
+    8: (60.0, 0.7, 60.0),   # render
+    9: (15.0, 0.5, 0.0),    # captions / finalize
 }
 
 RENDER_STEP = {6: 6, 9: 8}
@@ -141,7 +141,7 @@ def stage_budget_seconds(
         # Uploads render on CPU (ffmpeg + edit engine) and are markedly
         # slower per clip than URL jobs that can use the GPU path.
         if is_local:
-            fixed *= 1.6
+            fixed *= 1.8
         return fixed * n + per_min * d
     return fixed + per_min * d + per_clip * n
 

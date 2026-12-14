@@ -1,12 +1,15 @@
 // Worst-case processing budgets, mirroring backend/utils/time_estimate.py.
 // step: [fixed seconds, seconds per source minute, seconds per clip]
 const STAGE_WORST_CASE: Record<number, [number, number, number]> = {
-  1: [75, 1.6, 0], // fetch + captions/audio
-  2: [15, 0.5, 0], // audio analysis
-  3: [30, 3.2, 0], // transcript (whisper worst case)
-  4: [25, 0, 12], // LLM selection + critic
-  5: [20, 2.2, 0], // face tracking
-  6: [70, 0.7, 70], // render (per clip)
+  1: [30, 1.6, 0], // analyze source
+  2: [10, 0.5, 0], // energy peaks
+  3: [15, 1.5, 0], // hooks / moment candidates
+  4: [15, 1, 0], // surgical extraction
+  5: [15, 3.2, 0], // transcription (whisper worst case)
+  6: [15, 0, 12], // taste / LLM selection
+  7: [15, 2.2, 0], // face tracking
+  8: [60, 0.7, 60], // render (per clip)
+  9: [15, 0.5, 0], // captions / finalize
 };
 
 // Matches the backend default before the real source duration is known.
@@ -28,9 +31,9 @@ export function estimateInitialGenerationSeconds(
       ? Math.min(90, sourceDurationS / 60)
       : DEFAULT_SOURCE_MINUTES;
   let total = 0;
-  for (let step = 1; step <= 6; step++) {
+  for (let step = 1; step <= 9; step++) {
     const [fixed, perMinute, perClip] = STAGE_WORST_CASE[step];
-    total += step === 6
+    total += step === 8
       ? fixed * n + perMinute * minutes
       : fixed + perMinute * minutes + perClip * n;
   }
