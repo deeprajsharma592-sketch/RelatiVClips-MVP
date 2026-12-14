@@ -235,7 +235,8 @@ class TaskStore:
             # fix); legacy local tasks store wall-clock time. Pick per row so
             # elapsed never goes negative.
             now = datetime.utcnow() if getattr(task, "worker_pool", None) else datetime.now()
-            elapsed_seconds = max(0, int((now - task.created_at).total_seconds())) if task.created_at else 0
+            end = getattr(task, "updated_at", None) if task.status in (TaskStatus.COMPLETE, TaskStatus.FAILED) else None
+            elapsed_seconds = max(0, int(((end or now) - task.created_at).total_seconds())) if task.created_at else 0
 
             from .time_estimate import compute_buffered_time_estimate
             from .config import OUTPUTS_DIR
