@@ -128,6 +128,45 @@ source. Do not force a weak fit just to remove a placeholder.
 | Real estate | walkthrough / neighborhood / agent | `CVh_dWt0KW0` (house) | Weak | Previews currently 404 and the content is entertainment, not a listing walkthrough. Source an agent walkthrough. |
 | Church | message / testimony / youth night | none | None | Source a church/service VOD with permission. |
 
+### Curation queue — sourced via Monid YouTube API (2026-12-14)
+
+Candidates below were found with YouTube search (`litescrape /youtube/search`,
+$0.00015/call) and verified public with video details (`everyinfra
+/youtube/video`, $0.0006/call). Total Monid spend: ~$0.02. Every pick matches
+the curation bar used for the shipped pages: recognizable channel, strong
+on-camera energy, full-bleed vertical potential.
+
+**Next step for each:** run the RelatiV pipeline (download → transcribe →
+render 9:16 previews + thumbnails → upload to `media.relativclips.com/demo/<id>/`
+→ add `demoClips.json` entries → wire `useCases.ts`). Clip selection from the
+generated cuts stays a taste call.
+
+| Page / slot | Video | Channel | Duration |
+|---|---|---|---|
+| **Real estate** · luxury walkthrough | [`s1Zt8lA8c7E`](https://www.youtube.com/watch?v=s1Zt8lA8c7E) — $10,980,000 Oceanfront Estate, West Vancouver | EV Exclusive | 10:33 |
+| **Real estate** · second walkthrough | [`3dQtXFN52uQ`](https://www.youtube.com/watch?v=3dQtXFN52uQ) — Ultra-luxury tropical villa, Al Barari Dubai | Luxe List | 16:51 |
+| **Real estate** · agent introduction | [`VT-j1HDo5gE`](https://www.youtube.com/watch?v=VT-j1HDo5gE) — Day in the Life of a Multi-Million Dollar Producing Realtor | Nicole Handy | 22:30 |
+| **Church** · Sunday message | [`_w_bjzQ3yV0`](https://www.youtube.com/watch?v=_w_bjzQ3yV0) — Before God Sends You, He'll Interrupt You | Sarah Jakes Roberts | 24:59 |
+| **Church** · testimony | [`zXlJOtD3EzE`](https://www.youtube.com/watch?v=zXlJOtD3EzE) — Brian Head Welch (KORN) Testimony | Praise on TBN | 5:48 |
+| **Church** · second message | [`HHRllMZKmlc`](https://www.youtube.com/watch?v=HHRllMZKmlc) — God Can Restore Your Circumstances | Priscilla Shirer | 46:20 |
+| **E-commerce** · product demo | [`Dlbv8VVBgnM`](https://www.youtube.com/watch?v=Dlbv8VVBgnM) — Ultimate Nintendo Switch 2 Unboxing | — | 14:31 |
+| **E-commerce** · UGC-style review | [`-BwUyTrU9fo`](https://www.youtube.com/watch?v=-BwUyTrU9fo) — I Spent $40,000 to Unbox a Sealed Original iPhone | — | 13:24 |
+| **E-commerce** · third slot | [`XBoOL5cuuTk`](https://www.youtube.com/watch?v=XBoOL5cuuTk) — Unboxing My ₹13 Lakh DESK Setup from Apple | — | 15:49 |
+| **Advertisers** · founder story | [`MpftE7RwQnM`](https://www.youtube.com/watch?v=MpftE7RwQnM) — How I Started The UK's Fastest Growing Company: My Gymshark Story | Ben Francis | 13:46 |
+| **Advertisers** · brand story | [`iXjhNZlqexs`](https://www.youtube.com/watch?v=iXjhNZlqexs) — How Liquid Death's Founder Started A $700 Million Water Brand | CNBC Make It | 10:22 |
+| **Advertisers** · third slot | [`CQzvxR2i-3s`](https://www.youtube.com/watch?v=CQzvxR2i-3s) — We Built Olipop: A $20 Million A Month Soda Company In 5 Years | CNBC Make It | 10:50 |
+| **Agencies** · agency tour | [`4IOAbfXuv9s`](https://www.youtube.com/watch?v=4IOAbfXuv9s) — Tour a Creative Agency: The Futur HQ w/ Chris Do | Butler Branding | 7:14 |
+| **Agencies** · agency growth story | [`heeFzmAodTw`](https://www.youtube.com/watch?v=heeFzmAodTw) — INSIDE My 15 Lakh/Month Marketing Agency | Ishan Sharma | 14:04 |
+| **Agencies** · client campaign BTS | [`NbDmqCxRMsU`](https://www.youtube.com/watch?v=NbDmqCxRMsU) — Behind The Scenes: Marketing Campaign for Sweetberry | Sean Azari | 4:42 |
+| **Marketers** · webinar-style breakdown | [`UlfniLzuwa0`](https://www.youtube.com/watch?v=UlfniLzuwa0) — The Only Marketing Strategy That Is Working In 2026 | Neil Patel | 9:10 |
+| **Marketers** · second breakdown | [`1cwwF9ILYSA`](https://www.youtube.com/watch?v=1cwwF9ILYSA) — Marketing & Sales Strategy for Service Based Business | Adam Erhart | 10:25 |
+| **Marketers** · third slot | [`hXPALnu3Y6I`](https://www.youtube.com/watch?v=hXPALnu3Y6I) — The 8 Trends I'm Betting My Entire Marketing Strategy On in 2026 | Neil Patel | 15:20 |
+
+Backups: `7v4RulDkr-o` ($85M NY Townhouse, 19:46), `hlU2X4hZu3c` (26-year-old
+agent day-in-the-life, 13:40), `VCHTtCZ34Yo` (Marriage Restoration Testimony,
+6:53), `tQL5OtuEYl4` (agency office tour, 8:35), `ctecjI3lKkY` (Kris Vallotton
+sermon, 1:06:04).
+
 ### Curation order
 
 1. **Podcasters solo slot** — source one solo-host podcast episode.
