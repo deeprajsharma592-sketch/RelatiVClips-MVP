@@ -204,8 +204,12 @@ class TaskStore:
                 from sqlalchemy import func, select, tuple_
                 from ..database.models import TaskModel
 
+                # Count the running job too: "position 1" is only honest when
+                # nothing ahead is being processed. Including `processing`
+                # keeps the queue wait from claiming zero jobs ahead.
                 position = await session.scalar(select(func.count()).select_from(TaskModel).where(
-                    TaskModel.worker_pool == task.worker_pool, TaskModel.status == "queued",
+                    TaskModel.worker_pool == task.worker_pool,
+                    TaskModel.status.in_(("queued", "processing")),
                     tuple_(TaskModel.created_at, TaskModel.task_id) <= tuple_(task.created_at, task.task_id),
                 ))
             serialized_clips = []

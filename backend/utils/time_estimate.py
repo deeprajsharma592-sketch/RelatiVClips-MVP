@@ -266,10 +266,12 @@ def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[in
         remaining = max(remaining, stage_remaining, MIN_ESTIMATE_SECONDS)
     estimated_total = max(estimated_total, stage_total, elapsed + remaining)
 
-    # ── queue: position × pessimistic per-job budget ───────────────────────
+    # ── queue: jobs ahead × pessimistic per-job budget + this job ──────────
     if status == "queued":
-        position = int(task.get("position") or 1)
-        remaining = float(position * (420 + 70 * requested))
+        position = int(task.get("position") or 1)  # 1 = first in line
+        jobs_ahead = max(0, position - 1)
+        per_job = 600.0 + 60.0 * requested
+        remaining = jobs_ahead * per_job + stage_total
         estimated_total = elapsed + remaining
 
     # ── hold the displayed number steady ───────────────────────────────────

@@ -99,3 +99,10 @@ def test_local_upload_gets_a_longer_render_bound():
     remote, _ = compute_buffered_time_estimate(dict(base), 120)
     local, _ = compute_buffered_time_estimate({**base, "is_local": True}, 120)
     assert local > remote
+
+
+def test_first_in_queue_counts_no_jobs_ahead():
+    task = {"task_id": "q1", "status": "queued", "position": 1, "clips_requested": 2}
+    remaining, total = compute_buffered_time_estimate(task, 0)
+    assert 300 <= remaining <= 700  # own worst-case budget, not an extra job
+    assert total >= remaining
