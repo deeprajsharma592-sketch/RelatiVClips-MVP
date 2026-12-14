@@ -41,10 +41,29 @@ describe("use-case demo references", () => {
     expect(views.every((demo) => demo.clipCount > 0)).toBe(true);
   });
 
-  it("leaves other pages on a safe placeholder path until they are curated", () => {
-    const creators = getUseCase("creators");
-    expect(creators).toBeDefined();
-    if (!creators) return;
-    expect(resolveUseCaseDemos(creators.demos).every((demo) => demo.isPlaceholder)).toBe(true);
+  it("publishes three real, unique clips on creators and livestreamers", () => {
+    for (const slug of ["creators", "livestreamers"] as const) {
+      const useCase = getUseCase(slug);
+      expect(useCase, slug).toBeDefined();
+      if (!useCase) continue;
+
+      const views = resolveUseCaseDemos(useCase.demos);
+      expect(views, slug).toHaveLength(3);
+      expect(views.every((demo) => !demo.isPlaceholder), slug).toBe(true);
+      expect(new Set(views.map((demo) => demo.key)).size, slug).toBe(3);
+      expect(views.every((demo) => demo.clipCount > 0), slug).toBe(true);
+    }
+  });
+
+  it("leaves uncurated pages on a safe placeholder path until they are filled", () => {
+    for (const slug of ["podcasters", "church"] as const) {
+      const useCase = getUseCase(slug);
+      expect(useCase, slug).toBeDefined();
+      if (!useCase) continue;
+      expect(
+        resolveUseCaseDemos(useCase.demos).every((demo) => demo.isPlaceholder),
+        slug,
+      ).toBe(true);
+    }
   });
 });

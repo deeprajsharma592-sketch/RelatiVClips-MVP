@@ -131,25 +131,22 @@ export const USE_CASES: UseCase[] = [
     sourceNote: "YouTube links and direct uploads. Works best with a single long-form video.",
     demoTitle: "Long uploads, already cut.",
     demoCopy:
-      "Demo slots for creator VODs. Real examples will land here; until then these show the shape of the page.",
+      "Real cuts from the demo library — a founder breakdown, a video essay and an AI explainer, already framed and captioned for the feed. Open any card to watch the vertical preview.",
     demos: [
       {
-        title: "Weekly long-form upload",
-        source: "Creator VOD · 24 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[0],
+        tag: "Founder breakdown",
+        sourceId: "tjfaAsbaayc",
+        clipId: "tjfaAsbaayc_2_639s",
       },
       {
-        title: "Talking-head deep dive",
-        source: "Creator VOD · 38 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[1],
+        tag: "Video essay",
+        sourceId: "QGIY1frbVik",
+        clipId: "QGIY1frbVik_2_1221s",
       },
       {
-        title: "Collab interview",
-        source: "Creator VOD · 52 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[2],
+        tag: "AI explainer",
+        sourceId: "xWk9MP4ed-4",
+        clipId: "xWk9MP4ed-4_3_294s",
       },
     ],
     article: {
@@ -299,25 +296,22 @@ export const USE_CASES: UseCase[] = [
       "Works best with a 30–90 minute highlight block, depending on plan. Longer VODs should be trimmed to the segment you want clipped.",
     demoTitle: "Stream highlights, cut for the feed.",
     demoCopy:
-      "Placeholder stream VOD slots. Real streamer demos will land here; these cards show the final layout.",
+      "Real cuts from the demo library — a ranked grind, a sub-milestone stream and an IRL stream, already framed and captioned for the feed. Open any card to watch the vertical preview.",
     demos: [
       {
-        title: "Late-night ranked session",
-        source: "Stream VOD · 60 min segment",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[0],
+        tag: "Ranked session",
+        sourceId: "EXbbK6FqAk8",
+        clipId: "EXbbK6FqAk8_2_739s",
       },
       {
-        title: "Chat-driven reaction",
-        source: "Stream VOD · 74 min segment",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[1],
+        tag: "Sub-milestone stream",
+        sourceId: "AhP7zqoNbe8",
+        clipId: "AhP7zqoNbe8_2_156s",
       },
       {
-        title: "Guest co-stream",
-        source: "Stream VOD · 88 min segment",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[2],
+        tag: "IRL stream",
+        sourceId: "psF4pveajSI",
+        clipId: "psF4pveajSI_1_2429s",
       },
     ],
     article: {
