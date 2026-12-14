@@ -1,15 +1,6 @@
-<svg viewBox="0 0 490 490" fill="none" xmlns="http://www.w3.org/2000/svg" width="490" height="490">
-  <rect width="490" height="490" rx="108" fill="#1C1C1E"/>
-  <path d="M245 24.5C123.223 24.5 24.5 123.223 24.5 245s98.723 220.5 220.5 220.5 220.5-98.723 220.5-220.5S366.777 24.5 245 24.5Z" stroke="#34D399" stroke-opacity="0.25" stroke-width="30.625"/>
-  <g stroke="#34D399" stroke-width="24.5" stroke-linecap="round">
-    <path d="M245 98v73.5"/>
-    <path d="M392 245h-73.5"/>
-    <path d="M245 392v-73.5"/>
-    <path d="M98 245h73.5"/>
-    <path d="m348.941 141.059-51.965 51.965"/>
-    <path d="m348.941 348.941-51.965-51.965"/>
-    <path d="m141.059 348.941 51.965-51.965"/>
-    <path d="m141.059 141.059 51.965 51.965"/>
-  </g>
-  <circle cx="245" cy="245" r="49" fill="#34D399"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="4096" viewBox="90 90 844 844">
+<title>RelatiV play mark</title>
+<g stroke="#241C1D" stroke-width="27" stroke-linejoin="round">
+<path fill="#fff" d="M151 785V260C151 182 213 121 291 121H580C746 121 873 245 873 411C873 517 826 591 747 646Q724 662 738 686L867 894H641C593 894 562 870 532 824C511 791 482 775 447 775C406 775 376 795 351 836C325 880 296 903 251 903C190 903 151 858 151 785Z"/>
+<path fill="#BA3935" d="M387 385C387 352 418 336 447 352L593 435C623 452 623 487 593 504L447 587C418 603 387 587 387 554Z"/>
+</g></svg>

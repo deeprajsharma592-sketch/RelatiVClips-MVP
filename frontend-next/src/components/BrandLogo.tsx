@@ -11,7 +11,7 @@ interface BrandLogoProps {
 }
 
 /**
- * RelatiV's "Keep" mark paired with the supplied geometric wordmark.
+ * RelatiV's outlined R mark paired with the supplied geometric wordmark.
  *
  * The lockup is rendered as a self-contained SVG so the wordmark keeps its
  * exact letterforms instead of being retyped in a fallback font.

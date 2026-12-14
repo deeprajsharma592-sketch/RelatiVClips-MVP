@@ -129,6 +129,10 @@ Notes:
 
 ## Current product facts
 
+- **Brand:** The approved static R with a dark outline and red play button lives in
+  `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
+  browser icons, Studio icons and press downloads in sync with this artwork.
+
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
   400 starter credits. Pricing constants live in
   `backend/services/entitlements.py` — do not duplicate them in new UI without a

@@ -5,8 +5,9 @@
  * Public page (no auth) so journalists / partners can grab what they need.
  */
 
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Download, Copy, Check } from "lucide-react";
+import { ArrowRight, Download } from "lucide-react";
 import { Metadata } from "next";
 import PressCopyButton from "./PressCopyButton";
 
@@ -40,8 +41,10 @@ const FONTS = [
 ];
 
 const ASSETS = [
-  { name: "Favicon", desc: "SVG, 64×64, 180×180", file: "/icon.svg", type: "image/svg+xml" },
-  { name: "Apple touch icon", desc: "SVG, 180×180", file: "/apple-icon.svg", type: "image/svg+xml" },
+  { name: "RelatiV mark", desc: "Scalable SVG", file: "/brand/relativ-mark.svg", type: "image/svg+xml" },
+  { name: "RelatiV mark · 4K", desc: "WebP, 4096×4096", file: "/relativ-logo.webp", type: "image/webp" },
+  { name: "Favicon", desc: "Scalable SVG", file: "/icon.svg", type: "image/svg+xml" },
+  { name: "Apple touch icon", desc: "PNG, 180×180", file: "/apple-icon.png", type: "image/png" },
   { name: "Open Graph (Facebook / LinkedIn)", desc: "PNG, 1200×630", file: "/og-image.png", type: "image/png" },
   { name: "Twitter card", desc: "PNG, 1200×675", file: "/twitter-card.png", type: "image/png" },
 ];
@@ -92,51 +95,21 @@ export default function PressPage() {
           </div>
 
           <div className="grid md:grid-cols-3 gap-5">
-            {/* Default — full color */}
-            <div className="glass-panel p-10 flex flex-col items-center justify-center min-h-[220px]">
-              <div
-                className="w-20 h-20 rounded-2xl flex items-center justify-center"
-                style={{
-                  background: "var(--gradient-sunset)",
-                  boxShadow: "0 8px 24px rgba(217, 70, 239, 0.30)",
-                }}
-              >
-                <span className="font-display text-4xl font-bold text-text-primary">R</span>
+            {(["light", "dark"] as const).map(mode => (
+              <div key={mode} className={`flex min-h-[220px] flex-col items-center justify-center rounded-[var(--radius-xl)] p-8 ${mode === "dark" ? "bg-[#1A1814] text-white" : "bg-white text-[#141519]"}`}>
+                <Image src={`/brand/relativ-logo-${mode}.svg`} width={240} height={45} alt="RelatiV" unoptimized />
+                <a href={`/brand/relativ-logo-${mode}.svg`} download className="mt-5 text-xs underline underline-offset-4">
+                  Download SVG for {mode} backgrounds
+                </a>
               </div>
-              <p className="mt-5 font-display text-2xl font-semibold tracking-tight" style={{ color: "var(--color-text-primary)" }}>
-                Relati<span className="text-gradient-sunset">V</span>
-              </p>
-              <p className="mt-1 text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Default</p>
-            </div>
-
-            {/* Dark */}
-            <div className="p-10 flex flex-col items-center justify-center min-h-[220px] rounded-[var(--radius-xl)]" style={{ background: "#1A1814" }}>
-              <div
-                className="w-20 h-20 rounded-2xl flex items-center justify-center"
-                style={{ background: "var(--gradient-sunset)", boxShadow: "0 8px 24px rgba(217, 70, 239, 0.40)" }}
-              >
-                <span className="font-display text-4xl font-bold text-text-primary">R</span>
-              </div>
-              <p className="mt-5 font-display text-2xl font-semibold tracking-tight text-text-primary">
-                Relati<span style={{ background: "linear-gradient(135deg, #FB7185 0%, #D946EF 50%, #8B5CF6 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", color: "transparent" }}>V</span>
-              </p>
-              <p className="mt-1 text-[11px] font-mono uppercase tracking-wider" style={{ color: "#8B8472" }}>On dark</p>
-            </div>
-
-            {/* Mono / favicon size */}
+            ))}
             <div className="glass-card p-10 flex flex-col items-center justify-center min-h-[220px]">
               <div className="flex items-end gap-3">
-                <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ background: "var(--gradient-sunset)" }}>
-                  <span className="font-display text-2xl font-bold text-text-primary">R</span>
-                </div>
-                <div className="w-8 h-8 rounded-md flex items-center justify-center" style={{ background: "var(--gradient-sunset)" }}>
-                  <span className="font-display text-base font-bold text-text-primary">R</span>
-                </div>
-                <div className="w-5 h-5 rounded flex items-center justify-center" style={{ background: "var(--gradient-sunset)" }}>
-                  <span className="font-display text-[10px] font-bold text-text-primary">R</span>
-                </div>
+                {[64, 32, 16].map(size => (
+                  <Image key={size} src="/icon.svg" width={size} height={size} alt="" unoptimized />
+                ))}
               </div>
-              <p className="mt-5 text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Scales 16 → 180px</p>
+              <p className="mt-5 text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>16, 32 and 64 px</p>
             </div>
           </div>
         </div>
