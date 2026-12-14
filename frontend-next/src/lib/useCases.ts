@@ -214,24 +214,22 @@ export const USE_CASES: UseCase[] = [
     sourceNote: "YouTube links and direct uploads. Episode source limits follow your plan.",
     demoTitle: "Episodes that travel well.",
     demoCopy:
-      "Placeholder episode slots. Real podcast demos will replace these cards; the layout is ready.",
+      "Real cuts from the demo library — a two-person interview and a celebrity panel, already framed and captioned for the feed. A solo-episode example is being sourced for the third slot.",
     demos: [
       {
-        title: "Two-person interview",
-        source: "Podcast VOD · 78 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[0],
+        tag: "Two-person interview",
+        sourceId: "xGoQcOIONVs",
+        clipId: "xGoQcOIONVs_1_600s",
+      },
+      {
+        tag: "Panel conversation",
+        sourceId: "NQ6gWHMvna8",
+        clipId: "NQ6gWHMvna8_2_401s",
       },
       {
         title: "Solo deep dive",
         source: "Podcast VOD · 42 min",
-        tag: "Demo VOD",
-        gradient: GRADIENTS[1],
-      },
-      {
-        title: "Panel conversation",
-        source: "Podcast VOD · 94 min",
-        tag: "Demo VOD",
+        tag: "Solo deep dive",
         gradient: GRADIENTS[2],
       },
     ],

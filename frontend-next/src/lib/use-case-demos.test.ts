@@ -55,8 +55,22 @@ describe("use-case demo references", () => {
     }
   });
 
+  it("publishes two real clips plus one honest placeholder on podcasters", () => {
+    const useCase = getUseCase("podcasters");
+    expect(useCase).toBeDefined();
+    if (!useCase) return;
+
+    const views = resolveUseCaseDemos(useCase.demos);
+    expect(views).toHaveLength(3);
+    expect(views.filter((demo) => !demo.isPlaceholder)).toHaveLength(2);
+    expect(views.filter((demo) => demo.isPlaceholder)).toHaveLength(1);
+    expect(views[0].sourceId).toBe("xGoQcOIONVs");
+    expect(views[1].sourceId).toBe("NQ6gWHMvna8");
+    expect(views[2].isPlaceholder).toBe(true);
+  });
+
   it("leaves uncurated pages on a safe placeholder path until they are filled", () => {
-    for (const slug of ["podcasters", "church"] as const) {
+    for (const slug of ["church", "ecommerce"] as const) {
       const useCase = getUseCase(slug);
       expect(useCase, slug).toBeDefined();
       if (!useCase) continue;

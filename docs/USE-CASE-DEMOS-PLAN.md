@@ -99,6 +99,17 @@ rejected for the blurred-bar treatment). Chromium CDP on the local production
 build confirmed 3 cards, hover preview (`readyState 4`), modal playback,
 `/demos/<sourceId>` links, Escape close and focus restore on both pages.
 
+### Also shipped: podcasters — 2 real + 1 honest placeholder (commit pending)
+
+| Slot | Source | Clip | Duration |
+|---|---|---|---|
+| 01 · Two-person interview | Joe & Matt Walsh Go Back and Forth on the Moon Landing Conspiracy · 14:54 | `xGoQcOIONVs_1_600s` — “Alone in the Universe” | 1:13 |
+| 02 · Panel conversation | INDIA'S GOT LATENT S2 Bonus EP 4 · 34:09 | `NQ6gWHMvna8_2_401s` — “Praneet More's Insane Fitness Flex” | 1:15 |
+| 03 · Solo deep dive | — | Placeholder gradient card, honestly labelled “Coming soon” | — |
+
+A third podcast source is needed to fill the solo slot; shipping a forced
+mismatch was rejected. The page copy states the third example is being sourced.
+
 ## Page-by-page fit
 
 The existing library can cover some pages immediately. Others need a new
@@ -108,7 +119,7 @@ source. Do not force a weak fit just to remove a placeholder.
 |---|---|---|---|---|
 | **Media & entertainment** | episode / interview / BTS | `E9P8rXGnzHc`, `NQ6gWHMvna8`, `bASwlpgUBR8` | Strong | **Shipped** |
 | **Creators** | founder / essay / explainer | `tjfaAsbaayc`, `QGIY1frbVik`, `xWk9MP4ed-4` | Strong | **Shipped** |
-| Podcasters | two-person / solo / panel | `NQ6gWHMvna8`, `xGoQcOIONVs` | Partial | Use 2 real clips + 1 placeholder, or source a third podcast. |
+| **Podcasters** | two-person / panel / solo | `xGoQcOIONVs`, `NQ6gWHMvna8` | Partial | **Shipped — 2 real + 1 honest placeholder**; source a third podcast for the solo slot. |
 | **Livestreamers** | ranked / milestone / IRL | `EXbbK6FqAk8`, `AhP7zqoNbe8`, `psF4pveajSI` | Strong | **Shipped** |
 | Marketers | webinar / launch / customer story | `xWk9MP4ed-4`, `tjfaAsbaayc`, `QGIY1frbVik` | Partial | These are essays/creator videos, not campaign assets; source a real launch/webinar if possible. |
 | Advertisers | founder / product / testimonial | `tjfaAsbaayc`, `mIq16gw7kQ4` | Weak | Needs brand/agency source footage with usage rights. |
@@ -119,13 +130,14 @@ source. Do not force a weak fit just to remove a placeholder.
 
 ### Curation order
 
-1. **Podcasters** — two real sources; decide whether to add a third source or
-   ship 2 real + 1 honest placeholder.
-2. **E-commerce** — use the Nettspend Vans drop as a BTS/drop clip; add two
-   permissioned product clips later.
-3. Leave church, real estate, advertiser and agency placeholders until the right
-   footage exists. A good page with two real cards and one honest “coming soon”
-   beats three forced mismatches.
+1. **Podcasters solo slot** — source one solo-host podcast episode.
+2. **E-commerce** — the Nettspend Vans drop is already used on media &
+   entertainment and its alternate clip (`bASwlpgUBR8_2_252s`) has a broken
+   oversized caption overlay on the thumbnail; source a real product demo and a
+   UGC review instead.
+3. Leave church, real estate, advertiser, agency and marketer placeholders until
+   the right footage exists. A good page with two real cards and one honest
+   “coming soon” beats three forced mismatches.
 
 ## QA
 
