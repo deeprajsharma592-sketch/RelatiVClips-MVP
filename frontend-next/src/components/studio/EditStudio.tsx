@@ -453,12 +453,6 @@ export default function EditStudio({
     [feed.layerStatus, isDemo, liveDoc],
   );
 
-  const editSource = isDemo
-    ? "edit.json · demo"
-    : feed.serverDoc
-      ? "edit.json · server"
-      : "edit.json · local draft";
-
   const transport = isDemo ? "offline" : feed.transport;
   const warnings = feed.warnings;
 
@@ -478,18 +472,6 @@ export default function EditStudio({
               <h1 className="truncate text-sm font-semibold sm:text-base">
                 {clip.viral_title || `Clip ${clip.clip_id}`}
               </h1>
-              <span className="rounded border border-amber-300/25 bg-amber-300/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-amber-200">
-                preview = edit.json
-              </span>
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[9px] uppercase tracking-[0.14em] text-[#71737B]">
-              <span>{editSource}</span>
-              <span aria-hidden>·</span>
-              <span>{effectiveDuration.toFixed(2)}s</span>
-              <span aria-hidden>·</span>
-              <span>{displayDoc?.fps || 30} fps</span>
-              <span aria-hidden>·</span>
-              <span>{displayDoc?.size?.join("×") || "1080×1920"}</span>
             </div>
           </div>
           <div className="hidden items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 sm:flex">
@@ -512,10 +494,6 @@ export default function EditStudio({
               AI Layers
             </button>
           </div>
-          <span className="hidden items-center gap-1.5 rounded-md border border-white/10 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#8B8D95] md:flex">
-            <Signal className="size-3 text-emerald-400" />
-            {transportLabel(transport)}
-          </span>
           <button
             type="button"
             onClick={handleExport}
