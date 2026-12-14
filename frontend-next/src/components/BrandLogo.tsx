@@ -21,14 +21,14 @@ export default function BrandLogo({
   className = "drop-shadow-[0_1px_1px_rgba(20,21,25,0.18)]",
   onDark = false,
 }: BrandLogoProps) {
-  const height = Math.max(15, Math.round(iconWidth * 0.79));
+  const height = Math.max(15, Math.round(iconWidth * 1.04));
   return (
     <span className={`inline-flex items-center ${className}`}>
       <Image
         src={onDark ? "/brand/relativ-logo-dark.svg" : "/brand/relativ-logo-light.svg"}
         alt="RelatiV"
-        width={664}
-        height={156}
+        width={710}
+        height={206}
         unoptimized
         style={{ height, width: "auto" }}
         className="block"
