@@ -16,7 +16,7 @@ import {
   LifeBuoy,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
-import { submitSupportMessage, SUPPORT_EMAIL } from "@/lib/supportContact";
+import { supportDraft, SupportDeliveryError, submitSupportMessage, SUPPORT_EMAIL } from "@/lib/supportContact";
 
 const CATEGORIES = [
   "Video Processing / Stuck Job",
@@ -57,6 +57,7 @@ export default function HelpCenterPage() {
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [ticketId, setTicketId] = useState<string | null>(null);
+  const [showDraft, setShowDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
@@ -73,6 +74,7 @@ export default function HelpCenterPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    setShowDraft(false);
     const trimmedEmail = email.trim();
     const trimmedSubject = subject.trim();
     const trimmedDesc = description.trim();
@@ -95,6 +97,7 @@ export default function HelpCenterPage() {
       setSubject("");
       setDescription("");
     } catch (err) {
+      setShowDraft(err instanceof SupportDeliveryError);
       setError(err instanceof Error ? err.message : "Could not submit ticket.");
     } finally {
       setSubmitting(false);
@@ -167,9 +170,17 @@ export default function HelpCenterPage() {
               ) : (
                 <form onSubmit={handleSubmit} className="mt-6 space-y-5">
                   {error && (
-                    <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200">
+                    <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-800">
                       <AlertCircle size={15} className="mt-0.5 shrink-0 text-rose-400" />
-                      <span>{error}</span>
+                      <span role="alert">
+                        {error}
+                        {showDraft && (
+                          <a href={supportDraft({ email, subject: `[${category} · ${priority}] ${subject}`, message: description })}
+                            className="mt-2 block font-semibold underline underline-offset-4">
+                            Open email draft
+                          </a>
+                        )}
+                      </span>
                     </div>
                   )}
 

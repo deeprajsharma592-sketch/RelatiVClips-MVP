@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { submitSupportMessage } from "./supportContact";
+import { submitSupportMessage, supportDraft, SupportDeliveryError } from "./supportContact";
 
 const inquiry = { email: "visitor@example.test", subject: "Clip Credits Request", message: "How do I request credits?" };
 
@@ -23,4 +23,13 @@ it("rejects a missing confirmation and explains rate limits", async () => {
     .mockResolvedValueOnce(new Response(null, { status: 429 })));
   await expect(submitSupportMessage(inquiry)).rejects.toThrow("confirm delivery");
   await expect(submitSupportMessage(inquiry)).rejects.toThrow("Too many");
+});
+
+it("offers an email draft for the legacy production acknowledgment", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ok: true, message: "Message received." })));
+  await expect(submitSupportMessage(inquiry)).rejects.toBeInstanceOf(SupportDeliveryError);
+  const draft = new URL(supportDraft({ ...inquiry, message: "One & two\n#3 + 4?" }));
+  expect(draft.pathname).toBe("support@tryrelativ.com");
+  expect(draft.searchParams.get("subject")).toBe(inquiry.subject);
+  expect(draft.searchParams.get("body")).toContain("One & two\n#3 + 4?");
 });

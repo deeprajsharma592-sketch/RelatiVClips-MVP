@@ -4,6 +4,13 @@ export const SUPPORT_EMAIL = "support@tryrelativ.com";
 
 type Inquiry = { email: string; subject: string; message: string };
 
+export function supportDraft({ email, subject, message }: Inquiry) {
+  const body = `Reply to: ${email.trim()}\r\n\r\n${message.trim()}`;
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject.trim())}&body=${encodeURIComponent(body)}`;
+}
+
+export class SupportDeliveryError extends Error {}
+
 export async function submitSupportMessage(inquiry: Inquiry): Promise<string> {
   const failure = `Couldn’t confirm delivery. Your message is still here. Please email ${SUPPORT_EMAIL} directly.`;
   if (inquiry.email.length > 200 || inquiry.subject.length > 200 || inquiry.message.length > 4000) {
@@ -19,12 +26,16 @@ export async function submitSupportMessage(inquiry: Inquiry): Promise<string> {
 
   if (response?.status === 429) throw new Error("Too many messages. Please try again in a minute.");
   if (response?.status === 422) throw new Error("Please check your email, subject and message.");
-  if (!response?.ok) throw new Error(failure);
+  if (!response?.ok) throw new SupportDeliveryError(failure);
 
   const receipt = await response.json().catch(() => null);
-  if (receipt?.ok !== true || typeof receipt.id !== "string" || !receipt.id) throw new Error(failure);
+  // The older intake handler acknowledges a request but discards its body.
+  if (receipt?.ok === true && !receipt.id && receipt.email_sent === undefined) {
+    throw new SupportDeliveryError("The contact service couldn’t forward your message. Open the draft below and press Send in your email app.");
+  }
+  if (receipt?.ok !== true || typeof receipt.id !== "string" || !receipt.id) throw new SupportDeliveryError(failure);
   if (receipt.email_sent !== true) {
-    throw new Error(`Request ${receipt.id} was recorded, but email delivery failed. Please email ${SUPPORT_EMAIL} directly.`);
+    throw new SupportDeliveryError(`Request ${receipt.id} was recorded, but email delivery failed. Please email ${SUPPORT_EMAIL} directly.`);
   }
   return receipt.id;
 }

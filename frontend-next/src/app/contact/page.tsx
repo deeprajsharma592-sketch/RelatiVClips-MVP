@@ -14,7 +14,7 @@ import {
   MapPin,
   Loader2,
 } from "lucide-react";
-import { submitSupportMessage, SUPPORT_EMAIL as VERIFIED_EMAIL } from "@/lib/supportContact";
+import { supportDraft, SupportDeliveryError, submitSupportMessage, SUPPORT_EMAIL as VERIFIED_EMAIL } from "@/lib/supportContact";
 
 export default function ContactPage() {
   const [email, setEmail] = useState("");
@@ -31,6 +31,7 @@ export default function ContactPage() {
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [showDraft, setShowDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -48,6 +49,7 @@ export default function ContactPage() {
     async (e?: React.FormEvent) => {
       if (e) e.preventDefault();
 
+      setShowDraft(false);
       const trimmedEmail = email.trim();
       const trimmedSubject = subject.trim();
       const trimmedMessage = message.trim();
@@ -75,6 +77,7 @@ export default function ContactPage() {
         setSubject("");
         setMessage("");
       } catch (err) {
+        setShowDraft(err instanceof SupportDeliveryError);
         const msg =
           err instanceof Error
             ? err.message
@@ -294,6 +297,12 @@ export default function ContactPage() {
                           <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                           <div className="text-sm text-red-800 dark:text-red-200 leading-relaxed">
                             {error}
+                            {showDraft && (
+                              <a href={supportDraft({ email, subject, message })}
+                                className="mt-2 block font-semibold underline underline-offset-4">
+                                Open email draft
+                              </a>
+                            )}
                           </div>
                         </motion.div>
                       )}
