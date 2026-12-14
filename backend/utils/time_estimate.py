@@ -124,13 +124,24 @@ STAGE_WORST_CASE_9 = {
 RENDER_STEP = {6: 6, 9: 8}
 
 
-def stage_budget_seconds(step: int, *, duration_min: float, clips: int, total_steps: int = 6) -> float:
+def stage_budget_seconds(
+    step: int,
+    *,
+    duration_min: float,
+    clips: int,
+    total_steps: int = 6,
+    is_local: bool = False,
+) -> float:
     table = STAGE_WORST_CASE_9 if total_steps >= 9 else STAGE_WORST_CASE
     render_step = RENDER_STEP[9 if total_steps >= 9 else 6]
     fixed, per_min, per_clip = table.get(step, (90.0, 0.0, 0.0))
     d = max(0.0, min(duration_min, 90.0))
     n = max(1, min(clips, 4))
     if step == render_step:
+        # Uploads render on CPU (ffmpeg + edit engine) and are markedly
+        # slower per clip than URL jobs that can use the GPU path.
+        if is_local:
+            fixed *= 1.6
         return fixed * n + per_min * d
     return fixed + per_min * d + per_clip * n
 
@@ -226,17 +237,21 @@ def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[in
     total_steps = 9 if int(task.get("total_steps") or 6) >= 9 else 6
     last_step = 9 if total_steps == 9 else 6
     render_step = RENDER_STEP[total_steps]
+    is_local = bool(task.get("is_local"))
     stage_total = sum(
-        stage_budget_seconds(s, duration_min=duration_min, clips=requested, total_steps=total_steps)
+        stage_budget_seconds(s, duration_min=duration_min, clips=requested,
+                             total_steps=total_steps, is_local=is_local)
         for s in range(1, last_step + 1)
     )
     frac = step_progress_fraction(step, progress, total_steps)
     stage_remaining = sum(
-        stage_budget_seconds(s, duration_min=duration_min, clips=requested, total_steps=total_steps)
+        stage_budget_seconds(s, duration_min=duration_min, clips=requested,
+                             total_steps=total_steps, is_local=is_local)
         for s in range(step + 1, last_step + 1)
     )
     stage_remaining += stage_budget_seconds(
-        step, duration_min=duration_min, clips=requested, total_steps=total_steps
+        step, duration_min=duration_min, clips=requested,
+        total_steps=total_steps, is_local=is_local,
     ) * (1.0 - frac)
 
     # Renders run in parallel. During the render stage, scale the per-clip

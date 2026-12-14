@@ -241,6 +241,7 @@ class TaskStore:
             from .time_estimate import compute_buffered_time_estimate
             from .config import OUTPUTS_DIR
 
+            payload = getattr(task, "job_payload", None) or {}
             time_estimate, time_estimate_total = compute_buffered_time_estimate({
                 "status": task.status,
                 "progress": task.progress or 0,
@@ -248,6 +249,8 @@ class TaskStore:
                 "clips_requested": task.clips_requested,
                 "position": position,
                 "total_steps": 9 if getattr(task, "worker_pool", None) else 6,
+                "is_local": getattr(task, "job_kind", None) == "local",
+                "source_duration_s": payload.get("duration_s") or 0,
             }, elapsed_seconds)
 
             yt_match = re.search(

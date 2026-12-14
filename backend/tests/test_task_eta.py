@@ -69,3 +69,33 @@ def test_total_never_below_elapsed_plus_remaining():
     task = _task(progress=70, step_number=5)
     remaining, total = compute_buffered_time_estimate(task, 240)
     assert total >= 240 + remaining
+
+
+def test_nine_stage_worker_uses_uniform_progress_budget():
+    task = {
+        "task_id": "w1",
+        "status": "processing",
+        "progress": 80,
+        "step_number": 8,
+        "clips_requested": 2,
+        "source_duration_s": 1800.0,
+        "total_steps": 9,
+    }
+    remaining, total = compute_buffered_time_estimate(task, 300)
+    assert remaining >= 60
+    assert total >= 300 + remaining
+
+
+def test_local_upload_gets_a_longer_render_bound():
+    base = {
+        "task_id": "l1",
+        "status": "processing",
+        "progress": 80,
+        "step_number": 8,
+        "clips_requested": 2,
+        "source_duration_s": 120.0,
+        "total_steps": 9,
+    }
+    remote, _ = compute_buffered_time_estimate(dict(base), 120)
+    local, _ = compute_buffered_time_estimate({**base, "is_local": True}, 120)
+    assert local > remote
