@@ -133,6 +133,16 @@ class StatefulFakeSession:
             user_filter = compiled_params.get("user_id_1")
             if user_filter is not None:
                 matches = [t for t in matches if t.user_id == user_filter]
+            if "sum(" in sql.lower():
+                kind_filters = [
+                    v
+                    for k, v in compiled_params.items()
+                    if k.startswith("kind_") and isinstance(v, (list, tuple, set))
+                ]
+                if kind_filters:
+                    allowed_kinds = set(kind_filters[0])
+                    matches = [t for t in matches if t.kind in allowed_kinds]
+                return _FakeScalarResult([sum(t.amount for t in matches)])
             return _FakeScalarResult(matches)
 
         if "FROM tasks" in sql and "count(" in sql.lower():
@@ -449,6 +459,7 @@ async def test_legacy_signup_starter_grant_uses_onboarding_credits(monkeypatch):
 @pytest.mark.asyncio
 async def test_credits_router_exposes_edit_polish_credits():
     user = _make_user(balance=700)
+    now = datetime.utcnow()
     tx = CreditTransactionModel(
         id="tx_1",
         user_id=user.id,
@@ -457,15 +468,50 @@ async def test_credits_router_exposes_edit_polish_credits():
         kind="starter_grant",
         reference_id=f"user:{user.id}:starter",
         details={"reason": "onboarding"},
-        created_at=datetime.utcnow(),
+        created_at=now,
     )
-    session = StatefulFakeSession(users=[user], transactions=[tx])
+    ledger = [
+        tx,
+        CreditTransactionModel(
+            id="tx_2", user_id=user.id, amount=-600, balance_after=400,
+            kind="generation_reservation", reference_id="task:one:reserve",
+            details={"requested_clips": 3}, created_at=now,
+        ),
+        CreditTransactionModel(
+            id="tx_3", user_id=user.id, amount=200, balance_after=600,
+            kind="job_settlement", reference_id="task:one:settle",
+            details={"output_clips": 2, "refunded": 200}, created_at=now,
+        ),
+        CreditTransactionModel(
+            id="tx_4", user_id=user.id, amount=-400, balance_after=200,
+            kind="remake_reservation", reference_id="task:two:reserve",
+            details={"requested_clips": 1, "is_remake": True}, created_at=now,
+        ),
+        CreditTransactionModel(
+            id="tx_5", user_id=user.id, amount=400, balance_after=600,
+            kind="failed_job_refund", reference_id="task:two:settle",
+            details={"output_clips": 0, "refunded": 400}, created_at=now,
+        ),
+        CreditTransactionModel(
+            id="tx_6", user_id=user.id, amount=1000, balance_after=1600,
+            kind="plan_credit_grant", reference_id="plan:one",
+            details={}, created_at=now,
+        ),
+        CreditTransactionModel(
+            id="tx_7", user_id=user.id, amount=-500, balance_after=1100,
+            kind="polar_subscription_credit_removal", reference_id="polar:remove:one",
+            details={}, created_at=now,
+        ),
+    ]
+    session = StatefulFakeSession(users=[user], transactions=ledger)
     payload = await credits_router.get_credits(user=user, session=session)
     assert payload["balance"] == 700
+    assert payload["used"] == 400  # 600 charged, 200 refunded; grants/removals excluded
     assert payload["starter_credits"] == 400
     assert payload["credits_per_clip"] == 200
     assert payload["edit_polish_credits"] == 50
     assert payload["remake_fee"] == REMAKE_FEE == 400
+    assert len(payload["transactions"]) == 7
 
 
 @pytest.mark.asyncio
