@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const out = path.resolve(
   __dirname,
-  "../../frontend-next/public/videos/relativ-reframe-card",
+  "../../frontend-next/public/videos/relativ-studio-captions",
 );
 const canvas = createCanvas(1600, 1240),
   c = canvas.getContext("2d");

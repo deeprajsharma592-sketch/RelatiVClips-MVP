@@ -283,6 +283,14 @@
   transition: filter 0.38s ease, transform 0.48s ease;
 }
 
+.containSlide {
+  background: linear-gradient(180deg, #203acb 0%, #3557ed 50%, #688ffa 100%);
+}
+
+.containSlide video {
+  object-fit: contain;
+}
+
 .slide video {
   pointer-events: none;
   user-select: none;

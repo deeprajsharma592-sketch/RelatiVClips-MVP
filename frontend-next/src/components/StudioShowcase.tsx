@@ -14,12 +14,18 @@ interface StudioVideo {
   title: string;
   poster: string;
   src: string;
+  contain?: boolean;
 }
 
 const VIDEOS: StudioVideo[] = [
   { title: "How RelatiV works", poster: "/relativ-hero-split-poster.jpg", src: "/relativ-hero-split.mp4" },
   { title: "Finding the best moments", poster: "/relativ-tracking-demo-poster.jpg", src: "/relativ-tracking-demo.mp4" },
-  { title: "Framing speakers and adding captions", poster: "/feature-demos/podcast.webp", src: "" },
+  {
+    title: "Reframing clips and adding captions",
+    poster: "/videos/relativ-studio-captions-poster.jpg",
+    src: "/videos/relativ-studio-captions.mp4",
+    contain: true,
+  },
 ];
 
 const MOBILE_VIDEOS = VIDEOS.filter((video) => video.src);
@@ -231,7 +237,7 @@ export default function StudioShowcase() {
                     ref={(el) => {
                       slideRefs.current[index] = el;
                     }}
-                    className={`${styles.slide} ${isCurrent ? styles.current : ""}`}
+                    className={`${styles.slide} ${isCurrent ? styles.current : ""} ${video.contain ? styles.containSlide : ""}`}
                   >
                     {video.src ? (
                       <video
