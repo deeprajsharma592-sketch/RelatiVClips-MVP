@@ -162,9 +162,9 @@ function Demo({ index, active = true }: { index: number; active?: boolean }) {
   if (index === 1) {
     return active ? (
       <LoopVideo
-        src="/videos/relativ-reframe-card.mp4?v=3"
-        poster="/videos/relativ-reframe-card-poster.jpg?v=3"
-        label="RelatiV finds the pizza highlight, crops it for a phone screen and syncs the captions. You review the finished clip and use the time saved to plan your next shoot."
+        src="/videos/relativ-reframe-card.mp4?v=4"
+        poster="/videos/relativ-reframe-card-poster.jpg?v=4"
+        label="Trim, reframe and caption: RelatiV cuts the best moment, narrows the crop to 9:16 and syncs captions."
         videoClassName={s.reframeVideo}
       />
     ) : null;
