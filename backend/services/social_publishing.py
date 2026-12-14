@@ -556,16 +556,19 @@ async def publish_to_youtube(
     video_source: str,
     title: str,
     description: str,
+    privacy_status: str = "public",
 ) -> Dict[str, Any]:
     """Upload a vertical Short to YouTube using YouTube Data API v3 resumable upload."""
     token = await refresh_youtube_token(account)
     if not token:
         raise ValueError("YouTube OAuth access token is required to publish videos (API keys are read-only).")
 
+    privacy_status = (privacy_status or "public").strip().lower()
+    if privacy_status not in {"public", "unlisted", "private"}:
+        raise ValueError("YouTube privacy_status must be public, unlisted, or private.")
+
     video_bytes = await _load_video_bytes(video_source)
     short_title = (title or "RelatiV Short").strip()[:100]
-    if "#shorts" not in short_title.lower() and "#shorts" not in (description or "").lower():
-        description = f"{description}\n\n#Shorts".strip()
 
     metadata = {
         "snippet": {
@@ -574,7 +577,7 @@ async def publish_to_youtube(
             "categoryId": "22",
         },
         "status": {
-            "privacyStatus": "public",
+            "privacyStatus": privacy_status,
             "selfDeclaredMadeForKids": False,
         },
     }
@@ -688,7 +691,13 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
             continue
         try:
             if platform == "youtube":
-                res = await publish_to_youtube(acc, post.video_url or "", post.title, full_caption)
+                res = await publish_to_youtube(
+                    acc,
+                    post.video_url or "",
+                    post.title,
+                    full_caption,
+                    privacy_status=getattr(post, "privacy_status", "public") or "public",
+                )
                 results["youtube"] = res
                 any_success = True
             elif platform == "instagram":

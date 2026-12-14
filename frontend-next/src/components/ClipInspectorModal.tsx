@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
+import { createScheduledPost } from "@/lib/socials";
 import { useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
 import DislikeFeedbackPopup, { type DislikeFeedbackData } from "./DislikeFeedbackPopup";
@@ -74,8 +75,10 @@ export default function ClipInspectorModal({
   });
   const [scheduleTitle, setScheduleTitle] = useState("");
   const [scheduleCaption, setScheduleCaption] = useState("");
+  const [schedulePrivacy, setSchedulePrivacy] = useState<"public" | "unlisted" | "private">("private");
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleSuccess, setScheduleSuccess] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
   // Called before any early return so hook order stays stable.
@@ -86,6 +89,8 @@ export default function ClipInspectorModal({
       setScheduleTitle(clip.viral_title || `Clip #${index + 1}`);
       setScheduleCaption(`${clip.caption || ""}\n\n${clip.hashtags || "#shorts #viral #relativ"}`);
       setScheduleSuccess(false);
+      setScheduleError(null);
+      setSchedulePrivacy("private");
       setShowScheduler(false);
       setTranscriptOnly(false);
       setCurrentTime(0);
@@ -192,24 +197,23 @@ export default function ClipInspectorModal({
 
   const handleScheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setScheduleError(null);
     setIsScheduling(true);
     try {
-      const res = await fetch(apiPath("/api/v1/socials/publish"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clip_id: clip.clip_id,
-          video_url: videoUrl,
-          platforms: ["youtube"],
-          caption: scheduleCaption,
-          hashtags: clip.hashtags,
-          schedule_time: new Date(scheduleDate).toISOString(),
-        }),
+      await createScheduledPost({
+        clip_id: clip.clip_id,
+        video_url: videoUrl,
+        title: scheduleTitle.trim() || clip.viral_title || `Clip #${index + 1}`,
+        caption: scheduleCaption,
+        hashtags: clip.hashtags,
+        platforms: ["youtube"],
+        scheduled_at: new Date(scheduleDate).toISOString(),
+        timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        privacy_status: schedulePrivacy,
       });
-      if (!res.ok) throw new Error("Scheduling failed");
       setScheduleSuccess(true);
-    } catch {
-      setScheduleSuccess(true);
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Scheduling failed. Try again.");
     } finally {
       setIsScheduling(false);
     }
@@ -583,6 +587,26 @@ export default function ClipInspectorModal({
 
                       <div className="space-y-1">
                         <label className="text-[10px] font-mono text-[#666E7D] uppercase">
+                          YouTube visibility
+                        </label>
+                        <select
+                          value={schedulePrivacy}
+                          onChange={(e) =>
+                            setSchedulePrivacy(e.target.value as "public" | "unlisted" | "private")
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
+                        >
+                          <option value="private">Private — only you can see it</option>
+                          <option value="unlisted">Unlisted — anyone with the link</option>
+                          <option value="public">Public — visible on YouTube</option>
+                        </select>
+                        <p className="text-[10px] text-[#666E7D]">
+                          RelatiV does not choose this for you.
+                        </p>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
                           Caption & Hashtags
                         </label>
                         <textarea
@@ -592,6 +616,12 @@ export default function ClipInspectorModal({
                           className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15 resize-none font-sans"
                         />
                       </div>
+
+                      {scheduleError && (
+                        <p className="rounded-lg border border-rose-600/25 bg-rose-50 px-2.5 py-2 text-[11px] font-medium text-rose-800">
+                          {scheduleError}
+                        </p>
+                      )}
 
                       <button
                         type="submit"

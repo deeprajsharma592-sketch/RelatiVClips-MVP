@@ -111,6 +111,35 @@ export default function PrivacyPage() {
       </section>
 
       <section>
+        <h2>Google API Services Limited Use</h2>
+        <p>
+          RelatiV&apos;s use and transfer of information received from Google
+          APIs to any other app adheres to the{" "}
+          <a
+            href="https://developers.google.com/terms/api-services-user-data-policy"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Google API Services User Data Policy
+          </a>
+          , including its Limited Use requirements. We do not sell Google user
+          data, use it for advertising, or use it to train general-purpose AI
+          models. We do not allow humans to read Google user data unless we have
+          your explicit permission for a specific support request, it is necessary
+          for security or legal compliance, or the data is aggregated and
+          de-identified.
+        </p>
+        <p>
+          When you disconnect a Google account or ask us to delete your data, we
+          delete the stored Google OAuth tokens and associated YouTube data within
+          7 days, except for encrypted backup copies that expire on their normal
+          backup schedule and records we must retain for legal, security, or
+          billing reasons. You can revoke RelatiV&apos;s access immediately from
+          your Google Account permissions.
+        </p>
+      </section>
+
+      <section>
         <h2>How we use information</h2>
         <ul>
           <li>Provide clip generation, transcription, selection, rendering, and downloads.</li>

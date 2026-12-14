@@ -85,6 +85,7 @@ export default function CalendarView({
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
   const [hashtags, setHashtags] = useState("#shorts #reels");
+  const [privacyStatus, setPrivacyStatus] = useState<"public" | "unlisted" | "private">("private");
   const [targetPlatforms, setTargetPlatforms] = useState<SocialPlatform[]>([]);
   const [scheduleDate, setScheduleDate] = useState(() => toLocalDateInput(new Date()));
   const [scheduleTime, setScheduleTime] = useState("18:30");
@@ -159,6 +160,7 @@ export default function CalendarView({
   const openScheduleModal = (day?: Date) => {
     setScheduleDate(toLocalDateInput(day || new Date()));
     setScheduleTime("18:30");
+    setPrivacyStatus("private");
     setModalError(null);
     if (availableClips.length > 0 && !selectedClipId) {
       setSelectedClipId(availableClips[0].id);
@@ -205,6 +207,7 @@ export default function CalendarView({
         platforms: targetPlatforms,
         scheduled_at: iso,
         timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        privacy_status: targetPlatforms.includes("youtube") ? privacyStatus : undefined,
         publish_now: publishNow,
       });
       setPosts((prev) => [...prev, res.post]);
@@ -523,6 +526,28 @@ export default function CalendarView({
                   })}
                 </div>
               </div>
+
+              {targetPlatforms.includes("youtube") && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                    YouTube visibility
+                  </label>
+                  <select
+                    value={privacyStatus}
+                    onChange={(e) =>
+                      setPrivacyStatus(e.target.value as "public" | "unlisted" | "private")
+                    }
+                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
+                  >
+                    <option value="private">Private — only you can see it</option>
+                    <option value="unlisted">Unlisted — anyone with the link</option>
+                    <option value="public">Public — visible on YouTube</option>
+                  </select>
+                  <p className="mt-1 text-[10px] text-[#666E7D]">
+                    RelatiV does not choose YouTube visibility for you.
+                  </p>
+                </div>
+              )}
 
               {/* Clip selector or URL */}
               {availableClips.length > 0 && (

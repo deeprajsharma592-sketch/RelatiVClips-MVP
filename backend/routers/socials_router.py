@@ -132,6 +132,7 @@ def _serialize_post(post: ScheduledPostModel) -> Dict[str, Any]:
         "caption": post.caption,
         "hashtags": post.hashtags,
         "platforms": post.platforms or [],
+        "privacy_status": getattr(post, "privacy_status", "public") or "public",
         "scheduled_at": post.scheduled_at.replace(tzinfo=timezone.utc).isoformat() if post.scheduled_at else None,
         "timezone_name": post.timezone_name,
         "status": post.status,
@@ -172,6 +173,7 @@ class SchedulePostRequest(BaseModel):
     platforms: List[str] = Field(default_factory=list)
     scheduled_at: Optional[str] = None  # ISO 8601 timestamp
     timezone_name: Optional[str] = None
+    privacy_status: Optional[str] = None  # youtube: public, unlisted, private
     publish_now: bool = False
 
 
@@ -181,6 +183,7 @@ class UpdateScheduledPostRequest(BaseModel):
     hashtags: Optional[str] = None
     platforms: Optional[List[str]] = None
     scheduled_at: Optional[str] = None
+    privacy_status: Optional[str] = None
     status: Optional[str] = None
 
 
@@ -520,6 +523,21 @@ async def disconnect_account(
     ).scalar_one_or_none()
     if not acc:
         raise HTTPException(status_code=404, detail="Account not found")
+
+    # Revoke Google's grant before deleting the local token. A failed revoke
+    # must not trap the user in a connection they asked us to remove.
+    if acc.platform == "youtube":
+        token = acc.refresh_token or acc.access_token
+        if token:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    await client.post(
+                        "https://oauth2.googleapis.com/revoke",
+                        params={"token": token},
+                    )
+            except Exception as exc:
+                logger.warning("YouTube token revocation failed for account %s: %s", acc.id, type(exc).__name__)
+
     await session.delete(acc)
     await session.commit()
     return {"success": True, "message": "Account disconnected"}
@@ -582,6 +600,10 @@ async def create_scheduled_post(
             detail=f"{', '.join(p.title() for p in no_oauth)} requires an OAuth access token to publish videos.",
         )
 
+    privacy_status = (req.privacy_status or "public").strip().lower()
+    if privacy_status not in {"public", "unlisted", "private"}:
+        raise HTTPException(status_code=400, detail="privacy_status must be public, unlisted, or private.")
+
     if req.scheduled_at:
         try:
             dt = datetime.fromisoformat(req.scheduled_at.replace("Z", "+00:00"))
@@ -599,6 +621,7 @@ async def create_scheduled_post(
         caption=req.caption.strip(),
         hashtags=(req.hashtags or "").strip() or None,
         platforms=platforms,
+        privacy_status=privacy_status,
         scheduled_at=scheduled_naive,
         timezone_name=req.timezone_name,
         status="publishing" if req.publish_now else "scheduled",
@@ -643,6 +666,11 @@ async def update_scheduled_post(
         post.hashtags = req.hashtags.strip() or None
     if req.platforms is not None:
         post.platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in LIVE_PLATFORMS]
+    if req.privacy_status is not None:
+        privacy_status = req.privacy_status.strip().lower()
+        if privacy_status not in {"public", "unlisted", "private"}:
+            raise HTTPException(status_code=400, detail="privacy_status must be public, unlisted, or private.")
+        post.privacy_status = privacy_status
     if req.scheduled_at is not None:
         try:
             dt = datetime.fromisoformat(req.scheduled_at.replace("Z", "+00:00"))

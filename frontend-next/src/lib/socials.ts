@@ -46,6 +46,7 @@ export interface ScheduledPost {
   platforms: SocialPlatform[];
   scheduled_at: string;
   timezone_name?: string | null;
+  privacy_status?: "public" | "unlisted" | "private";
   status: "scheduled" | "publishing" | "published" | "failed" | "cancelled";
   publish_results?: Record<string, { status: string; post_url?: string; error?: string }>;
   error_message?: string | null;
@@ -183,6 +184,7 @@ export async function createScheduledPost(payload: {
   platforms: SocialPlatform[];
   scheduled_at?: string;
   timezone_name?: string;
+  privacy_status?: "public" | "unlisted" | "private";
   publish_now?: boolean;
 }): Promise<{ success: boolean; post: ScheduledPost }> {
   const res = await fetch(apiPath("/api/v1/socials/schedule"), {
