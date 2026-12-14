@@ -21,6 +21,15 @@
       "position": { "x": 540, "y_percent": 0.62 }, "max_words_per_group": 3, "max_chars_per_line": 20,
       "animation": { "type": "pop", "in_ms": 90, "out_ms": 150 }, "lines_max": 2
     },
+    "viral_punch": {
+      "id": "viral_punch", "label": "Viral Punch", "font": { "family": "Montserrat ExtraBold", "weight": 800, "fallback": "Noto Sans Devanagari Bold", "file": "Montserrat-ExtraBold.ttf" },
+      "sizes": { "small": 64, "normal": 86, "big": 112 }, "case": "upper",
+      "colors": { "primary": "#FFFFFF", "accent": "#FFFFFF", "accent2": "#FFD60A", "outline": "#000000", "shadow": "#000000" },
+      "colorways": { "white": "#FFFFFF", "yellow": "#FFD60A", "green": "#39FF14", "red": "#E8202A" },
+      "outline_px": 8, "shadow_px": 2, "blur": 1, "letter_spacing": 0,
+      "position": { "x": 540, "y_percent": 0.62 }, "max_words_per_group": 2, "max_chars_per_line": 15,
+      "animation": { "type": "motion_pop", "in_ms": 70, "settle_ms": 130 }, "lines_max": 2
+    },
     "stack": {
       "id": "stack", "label": "Stack", "font": { "family": "Inter ExtraBold", "weight": 800, "fallback": "Noto Sans Devanagari Bold", "file": "Inter-ExtraBold.ttf" },
       "sizes": { "small": 45, "normal": 78, "big": 132 }, "case": "as_is",
@@ -38,6 +47,42 @@
       "outline_px": 0, "shadow_px": 3, "blur": 1, "letter_spacing": 1,
       "position": { "x": 540, "y_percent": 0.28 }, "max_words_per_group": 7, "max_chars_per_line": 18,
       "animation": { "type": "fade", "in_ms": 120, "out_ms": 150 }, "lines_max": 3, "hook_duration_s": 3.0, "fallback_preset": "impact"
+    },
+    "headline": {
+      "id": "headline", "label": "Bebas Neue", "font": {"family": "Bebas Neue", "weight": 400, "file": "BebasNeue-Regular.ttf", "fallback": "Noto Sans Devanagari Bold"},
+      "sizes": { "small": 94, "normal": 112, "big": 136 }, "case": "upper",
+      "colors": { "primary": "#FFFFFF", "accent": "#FFD60A", "accent2": "#39FF14", "outline": "#000000", "shadow": "#000000" },
+      "colorways": { "yellow": "#FFD60A", "white": "#FFFFFF", "green": "#39FF14", "red": "#E8202A" },
+      "outline_px": 5, "shadow_px": 3, "blur": 0, "letter_spacing": 2,
+      "position": { "x": 540, "y_percent": 0.62 }, "max_words_per_group": 4, "max_chars_per_line": 21,
+      "animation": { "type": "fade", "in_ms": 90, "out_ms": 150 }, "lines_max": 2
+    },
+    "rounded": {
+      "id": "rounded", "label": "Poppins ExtraBold", "font": {"family": "Poppins ExtraBold", "weight": 800, "file": "Poppins-ExtraBold.ttf", "fallback": "Noto Sans Devanagari Bold"},
+      "sizes": { "small": 64, "normal": 82, "big": 106 }, "case": "as_is",
+      "colors": { "primary": "#FFFFFF", "accent": "#FFD60A", "accent2": "#39FF14", "outline": "#000000", "shadow": "#000000" },
+      "colorways": { "yellow": "#FFD60A", "white": "#FFFFFF", "green": "#39FF14", "red": "#E8202A" },
+      "outline_px": 6, "shadow_px": 2, "blur": 0, "letter_spacing": 0,
+      "position": { "x": 540, "y_percent": 0.62 }, "max_words_per_group": 3, "max_chars_per_line": 19,
+      "animation": { "type": "pop", "in_ms": 90, "out_ms": 150 }, "lines_max": 2
+    },
+    "heavy": {
+      "id": "heavy", "label": "Montserrat Black", "font": {"family": "Montserrat Black", "weight": 900, "file": "Montserrat-Black.ttf", "fallback": "Noto Sans Devanagari Bold"},
+      "sizes": { "small": 76, "normal": 94, "big": 118 }, "case": "upper",
+      "colors": { "primary": "#FFFFFF", "accent": "#FFD60A", "accent2": "#39FF14", "outline": "#000000", "shadow": "#000000" },
+      "colorways": { "yellow": "#FFD60A", "white": "#FFFFFF", "green": "#39FF14", "red": "#E8202A" },
+      "outline_px": 9, "shadow_px": 3, "blur": 0, "letter_spacing": 0,
+      "position": { "x": 540, "y_percent": 0.62 }, "max_words_per_group": 2, "max_chars_per_line": 15,
+      "animation": { "type": "pop", "in_ms": 90, "out_ms": 150 }, "lines_max": 2
+    },
+    "subtitle": {
+      "id": "subtitle", "label": "Inter Bold", "font": {"family": "Inter Bold", "weight": 700, "file": "Inter-Bold.ttf", "fallback": "Noto Sans Devanagari Bold"},
+      "sizes": { "small": 50, "normal": 68, "big": 92 }, "case": "as_is",
+      "colors": { "primary": "#FFFFFF", "accent": "#FFD60A", "accent2": "#39FF14", "outline": "#000000", "shadow": "#000000" },
+      "colorways": { "yellow": "#FFD60A", "white": "#FFFFFF", "green": "#39FF14", "red": "#E8202A" },
+      "outline_px": 4, "shadow_px": 2, "blur": 0, "letter_spacing": 0,
+      "position": { "x": 540, "y_percent": 0.62 }, "max_words_per_group": 6, "max_chars_per_line": 28,
+      "animation": { "type": "fade", "in_ms": 90, "out_ms": 150 }, "lines_max": 2
     }
   }
 }

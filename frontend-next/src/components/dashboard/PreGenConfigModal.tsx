@@ -18,6 +18,7 @@ import {
   Check,
   ChevronDown,
 } from "lucide-react";
+import registry from "@/lib/caption_styles.json";
 import type { CaptionStyleValue } from "./CaptionStylePicker";
 
 export type HookStyle = "editorial" | "statement" | "sunset" | "classic";
@@ -77,11 +78,7 @@ const NICHE_OPTIONS = [
   { value: "general", label: "General & Vlog" },
 ];
 
-const CAPTION_PRESETS = [
-  { id: "impact", label: "Impact", font: "Komika Axis / Bold" },
-  { id: "stack", label: "Stack", font: "The Bold Font / Clean" },
-  { id: "hookcard", label: "Hook Card", font: "Impact / Punchy" },
-];
+const CAPTION_PRESETS = Object.values(registry.presets);
 
 const CAPTION_LANGUAGES: Array<{ value: "en" | "hi" | "hinglish" | "ur"; label: string }> = [
   { value: "en", label: "English" },
@@ -118,7 +115,7 @@ export default function PreGenConfigModal({
   const [folderTaskId, setFolderTaskId] = useState<string>();
   const [aspectRatio, setAspectRatio] = useState<ClipRatio>("9:16");
   const [clipCount, setClipCount] = useState<number>(2);
-  const [captionPreset, setCaptionPreset] = useState<"impact" | "stack" | "hookcard">("impact");
+  const [captionPreset, setCaptionPreset] = useState<CaptionStyleValue["preset"]>("impact");
   const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish" | "ur">("en");
   const [captionPosition, setCaptionPosition] = useState<"auto" | "lower" | "middle" | "upper">("auto");
   const [colorway, setColorway] = useState<string>("yellow");
@@ -276,7 +273,7 @@ export default function PreGenConfigModal({
                   <div className="relative">
                     <select
                       value={captionPreset}
-                      onChange={(e) => setCaptionPreset(e.target.value as "impact" | "stack" | "hookcard")}
+                      onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
                       className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
                     >
                       {CAPTION_PRESETS.map((p) => (

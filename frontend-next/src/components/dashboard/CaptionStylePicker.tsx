@@ -3,7 +3,7 @@
 import registry from "@/lib/caption_styles.json";
 
 export interface CaptionStyleValue {
-  preset: "impact" | "stack" | "hookcard";
+  preset: keyof typeof registry.presets;
   overrides: {
     colorway?: string;
     colors?: { primary?: string; accent?: string };

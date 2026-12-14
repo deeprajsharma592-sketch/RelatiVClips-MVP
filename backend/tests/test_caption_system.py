@@ -8,7 +8,14 @@ from backend.captioning.registry import get_registry, validate_fonts
 
 def test_registry_fonts_exist():
     assert validate_fonts(strict=False) == []
-    assert set(get_registry()["presets"]) == {"impact", "stack", "hookcard", "viral_punch"}
+    import json
+    from backend.captioning.registry import ROOT
+    dashboard = json.loads((ROOT / "frontend-next/src/lib/caption_styles.json").read_text())
+    assert dashboard["presets"] == get_registry()["presets"]
+    for key, preset in dashboard["presets"].items():
+        assert preset["id"] == key
+        assert any(font["family"] == preset["font"]["family"] and font["file"] == preset["font"]["file"]
+                   for font in get_registry()["fonts"])
 
 
 def test_word_events_are_contiguous_and_stable(tmp_path: Path):

@@ -24,10 +24,9 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   const [times, setTimes] = useState<[string, string]>(["0:00:00", ""]);
   const [open, setOpen] = useState(false);
   const selected = folders?.find(p => p.taskId === folder);
-  const [manual, setManual] = useState(false);
   const [portion, setPortion] = useState<[number, number]>([0, 100]);
   const duration = preview?.duration;
-  const relative = !duration && !manual;
+  const relative = !duration;
   const drag = useRef<[number, number] | null>(null);
   const [lo, hi] = portion;
   const limit = duration || 100;
@@ -81,10 +80,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
       </div>
       <div className="mt-2 mb-2 flex justify-between text-xs">
         <span>Adjust range</span>
-        {duration ? <span>{formatTime(duration)}</span> :
-          <button type="button" className="text-blue-700" onClick={() => { drag.current = manual ? portion : null; setManual(!manual); }}>
-            {manual ? "Use handles" : "Enter exact times"}
-          </button>}
+        {duration ? <span>{formatTime(duration)}</span> : null}
       </div>
       <div className={styles.track}>
         {Array.from({ length: 10 }, (_, i) => {
