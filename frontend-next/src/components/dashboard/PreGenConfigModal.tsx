@@ -55,6 +55,7 @@ export interface RecipeConfig {
 }
 
 const BASE_CREDITS_PER_CLIP = 200;
+const SHOW_AI_POLISH = false;
 const EDIT_POLISH_CREDITS_PER_CLIP = 50;
 
 interface PreGenConfigModalProps {
@@ -123,7 +124,8 @@ export default function PreGenConfigModal({
   const [colorway, setColorway] = useState<string>("yellow");
 
   // Finisher, AI polish & Endscreen toggles
-  const [enableEditing, setEnableEditing] = useState<boolean>(true);
+  const [polishSelected, setEnableEditing] = useState(false);
+  const enableEditing = SHOW_AI_POLISH && polishSelected;
   const [includeThumbnailOutro, setIncludeThumbnailOutro] = useState<boolean>(true);
   const [includeNaturalTail, setIncludeNaturalTail] = useState<boolean>(true);
 
@@ -376,8 +378,7 @@ export default function PreGenConfigModal({
                   Finishing
                 </label>
 
-                {/* Optional +50 credits/clip AI Motion & Director Polish */}
-                <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
+                {SHOW_AI_POLISH && <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#141519]">
                       <span>AI motion &amp; polish</span>
@@ -403,7 +404,7 @@ export default function PreGenConfigModal({
                       }`}
                     />
                   </button>
-                </div>
+                </div>}
 
                 {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
                 <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
