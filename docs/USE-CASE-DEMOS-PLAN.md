@@ -120,6 +120,20 @@ source. Do not force a weak fit just to remove a placeholder.
     scroll, and links to `/demos/<sourceId>`.
   - Escape closes the dialog and restores body scroll.
 
+### Production verification — 2026-12-14
+
+Commit `08b689d` is deployed to `https://www.relativclips.com`. The production
+HTML and a Chromium CDP run against the live page confirm:
+
+- 3 real cards, no “Placeholder entertainment VODs” / “Video coming soon” copy.
+- All three posters render from `/demo/<sourceId>/<clipId>.jpg`.
+- Hover loads the muted preview (HTTP 200, readyState 4) and leave clears it.
+- Click opens the dialog with the correct preview, title and
+  `/demos/E9P8rXGnzHc` source link; body scroll is locked.
+- Escape closes the dialog and restores scroll.
+- `/use-cases`, the other nine use-case pages, `/demos` and
+  `/demos/E9P8rXGnzHc` all return 200.
+
 ### Azure candidate
 
 The use-case pages are statically generated in `frontend-next` on Vercel. The
