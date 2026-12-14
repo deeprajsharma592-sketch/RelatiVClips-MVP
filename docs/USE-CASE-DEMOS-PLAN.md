@@ -75,6 +75,30 @@ Rules:
    the 9:16 frame (blurred bars), broken caption crops, or clip art where the
    burned-in caption is cut mid-word.
 
+### Also shipped: creators & livestreamers (commit `c5e654e`)
+
+**Creators** — “Long uploads, already cut.”
+
+| Slot | Source | Clip | Duration |
+|---|---|---|---|
+| 01 · Founder breakdown | How I Made $20M with AI in One Year · 16:44 | `tjfaAsbaayc_2_639s` — “What happened when Pulsia cut its price from $50 to $20?” | 0:39 |
+| 02 · Video essay | Why the Internet is Dying. · 24:44 | `QGIY1frbVik_2_1221s` — “The AI medical advice problem” | 0:53 |
+| 03 · AI explainer | Harvard Just Discovered AI Isn’t Actually Working · 14:27 | `xWk9MP4ed-4_3_294s` — “Does AI speed up coding?” | 0:46 |
+
+**Livestreamers** — “Stream highlights, cut for the feed.”
+
+| Slot | Source | Clip | Duration |
+|---|---|---|---|
+| 01 · Ranked session | Clix x Madison Beer · 16:16 | `EXbbK6FqAk8_2_739s` — “Nervous before the push” | 1:15 |
+| 02 · Sub-milestone stream | JasonTheWeen Hits 100,000 Twitch Subscribers! · 15:14 | `AhP7zqoNbe8_2_156s` — “From college classes to 100K subscribers” | 1:12 |
+| 03 · IRL stream | rakai is officially a lamb bro.. · 57:13 | `psF4pveajSI_1_2429s` — “Five jobs before the fame” | 0:41 |
+
+All six previews and thumbnails verified HTTP 200; all six are full-bleed
+verticals (the letterboxed `AhP7zqoNbe8_fill_*` / `_1_781s` crowd clips were
+rejected for the blurred-bar treatment). Chromium CDP on the local production
+build confirmed 3 cards, hover preview (`readyState 4`), modal playback,
+`/demos/<sourceId>` links, Escape close and focus restore on both pages.
+
 ## Page-by-page fit
 
 The existing library can cover some pages immediately. Others need a new
@@ -83,9 +107,9 @@ source. Do not force a weak fit just to remove a placeholder.
 | Page | Current slots | Best existing material | Fit | Next action |
 |---|---|---|---|---|
 | **Media & entertainment** | episode / interview / BTS | `E9P8rXGnzHc`, `NQ6gWHMvna8`, `bASwlpgUBR8` | Strong | **Shipped** |
-| Creators | weekly upload / talking head / collab | `tjfaAsbaayc`, `QGIY1frbVik`, `xWk9MP4ed-4` | Good | Curate 3 clips after a visual pass; use creator/essay moments, not the longest. |
+| **Creators** | founder / essay / explainer | `tjfaAsbaayc`, `QGIY1frbVik`, `xWk9MP4ed-4` | Strong | **Shipped** |
 | Podcasters | two-person / solo / panel | `NQ6gWHMvna8`, `xGoQcOIONVs` | Partial | Use 2 real clips + 1 placeholder, or source a third podcast. |
-| Livestreamers | ranked / reaction / co-stream | `AhP7zqoNbe8`, `EXbbK6FqAk8`, `psF4pveajSI` | Strong | Curate stream reactions with facecam in frame. |
+| **Livestreamers** | ranked / milestone / IRL | `EXbbK6FqAk8`, `AhP7zqoNbe8`, `psF4pveajSI` | Strong | **Shipped** |
 | Marketers | webinar / launch / customer story | `xWk9MP4ed-4`, `tjfaAsbaayc`, `QGIY1frbVik` | Partial | These are essays/creator videos, not campaign assets; source a real launch/webinar if possible. |
 | Advertisers | founder / product / testimonial | `tjfaAsbaayc`, `mIq16gw7kQ4` | Weak | Needs brand/agency source footage with usage rights. |
 | Agencies | weekly batch / launch / founder | `mIq16gw7kQ4`, `tjfaAsbaayc` | Weak | Needs client work or a permissioned agency case study. |
@@ -95,13 +119,11 @@ source. Do not force a weak fit just to remove a placeholder.
 
 ### Curation order
 
-1. **Livestreamers** — strongest remaining fit, and visually native to vertical
-   clips (facecam + reaction).
-2. **Creators** — broad page, strong existing material, easy to fill.
-3. **Podcasters** — two real sources; decide whether to add a third source.
-4. **E-commerce** — use the Nettspend Vans drop as a BTS/drop clip; add two
+1. **Podcasters** — two real sources; decide whether to add a third source or
+   ship 2 real + 1 honest placeholder.
+2. **E-commerce** — use the Nettspend Vans drop as a BTS/drop clip; add two
    permissioned product clips later.
-5. Leave church, real estate, advertiser and agency placeholders until the right
+3. Leave church, real estate, advertiser and agency placeholders until the right
    footage exists. A good page with two real cards and one honest “coming soon”
    beats three forced mismatches.
 
@@ -123,17 +145,19 @@ source. Do not force a weak fit just to remove a placeholder.
 
 ### Production verification — 2026-12-14
 
-Commit `08b689d` is deployed to `https://www.relativclips.com`. The production
-HTML and a Chromium CDP run against the live page confirm:
+Commits `08b689d` (media & entertainment) and `c5e654e` (creators,
+livestreamers) are deployed to `https://www.relativclips.com`. The production
+HTML and Chromium CDP runs against the live pages confirm:
 
-- 3 real cards, no “Placeholder entertainment VODs” / “Video coming soon” copy.
-- All three posters render from `/demo/<sourceId>/<clipId>.jpg`.
+- 3 real cards on media & entertainment, creators and livestreamers; no
+  “Placeholder …” / “Video coming soon” copy on those pages.
+- Posters render from `/demo/<sourceId>/<clipId>.jpg`.
 - Hover loads the muted preview (HTTP 200, readyState 4) and leave clears it.
-- Click opens the dialog with the correct preview, title and
-  `/demos/E9P8rXGnzHc` source link; body scroll is locked.
-- Escape closes the dialog and restores scroll.
-- `/use-cases`, the other nine use-case pages, `/demos` and
-  `/demos/E9P8rXGnzHc` all return 200.
+- Click opens the dialog with the correct preview, title and `/demos/<id>`
+  source link; body scroll is locked.
+- Escape closes the dialog and restores scroll and focus to the card.
+- `/use-cases`, the other seven placeholder pages, `/demos` and the demo detail
+  pages all return 200.
 
 ### Azure candidate
 
