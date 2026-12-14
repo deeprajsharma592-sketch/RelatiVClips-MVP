@@ -163,11 +163,15 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
     safe_email = html.escape(msg.email)
     safe_subject = html.escape(msg.subject)
     safe_message = html.escape(msg.message).replace("\n", "<br>")
+    email_sent = False
+    email_provider = "none"
+    email_detail = ""
     try:
-        await email_service.send(
+        email_sent, email_provider, email_detail = await email_service.send_with_status(
             email_service.OutgoingEmail(
                 to=support_to,
                 subject=f"[RelatiV Support] {msg.subject}",
+                reply_to=msg.email,
                 html=(
                     f"<h3>New support message ({html.escape(record['id'])})</h3>"
                     f"<p><strong>From:</strong> {safe_email}</p>"
@@ -184,11 +188,20 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
                 ),
             )
         )
+        if not email_sent:
+            logger.error(
+                "Support message %s NOT emailed (%s): %s",
+                record["id"], email_provider, email_detail,
+            )
     except Exception as exc:
+        email_detail = str(exc)
         logger.warning("Failed to forward support message %s via email: %s", record["id"], exc)
 
     return {
         "ok": True,
         "id": record["id"],
+        "email_sent": email_sent,
+        "email_provider": email_provider,
+        "email_detail": email_detail,
         "message": "Message received. We'll respond within 24 hours.",
     }

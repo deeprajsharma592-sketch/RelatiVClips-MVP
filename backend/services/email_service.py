@@ -29,6 +29,7 @@ class OutgoingEmail:
     html: str
     text: str | None = None
     from_addr: str = "RelatiV <noreply@relativclips.com>"
+    reply_to: str | None = None
 
 
 def _effective_from(msg: OutgoingEmail) -> str:
@@ -111,6 +112,7 @@ async def _send_resend_with_detail(msg: OutgoingEmail, api_key: str) -> tuple[bo
                     "subject": msg.subject,
                     "html": msg.html,
                     "text": msg.text or "",
+                    **({"reply_to": msg.reply_to} if msg.reply_to else {}),
                 },
             )
             if r.status_code >= 300:
@@ -149,6 +151,7 @@ async def _send_postmark(msg: OutgoingEmail, token: str) -> bool:
                     "Subject": msg.subject,
                     "HtmlBody": msg.html,
                     "TextBody": msg.text or "",
+                    **({"ReplyTo": msg.reply_to} if msg.reply_to else {}),
                 },
             )
             if r.status_code >= 300:
@@ -183,6 +186,8 @@ async def send_via_smtp(msg: OutgoingEmail) -> tuple[bool, str]:
         m["From"] = from_addr
         m["To"] = msg.to
         m["Subject"] = msg.subject
+        if msg.reply_to:
+            m["Reply-To"] = msg.reply_to
         m.set_content(text_body)
         m.add_alternative(msg.html, subtype="html")
         if port == 465:
