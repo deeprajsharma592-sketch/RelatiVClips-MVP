@@ -64,7 +64,7 @@ export interface AnalyticsVideoItem {
   title: string;
   published_at?: string | null;
   thumbnail_url?: string | null;
-  views: number;
+  views: number | null;
   likes: number;
   comments: number;
   url?: string | null;
@@ -74,7 +74,7 @@ export interface AnalyticsResponse {
   connected: boolean;
   accounts: ConnectedAccount[];
   summary: {
-    views: number;
+    views: number | null;
     watch_time_minutes?: number | null;
     avg_retention_pct?: number | null;
     published_count: number;

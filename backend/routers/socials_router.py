@@ -965,7 +965,9 @@ async def get_analytics(
     total_published = 0
     total_subscribers = 0
     watch_time_minutes: Optional[float] = None
-    retention_values: List[float] = []
+    retention_sum = 0.0
+    retention_views = 0
+    has_youtube = any(a.platform == "youtube" for a in filtered)
     all_videos: List[Dict[str, Any]] = []
     daily_map: Dict[str, Dict[str, Any]] = {}
     notes: List[str] = []
@@ -985,7 +987,8 @@ async def get_analytics(
             if s.get("watch_time_minutes") is not None:
                 watch_time_minutes = round((watch_time_minutes or 0.0) + float(s["watch_time_minutes"]), 1)
             if s.get("avg_retention_pct") is not None:
-                retention_values.append(float(s["avg_retention_pct"]))
+                retention_sum += float(s["avg_retention_pct"]) * int(s.get("views") or 0)
+                retention_views += int(s.get("views") or 0)
             if yt_data.get("note"):
                 notes.append(yt_data["note"])
             all_videos.extend(yt_data.get("videos") or [])
@@ -997,11 +1000,16 @@ async def get_analytics(
         elif acc.platform == "instagram":
             ig_data = await fetch_instagram_analytics(acc, days=days)
             s = ig_data.get("summary") or {}
-            total_views += int(s.get("views") or 0)
             total_likes += int(s.get("likes") or 0)
             total_comments += int(s.get("comments") or 0)
             total_published += int(s.get("published_count") or 0)
             all_videos.extend(ig_data.get("videos") or [])
+            if has_youtube:
+                notes.append("Views, watch time and retention cover YouTube. Select Instagram for reach.")
+                continue
+            total_views += int(s.get("views") or 0)
+            if days > 30:
+                notes.append("Instagram reach covers the latest 30 days.")
             for d in ig_data.get("daily") or []:
                 dt = d["date"]
                 cur = daily_map.setdefault(dt, {"date": dt, "views": 0, "watch_time_minutes": 0.0})
@@ -1011,16 +1019,18 @@ async def get_analytics(
                 f"{acc.platform.title()} publishing is connected; analytics for this platform is not available yet."
             )
 
-    all_videos.sort(key=lambda v: v.get("views") or 0, reverse=True)
+    if not filtered:
+        notes.append("No connected account for this platform.")
+    all_videos.sort(key=lambda v: v.get("published_at") or "", reverse=True)
     daily_series = sorted(daily_map.values(), key=lambda x: x["date"])
 
     return {
         "connected": True,
         "accounts": [_serialize_account(a) for a in accounts],
         "summary": {
-            "views": total_views,
+            "views": total_views if daily_series else None,
             "watch_time_minutes": watch_time_minutes,
-            "avg_retention_pct": round(sum(retention_values) / len(retention_values), 1) if retention_values else None,
+            "avg_retention_pct": round(retention_sum / retention_views, 1) if retention_views else None,
             "published_count": total_published,
             "subscribers": total_subscribers,
             "likes": total_likes,

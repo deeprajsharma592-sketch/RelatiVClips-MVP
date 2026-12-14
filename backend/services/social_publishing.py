@@ -13,6 +13,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlsplit
 
@@ -308,9 +309,11 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
     api_mode = "data_v3"
     analytics_note: Optional[str] = None
 
+    # YouTube reports use inclusive Pacific calendar dates.
+    pacific = ZoneInfo("America/Los_Angeles")
+    end_date = datetime.now(pacific).date()
+    start_date = end_date - timedelta(days=max(1, days) - 1)
     if token:
-        end_date = datetime.now(timezone.utc).date()
-        start_date = end_date - timedelta(days=max(1, days))
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 rep_resp = await client.get(
@@ -331,6 +334,7 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
                     total_views = 0
                     total_watch_mins = 0.0
                     retention_sum = 0.0
+                    retention_views = 0
                     total_likes = 0
                     total_comments = 0
                     for r in rows:
@@ -348,14 +352,21 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
                         })
                         total_views += v_cnt
                         total_watch_mins += w_mins
-                        retention_sum += ret_pct
+                        if r[4] is not None and v_cnt:
+                            retention_sum += ret_pct * v_cnt
+                            retention_views += v_cnt
                         total_likes += lk
                         total_comments += cm
-                    api_mode = "analytics_v2"
+                    if daily:
+                        api_mode = "analytics_v2"
+                        if daily[-1]["date"] < end_date.isoformat():
+                            analytics_note = f"YouTube reports through {daily[-1]['date']} (Pacific time). Video totals can update sooner."
+                    else:
+                        analytics_note = "YouTube has not returned a daily report for this period yet."
                     analytics_summary = {
                         "views": total_views,
                         "watch_time_minutes": round(total_watch_mins, 1),
-                        "avg_retention_pct": round(retention_sum / len(rows), 1) if rows else 0.0,
+                        "avg_retention_pct": round(retention_sum / retention_views, 1) if retention_views else None,
                         "likes": total_likes,
                         "comments": total_comments,
                     }
@@ -364,28 +375,21 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
                         "Watch time and retention are unavailable. Check your YouTube connection."
                     )
         except Exception as exc:
+            analytics_note = "YouTube daily reports are temporarily unavailable."
             logger.warning(f"[Analytics] YouTube Analytics v2 error: {exc}")
     else:
         analytics_note = (
             "Reconnect YouTube through Google to see watch time and audience retention."
         )
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     recent_videos = []
-    for v in videos:
-        pub = v.get("published_at")
-        if pub:
-            try:
-                dt = datetime.fromisoformat(pub.replace("Z", "+00:00"))
-                if dt >= cutoff:
-                    recent_videos.append(v)
-            except Exception:
-                pass
-    target_videos = recent_videos or videos
-
-    sum_views = analytics_summary.get("views") if api_mode == "analytics_v2" else sum(v["views"] for v in target_videos)
-    sum_likes = analytics_summary.get("likes") if api_mode == "analytics_v2" else sum(v["likes"] for v in target_videos)
-    sum_comments = analytics_summary.get("comments") if api_mode == "analytics_v2" else sum(v["comments"] for v in target_videos)
+    for video in videos:
+        try:
+            published = datetime.fromisoformat(video["published_at"].replace("Z", "+00:00"))
+        except (AttributeError, ValueError):
+            continue
+        if start_date <= published.astimezone(pacific).date() <= end_date:
+            recent_videos.append(video)
 
     return {
         "platform": "youtube",
@@ -394,17 +398,17 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
         "api_mode": api_mode,
         "note": analytics_note,
         "summary": {
-            "views": sum_views,
+            "views": analytics_summary.get("views") if daily else None,
             "channel_total_views": channel_info.get("view_count", 0),
             "subscribers": channel_info.get("subscriber_count", 0),
             "published_count": channel_info.get("video_count", len(videos)),
-            "watch_time_minutes": analytics_summary.get("watch_time_minutes"),
+            "watch_time_minutes": analytics_summary.get("watch_time_minutes") if daily else None,
             "avg_retention_pct": analytics_summary.get("avg_retention_pct"),
-            "likes": sum_likes,
-            "comments": sum_comments,
+            "likes": analytics_summary.get("likes") if daily else None,
+            "comments": analytics_summary.get("comments") if daily else None,
         },
         "daily": daily,
-        "videos": videos[:12],
+        "videos": recent_videos,
     }
 
 
@@ -508,7 +512,7 @@ async def fetch_instagram_analytics(account: Any, days: int = 7) -> Dict[str, An
                     "title": (item.get("caption") or "Instagram Reel")[:72],
                     "published_at": item.get("timestamp"),
                     "thumbnail_url": item.get("thumbnail_url"),
-                    "views": 0,
+                    "views": None,
                     "likes": lk,
                     "comments": cm,
                     "url": item.get("permalink"),

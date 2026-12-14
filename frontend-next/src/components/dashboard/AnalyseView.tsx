@@ -17,6 +17,7 @@ import {
   startSocialOAuth,
   fetchSocialAnalytics,
 } from "@/lib/socials";
+import { analyticsDisplay } from "@/lib/analyticsDisplay";
 import { InstagramIcon, YoutubeIcon } from "./SocialAccountsView";
 
 function formatNumber(n: number | null | undefined): string {
@@ -62,6 +63,7 @@ export default function AnalyseView({
   }, [days, platform, refresh]);
 
   const loadAnalytics = () => {
+    setData(null);
     setLoading(true);
     setError(null);
     setRefresh((value) => value + 1);
@@ -92,13 +94,15 @@ export default function AnalyseView({
   };
 
   const summary = data?.summary;
-  const chartItems =
-    data?.daily && data.daily.length > 0
-      ? data.daily.map((d) => ({ label: d.date.slice(5), value: d.views }))
-      : (data?.videos || []).slice(0, 10).map((v) => ({
-          label: v.title.slice(0, 14),
-          value: v.views,
-        }));
+  const display = analyticsDisplay(data, days, platform);
+  const chartItems = display.items;
+  const { videos, reach, useUploads, reported, through, today } = display;
+  const pending = useUploads || !through;
+  const notes = [...new Set(data?.notes || [])];
+  if (through && through < today && !reach && !notes.some(note => note.includes(through))) {
+    notes.push(`YouTube reports through ${through}. Video totals can update sooner.`);
+  }
+  if (useUploads) notes.push("Showing lifetime views on the YouTube uploads listed below while channel reports catch up.");
   const maxChartVal = Math.max(1, ...chartItems.map((c) => c.value));
 
   return (
@@ -160,7 +164,7 @@ export default function AnalyseView({
       )}
 
       {/* Not Connected Empty State */}
-      {!loading && (!data || !data.connected) ? (
+      {!loading && !error && (!data || !data.connected) ? (
         <div className="relative min-h-[480px] overflow-hidden rounded-xl border border-[#141519]/10 bg-white">
           <div className="absolute inset-x-0 top-0 grid grid-cols-4 border-b border-[#141519]/[0.08] opacity-70">
             {["Views", "Watch time", "Retention", "Published"].map((label) => (
@@ -211,48 +215,42 @@ export default function AnalyseView({
       ) : (
         <div className="space-y-5">
           {/* API Notes */}
-          {data?.notes && data.notes.length > 0 && (
+          {notes.length > 0 && (
             <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-4 py-2.5 text-[11px] text-[#4B5260]">
-              {data.notes[0]}
+              {notes.map(note => <p key={note}>{note}</p>)}
             </div>
           )}
 
           {/* KPI Strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">Views ({days}d)</p>
+              <p className="text-[11px] font-medium text-[#666E7D]">{useUploads ? "Recent upload views" : reach ? "Sum of daily reach" : "Reported views"}</p>
               <p className="mt-2 text-2xl font-semibold text-[#141519]">
-                {loading ? "—" : formatNumber(summary?.views)}
+                {loading ? "—" : formatNumber(display.value)}
               </p>
             </div>
             <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
               <p className="text-[11px] font-medium text-[#666E7D]">
-                {summary?.watch_time_minutes != null ? "Watch time" : "Total likes"}
+                {reach ? "Likes on listed posts" : "Watch time"}
               </p>
               <p className="mt-2 text-2xl font-semibold text-[#141519]">
-                {loading
-                  ? "—"
-                  : summary?.watch_time_minutes != null
-                  ? formatWatchTime(summary.watch_time_minutes)
-                  : formatNumber(summary?.likes)}
+                {loading ? "—" : reach ? formatNumber(videos.reduce((sum, v) => sum + v.likes, 0))
+                  : pending ? "—" : formatWatchTime(summary?.watch_time_minutes)}
               </p>
             </div>
             <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
               <p className="text-[11px] font-medium text-[#666E7D]">
-                {summary?.avg_retention_pct != null ? "Avg retention" : "Subscribers"}
+                {reach ? "Comments on listed posts" : "Avg retention"}
               </p>
               <p className="mt-2 text-2xl font-semibold text-[#141519]">
-                {loading
-                  ? "—"
-                  : summary?.avg_retention_pct != null
-                  ? `${summary.avg_retention_pct}%`
-                  : formatNumber(summary?.subscribers)}
+                {loading ? "—" : reach ? formatNumber(videos.reduce((sum, v) => sum + v.comments, 0))
+                  : pending ? "—" : reported && summary?.avg_retention_pct != null ? `${summary.avg_retention_pct}%` : "—"}
               </p>
             </div>
             <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">Published videos</p>
+              <p className="text-[11px] font-medium text-[#666E7D]">{display.youtubeOnly ? "Channel videos · All time" : "Recent uploads shown"}</p>
               <p className="mt-2 text-2xl font-semibold text-[#141519]">
-                {loading ? "—" : formatNumber(summary?.published_count)}
+                {loading ? "—" : formatNumber(display.youtubeOnly ? summary?.published_count : videos.length)}
               </p>
             </div>
           </div>
@@ -261,9 +259,7 @@ export default function AnalyseView({
           <div className="rounded-xl border border-[#141519]/10 bg-white p-5 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-xs font-semibold text-[#141519]">
-                {data?.daily && data.daily.length > 0
-                  ? `Daily views (last ${days} days)`
-                  : "Recent video views"}
+                {useUploads ? "Views by recent upload" : `Daily ${display.metric}`}
               </h2>
               <span className="text-[11px] font-medium text-[#666E7D]">
                 {chartItems.length} data points
@@ -272,25 +268,25 @@ export default function AnalyseView({
 
             {chartItems.length === 0 ? (
               <div className="flex h-40 items-center justify-center text-xs text-[#666E7D]">
-                No view data returned for this period yet.
+                No {display.metric} data returned for this period yet.
               </div>
             ) : (
-              <div className="flex h-44 items-end gap-2 pt-4">
+              <div className="flex h-44 items-stretch gap-2 overflow-x-auto pt-4">
                 {chartItems.map((item, idx) => {
-                  const heightPct = Math.max(6, Math.round((item.value / maxChartVal) * 100));
+                  const heightPct = item.value ? Math.max(1, item.value / maxChartVal * 100) : 0;
                   return (
                     <div
                       key={`${item.label}-${idx}`}
-                      className="flex flex-1 flex-col items-center gap-1.5 min-w-0"
+                      className="flex min-w-12 flex-1 flex-col items-center gap-1.5"
                     >
-                      <span className="text-[10px] text-[#666E7D] truncate">
+                      <span className="max-w-full text-[10px] text-[#666E7D] truncate">
                         {formatNumber(item.value)}
                       </span>
                       <div className="flex w-full flex-1 items-end justify-center">
                         <div
                           className="w-full max-w-[36px] rounded-t bg-[#2546D8]/75 hover:bg-[#2546D8] transition"
                           style={{ height: `${heightPct}%` }}
-                          title={`${item.label}: ${item.value.toLocaleString()} views`}
+                          title={`${item.label}: ${item.value.toLocaleString()} ${display.metric}`}
                         />
                       </div>
                       <span className="w-full truncate text-center text-[10px] text-[#666E7D]">
@@ -306,16 +302,16 @@ export default function AnalyseView({
           {/* Video Breakdown Table */}
           <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
             <div className="border-b border-[#141519]/[0.08] px-5 py-3.5">
-              <h2 className="text-xs font-semibold text-[#141519]">Recent published content</h2>
+              <h2 className="text-xs font-semibold text-[#141519]">Recent published content · Lifetime totals</h2>
             </div>
 
-            {!data?.videos || data.videos.length === 0 ? (
+            {videos.length === 0 ? (
               <div className="p-8 text-center text-xs text-[#666E7D]">
-                No videos found on connected accounts.
+                No recent uploads found in this period.
               </div>
             ) : (
               <div className="divide-y divide-[#141519]/[0.07]">
-                {data.videos.map((v) => (
+                {videos.map((v) => (
                   <div
                     key={v.id}
                     className="flex items-center justify-between gap-4 px-5 py-3 transition hover:bg-[#FAF8F3]"
@@ -349,7 +345,7 @@ export default function AnalyseView({
 
                     <div className="flex items-center gap-5 shrink-0 text-right text-xs">
                       <div>
-                        <div className="font-medium text-[#141519]">{formatNumber(v.views)}</div>
+                        <div className="font-medium text-[#141519]">{formatNumber(v.platform === "instagram" ? null : v.views)}</div>
                         <div className="text-[10px] text-[#666E7D]">Views</div>
                       </div>
                       <div className="hidden sm:block">

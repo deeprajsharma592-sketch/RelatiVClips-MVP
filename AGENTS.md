@@ -144,6 +144,10 @@ Notes:
 - **Social platforms:** YouTube, Instagram, TikTok, LinkedIn, Facebook.
 - **Dashboard tabs:** Home, Clip Vault (`projects`), Asset library, Calendar,
   Analytics (`analyse`), Social accounts.
+- **Analytics:** YouTube daily reports use inclusive Pacific dates. Keep lifetime
+  totals for listed uploads separate from channel reports and Instagram reach.
+  Missing watch time or retention displays as unavailable. See
+  `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.
