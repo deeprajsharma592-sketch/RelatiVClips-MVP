@@ -39,6 +39,7 @@ import AnalyseView from "@/components/dashboard/AnalyseView";
 import SocialAccountsView from "@/components/dashboard/SocialAccountsView";
 import ProjectsView from "@/components/dashboard/ProjectsView";
 import AssetLibrary from "@/components/dashboard/AssetLibrary";
+import { createCalendarCache } from "@/lib/calendarCache";
 import CalendarView from "@/components/dashboard/CalendarView";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import AuthExportModal from "@/components/AuthExportModal";
@@ -100,6 +101,9 @@ function DashboardContent() {
   const paymentSucceeded = searchParams.get("payment") === "success";
   const tabParam = searchParams.get("tab") as StudioTab | "edit-studio" | null;
 
+
+  const [calendar] = useState(createCalendarCache);
+  useEffect(() => { calendar.preload(); }, [calendar]);
 
   // Active Navigation Tab
   const [activeTab, setActiveTab] = useState<StudioTab>(
@@ -846,6 +850,7 @@ function DashboardContent() {
           {/* TAB 7: CALENDAR */}
           {activeTab === "calendar" && (
             <CalendarView
+              cache={calendar}
               onOpenSocials={(clip) => {
                 if (clip) {
                   setSchedulingClip({ ...clip, thumb: clip.thumb || "", compose: true });
@@ -1134,7 +1139,7 @@ function DashboardEntry() {
     router.replace(`${authPageHref("/login", next)}&auth_error=session`);
   }, [loading, user, router, searchParams]);
 
-  return user ? <DashboardContent /> : <DashboardLoading />;
+  return user ? <DashboardContent key={user.id} /> : <DashboardLoading />;
 }
 
 export default function DashboardPage() {

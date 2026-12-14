@@ -16,18 +16,16 @@ import {
   X,
 } from "lucide-react";
 import {
-  ConnectedAccount,
   ScheduledPost,
   SocialPlatform,
   createScheduledPost,
   immediateClipUrl,
   deleteScheduledPost,
-  fetchScheduledPosts,
-  fetchSocialAccounts,
   generateClipSocialCopy,
   publishScheduledPostNow,
   updateScheduledPost,
 } from "@/lib/socials";
+import type { CalendarCache } from "@/lib/calendarCache";
 import { PlatformMark } from "./SocialAccountsView";
 
 const SOCIAL_PLATFORM_OPTIONS: Array<{
@@ -52,6 +50,7 @@ const CALENDAR_PLATFORMS = new Set<SocialPlatform>(
   SOCIAL_PLATFORM_OPTIONS.map((platform) => platform.id),
 );
 
+const EMPTY_POSTS: ScheduledPost[] = [];
 const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export interface CalendarClipOption {
@@ -79,12 +78,14 @@ function toLocalDateInput(d: Date): string {
 }
 
 export default function CalendarView({
+  cache,
   onOpenSocials,
   availableClips = [],
   pendingClip = null,
   onPlacementDone,
   onClipCopyUpdated,
 }: {
+  cache: CalendarCache;
   onOpenSocials: (clip?: CalendarClipOption) => void;
   availableClips?: CalendarClipOption[];
   pendingClip?: PendingScheduleClip | null;
@@ -92,11 +93,21 @@ export default function CalendarView({
   onClipCopyUpdated?: (clipId: string, copy: { description: string; hashtags: string; viral_title?: string }) => void;
 }) {
   const [cursor, setCursor] = useState(() => new Date());
-  const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
-  const [resolvesClipIds, setResolvesClipIds] = useState(false);
-  const [posts, setPosts] = useState<ScheduledPost[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [accountData, setAccountData] = useState(cache.accounts.read);
+  const [schedule, setSchedule] = useState(cache.schedule.read);
+  const [accountError, setAccountError] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
+  const error = accountError || scheduleError;
+  const accounts = accountData?.accounts ?? [];
+  const posts = schedule?.posts ?? EMPTY_POSTS;
+  const resolvesClipIds = Boolean(schedule?.resolves_clip_ids);
+  const loading = !accountData;
+  const [revision, setRevision] = useState(0);
+  const updatePosts = (update: (posts: ScheduledPost[]) => ScheduledPost[]) => {
+    cache.updatePosts(update);
+    setSchedule(cache.schedule.read());
+    setRevision(n => n + 1);
+  };
 
   // Placement mode: a clip was "taken" from the vault and is being carried
   // to a date on this calendar. Picking a day opens the setup popup.
@@ -111,7 +122,10 @@ export default function CalendarView({
   const [caption, setCaption] = useState(pendingClip?.description || "");
   const [hashtags, setHashtags] = useState(pendingClip?.hashtags || "");
   const [privacyStatus, setPrivacyStatus] = useState<"public" | "unlisted" | "private">("private");
-  const [targetPlatforms, setTargetPlatforms] = useState<SocialPlatform[]>([]);
+  const [chosenPlatforms, setTargetPlatforms] = useState<SocialPlatform[] | null>(null);
+  const allowed = accounts.filter(a => a.can_publish && CALENDAR_PLATFORMS.has(a.platform));
+  const targetPlatforms = chosenPlatforms?.filter(p => allowed.some(a => a.platform === p))
+    ?? (allowed.length === 1 ? [allowed[0].platform] : []);
   const [scheduleDate, setScheduleDate] = useState(() => toLocalDateInput(nextSlot()));
   const [scheduleTime, setScheduleTime] = useState(() => nextSlot().toTimeString().slice(0, 5));
   const [saving, setSaving] = useState(false);
@@ -190,55 +204,44 @@ export default function CalendarView({
   }, [isScheduleOpen, selectedClipId, caption, hashtags, availableClips, pendingClip, requestClipCopy]);
 
   useEffect(() => {
-    let cancelled = false;
-    async function loadData() {
+    let active = true;
+    void cache.accounts.refresh().then(data => {
+      if (active) setAccountData(data);
+    }).catch(() => {
+      if (active) setAccountError("Could not refresh social accounts.");
+    });
+    return () => { active = false; };
+  }, [cache]);
+
+  // Refresh independently of account latency. Schedule the next poll only
+  // after this one finishes, and never overwrite a more recent local edit.
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    async function refresh() {
+      let failed = false;
       try {
-        const [accRes, schedRes] = await Promise.allSettled([fetchSocialAccounts(), fetchScheduledPosts()]);
-        if (cancelled) return;
-        if (accRes.status === "fulfilled") {
-          const list = accRes.value.accounts || [];
-          setAccounts(list);
-          const allowed = list.filter(a => a.can_publish && CALENDAR_PLATFORMS.has(a.platform));
-          setTargetPlatforms(allowed.length === 1 ? [allowed[0].platform] : []);
+        const result = await cache.schedule.refresh();
+        if (!active) return;
+        if (result === cache.schedule.read()) {
+          setSchedule(result);
+          setScheduleError("");
+          setActivePost(current => current && (result.posts.find(p => p.id === current.id) || null));
         }
-        if (schedRes.status === "fulfilled") {
-          setResolvesClipIds(Boolean(schedRes.value.resolves_clip_ids));
-          setPosts(schedRes.value.posts || []);
-        }
-        if (accRes.status === "rejected") throw accRes.reason;
-        if (schedRes.status === "rejected") throw schedRes.reason;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load calendar.");
-      } finally {
-        if (!cancelled) setLoading(false);
+      } catch {
+        failed = true;
+        if (active) setScheduleError("Could not refresh the calendar. Retrying…");
+      }
+      if (!active) return;
+      const current = cache.schedule.read()?.posts;
+      const busy = current?.some(p => p.status === "queued" || p.status === "publishing");
+      if (busy || current?.some(p => p.status === "scheduled") || failed) {
+        timer = window.setTimeout(refresh, busy || failed ? 4000 : 30000);
       }
     }
-    void loadData();
-    return () => { cancelled = true; };
-  }, []);
-
-  // Watch queued uploads and upcoming posts without resetting the open composer.
-  useEffect(() => {
-    const busy = posts.some(p => p.status === "queued" || p.status === "publishing");
-    if (!busy && !posts.some(p => p.status === "scheduled")) return;
-    let cancelled = false;
-    const timer = window.setTimeout(async () => {
-      try {
-        const result = await fetchScheduledPosts();
-        if (cancelled) return;
-        setError(null);
-        setResolvesClipIds(Boolean(result.resolves_clip_ids));
-        setPosts(result.posts);
-        setActivePost(current => current && (result.posts.find(p => p.id === current.id) || null));
-      } catch {
-        if (!cancelled) {
-          setError("Could not refresh publishing status. Retrying…");
-          setPosts(prev => [...prev]);
-        }
-      }
-    }, busy ? 4000 : 30000);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [posts]);
+    void refresh();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [cache, revision]);
 
   const cells = useMemo(() => {
     const year = cursor.getFullYear(),
@@ -285,9 +288,7 @@ export default function CalendarView({
   };
 
   const togglePlatform = (p: SocialPlatform) => {
-    setTargetPlatforms((prev) =>
-      prev.includes(p) ? prev.filter((item) => item !== p) : [...prev, p]
-    );
+    setTargetPlatforms(targetPlatforms.includes(p) ? targetPlatforms.filter(item => item !== p) : [...targetPlatforms, p]);
   };
 
   const selectClip = (clip?: CalendarClipOption) => {
@@ -350,7 +351,7 @@ export default function CalendarView({
         privacy_status: targetPlatforms.includes("youtube") ? privacyStatus : undefined,
         publish_now: publishNow,
       });
-      setPosts((prev) => [...prev, res.post]);
+      updatePosts((prev) => [...prev, res.post]);
       setCursor(new Date(res.post.scheduled_at));
       setNotice(publishNow ? "" : "Post scheduled for " + new Date(res.post.scheduled_at).toLocaleString());
       if (publishNow) openPostDetail(res.post);
@@ -392,7 +393,7 @@ export default function CalendarView({
       if (!(date > new Date())) throw new Error("Choose a future date and time.");
       const iso = date.toISOString();
       const res = await updateScheduledPost(activePost.id, { scheduled_at: iso });
-      setPosts((prev) => prev.map((p) => (p.id === activePost.id ? res.post : p)));
+      updatePosts((prev) => prev.map((p) => (p.id === activePost.id ? res.post : p)));
       setCursor(new Date(res.post.scheduled_at));
       setActivePost(res.post);
     } catch (err) {
@@ -429,7 +430,7 @@ export default function CalendarView({
     setPostBusy(true);
     try {
       const res = await publishScheduledPostNow(activePost.id);
-      setPosts((prev) => prev.map((p) => (p.id === activePost.id ? res.post : p)));
+      updatePosts((prev) => prev.map((p) => (p.id === activePost.id ? res.post : p)));
       setCursor(new Date(res.post.scheduled_at));
       setActivePost(res.post);
     } catch (err) {
@@ -445,7 +446,7 @@ export default function CalendarView({
     setPostBusy(true);
     try {
       await deleteScheduledPost(activePost.id);
-      setPosts((prev) => prev.filter((p) => p.id !== activePost.id));
+      updatePosts((prev) => prev.filter((p) => p.id !== activePost.id));
       setActivePost(null);
     } catch (err) {
       setPostError(err instanceof Error ? err.message : "Delete failed.");
@@ -476,7 +477,7 @@ export default function CalendarView({
             <span
               className={`h-2 w-2 rounded-full ${anyConnected ? "bg-emerald-500" : "bg-[#C9C2B4]"}`}
             />
-            <span>{anyConnected ? `${accounts.length} connected` : "No accounts connected"}</span>
+            <span>{loading ? (accountError ? "Manage accounts" : "Checking accounts…") : anyConnected ? `${accounts.length} connected` : "No accounts connected"}</span>
           </button>
 
           <button
@@ -565,6 +566,9 @@ export default function CalendarView({
             <ChevronLeft size={15} />
           </button>
           <div className="flex items-center gap-3">
+            {!schedule && !scheduleError && (
+              <span role="status"><Loader2 size={14} className="animate-spin text-[#2546D8]" /><span className="sr-only">Loading posts</span></span>
+            )}
             <b className="text-sm font-semibold text-[#141519]">
               {cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
             </b>
@@ -692,7 +696,7 @@ export default function CalendarView({
             </div>
 
             <div className="mt-4 space-y-4">
-              {loading ? <p role="status">Loading social accounts…</p> : (
+              {loading ? <p role="status">{accountError || "Loading social accounts…"}</p> : (
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <span>{anyConnected ? "Choose where to publish." : "Connect an account with publishing access first."}</span>
                   <button type="button" onClick={openSocials} className="shrink-0 font-semibold text-[#2546D8] cursor-pointer">
