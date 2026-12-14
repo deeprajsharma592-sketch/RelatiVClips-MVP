@@ -1,10 +1,10 @@
-"""ETA: worst-case, stage-aware, and stable between polls."""
+"""ETA: worst-case, duration-aware, and stable between polls (unified estimator)."""
 from datetime import datetime, timedelta
 
-from backend.utils.task_store import TaskStore
+from backend.utils.time_estimate import compute_buffered_time_estimate
 
 
-def _processing_task(**overrides):
+def _task(**overrides):
     task = {
         "task_id": "t1",
         "status": "processing",
@@ -18,42 +18,54 @@ def _processing_task(**overrides):
     return task
 
 
-def test_eta_is_held_stable_between_polls():
-    store = TaskStore()
-    task = _processing_task()
-    first = store._calculate_eta(task, 100)
-    second = store._calculate_eta(task, 102)  # same 10s window
-    assert first == second
+def test_estimate_held_stable_between_polls():
+    task = _task()
+    first, first_total = compute_buffered_time_estimate(task, 100)
+    second, second_total = compute_buffered_time_estimate(task, 102)
     assert first > 0
+    assert (first, first_total) == (second, second_total)
 
 
-def test_eta_is_rounded_and_bounded_after_window():
-    store = TaskStore()
-    task = _processing_task()
-    store._calculate_eta(task, 100)
-    task["_eta_at"] = task["_eta_at"] - timedelta(seconds=11)
-    nxt = store._calculate_eta(task, 120)
-    # Rounded to 5/15/30s buckets, and never a wild jump from the last value.
+def test_estimate_rounds_and_bounds_jumps_after_window():
+    task = _task()
+    first, _ = compute_buffered_time_estimate(task, 100)
+    task["_eta_at"] = task["_eta_at"] - timedelta(seconds=21)
+    nxt, _ = compute_buffered_time_estimate(task, 130)
     assert nxt % 5 == 0
-    assert 0.75 * task["_eta_value"] <= nxt <= 1.25 * task["_eta_value"] + 30
+    assert 0.75 * first <= nxt <= 1.25 * first + 30
 
 
-def test_eta_uses_stage_budgets_not_linear_progress():
-    store = TaskStore()
-    # Same global progress, but the render stage (6) should leave less time
-    # than the transcribe stage (3) for a 30-minute source with 2 clips.
-    early = store._calculate_eta(_processing_task(progress=50, step_number=3), 0)
-    late = TaskStore()._calculate_eta(_processing_task(progress=50, step_number=6), 0)
-    assert late < early
+def test_longer_source_gets_larger_worst_case():
+    short = _task(source_duration_s=600.0)
+    long = _task(source_duration_s=5400.0)
+    short_rem, _ = compute_buffered_time_estimate(short, 60)
+    long_rem, _ = compute_buffered_time_estimate(long, 60)
+    assert long_rem > short_rem
 
 
-def test_queued_eta_uses_queue_position():
-    store = TaskStore()
+def test_render_stage_leaves_less_time_than_transcribe():
+    transcribe = _task(progress=50, step_number=3)
+    render = _task(progress=50, step_number=6)
+    t_rem, _ = compute_buffered_time_estimate(transcribe, 300)
+    r_rem, _ = compute_buffered_time_estimate(render, 300)
+    assert r_rem < t_rem
+
+
+def test_queue_position_sets_pessimistic_floor():
     task = {"task_id": "q", "status": "queued", "position": 2, "clips_requested": 2}
-    eta = store._calculate_eta(task, 0)
-    assert eta >= 2 * (420 + 70 * 2)
+    remaining, total = compute_buffered_time_estimate(task, 0)
+    assert remaining >= 2 * (420 + 70 * 2)
+    assert total >= remaining
 
 
-def test_complete_eta_is_zero():
-    store = TaskStore()
-    assert store._calculate_eta(_processing_task(progress=100, status="complete"), 500) == 0
+def test_complete_is_zero_remaining():
+    task = _task(progress=100, status="complete")
+    remaining, total = compute_buffered_time_estimate(task, 500)
+    assert remaining == 0
+    assert total >= 1
+
+
+def test_total_never_below_elapsed_plus_remaining():
+    task = _task(progress=70, step_number=5)
+    remaining, total = compute_buffered_time_estimate(task, 240)
+    assert total >= 240 + remaining

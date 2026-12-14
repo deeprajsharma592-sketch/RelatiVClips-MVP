@@ -955,6 +955,17 @@ def _run_moment_pipeline(
     from ..utils.config import LONG_VIDEO_THRESHOLD_S
 
     dur_s = float(video_duration_s or 0)
+    if dur_s > 0:
+        from ..utils.task_store import task_store as _ts
+        from ..utils.time_estimate import estimate_initial_task_seconds as _est_init
+        _ts.update_task(
+            task_id,
+            base_estimate_seconds=_est_init(
+                target_clip_count,
+                enable_editing=bool(enable_editing if enable_editing is not None else True),
+                video_duration_s=dur_s,
+            ),
+        )
     orig_transcript = info.get("transcript") or {}
     all_orig_segs = orig_transcript.get("segments") or []
 
@@ -1635,9 +1646,21 @@ def _run_moment_pipeline(
         )
     pool = ThreadPoolExecutor(max_workers=min(3, len(final_clips)), thread_name_prefix="stream")
     from ..utils.task_store import task_store
+    from ..utils.time_estimate import build_padded_clip_estimates
     # Progressive delivery: tell the UI how many clips are coming before the
     # first one lands, then publish each clip the moment it finishes.
-    task_store.update_task(task_id, clips_requested=target_clip_count, clips_selected=len(final_clips))
+    editing_on = bool(enable_editing) if enable_editing is not None else True
+    padded_estimates = build_padded_clip_estimates(final_clips, enable_editing=editing_on)
+    for _est_clip, _padded_s in zip(final_clips, padded_estimates):
+        _est_clip.setdefault("estimated_render_seconds", _padded_s)
+    task_store.update_task(
+        task_id,
+        clips_requested=target_clip_count,
+        clips_selected=len(final_clips),
+        enable_editing=editing_on,
+        clip_render_estimates=padded_estimates,
+        llm_estimated_seconds=sum(padded_estimates),
+    )
     task_store.set_partial_clips(task_id, [], target_clip_count)
     try:
         # Compute budget: HyperFrames motion graphics on ~10% of clips per user
@@ -2155,9 +2178,16 @@ async def process_youtube_url(
     else:
         source_name = "Youtube Video"
 
+    from ..utils.time_estimate import estimate_initial_task_seconds
+    initial_estimate_s = estimate_initial_task_seconds(
+        requested_clip_count,
+        enable_editing=enable_editing,
+    )
     task_store.update_task(
         task["task_id"],
         clips_requested=requested_clip_count,
+        enable_editing=enable_editing,
+        base_estimate_seconds=initial_estimate_s,
         source_name=source_name,
         source_thumbnail_url=f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg" if video_id else None,
     )

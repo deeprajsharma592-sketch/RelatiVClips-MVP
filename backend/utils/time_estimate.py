@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime
 from typing import Any, Optional
 
 WORST_CASE_MULTIPLIER = 1.35
@@ -96,8 +97,64 @@ def build_padded_clip_estimates(clips: list[dict], *, enable_editing: bool = Tru
     return padded
 
 
+STAGE_WORST_CASE = {
+    # step: (fixed_s, per_source_minute_s, per_clip_s)
+    1: (75.0, 1.6, 0.0),    # fetch + captions/audio
+    2: (15.0, 0.5, 0.0),    # audio analysis
+    3: (30.0, 3.2, 0.0),    # transcript (whisper worst case)
+    4: (25.0, 0.0, 12.0),   # LLM selection + critic
+    5: (20.0, 2.2, 0.0),    # face tracking
+    6: (70.0, 0.7, 70.0),   # render (per clip handled below)
+}
+
+
+def stage_budget_seconds(step: int, *, duration_min: float, clips: int) -> float:
+    fixed, per_min, per_clip = STAGE_WORST_CASE.get(step, (90.0, 0.0, 0.0))
+    d = max(0.0, min(duration_min, 90.0))
+    n = max(1, min(clips, 4))
+    if step == 6:
+        return fixed * n + per_min * d
+    return fixed + per_min * d + per_clip * n
+
+
+# Progress (%) windows per pipeline step. Mirrors PIPELINE_STEPS in
+# utils/task_store.py; kept inline so this module stays import-safe.
+_STEP_PROGRESS = {
+    1: (0.0, 10.0),
+    2: (10.0, 20.0),
+    3: (20.0, 60.0),
+    4: (60.0, 70.0),
+    5: (70.0, 85.0),
+    6: (85.0, 100.0),
+}
+
+
+def step_progress_fraction(step: int, progress: float) -> float:
+    """How far through `step` the job is, using the real weighted progress ranges."""
+    start, end = _STEP_PROGRESS.get(step, (0.0, 100.0))
+    span = max(1.0, end - start)
+    return min(1.0, max(0.0, (progress - start) / span))
+
+
+def _round_eta(seconds: float) -> int:
+    """Round UP to the next display bucket — a worst-case bound must not shrink."""
+    if seconds >= 300:
+        return int(math.ceil(seconds / 30.0) * 30)
+    if seconds >= 60:
+        return int(math.ceil(seconds / 15.0) * 15)
+    return int(math.ceil(seconds / 5.0) * 5)
+
+
 def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[int, int]:
-    """Return (remaining_seconds, total_seconds) with worst-case padding while active."""
+    """Return (remaining_seconds, total_seconds) — worst-case and held stable.
+
+    Blends three signals and takes the widest bound:
+      1. stage budgets scaled by real source duration + clip count (queue-aware)
+      2. per-clip render estimates from the LLM when available
+      3. the buffered baseline estimator
+    The displayed number is held for 20s, capped at ±20/25% per refresh and
+    rounded to 15/30s buckets so it stops twitching on every poll.
+    """
     status = str(task.get("status") or "")
     progress = float(task.get("progress") or 0)
     elapsed = max(0, int(elapsed_seconds))
@@ -140,9 +197,51 @@ def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[in
         except Exception:
             pass
 
-    if elapsed >= estimated_total - MIN_ESTIMATE_SECONDS:
-        estimated_total = elapsed + max(MIN_ESTIMATE_SECONDS, remaining)
+    # ── stage-budget bound (duration-aware) ────────────────────────────────
+    duration_s = float(task.get("source_duration_s") or 0)
+    # Before step 1 reports the real duration, assume 30 min (≈p90 of finished
+    # 2-clip jobs) so the first number shown is never optimistic.
+    duration_min = duration_s / 60.0 if duration_s > 0 else 30.0
+    step = int(task.get("step_number") or 0) or 1
+    stage_total = sum(stage_budget_seconds(s, duration_min=duration_min, clips=requested) for s in range(1, 7))
+    frac = step_progress_fraction(step, progress)
+    stage_remaining = sum(stage_budget_seconds(s, duration_min=duration_min, clips=requested) for s in range(step + 1, 7))
+    stage_remaining += stage_budget_seconds(step, duration_min=duration_min, clips=requested) * (1.0 - frac)
 
-    remaining = max(MIN_ESTIMATE_SECONDS, int(remaining))
-    estimated_total = max(remaining + elapsed, int(estimated_total))
-    return remaining, estimated_total
+    # Renders run in parallel. During the render stage, scale the per-clip
+    # budget by how much of the stage is left instead of pinning the ETA to
+    # the full remaining clip sum until the very last frame.
+    if step >= 6 and isinstance(clip_estimates, list) and clip_estimates:
+        remaining = max(float(remaining) * (1.0 - frac), stage_remaining, MIN_ESTIMATE_SECONDS)
+    else:
+        remaining = max(remaining, stage_remaining, MIN_ESTIMATE_SECONDS)
+    estimated_total = max(estimated_total, stage_total, elapsed + remaining)
+
+    # ── queue: position × pessimistic per-job budget ───────────────────────
+    if status == "queued":
+        position = int(task.get("position") or 1)
+        remaining = float(position * (420 + 70 * requested))
+        estimated_total = elapsed + remaining
+
+    # ── hold the displayed number steady ───────────────────────────────────
+    now = datetime.now()
+    prev = task.get("_eta_remaining")
+    prev_at = task.get("_eta_at")
+    prev_step = task.get("_eta_step")
+    raw = remaining
+    if isinstance(prev, (int, float)) and isinstance(prev_at, datetime) and prev > 0:
+        age = (now - prev_at).total_seconds()
+        if prev_step == step and status != "queued" and age < 20:
+            held_total = int(task.get("_eta_total") or estimated_total)
+            return int(prev), max(held_total, elapsed + int(prev))
+        if prev_step == step and status != "queued":
+            raw = min(prev * 1.25, max(prev * 0.8, raw))
+
+    shown_remaining = max(MIN_ESTIMATE_SECONDS, _round_eta(raw))
+    shown_total = max(elapsed + shown_remaining, _round_eta(estimated_total))
+
+    task["_eta_remaining"] = shown_remaining
+    task["_eta_total"] = shown_total
+    task["_eta_at"] = now
+    task["_eta_step"] = step
+    return int(shown_remaining), int(shown_total)

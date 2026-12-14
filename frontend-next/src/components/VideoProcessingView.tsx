@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { Clock, Video } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
-import { formatEstimatedDuration } from "@/lib/timeEstimate";
+import { formatEstimatedDuration, formatWorstCaseDuration } from "@/lib/timeEstimate";
 
 interface VideoProcessingViewProps {
   thumbnailUrl?: string | null;
@@ -12,6 +12,8 @@ interface VideoProcessingViewProps {
   videoTitle?: string | null;
   estimatedRemainingSeconds?: number | null;
   estimatedTotalSeconds?: number | null;
+  /** Backend says the estimate is an upper bound → word it as "≤". */
+  isUpperBound?: boolean;
   elapsedSeconds?: number;
   clipsRequested?: number | null;
   clipsReady?: number;
@@ -35,6 +37,7 @@ export default function VideoProcessingView({
   videoTitle,
   estimatedRemainingSeconds,
   estimatedTotalSeconds,
+  isUpperBound = true,
   elapsedSeconds = 0,
   clipsRequested,
   clipsReady = 0,
@@ -123,8 +126,12 @@ export default function VideoProcessingView({
               <Clock className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
               <span className="text-[10px] sm:text-[11px] font-mono tracking-wide text-zinc-100 font-medium">
                 {hasRemaining
-                  ? `Est. ~${formatEstimatedDuration(estimatedRemainingSeconds!)} left`
-                  : `Est. ~${formatEstimatedDuration(estimatedTotalSeconds!)}`}
+                  ? isUpperBound
+                    ? `Worst case ≤ ${formatWorstCaseDuration(estimatedRemainingSeconds!)} left`
+                    : `Est. ~${formatEstimatedDuration(estimatedRemainingSeconds!)} left`
+                  : isUpperBound
+                    ? `Worst case ≤ ${formatWorstCaseDuration(estimatedTotalSeconds!)}`
+                    : `Est. ~${formatEstimatedDuration(estimatedTotalSeconds!)}`}
                 {hasTotal && hasRemaining && elapsedSeconds > 0
                   ? ` · ${formatEstimatedDuration(elapsedSeconds)} elapsed`
                   : ""}

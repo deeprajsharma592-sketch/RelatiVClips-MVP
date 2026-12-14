@@ -8,6 +8,7 @@ export interface Clip {
   end: number;
   duration_s: number;
   caption: string;
+  description?: string;
   viral_title: string;
   hashtags: string;
   file_path: string;
@@ -61,6 +62,7 @@ export interface StatusResponse {
   step_name?: string | null;
   time_elapsed_seconds?: number | null;
   time_estimate_seconds?: number | null;
+  time_estimate_total_seconds?: number | null;
   time_estimate_is_upper_bound?: boolean;
   clips?: Clip[] | null;
   /** Progressive delivery: clips finished so far while the batch is running. */

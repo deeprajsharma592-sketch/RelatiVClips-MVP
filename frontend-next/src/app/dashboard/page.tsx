@@ -503,13 +503,12 @@ function DashboardContent() {
     };
   }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio]);
 
-  // Elapsed timer when generation is active
+  // Elapsed timer only — progress and the worst-case ETA come from the
+  // backend so the UI never races ahead of the real pipeline.
   useEffect(() => {
     if (!isGenerating) return;
     const interval = setInterval(() => {
       setElapsedSec((prev) => prev + 1);
-      setEstimatedRemainingSec((prev) => (typeof prev === "number" ? Math.max(15, prev - 1) : prev));
-      setGenerationProgress((prev) => (prev < 90 ? prev + 3 : prev));
     }, 1000);
     return () => clearInterval(interval);
   }, [isGenerating]);

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timedelta
 from typing import Optional
@@ -230,9 +231,32 @@ class TaskStore:
                         c_dict["thumb_storage_url"] = resolved_thumb
                         c_dict["thumbnail_url"] = resolved_thumb
                     serialized_clips.append(c_dict)
+            elapsed_seconds = max(0, int((datetime.now() - task.created_at).total_seconds()))
+
+            from .time_estimate import compute_buffered_time_estimate
+
+            time_estimate, time_estimate_total = compute_buffered_time_estimate({
+                "status": task.status,
+                "progress": task.progress,
+                "step_number": task.step_number,
+                "clips_requested": task.clips_requested,
+                "position": position,
+            }, elapsed_seconds)
+
+            yt_match = re.search(
+                r"(?:youtu\.be/|[?&]v=)([A-Za-z0-9_-]{11})",
+                task.url or "",
+            )
+            source_thumbnail_url = (
+                f"https://img.youtube.com/vi/{yt_match.group(1)}/hqdefault.jpg"
+                if yt_match
+                else None
+            )
+
             return {
                 "task_id": task.task_id,
                 "queue_position": position,
+                "source_thumbnail_url": source_thumbnail_url,
                 "clips_ready": len(serialized_clips),
                 "clips_total": task.clips_requested,
                 "status": task.status,
@@ -241,6 +265,10 @@ class TaskStore:
                 "step_number": task.step_number,
                 "step_name": task.step_name,
                 "total_steps": 9 if getattr(task, "worker_pool", None) else 6,
+                "time_elapsed_seconds": elapsed_seconds,
+                "time_estimate_seconds": time_estimate,
+                "time_estimate_total_seconds": time_estimate_total,
+                "time_estimate_is_upper_bound": True,
                 "error": public_task_error(task.error),
                 "started_at": task.created_at.isoformat(),
                 "clips": serialized_clips,
@@ -453,7 +481,9 @@ class TaskStore:
         step_number = task.get("step_number", 0)
         progress = task.get("progress", 0)
 
-        time_estimate = self._calculate_eta(task, elapsed_seconds)
+        from .time_estimate import compute_buffered_time_estimate
+
+        time_estimate, time_estimate_total = compute_buffered_time_estimate(task, elapsed_seconds)
 
         # Build per-step durations for the frontend.
         # step_times is a list of {step, started_at}; diff successive ones
@@ -490,6 +520,7 @@ class TaskStore:
             "step_name": task.get("step_name", "Processing"),
             "time_elapsed_seconds": elapsed_seconds,
             "time_estimate_seconds": time_estimate,
+            "time_estimate_total_seconds": time_estimate_total,
             "time_estimate_is_upper_bound": True,
             "clips": (
                 task.get("clips", [])
@@ -540,74 +571,6 @@ class TaskStore:
         if step in budgets:
             return budgets[step]
         return 90.0
-
-    def _calculate_eta(self, task: dict, elapsed_seconds: int) -> int:
-        """Worst-case remaining time, stage-aware and held stable.
-
-        - queue → position × pessimistic per-job budget
-        - processing → remaining budgets of future stages + the unfished part
-          of the current stage (progress within the stage, not global linear)
-        - smoothing: recompute at most every 10s, cap jumps, round to 15/30s so
-          the number stops twitching on every 2s poll.
-        """
-        now = datetime.now()
-        status = task.get("status")
-        clips = int(task.get("clips_requested") or 2)
-        duration_s = float(task.get("source_duration_s") or 0)
-        duration_min = duration_s / 60.0 if duration_s > 0 else 20.0  # conservative default
-
-        if status == TaskStatus.QUEUED:
-            position = int(task.get("position") or 1)
-            return int(position * (420 + 70 * clips))
-
-        progress = int(task.get("progress", 0) or 0)
-        if progress >= 100 or status == TaskStatus.COMPLETE:
-            return 0
-        step = int(task.get("step_number", 0) or 0)
-        if step <= 0:
-            step = 1
-
-        # Remaining budgets for stages after the current one.
-        remaining = sum(self._stage_budget(s, duration_min, clips) for s in range(step + 1, 7))
-
-        # Unfinished portion of the current stage from global progress.
-        span = 100.0 / 6.0
-        stage_start = (step - 1) * span
-        frac = min(1.0, max(0.0, (progress - stage_start) / span))
-        current_budget = self._stage_budget(step, duration_min, clips)
-        remaining += current_budget * (1.0 - frac)
-
-        # Never claim less than ~25s once work is underway.
-        raw = max(25.0, remaining)
-
-        # ── hold the number steady ────────────────────────────────────────
-        prev = task.get("_eta_value")
-        prev_at = task.get("_eta_at")
-        prev_step = task.get("_eta_step")
-        if isinstance(prev, (int, float)) and isinstance(prev_at, datetime):
-            age = (now - prev_at).total_seconds()
-            if prev_step == step and age < 10:
-                return int(prev)
-            if prev_step == step and prev > 0:
-                # Step unchanged: allow at most −20% / +25% per refresh.
-                raw = min(prev * 1.25, max(prev * 0.8, raw))
-
-        task["_eta_value"] = raw
-        task["_eta_at"] = now
-        task["_eta_step"] = step
-
-        # Round coarsely so the UI doesn't count down every second.
-        if raw >= 300:
-            shown = int(round(raw / 30.0) * 30)
-        elif raw >= 60:
-            shown = int(round(raw / 15.0) * 15)
-        else:
-            shown = int(round(raw / 5.0) * 5)
-
-        # Hold comparisons must use the number we actually show, or the next
-        # poll would return the unrounded raw value and appear to jump.
-        task["_eta_value"] = shown
-        return shown
 
     def try_promote_queued(self) -> None:
         """
