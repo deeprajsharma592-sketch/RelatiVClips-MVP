@@ -103,6 +103,11 @@ export default function PrivacyPage() {
           YouTube data. Some data may remain in backups for a limited period and
           in records we must keep for legal, security, or billing reasons.
         </p>
+        <p>
+          For a full description of the YouTube data we access, how we store and
+          share it, how long we keep it, and how to delete it, see our{" "}
+          <a href="/youtube-api-services">YouTube API Services</a> page.
+        </p>
       </section>
 
       <section>

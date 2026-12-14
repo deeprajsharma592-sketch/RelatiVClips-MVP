@@ -29,6 +29,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/use-cases",
     "/privacy",
     "/terms",
+    "/youtube-api-services",
   ];
 
   const publicRoutes: MetadataRoute.Sitemap = staticPaths.map((path) => ({

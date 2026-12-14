@@ -141,6 +141,7 @@ export default function Footer() {
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>
+            <Link href="/youtube-api-services">YouTube API Services</Link>
             <Link href="/contact">Contact</Link>
           </nav>
           <a href="#main-content" className="inline-flex items-center gap-2 py-2 text-white"><Rewind size={15} aria-hidden /> Back to top</a>
