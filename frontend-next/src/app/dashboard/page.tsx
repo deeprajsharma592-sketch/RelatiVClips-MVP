@@ -731,7 +731,10 @@ function DashboardContent() {
               {/* Studio Central Hero Intake Station */}
               <StudioHero
                 ref={heroRef}
-                onSourceSelected={clearHome}
+                onSourceSelected={() => {
+                  setGenerationError(null);
+                  clearHome();
+                }}
                 isGenerating={isGenerating}
                 onStartProcess={(tid) => {
                   if (owner) armStudioUpload(owner, tid);

@@ -2279,6 +2279,7 @@ async def process_youtube_url(
     if role() == "api":
         return await admit(
             session, user.id, kind="youtube", source=url, clip_count=requested_clip_count,
+            duration_s=window[1] - window[0] if window else None,
             submission_key=request.get("idempotency_key"),
             options={
                 "platform": platform, "caption_font": caption_font, "caption_style": caption_style,
@@ -2287,6 +2288,12 @@ async def process_youtube_url(
                 "enable_editing": enable_editing, "creative_options": creative_options,
             },
         )
+    max_dur = source_limit_seconds(
+        effective_plan_tier(user),
+        is_admin=user.is_admin or is_admin_email(user.email),
+    )
+    if window and max_dur and window[1] - window[0] > max_dur:
+        raise HTTPException(413, f"Select a range of up to {max_dur // 60} minutes.")
     plan_concurrency = concurrency_limit(effective_plan_tier(user))
     conflict_detail = {
         "code": "ACTIVE_JOB_LIMIT",
@@ -2340,10 +2347,6 @@ async def process_youtube_url(
         log_label="YouTube",
     )
 
-    max_dur = source_limit_seconds(
-        effective_plan_tier(user),
-        is_admin=user.is_admin or is_admin_email(user.email),
-    )
     # Compute budget: count this user's previously rendered clips so the
     # HyperFrames 10% quota continues across tasks (no schema change).
     try:

@@ -149,6 +149,9 @@ Notes:
   totals for listed uploads separate from channel reports and Instagram reach.
   Missing watch time or retention displays as unavailable. See
   `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
+- **YouTube range limits:** For exact timestamps, check end minus start before
+  reserving credits and again during processing. Keep absolute timestamps for
+  clip selection. Deploy API and rendering workers together for range changes.
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.

@@ -138,3 +138,32 @@ async def test_plan_limit_applies_to_selection(monkeypatch, options, allowed):
     assert [m.start for m in result["moments"]] == [1800]
     assert result["info"]["transcript"]["text"] == "1800"
     assert result["video_duration_s"] == 4818
+
+
+@pytest.mark.asyncio
+async def test_26_minutes_of_79_from_submission_to_selector(monkeypatch):
+    import json
+    from backend.services import dispatch
+
+    monkeypatch.setattr(dispatch, "role", lambda: "api")
+    admit = AsyncMock(return_value="ok")
+    monkeypatch.setattr(dispatch, "admit", admit)
+    url = "https://youtu.be/abcdefghijk"
+    await router.process_youtube_url(
+        {"url": url, "start_sec": 3000, "end_sec": 4560},
+        user=SimpleNamespace(id="owner"), session=AsyncMock(),
+    )
+    payload = json.loads(json.dumps(admit.await_args.kwargs))
+    assert payload["duration_s"] == 26 * 60
+    options = payload["options"]["creative_options"]
+    info = {"duration_s": 79 * 60, "source": "captions", "transcript": {"segments": [
+        {"start": t, "end": t + 10, "text": str(t)} for t in [60, 3100, 4600]
+    ]}}
+    monkeypatch.setattr("backend.pipeline.moment_detector.detect_moments", lambda **kw: ([], info))
+    monkeypatch.setattr(router.task_store, "update_task", lambda *args, **kw: None)
+    monkeypatch.setattr(router, "_run_moment_pipeline", lambda **kw: kw)
+    result = await router.run_youtube_orchestrator(
+        "test", url, lambda *args, **kw: None, max_source_duration_s=3600, creative_options=options,
+    )
+    assert result["info"]["transcript"]["text"] == "3100"
+    assert all(3000 <= m.start < m.end <= 4560 for m in result["moments"])
