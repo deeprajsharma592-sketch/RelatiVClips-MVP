@@ -200,7 +200,7 @@ class TaskStore:
             if task is None or (user_id is not None and task.user_id != user_id):
                 return None
             position = None
-            if task.status == TaskStatus.QUEUED and task.worker_pool:
+            if task.status == TaskStatus.QUEUED and getattr(task, "worker_pool", None):
                 from sqlalchemy import func, select, tuple_
                 from ..database.models import TaskModel
 
@@ -231,31 +231,50 @@ class TaskStore:
                         c_dict["thumb_storage_url"] = resolved_thumb
                         c_dict["thumbnail_url"] = resolved_thumb
                     serialized_clips.append(c_dict)
-            elapsed_seconds = max(0, int((datetime.now() - task.created_at).total_seconds()))
+            # Worker-pool rows store naive UTC (see the 2026-06 token-refresh
+            # fix); legacy local tasks store wall-clock time. Pick per row so
+            # elapsed never goes negative.
+            now = datetime.utcnow() if getattr(task, "worker_pool", None) else datetime.now()
+            elapsed_seconds = max(0, int((now - task.created_at).total_seconds())) if task.created_at else 0
 
             from .time_estimate import compute_buffered_time_estimate
+            from .config import OUTPUTS_DIR
 
             time_estimate, time_estimate_total = compute_buffered_time_estimate({
                 "status": task.status,
-                "progress": task.progress,
+                "progress": task.progress or 0,
                 "step_number": task.step_number,
                 "clips_requested": task.clips_requested,
                 "position": position,
             }, elapsed_seconds)
 
             yt_match = re.search(
-                r"(?:youtu\.be/|[?&]v=)([A-Za-z0-9_-]{11})",
+                r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})",
                 task.url or "",
+                re.IGNORECASE,
             )
-            source_thumbnail_url = (
-                f"https://img.youtube.com/vi/{yt_match.group(1)}/hqdefault.jpg"
-                if yt_match
-                else None
+            yt_id = yt_match.group(1) if yt_match else None
+            first_cloud_thumb = next(
+                (c.get("thumb_storage_url") for c in serialized_clips if c.get("thumb_storage_url")),
+                None,
             )
+            if yt_id:
+                source_thumbnail_url = f"https://img.youtube.com/vi/{yt_id}/hqdefault.jpg"
+                source_name = f'Youtube Video : "{yt_id}"'
+            elif first_cloud_thumb:
+                source_thumbnail_url = first_cloud_thumb
+                source_name = task.url
+            elif (OUTPUTS_DIR / f"{task.task_id}_source.jpg").is_file():
+                source_thumbnail_url = f"/source-thumbnail/{task.task_id}"
+                source_name = task.url
+            else:
+                source_thumbnail_url = None
+                source_name = task.url
 
             return {
                 "task_id": task.task_id,
                 "queue_position": position,
+                "source_name": source_name,
                 "source_thumbnail_url": source_thumbnail_url,
                 "clips_ready": len(serialized_clips),
                 "clips_total": task.clips_requested,
@@ -342,6 +361,7 @@ class TaskStore:
                 "end": clip.get("end", 0),
                 "duration_s": clip.get("duration_s", 0),
                 "caption": clip.get("caption", ""),
+                "description": clip.get("description") or "",
                 "viral_title": clip.get("viral_title", ""),
                 "hashtags": str(hashtags),
                 "file_path": clip.get("file_path", ""),
@@ -521,6 +541,7 @@ class TaskStore:
             "time_elapsed_seconds": elapsed_seconds,
             "time_estimate_seconds": time_estimate,
             "time_estimate_total_seconds": time_estimate_total,
+            "llm_estimated_seconds": task.get("llm_estimated_seconds"),
             "time_estimate_is_upper_bound": True,
             "clips": (
                 task.get("clips", [])
