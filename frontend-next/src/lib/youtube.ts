@@ -6,7 +6,7 @@ export function extractYouTubeVideoId(url?: string | null): string | null {
   if (!url) return null;
   const trimmed = url.trim();
   const match = trimmed.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/i
+    /(?:youtu\.be\/|youtube\.com\/(?:live\/|embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/i
   );
   return match ? match[1] : null;
 }

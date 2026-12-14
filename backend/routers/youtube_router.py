@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+from ..pipeline.output_size import OUTPUT_SIZES
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, text
@@ -94,7 +95,8 @@ VIRAL_KEYWORDS = [
 class YouTubeSurgicalFunnel:
     """YouTube Surgical Funnel Pipeline"""
 
-    def __init__(self, url: str, task_id: str, progress_callback):
+    def __init__(self, url: str, task_id: str, progress_callback, creative_options=None):
+        self.creative_options = creative_options or {}
         self.url = url
         self.task_id = task_id
         self.callback = progress_callback
@@ -465,6 +467,7 @@ class YouTubeSurgicalFunnel:
                 else:
                     clip_data = clips[-1].copy() if clips else {"start": 0, "end": SURGICAL_DOWNLOAD_SECONDS, "x_offset": 16}
 
+                clip_data["creative_options"] = self.creative_options
                 seg_start = seg.get("start", 0)
                 seg_end = seg.get("end", 0)
                 clip_data["start"] = max(0, clip_data.get("start", 0) - seg_start)
@@ -722,7 +725,7 @@ async def run_youtube_orchestrator(
     # we have enough moments to give the LLM context. Fall back to the legacy
     # moment prompt for edge cases.
     # SIMPLIFIED 2026-06-15: dropped per-platform prompt guidance. All platforms
-    # (TikTok/Reels/Shorts) now share the same universal 9:16 22-30s format.
+    # (TikTok/Reels/Shorts) now share the same selection policy.
     try:
         import random
         from ..taste.icl import build_relativsauce_prompt
@@ -798,7 +801,7 @@ def _public_clip(c: dict, info: dict, task_id: str, clip_index: int) -> dict:
     if payload:
         clean["edit_engine"] = payload
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
-    # All clips are the same universal 9:16 22-30s format.
+    # All clips are the same selection policy.
     clean["platform"] = "universal"
     return clean
 
@@ -866,7 +869,7 @@ def _run_moment_pipeline(
         info["creative_options"] = dict(creative_options)
 
     # SIMPLIFIED 2026-06-15: All platforms (TikTok/Reels/Shorts) now share the
-    # same universal 9:16 22-30s format. The `platform` param is kept for
+    # same selection policy. The `platform` param is kept for
     # analytics logging but doesn't change output. The functions above are
     # aliased to the universal format variants.
 
@@ -1800,13 +1803,14 @@ async def run_youtube_pipeline_async(
             # pipeline's original result or make a successful clip disappear.
             print(f"[CREDITS] Settlement failed for {task_id}: {credit_error}")
 
+    cacheable_settings = False
     # Unified Database Cache Check (Supabase / PostgreSQL with local file fallback)
     # Checks by canonical 11-char video ID so all URL variants share the same entry.
     try:
         from ..caching.service import get_cached_video
         from ..database.session import async_session, _DB_AVAILABLE
         cached = None
-        cacheable_settings = _cacheable_render_settings(
+        cacheable_settings = not (creative_options or {}).get("aspect_ratio") and _cacheable_render_settings(
             caption_font,
             caption_style,
             is_remake=is_remake,
@@ -1965,7 +1969,7 @@ async def run_youtube_pipeline_async(
         return
 
     # Legacy 6-stage path (PIPELINE_VERSION=1)
-    funnel = YouTubeSurgicalFunnel(url, task_id, callback)
+    funnel = YouTubeSurgicalFunnel(url, task_id, callback, creative_options)
 
     loop = asyncio.get_event_loop()
     result = await loop.run_in_executor(None, funnel.run)
@@ -2070,8 +2074,7 @@ async def process_youtube_url(
     if not YOUTUBE_URL_REGEX.match(url):
         raise HTTPException(status_code=400, detail="Invalid YouTube URL format. Must be a valid youtube.com or youtu.be link.")
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
-    # All platforms (TikTok/Reels/Shorts) produce the same universal 9:16 22-30s
-    # clip. We keep the param for downstream analytics/logging, but no longer
+    # Output size is controlled by aspect_ratio, independently of platform. We keep the param for downstream analytics/logging, but no longer
     # differentiate output. Default = "universal" for clarity.
     platform = (request.get("platform") or "universal").lower().strip() or "universal"
     from ..pipeline.captions import normalize_caption_preset
@@ -2097,6 +2100,11 @@ async def process_youtube_url(
     for option in ("enable_motion_graphics", "enable_auto_sfx"):
         if isinstance(request.get(option), bool):
             creative_options[option] = request[option]
+    if "aspect_ratio" in request:
+        ratio = request["aspect_ratio"]
+        if not isinstance(ratio, str) or ratio not in OUTPUT_SIZES:
+            raise HTTPException(422, "aspect_ratio must be 9:16, 16:9, 1:1 or 4:5")
+        creative_options["aspect_ratio"] = ratio
     raw_clip_count = request.get("clip_count")
     # Two clips is the default first run and exactly matches the two starter
     # credits granted during onboarding. Users may explicitly request 1..4.
@@ -2210,6 +2218,7 @@ async def process_youtube_url(
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             enable_editing=enable_editing,
+            creative_options=creative_options,
         ),
     )
 

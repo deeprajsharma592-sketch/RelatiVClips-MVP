@@ -24,6 +24,7 @@ from ..utils.config import (
     CTA_OUTRO_ENABLED,
     CTA_OUTRO_SECONDS,
 )
+from .output_size import OUTPUT_SIZES, fit_output
 from .clip_selector import generate_ass_subtitle, generate_simple_ass
 from .captions import CAPTION_FONT_DIR, generate_viral_ass_subtitles, normalize_caption_preset
 from ..utils.vram_manager import clear_gpu
@@ -927,6 +928,11 @@ def render_clip(
 
     clip_id = f"{video_id}_{clip_index}_{int(start)}s"
 
+    ratio = (clip.get("creative_options") or {}).get("aspect_ratio")
+    if ratio:
+        width, height = OUTPUT_SIZES[ratio]
+        # A second export of the same moment must not overwrite the first size.
+        clip_id += f"_{width}x{height}"
     output_filename = f"{clip_id}.mp4"
     output_path = OUTPUTS_DIR / output_filename
 
@@ -1301,6 +1307,9 @@ def render_clip(
                 font_file=selected_font_file,
             )
 
+        if ratio:
+            fit_output(output_path, ratio, FFMPEG_PATH)
+
         file_size_mb = round(output_path.stat().st_size / (1024 * 1024), 2)
 
         # Check for 0 KB files - delete them
@@ -1345,6 +1354,7 @@ def render_clip(
             "hashtags": clip.get("hashtags", ""),
             "file_path": str(output_path),
             "file_size_mb": file_size_mb,
+            **({"aspect_ratio": ratio, "width": width, "height": height} if ratio else {}),
             "thumbnail_url": f"/thumbnail/{clip_id}",
             "layout_mode": resolved_layout_mode,
             "context_position": context_position,

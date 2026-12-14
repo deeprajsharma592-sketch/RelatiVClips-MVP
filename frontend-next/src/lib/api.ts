@@ -76,6 +76,7 @@ export async function submitYouTubeUrl(
     captionStyle?: Record<string, unknown>;
     tailBufferSeconds?: number;
     thumbnailOutroSeconds?: number;
+    aspectRatio?: import("./clipSize").ClipRatio;
     enableEditing?: boolean;
     niche?: string;
     enableMotionGraphics?: boolean;
@@ -89,6 +90,7 @@ export async function submitYouTubeUrl(
     body: JSON.stringify({
       url,
       enable_editing: enableEditing,
+      aspect_ratio: options?.aspectRatio,
       niche: options?.niche,
       enable_motion_graphics: options?.enableMotionGraphics,
       enable_auto_sfx: options?.enableAutoSfx,

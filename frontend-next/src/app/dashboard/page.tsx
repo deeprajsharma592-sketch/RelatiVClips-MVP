@@ -47,6 +47,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
+import { parseClipRatio } from "@/lib/clipSize";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
 import { clipPostCopy } from "@/lib/clipPostCopy";
@@ -87,6 +88,7 @@ function DashboardContent() {
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
+  const aspectRatio = parseClipRatio(searchParams.get("aspectRatio"));
   const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
   const tabParam = searchParams.get("tab") as StudioTab | "edit-studio" | null;
@@ -237,10 +239,10 @@ function DashboardContent() {
     if (!restoredTaskId && urlParam) {
       try {
         const saved = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null") as
-          | { taskId?: string; url?: string; savedAt?: number }
+          | { taskId?: string; url?: string; aspectRatio?: string; savedAt?: number }
           | null;
         const fresh = saved?.savedAt && Date.now() - saved.savedAt < 24 * 60 * 60 * 1000;
-        if (saved?.taskId && saved.url === urlParam && fresh) restoredTaskId = saved.taskId;
+        if (saved?.taskId && saved.url === urlParam && saved.aspectRatio === aspectRatio && fresh) restoredTaskId = saved.taskId;
       } catch {}
     }
 
@@ -290,7 +292,7 @@ function DashboardContent() {
       try {
         window.localStorage.setItem(
           "relativ:active-job",
-          JSON.stringify({ taskId: tid, url: urlParam || null, savedAt: Date.now() })
+          JSON.stringify({ taskId: tid, url: urlParam || null, aspectRatio, savedAt: Date.now() })
         );
       } catch {
         // Query-string taskId remains sufficient when storage is unavailable.
@@ -384,7 +386,7 @@ function DashboardContent() {
           // plan's active-task concurrency limit.
           const live = await getActiveProcessingTasks();
           if (!isMounted) return;
-          if (live.active && live.tasks.length > 0) {
+          if (live.active && live.tasks.length > 0 && !aspectRatio) {
             startPolling(live.tasks[0].task_id);
             return;
           }
@@ -392,6 +394,7 @@ function DashboardContent() {
           const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
           const init = await submitYouTubeUrl(urlParam, {
             clipCount: parsedClipCount,
+            aspectRatio,
             captionStyle,
             tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
             thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
@@ -416,7 +419,7 @@ function DashboardContent() {
         } catch (err: unknown) {
           if (!isMounted) return;
           const msg = err instanceof Error ? err.message : "Service offline";
-          if (msg.toLowerCase().includes("active processing task")) {
+          if (!aspectRatio && msg.toLowerCase().includes("active processing task")) {
             const live = await getActiveProcessingTasks();
             if (!isMounted) return;
             if (live.active && live.tasks.length > 0) {
@@ -436,7 +439,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam]);
+  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio]);
 
   // Elapsed timer when generation is active
   useEffect(() => {
@@ -613,7 +616,7 @@ function DashboardContent() {
                 }}
                 onSubmitUrl={(u, config) => {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
-                  const finishQuery = `&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
+                  const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
                   setGenerationTotal(config.clipCount);
                   router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}`);
                 }}
