@@ -86,9 +86,11 @@ function DashboardContent() {
   const { user, refresh: refreshUser } = useAuth();
   const [mounted, setMounted] = useState(false);
   const heroRef = useRef<StudioHeroHandle>(null);
+  const appliedDraftUrlRef = useRef<string | null>(null);
 
   const taskIdParam = searchParams.get("taskId");
   const urlParam = searchParams.get("url");
+  const draftUrlParam = searchParams.get("draftUrl");
   const captionStyleParam = searchParams.get("captionStyle");
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
@@ -104,6 +106,12 @@ function DashboardContent() {
   const paymentSucceeded = searchParams.get("payment") === "success";
   const tabParam = searchParams.get("tab") as StudioTab | "edit-studio" | null;
 
+
+  useEffect(() => {
+    if (!mounted || !draftUrlParam || appliedDraftUrlRef.current === draftUrlParam) return;
+    appliedDraftUrlRef.current = draftUrlParam;
+    heroRef.current?.fillSample(draftUrlParam);
+  }, [mounted, draftUrlParam]);
 
   const [calendar] = useState(createCalendarCache);
   useEffect(() => { calendar.preload(); }, [calendar]);

@@ -54,6 +54,14 @@ export default function HeroStudio() {
 
   const startJob = async (source: string | File) => {
     if (submitting.current) return;
+    if (!user) {
+      const dest =
+        typeof source === "string"
+          ? `/dashboard?${new URLSearchParams({ draftUrl: source })}`
+          : "/dashboard";
+      router.push(`/login?${new URLSearchParams({ next: dest })}`);
+      return;
+    }
     submitting.current = true;
     setPending(typeof source === "string" ? "link" : "upload");
     setError(null);
