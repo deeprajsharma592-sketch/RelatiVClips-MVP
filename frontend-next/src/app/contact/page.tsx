@@ -111,12 +111,6 @@ export default function ContactPage() {
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
             className="lg:col-span-5 space-y-8"
           >
-            {/* Monospace Telemetry Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.04] border border-black/[0.08] dark:border-white/[0.08] text-xs font-mono text-zinc-700 dark:text-white/70 uppercase tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 dark:bg-indigo-400 animate-pulse" />
-              [Φ-CONTACT] · DIRECT LINE
-            </div>
-
             {/* Editorial Headline */}
             <div className="space-y-4">
               <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-bold text-zinc-950 dark:text-white tracking-tight leading-[1.08] font-display">
