@@ -65,6 +65,16 @@
   color: var(--color-text-primary);
 }
 
+.mode:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.mode:disabled:hover {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
 .chip {
   min-height: 2.25rem;
   padding-inline: 0.875rem;
