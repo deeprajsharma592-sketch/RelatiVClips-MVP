@@ -14,7 +14,6 @@ import {
   Eye,
   CheckCircle2,
 } from "lucide-react";
-import ProcessingShowcase from "@/components/ProcessingShowcase";
 import { getAppDashboardUrl } from "@/lib/domain";
 
 export default function AboutPage() {
@@ -49,12 +48,6 @@ export default function AboutPage() {
           transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
           className="text-center max-w-4xl mx-auto space-y-6 pt-4 sm:pt-8"
         >
-          {/* Eyebrow badge */}
-          <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border border-black/10 dark:border-white/10 bg-black/[0.03] dark:bg-white/[0.03] backdrop-blur-md text-xs font-mono text-zinc-600 dark:text-zinc-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400" />
-            <span>[Φ-MANIFESTO] · EDITORIAL ESSAY</span>
-          </div>
-
           {/* Large Editorial Headline */}
           <h1 className="font-display font-bold text-4xl sm:text-6xl lg:text-7xl tracking-tight text-zinc-900 dark:text-white leading-[1.08]">
             Great moments deserve <br className="hidden sm:inline" />
@@ -81,27 +74,6 @@ export default function AboutPage() {
             </span>
           </div>
         </motion.section>
-
-        {/* ══════════════════════════════════════════════════════════
-            SECTION 2 — THE RELATIV PROCESSING EXPERIENCE
-            ══════════════════════════════════════════════════════════ */}
-        <section className="space-y-8">
-          <div className="text-center max-w-3xl mx-auto space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-cyan-500/20 bg-cyan-500/10 text-xs font-mono text-cyan-600 dark:text-cyan-300">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>INTERACTIVE SHOWCASE</span>
-            </div>
-            <h2 className="font-display font-bold text-3xl sm:text-5xl text-zinc-900 dark:text-white tracking-tight">
-              From hours of footage to moments worth sharing.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 max-w-xl mx-auto leading-relaxed font-sans">
-              See how RelatiV transforms raw video into high-retention short clips through automated segmentation, reframing, and animated subtitles.
-            </p>
-          </div>
-
-          {/* Elevated Interactive Stage Component */}
-          <ProcessingShowcase />
-        </section>
 
         {/* ══════════════════════════════════════════════════════════
             SECTION 3 — BEHIND THE INTELLIGENCE
