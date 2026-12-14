@@ -58,6 +58,19 @@ TOKEN_PLATFORMS = {"tiktok", "linkedin", "facebook"}
 LIVE_PLATFORMS = OAUTH_PLATFORMS | TOKEN_PLATFORMS
 
 
+def _youtube_oauth_allowed(user: UserModel) -> bool:
+    """Keep YouTube behind test users until Google verification is approved."""
+    if os.getenv("YOUTUBE_OAUTH_PUBLIC", "false").strip().lower() in {"1", "true", "yes"}:
+        return True
+    allowlist = {
+        value.strip().lower()
+        for value in os.getenv("YOUTUBE_OAUTH_TEST_EMAILS", "").split(",")
+        if value.strip()
+    }
+    email = str(getattr(user, "email", "") or "").strip().lower()
+    return bool(email and email in allowlist)
+
+
 def _oauth_state_secret(platform: str) -> str:
     if platform == "youtube":
         return _google_oauth_creds()[1]
@@ -197,7 +210,7 @@ async def get_connected_accounts(
         "accounts": [_serialize_account(r) for r in rows],
         "total_connected": len(rows),
         "oauth_available": {
-            "youtube": bool(google_id and google_sec),
+            "youtube": bool(google_id and google_sec and _youtube_oauth_allowed(user)),
             "instagram": bool(meta_id and meta_sec),
             "tiktok": False,
             "linkedin": False,
@@ -219,6 +232,11 @@ async def start_oauth(
         raise HTTPException(status_code=400, detail=f"Unsupported OAuth platform: {plat}")
     if plat == "youtube" and not all(_google_oauth_creds()):
         raise HTTPException(status_code=503, detail="YouTube connections are currently unavailable.")
+    if plat == "youtube" and not _youtube_oauth_allowed(user):
+        raise HTTPException(
+            status_code=503,
+            detail="YouTube verification is in progress. Test access is limited.",
+        )
     state = _sign_state(user.id, plat)
 
     try:

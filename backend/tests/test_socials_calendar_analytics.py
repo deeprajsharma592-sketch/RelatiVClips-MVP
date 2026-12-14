@@ -20,6 +20,7 @@ def google_client(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-only")
     monkeypatch.setenv("PUBLIC_API_URL", "https://api.example.com")
     monkeypatch.setenv("FRONTEND_URL", "https://example.com")
+    monkeypatch.setenv("YOUTUBE_OAUTH_PUBLIC", "true")
 
 
 def test_oauth_state_roundtrip(google_client):
@@ -30,6 +31,19 @@ def test_oauth_state_roundtrip(google_client):
 
     with pytest.raises(HTTPException):
         socials_router._verify_state(state + "tamper")
+
+
+def test_youtube_oauth_is_gated_until_public(monkeypatch):
+    monkeypatch.delenv("YOUTUBE_OAUTH_PUBLIC", raising=False)
+    monkeypatch.delenv("YOUTUBE_OAUTH_TEST_EMAILS", raising=False)
+    real_user = SimpleNamespace(email="real@example.com")
+    tester = SimpleNamespace(email="tester@example.com")
+    assert socials_router._youtube_oauth_allowed(real_user) is False
+    monkeypatch.setenv("YOUTUBE_OAUTH_TEST_EMAILS", "tester@example.com")
+    assert socials_router._youtube_oauth_allowed(tester) is True
+    assert socials_router._youtube_oauth_allowed(real_user) is False
+    monkeypatch.setenv("YOUTUBE_OAUTH_PUBLIC", "true")
+    assert socials_router._youtube_oauth_allowed(real_user) is True
 
 
 def test_format_compact_count():
@@ -82,6 +96,7 @@ def test_serialize_account_and_post():
 def test_youtube_web_client_file_and_unavailable(monkeypatch, tmp_path):
     monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
     monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+    monkeypatch.setenv("YOUTUBE_OAUTH_PUBLIC", "true")
     path = tmp_path / "google.json"
     monkeypatch.setenv("GOOGLE_OAUTH_CLIENT_FILE", str(path))
     user = SimpleNamespace(id="u1")
