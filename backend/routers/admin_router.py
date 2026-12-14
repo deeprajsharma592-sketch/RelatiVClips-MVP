@@ -178,7 +178,7 @@ async def admin_records(
     """Browse paginated platform records. Sensitive auth material is never selected."""
     allowed = {
         "users", "jobs", "clips", "campaigns", "submissions",
-        "applications", "brand_contacts", "quotes", "system", "audit_logs",
+        "applications", "brand_contacts", "quotes", "support_messages", "system", "audit_logs",
         "clip_failures", "clip_ratings",
     }
     if collection not in allowed:
@@ -447,6 +447,7 @@ async def admin_records(
             "applications": intake.list_clipper_applications(10000),
             "brand_contacts": intake.list_brand_contacts(10000),
             "quotes": intake.list_campaign_quotes(10000),
+            "support_messages": intake.list_support_messages(10000),
         }[collection]
         if needle:
             source = [row for row in source if needle.casefold() in str(row).casefold()]

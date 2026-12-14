@@ -24,6 +24,7 @@ _lock = threading.Lock()
 _clipper_applications: List[dict] = []
 _brand_contacts: List[dict] = []
 _campaign_quotes: List[dict] = []
+_support_messages: List[dict] = []
 
 
 def _now() -> str:
@@ -146,6 +147,29 @@ def compute_quote(req: CampaignQuoteRequest) -> CampaignQuoteResponse:
 def list_campaign_quotes(limit: int = 100) -> List[dict]:
     with _lock:
         return list(reversed(_campaign_quotes[-limit:]))
+
+
+# ─── Support messages (/contact & /help-center) ──────────────────────────
+
+def save_support_message(email: str, subject: str, message: str, ip: str = "") -> dict:
+    """Persist a support message so it is visible in admin records."""
+    record = {
+        "id": f"msg_{uuid.uuid4().hex[:12]}",
+        "email": email,
+        "subject": subject,
+        "message": message,
+        "ip": ip,
+        "submitted_at": _now(),
+    }
+    with _lock:
+        _support_messages.append(record)
+    print(f"[Intake] Support message {record['id']} from {email} — {subject!r}")
+    return record
+
+
+def list_support_messages(limit: int = 100) -> List[dict]:
+    with _lock:
+        return list(reversed(_support_messages[-limit:]))
 
 
 # ─── Debug / health ───────────────────────────────────────────────────────

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
 
-const VERIFIED_EMAIL = "engineering@relativ.dev";
+const VERIFIED_EMAIL = "support@tryrelativ.com";
 
 export default function ContactPage() {
   const [email, setEmail] = useState("");
@@ -90,7 +90,7 @@ export default function ContactPage() {
           const detail =
             data?.detail ||
             data?.error ||
-            "The message service is temporarily unavailable. Please email engineering@relativ.dev directly.";
+            `The message service is temporarily unavailable. Please email ${VERIFIED_EMAIL} directly.`;
           throw new Error(detail);
         }
 
@@ -102,7 +102,7 @@ export default function ContactPage() {
         const msg =
           err instanceof Error
             ? err.message
-            : "Could not send message. Please try again later or reach us directly at engineering@relativ.dev.";
+            : `Could not send message. Please try again later or reach us directly at ${VERIFIED_EMAIL}.`;
         setError(msg);
       } finally {
         setSending(false);

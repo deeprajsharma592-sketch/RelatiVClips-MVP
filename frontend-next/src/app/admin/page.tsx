@@ -369,6 +369,7 @@ const COLLECTIONS: Array<{ id: AdminCollection | "overview"; label: string; icon
   { id: "submissions", label: "Clip submissions", icon: BriefcaseBusiness },
   { id: "applications", label: "Clipper applications", icon: FileText },
   { id: "brand_contacts", label: "Brand contacts", icon: Mail },
+  { id: "support_messages", label: "Support messages", icon: Mail },
   { id: "quotes", label: "Campaign quotes", icon: WalletCards },
   { id: "system", label: "System & spend", icon: Cpu },
   { id: "audit_logs", label: "Audit logs", icon: ShieldCheck },
@@ -391,6 +392,7 @@ const NAV_SECTIONS: Array<{ label: string; items: Array<{ id: AdminView; label: 
     items: [
       { id: "outreach", label: "Outreach Agent", icon: Send },
       { id: "feedback", label: "User feedback", icon: MessageSquareQuote },
+      { id: "support_messages", label: "Support messages", icon: Mail },
     ],
   },
   {
@@ -408,6 +410,7 @@ const NAV_SECTIONS: Array<{ label: string; items: Array<{ id: AdminView; label: 
       { id: "campaigns", label: "Campaigns", icon: Layers3 },
       { id: "submissions", label: "Clip submissions", icon: BriefcaseBusiness },
       { id: "brand_contacts", label: "Brand contacts", icon: Mail },
+  { id: "support_messages", label: "Support messages", icon: Mail },
       { id: "quotes", label: "Campaign quotes", icon: WalletCards },
       { id: "applications", label: "Clipper applications", icon: FileText },
     ],

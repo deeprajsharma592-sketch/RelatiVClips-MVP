@@ -9,6 +9,9 @@ Storage: in-memory via backend/store/intake.py. Swap to Postgres on
 Day 3 once the DB is online.
 """
 
+import html
+import logging
+import os
 import time
 from collections import defaultdict
 from threading import Lock
@@ -23,7 +26,7 @@ from ..models import (
     ClipperApplication,
 )
 from ..store import intake
-import logging
+from ..services import email_service
 
 
 router = APIRouter(prefix="/api/v1", tags=["intake"])
@@ -138,19 +141,54 @@ class SupportMessage(BaseModel):
 @router.post("/support/contact")
 async def support_contact(msg: SupportMessage, request: Request) -> dict:
     """
-    Receive a support message from /contact page. Logs to stdout
-    (piped to email/Slack via Vector/Logtail) and returns a confirmation.
-    Not persisted to the in-memory store — support messages are
-    handled asynchronously by the engineering team.
+    Receive a support message from /contact or /help-center.
+    Persists to intake store (visible in /admin -> Support messages),
+    logs the full inquiry, and forwards it to support@tryrelativ.com.
     """
     ip = _client_ip(request)
     _check_rate_limit(ip, "/support/contact")
+    record = intake.save_support_message(
+        email=msg.email,
+        subject=msg.subject,
+        message=msg.message,
+        ip=ip,
+    )
     logger = logging.getLogger("relativ.support")
     logger.info(
-        "support_message ip=%s email=%s subject=%r body_len=%d",
-        ip, msg.email, msg.subject[:60], len(msg.message),
+        "support_message id=%s ip=%s email=%s subject=%r message=%r",
+        record["id"], ip, msg.email, msg.subject, msg.message,
     )
+
+    support_to = os.getenv("SUPPORT_EMAIL", "support@tryrelativ.com")
+    safe_email = html.escape(msg.email)
+    safe_subject = html.escape(msg.subject)
+    safe_message = html.escape(msg.message).replace("\n", "<br>")
+    try:
+        await email_service.send(
+            email_service.OutgoingEmail(
+                to=support_to,
+                subject=f"[RelatiV Support] {msg.subject}",
+                html=(
+                    f"<h3>New support message ({html.escape(record['id'])})</h3>"
+                    f"<p><strong>From:</strong> {safe_email}</p>"
+                    f"<p><strong>Subject:</strong> {safe_subject}</p>"
+                    f"<p><strong>IP:</strong> {html.escape(ip)}</p>"
+                    f"<hr><p>{safe_message}</p>"
+                ),
+                text=(
+                    f"New support message ({record['id']})\n"
+                    f"From: {msg.email}\n"
+                    f"Subject: {msg.subject}\n"
+                    f"IP: {ip}\n\n"
+                    f"{msg.message}"
+                ),
+            )
+        )
+    except Exception as exc:
+        logger.warning("Failed to forward support message %s via email: %s", record["id"], exc)
+
     return {
         "ok": True,
+        "id": record["id"],
         "message": "Message received. We'll respond within 24 hours.",
     }

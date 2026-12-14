@@ -18,7 +18,7 @@ import {
 import { useAuth } from "@/lib/AuthContext";
 import { apiPath } from "@/lib/apiBase";
 
-const SUPPORT_EMAIL = "engineering@relativ.dev";
+const SUPPORT_EMAIL = "support@tryrelativ.com";
 
 const CATEGORIES = [
   "Video Processing / Stuck Job",
@@ -106,7 +106,7 @@ export default function HelpCenterPage() {
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         throw new Error(
-          data?.detail || "Support service is temporarily unavailable. Please email engineering@relativ.dev directly."
+          data?.detail || `Support service is temporarily unavailable. Please email ${SUPPORT_EMAIL} directly.`
         );
       }
 
