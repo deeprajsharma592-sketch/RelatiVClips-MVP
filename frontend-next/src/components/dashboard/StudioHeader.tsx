@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { Bell, ChevronDown, ExternalLink, History, Loader2, Zap } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 import { getAccountPlan } from "@/lib/account-plan";
@@ -14,18 +15,22 @@ const updates = [
   {
     title: "Auto Headlines just got a glow up with new styles",
     description: "Turn on Auto Headline and every clip opens with a stronger line, in whatever style you pick.",
+    href: "/dashboard?tab=brand-kit",
   },
   {
     title: "Bring in your audio from a file or a link",
     description: "Open Audio and click Upload to bring in a track, however you have it.",
+    href: "/dashboard?tab=assets",
   },
   {
     title: "Now publish to Pinterest, Threads, and Bluesky",
     description: "Connect your Pinterest, Threads, or Bluesky account and publish directly from RelatiV.",
+    href: "/dashboard?tab=socials",
   },
   {
     title: "Generate animated video assets in one prompt",
     description: "Create B-Rolls, intro/outros, or any motion assets you want in Motion Studio.",
+    href: "/changelog",
   },
 ];
 
@@ -234,13 +239,18 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
           >
             <div className="divide-y divide-[#141519]/[0.08]">
               {updates.map((update) => (
-                <article key={update.title} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 py-2.5 first:pt-0 last:pb-0">
+                <Link
+                  key={update.title}
+                  href={update.href}
+                  onClick={() => setNotificationsOpen(false)}
+                  className="-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded-lg px-2 py-2.5 transition-colors first:pt-2 last:pb-2 hover:bg-[#F6F3EC]/80"
+                >
                   <div>
                     <h2 className="text-sm font-semibold leading-snug text-[#141519]">{update.title}</h2>
                     <p className="mt-1 text-xs leading-relaxed text-[#4B5260]">{update.description}</p>
                   </div>
                   <ExternalLink size={14} aria-hidden="true" className="mt-1 text-[#666E7D]" />
-                </article>
+                </Link>
               ))}
             </div>
           </section>
