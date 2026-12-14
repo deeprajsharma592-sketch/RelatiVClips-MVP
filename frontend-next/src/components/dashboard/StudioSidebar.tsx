@@ -19,21 +19,23 @@ interface StudioSidebarProps {
 }
 
 export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarProps) {
-  const { user, logout } = useAuth();
+  const { user, loading, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const ToggleIcon = collapsed ? ChevronsRight : ChevronsLeft;
   const name = user?.name || "Creator";
   const plan = user?.profile_pending ? null : getAccountPlan(user?.plan_tier);
+  const isUnlimited = user?.is_admin || plan?.name === "Unlimited";
   const initial = name.charAt(0).toUpperCase();
 
   const group = (label: string, items: NavItem[]) => (
     <section className="space-y-1">
-      <p className={collapsed ? "sr-only" : "px-3 pb-1 text-xs font-semibold text-[#666E7D]"}>{label}</p>
+      <p className={collapsed ? "sr-only" : "px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"}>{label}</p>
       {items.map(({ id, label: itemLabel, icon: Icon }) => {
         const selected = activeTab === id;
         return (
           <button key={id} type="button" onClick={() => onSelectTab(id)} title={collapsed ? itemLabel : undefined}
-            className={`group flex h-9 w-full cursor-pointer items-center rounded-lg text-[14px] font-semibold ${collapsed ? "justify-center" : "px-3"} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2546D8]/60 ${selected ? "bg-linear-to-r from-[#2346F6] to-[#4856FB] text-white shadow-[0_6px_16px_rgba(37,70,216,0.22)]" : "text-[#323741] hover:bg-[#141519]/[0.05] hover:text-[#141519]"}`}>
+            aria-current={selected ? "page" : undefined}
+            className={`group flex h-9 w-full cursor-pointer items-center rounded-lg text-[14px] font-semibold ${collapsed ? "justify-center" : "px-3"} transition-colors ${selected ? "bg-(image:--dashboard-primary) text-white shadow-[0_6px_16px_rgba(37,70,216,0.22)]" : "text-[#323741] hover:bg-[#141519]/[0.05] hover:text-[#141519]"}`}>
             <span className="flex items-center gap-2.5"><Icon size={15} className={selected ? "text-white" : "text-[#666E7D] group-hover:text-[#141519]"} /><span className={collapsed ? "sr-only" : undefined}>{itemLabel}</span></span>
           </button>
         );
@@ -58,23 +60,22 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
         </button>
       </div>
 
-      <div className="px-3 pb-3">
-        <Link
-          href="/contact?intent=clip-credits"
-          title={collapsed ? "Get Free Credits" : undefined}
-          className={`mt-1 flex h-9 w-full items-center gap-2 rounded-lg border border-[#141519]/10 bg-white text-sm font-semibold text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/35 hover:bg-[#F5F7FF] ${collapsed ? "justify-center" : "px-3"}`}
-        >
-          <Zap size={14} className="text-[#D97706] fill-[#F59E0B]/25" aria-hidden="true" />
-          <span className={collapsed ? "sr-only" : "text-[#141519]"}>Get Free Credits</span>
-        </Link>
-      </div>
-
       <nav id="studio-desktop-navigation" aria-label="Studio navigation" className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
         {group("Create", CREATE)}
         {group("Publish", PUBLISH)}
       </nav>
 
       <div className="shrink-0 border-t border-[#141519]/[0.08] p-3">
+        {!loading && !user?.profile_pending && !isUnlimited && (
+          <Link
+            href="/contact?intent=clip-credits"
+            title={collapsed ? "Get Free Credits" : undefined}
+            className={`mb-2 flex h-9 items-center gap-2 rounded-lg text-xs font-medium text-text-secondary transition-colors hover:bg-accent-soft hover:text-accent ${collapsed ? "justify-center" : "px-3"}`}
+          >
+            <Zap size={14} aria-hidden="true" />
+            <span className={collapsed ? "sr-only" : undefined}>Get Free Credits</span>
+          </Link>
+        )}
         <details className="group/profile relative">
           <summary aria-label={collapsed ? `${name} profile menu` : undefined} className={`flex cursor-pointer list-none items-center gap-2.5 rounded-xl border border-[#141519]/10 bg-white px-2.5 py-2 text-left shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] [&::-webkit-details-marker]:hidden ${collapsed ? "justify-center !px-0" : ""}`}>
             <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[#141519] text-sm font-bold text-[#FAF8F3]">{initial}</span>

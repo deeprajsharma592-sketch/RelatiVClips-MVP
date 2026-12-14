@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useImperativeHandle, type Ref } from "react";
 import {
   Upload,
   Link2,
@@ -8,9 +8,11 @@ import {
   Film,
   Wand2,
   Loader2,
+  SlidersHorizontal,
 } from "lucide-react";
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
 import { uploadVideoFile, submitLocalVideo } from "@/lib/api";
+import styles from "@/app/dashboard/dashboard.module.css";
 
 function normalizeYouTubeUrl(value: string) {
   const candidate = value.trim();
@@ -19,17 +21,24 @@ function normalizeYouTubeUrl(value: string) {
   try {
     const parsed = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
     const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    const isYouTube =
-      hostname === "youtu.be" ||
-      hostname === "youtube.com" ||
-      hostname.endsWith(".youtube.com");
-    return isYouTube ? parsed.toString() : null;
+    const shortLink = hostname === "youtu.be";
+    if (!shortLink && hostname !== "youtube.com" && !hostname.endsWith(".youtube.com")) return null;
+    const path = parsed.pathname.replace(/\/$/, "");
+    const videoId = shortLink ? path.slice(1)
+      : path === "/watch" ? parsed.searchParams.get("v")
+      : path.match(/^\/(?:shorts|live|embed|v)\/([^/]+)$/)?.[1];
+    return videoId && /^[\w-]{11}$/.test(videoId) ? parsed.toString() : null;
   } catch {
     return null;
   }
 }
 
+export interface StudioHeroHandle {
+  fillSample: (url: string) => void;
+}
+
 interface StudioHeroProps {
+  ref?: Ref<StudioHeroHandle>;
   onStartProcess?: (taskId: string, template?: string) => void;
   onSubmitUrl?: (url: string, config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
@@ -37,6 +46,7 @@ interface StudioHeroProps {
 }
 
 export default function StudioHero({
+  ref,
   onStartProcess,
   onSubmitUrl,
   onOpenUpgrade,
@@ -49,6 +59,16 @@ export default function StudioHero({
   const [error, setError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+  const normalized = normalizeYouTubeUrl(inputText);
+
+  useImperativeHandle(ref, () => ({
+    fillSample(url) {
+      setInputText(url);
+      setError(null);
+      urlInputRef.current?.focus();
+    },
+  }), []);
 
   const handleUrlSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -56,7 +76,6 @@ export default function StudioHero({
       setError("A video is currently being clipped. Please wait for it to finish.");
       return;
     }
-    const normalized = normalizeYouTubeUrl(inputText);
     if (!inputText.trim()) return;
 
     if (!normalized) {
@@ -101,16 +120,16 @@ export default function StudioHero({
 
   return (
     <div className="w-full min-w-0 font-sans">
-      <div className="mx-auto max-w-5xl">
-        <div className="flex flex-wrap items-end justify-between gap-x-3">
-          <div className="flex flex-wrap items-end gap-1">
+      <div className={styles.homeCard}>
+        <div className="space-y-3 p-3 sm:p-5">
+          <div role="group" aria-label="Editing mode" className="flex flex-wrap items-center justify-center gap-1 sm:justify-start">
             <button
               type="button"
               aria-pressed={activeTab === "clip"}
               onClick={() => setActiveTab("clip")}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-t-[20px] px-3 text-xs font-semibold text-[#4B5260] transition hover:text-[#141519] aria-pressed:bg-white aria-pressed:text-[#141519] aria-pressed:ring-1 aria-pressed:ring-[#141519]/10 sm:px-5 sm:text-sm"
+              className={styles.mode}
             >
-              <Film size={16} className="text-[#059669]" aria-hidden="true" />
+              <Film size={16} className="hidden sm:block" aria-hidden="true" />
               <span>Clip long video</span>
             </button>
 
@@ -118,22 +137,20 @@ export default function StudioHero({
               type="button"
               aria-pressed={activeTab === "auto-edit"}
               onClick={() => setActiveTab("auto-edit")}
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded-t-[20px] px-3 text-xs font-semibold text-[#4B5260] transition hover:text-[#141519] aria-pressed:bg-white aria-pressed:text-[#141519] aria-pressed:ring-1 aria-pressed:ring-[#141519]/10 sm:px-5 sm:text-sm"
+              className={styles.mode}
             >
-              <Wand2 size={16} className="text-[#6D28D9]" aria-hidden="true" />
+              <Wand2 size={16} className="hidden sm:block" aria-hidden="true" />
               <span>Auto-edit footage</span>
+              <span className="rounded-full bg-accent-2-soft px-1.5 py-0.5 text-[10px] font-bold text-[#5B35AB]">New</span>
             </button>
           </div>
-
-        </div>
-
-        <div className="overflow-hidden rounded-b-[32px] rounded-tr-[32px] bg-white ring-1 ring-inset ring-[#141519]/10 shadow-[0_16px_42px_rgba(20,21,25,0.08)]">
           {/* Input Bar */}
-          <form onSubmit={handleUrlSubmit} className="space-y-3 px-4 pt-4 sm:px-5 sm:pt-5">
-            <div className="relative flex flex-col gap-2 rounded-[24px] border border-[#141519]/14 bg-[#FAF8F3] p-2 transition focus-within:border-[#2546D8] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#2546D8]/15 sm:flex-row sm:items-center">
+          <form onSubmit={handleUrlSubmit} className="space-y-3">
+            <div className="flex flex-col gap-2 rounded-[24px] border border-[#83899A] bg-bg-deep p-2 shadow-[0_2px_6px_rgba(20,21,25,0.06)] transition-[border-color,background-color,box-shadow] duration-200 focus-within:border-accent focus-within:bg-white focus-within:ring-[3px] focus-within:ring-accent/15 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-center px-1.5">
-                <Link2 className="w-4 h-4 text-[#525A69] mr-2.5 shrink-0" />
+                <Link2 size={18} className="mr-2.5 shrink-0 text-text-secondary" aria-hidden="true" />
                 <input
+                  ref={urlInputRef}
                   type="text"
                   inputMode="url"
                   autoCapitalize="none"
@@ -161,13 +178,13 @@ export default function StudioHero({
                       ? "Clip generation in progress... please wait for completion"
                       : "Drop a YouTube link"
                   }
-                  className="min-w-0 w-full bg-transparent py-3 text-sm text-[#141519] placeholder-[#666E7D] focus:outline-none disabled:opacity-50"
+                  className="h-12 min-w-0 w-full bg-transparent text-base text-[#141519] placeholder:text-text-secondary disabled:opacity-60"
                 />
               </div>
               <button
                 type="submit"
-                disabled={!inputText.trim() || isGenerating}
-                className="flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-[#141519] px-5 py-2.5 text-sm font-semibold text-[#FAF8F3] transition enabled:hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:bg-[#E7E3D8] disabled:text-[#666E7D] sm:w-auto"
+                disabled={!normalized || isGenerating}
+                className="flex min-h-12 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px]! bg-accent px-6 text-sm font-semibold text-white enabled:bg-(image:--dashboard-primary) enabled:shadow-sm enabled:hover:bg-accent-hover enabled:hover:bg-none enabled:hover:shadow-md disabled:cursor-not-allowed disabled:bg-[#DCE3F5] disabled:text-[#334365] disabled:opacity-85 sm:w-auto"
               >
                 {isGenerating ? (
                   <>
@@ -180,11 +197,11 @@ export default function StudioHero({
               </button>
             </div>
 
-            {error && <p className="text-xs font-medium text-rose-700">{error}</p>}
+            {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
           </form>
 
           {/* Secondary Upload Actions Row */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-5 pb-5 pt-3 text-xs font-medium text-[#4B5260]">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs font-medium text-text-secondary sm:justify-start">
             <button
               onClick={() => {
                 if (isGenerating) {
@@ -194,9 +211,9 @@ export default function StudioHero({
                 fileInputRef.current?.click();
               }}
               disabled={isGenerating}
-              className="flex items-center gap-1.5 hover:text-[#141519] transition cursor-pointer disabled:opacity-40"
+              className={styles.chip}
             >
-              <Upload size={14} className="text-[#666E7D]" />
+              <Upload size={14} aria-hidden="true" />
               <span>Upload</span>
             </button>
             <input
@@ -211,9 +228,9 @@ export default function StudioHero({
             <button
               onClick={() => alert("Google Drive integration available on Pro.")}
               disabled={isGenerating}
-              className="flex items-center gap-1.5 hover:text-[#141519] transition cursor-pointer disabled:opacity-40"
+              className={styles.chip}
             >
-              <FolderOpen size={14} className="text-[#666E7D]" />
+              <FolderOpen size={14} aria-hidden="true" />
               <span>Google Drive</span>
             </button>
 
@@ -226,14 +243,15 @@ export default function StudioHero({
                 setIsConfigModalOpen(true);
               }}
               disabled={isGenerating}
-              className="ml-auto font-semibold text-[#2546D8] transition hover:text-[#1D3AC7] disabled:opacity-40 cursor-pointer"
+              className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:text-accent disabled:opacity-50 sm:ml-auto"
             >
+              <SlidersHorizontal size={14} aria-hidden="true" />
               Tune captions &amp; framing
             </button>
           </div>
 
           {uploadStatus && (
-            <p className="px-5 pb-4 text-xs font-medium text-[#2546D8] animate-pulse">{uploadStatus}</p>
+            <p role="status" className="text-xs font-medium text-accent animate-pulse">{uploadStatus}</p>
           )}
         </div>
       </div>

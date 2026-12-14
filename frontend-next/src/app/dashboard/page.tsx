@@ -6,7 +6,7 @@
  * crisp edges (rounded-lg / rounded-xl), zero cheesy grids, zero double navbar.
  */
 
-import React, { Suspense, useState, useEffect, Component, type ErrorInfo, type ReactNode } from "react";
+import React, { Suspense, useState, useEffect, useRef, Component, type ErrorInfo, type ReactNode } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -29,7 +29,7 @@ import {
 import StudioSidebar, { StudioTab } from "@/components/dashboard/StudioSidebar";
 import DashboardLoading from "@/components/dashboard/DashboardLoading";
 import StudioHeader from "@/components/dashboard/StudioHeader";
-import StudioHero from "@/components/dashboard/StudioHero";
+import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
 import CopyFormatModal from "@/components/CopyFormatModal";
@@ -65,12 +65,19 @@ import {
 } from "@/lib/projectStorage";
 import { getYouTubeThumbnail } from "@/lib/youtube";
 import type { Clip } from "@/types";
+import styles from "./dashboard.module.css";
+
+const SAMPLE_VIDEOS = [
+  { label: "Podcast", url: "https://youtu.be/NQ6gWHMvna8" },
+  { label: "Gaming", url: "https://youtu.be/AhP7zqoNbe8" },
+];
 
 function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, refresh: refreshUser } = useAuth();
   const [mounted, setMounted] = useState(false);
+  const heroRef = useRef<StudioHeroHandle>(null);
 
   const taskIdParam = searchParams.get("taskId");
   const urlParam = searchParams.get("url");
@@ -523,9 +530,10 @@ function DashboardContent() {
           {/* TAB 1: HOME STUDIO */}
           {activeTab === "home" && (
             <div className="mx-auto max-w-[1120px] space-y-6 sm:space-y-7">
-              <h1 className="mx-auto text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#141519]">Make a clip from any long video.</h1>
+              <h1 className={`${styles.headline} text-balance text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#141519]`}>Make a clip from any long video.</h1>
               {/* Studio Central Hero Intake Station */}
               <StudioHero
+                ref={heroRef}
                 isGenerating={isGenerating}
                 onStartProcess={(tid) => {
                   router.push(`/dashboard?taskId=${tid}`);
@@ -575,16 +583,31 @@ function DashboardContent() {
 
               {/* ── Empty Vault ── */}
               {!isGenerating && (!activeProject || (activeProject.clips?.length || 0) === 0) && (
-                <div className="relative overflow-hidden rounded-2xl border border-[#141519]/10 bg-white px-5 py-8 shadow-[0_1px_2px_rgba(20,21,25,0.04)] sm:px-8 sm:py-9">
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_120%,rgba(37,70,216,0.06),transparent_55%)]" />
-                  <div className="relative mx-auto flex max-w-lg flex-col items-center text-center">
-                    <div className="mb-4 grid size-12 place-items-center rounded-2xl border border-[#141519]/10 bg-[#FAF8F3] text-[#4B5260]">
-                      <Video className="size-5" />
+                <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
+                  <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl bg-linear-to-b from-[#9AB8FF] via-[#7566C2] to-[#202355] shadow-md">
+                    <svg viewBox="0 0 54 96" className="absolute inset-0 size-full">
+                      <circle cx="37" cy="25" r="10" fill="#FFE4B8" />
+                      <path d="M0 49 15 29 35 49 46 38 54 43V96H0Z" fill="#484AA1" />
+                      <path d="M0 52 21 62 54 43V96H0Z" fill="#202355" />
+                      <path d="M7 88H47" stroke="white" strokeOpacity=".35" strokeWidth="2" />
+                      <path d="M7 88H24" stroke="white" strokeWidth="2" />
+                    </svg>
+                    <div className="relative mx-auto mt-8 grid size-6 place-items-center rounded-full bg-white text-accent">
+                      <Play size={12} className="ml-0.5 fill-current" />
                     </div>
-                    <h3 className="text-sm font-semibold text-[#141519]">Your clips will show up here</h3>
-                    <p className="mt-1.5 text-xs leading-5 text-[#666E7D]">Paste a video link or upload footage to create your first set of clips.</p>
+                    <span className="relative mt-2 block text-[7px] font-extrabold tracking-tight text-white">THE <span className="text-[#FFE4B8]">MOMENT</span></span>
                   </div>
-                </div>
+                  <h2 className="text-base font-semibold tracking-tight text-[#141519] sm:text-lg">Your clips will show up here</h2>
+                  <p className="mt-1 text-sm leading-5 text-text-secondary">Paste a video link or upload footage to create your first set of clips.</p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-text-secondary">
+                    <span>Try a sample:</span>
+                    {SAMPLE_VIDEOS.map(({ label, url }) => (
+                      <button key={label} type="button" className={styles.chip} aria-label={`Try a sample: ${label}`} onClick={() => heroRef.current?.fillSample(url)}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
               )}
             </div>
           )}
