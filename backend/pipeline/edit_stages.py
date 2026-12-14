@@ -180,25 +180,26 @@ def _extract_audio(clip: ClipWindow, workdir: Path) -> Path:
         "16000",
         str(target),
     ]
-    result = subprocess.run(command, capture_output=True, text=True)
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise EditStageError("transcribed", "audio extraction timed out") from None
     if result.returncode != 0 or not target.is_file():
         raise EditStageError(
             "transcribed",
-            f"audio extraction failed: {(result.stderr or 'no output')[-400:]}",
+            "audio extraction failed",
         )
     return target
 
 
 def default_transcript_provider(clip: ClipWindow, progress: Progress) -> dict[str, Any]:
-    if clip.transcript:
+    if clip.transcript and clip.transcript.get("segments"):
         return copy.deepcopy(clip.transcript)
     workdir = Path(tempfile.mkdtemp(prefix=f"edit3_{clip.clip_id[:12]}_"))
     try:
         progress("extracting audio")
         audio = _extract_audio(clip, workdir)
         progress("transcribing")
-        # Route through the provider abstraction so TRANSCRIPTION_PROVIDER
-        # (local GPU / RunPod fallback) is honored on every host.
         from ..services.transcription import transcribe
 
         return transcribe(str(audio), task_id=f"edit3_{clip.clip_id[:12]}")
@@ -694,13 +695,25 @@ def run_edit_stages(
 
     # ------------------------------------------------------------- transcribed
     started = time.perf_counter()
+    from ..services.transcription import transcription_mode
+
+    if providers.transcript:
+        mode = "custom"
+    elif clip.transcript and clip.transcript.get("segments"):
+        mode = "provided"
+    else:
+        try:
+            mode = transcription_mode()
+        except (RuntimeError, ValueError) as error:
+            return fail("transcribed", str(error))
     transcript_key = cache.key(
         "transcript",
         source_sha=sha,
         start=clip.start,
         end=clip.end,
         params={
-            "provider": "faster-whisper",
+            "provider": mode,
+            "runpod_model": os.environ.get("RUNPOD_WHISPER_MODEL", "turbo") if mode in {"runpod", "auto"} else None,
             "model": os.environ.get("WHISPER_MODEL", "turbo"),
             "compute": os.environ.get("WHISPER_COMPUTE_TYPE", "float16"),
             "vad": os.environ.get("WHISPER_VAD", "0"),
@@ -752,7 +765,7 @@ def run_edit_stages(
             "segments": len(transcript.get("segments") or []),
             "seconds": round(timing.seconds, 4),
             "compute_seconds": round(timing.compute_seconds, 4),
-            "source": transcript.get("word_timing_source") or "whisper",
+            "source": transcript.get("word_timing_source") or transcript.get("source") or "whisper",
         },
     )
 

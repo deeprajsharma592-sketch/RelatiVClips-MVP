@@ -203,6 +203,12 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
 
     Returns segments dict or None if unavailable.
     """
+    from ..utils.residential_downloader import pipeline_role
+
+    role = pipeline_role()
+    if role == "premium":
+        log("  Skipping direct YouTube captions on premium; using transcript fallback or LOQ audio")
+        return None
     cookie_args = get_cookie_args()
 
     # --- Step 0: Try ytagent caption extraction first (with BGutil PO-token + multi-client) ---
@@ -249,7 +255,7 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
     )
 
     # --- Step 1: Try laptop proxy only if configured and valid ---
-    if RESIDENTIAL_DOWNLOAD_URL and "overbid-unleaded-pencil" not in RESIDENTIAL_DOWNLOAD_URL:
+    if role != "free" and RESIDENTIAL_DOWNLOAD_URL and "overbid-unleaded-pencil" not in RESIDENTIAL_DOWNLOAD_URL:
         try:
             laptop_url = f"{RESIDENTIAL_DOWNLOAD_URL.rstrip('/')}/subtitles"
             log(f"  Fetching subtitles via laptop proxy: {laptop_url}")
@@ -258,6 +264,7 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
                 params={"url": url, "lang": "en"},
                 headers={"X-RelatiV-Proxy-Token": RESIDENTIAL_DOWNLOAD_TOKEN} if RESIDENTIAL_DOWNLOAD_TOKEN else None,
                 timeout=min(15, RESIDENTIAL_DOWNLOAD_TIMEOUT),
+                allow_redirects=False,
             )
             if resp.status_code == 200:
                 data = resp.json()
@@ -401,89 +408,95 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
 
 
 def _try_whisper_transcript(audio_path: str, task_id: str, log: Callable) -> Optional[dict]:
-    """Fall back to faster-whisper local transcription."""
+    """Use the same worker policy for whole sources, edits and segments."""
+    from ..services.transcription import transcribe
+
+    try:
+        return transcribe(audio_path, task_id, progress=log, local_transcriber=_transcribe_local_source)
+    except Exception as exc:
+        log(f"  Whisper failed: {type(exc).__name__}")
+        return None
+
+
+def _transcribe_local_source(audio_path: str, task_id: str, log: Optional[Callable]) -> dict:
+    """Auto-detect source language and retry lazy CUDA failures on CPU."""
+    if log is None:
+        log = lambda message: None
     log("  Running faster-whisper on audio...")
     try:
+        import av
+        if not hasattr(av, "_patched_metadata_errors"):
+            _orig_av_open = av.open
+            def _safe_av_open(*args, **kwargs):
+                kwargs.pop("metadata_errors", None)
+                return _orig_av_open(*args, **kwargs)
+            av.open = _safe_av_open
+            av._patched_metadata_errors = True
+    except Exception:
+        pass
+
+    from faster_whisper import WhisperModel
+    from ..utils.config import WHISPER_MODEL, WHISPER_COMPUTE_TYPE
+    from ..utils.vram_manager import get_vram_usage, clear_gpu
+
+    vram = get_vram_usage()
+    device = "cuda" if vram.get("cuda_available") else "cpu"
+    compute_type = WHISPER_COMPUTE_TYPE if device == "cuda" else "int8"
+    try:
+        model = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute_type)
+    except Exception as init_err:
+        log(f"  Whisper {device} init failed ({type(init_err).__name__}), running on CPU...")
+        device = "cpu"
+        model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+
+    def transcribe(vad_filter):
+        segments, info = model.transcribe(
+            audio_path,
+            beam_size=5,
+            word_timestamps=True,
+            vad_filter=vad_filter,
+            vad_parameters=dict(min_silence_duration_ms=500),
+        )
+        # Inference is lazy: CUDA can fail when consuming the generator.
+        return list(segments), info
+
+    try:
         try:
-            import av
-            if not hasattr(av, "_patched_metadata_errors"):
-                _orig_av_open = av.open
-                def _safe_av_open(*args, **kwargs):
-                    kwargs.pop("metadata_errors", None)
-                    return _orig_av_open(*args, **kwargs)
-                av.open = _safe_av_open
-                av._patched_metadata_errors = True
-        except Exception:
-            pass
-
-        from faster_whisper import WhisperModel
-        from ..utils.config import WHISPER_MODEL, WHISPER_COMPUTE_TYPE
-        from ..utils.vram_manager import get_vram_usage, clear_gpu
-
-        vram = get_vram_usage()
-        device = "cuda" if vram.get("cuda_available") else "cpu"
-        compute_type = WHISPER_COMPUTE_TYPE if device == "cuda" else "int8"
-        try:
-            model = WhisperModel(WHISPER_MODEL, device=device, compute_type=compute_type)
-        except Exception as init_err:
-            log(f"  Whisper {device} init failed ({init_err}), running on CPU...")
-            device = "cpu"
-            model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-
-        def transcribe(vad_filter):
-            segments, info = model.transcribe(
-                audio_path,
-                beam_size=5,
-                word_timestamps=True,
-                vad_filter=vad_filter,
-                vad_parameters=dict(min_silence_duration_ms=500),
-            )
-            # Inference is lazy: CUDA can fail when consuming the generator.
-            return list(segments), info
-
-        try:
-            try:
-                segments, info = transcribe(True)
-            except Exception as vad_err:
-                log(f"  Whisper attempt failed ({vad_err}), retrying without VAD...")
-                segments, info = transcribe(False)
-        except Exception:
-            if device != "cuda":
-                raise
-            log("  Whisper GPU inference failed, retrying transcription on CPU...")
-            del model
-            clear_gpu()
-            model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+            segments, info = transcribe(True)
+        except Exception as vad_err:
+            log(f"  Whisper attempt failed ({type(vad_err).__name__}), retrying without VAD...")
             segments, info = transcribe(False)
-
-        segment_list = []
-        for seg in segments:
-            seg_dict = {
-                "start": round(seg.start, 3),
-                "end": round(seg.end, 3),
-                "text": seg.text.strip(),
-            }
-            if getattr(seg, "words", None):
-                seg_dict["words"] = [
-                    {
-                        "word": w.word.strip(),
-                        "start": round(w.start, 3),
-                        "end": round(w.end, 3),
-                    }
-                    for w in seg.words
-                    if w.word.strip()
-                ]
-            segment_list.append(seg_dict)
-
+    except Exception:
+        if device != "cuda":
+            raise
+        log("  Whisper GPU inference failed, retrying transcription on CPU...")
+        del model
         clear_gpu()
-        log(f"  Whisper transcribed: {len(segment_list)} segments in {info.language}")
-        return {"segments": segment_list, "language": info.language or "en", "source": "whisper"}
-    except ImportError:
-        log("  faster-whisper not installed, skipping")
-    except Exception as e:
-        log(f"  Whisper failed: {str(e)[:100]}")
+        model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+        segments, info = transcribe(False)
 
-    return None
+    segment_list = []
+    for seg in segments:
+        seg_dict = {
+            "start": round(seg.start, 3),
+            "end": round(seg.end, 3),
+            "text": seg.text.strip(),
+        }
+        if getattr(seg, "words", None):
+            seg_dict["words"] = [
+                {
+                    "word": w.word.strip(),
+                    "start": round(w.start, 3),
+                    "end": round(w.end, 3),
+                }
+                for w in seg.words
+                if w.word.strip()
+            ]
+        segment_list.append(seg_dict)
+
+    clear_gpu()
+    log(f"  Whisper transcribed: {len(segment_list)} segments in {info.language}")
+    return {"segments": segment_list, "language": info.language or "en", "source": "whisper"}
 
 
 def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
@@ -501,25 +514,31 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
         except Exception:
             pass
 
+    from ..utils.residential_downloader import pipeline_role
+
+    if pipeline_role() == "premium":
+        return _residential_audio_fallback(url, audio_path, log)
+
     cookie_args = get_cookie_args()
 
-    # Captions are the cheap first path. When they are unavailable and there is
-    # no authenticated session, ask ytagent for one verified video+audio source
-    # and extract a small mono WAV locally.
-    # This fixes the old ordering where the pipeline died on direct yt-dlp audio
-    # before ytagent (wired only into segment rendering) could ever run.
-    if not cookie_args:
-        try:
-            from ..utils.ytagent_downloader import download_high_quality_source
+    try:
+        from ..utils.ytagent_downloader import download_high_quality_source, get_cached_source
 
+        if cookie_args:
+            source_path = get_cached_source(url)
+            method = "cache"
+        else:
             log("  Fetching a verified source through ytagent for transcription...")
             source = download_high_quality_source(url, log=lambda message: log(f"  {message}"))
+            source_path = source["path"]
+            method = source["method"]
+        if source_path:
             extract_cmd = [
                 FFMPEG_PATH,
                 "-y",
                 "-hide_banner",
                 "-loglevel", "error",
-                "-i", source["path"],
+                "-i", str(source_path),
                 "-map", "0:a:0",
                 "-vn",
                 "-ac", "1",
@@ -531,15 +550,15 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
             if extracted.returncode == 0 and audio_path.exists() and audio_path.stat().st_size > 1024:
                 log(
                     f"  Audio extracted locally from ytagent source "
-                    f"({audio_path.stat().st_size / 1024 / 1024:.1f}MB; source={source['method']})"
+                    f"({audio_path.stat().st_size / 1024 / 1024:.1f}MB; source={method})"
                 )
                 return str(audio_path)
             audio_path.unlink(missing_ok=True)
             error = (extracted.stderr or "FFmpeg did not create audio")[:180].replace("\n", " ")
             log(f"  ytagent source audio extraction failed: {error}")
-        except Exception as exc:
-            log(f"  ytagent audio source unavailable: {str(exc)[:220]}")
-    else:
+    except Exception as exc:
+        log(f"  ytagent audio source unavailable: {str(exc)[:220]}")
+    if cookie_args:
         log("  Authenticated YouTube cookies found; using direct audio download")
 
     cmd = [
@@ -591,63 +610,16 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
 
 
 def _residential_audio_fallback(url: str, audio_path: Path, log: Callable) -> Optional[str]:
-    """Fetch the source through the residential downloader when direct yt-dlp
-    is 403-blocked, then extract the transcription WAV locally.
+    """Only source for premium; last resort for legacy local downloads."""
+    from ..utils import residential_downloader
 
-    The homelab/server IP is frequently flagged by YouTube CDN; the residential
-    IP (LOQ box / laptop) is not. The full video is downloaded over the
-    residential link and trimmed to a 16 kHz mono WAV for Whisper.
-    """
-    try:
-        from ..utils.residential_downloader import (
-            download_video as resi_download,
-            is_configured as resi_configured,
-        )
-
-        if not resi_configured():
-            log("  Residential audio fallback skipped (not configured)")
-            return None
-
-        log("  Trying residential downloader for the transcription source...")
-        resi_video = resi_download(url, str(TEMP_DIR / f"{audio_path.stem}_resi.mp4"))
-        if not resi_video or not Path(resi_video).exists() or Path(resi_video).stat().st_size == 0:
-            log("  Residential download returned no media")
-            return None
-
-        log(
-            f"  Residential source downloaded "
-            f"({Path(resi_video).stat().st_size / 1024 / 1024:.1f}MB) — extracting audio"
-        )
-        extract_cmd = [
-            FFMPEG_PATH,
-            "-y",
-            "-hide_banner",
-            "-loglevel", "error",
-            "-i", resi_video,
-            "-map", "0:a:0",
-            "-vn",
-            "-ac", "1",
-            "-ar", "16000",
-            "-c:a", "pcm_s16le",
-            str(audio_path),
-        ]
-        extracted = subprocess.run(extract_cmd, capture_output=True, text=True, timeout=900)
-        if extracted.returncode == 0 and audio_path.exists() and audio_path.stat().st_size > 1024:
-            log(
-                f"  Audio extracted from residential source "
-                f"({audio_path.stat().st_size / 1024 / 1024:.1f}MB)"
-            )
-            try:
-                Path(resi_video).unlink(missing_ok=True)
-            except Exception:
-                pass
-            return str(audio_path)
-
-        error = (extracted.stderr or "FFmpeg did not create audio")[:180].replace("\n", " ")
-        log(f"  Residential audio extraction failed: {error}")
+    if residential_downloader.pipeline_role() == "free":
         return None
+    try:
+        log("  Fetching transcription audio via LOQ...")
+        return residential_downloader.download_audio(url, audio_path)
     except Exception as exc:
-        log(f"  Residential audio fallback failed: {str(exc)[:220]}")
+        log(f"  LOQ audio download failed: {str(exc)[:220]}")
         return None
 
 
@@ -688,7 +660,7 @@ def fetch_transcript(
     Priority:
     1. yt-dlp auto-generated subtitles via laptop residential IP (fast)
     2. yt-dlp direct server download (fallback)
-    3. faster-whisper on downloaded audio (GPU, fallback)
+    3. Worker-selected Whisper provider on downloaded audio
 
     Returns dict with keys: segments, language, source
     """
@@ -701,7 +673,8 @@ def fetch_transcript(
         return transcript
 
     # Free network fallback before paying GPU time on Whisper.
-    monid_transcript = _try_monid_transcript(url, log)
+    from ..utils.residential_downloader import pipeline_role
+    monid_transcript = None if pipeline_role() == "premium" else _try_monid_transcript(url, log)
     if monid_transcript and str(monid_transcript.get("language", "en")).startswith("en"):
         return monid_transcript
 
@@ -711,13 +684,13 @@ def fetch_transcript(
     if not audio_path:
         return {"segments": [], "language": "en", "source": None}
 
-    transcript = _try_whisper_transcript(audio_path, task_id, log)
-
     try:
-        if audio_path and os.path.exists(audio_path):
-            os.remove(audio_path)
-    except Exception:
-        pass
+        transcript = _try_whisper_transcript(audio_path, task_id, log)
+    finally:
+        try:
+            Path(audio_path).unlink(missing_ok=True)
+        except OSError:
+            log("  Could not remove temporary transcription audio")
 
     if transcript:
         return transcript

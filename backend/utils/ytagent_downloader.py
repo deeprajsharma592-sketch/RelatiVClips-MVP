@@ -104,15 +104,27 @@ def _probe_video(path: Path) -> dict:
     }
 
 
-def _cached_source(video_id: str) -> Optional[Path]:
+def _cached_source(video_id: str, *, discard_invalid: bool = True) -> Optional[Path]:
     for candidate in sorted(_SOURCE_DIR.glob(f"{video_id}.*")):
         if candidate.is_file() and candidate.stat().st_size >= 1_000_000:
             try:
                 _probe_video(candidate)
                 return candidate
             except Exception:
-                candidate.unlink(missing_ok=True)
+                if discard_invalid:
+                    candidate.unlink(missing_ok=True)
     return None
+
+
+def get_cached_source(url: str) -> Optional[Path]:
+    """Return verified local media without initiating a download or changing the cache."""
+    if not YTAGENT_ENABLED:
+        return None
+    from ytagent.utils.ids import to_video_id
+
+    video_id = to_video_id(url)
+    with _source_lock(video_id):
+        return _cached_source(video_id, discard_invalid=False)
 
 
 def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] = None) -> dict:

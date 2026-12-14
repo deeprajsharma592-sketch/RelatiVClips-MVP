@@ -632,6 +632,7 @@ async def run_youtube_orchestrator(
         return detect_moments(
             source=url,
             task_id=task_id,
+            max_source_duration_s=max_source_duration_s,
             log=lambda m: callback(m, step=1, sub_progress=0.5),
         )
 
@@ -913,6 +914,8 @@ def _run_moment_pipeline(
         so the progress bar advances within the step's range.
         """
         try:
+            if step is None and msg is not None and stage_or_msg == "render" and os.getenv("PIPELINE_ROLE") in {"free", "premium"}:
+                step = 8
             if msg is None:
                 callback(stage_or_msg, step=step, sub_progress=sub_progress)
             else:

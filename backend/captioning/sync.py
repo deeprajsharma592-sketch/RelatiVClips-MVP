@@ -341,7 +341,8 @@ def sync_clip_captions_to_audio(
         clip_lang = _infer_clip_language(clip)
         explicit_lang = _explicit_caption_language(clip)
         use_hinglish = explicit_lang in (None, "", "hinglish", "hi", "hindi")
-        whisper_words = _transcribe_wav_words(
+        from ..utils.residential_downloader import pipeline_role
+        whisper_words = [] if pipeline_role() in {"premium", "api"} else _transcribe_wav_words(
             extracted,
             clip_duration,
             language=clip_lang,

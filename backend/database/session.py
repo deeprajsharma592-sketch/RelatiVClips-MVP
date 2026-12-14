@@ -48,6 +48,17 @@ _uses_pgbouncer = (
 )
 _connect_args = {"statement_cache_size": 0} if _uses_pgbouncer else {}
 
+
+def _db_pool_limits() -> tuple[int, int]:
+    role = os.getenv("PIPELINE_ROLE", "legacy").strip().lower()
+    default_size, default_overflow = (1, 1) if role in {"free", "premium"} else (2, 3)
+    pool_size = max(1, int(os.getenv("DB_POOL_SIZE", str(default_size))))
+    max_overflow = max(0, int(os.getenv("DB_MAX_OVERFLOW", str(default_overflow))))
+    return pool_size, max_overflow
+
+
+_POOL_SIZE, _MAX_OVERFLOW = _db_pool_limits()
+
 # Supabase's pooler drops idle server-side connections (seen as asyncpg
 # ConnectionDoesNotExistError mid-query). Pre-ping revalidates pooled
 # connections and recycling keeps them younger than the pooler idle timeout.
@@ -55,8 +66,8 @@ _connect_args = {"statement_cache_size": 0} if _uses_pgbouncer else {}
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
-    pool_size=5,
-    max_overflow=10,
+    pool_size=_POOL_SIZE,
+    max_overflow=_MAX_OVERFLOW,
     pool_pre_ping=True,
     pool_recycle=240,
     pool_timeout=30,
@@ -104,6 +115,18 @@ async def init_db():
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS folder_task_id VARCHAR(36)"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS clips_requested INTEGER"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS clips_selected INTEGER"))
+        await conn.execute(text("""ALTER TABLE tasks
+            ADD COLUMN IF NOT EXISTS job_kind VARCHAR(24),
+            ADD COLUMN IF NOT EXISTS job_payload JSONB,
+            ADD COLUMN IF NOT EXISTS worker_pool VARCHAR(16),
+            ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS claim_token VARCHAR(36),
+            ADD COLUMN IF NOT EXISTS lease_until TIMESTAMP,
+            ADD COLUMN IF NOT EXISTS available_at TIMESTAMP,
+            ADD COLUMN IF NOT EXISTS submission_key VARCHAR(128),
+            ADD COLUMN IF NOT EXISTS request_hash VARCHAR(64)"""))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_dispatch ON tasks(worker_pool, status, created_at) WHERE worker_pool IS NOT NULL"))
+        await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_submission ON tasks(user_id, submission_key) WHERE submission_key IS NOT NULL"))
         # One-time denomination migration: old credits represented clips; v2
         # represents 1/200th of a clip. The version flag makes this idempotent.
         await conn.execute(text("UPDATE users SET credit_balance = credit_balance * 200, credit_unit_version = 2 WHERE credit_unit_version = 1"))

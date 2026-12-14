@@ -35,7 +35,7 @@ import asyncio
 import logging
 import re
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 from typing import Optional
 
@@ -81,6 +81,7 @@ from .utils.rate_limit import DEFAULT_RULES, client_key, rate_limits, rule_for_p
 from .utils.task_store import set_event_loop, task_store
 from .utils.ops_guard import is_ops_path, ops_request_allowed
 from .services.supabase_auth import is_supabase_auth_configured
+from .services import dispatch
 
 # Upload directory — sibling to TEMP_DIR, holds raw uploads before pipeline run
 UPLOADS_DIR = TEMP_DIR / "uploads"
@@ -89,6 +90,11 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if dispatch.role() in dispatch.POOLS:
+        raise RuntimeError("Run workers with python -m backend.worker, not uvicorn")
+    if dispatch.role() == "api":
+        from .services.worker_media import _config
+        _config("startup", source=True)
     # Lazy imports: heavy modules (DB driver, scheduler). A missing dep should
     # log and degrade gracefully, not kill the app at module load.
     from .database.session import close_db, init_db
@@ -105,8 +111,9 @@ async def lifespan(app: FastAPI):
         set_event_loop(asyncio.get_event_loop())
         from .database.session import async_session
         from .utils.task_queue import reconcile_stale_tasks
-        async with async_session() as startup_session:
-            await reconcile_stale_tasks(startup_session, user_id=None)
+        if dispatch.role() == "legacy":
+            async with async_session() as startup_session:
+                await reconcile_stale_tasks(startup_session, user_id=None)
     except Exception as e:
         print(f"[DB] Database unavailable, running in memory-only mode: {e}")
         # A production process with no DB serves 503s for every authenticated
@@ -120,7 +127,19 @@ async def lifespan(app: FastAPI):
             raise
 
     from .utils.task_queue import fcfs_queue
-    fcfs_queue.start()
+    if dispatch.role() == "legacy":
+        fcfs_queue.start()
+
+    async def expire_jobs():
+        while True:
+            try:
+                if await dispatch.expire_one():
+                    continue
+            except Exception as exc:
+                print(f"[Dispatch] Failed to release expired job: {type(exc).__name__}")
+            await asyncio.sleep(30)
+
+    expiry_task = asyncio.create_task(expire_jobs()) if dispatch.role() == "api" else None
     start_cleanup_scheduler()
 
     async def _social_publish_loop():
@@ -160,6 +179,9 @@ async def lifespan(app: FastAPI):
     stop_cleanup_scheduler()
     await fcfs_queue.stop()
     social_scheduler_task.cancel()
+    if expiry_task:
+        expiry_task.cancel()
+        await asyncio.gather(expiry_task, return_exceptions=True)
     set_event_loop(None)
     try:
         await close_db()
@@ -580,6 +602,8 @@ async def contact(msg: ContactMessage):
 
 @app.get("/transcript", response_model=TranscriptResponse)
 async def get_transcript(url: str):
+    if dispatch.role() == "api":
+        raise HTTPException(404, "Submit a processing job for transcription")
     task_id = f"api_{uuid.uuid4().hex[:8]}"
     result = fetch_transcript(url, task_id, log=lambda m: None)
 
@@ -870,7 +894,8 @@ async def get_active_processing_tasks(request: Request):
         except HTTPException:
             return {"active": False, "tasks": []}
 
-        await reconcile_stale_tasks(session, user_id=user.id)
+        if dispatch.role() == "legacy":
+            await reconcile_stale_tasks(session, user_id=user.id)
         rows = (await session.execute(
             select(TaskModel)
             .where(
@@ -893,7 +918,7 @@ async def get_active_processing_tasks(request: Request):
             tasks.append({
                 "task_id": row.task_id,
                 "status": mem.get("status", row.status),
-                "queue_position": mem.get("queue_position"),
+                "queue_position": mem.get("queue_position", row.position),
                 "progress": mem.get("progress", row.progress or 0),
                 "source_name": mem.get("source_name") or row.url,
                 "source_thumbnail_url": thumb,
@@ -907,8 +932,21 @@ async def get_active_processing_tasks(request: Request):
 
 @app.get("/status/{task_id}", response_model=StatusResponse)
 @app.get("/api/v1/status/{task_id}", response_model=StatusResponse)
-async def get_status(task_id: str):
-    status = task_store.get_task_status(task_id)
+async def get_status(task_id: str, request: Request):
+    status = None
+    if dispatch.role() == "api":
+        from .database.session import async_session
+
+        async with async_session() as session:
+            user_id = (await auth_router.get_current_user(request, session)).id
+        try:
+            status = await task_store.get_persisted_status(task_id, user_id=user_id)
+        except Exception:
+            raise HTTPException(503, "Task status is temporarily unavailable. Please retry.")
+        if not status:
+            raise HTTPException(404, "Task not found")
+    else:
+        status = task_store.get_task_status(task_id)
     if not status:
         try:
             status = await task_store.get_persisted_status(task_id)
@@ -950,6 +988,12 @@ async def get_logs(task_id: str):
 
 @app.get("/tasks", response_model=TaskQueueInfo)
 async def get_task_queue():
+    if dispatch.role() == "api":
+        from .database.session import async_session
+        from .database.repository import TaskRepository
+
+        async with async_session() as session:
+            return TaskQueueInfo(**await TaskRepository.get_queue_info(session))
     return TaskQueueInfo(**task_store.get_queue_info())
 
 
@@ -1183,7 +1227,7 @@ async def get_clip_vault(
 
         projects.append({
             "id": f"task-{task.task_id}",
-            "folder_task_id": task.folder_task_id,
+            "folder_task_id": getattr(task, "folder_task_id", None),
             "task_id": task.task_id,
             "url": task.url,
             "title": title,
@@ -1203,6 +1247,7 @@ async def _lookup_cloud_clip(
     clip_id: str,
     *,
     download: bool = False,
+    session=None,
 ) -> tuple[Optional[str], Optional[str]]:
     """Look up durable cloud URLs for a clip in Postgres when local files are absent."""
     from .database import session as db_session
@@ -1212,7 +1257,7 @@ async def _lookup_cloud_clip(
     if not db_session._DB_AVAILABLE:
         return (None, None)
     try:
-        async with db_session.async_session() as session:
+        async with (nullcontext(session) if session is not None else db_session.async_session()) as session:
             clip = await ClipRepository.get_by_clip_id(session, clip_id)
             if clip is None:
                 return (None, None)
@@ -1225,6 +1270,25 @@ async def _lookup_cloud_clip(
     except Exception as exc:
         print(f"[ClipStorage] Cloud clip lookup failed for {clip_id}: {exc}")
         return (None, None)
+
+
+async def _require_media_owner(request: Request, *, clip_id=None, task_id=None, user_id=None, session=None):
+    if dispatch.role() != "api":
+        return
+    from sqlalchemy import select
+    from .database.session import async_session
+    from .database.models import ClipModel, TaskModel
+
+    async with (nullcontext(session) if session is not None else async_session()) as session:
+        if user_id is None:
+            user_id = (await auth_router.get_current_user(request, session)).id
+        query = select(TaskModel.task_id).where(TaskModel.user_id == user_id)
+        if clip_id is not None:
+            query = query.join(ClipModel).where(ClipModel.clip_id == clip_id)
+        else:
+            query = query.where(TaskModel.task_id == task_id)
+        if not await session.scalar(query):
+            raise HTTPException(404, "Media not found")
 
 
 @app.api_route("/download/{clip_id}", methods=["GET", "HEAD"])
@@ -1247,14 +1311,15 @@ async def download_clip(
         if not verify_download_token(t, clip_id=clip_id):
             raise HTTPException(status_code=403, detail="This media link has expired. Refresh the page.")
     else:
-        await auth_router.get_current_user(request, session)
+        viewer = await auth_router.get_current_user(request, session)
+        await _require_media_owner(request, clip_id=clip_id, user_id=viewer.id, session=session)
 
     for ext in (".mp4", ".mov", ".m4v"):
         candidate = OUTPUTS_DIR / f"{clip_id}{ext}"
         if candidate.is_file():
             return stream_video_file(candidate, request, download=download)
 
-    storage_url, _ = await _lookup_cloud_clip(clip_id, download=download)
+    storage_url, _ = await _lookup_cloud_clip(clip_id, download=download, session=session)
     if storage_url:
         return RedirectResponse(url=storage_url, status_code=307)
     raise HTTPException(status_code=404, detail="Clip not found")
@@ -1266,6 +1331,7 @@ async def download_ticket(
     request: Request,
     download: bool = False,
     _user=Depends(auth_router.get_current_user),
+    session=Depends(auth_router.get_session),
 ):
     """Issue a short-lived signed URL so media streams direct from origin.
 
@@ -1276,12 +1342,13 @@ async def download_ticket(
     if not SAFE_CLIP_ID_REGEX.match(clip_id):
         raise HTTPException(status_code=400, detail="Invalid clip identifier")
     from .services.download_tokens import DOWNLOAD_TOKEN_TTL_SECONDS, backend_public_base, create_download_token
+    await _require_media_owner(request, clip_id=clip_id, user_id=_user.id, session=session)
 
     found = any(
         (OUTPUTS_DIR / f"{clip_id}{ext}").is_file() for ext in (".mp4", ".mov", ".m4v")
     )
     if not found:
-        storage_url, _ = await _lookup_cloud_clip(clip_id, download=download)
+        storage_url, _ = await _lookup_cloud_clip(clip_id, download=download, session=session)
         if storage_url:
             return {
                 "url": storage_url,
@@ -1313,7 +1380,8 @@ async def get_source_thumbnail(task_id: str):
 
 @app.api_route("/source-thumbnail/{task_id}", methods=["GET", "HEAD"])
 @app.api_route("/api/v1/source-thumbnail/{task_id}", methods=["GET", "HEAD"])
-async def source_thumbnail_route(task_id: str):
+async def source_thumbnail_route(task_id: str, request: Request):
+    await _require_media_owner(request, task_id=task_id)
     return await get_source_thumbnail(task_id)
 
 
@@ -1321,6 +1389,7 @@ async def source_thumbnail_route(task_id: str):
 @app.api_route("/api/v1/thumbnail/{clip_id}", methods=["GET", "HEAD"])
 async def get_clip_thumbnail(clip_id: str, request: Request):
     """Return an extracted thumbnail screenshot for a clip."""
+    await _require_media_owner(request, clip_id=clip_id)
     if not SAFE_CLIP_ID_REGEX.match(clip_id):
         raise HTTPException(status_code=400, detail="Invalid clip identifier")
 

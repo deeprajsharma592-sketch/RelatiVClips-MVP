@@ -23,14 +23,31 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database.models import (
+    ClipModel,
     CreditTransactionModel,
     TaskModel,
     TaskStatus as DBTaskStatus,
 )
 from ..services.credits import CreditReservation, reserve_for_job, settle_job
+from ..services.dispatch import MAX_ATTEMPTS, max_queue_depth, role
 from .task_store import TaskStatus, task_store
 
 logger = logging.getLogger("relativ.queue")
+_JOB_HANDLERS = {}
+
+
+def register_job_handler(kind, handler):
+    _JOB_HANDLERS[kind] = handler
+
+
+def job_is_recoverable(kind, payload):
+    return kind in _JOB_HANDLERS and isinstance(payload, dict) and bool(payload)
+
+
+async def _delivered(session, rows):
+    ids = [row.task_id for row in rows]
+    result = await session.execute(select(ClipModel.task_id).where(ClipModel.task_id.in_(ids)))
+    return {item for item in result.scalars().all() if isinstance(item, str)}
 
 
 class FCFSTaskQueue:
@@ -79,11 +96,20 @@ class FCFSTaskQueue:
         task_id: str,
         created_at: datetime,
         coro_factory: Callable[[], Awaitable[None]],
+        *, kind=None, payload=None, session=None, persist=False,
     ) -> int:
         """Enqueue a job ordered strictly by (created_at, sequence).
 
         Returns the initial 1-based queue position (0 if workers are idle and it runs immediately).
         """
+        if role() != "legacy":
+            raise RuntimeError("Process-local admission disabled in distributed mode")
+        if self.is_task_live(task_id):
+            return self._pending_ids.index(task_id) + 1 if task_id in self._pending_ids else 0
+        if persist:
+            await session.execute(update(TaskModel).where(TaskModel.task_id == task_id, TaskModel.worker_pool.is_(None))
+                                  .values(job_kind=kind, job_payload=payload, status="queued"))
+            await session.commit()
         if not self._started or self._queue is None:
             self.start()
 
@@ -100,6 +126,14 @@ class FCFSTaskQueue:
     def is_task_live(self, task_id: str) -> bool:
         """Return True if task is currently running or waiting in the FCFS queue."""
         return task_id in self._running_ids or task_id in self._pending_ids
+
+    async def _fail_and_refund(self, task_id, message):
+        from ..database.session import async_session
+        async with async_session() as session:
+            await session.execute(update(TaskModel).where(TaskModel.task_id == task_id, TaskModel.worker_pool.is_(None))
+                                  .values(status="failed", error=message))
+            await _refund_stale_task_reservations(session, [task_id])
+            await session.commit()
 
     async def _worker_loop(self, worker_idx: int) -> None:
         assert self._queue is not None
@@ -138,6 +172,10 @@ class FCFSTaskQueue:
                     status=TaskStatus.FAILED,
                     error=f"Pipeline failed: {exc}",
                 )
+                try:
+                    await self._fail_and_refund(task_id, "Processing failed. Please retry.")
+                except Exception:
+                    logger.exception("Could not settle failed task %s", task_id)
             finally:
                 self._running_ids.discard(task_id)
                 task_store.try_promote_queued()
@@ -238,7 +276,10 @@ async def reconcile_stale_tasks(
 
     Returns the number of tasks reconciled.
     """
+    if role() != "legacy":
+        return 0
     query = select(TaskModel).where(
+        TaskModel.worker_pool.is_(None),
         TaskModel.status.in_([DBTaskStatus.QUEUED.value, DBTaskStatus.PROCESSING.value])
     )
     if user_id is not None:
@@ -248,12 +289,21 @@ async def reconcile_stale_tasks(
     if not rows:
         return 0
 
+    delivered = await _delivered(session, rows)
     now = datetime.now()
     cutoff = now - timedelta(seconds=stale_after_seconds)
     cleaned = 0
     stale_task_ids: list[str] = []
 
     for row in rows:
+        if row.worker_pool is not None:
+            continue
+        if row.task_id in delivered:
+            row.status, row.progress = "complete", 100
+            continue
+        if (row.status == "queued" and (row.attempts or 0) < MAX_ATTEMPTS
+                and job_is_recoverable(row.job_kind, row.job_payload)):
+            continue
         if user_id is None:
             # Startup cleanup: no in-memory workers exist yet
             is_stale = True
@@ -280,7 +330,7 @@ async def reconcile_stale_tasks(
             stale_task_ids.append(row.task_id)
             cleaned += 1
 
-    if cleaned > 0:
+    if cleaned > 0 or delivered:
         refunded = await _refund_stale_task_reservations(session, stale_task_ids)
         await session.commit()
         logger.info(
@@ -289,6 +339,49 @@ async def reconcile_stale_tasks(
         )
 
     return cleaned
+
+
+async def recover_queued_tasks():
+    """Recover only explicitly registered, non-distributed legacy jobs."""
+    from ..database.session import async_session
+    if role() != "legacy":
+        return 0
+    async with async_session() as session:
+        rows = (await session.execute(select(TaskModel).where(
+            TaskModel.worker_pool.is_(None), TaskModel.status == "queued",
+        ).order_by(TaskModel.created_at))).scalars().all()
+        delivered = await _delivered(session, rows)
+    recovered = 0
+    for row in rows:
+        if (row.worker_pool or row.task_id in delivered or fcfs_queue.is_task_live(row.task_id)
+                or task_store.get_task(row.task_id) or (row.attempts or 0) >= MAX_ATTEMPTS
+                or not job_is_recoverable(row.job_kind, row.job_payload)):
+            continue
+        task_store.hydrate_task(row.task_id, row.url, TaskStatus.QUEUED, row.user_id)
+        await fcfs_queue.enqueue(row.task_id, row.created_at,
+                                 lambda job=row: _JOB_HANDLERS[job.job_kind](job.task_id, job.job_payload))
+        recovered += 1
+    return recovered
+
+
+async def reconcile_orphaned_running_tasks(stale_after_seconds=90):
+    from ..database.session import async_session
+    if role() != "legacy":
+        return 0
+    cutoff = datetime.now() - timedelta(seconds=stale_after_seconds)
+    async with async_session() as session:
+        rows = (await session.execute(select(TaskModel).where(
+            TaskModel.worker_pool.is_(None), TaskModel.status == "processing", TaskModel.updated_at <= cutoff,
+        ))).scalars().all()
+        rows = [row for row in rows if not fcfs_queue.is_task_live(row.task_id)]
+        if not rows:
+            return 0
+        delivered = await _delivered(session, rows)
+        for row in rows:
+            row.status = "complete" if row.task_id in delivered else "failed"
+        await _refund_stale_task_reservations(session, [row.task_id for row in rows if row.task_id not in delivered])
+        await session.commit()
+        return len(rows)
 
 
 async def admit_user_task(

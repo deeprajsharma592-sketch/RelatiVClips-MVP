@@ -133,6 +133,70 @@ class TaskRepository:
         return list(result.scalars().all())
 
 
+async def enqueue_youtube_auto_uploads(
+    session: AsyncSession,
+    new_clips: dict[str, list[ClipModel]],
+) -> None:
+    """Queue automatic YouTube uploads for newly created complete clips."""
+    from ..utils.social_copy import (
+        _heuristic_social_copy,
+        build_post_caption,
+        clean_clip_title,
+        social_copy,
+    )
+
+    flush = getattr(session, "flush", None)
+    if callable(flush) and any(new_clips.values()):
+        res = flush()
+        if hasattr(res, "__await__"):
+            await res
+
+    for task_id, batch in new_clips.items():
+        if not batch:
+            continue
+        accounts = (await session.execute(
+            select(SocialAccountModel)
+            .join(TaskModel, TaskModel.user_id == SocialAccountModel.user_id)
+            .where(TaskModel.task_id == task_id, TaskModel.status == TaskStatus.COMPLETE.value,
+                   SocialAccountModel.platform == "youtube")
+        )).scalars().all()
+        if len(accounts) != 1:
+            continue
+        account = accounts[0]
+        if not account.access_token or not account.platform_account_id:
+            continue
+        settings = account.youtube_auto_upload or {}
+        if (not settings.get("grant") or settings.get("channel_id") != account.platform_account_id
+                or settings.get("visibility") not in {"private", "unlisted", "public"}):
+            continue
+        for clip in batch:
+            clean_title = clean_clip_title(
+                clip.viral_title or "",
+                hook=clip.caption or "",
+                description=clip.description or "",
+            )
+            post_caption = build_post_caption(clip.description or "", clip.caption or "", clean_title)
+            parsed_tags = social_copy({"hashtags": clip.hashtags}).get("hashtags", "")
+            if not post_caption or not parsed_tags:
+                fallback_copy = _heuristic_social_copy({
+                    "viral_title": clean_title,
+                    "caption": clip.caption or "",
+                    "description": clip.description or "",
+                    "hashtags": clip.hashtags or "",
+                })
+                post_caption = post_caption or fallback_copy["description"]
+                parsed_tags = parsed_tags or fallback_copy["hashtags"]
+            session.add(ScheduledPostModel(
+                user_id=account.user_id, clip_id=clip.clip_id, platforms=["youtube"],
+                target_accounts={"youtube": account.platform_account_id},
+                auto_upload_grant=settings["grant"], privacy_status=settings["visibility"],
+                title=(clean_title or "RelatiV Short")[:100],
+                caption=post_caption,
+                hashtags=parsed_tags or clip.hashtags,
+                status="queued", scheduled_at=datetime.utcnow(),
+            ))
+
+
 class ClipRepository:
 
     @staticmethod
@@ -159,54 +223,7 @@ class ClipRepository:
 
         # Commit each upload with its new clip. Repeated completion callbacks
         # update existing clips and cannot enqueue a second copy.
-        for task_id, batch in new_clips.items():
-            accounts = (await session.execute(
-                select(SocialAccountModel)
-                .join(TaskModel, TaskModel.user_id == SocialAccountModel.user_id)
-                .where(TaskModel.task_id == task_id, TaskModel.status == TaskStatus.COMPLETE.value,
-                       SocialAccountModel.platform == "youtube")
-            )).scalars().all()
-            if len(accounts) != 1:
-                continue
-            account = accounts[0]
-            if not account.access_token or not account.platform_account_id:
-                continue
-            settings = account.youtube_auto_upload or {}
-            if (not settings.get("grant") or settings.get("channel_id") != account.platform_account_id
-                    or settings.get("visibility") not in {"private", "unlisted", "public"}):
-                continue
-            from ..utils.social_copy import (
-                _heuristic_social_copy,
-                build_post_caption,
-                clean_clip_title,
-                social_copy,
-            )
-            for clip in batch:
-                clean_title = clean_clip_title(
-                    clip.viral_title or "",
-                    hook=clip.caption or "",
-                    description=clip.description or "",
-                )
-                post_caption = build_post_caption(clip.description or "", clip.caption or "", clean_title)
-                parsed_tags = social_copy({"hashtags": clip.hashtags}).get("hashtags", "")
-                if not post_caption or not parsed_tags:
-                    fallback_copy = _heuristic_social_copy({
-                        "viral_title": clean_title,
-                        "caption": clip.caption or "",
-                        "description": clip.description or "",
-                        "hashtags": clip.hashtags or "",
-                    })
-                    post_caption = post_caption or fallback_copy["description"]
-                    parsed_tags = parsed_tags or fallback_copy["hashtags"]
-                session.add(ScheduledPostModel(
-                    user_id=account.user_id, clip_id=clip.clip_id, platforms=["youtube"],
-                    target_accounts={"youtube": account.platform_account_id},
-                    auto_upload_grant=settings["grant"], privacy_status=settings["visibility"],
-                    title=(clean_title or "RelatiV Short")[:100],
-                    caption=post_caption,
-                    hashtags=parsed_tags or clip.hashtags,
-                    status="queued", scheduled_at=datetime.utcnow(),
-                ))
+        await enqueue_youtube_auto_uploads(session, new_clips)
         await session.commit()
         for clip in clips:
             await session.refresh(clip)

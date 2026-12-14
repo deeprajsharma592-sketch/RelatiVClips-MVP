@@ -1,0 +1,283 @@
+"""Run database races only against an explicit disposable local PostgreSQL socket."""
+
+import asyncio
+from datetime import datetime, timedelta
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+import uuid
+
+from fastapi import HTTPException
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import func, select, text, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from backend import worker
+from backend.database import session as db
+from backend.database.models import (
+    Base,
+    ClipModel,
+    CreditTransactionModel,
+    ScheduledPostModel,
+    SocialAccountModel,
+    TaskModel,
+    UserModel,
+)
+from backend.services import dispatch, worker_media
+
+
+@pytest.mark.parametrize("plan,status,cancel,pool", [
+    ("free", "none", False, "free"), ("creator_max", "active", False, "premium"),
+    ("pro", "active", True, "free"), ("creator_go", "ended", False, "free"),
+    ("go", "active", False, "premium"), ("unknown", "active", False, "free"),
+])
+def test_server_chooses_pool(plan, status, cancel, pool):
+    user = SimpleNamespace(plan_tier=plan, polar_subscription_status=status, polar_cancel_at_period_end=cancel)
+    assert dispatch.pool_for(user) == pool
+
+
+def local_claim():
+    return dispatch.Claim("task", "token", "local", "Local: upload", {
+        "reservation": {"requested_clips": 1}, "source_key": "source",
+    }, 1)
+
+
+@pytest.mark.asyncio
+async def test_render_stages_only_paid_for_clips(monkeypatch, tmp_path):
+    from backend.routers import local_router
+    path = tmp_path / "source.mp4"
+    path.touch()
+    clips = [{"clip_id": "one", "hyperframes_rendered": True}, {"clip_id": "two"}]
+    monkeypatch.setattr(worker_media, "hydrate_source", Mock(return_value=str(path)))
+    monkeypatch.setattr(local_router, "run_local_orchestrator", AsyncMock(return_value={"clips": clips}))
+    stage = Mock(return_value=[{"clip_id": "unique", "storage_key": "durable"}])
+    monkeypatch.setattr(worker_media, "stage_clips", stage)
+    rows = await worker.render(local_claim(), Mock())
+    stage.assert_called_once_with("task", "token", clips[:1])
+    assert rows[0]["hyperframes_rendered"] and not path.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["lost", "queued", "failed", "complete"])
+async def test_delete_source_only_when_settled(monkeypatch, status):
+    monkeypatch.setattr(worker, "supervise", AsyncMock(return_value={"error": "failed"}))
+    monkeypatch.setattr(dispatch, "finish", AsyncMock(return_value=status))
+    delete = Mock()
+    monkeypatch.setattr(worker_media, "delete_source", delete)
+    await worker.execute(local_claim())
+    assert delete.called == (status in {"complete", "failed"})
+
+
+@pytest.mark.asyncio
+async def test_child_process_returns_safe_failure(tmp_path):
+    claim = dispatch.Claim("task", "token", "unsupported", "", {}, 1)
+    assert await worker.supervise(claim, tmp_path) == {"error": worker.FAILED}
+    assert worker.failure(RuntimeError("private token")) == {"error": worker.FAILED}
+    assert worker.failure(RuntimeError("We couldn't download the audio"))["retry"]
+
+
+@pytest_asyncio.fixture
+async def postgres(monkeypatch):
+    socket = os.getenv("RELATIV_TEST_PG_SOCKET")
+    if not socket:
+        pytest.skip("Set RELATIV_TEST_PG_SOCKET to a disposable local PostgreSQL socket directory")
+    assert Path(socket).is_absolute() and (Path(socket) / ".s.PGSQL.55471").is_socket()
+    schema = "queue_" + uuid.uuid4().hex
+    engine = create_async_engine("postgresql+asyncpg://queue_test@/postgres", connect_args={
+        "host": socket, "port": 55471, "server_settings": {"search_path": schema},
+    })
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(db, "async_session", sessions)
+    monkeypatch.setenv("PIPELINE_ROLE", "api")
+    monkeypatch.setenv("PIPELINE_PAUSED", "0")
+    for pool in dispatch.POOLS:
+        monkeypatch.setenv(f"PIPELINE_{pool.upper()}_PAUSED", "0")
+        monkeypatch.setenv(f"PIPELINE_{pool.upper()}_MAX_DEPTH", "1")
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"CREATE SCHEMA {schema}"))
+            tables = [
+                model.__table__
+                for model in (UserModel, TaskModel, ClipModel, CreditTransactionModel, SocialAccountModel, ScheduledPostModel)
+            ]
+            await connection.run_sync(Base.metadata.create_all, tables=tables)
+            await connection.execute(text("CREATE UNIQUE INDEX uq_tasks_submission ON tasks(user_id, submission_key) WHERE submission_key IS NOT NULL"))
+        async with sessions.begin() as session:
+            for name in ("free", "another", "premium"):
+                session.add(UserModel(id=name, email=f"{name}@example.invalid", role="creator", credit_balance=1000,
+                                      plan_tier="creator_pro" if name == "premium" else "free"))
+        yield sessions
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        await engine.dispose()
+
+
+async def submit(user, key=None, source="video"):
+    async with db.async_session() as session:
+        return await dispatch.admit(session, user, kind="youtube", source=source, options={"enable_editing": True},
+                                    clip_count=2, submission_key=key)
+
+
+@pytest.mark.asyncio
+async def test_parallel_admission_claims_and_delivery(postgres, monkeypatch):
+    responses = await asyncio.gather(*(submit("premium", "retry") for index in range(12)))
+    assert len({response.task_id for response in responses}) == 1
+    task_id = responses[0].task_id
+    assert not await dispatch.claim_next("free")
+    with pytest.raises(HTTPException) as caught:
+        await submit("premium", "retry", "different")
+    assert caught.value.status_code == 409
+    claims = await asyncio.gather(*(dispatch.claim_next("premium") for index in range(12)))
+    claim, = [item for item in claims if item]
+    assert await dispatch.heartbeat(claim, step=4, progress=45, label="Selecting")
+    clips = [{"clip_id": "one", "storage_key": "clips/one.mp4", "hyperframes_rendered": True}]
+    done = await asyncio.gather(*(dispatch.finish(claim, clips=clips) for index in range(4)))
+    assert sorted(done) == ["complete", "lost", "lost", "lost"]
+    assert not await dispatch.heartbeat(claim, step=1, progress=10, label="Late")
+    assert (await submit("premium", "retry")).status == "complete"
+    assert await dispatch.task_store.get_persisted_status(task_id, user_id="another") is None
+    monkeypatch.setenv("R2_PUBLIC_URL", "")
+    for field in ("BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "ACCOUNT_ID"):
+        monkeypatch.setenv(f"R2_{field}", "test")
+    status = await dispatch.task_store.get_persisted_status(task_id, user_id="premium")
+    assert status["partial_completion"] and "file_path" not in status["clips"][0]
+    async with postgres() as session:
+        assert (await session.get(UserModel, "premium")).credit_balance == 750
+        assert await session.scalar(select(func.count()).select_from(CreditTransactionModel)) == 2
+        assert await session.scalar(select(func.count()).select_from(ClipModel)) == 1
+
+
+@pytest.mark.asyncio
+async def test_capacity_and_stale_lease_refund(postgres):
+    results = await asyncio.gather(submit("free"), submit("another"), return_exceptions=True)
+    rejected, = [result for result in results if isinstance(result, HTTPException)]
+    assert rejected.status_code == 429
+    await submit("premium")
+    old = await dispatch.claim_next("free")
+    past = datetime.utcnow() - timedelta(hours=3)
+    async with postgres.begin() as session:
+        await session.execute(update(TaskModel).where(TaskModel.task_id == old.task_id).values(lease_until=past))
+    new = await dispatch.claim_next("free")
+    assert new.task_id == old.task_id and new.token != old.token and new.attempt == 2
+    assert await dispatch.finish(old, error="stale") == "lost"
+    async with postgres.begin() as session:
+        await session.execute(update(TaskModel).values(lease_until=past, created_at=past))
+    assert await dispatch.expire_one() and await dispatch.expire_one()
+    assert not await dispatch.expire_one()
+    assert await dispatch.finish(new, error="late") == "lost"
+    async with postgres() as session:
+        assert list(await session.scalars(select(UserModel.credit_balance))) == [1000] * 3
+        assert await session.scalar(select(func.count()).select_from(CreditTransactionModel)) == 4
+
+
+@pytest.mark.asyncio
+async def test_delayed_retry_and_invalid_delivery(postgres):
+    task = await submit("free")
+    assert (await submit("free")).task_id == task.task_id
+    status = await dispatch.task_store.get_persisted_status(task.task_id, user_id="free")
+    assert status["queue_position"] == 1
+    claim = await dispatch.claim_next("free")
+    assert await dispatch.finish(claim, retry=True) == "queued"
+    assert not await dispatch.claim_next("free")
+    async with postgres.begin() as session:
+        await session.execute(update(TaskModel).values(available_at=None))
+    claim = await dispatch.claim_next("free")
+    with pytest.raises(ValueError, match="durable"):
+        await dispatch.finish(claim, clips=[{"clip_id": "missing"}])
+    assert await dispatch.finish(claim, retry=True) == "failed"
+    async with postgres() as session:
+        assert (await session.get(UserModel, "free")).credit_balance == 1000
+
+
+@pytest.mark.asyncio
+async def test_api_to_worker_to_private_delivery(postgres, monkeypatch):
+    from backend import main
+    from backend.routers import auth_router, youtube_router
+
+    monkeypatch.setattr(db, "_DB_AVAILABLE", True)
+    monkeypatch.setenv("R2_ENDPOINT", "https://media.invalid")
+    monkeypatch.setenv("R2_PUBLIC_URL", "")
+    for field in ("BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"):
+        monkeypatch.setenv(f"R2_{field}", "test")
+    viewer = SimpleNamespace(id="premium")
+
+    async def user():
+        return viewer
+
+    monkeypatch.setitem(main.app.dependency_overrides, auth_router.get_current_user, user)
+    monkeypatch.setattr(auth_router, "get_current_user", AsyncMock(return_value=viewer))
+    orchestrator = AsyncMock(return_value={"clips": [{"clip_id": "original"}]})
+    monkeypatch.setattr(youtube_router, "run_youtube_orchestrator", orchestrator)
+    monkeypatch.setattr(worker_media, "stage_clips", Mock(return_value=[{
+        "clip_id": "staged", "storage_key": "clips/task/staged.mp4", "thumb_storage_url": "/thumbnail/staged",
+    }]))
+
+    async def supervise(claim, directory):
+        return {"clips": await worker.render(claim, Mock())}
+
+    monkeypatch.setattr(worker, "supervise", supervise)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://test") as client:
+        response = await client.post("/api/v1/process/youtube", json={
+            "url": "https://youtu.be/abcdefghijk", "worker_pool": "free", "clip_count": 1,
+        })
+        assert response.status_code == 200, response.text
+        status_url = "/api/v1/status/" + response.json()["task_id"]
+        assert (await client.get(status_url)).json()["status"] == "queued"
+        assert not await dispatch.claim_next("free")
+        await worker.execute(await dispatch.claim_next("premium"))
+        assert "worker_pool" not in orchestrator.await_args.kwargs
+        result = (await client.get(status_url)).json()
+        assert result["status"] == "complete"
+        assert "X-Amz-Signature=" in result["clips"][0]["download_url"]
+        assert (await client.get("/download/staged")).status_code == 307
+        assert (await client.get("/api/v1/download-ticket/staged")).status_code == 200
+        viewer.id = "another"
+        for path in (status_url, "/download/staged", "/api/v1/download-ticket/staged", "/thumbnail/staged"):
+            assert (await client.get(path)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_worker_finish_enqueues_youtube_auto_upload_and_description(postgres):
+    async with postgres.begin() as session:
+        session.add(SocialAccountModel(
+            id="yt-acct-1",
+            user_id="premium",
+            platform="youtube",
+            platform_account_id="UC-auto-1",
+            account_handle="@creator",
+            account_name="Creator",
+            access_token="tok-1",
+            youtube_auto_upload={
+                "visibility": "private",
+                "channel_id": "UC-auto-1",
+                "grant": "grant-1",
+            },
+        ))
+    admission = await submit("premium", source="https://youtu.be/dQw4w9WgXcQ")
+    claim = await dispatch.claim_next("premium")
+    assert claim is not None
+    status = await dispatch.finish(claim, clips=[{
+        "clip_id": "clip-auto-1",
+        "start": 0.0,
+        "end": 25.0,
+        "duration_s": 25.0,
+        "viral_title": "Auto Title",
+        "caption": "Hook line",
+        "description": "Concise auto-upload description.",
+        "hashtags": "#shorts #podcast",
+        "storage_key": f"clips/{admission.task_id}/token/clip-auto-1.mp4",
+    }])
+    assert status == "complete"
+    async with postgres() as session:
+        clip_row = await session.scalar(select(ClipModel).where(ClipModel.clip_id == "clip-auto-1"))
+        post_row = await session.scalar(select(ScheduledPostModel).where(ScheduledPostModel.clip_id == "clip-auto-1"))
+        assert clip_row is not None
+        assert clip_row.description == "Concise auto-upload description."
+        assert post_row is not None
+        assert post_row.auto_upload_grant == "grant-1"
+        assert post_row.privacy_status == "private"
+        assert "Concise auto-upload description." in post_row.caption

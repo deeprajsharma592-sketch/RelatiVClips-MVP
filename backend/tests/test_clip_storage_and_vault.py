@@ -572,7 +572,7 @@ class TestVaultAndCloudFallbackRoutes:
 
         @asynccontextmanager
         async def fake_session():
-            yield object()
+            yield AsyncMock()
 
         monkeypatch.setattr(db_session, "async_session", fake_session)
 
@@ -592,6 +592,7 @@ class TestVaultAndCloudFallbackRoutes:
             return SimpleNamespace(id="user-42")
 
         backend_main.app.dependency_overrides[auth_router.get_current_user] = override_user
+        monkeypatch.setattr(auth_router, "get_current_user", AsyncMock(return_value=await override_user()))
         try:
             async with AsyncClient(
                 transport=ASGITransport(app=backend_main.app),
@@ -624,6 +625,10 @@ class TestVaultAndCloudFallbackRoutes:
     @pytest.mark.asyncio
     async def test_local_outputs_dir_served_before_cloud_fallback(self, monkeypatch, tmp_path: Path):
         from backend import main as backend_main
+        from backend.routers import auth_router
+
+        monkeypatch.setitem(backend_main.app.dependency_overrides, auth_router.get_session, lambda: AsyncMock())
+        monkeypatch.setattr(auth_router, "get_current_user", AsyncMock(return_value=SimpleNamespace(id="user-42")))
 
         (tmp_path / "local_clip.mp4").write_bytes(b"local-mp4-data")
         (tmp_path / "local_clip_thumb.jpg").write_bytes(b"local-jpg-data")

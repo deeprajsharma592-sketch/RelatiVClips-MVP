@@ -60,6 +60,25 @@ def test_probe_rejects_low_resolution_fallback(monkeypatch, tmp_path):
         adapter._probe_video(tmp_path / "low.mp4")
 
 
+def test_cache_only_lookup_skips_invalid_media_without_removing_it(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
+
+    video_id = "abcdefghijk"
+    cached = tmp_path / f"{video_id}.mp4"
+    cached.write_bytes(b"0" * 1_000_000)
+    monkeypatch.setattr(adapter, "YTAGENT_ENABLED", True)
+    monkeypatch.setattr(adapter, "_SOURCE_DIR", tmp_path)
+    monkeypatch.setitem(sys.modules, "ytagent.utils.ids", SimpleNamespace(to_video_id=lambda url: video_id))
+
+    def reject(path):
+        raise adapter.YtAgentError("no audio")
+
+    monkeypatch.setattr(adapter, "_probe_video", reject)
+    assert adapter.get_cached_source(f"https://youtu.be/{video_id}") is None
+    assert cached.exists()
+
+
 def test_single_attempt_extract_captions_tries_only_once(monkeypatch, tmp_path):
     from types import SimpleNamespace
     import sys

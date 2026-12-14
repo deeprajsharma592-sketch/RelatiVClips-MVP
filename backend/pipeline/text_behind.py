@@ -311,7 +311,7 @@ def _final_crop(frame: np.ndarray, segment: Mapping[str, Any], t: float, size: t
     sx = size[0] / float(CANVAS_W)
     sy = size[1] / float(CANVAS_H)
     mat = np.float32([[eff_k * sx, 0.0, tx * sx], [0.0, eff_k * sy, ty * sy]])
-    return cv2.warpAffine(frame, mat, size, flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    return cv2.warpAffine(frame, mat, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
 
 
 def _ffmpeg_rgba(path: Path, width: int, height: int, fps: float) -> subprocess.Popen:

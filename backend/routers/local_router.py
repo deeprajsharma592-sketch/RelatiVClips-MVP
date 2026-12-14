@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import asyncio
 import traceback
+import uuid
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
@@ -52,6 +53,7 @@ def _release_user_task(user_id: str, task_id: str) -> None:
 class LocalProcessRequest(BaseModel):
     file_path: str
     file_name: str | None = None
+    idempotency_key: str | None = None
 
 
 def _create_source_thumbnail(task_id: str, file_path: str) -> None:
@@ -104,10 +106,9 @@ async def run_local_orchestrator(task_id: str, file_path: str, callback):
     from ..pipeline.orchestrator import run_new_pipeline
 
     def _bridge(stage: str, msg: str) -> None:
-        try:
-            step = int(stage) if str(stage).isdigit() else None
-        except Exception:
-            step = None
+        steps = {"analyze": 1, "energy": 2, "hooks": 3, "surgical": 4, "transcribe": 5,
+                 "taste": 6, "faces": 7, "render": 8, "captions": 9}
+        step = int(stage) if str(stage).isdigit() else steps.get(stage)
         try:
             callback(msg, step=step)
         except Exception:
@@ -209,11 +210,11 @@ async def run_local_pipeline(
 
         # Step 3: Transcription
         callback("Transcribing audio...", step=3, progress=40)
-        from ..pipeline.transcription import transcribe_audio
+        from ..services.transcription import transcribe
 
         try:
             transcript = await asyncio.to_thread(
-                transcribe_audio, audio_path, task_id,
+                transcribe, audio_path, task_id,
                 lambda m: callback(m, step=3, progress=55)
             )
             callback("Transcription complete!", step=3, progress=60)
@@ -387,6 +388,15 @@ async def download_ytdlp_server():
     raise HTTPException(404, "Script not found")
 
 
+async def _discard_duplicate_source(task_id: str, key: str) -> None:
+    from ..services.worker_media import delete_source
+
+    try:
+        await asyncio.to_thread(delete_source, task_id, key)
+    except Exception as exc:
+        print(f"Source cleanup deferred for {task_id}: {type(exc).__name__}")
+
+
 @router.post("", response_model=ProcessResponse)
 async def process_local_video(
     request: LocalProcessRequest,
@@ -418,6 +428,33 @@ async def process_local_video(
     )
     if limit_s and duration_s > limit_s:
         raise HTTPException(413, f"This plan accepts source videos up to {limit_s // 60} minutes.")
+    from ..services.dispatch import admit, role
+    if role() == "api":
+        from ..services.worker_media import stage_source
+
+        task_id = str(uuid.uuid4())
+        user_id = user.id
+        await session.commit()
+        try:
+            key = await asyncio.to_thread(stage_source, task_id, str(resolved_path))
+        except Exception as exc:
+            raise HTTPException(503, "Upload storage is unavailable. Please retry.") from exc
+        try:
+            response = await admit(
+                session, user_id, kind="local", source=f"Local: {resolved_path.name}", options={},
+                clip_count=2, task_id=task_id, source_key=key, duration_s=duration_s,
+                submission_key=request.idempotency_key,
+            )
+        except HTTPException:
+            await session.rollback()
+            await _discard_duplicate_source(task_id, key)
+            raise
+        if response.task_id != task_id:
+            await _discard_duplicate_source(task_id, key)
+        else:
+            await asyncio.to_thread(_create_source_thumbnail, task_id, str(resolved_path))
+        resolved_path.unlink(missing_ok=True)
+        return response
     plan_concurrency = concurrency_limit(effective_plan_tier(user))
     conflict_detail = f"Your plan allows {plan_concurrency} active processing task(s) at a time."
     from ..utils.task_queue import admit_user_task, fcfs_queue, persist_task_and_reserve

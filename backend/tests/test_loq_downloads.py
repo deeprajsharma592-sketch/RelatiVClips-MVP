@@ -1,0 +1,310 @@
+import importlib.util
+import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+from backend.pipeline import surgical, transcript_fetcher
+from backend.utils import residential_downloader as loq, ytagent_downloader
+
+
+URL = "https://youtu.be/abcdefghijk?t=3"
+CANONICAL = "https://www.youtube.com/watch?v=abcdefghijk"
+HEADERS = {"X-RelatiV-Proxy-Token": "test-token"}
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+def forbidden(*args, **kwargs):
+    pytest.fail("Unexpected network, subprocess, or local downloader call")
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch, tmp_path):
+    monkeypatch.setenv("PIPELINE_ROLE", "premium")
+    monkeypatch.setattr(loq, "BASE_URL", "https://loq.invalid/residential")
+    monkeypatch.setattr(loq, "RESIDENTIAL_DOWNLOAD_TOKEN", "test-token")
+    monkeypatch.setattr(loq, "RESIDENTIAL_DOWNLOAD_TIMEOUT", 45)
+    monkeypatch.setattr(surgical, "TEMP_DIR", tmp_path)
+    monkeypatch.setattr(transcript_fetcher, "TEMP_DIR", tmp_path)
+    monkeypatch.setattr(requests.Session, "request", forbidden)
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    monkeypatch.setattr(ytagent_downloader, "download_segment", forbidden)
+    monkeypatch.setattr(ytagent_downloader, "download_high_quality_source", forbidden)
+    monkeypatch.setattr(ytagent_downloader, "get_cached_source", forbidden)
+    monkeypatch.setattr(transcript_fetcher, "get_cookie_args", forbidden)
+    monkeypatch.setattr(transcript_fetcher, "_try_innertube_transcript", forbidden)
+    monkeypatch.setattr(surgical, "_ytdlp_section_url", forbidden)
+    monkeypatch.setattr(surgical, "_ytdlp_video_section_url", forbidden)
+
+
+def media_response(status=200):
+    response = MagicMock(status_code=status, headers={"Content-Type": "video/mp4"})
+    response.__enter__.return_value = response
+    response.iter_content.return_value = [b"video"]
+    return response
+
+
+def fake_ffmpeg(command, **kwargs):
+    assert command[0] == loq.FFMPEG_PATH
+    assert Path(command[command.index("-i") + 1]).read_bytes() == b"video"
+    assert kwargs["timeout"] <= 300
+    if command[-1].endswith(".wav"):
+        assert command[command.index("-ar") + 1] == "16000"
+        assert command[command.index("-ac") + 1] == "1"
+    Path(command[-1]).write_bytes(b"a" * 2048)
+    return subprocess.CompletedProcess(command, 0)
+
+
+@pytest.mark.parametrize("failure", [None, "timeout", "missing_url", "missing_token", "busy"])
+def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
+    http = MagicMock(return_value=media_response(429 if failure == "busy" else 200))
+    monkeypatch.setattr(requests, "get", http)
+    if failure == "timeout":
+        http.side_effect = requests.Timeout()
+    elif failure == "missing_url":
+        monkeypatch.setattr(loq, "BASE_URL", "")
+    elif failure == "missing_token":
+        monkeypatch.setattr(loq, "RESIDENTIAL_DOWNLOAD_TOKEN", "")
+    if not failure:
+        monkeypatch.setattr(subprocess, "run", fake_ffmpeg)
+    messages = []
+    assert transcript_fetcher._try_ytdlp_transcript(URL, "task", messages.append) is None
+    audio = transcript_fetcher._download_audio(URL, "task", messages.append)
+    assert bool(audio) == (not failure)
+    for download, key in (
+        (surgical.surgical_download_youtube, "audio_path"),
+        (surgical.surgical_download_video_youtube, "video_path"),
+    ):
+        callback = MagicMock()
+        result, = download(URL, [{"start": 2, "end": 20}], "task", messages.append, callback)
+        callback.assert_called_once_with(0, 1, not failure)
+        if failure:
+            assert result[key] is None
+            assert (result["source_start"], result["source_end"]) == (2, 20)
+        else:
+            assert Path(result[key]).is_file()
+            assert result["source_start"] == 0
+            assert result["source_end"] == 20 + surgical.SURGICAL_BUFFER_SECONDS
+    assert http.call_count == (0 if failure in {"missing_url", "missing_token"} else 3)
+    for index, call in enumerate(http.call_args_list):
+        assert call.args == ("https://loq.invalid/residential/download",)
+        assert call.kwargs["headers"]["X-RelatiV-Proxy-Token"] == "test-token"
+        assert call.kwargs["timeout"] == (5, 45)
+        assert not call.kwargs["allow_redirects"]
+        params = call.kwargs["params"]
+        assert params["url"] == URL
+        assert params.get("format_spec") == (loq.AUDIO_FORMAT if index < 2 else None)
+        if index:
+            assert float(params["start"]) == 0
+            assert float(params["end"]) == 20 + surgical.SURGICAL_BUFFER_SECONDS
+    assert len(list(tmp_path.iterdir())) == (0 if failure else 3)
+
+
+@pytest.mark.parametrize("failure", ["empty", "short", "html", "interrupt", "redirect"])
+def test_failed_stream_does_not_publish_partial_file(monkeypatch, tmp_path, failure):
+    response = media_response(302 if failure == "redirect" else 200)
+    if failure == "empty":
+        response.iter_content.return_value = []
+    elif failure == "short":
+        response.headers["Content-Length"] = "1024"
+    elif failure == "html":
+        response.headers["Content-Type"] = "text/html"
+    elif failure == "interrupt":
+        def interrupt():
+            yield b"partial"
+            raise requests.ConnectionError()
+        response.iter_content.return_value = interrupt()
+    monkeypatch.setattr(requests, "get", MagicMock(return_value=response))
+    target = tmp_path / "old.mp4"
+    target.write_bytes(b"old")
+    with pytest.raises(RuntimeError, match="LOQ"):
+        loq.download_video(URL, str(target))
+    assert target.read_bytes() == b"old"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_stream_deadline_and_configuration_cap(monkeypatch, tmp_path):
+    monkeypatch.setattr(loq, "RESIDENTIAL_DOWNLOAD_TIMEOUT", 100000)
+    response = media_response()
+    response.iter_content.return_value = [b"first", b"late"]
+    http = MagicMock(return_value=response)
+    monkeypatch.setattr(requests, "get", http)
+    monkeypatch.setattr(loq, "time", MagicMock(monotonic=MagicMock(side_effect=[0, 100, 901])))
+    with pytest.raises(RuntimeError, match="timed out"):
+        loq.download_video(URL, str(tmp_path / "media.mp4"))
+    assert http.call_args.kwargs["timeout"] == (5, 900)
+    assert not list(tmp_path.iterdir())
+
+
+def test_free_stays_local_even_with_residential_config(monkeypatch):
+    monkeypatch.setenv("PIPELINE_ROLE", "free")
+    monkeypatch.setattr(loq, "download_video", forbidden)
+    monkeypatch.setattr(loq, "download_audio", forbidden)
+    monkeypatch.setattr(transcript_fetcher, "get_cookie_args", lambda: [])
+    monkeypatch.setattr(ytagent_downloader, "download_high_quality_source", MagicMock(side_effect=RuntimeError()))
+    direct = MagicMock(return_value=None)
+    monkeypatch.setattr(transcript_fetcher, "_run_with_retry", direct)
+    assert transcript_fetcher._download_audio(URL, "task", lambda message: None) is None
+    direct.assert_called_once()
+    assert not loq.is_configured()
+
+    def local_segment(url, path, **kwargs):
+        path.write_bytes(b"local")
+        return {"width": 1280, "height": 720}
+
+    monkeypatch.setattr(ytagent_downloader, "download_segment", local_segment)
+    result, = surgical.surgical_download_video_youtube(URL, [{"start": 10, "end": 15}], "task")
+    assert Path(result["video_path"]).read_bytes() == b"local"
+
+
+def test_legacy_prefers_ytagent_then_residential(monkeypatch):
+    monkeypatch.delenv("PIPELINE_ROLE")
+    local = MagicMock(side_effect=RuntimeError())
+    monkeypatch.setattr(ytagent_downloader, "download_segment", local)
+    http = MagicMock(return_value=media_response())
+    monkeypatch.setattr(requests, "get", http)
+    result, = surgical.surgical_download_video_youtube(URL, [{"start": 10, "end": 15}], "task")
+    local.assert_called_once()
+    http.assert_called_once()
+    assert Path(result["video_path"]).read_bytes() == b"video"
+
+
+@pytest.fixture
+def server(monkeypatch, tmp_path):
+    monkeypatch.setenv("RESIDENTIAL_DOWNLOAD_TOKEN", "test-token")
+    monkeypatch.setenv("RESIDENTIAL_MAX_DOWNLOADS", "1")
+    monkeypatch.setenv("TEMP", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("loq_service", BACKEND / "ytdlp-server.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "_YTAGENT_AVAILABLE", False)
+    return module
+
+
+def test_standalone_windows_service_matches_loopback_service():
+    assert (BACKEND / "ytdlp-server.py").read_bytes() == (BACKEND / "ytdlp-server-windows.py").read_bytes()
+
+
+@pytest.mark.parametrize("method,path", [("GET", "/health"), ("GET", "/download"), ("POST", "/segment")])
+def test_service_fails_closed_without_auth(server, monkeypatch, method, path):
+    with TestClient(server.app) as client:
+        params = {"url": URL, "start": 1, "end": 2}
+        assert client.request(method, path, params=params).status_code == 401
+        monkeypatch.setattr(server, "PROXY_TOKEN", "")
+        assert client.request(method, path, params=params, headers=HEADERS).status_code == 503
+
+
+@pytest.mark.parametrize("params", [
+    {"url": "http://127.0.0.1/x"}, {"url": "https://youtu.be.evil.invalid/abcdefghijk"},
+    {"url": "https://evil@youtube.com/watch?v=abcdefghijk"}, {"url": "https://youtube.com:8443/watch?v=abcdefghijk"},
+    {"url": "https://youtube.com/redirect?q=http://localhost"}, {"url": CANONICAL + "&v=abcdefghijk"},
+    {"url": "https://youtube.com/playlist?list=123"}, {"url": "https://youtu.be/abc"},
+    {"start": -1}, {"end": "inf"}, {"start": "nan"}, {"end": 1}, {"format_spec": "--exec"},
+])
+def test_rejects_invalid_downloads_before_fetch(server, params):
+    query = {"url": URL, "start": 1, "end": 5, **params}
+    with TestClient(server.app, headers=HEADERS) as client:
+        assert client.get("/download", params=query).status_code in {400, 422}
+        assert client.post("/segment", params=query).status_code in {400, 422}
+
+
+def test_service_download_section_cli_and_cleanup(server, monkeypatch, tmp_path):
+    def run(command, **kwargs):
+        assert command[-2:] == ["--", CANONICAL]
+        assert command[command.index("--download-sections") + 1] == "*0.000-23.500"
+        assert command[command.index("-f") + 1] == loq.AUDIO_FORMAT
+        assert kwargs["timeout"] == server.DOWNLOAD_TIMEOUT
+        Path(command[command.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"audio")
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(subprocess, "run", run)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={"url": URL, "start": 0, "end": 23.5, "format_spec": loq.AUDIO_FORMAT})
+        assert response.status_code == 200 and response.content == b"audio"
+        assert response.headers["content-type"] == "audio/mp4"
+    assert not list(tmp_path.iterdir())
+
+
+def test_service_discards_partial_subprocess_outputs(server, monkeypatch, tmp_path):
+    def failed(command, **kwargs):
+        output = Path(command[command.index("-o") + 1].replace("%(ext)s", "mp4"))
+        output.write_bytes(b"partial output")
+        output.with_suffix(".part").write_bytes(b"fragment")
+        return subprocess.CompletedProcess(command, 1, stderr="sensitive error")
+
+    monkeypatch.setattr(subprocess, "run", failed)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={"url": CANONICAL})
+        assert response.status_code == 502
+        assert "sensitive error" not in response.text
+    assert not list(tmp_path.iterdir())
+
+
+def test_cached_audio_skips_network_and_keeps_source(server, monkeypatch, tmp_path):
+    source = tmp_path / "verified.mp4"
+    source.write_bytes(b"original")
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda url: source, raising=False)
+
+    def extract(command, **kwargs):
+        assert command[0] == server.FFMPEG_CMD
+        assert command[command.index("-i") + 1] == str(source)
+        assert "-vn" in command
+        Path(command[-1]).write_bytes(b"audio")
+
+    monkeypatch.setattr(subprocess, "run", extract)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={"url": URL, "format_spec": loq.AUDIO_FORMAT})
+        assert response.status_code == 200 and response.content == b"audio"
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_cached_video_section_uses_local_slice_without_deleting_source(server, monkeypatch, tmp_path):
+    source = tmp_path / "verified.mp4"
+    source.write_bytes(b"original")
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    cache = MagicMock(return_value=source)
+    monkeypatch.setattr(server, "get_cached_source", cache, raising=False)
+
+    def slice_video(command, **kwargs):
+        assert command[0] == server.FFMPEG_CMD
+        assert command[command.index("-i") + 1] == str(source)
+        assert command[command.index("-t") + 1] == "2.500"
+        Path(command[-1]).write_bytes(b"v" * 2048)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", slice_video)
+    with TestClient(server.app, headers=HEADERS) as client:
+        params = {"url": "https://m.youtube.com/shorts/abcdefghijk", "start": 4, "end": 6.5}
+        response = client.post("/segment", params=params)
+        assert response.status_code == 200 and response.content == b"v" * 2048
+    cache.assert_called_once_with(CANONICAL)
+    assert list(tmp_path.iterdir()) == [source]
+
+
+def test_service_busy_health_and_timeout_recovery(server, monkeypatch, tmp_path):
+    started = threading.Event()
+    finish = threading.Event()
+
+    def slow(command, **kwargs):
+        started.set()
+        assert finish.wait(timeout=5)
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    params = {"url": URL, "start": 1, "end": 3}
+    with TestClient(server.app, headers=HEADERS) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(client.post, "/segment", params=params)
+        try:
+            assert started.wait(timeout=3)
+            assert client.get("/health").status_code == 200
+            assert client.get("/download", params=params).status_code == 429
+        finally:
+            finish.set()
+        assert pending.result(timeout=3).status_code == 504
+        assert client.post("/segment", params=params).status_code == 504
+    assert not list(tmp_path.iterdir())

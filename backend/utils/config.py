@@ -12,8 +12,9 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(BASE_DIR / ".env")
 load_dotenv(BASE_DIR / ".env.server")
 load_dotenv()
-OUTPUTS_DIR = BASE_DIR / "outputs"
-TEMP_DIR = BASE_DIR / "temp"
+_work_dir = Path(os.environ.get("RELATIV_JOB_DIR", BASE_DIR))
+OUTPUTS_DIR = _work_dir / "outputs"
+TEMP_DIR = _work_dir / "temp"
 # NEW 2026-06-15: cache directory for URL-keyed result + segment caches.
 # Sibling to outputs/temp, persisted across restarts, 7d TTL.
 CACHE_DIR = BASE_DIR / "cache"
@@ -153,7 +154,7 @@ STEEP_MIN_RELATIVE_RISE = float(os.getenv("STEEP_MIN_RELATIVE_RISE", "0.3"))
 CROP_WIDTH = 608
 CROP_HEIGHT = 1080
 
-FFMPEG_PRESET = "fast"
+FFMPEG_PRESET = os.getenv("FFMPEG_PRESET", "fast").strip() or "fast"
 FFMPEG_CQ = 16
 FFMPEG_AUDIO_BITRATE = "256k"
 

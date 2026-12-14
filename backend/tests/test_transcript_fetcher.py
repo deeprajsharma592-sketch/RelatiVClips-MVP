@@ -159,12 +159,33 @@ class TestYouTubeAudioFallback:
 
         assert result == str(tmp_path / "audio_task_audio.wav")
 
+    def test_authenticated_audio_prefers_verified_cache(self, monkeypatch, tmp_path):
+        from backend.pipeline import transcript_fetcher as fetcher
+        from backend.utils import ytagent_downloader
+
+        cached = tmp_path / "verified.mp4"
+        audio = tmp_path / "cached_audio.wav"
+        monkeypatch.setattr(fetcher, "TEMP_DIR", tmp_path)
+        monkeypatch.setattr(fetcher, "get_cookie_args", lambda: ["--cookies", "unused"])
+        monkeypatch.setattr(ytagent_downloader, "get_cached_source", lambda url: cached)
+
+        def extract(command, **kwargs):
+            assert command[0] == fetcher.FFMPEG_PATH
+            assert command[command.index("-i") + 1] == str(cached)
+            audio.write_bytes(b"0" * 2048)
+            return SimpleNamespace(returncode=0)
+
+        monkeypatch.setattr(fetcher.subprocess, "run", extract)
+        monkeypatch.setattr(fetcher, "_run_with_retry", lambda *args, **kwargs: pytest.fail("network download"))
+        assert fetcher._download_audio("https://youtu.be/abc", "cached", lambda _: None) == str(audio)
+
     def test_authenticated_audio_uses_default_client_and_skips_ytagent(self, monkeypatch, tmp_path):
         from backend.pipeline import transcript_fetcher as fetcher
         from backend.utils import ytagent_downloader
 
         monkeypatch.setattr(fetcher, "TEMP_DIR", tmp_path)
         monkeypatch.setattr(fetcher, "get_cookie_args", lambda: ["--cookies", "/secret/cookies.txt"])
+        monkeypatch.setattr(ytagent_downloader, "get_cached_source", lambda url: None)
         monkeypatch.setattr(
             ytagent_downloader,
             "download_high_quality_source",
@@ -184,6 +205,28 @@ class TestYouTubeAudioFallback:
         assert result == str(tmp_path / "cookie_task_audio.wav")
         assert "--cookies" in observed["command"]
         assert "youtube:player_client=tv_embedded,web_creator,mweb,web,android" not in observed["command"]
+
+    def test_authenticated_403_after_cache_miss_uses_residential_audio(self, monkeypatch, tmp_path):
+        from backend.pipeline import transcript_fetcher as fetcher
+        from backend.utils import ytagent_downloader
+
+        url = "https://youtu.be/abcdefghijk"
+        audio = tmp_path / "blocked_audio.wav"
+        monkeypatch.setattr(fetcher, "TEMP_DIR", tmp_path)
+        monkeypatch.setattr(fetcher, "get_cookie_args", lambda: ["--cookies", "unused"])
+        monkeypatch.setattr(ytagent_downloader, "get_cached_source", lambda url: None)
+
+        def blocked(command, *args, **kwargs):
+            assert "--cookies" in command
+            return SimpleNamespace(returncode=1, stderr="HTTP Error 403: Forbidden")
+
+        def fallback(source, destination, log):
+            assert source == url and destination == audio
+            return str(destination)
+
+        monkeypatch.setattr(fetcher, "_run_with_retry", blocked)
+        monkeypatch.setattr(fetcher, "_residential_audio_fallback", fallback)
+        assert fetcher._download_audio(url, "blocked", lambda _: None) == str(audio)
 
     def test_auth_challenge_stops_direct_retries(self, monkeypatch):
         from backend.pipeline import transcript_fetcher as fetcher

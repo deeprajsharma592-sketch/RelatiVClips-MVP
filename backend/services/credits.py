@@ -179,6 +179,7 @@ async def settle_job(
     output_clips: int,
     edited_clips: int | None = None,
     failed: bool = False,
+    commit: bool = True,
 ) -> int:
     """Settle delivered output; omitted edited_clips retains legacy billing.
 
@@ -234,7 +235,8 @@ async def settle_job(
             "enable_editing": reservation.enable_editing,
         },
     ))
-    await session.commit()
+    if commit:
+        await session.commit()
     return user.credit_balance
 
 

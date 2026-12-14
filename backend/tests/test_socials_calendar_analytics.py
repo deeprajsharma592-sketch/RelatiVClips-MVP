@@ -46,6 +46,22 @@ def test_youtube_oauth_is_gated_until_public(monkeypatch):
     assert socials_router._youtube_oauth_allowed(real_user) is True
 
 
+def test_youtube_oauth_allows_admins_while_public_is_closed(monkeypatch):
+    monkeypatch.delenv("YOUTUBE_OAUTH_PUBLIC", raising=False)
+    monkeypatch.delenv("YOUTUBE_OAUTH_TEST_EMAILS", raising=False)
+    monkeypatch.setattr(
+        socials_router,
+        "is_admin_email",
+        lambda email: email == "admin@relativclips.com",
+    )
+    admin = SimpleNamespace(email="admin@relativclips.com", is_admin=False)
+    flag_admin = SimpleNamespace(email="any@example.com", is_admin=True)
+    public = SimpleNamespace(email="public@example.com", is_admin=False)
+    assert socials_router._youtube_oauth_allowed(admin) is True
+    assert socials_router._youtube_oauth_allowed(flag_admin) is True
+    assert socials_router._youtube_oauth_allowed(public) is False
+
+
 def test_format_compact_count():
     assert format_compact_count(48200, " subscribers") == "48.2K subscribers"
     assert format_compact_count(1500000, " followers") == "1.5M followers"

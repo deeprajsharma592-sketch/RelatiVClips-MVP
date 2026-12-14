@@ -1,0 +1,176 @@
+"""One leased media job per worker, with rendering in a killable process group."""
+
+import asyncio
+from dataclasses import asdict
+import json
+import logging
+import os
+from pathlib import Path
+import signal
+import sys
+import tempfile
+import uuid
+
+from sqlalchemy import select
+
+from .database import session as db
+from .database.models import TaskModel
+from .services import dispatch, worker_media
+from .services.transcription import select_transcription_provider
+from .utils import residential_downloader
+
+
+log = logging.getLogger("relativ.worker")
+HEALTH = Path(tempfile.gettempdir()) / "relativ-worker.heartbeat"
+STAGES = ("Starting processing", "Analyzing source", "Finding moments", "Preparing media",
+          "Extracting clips", "Transcribing audio", "Selecting stories", "Framing clips",
+          "Rendering clips", "Saving clips")
+FAILED = "Processing failed. Please retry later."
+
+
+def failure(exc):
+    message = str(exc)
+    if "couldn't download the audio" in message:
+        return dict(error="Couldn't download YouTube audio. Please retry or upload the video.", retry=True)
+    for prefix, detail in (
+        ("SOURCE_TOO_LONG", "This video exceeds the duration limit for your plan."),
+        ("YOUTUBE_AUTH_EXPIRED", "YouTube requested sign-in. Please try uploading the video."),
+        ("No usable speech", "No usable speech or clip moments found. Try a different video."),
+        ("NO_COMPLETE_STORIES", "No complete stories found. Try a different video."),
+        ("We couldn't transcribe", "Transcription unavailable. Please retry later."),
+        ("Transcription failed", "Transcription unavailable. Please retry later."),
+        ("R2", "Media storage unavailable. Please retry later."),
+    ):
+        if message.startswith(prefix):
+            return dict(error=detail)
+    return dict(error=FAILED)
+
+
+async def render(claim, progress):
+    execution_id = str(uuid.uuid4())
+    if claim.kind == "youtube":
+        from .routers.youtube_router import run_youtube_orchestrator
+        result = await run_youtube_orchestrator(execution_id, claim.source, progress, **claim.payload["options"])
+    elif claim.kind == "local":
+        from .routers.local_router import run_local_orchestrator
+        source = await asyncio.to_thread(worker_media.hydrate_source, claim.task_id, claim.payload["source_key"])
+        try:
+            result = await run_local_orchestrator(execution_id, source, progress)
+        finally:
+            Path(source).unlink(missing_ok=True)
+    else:
+        raise ValueError("Unknown job kind")
+    clips = result["clips"][:claim.payload["reservation"]["requested_clips"]]
+    if not clips:
+        raise RuntimeError("No rendered clips")
+    progress("", step=9)
+    rows = await asyncio.to_thread(worker_media.stage_clips, claim.task_id, claim.token, clips)
+    for row, clip in zip(rows, clips, strict=True):
+        row["hyperframes_rendered"] = clip.get("hyperframes_rendered") is True
+    return rows
+
+
+async def child():
+    directory = Path(os.environ["RELATIV_JOB_DIR"])
+    claim = dispatch.Claim(**json.load(sys.stdin))
+
+    def progress(message, step=None, **kwargs):
+        if isinstance(step, int) and 0 < step < len(STAGES):
+            (directory / "step").write_text(str(step))
+
+    try:
+        outcome = {"clips": await render(claim, progress)}
+    except Exception as exc:
+        log.error("task=%s render failed: %s", claim.task_id, type(exc).__name__)
+        outcome = failure(exc)
+    (directory / "result.json").write_text(json.dumps(outcome, allow_nan=False))
+
+
+async def supervise(claim, directory):
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "backend.worker", "--execute", start_new_session=True,
+        stdin=asyncio.subprocess.PIPE,
+        env={**os.environ, "RELATIV_JOB_DIR": str(directory), "TMPDIR": str(directory)},
+    )
+    try:
+        process.stdin.write(json.dumps(asdict(claim)).encode())
+        process.stdin.close()
+        while process.returncode is None:
+            try:
+                await asyncio.wait_for(process.wait(), timeout=12)
+            except asyncio.TimeoutError:
+                step_file = directory / "step"
+                step = int(step_file.read_text() or 0) if step_file.exists() else 0
+                owned = await asyncio.wait_for(dispatch.heartbeat(
+                    claim, step=step, progress=step * 10, label=STAGES[step]), timeout=30)
+                if not owned:
+                    return None
+                HEALTH.touch()
+        if process.returncode:
+            log.error("task=%s child exit=%s", claim.task_id, process.returncode)
+            return dict(error=FAILED)
+        return json.loads((directory / "result.json").read_text())
+    finally:
+        if process.returncode is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
+
+
+async def execute(claim):
+    log.info("task=%s kind=%s attempt=%s", claim.task_id, claim.kind, claim.attempt)
+    with tempfile.TemporaryDirectory(prefix="relativ-job-") as directory:
+        timeout = max(60, int(os.getenv("PIPELINE_JOB_TIMEOUT_SECONDS", "3600")))
+        try:
+            outcome = await asyncio.wait_for(supervise(claim, Path(directory)), timeout)
+        except asyncio.TimeoutError:
+            outcome = dict(error="Processing timed out. Please retry later.")
+    if outcome is None:
+        log.warning("task=%s lease lost", claim.task_id)
+        return
+    status = await dispatch.finish(claim, **outcome)
+    log.info("task=%s status=%s", claim.task_id, status)
+    if claim.kind == "local" and status in {"complete", "failed"}:
+        try:
+            await asyncio.to_thread(worker_media.delete_source, claim.task_id, claim.payload["source_key"])
+        except Exception:
+            log.warning("task=%s source requires lifecycle cleanup", claim.task_id)
+
+
+async def serve():
+    pool = dispatch.role()
+    if pool not in dispatch.POOLS:
+        raise RuntimeError("Set PIPELINE_ROLE to free or premium")
+    select_transcription_provider()
+    worker_media._config("startup", source=True)
+    if pool == "premium" and not residential_downloader.is_configured():
+        raise RuntimeError("Premium worker requires an authenticated LOQ downloader")
+    async with db.async_session() as session:
+        await session.execute(select(TaskModel).limit(0))
+    stopping = asyncio.Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(signum, stopping.set)
+    log.info("Ready for %s jobs", pool)
+    while not stopping.is_set():
+        try:
+            claim = await dispatch.claim_next(pool)
+            HEALTH.touch()
+            if claim:
+                await execute(claim)
+                continue
+            delay = 3
+        except Exception as exc:
+            log.error("%s worker error: %s", pool, type(exc).__name__)
+            delay = 10
+        try:
+            await asyncio.wait_for(stopping.wait(), delay)
+        except asyncio.TimeoutError:
+            pass
+    await db.engine.dispose()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(child() if sys.argv[1:] == ["--execute"] else serve())

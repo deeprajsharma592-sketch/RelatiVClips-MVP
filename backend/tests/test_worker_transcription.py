@@ -1,0 +1,267 @@
+"""Worker isolation and private audio transport, without network or models."""
+
+import base64
+import functools
+import json
+from types import SimpleNamespace
+from unittest.mock import Mock
+import wave
+
+import httpx
+import pytest
+
+from backend.pipeline import edit_stages, moment_detector, transcript_fetcher
+from backend.services import transcription
+
+
+@pytest.fixture(autouse=True)
+def worker(monkeypatch):
+    for name, value in {
+        "PIPELINE_ROLE": "premium",
+        "TRANSCRIPTION_PROVIDER": "runpod",
+        "RUNPOD_API_KEY": "mock-api-key",
+        "RUNPOD_WHISPER_ENDPOINT_ID": "mock-endpoint",
+        "R2_ENDPOINT": "https://bucket.example.invalid",
+        "R2_BUCKET": "private",
+        "R2_PUBLIC_URL": "",
+        "R2_ACCESS_KEY_ID": "mock-access",
+        "R2_SECRET_ACCESS_KEY": "mock-secret",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(transcription.local_transcription, "transcribe_audio", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(transcript_fetcher, "_transcribe_local_source", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(moment_detector, "_try_ytdlp_transcript", lambda *args: None)
+    monkeypatch.setattr(moment_detector, "_try_monid_transcript", lambda *args: None)
+    monkeypatch.setattr(moment_detector, "_download_audio", Mock(side_effect=AssertionError))
+
+
+def make_wav(tmp_path, frames=16000):
+    path = tmp_path / "private-source.wav"
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(bytes(frames * 2))
+    return path
+
+
+@pytest.fixture
+def transport(monkeypatch):
+    requests = []
+    responses = {
+        "PUT": httpx.Response(200),
+        "POST": httpx.Response(200, json={"id": "job-1"}),
+        "GET": httpx.Response(200, json={
+            "status": "COMPLETED",
+            "output": {"segments": [{"start": 0, "end": 1, "text": "hello"}]},
+        }),
+        "DELETE": httpx.Response(204),
+    }
+
+    def handle(request):
+        requests.append(request)
+        return responses[request.method]
+
+    client = functools.partial(httpx.Client, transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(httpx, "Client", client)
+    return requests, responses
+
+
+@pytest.mark.parametrize("role,mode,provider", [
+    ("free", "local", "local"), ("free", "free", "local"), ("free", "auto", "local"),
+    ("premium", "runpod", "runpod"), ("premium", "premium", "runpod"), ("premium", "auto", "runpod"),
+])
+def test_worker_routes_whole_source_and_edits(monkeypatch, role, mode, provider):
+    monkeypatch.setenv("PIPELINE_ROLE", role)
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", mode)
+    transcript = {"segments": [{"start": 0, "end": 30, "text": "hello"}], "source": provider}
+    local = Mock(return_value=transcript)
+    cloud = Mock(return_value=transcript)
+    monkeypatch.setattr(transcription.LocalWhisperProvider, "transcribe", local)
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "transcribe", cloud)
+    _, info = moment_detector.detect_moments("source", "task", precomputed_audio_path="source.wav")
+    assert info["transcript_source"] == provider
+    monkeypatch.setattr(edit_stages, "_extract_audio", lambda clip, scratch: scratch / "clip.wav")
+    clip = edit_stages.ClipWindow("clip", "upload.mp4", end=30)
+    assert edit_stages.default_transcript_provider(clip, lambda message: None) == transcript
+    assert (local.call_count, cloud.call_count) == ((2, 0) if role == "free" else (0, 2))
+
+
+@pytest.mark.parametrize("role,mode", [("free", "runpod"), ("premium", "local"), ("api", "auto")])
+def test_worker_rejects_conflicting_policy(monkeypatch, role, mode):
+    monkeypatch.setenv("PIPELINE_ROLE", role)
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", mode)
+    with pytest.raises(RuntimeError, match="PIPELINE_ROLE"):
+        transcription.select_transcription_provider()
+
+
+def test_edit_cache_separates_workers_and_remote_models(monkeypatch, tmp_path):
+    path = make_wav(tmp_path)
+    clip = edit_stages.ClipWindow("clip", str(path), end=1, proxy_path=str(path))
+    cache = edit_stages.EditCache(tmp_path / "cache")
+    provider = Mock(return_value={"segments": [{"start": 0, "end": 1, "text": "hello"}]})
+    monkeypatch.setattr(edit_stages, "default_transcript_provider", provider)
+    keys = []
+    for role, model in [("free", "turbo"), ("premium", "turbo"), ("premium", "small"), ("premium", "small")]:
+        monkeypatch.setenv("PIPELINE_ROLE", role)
+        monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "auto")
+        monkeypatch.setenv("RUNPOD_WHISPER_MODEL", model)
+        result = edit_stages.run_edit_stages(clip, cache=cache, emit=False, providers=edit_stages.Providers())
+        keys.append(result.hashes["transcript"])
+    assert len(set(keys)) == 3 and keys[-1] == keys[-2]
+    assert provider.call_count == 3
+
+
+def test_free_source_failure_never_uses_cloud(monkeypatch, tmp_path):
+    monkeypatch.setenv("PIPELINE_ROLE", "free")
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "auto")
+    cloud = Mock(side_effect=AssertionError)
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "transcribe", cloud)
+    path = make_wav(tmp_path)
+    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
+    _, info = moment_detector.detect_moments("source", "task")
+    assert info["failure_stage"] == "transcription"
+    assert not path.exists()
+    transcript_fetcher._transcribe_local_source.assert_called_once()
+    cloud.assert_not_called()
+
+
+def test_premium_source_failure_never_retries_locally(monkeypatch, tmp_path):
+    path = make_wav(tmp_path)
+    cloud = Mock(side_effect=RuntimeError("mock-api-key"))
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "transcribe", cloud)
+    messages = []
+    _, info = moment_detector.detect_moments("source", "task", log=messages.append, precomputed_audio_path=str(path))
+    assert info["failure_stage"] == "transcription"
+    assert path.exists()
+    monkeypatch.setattr(transcript_fetcher, "_try_ytdlp_transcript", lambda *args: None)
+    monkeypatch.setattr(transcript_fetcher, "_try_monid_transcript", lambda *args: None)
+    monkeypatch.setattr(transcript_fetcher, "_download_audio", lambda *args: str(path))
+    assert not transcript_fetcher.fetch_transcript("source", "task", messages.append)["segments"]
+    assert not path.exists()
+    assert "mock-api-key" not in str(messages)
+    transcript_fetcher._transcribe_local_source.assert_not_called()
+    transcription.local_transcription.transcribe_audio.assert_not_called()
+
+
+def test_segment_failure_is_not_silently_dropped(monkeypatch, tmp_path, caplog):
+    from backend.pipeline.orchestrator import _run_stage_5_transcribe_segments
+
+    cloud = Mock(side_effect=RuntimeError("mock-api-key"))
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "transcribe", cloud)
+    segments = [{"audio_path": str(make_wav(tmp_path))}]
+    with pytest.raises(RuntimeError, match="Transcription failed"):
+        _run_stage_5_transcribe_segments(segments, "task", None)
+    assert "mock-api-key" not in caplog.text
+    transcription.local_transcription.transcribe_audio.assert_not_called()
+    existing = {"segments": [{"text": "reuse"}]}
+    assert _run_stage_5_transcribe_segments(segments, "task", None, existing)[0]["transcript"] == existing
+    cloud.assert_called_once()
+
+
+def test_short_audio_uses_inline_worker_contract(tmp_path, transport):
+    requests, _ = transport
+    path = make_wav(tmp_path)
+    transcript = transcription.transcribe(str(path), "task")
+    assert transcript["source"] == "runpod"
+    assert [request.method for request in requests] == ["POST", "GET"]
+    payload = json.loads(requests[0].content)["input"]
+    assert "audio" not in payload
+    assert base64.b64decode(payload["audio_base64"]) == path.read_bytes()
+
+
+def test_json_overhead_switches_to_presigned_audio(tmp_path, transport, caplog):
+    requests, _ = transport
+    path = make_wav(tmp_path, frames=3_749_930)
+    assert 4 * ((path.stat().st_size + 2) // 3) < 10_000_000
+    messages = []
+    transcript = transcription.transcribe(str(path), "private-task", messages.append)
+    assert transcript["duration_s"] == pytest.approx(234.37)
+    assert [request.method for request in requests] == ["PUT", "POST", "GET", "DELETE"]
+    upload, submit, _, delete = requests
+    assert upload.url == delete.url
+    assert upload.url.path.startswith("/private/transcription/")
+    assert "private-task" not in upload.url.path
+    assert upload.headers["cache-control"] == "private, no-store"
+    assert upload.content == path.read_bytes()
+    assert len(submit.content) < 10_000_000
+    payload = json.loads(submit.content)["input"]
+    assert "audio_base64" not in payload
+    signed = httpx.URL(payload["audio"])
+    assert signed.path == upload.url.path
+    assert 0 < int(signed.params["X-Amz-Expires"]) < 3600
+    assert signed.params["X-Amz-Signature"]
+    assert all(secret not in caplog.text + str(messages) for secret in (
+        "X-Amz-", "mock-api-key", "mock-access", "mock-secret", "private-source",
+    ))
+
+
+@pytest.mark.parametrize("method", ["PUT", "POST", "GET"])
+def test_staged_audio_cleaned_and_errors_redacted(monkeypatch, tmp_path, transport, method, caplog):
+    requests, responses = transport
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "MAX_JSON_BYTES", 2048)
+    responses[method] = httpx.Response(403, text="X-Amz-Signature=mock-api-key")
+    with pytest.raises(RuntimeError) as error:
+        transcription.transcribe(str(make_wav(tmp_path)), "task")
+    assert requests[-1].method == "DELETE"
+    assert "mock-api-key" not in str(error.value) + caplog.text
+
+
+def test_timeout_bounds_polling_and_deletes_audio(monkeypatch, tmp_path, transport):
+    requests, responses = transport
+    responses["GET"] = httpx.Response(200, json={"status": "IN_QUEUE"})
+    provider = transcription.RunPodWhisperProvider("key", "endpoint", timeout_s=2, poll_interval_s=10)
+    monkeypatch.setattr(provider, "MAX_JSON_BYTES", 2048)
+    clock = SimpleNamespace(now=0)
+    clock.monotonic = lambda: clock.now
+    clock.sleep = lambda seconds: setattr(clock, "now", clock.now + seconds)
+    monkeypatch.setattr(transcription, "time", clock)
+    with pytest.raises(TimeoutError):
+        provider.transcribe(str(make_wav(tmp_path)), "task")
+    assert clock.now == 2
+    assert [request.method for request in requests] == ["PUT", "POST", "GET", "DELETE"]
+
+
+@pytest.mark.parametrize("key,value", [("R2_BUCKET", ""), ("R2_PUBLIC_URL", "https://public.invalid")])
+def test_no_public_or_missing_bucket_fallback(monkeypatch, tmp_path, transport, key, value):
+    monkeypatch.setenv(key, value)
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "MAX_JSON_BYTES", 2048)
+    with pytest.raises(RuntimeError, match="private R2"):
+        transcription.transcribe(str(make_wav(tmp_path)), "task")
+    assert not transport[0]
+
+
+def test_audio_length_validated_before_submission(monkeypatch, tmp_path, transport):
+    path = make_wav(tmp_path, frames=32000)
+    monkeypatch.setattr(transcription, "MAX_MAX_SOURCE_SECONDS", 1)
+    with pytest.raises(ValueError, match="duration"):
+        transcription.transcribe(str(path), "task")
+    path.write_bytes(path.read_bytes()[:-2])
+    with pytest.raises(ValueError, match="duration"):
+        transcription.transcribe(str(path), "task")
+    path.write_bytes(b"")
+    with pytest.raises(ValueError, match="size"):
+        transcription.transcribe(str(path), "task")
+    assert not transport[0]
+
+
+def test_out_of_range_result_cannot_become_a_transcript(tmp_path, transport):
+    _, responses = transport
+    responses["GET"] = httpx.Response(200, json={
+        "status": "COMPLETED",
+        "output": {"segments": [{"start": 0, "end": 120, "text": "incorrect"}]},
+    })
+    with pytest.raises(ValueError, match="timestamps"):
+        transcription.transcribe(str(make_wav(tmp_path)), "task")
+
+
+def test_small_whisper_tail_overrun_is_clamped(tmp_path, transport):
+    _, responses = transport
+    path = make_wav(tmp_path, frames=16000 * 10)  # 10.0s audio
+    responses["GET"] = httpx.Response(200, json={
+        "status": "COMPLETED",
+        "output": {"segments": [{"start": 0.0, "end": 11.88, "text": "real whisper tail"}]},
+    })
+    transcript = transcription.transcribe(str(path), "tail-task")
+    assert transcript["duration_s"] == 10.0
+    assert transcript["segments"][0]["end"] == 10.0

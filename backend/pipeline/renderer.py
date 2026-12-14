@@ -446,8 +446,8 @@ def build_ffmpeg_command(
         # x_offset cannot safely represent a moving subject or multiple faces.
         filters.append(
             "split=2[fit_bg][fit_fg];"
-            "[fit_bg]scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,gblur=sigma=30[blurred];"
+            "[fit_bg]scale=270:480:force_original_aspect_ratio=increase,"
+            "crop=270:480,boxblur=12:2,scale=1080:1920,setsar=1[blurred];"
             "[fit_fg]scale=1080:1920:force_original_aspect_ratio=decrease[foreground];"
             "[blurred][foreground]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
@@ -1223,7 +1223,7 @@ def render_clip(
                 ffmpeg_cmd,
                 capture_output=True,
                 text=True,
-                timeout=240
+                timeout=360
             )
 
             # Always print stderr for debugging (ffmpeg can return 0 but write 0 bytes)
@@ -1257,7 +1257,7 @@ def render_clip(
                     simpler_cmd,
                     capture_output=True,
                     text=True,
-                    timeout=240
+                    timeout=360
                 )
                 
                 if result.stderr:

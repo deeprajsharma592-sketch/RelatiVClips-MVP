@@ -167,6 +167,7 @@ def normalize_media(
         "format=yuv420p",
     ]
 
+    preset = os.getenv("FRAMING_FFMPEG_PRESET", os.getenv("FFMPEG_PRESET", "veryfast")).strip() or "veryfast"
     ffmpeg_cmd = [
         bins["ffmpeg"], "-y",
         "-i", str(clip_path),
@@ -174,7 +175,7 @@ def normalize_media(
         "-r", target_fps_str,
         "-fps_mode", "cfr",
         "-c:v", "libx264",
-        "-preset", "fast",
+        "-preset", preset,
         "-crf", "18",
         "-pix_fmt", "yuv420p",
     ]
@@ -186,7 +187,7 @@ def normalize_media(
 
     ffmpeg_cmd.extend(["-movflags", "+faststart", str(norm_video_path)])
 
-    res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=180)
+    res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
     if res_norm.returncode != 0:
         raise RuntimeError(f"FFmpeg normalization failed: {res_norm.stderr}")
 

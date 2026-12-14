@@ -29,6 +29,7 @@ import os
 import time
 import threading
 
+from ..utils import residential_downloader
 from ..utils.config import (
     TEMP_DIR,
     YTDLP_PATH,
@@ -165,6 +166,34 @@ def _ytdlp_video_section_url(
     return cmd
 
 
+def _download_loq_segment(
+    url: str, path: Path, start: float, end: float, source_start: float, source_end: float,
+    log_fn: Callable, seg_idx: int, total: int, on_segment_done: Optional[Callable],
+) -> Dict:
+    """Premium never enters either local download ladder, even on failure."""
+    audio = path.suffix == ".m4a"
+    key = "audio_path" if audio else "video_path"
+    success = False
+    try:
+        if audio:
+            residential_downloader.download_audio(url, path, start=source_start, end=source_end)
+        else:
+            residential_downloader.download_video(url, str(path), start=source_start, end=source_end)
+        if not path.is_file() or not path.stat().st_size:
+            raise RuntimeError("no media returned")
+        success = True
+        return {key: str(path), "source_start": source_start, "source_end": source_end}
+    except Exception as exc:
+        log_fn(f"  LOQ segment {seg_idx + 1}/{total} failed: {str(exc)[:160]}")
+        return {key: None, "source_start": start, "source_end": end}
+    finally:
+        if on_segment_done is not None:
+            try:
+                on_segment_done(seg_idx, total, success)
+            except Exception:
+                pass
+
+
 def _download_one_segment(
     url: str,
     start: float,
@@ -196,6 +225,11 @@ def _download_one_segment(
             log_fn(msg)
 
     _log(f"  Downloading segment {seg_idx + 1}/{total} [{start:.1f}s - {end:.1f}s]...")
+
+    if residential_downloader.pipeline_role() == "premium":
+        return _download_loq_segment(
+            url, audio_path, start, end, source_start, source_end, _log, seg_idx, total, on_segment_done,
+        )
 
     result = None
     final_ok = False
@@ -290,6 +324,10 @@ def surgical_download_youtube(
 
     log_fn(f"  Downloading {len(candidates)} segment(s) in parallel (workers={workers})...")
 
+    timeout = 180
+    if residential_downloader.pipeline_role() == "premium":
+        timeout = residential_downloader.download_timeout() + 45
+
     # Submit all jobs
     futures = []
     indexed_results: List[Optional[Dict]] = [None] * len(candidates)
@@ -308,7 +346,7 @@ def surgical_download_youtube(
         # Collect in order, but they're running in parallel
         for i, fut in futures:
             try:
-                seg_meta = fut.result(timeout=180)
+                seg_meta = fut.result(timeout=timeout)
             except Exception as e:
                 log_fn(f"  Segment {i + 1} worker crashed: {str(e)[:120]}")
                 start = float(candidates[i]["start"])
@@ -394,8 +432,7 @@ def _download_one_video_segment(
     picks the winning moments. The renderer needs real video frames to
     compose a watchable clip.
 
-    Uses Deepraj's Windows laptop (via ngrok tunnel) as primary downloader
-    because Hetzner datacenter IPs are blocked by YouTube CDN.
+    Premium uses LOQ exclusively; free uses the local downloaders.
     """
     if video_path.exists():
         try:
@@ -413,6 +450,12 @@ def _download_one_video_segment(
             log_fn(msg)
 
     _log(f"  Downloading video segment {seg_idx + 1}/{total} [{start:.1f}s - {end:.1f}s]...")
+
+    role = residential_downloader.pipeline_role()
+    if role == "premium":
+        return _download_loq_segment(
+            url, video_path, start, end, s, e, _log, seg_idx, total, on_segment_done,
+        )
 
     final_ok = False
     # 1. Ask ytagent for a verified high-quality source. It reuses an existing
@@ -437,10 +480,9 @@ def _download_one_video_segment(
         _log(f"  ytagent source unavailable: {ytagent_err}")
 
     # 2. Try residential downloader if configured (laptop's residential IP)
-    if not final_ok:
+    if not final_ok and role != "free":
         try:
-            from ..utils.residential_downloader import download_video as resi_download
-            resi_download(str(url), str(video_path), start=s, end=e)
+            residential_downloader.download_video(str(url), str(video_path), start=s, end=e)
             final_ok = True
         except Exception:
             pass
@@ -619,6 +661,10 @@ def surgical_download_video_youtube(
 
     log_fn(f"  Re-fetching {len(candidates)} video segment(s) (with video frames) in parallel...")
 
+    timeout = 240
+    if residential_downloader.pipeline_role() == "premium":
+        timeout = residential_downloader.download_timeout() + 15
+
     futures = []
     indexed_results: List[Optional[Dict]] = [None] * len(candidates)
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="vidseg") as pool:
@@ -635,7 +681,7 @@ def surgical_download_video_youtube(
 
         for i, fut in futures:
             try:
-                seg_meta = fut.result(timeout=240)
+                seg_meta = fut.result(timeout=timeout)
             except Exception as e:
                 log_fn(f"  Video segment {i + 1} worker crashed: {str(e)[:120]}")
                 start = float(candidates[i]["start"])

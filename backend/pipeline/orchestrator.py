@@ -48,8 +48,6 @@ from ..taste import selector as taste_selector
 from ..taste import store as taste_store
 from ..taste.providers import select_provider as _select_provider  # noqa: E402
 
-# Use the new services-layer transcription (auto-picks RunPod if configured,
-# falls back to local faster-whisper otherwise).
 from ..services import transcription as transcription_service
 
 log = logging.getLogger(__name__)
@@ -108,10 +106,22 @@ def _run_stage_2_energy(audio_path: str, progress: ProgressCallback) -> Dict:
     return audio_analysis.analyze_audio_peaks(audio_path)
 
 
-def _run_stage_3_hooks(peaks: Dict, transcript: Optional[Dict], progress: ProgressCallback) -> Dict:
+def _run_stage_3_hooks(
+    peaks: Dict,
+    transcript: Optional[Dict],
+    progress: ProgressCallback,
+    *,
+    min_hook_score: float = 0.3,
+    top_n: int = 10,
+) -> Dict:
     """Stage 3: turn peaks into ranked hook candidates."""
     _emit(progress, "hooks", f"Scoring hooks from {len(peaks.get('peaks', []))} energy peaks...")
-    return hook_stage.detect_hooks(peaks, transcript=transcript)
+    return hook_stage.detect_hooks(
+        peaks,
+        transcript=transcript,
+        min_hook_score=min_hook_score,
+        top_n=top_n,
+    )
 
 
 def _run_stage_4_surgical(
@@ -161,8 +171,10 @@ def _run_stage_5_transcribe_segments(
             )
             seg["transcript"] = tr
             results.append(seg)
-        except Exception as e:
-            log.error(f"transcription failed for segment {i}: {e}")
+        except Exception as exc:
+            log.error("Transcription failed for segment %d: %s", i, type(exc).__name__)
+            if transcription_service.transcription_mode() != "auto":
+                raise RuntimeError(f"Transcription failed for segment {i + 1}") from None
     return results
 
 
@@ -671,6 +683,20 @@ def run_new_pipeline(
                 progress=progress,
             )
             hook_candidates = hook_result["candidates"]
+            # Local uploads have no captions before stage 5, so the first pass
+            # is energy-only. If a quiet source yields no candidates at the
+            # normal threshold, retry once at a lower sensitivity with a small
+            # cap; the stage-6 LLM still rejects weak moments.
+            if not hook_candidates and effective_transcript is None:
+                _emit(progress, "hooks", "No hooks at default sensitivity; retrying at 0.10...")
+                hook_result = _run_stage_3_hooks(
+                    peaks or {"peaks": [], "duration": 0.0},
+                    transcript=None,
+                    progress=progress,
+                    min_hook_score=0.10,
+                    top_n=6,
+                )
+                hook_candidates = hook_result["candidates"]
             result["hooks"] = hook_candidates
             result["stages_run"].append(3)
 
@@ -805,7 +831,7 @@ def run_new_pipeline(
     rendered_clips: List[Dict] = []
     if 8 in run_set and final_clips:
         rendered_clips = _run_stage_8_render(
-            final_clips, source, video_meta.get("video_id", "local"),
+            final_clips, source, video_meta.get("video_id") or "local",
             task_id, progress,
         )
         result["stages_run"].append(8)
@@ -841,7 +867,8 @@ def run_new_pipeline(
                 source="caption_pass",
             )
 
-    result["clips"] = rendered_clips or final_clips
+    from ..utils.residential_downloader import pipeline_role
+    result["clips"] = rendered_clips if pipeline_role() in {"free", "premium"} else rendered_clips or final_clips
     _emit(progress, "done", f"Pipeline complete: {len(result['clips'])} clip(s)")
     return result
 

@@ -50,6 +50,7 @@ from ..services.social_publishing import (
     utc_now_naive,
 )
 from .auth_router import get_current_user
+from ..utils.admin_access import is_admin_email
 
 logger = logging.getLogger(__name__)
 
@@ -61,15 +62,19 @@ LIVE_PLATFORMS = OAUTH_PLATFORMS | TOKEN_PLATFORMS
 
 
 def _youtube_oauth_allowed(user: UserModel) -> bool:
-    """Keep YouTube behind test users until Google verification is approved."""
+    """Keep YouTube behind test users and admins until Google verification is approved."""
     if os.getenv("YOUTUBE_OAUTH_PUBLIC", "false").strip().lower() in {"1", "true", "yes"}:
+        return True
+    email = str(getattr(user, "email", "") or "").strip().lower()
+    # Founders/admins need to test the real OAuth flow while public access
+    # stays closed behind Google's verification.
+    if bool(getattr(user, "is_admin", False)) or is_admin_email(email):
         return True
     allowlist = {
         value.strip().lower()
         for value in os.getenv("YOUTUBE_OAUTH_TEST_EMAILS", "").split(",")
         if value.strip()
     }
-    email = str(getattr(user, "email", "") or "").strip().lower()
     return bool(email and email in allowlist)
 
 

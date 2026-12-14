@@ -1,6 +1,6 @@
-# Candidate only: current queue supports ONE backend process.
-# RunPod is an external GPU service, not a second full-pipeline dispatcher.
-# API/CPU worker separation remains a launch gate in MONDAY-PRODUCTION-PLAN.md.
+# Azure production stack: stateless API container + dedicated premium worker + bgutil.
+# Premium jobs run here and call RunPod for Whisper and LOQ over Tailscale for YouTube.
+# Free jobs are queued in Postgres and claimed by the LOQ free worker.
 name: relativ-azure
 
 x-logging: &logging
@@ -8,6 +8,24 @@ x-logging: &logging
   options:
     max-size: "10m"
     max-file: "3"
+
+x-common-env: &common-env
+  APP_ENV: production
+  ENABLE_OPS_ROUTES: "0"
+  PUBLIC_BACKEND_URL: ${PUBLIC_BACKEND_URL:?Set the candidate backend URL}
+  PUBLIC_URL: ${PUBLIC_BACKEND_URL}
+  OUTPUT_DIR: /app/outputs
+  TMPDIR: /app/temp
+  CHROMA_PERSIST_DIR: /app/chroma_data
+  BGUTIL_POT_BASE_URL: http://bgutil:4416
+  OMP_NUM_THREADS: "2"
+
+x-common-volumes: &common-volumes
+  - /srv/relativ/outputs:/app/outputs
+  - /srv/relativ/temp:/app/temp
+  - /srv/relativ/cache:/app/cache
+  - /srv/relativ/chroma:/app/chroma_data
+  - /srv/relativ/cookies.txt:/app/cookies.txt:ro
 
 services:
   backend:
@@ -17,31 +35,19 @@ services:
     env_file:
       - ${BACKEND_ENV_FILE:-../../.env.server}
     environment:
-      APP_ENV: production
-      ENABLE_OPS_ROUTES: "0"
-      PIPELINE_MAX_CONCURRENT: "1"
-      PIPELINE_MAX_QUEUE_DEPTH: "10"
-      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-auto}
-      PUBLIC_BACKEND_URL: ${PUBLIC_BACKEND_URL:?Set the candidate backend URL}
-      PUBLIC_URL: ${PUBLIC_BACKEND_URL}
-      OUTPUT_DIR: /app/outputs
-      CHROMA_PERSIST_DIR: /app/chroma_data
-      BGUTIL_POT_BASE_URL: http://bgutil:4416
-      OMP_NUM_THREADS: "2"
+      <<: *common-env
+      PIPELINE_ROLE: ${BACKEND_PIPELINE_ROLE:-api}
+      TRANSCRIPTION_PROVIDER: ${API_TRANSCRIPTION_PROVIDER:-auto}
+      PIPELINE_MAX_QUEUE_DEPTH: ${PIPELINE_MAX_QUEUE_DEPTH:-40}
     ports:
-      # Candidate is reachable only through an SSH tunnel before cutover.
+      # Candidate is reachable through Caddy (public overlay) or an SSH tunnel before cutover.
       - "127.0.0.1:9000:9000"
-    volumes:
-      - /srv/relativ/outputs:/app/outputs
-      - /srv/relativ/temp:/app/temp
-      - /srv/relativ/cache:/app/cache
-      - /srv/relativ/chroma:/app/chroma_data
-      - /srv/relativ/cookies.txt:/app/cookies.txt:ro
-    mem_limit: ${BACKEND_MEMORY_LIMIT:-5g}
-    cpus: ${BACKEND_CPU_LIMIT:-2.0}
+    volumes: *common-volumes
+    mem_limit: ${API_MEMORY_LIMIT:-1536m}
+    cpus: ${API_CPU_LIMIT:-0.75}
     pids_limit: 512
-    shm_size: 1gb
-    stop_grace_period: 120s
+    shm_size: 512m
+    stop_grace_period: 30s
     logging: *logging
     depends_on:
       bgutil:
@@ -55,7 +61,42 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 90s
+      start_period: 60s
+
+  worker-premium:
+    image: ${BACKEND_IMAGE:?Set a versioned backend image}
+    command: ["python", "-m", "backend.worker"]
+    init: true
+    restart: unless-stopped
+    env_file:
+      - ${BACKEND_ENV_FILE:-../../.env.server}
+    environment:
+      <<: *common-env
+      PIPELINE_ROLE: premium
+      TRANSCRIPTION_PROVIDER: ${WORKER_TRANSCRIPTION_PROVIDER:-runpod}
+      EDIT_RENDER_WORKERS: ${WORKER_EDIT_RENDER_WORKERS:-2}
+      FFMPEG_PRESET: ${WORKER_FFMPEG_PRESET:-veryfast}
+      FFMPEG_ENCODER: ${WORKER_FFMPEG_ENCODER:-libx264}
+    volumes: *common-volumes
+    mem_limit: ${WORKER_MEMORY_LIMIT:-4500m}
+    cpus: ${WORKER_CPU_LIMIT:-1.8}
+    pids_limit: 512
+    shm_size: 1gb
+    stop_grace_period: 120s
+    logging: *logging
+    depends_on:
+      bgutil:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import pathlib,tempfile,time; p=pathlib.Path(tempfile.gettempdir())/'relativ-worker.heartbeat'; assert time.time()-p.stat().st_mtime<45"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   bgutil:
     image: ${BGUTIL_IMAGE:?Set a reviewed bgutil image tag or digest}
@@ -70,4 +111,3 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-

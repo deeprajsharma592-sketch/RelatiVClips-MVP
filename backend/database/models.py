@@ -53,6 +53,15 @@ class TaskModel(Base):
     folder_task_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     clips_requested: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     clips_selected: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    job_kind: Mapped[Optional[str]] = mapped_column(String(24))
+    job_payload: Mapped[Optional[dict]] = mapped_column(JSON)
+    worker_pool: Mapped[Optional[str]] = mapped_column(String(16))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    claim_token: Mapped[Optional[str]] = mapped_column(String(36))
+    lease_until: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    available_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    submission_key: Mapped[Optional[str]] = mapped_column(String(128))
+    request_hash: Mapped[Optional[str]] = mapped_column(String(64))
 
     clips = relationship("ClipModel", back_populates="task", cascade="all, delete-orphan")
 

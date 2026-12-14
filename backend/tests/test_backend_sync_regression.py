@@ -15,6 +15,44 @@ async def test_empty_moments_fail_instead_of_reporting_success(monkeypatch):
         await run_youtube_orchestrator("test", "https://youtu.be/test", lambda *a, **k: None)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage,expected", [
+    ("download", "couldn't download the audio"),
+    ("transcription", "couldn't transcribe"),
+    ("silence", "No usable speech"),
+])
+async def test_failed_youtube_task_reports_stage_without_traceback(monkeypatch, stage, expected):
+    from backend.pipeline import moment_detector, transcript_fetcher
+    from backend.routers import youtube_router
+
+    monkeypatch.setattr(youtube_router, "PIPELINE_VERSION", 2)
+    monkeypatch.setattr(moment_detector, "_try_ytdlp_transcript", lambda *args: None)
+    monkeypatch.setattr(moment_detector, "_try_monid_transcript", lambda *args: None)
+    audio = None if stage == "download" else "test.wav"
+    transcript = None if stage == "transcription" else {"segments": []}
+    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: audio)
+    monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", lambda *args: transcript)
+    updates = {}
+    monkeypatch.setattr(youtube_router.task_store, "update_task", lambda task_id, **values: updates.update(values))
+    monkeypatch.setattr(youtube_router.task_store, "try_promote_queued", lambda: None)
+    messages = []
+    await youtube_router.run_youtube_pipeline_async(
+        "test", "https://youtu.be/test", lambda message, **kwargs: messages.append(message), is_remake=True,
+    )
+    assert updates["status"] == youtube_router.TaskStatus.FAILED
+    assert expected in updates["error"]
+    assert "raise RuntimeError" not in updates["error"]
+    assert "Source analyzed" not in messages
+
+
+def test_legacy_task_error_hides_only_appended_raise_line():
+    from backend.utils.task_store import public_task_error
+
+    assert public_task_error("No usable speech |         raise RuntimeError(") == "No usable speech"
+    assert public_task_error("Audio | timeout") == "Audio | timeout"
+    assert public_task_error(None) is None
+
+
 @pytest.mark.parametrize("lazy_failure", [False, True])
 def test_whisper_retries_cpu_when_cuda_inference_fails(monkeypatch, lazy_failure):
     from backend.pipeline import transcript_fetcher

@@ -20,6 +20,7 @@ The LLM receives the timestamped transcript so it can judge self-contained
 story arcs rather than treating loudness as taste.
 """
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 import logging
 
@@ -694,6 +695,7 @@ def detect_moments(
     precomputed_transcript: Optional[dict] = None,
     log: Optional[Callable] = None,
     precomputed_audio_path: Optional[str] = None,
+    max_source_duration_s: Optional[int] = None,
 ) -> Tuple[List[Moment], dict]:
     """
     Detect candidate moments for the LLM. Returns (moments, info).
@@ -719,7 +721,8 @@ def detect_moments(
             info["auth_error"] = True
         # Free network fallback before downloading audio for Whisper. English
         # only here; non-English captions are preferred from Whisper.
-        if not transcript or not transcript.get("segments"):
+        from ..utils.residential_downloader import pipeline_role
+        if pipeline_role() != "premium" and (not transcript or not transcript.get("segments")):
             monid_transcript = _try_monid_transcript(source, log)
             if monid_transcript and str(monid_transcript.get("language", "en")).startswith("en"):
                 transcript = monid_transcript
@@ -776,28 +779,47 @@ def detect_moments(
         return moments, info
 
     # --- PATH 2: Whisper transcript fallback ---
-    log("  Captions unavailable — downloading audio for Whisper transcription")
-    audio_path = _download_audio(source, task_id, log)
+    log("  Captions unavailable — preparing audio for Whisper transcription")
+    audio_path = precomputed_audio_path or _download_audio(source, task_id, log)
     if not audio_path:
+        info["failure_stage"] = "audio_download"
         log("  Audio download also failed — returning empty moments")
         return [], info
 
     info["source"] = "audio"
     info["audio_path"] = audio_path
+    info.pop("auth_error", None)
+    if max_source_duration_s:
+        from .ingestion import get_video_duration
+        duration = get_video_duration(str(audio_path))
+        if duration > max_source_duration_s:
+            if not precomputed_audio_path:
+                Path(audio_path).unlink(missing_ok=True)
+            raise RuntimeError(f"SOURCE_TOO_LONG: this plan accepts up to {max_source_duration_s // 60} minutes.")
     # Try transcribing audio with Whisper so we have words for captions and moments
+    whisper_tr = None
     try:
         from .transcript_fetcher import _try_whisper_transcript
         whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
         if whisper_tr and whisper_tr.get("segments"):
             info["transcript"] = whisper_tr
             info["source"] = "whisper"
-            info["duration_s"] = float(whisper_tr["segments"][-1].get("end", 0.0))
+            info["transcript_source"] = whisper_tr.get("source") or "whisper"
+            info["duration_s"] = float(whisper_tr.get("duration_s") or whisper_tr["segments"][-1].get("end", 0.0))
             log(f"  Whisper transcription succeeded ({len(whisper_tr['segments'])} segments)")
-    except Exception as e:
-        log(f"  Whisper transcription skipped: {e}")
+    except Exception as exc:
+        log(f"  Whisper transcription skipped: {type(exc).__name__}")
 
     transcript = info.get("transcript")
     if not transcript or not transcript.get("segments"):
+        if not precomputed_audio_path:
+            try:
+                Path(audio_path).unlink(missing_ok=True)
+                info.pop("audio_path", None)
+            except OSError:
+                log("  Could not remove temporary transcription audio")
+        if whisper_tr is None:
+            info["failure_stage"] = "transcription"
         log("  Whisper did not produce a transcript — returning empty moments")
         return [], info
 

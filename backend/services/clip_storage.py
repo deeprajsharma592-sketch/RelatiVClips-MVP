@@ -291,8 +291,25 @@ def _list_r2_objects(
     client: Optional[httpx.Client] = None,
 ) -> list[dict[str, object]]:
     """List R2 objects under ``prefix`` sorted oldest-first (used for 10 GB cap)."""
+    items = []
+    token = None
+    while True:
+        page, next_token = _list_r2_page(cfg, prefix, client, token)
+        items.extend(page)
+        if not next_token:
+            break
+        if next_token == token:
+            raise RuntimeError("R2 listing did not advance")
+        token = next_token
+    items.sort(key=lambda item: (str(item["last_modified"]), str(item["key"])))
+    return items
+
+
+def _list_r2_page(cfg, prefix, client, token):
     base_url, host, canonical_uri = _r2_bucket_root_url(cfg)
     params = {"list-type": "2", "prefix": prefix}
+    if token:
+        params["continuation-token"] = token
     canonical_qs = "&".join(
         f"{_quote_query_val(k)}={_quote_query_val(v)}"
         for k, v in sorted(params.items(), key=lambda item: item[0])
@@ -315,11 +332,14 @@ def _list_r2_objects(
             with httpx.Client(timeout=30.0) as owned:
                 resp = owned.get(url, headers=headers)
         if not (200 <= resp.status_code < 300):
-            return []
+            raise RuntimeError("R2 listing unavailable")
         root = ET.fromstring(resp.text)
-    except Exception as exc:
-        logger.warning("[ClipStorage] R2 list objects failed: %s", exc)
-        return []
+    except (httpx.HTTPError, ET.ParseError):
+        raise RuntimeError("R2 listing unavailable") from None
+
+    next_token = root.findtext("{*}NextContinuationToken")
+    if root.findtext("{*}IsTruncated") == "true" and not next_token:
+        raise RuntimeError("R2 listing incomplete")
 
     items: list[dict[str, object]] = []
     for elem in root.iter():
@@ -339,8 +359,7 @@ def _list_r2_objects(
                     last_mod = child.text.strip()
             if key:
                 items.append({"key": key, "size": size, "last_modified": last_mod})
-    items.sort(key=lambda item: (str(item["last_modified"]), str(item["key"])))
-    return items
+    return items, next_token
 
 
 def _delete_r2_object(
@@ -377,6 +396,7 @@ def enforce_r2_storage_budget(
     cfg: Optional[dict[str, str]] = None,
     client: Optional[httpx.Client] = None,
     max_bytes: Optional[int] = None,
+    prune: bool = True,
 ) -> bool:
     """Keep R2 bucket strictly within the free-tier ceiling by pruning oldest clips."""
     resolved_cfg = cfg or _r2_config()
@@ -391,10 +411,16 @@ def enforce_r2_storage_budget(
         )
         return False
 
-    objects = _list_r2_objects(resolved_cfg, prefix="clips/", client=client)
+    try:
+        objects = _list_r2_objects(resolved_cfg, prefix="clips/", client=client)
+    except RuntimeError:
+        logger.warning("[ClipStorage] Cannot verify R2 clip budget")
+        return False
     total_bytes = sum(int(obj.get("size", 0)) for obj in objects)
     if total_bytes + incoming_bytes <= cap:
         return True
+    if not prune:
+        return False
 
     for obj in objects:
         if total_bytes + incoming_bytes <= cap:

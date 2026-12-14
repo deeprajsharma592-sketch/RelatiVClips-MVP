@@ -40,7 +40,20 @@ def _get_h264_encoder_args(ffmpeg_bin: str, crf: int = 18, preset: str = "medium
         try:
             res = subprocess.run([ffmpeg_bin, "-encoders"], capture_output=True, text=True, timeout=5)
             stdout = res.stdout or ""
+            nvenc_usable = False
             if "h264_nvenc" in stdout:
+                probe = subprocess.run(
+                    [
+                        ffmpeg_bin, "-v", "error", "-f", "lavfi",
+                        "-i", "color=c=black:s=128x128:d=0.05",
+                        "-c:v", "h264_nvenc", "-f", "null", "-",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                nvenc_usable = probe.returncode == 0
+            if nvenc_usable:
                 _BEST_H264_ENCODER = "nvenc"
             elif "h264_videotoolbox" in stdout and sys.platform == "darwin":
                 _BEST_H264_ENCODER = "videotoolbox"
@@ -61,26 +74,28 @@ def render_fit_blur_frame(frame: np.ndarray, target_w: int = 1080, target_h: int
     """Render scaled-to-fit video over a blurred, scaled-to-fill copy of itself (fallback style)."""
     src_h, src_w = frame.shape[:2]
 
-    # Background: scale to fill 1080x1920, then heavy Gaussian blur
-    scale_fill = max(target_w / src_w, target_h / src_h)
-    bg_w = int(round(src_w * scale_fill))
-    bg_h = int(round(src_h * scale_fill))
+    # Background: scale to 1/4 output resolution, crop, blur, and upscale for ~16x faster CPU blur.
+    small_w = max(64, target_w // 4)
+    small_h = max(64, target_h // 4)
+    scale_fill = max(small_w / src_w, small_h / src_h)
+    bg_w = max(small_w, int(round(src_w * scale_fill)))
+    bg_h = max(small_h, int(round(src_h * scale_fill)))
     bg_resized = cv2.resize(frame, (bg_w, bg_h), interpolation=cv2.INTER_AREA)
 
-    # Center crop background to target_w x target_h
-    start_x = (bg_w - target_w) // 2
-    start_y = (bg_h - target_h) // 2
-    bg_cropped = bg_resized[start_y:start_y + target_h, start_x:start_x + target_w]
+    start_x = (bg_w - small_w) // 2
+    start_y = (bg_h - small_h) // 2
+    bg_cropped = bg_resized[start_y:start_y + small_h, start_x:start_x + small_w]
 
-    # Apply blur (blur_sigma)
-    ksize = int(blur_sigma * 2) | 1
-    blurred_bg = cv2.GaussianBlur(bg_cropped, (ksize, ksize), blur_sigma)
+    small_sigma = max(1.5, blur_sigma / 4.0)
+    ksize = max(3, int(round(small_sigma * 2)) | 1)
+    blurred_small = cv2.GaussianBlur(bg_cropped, (ksize, ksize), small_sigma)
+    blurred_bg = cv2.resize(blurred_small, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
 
     # Foreground: scale to fit inside 1080x1920
     scale_fit = min(target_w / src_w, target_h / src_h)
     fg_w = int(round(src_w * scale_fit))
     fg_h = int(round(src_h * scale_fit))
-    fg_resized = cv2.resize(frame, (fg_w, fg_h), interpolation=cv2.INTER_AREA if scale_fit < 1.0 else cv2.INTER_LANCZOS4)
+    fg_resized = cv2.resize(frame, (fg_w, fg_h), interpolation=cv2.INTER_AREA if scale_fit < 1.0 else cv2.INTER_LINEAR)
 
     # Composite foreground centered on blurred background
     fg_x = (target_w - fg_w) // 2
@@ -113,7 +128,7 @@ def render_scene_panel(
     fitted = cv2.resize(
         frame,
         (width, height),
-        interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LANCZOS4,
+        interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR,
     )
     # A restrained near-black field preserves graphics and HUD readability; a
     # blurred duplicate behind text-heavy content makes small type less legible.
@@ -167,7 +182,7 @@ def warp_crop_affine(
     ])
 
     M = cv2.getAffineTransform(src_pts, dst_pts)
-    interp = cv2.INTER_AREA if (crop_w >= target_w) else cv2.INTER_LANCZOS4
+    interp = cv2.INTER_AREA if (crop_w >= target_w) else cv2.INTER_LINEAR
     return cv2.warpAffine(frame, M, (target_w, target_h), flags=interp, borderMode=cv2.BORDER_REFLECT101)
 
 
@@ -246,7 +261,11 @@ def _render_video_attempt(
     target_w = int(out_cfg.get("width", 1080))
     target_h = int(out_cfg.get("height", 1920))
     crf = int(out_cfg.get("crf", 18))
-    preset = str(out_cfg.get("preset", "medium"))
+    preset = (
+        os.getenv("FRAMING_FFMPEG_PRESET")
+        or os.getenv("FFMPEG_PRESET")
+        or str(out_cfg.get("preset", "medium"))
+    ).strip() or "veryfast"
 
     # Spawn FFmpeg receiver process reading rawvideo from stdin pipe
     ffmpeg_cmd = [

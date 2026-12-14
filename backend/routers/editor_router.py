@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import subprocess
 import uuid
 from pathlib import Path
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
@@ -15,7 +17,9 @@ from ..captioning.ass_builder import build_ass
 from ..captioning.registry import FONT_DIR
 from ..database.models import ClipModel, TaskModel, UserModel
 from ..database.session import get_session
+from ..services.clip_storage import is_clip_storage_configured, resolve_clip_urls, upload_file
 from ..services.credits import reserve_for_job, settle_job
+from ..services.dispatch import role as dispatch_role
 from ..utils.admin_access import is_admin_email
 from ..utils.config import FFMPEG_PATH, OUTPUTS_DIR, TEMP_DIR
 from .auth_router import get_current_user
@@ -170,6 +174,45 @@ def _render(source: Path, destination: Path, ass_path: Path, layout: str) -> Non
     ])
 
 
+def _resolve_clip_source_url(clip: ClipModel) -> str | None:
+    video_url, _ = resolve_clip_urls(clip.storage_key, clip.storage_url, clip.thumb_storage_url)
+    return video_url
+
+
+def _materialize_source_clip(clip: ClipModel, destination: Path) -> Path:
+    if clip.file_path and Path(clip.file_path).is_file():
+        return Path(clip.file_path)
+    source_url = _resolve_clip_source_url(clip)
+    if not source_url:
+        raise FileNotFoundError("Clip source media unavailable")
+    with httpx.Client(timeout=120.0, follow_redirects=True) as client:
+        with client.stream("GET", source_url) as resp:
+            if not (200 <= resp.status_code < 300):
+                raise RuntimeError(f"Clip download failed ({resp.status_code})")
+            with open(destination, "wb") as handle:
+                for chunk in resp.iter_bytes():
+                    if chunk:
+                        handle.write(chunk)
+    if not destination.is_file() or destination.stat().st_size <= 0:
+        raise RuntimeError("Downloaded clip source is empty")
+    return destination
+
+
+def _stage_remade_clip(clip: ClipModel, version: str, output: Path, thumb: Path) -> tuple[str | None, str | None, str | None]:
+    if not is_clip_storage_configured():
+        return clip.storage_key, clip.storage_url, clip.thumb_storage_url
+    video_key = f"clips/{clip.task_id}/remake/{clip.clip_id}_{version}.mp4"
+    thumb_key = f"clips/{clip.task_id}/remake/{clip.clip_id}_{version}_thumb.jpg"
+    with httpx.Client(timeout=120.0) as client:
+        uploaded_video = upload_file(output, video_key, content_type="video/mp4", client=client)
+        uploaded_thumb = upload_file(thumb, thumb_key, content_type="image/jpeg", client=client)
+    return (
+        video_key if uploaded_video else clip.storage_key,
+        uploaded_video or clip.storage_url,
+        uploaded_thumb or clip.thumb_storage_url,
+    )
+
+
 async def _owned_clip(session: AsyncSession, clip_id: str, user: UserModel) -> ClipModel:
     row = (await session.execute(
         select(ClipModel, TaskModel).join(TaskModel, ClipModel.task_id == TaskModel.task_id).where(ClipModel.clip_id == clip_id)
@@ -179,7 +222,8 @@ async def _owned_clip(session: AsyncSession, clip_id: str, user: UserModel) -> C
     clip, task = row
     if task.user_id and task.user_id != user.id and not user.is_admin and not is_admin_email(user.email):
         raise HTTPException(status_code=403, detail="You do not own this clip")
-    if not clip.file_path or not Path(clip.file_path).is_file():
+    has_local = bool(clip.file_path and Path(clip.file_path).is_file())
+    if not has_local and not _resolve_clip_source_url(clip):
         raise HTTPException(status_code=404, detail="The clip media has expired or is unavailable")
     return clip
 
@@ -196,13 +240,16 @@ async def remake_clip(
         raise HTTPException(status_code=422, detail=f"Trim end exceeds the {clip.duration_s:.2f}s source clip")
 
     render_id = str(uuid.uuid4())
+    version = render_id[:8]
     reservation = await reserve_for_job(session, user_id=user.id, task_id=render_id, clip_count=1, is_remake=True)
     work = TEMP_DIR / "editor" / render_id
     work.mkdir(parents=True, exist_ok=True)
+    source_download = work / "source.mp4"
+    api_mode = dispatch_role() == "api"
     rough = work / "rough-cut.mp4"
     ass_path = work / "captions.ass"
-    output = OUTPUTS_DIR / f"edit_{clip_id}_{render_id[:8]}.mp4"
-    thumb = OUTPUTS_DIR / f"{clip_id}_thumb.jpg"
+    output = (work if api_mode else OUTPUTS_DIR) / f"edit_{clip_id}_{version}.mp4"
+    thumb = (work if api_mode else OUTPUTS_DIR) / f"{clip_id}_thumb.jpg"
 
     try:
         kept, words, edited_duration = _edit_timeline(payload)
@@ -226,16 +273,23 @@ async def remake_clip(
             },
         }
         built = build_ass({"start": 0, "end": edited_duration, "words": words, "style": style}, ass_path, style)
-        await asyncio.to_thread(_make_rough_cut, Path(clip.file_path), kept, rough)
+        source_path = await asyncio.to_thread(_materialize_source_clip, clip, source_download)
+        await asyncio.to_thread(_make_rough_cut, source_path, kept, rough)
         await asyncio.to_thread(_render, rough, output, ass_path, payload.layout)
         await asyncio.to_thread(_run, [FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error", "-ss", "0.2", "-i", str(output), "-frames:v", "1", "-q:v", "2", str(thumb)], timeout=45)
+        storage_key, storage_url, thumb_storage_url = await asyncio.to_thread(_stage_remade_clip, clip, version, output, thumb)
+        if api_mode and not (storage_key and storage_url):
+            raise RuntimeError("Cloud storage upload failed for remade clip")
 
         old_start = clip.start
         clip.start = old_start + payload.start
         clip.end = clip.start + edited_duration
         clip.duration_s = edited_duration
-        clip.file_path = str(output)
+        clip.file_path = "" if api_mode else str(output)
         clip.file_size_mb = round(output.stat().st_size / (1024 * 1024), 2)
+        clip.storage_key = storage_key
+        clip.storage_url = storage_url
+        clip.thumb_storage_url = thumb_storage_url
         clip.caption_words = words
         clip.caption_style = built.get("style")
         clip.caption_layout = built.get("layout")
@@ -246,8 +300,8 @@ async def remake_clip(
         if isinstance(error, HTTPException):
             raise
         raise HTTPException(status_code=500, detail=f"HD remake failed: {error}") from error
-
-    version = render_id[:8]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return {
         "status": "complete",
         "render_id": render_id,

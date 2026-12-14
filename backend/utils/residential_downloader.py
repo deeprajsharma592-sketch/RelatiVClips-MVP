@@ -1,38 +1,30 @@
-"""
-Residential Downloader — routes YouTube video downloads to Deepraj's laptop.
-Uses the laptop's residential IP (not Hetzner datacenter IP) for YouTube CDN access.
-
-Setup:
-    1. On laptop: python ytdlp-server.py (keeps running)
-    2. On laptop: ngrok http 8765 (keeps running)
-    3. Paste the ngrok URL in backend/utils/config.py -> RESIDENTIAL_DOWNLOAD_URL
-    4. Restart backend: docker compose restart backend
-
-The URL (ngrok or LAN IP) is configured in config.py.
-"""
+"""Authenticated media transport between the pipeline and the residential LOQ host."""
 
 import os
-import sys
+import subprocess
+import tempfile
+import time
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
-# Resolve config relative to this file
-_config_path = Path(__file__).parent.parent.parent / "utils" / "config.py"
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from .config import (
+    FFMPEG_PATH,
+    RESIDENTIAL_DOWNLOAD_TIMEOUT,
+    RESIDENTIAL_DOWNLOAD_TOKEN,
+    RESIDENTIAL_DOWNLOAD_URL,
+)
 
-try:
-    from .config import RESIDENTIAL_DOWNLOAD_URL, RESIDENTIAL_DOWNLOAD_TIMEOUT, RESIDENTIAL_DOWNLOAD_TOKEN
-except ImportError:
-    # Fallback if config not loaded
-    RESIDENTIAL_DOWNLOAD_URL = os.environ.get(
-        "RESIDENTIAL_DOWNLOAD_URL",
-        "https://overbid-unleaded-pencil.ngrok-free.dev"
-    )
-    RESIDENTIAL_DOWNLOAD_TIMEOUT = 300
-    RESIDENTIAL_DOWNLOAD_TOKEN = os.environ.get("RESIDENTIAL_DOWNLOAD_TOKEN", "")
+BASE_URL = RESIDENTIAL_DOWNLOAD_URL.strip().rstrip("/")
+AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 
-# Strip trailing slash
-BASE_URL = RESIDENTIAL_DOWNLOAD_URL.rstrip("/")
+
+def pipeline_role() -> str:
+    return os.getenv("PIPELINE_ROLE", "").strip().lower()
+
+
+def download_timeout() -> int:
+    return max(1, min(900, RESIDENTIAL_DOWNLOAD_TIMEOUT))
 
 
 def _headers() -> dict:
@@ -43,18 +35,28 @@ def _headers() -> dict:
 
 
 def is_configured() -> bool:
-    """Check if the residential download server URL is set and valid."""
-    return bool(BASE_URL and BASE_URL.startswith("http"))
+    role = pipeline_role()
+    if role == "free" or (role == "premium" and not RESIDENTIAL_DOWNLOAD_TOKEN):
+        return False
+    try:
+        parsed = urlsplit(BASE_URL)
+        return bool(
+            parsed.scheme in {"http", "https"} and parsed.hostname
+            and parsed.username is None and not parsed.query and not parsed.fragment
+        )
+    except ValueError:
+        return False
 
 
 def is_reachable() -> bool:
-    """Check if the residential download server is online."""
     if not is_configured():
         return False
     try:
         import requests
-        r = requests.get(f"{BASE_URL}/health", timeout=5, verify=True, headers=_headers())
-        return r.status_code == 200
+        with requests.get(
+            f"{BASE_URL}/health", timeout=5, headers=_headers(), allow_redirects=False,
+        ) as response:
+            return response.status_code == 200
     except Exception:
         return False
 
@@ -66,54 +68,69 @@ def download_video(
     end: Optional[float] = None,
     format_spec: Optional[str] = None,
 ) -> str:
-    """
-    Download a YouTube video (or segment) via the residential server (laptop).
-    The laptop's residential IP is used to access YouTube CDN.
-    """
+    """Fetch once from LOQ, publishing only a complete, nonempty media file."""
     if not is_configured():
-        raise RuntimeError("Residential downloader not configured, skipping to direct yt-dlp")
+        raise RuntimeError("LOQ requires RESIDENTIAL_DOWNLOAD_URL and RESIDENTIAL_DOWNLOAD_TOKEN")
 
     import requests
 
     params = {"url": url}
-
-    if start is not None:
-        params["start"] = str(start)
-    if end is not None:
-        params["end"] = str(end)
-    if format_spec is not None:
-        params["format_spec"] = str(format_spec)
-
+    for name, value in (("start", start), ("end", end), ("format_spec", format_spec)):
+        if value is not None:
+            params[name] = str(value)
+    timeout = download_timeout()
+    deadline = time.monotonic() + timeout
+    target = Path(output_path)
     try:
         with requests.get(
-            f"{BASE_URL}/download",
-            params=params,
-            stream=True,
-            timeout=RESIDENTIAL_DOWNLOAD_TIMEOUT,
-            headers=_headers(),
-        ) as r:
-            if r.status_code != 200:
-                raise RuntimeError(
-                    f"Residential download failed: HTTP {r.status_code} — {r.text[:300]}"
-                )
+            f"{BASE_URL}/download", params=params, headers=_headers(), stream=True,
+            timeout=(min(5, timeout), timeout), allow_redirects=False,
+        ) as response:
+            if response.status_code != 200:
+                raise RuntimeError(f"LOQ download failed: HTTP {response.status_code}")
+            content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if content_type not in {"", "application/octet-stream"} and not content_type.startswith(("video/", "audio/")):
+                raise RuntimeError("LOQ returned a non-media response")
+            with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+                partial = Path(directory) / "download.part"
+                with partial.open("wb") as output:
+                    for chunk in response.iter_content(chunk_size=256 * 1024):
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError(f"LOQ download timed out ({timeout}s)")
+                        output.write(chunk)
+                    size = output.tell()
+                expected = response.headers.get("Content-Length")
+                if not size or (expected and not response.headers.get("Content-Encoding") and str(size) != expected):
+                    raise RuntimeError("LOQ returned empty or incomplete media")
+                partial.replace(target)
+        return output_path
+    except requests.exceptions.Timeout as exc:
+        raise RuntimeError(f"LOQ download timed out ({timeout}s)") from exc
+    except requests.exceptions.RequestException as exc:
+        raise RuntimeError("LOQ download unavailable or interrupted") from exc
 
-            # Stream to disk
-            with open(output_path, "wb") as f:
-                for chunk in r.iter_content(chunk_size=1024 * 1024):  # 1MB chunks
-                    f.write(chunk)
 
-            return output_path
-
-    except requests.exceptions.ConnectionError as e:
-        raise RuntimeError(
-            f"Cannot reach laptop server at {BASE_URL}. "
-            f"Make sure:\n"
-            f"  1. python ytdlp-server.py is running on your laptop\n"
-            f"  2. ngrok http 8765 is running on your laptop\n"
-            f"  3. Update RESIDENTIAL_DOWNLOAD_URL in backend/utils/config.py with the ngrok URL"
+def download_audio(
+    url: str, output_path: Path, start: Optional[float] = None, end: Optional[float] = None,
+) -> str:
+    """Normalize LOQ media to a transcription WAV or a surgical M4A locally."""
+    transcription = output_path.suffix == ".wav"
+    encoding = ["-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"] if transcription else [
+        "-c:a", "aac", "-b:a", "128k",
+    ]
+    with tempfile.TemporaryDirectory(dir=output_path.parent) as directory:
+        source = Path(directory) / "source.mp4"
+        converted = Path(directory) / output_path.name
+        if pipeline_role() == "premium":
+            download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT)
+        else:
+            download_video(url, str(source))
+        result = subprocess.run(
+            [FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
+             "-i", str(source), "-map", "0:a:0", "-vn", *encoding, str(converted)],
+            capture_output=True, timeout=300 if transcription else 30,
         )
-    except requests.exceptions.Timeout:
-        raise RuntimeError(
-            f"Download timed out ({RESIDENTIAL_DOWNLOAD_TIMEOUT}s). "
-            f"Video may be too large or connection is slow."
-        )
+        if result.returncode or not converted.is_file() or converted.stat().st_size <= 1024:
+            raise RuntimeError("Could not extract audio from LOQ media")
+        converted.replace(output_path)
+    return str(output_path)
