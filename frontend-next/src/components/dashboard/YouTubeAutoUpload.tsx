@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useAuth } from "@/lib/AuthContext";
+import { browserMode, setBrowserMode } from "@/lib/studioAutoUpload";
 import { Loader2 } from "lucide-react";
 import { YoutubeIcon } from "./SocialAccountsView";
 import {
@@ -15,6 +17,9 @@ type Props = {
 
 // Both Analytics and the clip setup dialog read the same channel preference.
 export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
+  const { user } = useAuth();
+  const owner = user?.id;
+  const [localMode, setLocalMode] = useState<YouTubeUploadMode>("off");
   const [channel, setChannel] = useState<ConnectedAccount | null>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -26,13 +31,15 @@ export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
     let active = true;
     fetchSocialAccounts().then(({ accounts }) => {
       if (!active || id !== request.current) return;
-      setChannel(accounts.find(a => a.platform === "youtube") ?? null);
+      const account = accounts.find(a => a.platform === "youtube") ?? null;
+      setChannel(account);
+      setLocalMode(account && owner ? browserMode(owner, account) : "off");
       setError("");
     }).catch(() => {
       if (active && id === request.current) setError("Couldn’t load YouTube settings.");
     });
     return () => { active = false; };
-  }, [reload]);
+  }, [reload, owner]);
 
   // A channel may have been connected from the setup dialog in a separate tab.
   useEffect(() => {
@@ -41,21 +48,27 @@ export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
     return () => window.removeEventListener("focus", refresh);
   }, [saving]);
 
-  const mode = channel?.youtube_auto_upload ?? "off";
+  const browserOnly = channel?.youtube_auto_upload === undefined;
+  const mode = channel?.youtube_auto_upload ?? localMode;
   const enabled = mode !== "off";
   const ready = channel?.can_publish && channel.platform_account_id;
   async function save(next: YouTubeUploadMode) {
-    if (!channel || saving) return;
+    if (!channel || !owner || saving) return;
     request.current++;
     setSaving(true);
     onSaving?.(true);
     setError("");
     try {
+      if (browserOnly) {
+        setBrowserMode(owner, channel, next);
+        setLocalMode(browserMode(owner, channel));
+        return;
+      }
       const { account } = await updateSocialAccount(channel.id, {
         youtube_auto_upload: next,
         expected_channel_id: channel.platform_account_id ?? undefined,
       });
-      if (account.youtube_auto_upload !== next) throw new Error("This server doesn’t support automatic uploads yet.");
+      if (account.youtube_auto_upload !== next) throw new Error("YouTube settings changed. Refresh to check the current preference.");
       setChannel(account);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn’t save YouTube settings.");
@@ -79,6 +92,11 @@ export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
                 ? `Every new clip uploads to ${channel.handle} as soon as it’s ready. This stays on until you turn it off.`
                 : `Upload every new clip to ${channel.handle} automatically. Starts private. Existing clips stay untouched.`}
           </p>
+          {browserOnly && ready && (
+            <p className="mt-1 text-[11px] leading-snug text-[#4B5260]">
+              Saved in this browser only. Keep Studio open until uploads finish.
+            </p>
+          )}
         </div>
         {channel !== undefined && (ready || enabled) ? (
           <button type="button" role="switch" aria-label="Auto-upload new clips to YouTube"

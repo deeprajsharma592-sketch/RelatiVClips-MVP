@@ -42,6 +42,7 @@ import AssetLibrary from "@/components/dashboard/AssetLibrary";
 import CalendarView from "@/components/dashboard/CalendarView";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import AuthExportModal from "@/components/AuthExportModal";
+import { armStudioUpload, finishStudioUpload } from "@/lib/studioAutoUpload";
 import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
@@ -158,6 +159,8 @@ function DashboardContent() {
   const [generationProgress, setGenerationProgress] = useState(15);
   const [currentStepName, setCurrentStepName] = useState<string>("Analyzing video stream...");
   const [elapsedSec, setElapsedSec] = useState(0);
+  const owner = user?.id;
+  const [uploadNotice, setUploadNotice] = useState("");
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generationTotal, setGenerationTotal] = useState<number | null>(null);
@@ -307,6 +310,7 @@ function DashboardContent() {
             setGenerationError(null);
             setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? (status.clips ?? []).length} requested clips ready`);
             setGenerationProgress(100);
+            if (owner) void finishStudioUpload(owner, tid, status.clips.map(c => c.clip_id || ""), setUploadNotice);
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100);
             setProjects(getStoredProjects());
             window.localStorage.removeItem("relativ:active-job");
@@ -393,6 +397,7 @@ function DashboardContent() {
           });
           if (!isMounted) return;
           if (init.taskId) {
+            if (owner) armStudioUpload(owner, init.taskId);
             startPolling(init.taskId);
           } else {
             setTimeout(() => {
@@ -426,7 +431,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam]);
+  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam]);
 
   // Elapsed timer when generation is active
   useEffect(() => {
@@ -588,6 +593,7 @@ function DashboardContent() {
               <div><span className="font-semibold">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
             </div>
           )}
+          {uploadNotice && <p role="status" className="rounded-lg border border-black/10 bg-white px-4 py-3 text-sm">{uploadNotice}</p>}
           {/* TAB 1: HOME STUDIO */}
           {activeTab === "home" && (
             <div className="mx-auto max-w-[1120px] space-y-6 sm:space-y-7">
@@ -597,6 +603,7 @@ function DashboardContent() {
                 ref={heroRef}
                 isGenerating={isGenerating}
                 onStartProcess={(tid) => {
+                  if (owner) armStudioUpload(owner, tid);
                   router.push(`/dashboard?taskId=${tid}`);
                 }}
                 onSubmitUrl={(u, config) => {
