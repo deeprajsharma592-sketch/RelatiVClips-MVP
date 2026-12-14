@@ -56,6 +56,14 @@ export interface CalendarClipOption {
   id: string;
   title: string;
   videoUrl: string;
+  thumb?: string;
+}
+
+export interface PendingScheduleClip {
+  id: string;
+  title: string;
+  videoUrl: string;
+  thumb?: string;
 }
 
 function toLocalDateInput(d: Date): string {
@@ -68,15 +76,24 @@ function toLocalDateInput(d: Date): string {
 export default function CalendarView({
   onOpenSocials,
   availableClips = [],
+  pendingClip = null,
+  onPlacementDone,
 }: {
   onOpenSocials: () => void;
   availableClips?: CalendarClipOption[];
+  pendingClip?: PendingScheduleClip | null;
+  onPlacementDone?: () => void;
 }) {
   const [cursor, setCursor] = useState(() => new Date());
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [posts, setPosts] = useState<ScheduledPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Placement mode: a clip was "taken" from the vault and is being carried
+  // to a date on this calendar. Picking a day opens the setup popup.
+  const [placing, setPlacing] = useState(false);
+  const [justPlacedKey, setJustPlacedKey] = useState<string | null>(null);
 
   // Schedule modal state
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
@@ -127,6 +144,16 @@ export default function CalendarView({
     loadData();
   }, [loadData]);
 
+  // Clip handoff from the vault: preselect it and enter placement mode.
+  useEffect(() => {
+    if (!pendingClip) return;
+    setSelectedClipId(pendingClip.id);
+    setVideoUrl(pendingClip.videoUrl);
+    setTitle(pendingClip.title);
+    setPlacing(true);
+    setIsScheduleOpen(false);
+  }, [pendingClip]);
+
   const cells = useMemo(() => {
     const year = cursor.getFullYear(),
       month = cursor.getMonth();
@@ -162,7 +189,11 @@ export default function CalendarView({
     setScheduleTime("18:30");
     setPrivacyStatus("private");
     setModalError(null);
-    if (availableClips.length > 0 && !selectedClipId) {
+    if (pendingClip) {
+      setSelectedClipId(pendingClip.id);
+      setVideoUrl(pendingClip.videoUrl);
+      if (!title) setTitle(pendingClip.title);
+    } else if (availableClips.length > 0 && !selectedClipId) {
       setSelectedClipId(availableClips[0].id);
       setVideoUrl(availableClips[0].videoUrl);
       if (!title) setTitle(availableClips[0].title);
@@ -214,6 +245,12 @@ export default function CalendarView({
       setIsScheduleOpen(false);
       setTitle("");
       setCaption("");
+      if (placing) {
+        setJustPlacedKey(toLocalDateInput(new Date(`${scheduleDate}T${scheduleTime}:00`)));
+        setPlacing(false);
+        onPlacementDone?.();
+        window.setTimeout(() => setJustPlacedKey(null), 2600);
+      }
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Could not schedule post.");
     } finally {
@@ -353,6 +390,43 @@ export default function CalendarView({
         </div>
       )}
 
+      {/* Placement banner — a clip was carried here from the vault */}
+      {placing && pendingClip && (
+        <div className="flex items-center gap-3 rounded-xl border border-[#2546D8]/30 bg-[#EEF1FD] px-4 py-3 shadow-[0_10px_30px_-14px_rgba(37,70,216,0.45)]">
+          {pendingClip.thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={pendingClip.thumb}
+              alt=""
+              className="h-16 w-9 shrink-0 rounded-md object-cover ring-2 ring-[#2546D8] ring-offset-1 ring-offset-[#EEF1FD]"
+            />
+          ) : (
+            <span className="grid h-16 w-9 shrink-0 place-items-center rounded-md bg-[#2546D8]/10 text-[#2546D8]">
+              <Film size={16} />
+            </span>
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-[#141519]">
+              Placing: {pendingClip.title}
+            </p>
+            <p className="text-[11px] text-[#4B5260]">
+              Pick any date below, set a time, then fill in the title &amp; description.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPlacing(false);
+              onPlacementDone?.();
+            }}
+            aria-label="Cancel placement"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#4B5260] hover:bg-white/70 hover:text-[#141519] cursor-pointer"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
+
       {/* Calendar Grid */}
       <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
         <div className="flex h-14 items-center justify-between border-b border-[#141519]/[0.08] px-4">
@@ -433,6 +507,8 @@ export default function CalendarView({
                         ? "bg-red-400"
                         : "bg-amber-400";
 
+                    const justPlaced =
+                      justPlacedKey === key && post.status === "scheduled";
                     return (
                       <button
                         key={post.id}
@@ -441,7 +517,11 @@ export default function CalendarView({
                           e.stopPropagation();
                           openPostDetail(post);
                         }}
-                        className="flex w-full items-center gap-1.5 rounded border border-[#141519]/10 bg-[#F3EFE6] px-1.5 py-1 text-left text-[10px] font-medium text-[#141519] hover:border-[#141519]/25 transition cursor-pointer"
+                        className={`flex w-full items-center gap-1.5 rounded border bg-[#F3EFE6] px-1.5 py-1 text-left text-[10px] font-medium text-[#141519] transition cursor-pointer ${
+                          justPlaced
+                            ? "border-[#2546D8] ring-2 ring-[#2546D8]/40 animate-pulse"
+                            : "border-[#141519]/10 hover:border-[#141519]/25"
+                        }`}
                       >
                         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusDot}`} />
                         <span className="truncate flex-1 font-medium">{post.title}</span>
@@ -471,10 +551,18 @@ export default function CalendarView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#141519]/10 pb-3.5">
-              <h3 className="text-sm font-semibold text-[#141519]">Schedule post</h3>
+              <h3 className="text-sm font-semibold text-[#141519]">
+                {placing ? "Set up your clip" : "Schedule post"}
+              </h3>
               <button
                 type="button"
-                onClick={() => setIsScheduleOpen(false)}
+                onClick={() => {
+                  setIsScheduleOpen(false);
+                  if (placing) {
+                    setPlacing(false);
+                    onPlacementDone?.();
+                  }
+                }}
                 className="rounded-md p-1 text-[#666E7D] hover:text-[#141519] cursor-pointer"
               >
                 <X size={16} />
@@ -593,6 +681,7 @@ export default function CalendarView({
                 <input
                   type="text"
                   value={title}
+                  autoFocus={placing}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Clip title for YouTube Shorts..."
                   className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"

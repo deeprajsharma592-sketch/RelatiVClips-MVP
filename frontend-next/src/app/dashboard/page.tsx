@@ -101,6 +101,49 @@ function DashboardContent() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip, setPendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
+  const [schedulingClip, setSchedulingClip] = useState<{
+    id: string;
+    title: string;
+    videoUrl: string;
+    thumb: string;
+  } | null>(null);
+
+  // "Clip is taken" → fly the thumbnail toward the calendar, then open the
+  // calendar in placement mode where any date + time can be picked.
+  const startScheduling = (clip: Clip) => {
+    const id = clip.clip_id || `${clip.task_id || "clip"}`;
+    const card = document.querySelector(`[data-clip-card="${CSS.escape(id)}"]`);
+    const rect = card?.getBoundingClientRect();
+    const thumb =
+      clip.thumbnail_url || (clip.clip_id ? apiPath(`/thumbnail/${clip.clip_id}`) : "");
+    if (rect) {
+      const img = document.createElement("img");
+      img.src = thumb;
+      img.alt = "";
+      img.style.cssText = `position:fixed;z-index:60;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;object-fit:cover;border-radius:14px;pointer-events:none;box-shadow:0 18px 50px rgba(20,21,25,0.35);`;
+      document.body.appendChild(img);
+      const tx = window.innerWidth * 0.68 - rect.x;
+      const ty = 120 - rect.y;
+      const anim = img.animate(
+        [
+          { transform: "translate(0,0) scale(1)", opacity: 1 },
+          {
+            transform: `translate(${tx}px, ${ty}px) scale(${120 / Math.max(1, rect.width)})`,
+            opacity: 0.92,
+          },
+        ],
+        { duration: 520, easing: "cubic-bezier(0.32,0.72,0,1)", fill: "forwards" },
+      );
+      anim.onfinish = () => img.remove();
+    }
+    setSchedulingClip({
+      id,
+      title: clip.viral_title || clip.caption || "Untitled clip",
+      videoUrl: getClipCloudUrl(clip) || clip.download_url || "",
+      thumb,
+    });
+    setActiveTab("calendar");
+  };
   const [copyFormatTarget, setCopyFormatTarget] = useState<{ clip: Clip; runId?: string } | null>(null);
 
   // Projects State
@@ -481,7 +524,7 @@ function DashboardContent() {
             index={index}
             onSelect={() => setInspectedClip({ clip, index })}
             onRequestDownload={() => handleRequestDownload(clip)}
-            onSchedule={() => setInspectedClip({ clip, index })}
+            onSchedule={() => startScheduling(clip)}
             onEdit={showEditAction ? () => router.push(`/editor/${encodeURIComponent(clip.clip_id)}`) : undefined}
             onCopyFormat={() => setCopyFormatTarget({ clip, runId: clip.task_id || project.taskId })}
           />
@@ -687,11 +730,14 @@ function DashboardContent() {
           {activeTab === "calendar" && (
             <CalendarView
               onOpenSocials={() => setActiveTab("socials")}
+              pendingClip={schedulingClip}
+              onPlacementDone={() => setSchedulingClip(null)}
               availableClips={projects.flatMap((p) =>
                 (p.clips || []).map((c, idx) => ({
                   id: c.clip_id || `${p.id}-${idx}`,
                   title: c.viral_title || c.caption || `${p.title} #${idx + 1}`,
                   videoUrl: getClipCloudUrl(c) || c.download_url || "",
+                  thumb: c.thumbnail_url || (c.clip_id ? `/thumbnail/${c.clip_id}` : ""),
                 }))
               )}
             />
@@ -786,7 +832,10 @@ function ClipCard({
   ];
 
   return (
-    <article className="relative min-w-0 rounded-2xl border border-transparent p-2 transition-colors hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70 sm:p-3">
+    <article
+      data-clip-card={clip.clip_id || `clip-${index}`}
+      className="relative min-w-0 rounded-2xl border border-transparent p-2 transition-colors hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70 sm:p-3"
+    >
       <button
         type="button"
         onClick={onSelect}
