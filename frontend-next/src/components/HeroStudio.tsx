@@ -168,6 +168,13 @@ export default function HeroStudio() {
             </p>
           </div>
           <div className="mt-8 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">
+            <p className="mb-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[13px] font-medium text-[#3f4652]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/10 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                2 clips free
+              </span>
+              <span>on signup · no card required · videos up to 60 min</span>
+            </p>
             <form
               onSubmit={handleSubmit}
               aria-label="Create clips"

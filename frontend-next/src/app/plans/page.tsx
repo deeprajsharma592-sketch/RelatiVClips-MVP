@@ -73,6 +73,32 @@ export default function PlansPage() {
 
         </section>
 
+        {/* ── Free tier: try before paying ── */}
+        <section className="mb-6" aria-label="Free trial">
+          <div className="flex flex-col gap-5 rounded-[22px] border border-emerald-700/25 bg-emerald-50/70 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+            <div className="flex items-start gap-4">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-600/15 font-mono text-[13px] font-bold text-emerald-800">
+                $0
+              </span>
+              <div>
+                <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-[#141519]">
+                  Try it free first — 2 clips, no card.
+                </h2>
+                <p className="mt-1 max-w-xl text-sm leading-relaxed text-[#4B5260]">
+                  Sign up and generate your first two clips at no cost, including captions and vertical framing. Keep the exports. Upgrade only when you want more volume.
+                </p>
+              </div>
+            </div>
+            <Link
+              href={getAppDashboardUrl()}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#141519] px-6 text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8]"
+            >
+              Start free — 2 clips
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </section>
+
         {/* ══════════════════════════════════════════════════════════
             SECTION 02: 3 INTERACTIVE CREATOR PRICING CARDS
             ══════════════════════════════════════════════════════════ */}

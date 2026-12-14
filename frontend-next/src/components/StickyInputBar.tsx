@@ -88,7 +88,7 @@ export default function StickyInputBar({ threshold = 500 }: StickyInputBarProps)
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
                 </span>
-                <span>60 Mins Free</span>
+                <span>2 clips free · no card</span>
               </div>
 
               <form onSubmit={handleSubmit} className="flex-1 flex items-center gap-2">
