@@ -20,7 +20,7 @@ Why moments instead of full transcript:
 Strict JSON only. No prose, no markdown, no explanation.
 """
 import re
-from ..utils.social_copy import SOCIAL_FIELDS, social_copy
+from ..utils.social_copy import SOCIAL_FIELDS, clean_clip_title, social_copy
 from ..utils.time_estimate import TIME_ESTIMATE_FIELD, extract_llm_clip_estimate
 import json
 import hashlib
@@ -316,7 +316,7 @@ def build_archetype_aware_prompt(
         f"\"confidence\": <float 0.0-1.0>, "
         f"\"hook\": \"<6-10 words, the OPEN LOOP>\", "
         f"\"retention_bridge\": \"<8-15 words, the 'and then what?'>\", "
-        f"\"title\": \"<3-6 words ALL CAPS>\", "
+        f"\"title\": \"<4-7 word crisp, catchy, searchable Title Case headline naming the specific topic or hook; never raw speech>\", "
         f"{SOCIAL_FIELDS}, {TIME_ESTIMATE_FIELD}"
         f"}}, ...]}}\n"
         f"Return {max_picks} picks. If only 1-2 candidates are real story "
@@ -397,7 +397,7 @@ def build_hybrid_narrative_prompt(
         '      "start": <float start timestamp in seconds>,\n'
         '      "end": <float end timestamp in seconds>,\n'
         '      "confidence": <float 0.5-1.0>,\n'
-        '      "title": "<3-6 words ALL CAPS viral title summarizing the specific story>",\n'
+        '      "title": "<4-7 word crisp, catchy, searchable Title Case headline summarizing the specific story — never raw speech>",\n'
         '      "hook": "<6-10 words opening hook line>",\n'
         '      "retention_bridge": "<8-15 words what keeps them watching>",\n'
         '      "caption": "<viral caption max 100 chars>",\n'
@@ -708,7 +708,7 @@ def build_selection_prompt_v3(
             "   \"hook_quote\": \"<exact words from the transcript, first 1.5 s>\",",
             "   \"payoff_quote\": \"<exact words from the transcript where it lands>\",",
             "   \"confidence\": <float 0.0-1.0>,",
-            "   \"title\": \"<3-6 words ALL CAPS>\",",
+            "   \"title\": \"<4-7 word crisp, catchy, searchable Title Case headline naming the specific topic or hook; never raw speech>\",",
             "   \"caption\": \"<max 100 chars, hooky>\",",
             f"   {SOCIAL_FIELDS},",
             f"   {TIME_ESTIMATE_FIELD},",
@@ -721,6 +721,7 @@ def build_selection_prompt_v3(
             "",
             "Rules for the response:",
             "- Add chosen=true to selected stories and chosen=false to rejected candidates. Target MAX_CLIPS distinct complete stories, not alternate cuts of the best one.",
+            "- EVERY pick (whether chosen=true or chosen=false) MUST include its own unique, crisp \"description\" (1-2 sentences grounded in that specific clip) and 3-5 topic-specific \"hashtags\". Never omit them or reuse the same description across picks.",
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
             "- If fewer than the requested picks satisfy R1-R3, return fewer. Honest > padded.",
@@ -1146,14 +1147,16 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
         hook_type = str(c.get("hook_type", "revealing"))
         broad_angle = str(c.get("broad_angle", "status"))
 
-        # Generate title from hook or payoff
-        suggested_title = str(c.get("suggested_title", "")).strip()
-        if not suggested_title:
-            seed_text = hook_text if hook_text else payoff_text
-            clean_words = [w for w in re.findall(r"\b[A-Za-z0-9\']+\b", seed_text) if len(w) > 1]
-            suggested_title = " ".join(clean_words[:5]).upper() if clean_words else f"STORY ARC #{i+1}"
-
-        title = suggested_title.upper()
+        # Generate clean searchable title from suggested_title, description, or hook
+        copy_fields = social_copy(c)
+        suggested_title = str(c.get("suggested_title") or c.get("title") or "").strip()
+        title = clean_clip_title(
+            suggested_title,
+            hook=hook_text or str(c.get("hook_line") or ""),
+            description=copy_fields.get("description", ""),
+            reason=reason,
+            fallback=payoff_text,
+        )
         conf = max(0.0, min(1.0, score / 100.0))
 
         from .selector import story_metadata
@@ -1179,7 +1182,7 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
             "completeness_score": completeness,
             "hook_strength": hook_str,
             "callbacks": callbacks,
-            **social_copy(c),
+            **copy_fields,
             "retention_bridge": reason,
             "caption": f"{title}\n\n{hook_text}\n\n{payoff_text}".strip() if hook_text else title,
             "reason": reason,
@@ -1235,11 +1238,13 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             or p.get("caption")
             or ""
         )[:300]
-        title = str(
-            p.get("title")
-            or p.get("viral_title")
-            or hook[:60]
-        )[:100].upper()
+        raw_title = str(p.get("title") or p.get("viral_title") or "")
+        title = clean_clip_title(
+            raw_title,
+            hook=str(p.get("hook_text") or p.get("hook_quote") or hook),
+            description=str(p.get("description") or ""),
+            reason=str(p.get("reason") or ""),
+        )[:100]
         reason_str = str(p.get("reason") or "")[:500]
         from .selector import story_metadata
         item_dict = {
@@ -1343,8 +1348,8 @@ def build_prompt(
         "For each hook candidate, write a compelling SHORT-FORM CLIP:\n"
         "  - edit_reason: why this moment works as a hook (1 sentence)\n"
         "  - suggested_caption: max 100 chars, hooky, no generic phrases\n"
-        "  - hashtags: top 3-5 specific tags\n"
-        "  - viral_title: 3-6 words, ALL CAPS, stop-scroll\n"
+        "  - hashtags: top 3-5 searchable niche/topic tags (avoid generic fluff)\n"
+        "  - viral_title: 4-7 words, crisp Title Case, searchable & stop-scroll\n"
         "Output JSON: [{\"candidate_index\": <N>, \"edit_reason\": \"...\", ...}]"
     )
 
@@ -1392,7 +1397,7 @@ def build_prompt(
         "If only 1-2 candidates are strong, return 1-2. Honest > padded.\n"
         "[{\"candidate_index\": <int>, \"edit_reason\": \"<why this works>\", "
         f"\"suggested_caption\": \"<hooky caption>\", {SOCIAL_FIELDS}, {TIME_ESTIMATE_FIELD}, "
-        "\"viral_title\": \"<ALL CAPS TITLE>\", \"trim_start_offset\": <sec to trim from start>, "
+        "\"viral_title\": \"<4-7 Word Searchable Title Case Headline>\", \"trim_start_offset\": <sec to trim from start>, "
         "\"trim_end_offset\": <sec to trim from end>}]"
     )
 

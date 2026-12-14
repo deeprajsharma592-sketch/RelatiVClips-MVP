@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
+import { cleanClipTitle, clipSearchHashtags, formatPostDescription } from "@/lib/clipPostCopy";
 import { createScheduledPost } from "@/lib/socials";
 import { useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
@@ -86,8 +87,8 @@ export default function ClipInspectorModal({
 
   useEffect(() => {
     if (clip) {
-      setScheduleTitle(clip.viral_title || `Clip #${index + 1}`);
-      setScheduleCaption(`${clip.caption || ""}\n\n${clip.hashtags || "#shorts #viral #relativ"}`);
+      setScheduleTitle(cleanClipTitle(clip, index));
+      setScheduleCaption(formatPostDescription(clip));
       setScheduleSuccess(false);
       setScheduleError(null);
       setSchedulePrivacy("private");
@@ -142,14 +143,18 @@ export default function ClipInspectorModal({
   const currentTimeStr = formatTime(currentTime);
 
   // Generate realistic Opus Clip style scene analysis narrative if not already provided
+  const displayTitle = cleanClipTitle(clip, index);
+
   const sceneAnalysisText = clip.scene_analysis || (
-    clip.caption
-      ? `${clip.caption}. Dynamic visual pacing locks viewer interest within the opening 2.5 seconds. Camera tracking keeps the speaker isolated at center frame with synchronized typography for maximum scroll-stopping retention.`
-      : `Two speakers engage in high-energy dialogue with dynamic physical reactions. Whiteboard illustrations and dynamic b-roll cuts sustain viewer intrigue through the midpoint hook payoff. Rapid shot pacing and centered 9:16 vertical subject framing maintain 85%+ retention.`
+    clip.description
+      ? clip.description
+      : clip.caption
+        ? `${clip.caption}. Dynamic visual pacing locks viewer interest within the opening 2.5 seconds.`
+        : `Two speakers engage in high-energy dialogue with dynamic physical reactions. Whiteboard illustrations and dynamic b-roll cuts sustain viewer intrigue through the midpoint hook payoff.`
   );
 
   const handleCopyCaption = () => {
-    const text = `${clip.viral_title || ""}\n\n${clip.caption || ""}\n\n${clip.hashtags || ""}`;
+    const text = `${displayTitle}\n\n${formatPostDescription(clip)}`;
     navigator.clipboard.writeText(text).then(() => {
       setCopiedCaption(true);
       setTimeout(() => setCopiedCaption(false), 1800);
@@ -165,7 +170,7 @@ export default function ClipInspectorModal({
   </resources>
   <library>
     <event name="RelatiVClips Export">
-      <project name="${clip.viral_title || 'Clip'}">
+      <project name="${displayTitle}">
         <sequence format="r1" duration="${Math.round(duration)}s">
           <spine>
             <clip name="${clip.clip_id}" offset="0s" duration="${Math.round(duration)}s" start="0s"/>
@@ -180,7 +185,7 @@ export default function ClipInspectorModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${clip.viral_title ? clip.viral_title.replace(/[^a-z0-9]/gi, "_").toLowerCase() : "clip"}_timeline.xml`;
+    a.download = `${displayTitle.replace(/[^a-z0-9]/gi, "_").toLowerCase() || "clip"}_timeline.xml`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -203,9 +208,9 @@ export default function ClipInspectorModal({
       await createScheduledPost({
         clip_id: clip.clip_id,
         video_url: videoUrl,
-        title: scheduleTitle.trim() || clip.viral_title || `Clip #${index + 1}`,
+        title: scheduleTitle.trim() || displayTitle,
         caption: scheduleCaption,
-        hashtags: clip.hashtags,
+        hashtags: clipSearchHashtags(clip),
         platforms: ["youtube"],
         scheduled_at: new Date(scheduleDate).toISOString(),
         timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -414,7 +419,7 @@ export default function ClipInspectorModal({
             <div className="lg:col-span-4 space-y-4">
               {/* Title */}
               <h2 className="text-base sm:text-lg font-bold text-[#141519] leading-snug line-clamp-2 pr-6">
-                #{index + 1} {clip.viral_title || "Danny Duncan's Wild Real Estate"}
+                #{index + 1} {displayTitle}
               </h2>
 
               {/* Sub-bar with Scene Analysis & Transcript only checkbox */}
@@ -448,6 +453,9 @@ export default function ClipInspectorModal({
                   <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
                     <p className="text-[#323741] leading-relaxed">
                       {sceneAnalysisText}
+                    </p>
+                    <p className="text-emerald-700 font-medium">
+                      {clipSearchHashtags(clip)}
                     </p>
                   </div>
                 )}

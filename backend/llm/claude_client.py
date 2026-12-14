@@ -47,8 +47,8 @@ Return a JSON object with this exact structure:
     {{
       "start": <float seconds>,
       "end": <float seconds>,
-      "viral_title": "<catchy short title>",
-      "caption": "<one-line description>",
+      "viral_title": "<4-7 word crisp, catchy, searchable Title Case headline naming the specific topic, insight, or person — never raw transcript speech>",
+      "caption": "<one-line hook caption>",
       {SOCIAL_FIELDS},
       {TIME_ESTIMATE_FIELD},
       "story_score": <int 1-100>,
@@ -163,7 +163,24 @@ def _parse_claude_response(text: str) -> list:
     try:
         parsed = json.loads(json_match)
         clips = parsed.get("clips", []) if isinstance(parsed, dict) else parsed
-        return [{**c, **social_copy(c), **extract_llm_clip_estimate(c)} for c in clips if isinstance(c, dict)] if isinstance(clips, list) else []
+        if not isinstance(clips, list):
+            return []
+        result = []
+        for c in clips:
+            if not isinstance(c, dict):
+                continue
+            item = {**c, **social_copy(c), **extract_llm_clip_estimate(c)}
+            if "viral_title" in c or "title" in c:
+                from ..utils.social_copy import clean_clip_title
+                cleaned_title = clean_clip_title(
+                    str(c.get("viral_title") or c.get("title") or ""),
+                    hook=str(c.get("caption") or ""),
+                    description=item.get("description", ""),
+                    reason=str(c.get("reason") or ""),
+                )
+                item["viral_title"] = cleaned_title
+            result.append(item)
+        return result
     except json.JSONDecodeError:
         return []
 

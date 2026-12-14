@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -11,6 +11,7 @@ import {
   Loader2,
   Plus,
   Send,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   deleteScheduledPost,
   fetchScheduledPosts,
   fetchSocialAccounts,
+  generateClipSocialCopy,
   publishScheduledPostNow,
   updateScheduledPost,
 } from "@/lib/socials";
@@ -81,11 +83,13 @@ export default function CalendarView({
   availableClips = [],
   pendingClip = null,
   onPlacementDone,
+  onClipCopyUpdated,
 }: {
   onOpenSocials: (clip?: CalendarClipOption) => void;
   availableClips?: CalendarClipOption[];
   pendingClip?: PendingScheduleClip | null;
   onPlacementDone?: () => void;
+  onClipCopyUpdated?: (clipId: string, copy: { description: string; hashtags: string; viral_title?: string }) => void;
 }) {
   const [cursor, setCursor] = useState(() => new Date());
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
@@ -121,7 +125,69 @@ export default function CalendarView({
 
   const [notice, setNotice] = useState("");
   const [postError, setPostError] = useState("");
+  const [generatingCopy, setGeneratingCopy] = useState(false);
+  const [copyCache, setCopyCache] = useState<Record<string, { description: string; hashtags: string }>>({});
+  const userEditedCaptionRef = useRef(false);
+  const userEditedHashtagsRef = useRef(false);
+  const copyRequestGenRef = useRef(0);
+  const requestedCopyIdsRef = useRef(new Set<string>());
   const openSocials = () => onOpenSocials(availableClips.find(c => c.id === selectedClipId) || pendingClip || undefined);
+
+  const requestClipCopy = useCallback(async (
+    clipId: string,
+    opts?: { force?: boolean; clipTitle?: string; clipCaption?: string }
+  ) => {
+    if (!clipId) return;
+    const force = Boolean(opts?.force);
+    if (!force && requestedCopyIdsRef.current.has(clipId)) return;
+    requestedCopyIdsRef.current.add(clipId);
+    const generation = ++copyRequestGenRef.current;
+    if (force) {
+      setGeneratingCopy(true);
+    }
+    try {
+      const res = await generateClipSocialCopy(clipId, {
+        force,
+        title: opts?.clipTitle,
+        caption: opts?.clipCaption,
+      });
+      if (copyRequestGenRef.current !== generation) return;
+      const nextCopy = {
+        description: (res.description || "").trim(),
+        hashtags: (res.hashtags || "").trim(),
+      };
+      setCopyCache((prev) => ({ ...prev, [clipId]: nextCopy }));
+      if (force || !userEditedCaptionRef.current) {
+        if (nextCopy.description) setCaption(nextCopy.description);
+      }
+      if (force || !userEditedHashtagsRef.current) {
+        if (nextCopy.hashtags) setHashtags(nextCopy.hashtags);
+      }
+      if (res.viral_title) {
+        setTitle((cur) => (!cur.trim() || cur.length === 40 || /^[a-z]/.test(cur) ? res.viral_title || cur : cur));
+      }
+      onClipCopyUpdated?.(clipId, { ...nextCopy, viral_title: res.viral_title });
+    } catch {
+      // Leave fields editable if AI copy endpoint is temporarily unreachable.
+    } finally {
+      if (copyRequestGenRef.current === generation) {
+        setGeneratingCopy(false);
+      }
+    }
+  }, [onClipCopyUpdated]);
+
+  useEffect(() => {
+    if (!isScheduleOpen || !selectedClipId) return;
+    const needsDesc = !userEditedCaptionRef.current && !caption.trim();
+    const needsTags = !userEditedHashtagsRef.current && !hashtags.trim();
+    if (needsDesc || needsTags) {
+      const clipObj = availableClips.find((c) => c.id === selectedClipId) || (pendingClip?.id === selectedClipId ? pendingClip : undefined);
+      void requestClipCopy(selectedClipId, {
+        clipTitle: clipObj?.title,
+        clipCaption: clipObj?.description,
+      });
+    }
+  }, [isScheduleOpen, selectedClipId, caption, hashtags, availableClips, pendingClip, requestClipCopy]);
 
   useEffect(() => {
     let cancelled = false;
@@ -225,11 +291,21 @@ export default function CalendarView({
   };
 
   const selectClip = (clip?: CalendarClipOption) => {
-    setSelectedClipId(clip?.id || "");
+    userEditedCaptionRef.current = false;
+    userEditedHashtagsRef.current = false;
+    const cid = clip?.id || "";
+    const cached = cid ? copyCache[cid] : undefined;
+    setSelectedClipId(cid);
     setVideoUrl("");
     setTitle(clip?.title || "");
-    setCaption(clip?.description || "");
-    setHashtags(clip?.hashtags || "");
+    const initialDesc = (clip?.description || cached?.description || "").trim();
+    const initialTags = (clip?.hashtags || cached?.hashtags || "").trim();
+    setCaption(initialDesc);
+    setHashtags(initialTags);
+    if (cid && (!initialDesc || !initialTags)) {
+      setGeneratingCopy(true);
+      void requestClipCopy(cid, { clipTitle: clip?.title, clipCaption: initialDesc });
+    }
   };
 
   const handleCreateSchedule = async (publishNow: boolean) => {
@@ -750,15 +826,35 @@ export default function CalendarView({
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                  Description
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-medium text-[#4B5260]">
+                    Description
+                  </label>
+                  {selectedClipId && (
+                    <button
+                      type="button"
+                      disabled={generatingCopy}
+                      onClick={() => {
+                        userEditedCaptionRef.current = false;
+                        userEditedHashtagsRef.current = false;
+                        void requestClipCopy(selectedClipId, { force: true, clipTitle: title });
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2546D8] hover:underline disabled:opacity-50 cursor-pointer"
+                    >
+                      {generatingCopy ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                      <span>{generatingCopy ? "Writing..." : "Auto-write with AI"}</span>
+                    </button>
+                  )}
+                </div>
                 <textarea
                   aria-label="Description"
                   rows={3}
                   value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Post description..."
+                  onChange={(e) => {
+                    userEditedCaptionRef.current = true;
+                    setCaption(e.target.value);
+                  }}
+                  placeholder={generatingCopy ? "Writing a crisp description for this clip..." : "Post description (or edit your own)..."}
                   className="w-full rounded-md border border-[#141519]/12 bg-white p-2.5 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none resize-none"
                 />
               </div>
@@ -797,7 +893,11 @@ export default function CalendarView({
                   type="text"
                   aria-label="Hashtags"
                   value={hashtags}
-                  onChange={(e) => setHashtags(e.target.value)}
+                  onChange={(e) => {
+                    userEditedHashtagsRef.current = true;
+                    setHashtags(e.target.value);
+                  }}
+                  placeholder="#Topic #Subtopic #KeyMoment"
                   className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] font-mono focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                 />
               </div>

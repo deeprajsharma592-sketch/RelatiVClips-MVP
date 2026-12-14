@@ -3,7 +3,7 @@ import { armStudioUpload, browserMode, finishStudioUpload, setBrowserMode } from
 import type { ConnectedAccount } from "./socials";
 
 const api = vi.hoisted(() => ({
-  fetchSocialAccounts: vi.fn(), fetchScheduledPosts: vi.fn(), createScheduledPost: vi.fn(),
+  fetchSocialAccounts: vi.fn(), fetchScheduledPosts: vi.fn(), createScheduledPost: vi.fn(), generateClipSocialCopy: vi.fn(),
 }));
 vi.mock("./socials", () => api);
 vi.mock("./projectStorage", () => ({
@@ -24,6 +24,11 @@ beforeEach(() => {
   api.fetchSocialAccounts.mockResolvedValue({ accounts: [account] });
   api.fetchScheduledPosts.mockResolvedValue({ posts: [] });
   api.createScheduledPost.mockResolvedValue({ post: { status: "published" } });
+  api.generateClipSocialCopy.mockResolvedValue({
+    description: "Auto-generated description for clip a.",
+    hashtags: "#Productivity #DailyHabits",
+    viral_title: "Daily Habits That Compound",
+  });
   setBrowserMode("user", account, "private");
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
@@ -35,6 +40,11 @@ it("only submits new tasks once, scoped to the correct owner and channel", async
   armStudioUpload("user", "job");
   await Promise.all([finish(), finish()]);
   expect(api.createScheduledPost).toHaveBeenCalledTimes(2);
+  expect(api.createScheduledPost).toHaveBeenCalledWith(expect.objectContaining({
+    platforms: ["youtube"], privacy_status: "private", clip_id: "a",
+    video_url: "https://example.org/a", publish_now: true,
+    title: "Daily Habits That Compound", caption: "Auto-generated description for clip a.", hashtags: "#Productivity #DailyHabits",
+  }));
   expect(api.createScheduledPost).toHaveBeenCalledWith(expect.objectContaining({
     platforms: ["youtube"], privacy_status: "private", clip_id: "b",
     video_url: "https://example.org/b", publish_now: true, caption: "A short summary.", hashtags: "#Audio #Editing",

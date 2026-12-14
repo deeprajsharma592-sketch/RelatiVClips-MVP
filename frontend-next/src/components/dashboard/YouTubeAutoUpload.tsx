@@ -89,8 +89,8 @@ export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
             {channel === undefined ? (error ? "" : "Checking your channel…") : !ready
               ? "Connect a YouTube channel with upload access to use this feature."
               : enabled
-                ? `Every new clip uploads to ${channel.handle} as soon as it’s ready. This stays on until you turn it off.`
-                : `Upload every new clip to ${channel.handle} automatically. Starts private. Existing clips stay untouched.`}
+                ? `Every new clip uploads to ${channel.handle} with an AI title, description, and searchable hashtags as soon as it’s ready.`
+                : `Upload every new clip to ${channel.handle} automatically with an AI description and hashtags. Starts private.`}
           </p>
           {browserOnly && ready && (
             <p className="mt-1 text-[11px] leading-snug text-[#4B5260]">

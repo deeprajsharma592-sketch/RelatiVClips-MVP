@@ -34,11 +34,13 @@ try:
         get_hook_templates,
         get_rehook_templates,
     )
+    from ..utils.social_copy import clean_clip_title, looks_like_raw_snippet
 except ImportError:
     from archetype import (
         get_hook_templates,
         get_rehook_templates,
     )
+    from utils.social_copy import clean_clip_title, looks_like_raw_snippet
 
 
 # --- Lexicons for quality gates --------------------------------------------
@@ -158,20 +160,28 @@ def _rewrite_bridge(original: str, archetype: str) -> Optional[str]:
     return templates[idx]
 
 
-def _rewrite_title(original: str, hook: str, archetype: str) -> Optional[str]:
-    """If title is banned/empty, derive from hook or template."""
-    if not _is_banned_title(original) and _word_count(original) >= 2:
-        return None  # title is fine
-    # Try hook first
-    if hook and not _is_banned_title(hook):
-        # Title = first 5 words of hook
-        words = hook.split()[:5]
-        return " ".join(w for w in words if w.isalnum()).upper()[:50] or None
-    # Fall back to template
+def _rewrite_title(
+    original: str,
+    hook: str,
+    archetype: str,
+    description: str = "",
+    reason: str = "",
+) -> Optional[str]:
+    """If title is banned/empty/raw-snippet, derive a crisp headline."""
+    if not _is_banned_title(original) and not looks_like_raw_snippet(original) and _word_count(original) >= 2:
+        cleaned = clean_clip_title(original)
+        return cleaned if cleaned != original.strip() else None
+    synthesized = clean_clip_title(
+        "",
+        hook=hook if not _is_banned_title(hook) else "",
+        description=description,
+        reason=reason,
+    )
+    if synthesized and synthesized != "Key Takeaway":
+        return synthesized
     templates = get_hook_templates(archetype)
     idx = abs(hash(original or archetype)) % len(templates)
-    words = templates[idx].split()[:5]
-    return " ".join(w for w in words if w.isalnum()).upper()[:50] or None
+    return clean_clip_title(templates[idx])[:60] or None
 
 
 # --- Time-overlap redistribution --------------------------------------------
@@ -265,18 +275,24 @@ def post_check_picks(
 
         # 3. TITLE
         title_orig = p.get("title") or p.get("viral_title") or ""
-        new_title = _rewrite_title(title_orig, result.pick["hook"], archetype)
+        new_title = _rewrite_title(
+            title_orig,
+            result.pick["hook"],
+            archetype,
+            description=str(p.get("description") or ""),
+            reason=str(p.get("reason") or ""),
+        )
         if new_title is not None:
             result.pick["title"] = new_title
             result.pick["viral_title"] = new_title  # legacy alias
             result.rewrites_applied.append("title")
             result.issues.append(QualityIssue(
                 field="title", severity="warning",
-                message=f"Replaced banned/short title '{title_orig[:30]}' → '{new_title}'",
+                message=f"Replaced banned/raw title '{title_orig[:30]}' → '{new_title}'",
                 fixed=True,
             ))
         else:
-            result.pick["title"] = title_orig.upper()
+            result.pick["title"] = clean_clip_title(title_orig)
             result.pick["viral_title"] = result.pick["title"]
 
         # 4. DURATION (just warn, don't rewrite)

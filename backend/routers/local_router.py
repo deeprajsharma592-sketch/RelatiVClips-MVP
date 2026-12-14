@@ -243,6 +243,18 @@ async def run_local_pipeline(
                 lambda m: callback(m, step=4, progress=70)
             )
             clips = clip_result.get("clips", [])
+            try:
+                from ..utils.social_copy import ensure_clips_social_copy
+                from ..taste.staged_selection import director_generate
+                await asyncio.to_thread(
+                    ensure_clips_social_copy,
+                    clips,
+                    video_meta={"title": Path(file_path).stem},
+                    llm_callable=lambda p: director_generate(p)[0],
+                )
+            except Exception:
+                from ..utils.social_copy import ensure_clips_social_copy
+                ensure_clips_social_copy(clips, video_meta={"title": Path(file_path).stem})
             from ..utils.time_estimate import build_padded_clip_estimates
             padded_estimates = build_padded_clip_estimates(clips, enable_editing=True)
             task_store.update_task(

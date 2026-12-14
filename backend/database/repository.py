@@ -159,13 +159,36 @@ class ClipRepository:
             if (not settings.get("grant") or settings.get("channel_id") != account.platform_account_id
                     or settings.get("visibility") not in {"private", "unlisted", "public"}):
                 continue
+            from ..utils.social_copy import (
+                _heuristic_social_copy,
+                build_post_caption,
+                clean_clip_title,
+                social_copy,
+            )
             for clip in batch:
+                clean_title = clean_clip_title(
+                    clip.viral_title or "",
+                    hook=clip.caption or "",
+                    description=clip.description or "",
+                )
+                post_caption = build_post_caption(clip.description or "", clip.caption or "", clean_title)
+                parsed_tags = social_copy({"hashtags": clip.hashtags}).get("hashtags", "")
+                if not post_caption or not parsed_tags:
+                    fallback_copy = _heuristic_social_copy({
+                        "viral_title": clean_title,
+                        "caption": clip.caption or "",
+                        "description": clip.description or "",
+                        "hashtags": clip.hashtags or "",
+                    })
+                    post_caption = post_caption or fallback_copy["description"]
+                    parsed_tags = parsed_tags or fallback_copy["hashtags"]
                 session.add(ScheduledPostModel(
                     user_id=account.user_id, clip_id=clip.clip_id, platforms=["youtube"],
                     target_accounts={"youtube": account.platform_account_id},
                     auto_upload_grant=settings["grant"], privacy_status=settings["visibility"],
-                    title=((clip.viral_title or "").strip() or (clip.caption or "").strip() or "RelatiV Short")[:100],
-                    caption=clip.description or clip.caption or "", hashtags=clip.hashtags,
+                    title=(clean_title or "RelatiV Short")[:100],
+                    caption=post_caption,
+                    hashtags=parsed_tags or clip.hashtags,
                     status="queued", scheduled_at=datetime.utcnow(),
                 ))
         await session.commit()

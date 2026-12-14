@@ -131,16 +131,24 @@ def _parse_response(text: str) -> list:
         if not isinstance(c, dict):
             continue
         try:
-            from ..utils.social_copy import social_copy
+            from ..utils.social_copy import clean_clip_title, social_copy
             from ..utils.time_estimate import extract_llm_clip_estimate
             from ..taste.selector import story_metadata
+            copy_fields = social_copy(c)
+            raw_title = str(c.get("viral_title") or c.get("title") or "")
+            cleaned_title = clean_clip_title(
+                raw_title,
+                hook=str(c.get("caption") or ""),
+                description=copy_fields.get("description", ""),
+                reason=str(c.get("reason") or ""),
+            )
             normalized.append({
                 **story_metadata(c),
                 "start": float(c.get("start", 0)),
                 "end": float(c.get("end", c.get("start", 0) + 15)),
-                "viral_title": str(c.get("viral_title", ""))[:100],
+                "viral_title": cleaned_title[:100],
                 "caption": str(c.get("caption", ""))[:200],
-                **social_copy(c),
+                **copy_fields,
                 **extract_llm_clip_estimate(c),
                 "story_score": int(c.get("story_score", 0)),
                 "reason": str(c.get("reason", ""))[:500],

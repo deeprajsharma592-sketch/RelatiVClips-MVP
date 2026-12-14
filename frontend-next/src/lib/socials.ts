@@ -257,3 +257,29 @@ export async function fetchSocialAnalytics(
   );
   return parseJsonOrThrow<AnalyticsResponse>(res);
 }
+
+export async function generateClipSocialCopy(
+  clipId: string,
+  options?: { force?: boolean; title?: string; caption?: string }
+): Promise<{
+  success: boolean;
+  clip_id: string;
+  description: string;
+  hashtags: string;
+  viral_title?: string;
+}> {
+  const res = await fetch(
+    apiPath(`/api/v1/socials/clips/${encodeURIComponent(clipId)}/social-copy`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        force: Boolean(options?.force),
+        ...(options?.title ? { title: options.title } : {}),
+        ...(options?.caption ? { caption: options.caption } : {}),
+      }),
+    }
+  );
+  return parseJsonOrThrow(res);
+}

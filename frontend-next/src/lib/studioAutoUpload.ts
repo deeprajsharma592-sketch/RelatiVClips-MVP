@@ -1,8 +1,8 @@
-import { clipPostCopy } from "./clipPostCopy";
+import { cleanClipTitle, clipPostCopy, clipSearchHashtags } from "./clipPostCopy";
 import { getDirectMediaUrl } from "./directMedia";
 import { fetchVaultProjects, getClipCloudUrl } from "./projectStorage";
 import {
-  createScheduledPost, fetchScheduledPosts, fetchSocialAccounts,
+  createScheduledPost, fetchScheduledPosts, fetchSocialAccounts, generateClipSocialCopy,
   type ConnectedAccount, type YouTubeUploadMode,
 } from "./socials";
 
@@ -81,11 +81,30 @@ export async function finishStudioUpload(owner: string, task: string, ids: strin
         return;
       }
       notice(`Uploading clip ${sent + 1} of ${clips.length} to YouTube. Keep Studio open.`);
-      const copy = clipPostCopy(clip);
+      let resolvedClip = clip;
+      const initialCopy = clipPostCopy(clip);
+      if (!initialCopy.description || !initialCopy.hashtags) {
+        try {
+          const generated = await generateClipSocialCopy(id, {
+            title: clip.viral_title,
+            caption: clip.caption,
+          });
+          resolvedClip = {
+            ...clip,
+            description: generated.description?.trim() || clip.description,
+            hashtags: generated.hashtags?.trim() || clip.hashtags,
+            viral_title: generated.viral_title?.trim() || clip.viral_title,
+          };
+        } catch { /* Fall back deterministically below if social-copy generation is unavailable. */ }
+      }
+      const copy = clipPostCopy(resolvedClip);
+      const title = cleanClipTitle(resolvedClip).slice(0, 100);
+      const description = copy.description || (title && title !== "Key Takeaway" ? `${title}.` : "RelatiV Short highlight.");
+      const hashtags = copy.hashtags || clipSearchHashtags(resolvedClip);
       const { post } = await createScheduledPost({
         clip_id: id, video_url: url, platforms: ["youtube"], publish_now: true,
-        privacy_status: pref.visibility, caption: copy.description, hashtags: copy.hashtags || undefined,
-        title: (clip.viral_title?.trim() || clip.caption?.trim() || "RelatiV Short").slice(0, 100),
+        privacy_status: pref.visibility, caption: description, hashtags: hashtags || undefined,
+        title: (title || "RelatiV Short").slice(0, 100),
       });
       if (!["queued", "publishing", "published"].includes(post.status)) throw new Error("Upload failed");
       sent++;

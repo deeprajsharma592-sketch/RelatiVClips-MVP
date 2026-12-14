@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Calendar, Download, Play, Video, Pencil } from "lucide-react";
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
+import { cleanClipTitle } from "@/lib/clipPostCopy";
 import { sendClipFeedback } from "@/lib/feedback";
 
 interface ClipCardProps {
@@ -75,7 +76,7 @@ export default function ClipCard({
         {posterUrl && !videoError ? (
           <img
             src={posterUrl}
-            alt={clip.viral_title || "Clip thumbnail"}
+            alt={cleanClipTitle(clip, index)}
             className="relative z-10 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             loading="lazy"
             onError={() => setVideoError(true)}
@@ -160,7 +161,7 @@ export default function ClipCard({
 
         {/* Title */}
         <h3 className="font-medium text-xs text-zinc-200 line-clamp-2 leading-snug group-hover:text-white transition-colors">
-          {clip.viral_title || `Clip #${index + 1}`}
+          {cleanClipTitle(clip, index)}
         </h3>
       </div>
     </motion.div>

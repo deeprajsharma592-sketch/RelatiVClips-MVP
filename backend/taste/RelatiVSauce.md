@@ -208,7 +208,7 @@ followed by the reaction. Both the turn and the reaction count as payoff.
     },
     "scores": {"hook":0,"arc":0,"payoff":0,"ending":0,"standalone":0,"integrity":0},
     "confidence": "high|medium|low",
-    "title": "<max 60 chars, accurate, no false promise>",
+    "title": "<4-7 word crisp, catchy, searchable Title Case headline naming the specific topic or curiosity hook — never raw cut-off transcript>",
     "caption": "<max 150 chars>",
     "why_picked": "<2-3 sentences: hook and payoff, why a cold viewer stays, main risk>",
     "hook_option": null, "loop_friendly": false,

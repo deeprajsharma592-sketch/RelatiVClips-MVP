@@ -808,9 +808,9 @@ async def publish_next_due(session: Any) -> bool:
 
 async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: Dict[str, Any], *, automatic: bool = False) -> Dict[str, Any]:
     """Dispatch a scheduled post to its target connected platforms."""
-    full_caption = post.caption or ""
-    if post.hashtags:
-        full_caption = f"{full_caption}\n\n{post.hashtags}".strip()
+    from ..utils.social_copy import merge_caption_and_hashtags
+
+    full_caption = merge_caption_and_hashtags(post.caption or "", post.hashtags or "")
 
     results: Dict[str, Any] = {}
     any_success = False

@@ -5,6 +5,7 @@ scheduling/publishing, and real YouTube/Instagram analytics retrieval.
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 import hmac
 import hashlib
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..database.models import ScheduledPostModel, SocialAccountModel, UserModel
+from ..database.models import ClipModel, ScheduledPostModel, SocialAccountModel, TaskModel, UserModel
 from ..database.session import get_session
 from ..services.social_platforms.base import SocialPlatformError
 from ..services.social_platforms.facebook import (
@@ -198,6 +199,12 @@ class UpdateScheduledPostRequest(BaseModel):
     scheduled_at: Optional[str] = None
     privacy_status: Optional[str] = None
     status: Optional[str] = None
+
+
+class GenerateClipCopyRequest(BaseModel):
+    force: bool = False
+    title: Optional[str] = None
+    caption: Optional[str] = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -789,6 +796,91 @@ async def delete_scheduled_post(
     await session.delete(post)
     await session.commit()
     return {"success": True, "message": "Scheduled post removed"}
+
+
+@router.post("/clips/{clip_id}/social-copy")
+async def generate_clip_social_copy(
+    clip_id: str,
+    req: Optional[GenerateClipCopyRequest] = None,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Dict[str, Any]:
+    """Generate and persist a crisp description and hashtags for any owned clip."""
+    from ..utils.social_copy import ensure_clips_social_copy, looks_like_raw_snippet, social_copy
+    from ..utils.task_store import task_store
+
+    clip_row = (
+        await session.execute(
+            select(ClipModel)
+            .join(TaskModel, ClipModel.task_id == TaskModel.task_id)
+            .where(ClipModel.clip_id == clip_id, TaskModel.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if not clip_row:
+        raise HTTPException(status_code=404, detail="Clip not found")
+
+    force = bool(req and req.force)
+    existing_tags = social_copy({"hashtags": clip_row.hashtags}).get("hashtags", "")
+    existing_desc = (clip_row.description or "").strip()
+    existing_title = (clip_row.viral_title or "").strip()
+    if not force and existing_desc and existing_tags and not looks_like_raw_snippet(existing_title):
+        return {
+            "success": True,
+            "clip_id": clip_id,
+            "description": existing_desc,
+            "hashtags": existing_tags,
+            "viral_title": existing_title,
+        }
+
+    task_row = (
+        await session.execute(select(TaskModel).where(TaskModel.task_id == clip_row.task_id))
+    ).scalar_one_or_none()
+    clip_payload: Dict[str, Any] = {
+        "clip_id": clip_row.clip_id,
+        "viral_title": (req.title if req and req.title else None) or clip_row.viral_title or "",
+        "caption": (req.caption if req and req.caption else None) or clip_row.caption or "",
+        "description": "" if force else existing_desc,
+        "hashtags": "" if force else existing_tags,
+        "caption_words": clip_row.caption_words,
+    }
+    video_meta = {"title": getattr(task_row, "url", "") if task_row else ""}
+
+    def _run_llm() -> None:
+        from ..taste.staged_selection import director_generate
+        try:
+            ensure_clips_social_copy(
+                [clip_payload],
+                video_meta=video_meta,
+                llm_callable=lambda p: director_generate(p)[0],
+                force=force,
+            )
+        except Exception:
+            ensure_clips_social_copy([clip_payload], video_meta=video_meta, force=force)
+
+    await asyncio.to_thread(_run_llm)
+
+    clip_row.description = clip_payload.get("description") or existing_desc
+    clip_row.hashtags = clip_payload.get("hashtags") or existing_tags
+    if clip_payload.get("viral_title"):
+        clip_row.viral_title = str(clip_payload["viral_title"])[:100]
+    await session.commit()
+
+    mem_task = task_store.get_task(clip_row.task_id)
+    if mem_task and isinstance(mem_task.get("clips"), list):
+        for mem_clip in mem_task["clips"]:
+            if mem_clip.get("clip_id") == clip_id:
+                mem_clip["description"] = clip_row.description or ""
+                mem_clip["hashtags"] = clip_row.hashtags or ""
+                if clip_row.viral_title:
+                    mem_clip["viral_title"] = clip_row.viral_title
+
+    return {
+        "success": True,
+        "clip_id": clip_id,
+        "description": clip_row.description or "",
+        "hashtags": clip_row.hashtags or "",
+        "viral_title": clip_row.viral_title or "",
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────────

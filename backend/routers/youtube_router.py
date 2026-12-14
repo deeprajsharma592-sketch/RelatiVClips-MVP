@@ -405,6 +405,16 @@ class YouTubeSurgicalFunnel:
                 "hashtags": "",
                 **seg.get("copy", {}),
             })
+        try:
+            from ..utils.social_copy import ensure_clips_social_copy
+            from ..taste.staged_selection import director_generate
+            ensure_clips_social_copy(clips, llm_callable=lambda p: director_generate(p)[0])
+        except Exception:
+            try:
+                from ..utils.social_copy import ensure_clips_social_copy
+                ensure_clips_social_copy(clips)
+            except Exception:
+                pass
 
         try:
             from ..pipeline.face_detection import get_batch_face_data
@@ -1303,7 +1313,14 @@ def _run_moment_pipeline(
                 - max(clip_start, float(s.get("source_start", clip_start))),
                 default=None,
             )
-            title = p.get("title") or p.get("viral_title") or (m.snippet[:40] if m else "VIRAL STORY")
+            from ..utils.social_copy import clean_clip_title
+            title = clean_clip_title(
+                str(p.get("title") or p.get("viral_title") or ""),
+                hook=str(p.get("hook") or p.get("hook_text") or p.get("retention_bridge") or ""),
+                description=str(p.get("description") or ""),
+                reason=str(p.get("reason") or ""),
+                fallback=m.snippet if m else "",
+            )
             caption = p.get("retention_bridge") or p.get("caption") or ""
             clip_dur = round(clip_end - clip_start, 2)
 
@@ -1427,6 +1444,7 @@ def _run_moment_pipeline(
         # converge onto the same source range. Enforce uniqueness at the last
         # possible point before any downloads or renders are scheduled.
         from ..segmentation import deduplicate_preserving_order
+        from ..utils.social_copy import ensure_clips_social_copy
         adjusted_count = len(final_clips)
         final_clips = deduplicate_preserving_order(final_clips)
         if len(final_clips) != adjusted_count:
@@ -1434,11 +1452,22 @@ def _run_moment_pipeline(
                 "filter",
                 f"Removed {adjusted_count - len(final_clips)} duplicate range(s) after format adjustment",
             )
+        final_clips = ensure_clips_social_copy(final_clips, video_meta=video_meta)
 
         final_durations = [round(c["duration_s"], 1) for c in final_clips]
         _bridge("platform", f"Final clips approved for render: {len(final_clips)} | Durations: {final_durations}")
     except Exception as e:
         _bridge("platform", f"Format adjustment skipped: {e}")
+
+    try:
+        from ..utils.social_copy import ensure_clips_social_copy
+        ensure_clips_social_copy(
+            final_clips,
+            video_meta=video_meta,
+            llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
+        )
+    except Exception as exc:
+        _bridge("taste", f"Social copy safeguard skipped: {type(exc).__name__}")
 
     # 3b. Re-fetch VIDEO for the LLM-picked moments. The audio-only surgical
     # pass above is great for cheap LLM scoring, but the renderer needs

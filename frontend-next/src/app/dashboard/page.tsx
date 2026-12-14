@@ -50,11 +50,12 @@ import { apiPath } from "@/lib/apiBase";
 import { parseClipRatio } from "@/lib/clipSize";
 import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
-import { clipPostCopy } from "@/lib/clipPostCopy";
+import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
 import { estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
 import {
   getStoredProjects,
+  saveProject,
   createNewProject,
   updateProjectStatus,
   updateProjectTaskId,
@@ -148,7 +149,7 @@ function DashboardContent() {
       compose,
       ...clipPostCopy(clip),
       id,
-      title: clip.viral_title || clip.caption || "Untitled clip",
+      title: cleanClipTitle(clip),
       videoUrl: getClipCloudUrl(clip) || clip.download_url || "",
       thumb,
     });
@@ -201,7 +202,7 @@ function DashboardContent() {
         sessionStorage.removeItem(draftKey);
         setSchedulingClip({
           ...clipPostCopy(clip),
-          id, compose: true, title: clip.viral_title || clip.caption || "Untitled clip",
+          id, compose: true, title: cleanClipTitle(clip),
           videoUrl: getClipCloudUrl(clip) || "", thumb: clip.thumbnail_url || "",
         });
         setActiveTab("calendar");
@@ -843,11 +844,34 @@ function DashboardContent() {
               }}
               pendingClip={schedulingClip}
               onPlacementDone={() => { setSchedulingClip(null); sessionStorage.removeItem(draftKey); }}
+              onClipCopyUpdated={(clipId, copy) => {
+                setProjects((prev) => {
+                  const next = prev.map((proj) => {
+                    if (!(proj.clips || []).some((c) => c.clip_id === clipId)) return proj;
+                    const updated = {
+                      ...proj,
+                      clips: proj.clips.map((c) =>
+                        c.clip_id === clipId
+                          ? {
+                              ...c,
+                              description: copy.description || c.description,
+                              hashtags: copy.hashtags || c.hashtags,
+                              ...(copy.viral_title && (!c.viral_title || c.viral_title.length === 40) ? { viral_title: copy.viral_title } : {}),
+                            }
+                          : c
+                      ),
+                    };
+                    saveProject(updated);
+                    return updated;
+                  });
+                  return next;
+                });
+              }}
               availableClips={projects.flatMap((p) =>
                 (p.clips || []).filter(c => c.clip_id).map((c, idx) => ({
                   ...clipPostCopy(c),
                   id: c.clip_id!,
-                  title: c.viral_title || c.caption || `${p.title} #${idx + 1}`,
+                  title: cleanClipTitle(c, idx),
                   videoUrl: getClipCloudUrl(c) || c.download_url || "",
                   thumb: c.thumbnail_url || (c.clip_id ? apiPath(`/thumbnail/${c.clip_id}`) : ""),
                 }))
@@ -930,7 +954,7 @@ function ClipCard({
   const mins = Math.floor(durationSec / 60);
   const secs = Math.floor(durationSec % 60).toString().padStart(2, "0");
 
-  const title = clip.viral_title || `Clip #${index + 1}`;
+  const title = cleanClipTitle(clip, index);
   const actions: Array<{
     label: string;
     badge?: string;
