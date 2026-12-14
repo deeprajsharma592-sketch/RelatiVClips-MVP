@@ -6,9 +6,10 @@ Two providers:
   2. RunPodWhisperProvider — POSTs to a RunPod serverless Whisper endpoint
 
 Selection rule (set via TRANSCRIPTION_PROVIDER env var):
-  - "runpod"  → use RunPod (requires RUNPOD_API_KEY + RUNPOD_WHISPER_ENDPOINT_ID)
-  - "local"   → use local faster-whisper
-  - "auto"    → use RunPod if configured, else local (default)
+  - "runpod"  → force RunPod (requires RUNPOD_API_KEY + RUNPOD_WHISPER_ENDPOINT_ID)
+  - "local"   → force local faster-whisper
+  - "auto"    → GPU host: local first, RunPod fallback
+                no-GPU host (production): RunPod primary, local CPU last resort
 
 Usage:
     from backend.services.transcription import transcribe
@@ -346,10 +347,11 @@ _PROVIDERS = {
 
 
 class FallbackWhisperProvider(TranscriptionProvider):
-    """Try RunPod first; fall back to local Whisper on failure.
+    """Primary provider with runtime fallback to a secondary on any failure.
 
-    `auto` previously chose RunPod at construction time but had no runtime
-    fallback: a cold endpoint, timeout, or bad response failed the job.
+    Used by `auto` in both directions:
+      - GPU host: local Whisper primary, RunPod fallback
+      - CPU host: RunPod primary, local (CPU) Whisper last resort
     """
     name = "auto"
 
@@ -402,11 +404,20 @@ def _build_runpod() -> RunPodWhisperProvider:
     )
 
 
+def _host_has_gpu() -> bool:
+    """Fast host check: an NVIDIA toolchain implies the local Whisper path."""
+    import shutil
+
+    return shutil.which("nvidia-smi") is not None
+
+
 def select_transcription_provider() -> TranscriptionProvider:
     """Pick a provider based on TRANSCRIPTION_PROVIDER env var.
 
     Modes:
-      - "auto"   (default): RunPod if configured, else local
+      - "auto"   (default): host-aware —
+                 GPU host  → local first, RunPod fallback (if configured)
+                 CPU host  → RunPod primary (if configured), local CPU last resort
       - "runpod"          : force RunPod (raises if not configured)
       - "local"           : force local
     """
@@ -426,12 +437,26 @@ def select_transcription_provider() -> TranscriptionProvider:
         log.info(f"Transcription: runpod (endpoint={p.endpoint_id}, model={p.model})")
         return p
 
-    # auto
+    if mode not in ("auto", ""):
+        raise ValueError(f"TRANSCRIPTION_PROVIDER={mode} is not one of: auto, runpod, local")
+
+    # auto — host-aware routing
+    gpu_host = _host_has_gpu()
     runpod = _build_runpod()
+    if gpu_host:
+        if runpod.available():
+            log.info(
+                f"Transcription: local GPU primary with RunPod fallback "
+                f"(endpoint={runpod.endpoint_id}, model={runpod.model})"
+            )
+            return FallbackWhisperProvider(LocalWhisperProvider(), runpod)
+        log.info("Transcription: local GPU primary (no RunPod configured)")
+        return LocalWhisperProvider()
+
     if runpod.available():
-        log.info(f"Transcription: runpod (auto-selected, model={runpod.model}) with local fallback")
+        log.info(f"Transcription: runpod primary on CPU host (model={runpod.model}) with local fallback")
         return FallbackWhisperProvider(runpod, LocalWhisperProvider())
-    log.info("Transcription: local (auto-selected, no RunPod creds)")
+    log.info("Transcription: local CPU (auto-selected, no RunPod creds)")
     return LocalWhisperProvider()
 
 

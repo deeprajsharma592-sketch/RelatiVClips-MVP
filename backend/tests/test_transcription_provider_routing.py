@@ -75,19 +75,40 @@ def test_runpod_endpoint_url_is_accepted(monkeypatch):
     assert provider.endpoint_id == "abc123"
 
 
-def test_auto_runpod_falls_back_to_local_on_failure(monkeypatch):
+def test_auto_gpu_host_uses_local_primary_with_runpod_fallback(monkeypatch):
     monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "auto")
     monkeypatch.setenv("RUNPOD_API_KEY", "fake")
     monkeypatch.setenv("RUNPOD_WHISPER_ENDPOINT_ID", "fake")
+    monkeypatch.setattr(transcription, "_host_has_gpu", lambda: True)
     expected = {"segments": [{"start": 0, "end": 1, "text": "fallback"}]}
     monkeypatch.setattr(
-        transcription.RunPodWhisperProvider,
+        transcription.LocalWhisperProvider,
         "transcribe",
-        Mock(side_effect=RuntimeError("cold endpoint")),
+        Mock(side_effect=RuntimeError("GPU busy")),
     )
-    local = Mock(return_value=expected)
-    monkeypatch.setattr(transcription.LocalWhisperProvider, "transcribe", local)
+    runpod = Mock(return_value=expected)
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "transcribe", runpod)
     provider = transcription.select_transcription_provider()
     assert isinstance(provider, transcription.FallbackWhisperProvider)
     assert provider.transcribe("/tmp/audio.m4a", "t1") == expected
-    local.assert_called_once()
+    runpod.assert_called_once()
+
+
+def test_auto_cpu_host_uses_runpod_primary(monkeypatch):
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "auto")
+    monkeypatch.setenv("RUNPOD_API_KEY", "fake")
+    monkeypatch.setenv("RUNPOD_WHISPER_ENDPOINT_ID", "fake")
+    monkeypatch.setattr(transcription, "_host_has_gpu", lambda: False)
+    provider = transcription.select_transcription_provider()
+    assert isinstance(provider, transcription.FallbackWhisperProvider)
+    assert isinstance(provider.primary, transcription.RunPodWhisperProvider)
+    assert isinstance(provider.fallback, transcription.LocalWhisperProvider)
+
+
+def test_auto_gpu_host_without_runpod_is_pure_local(monkeypatch):
+    monkeypatch.setenv("TRANSCRIPTION_PROVIDER", "auto")
+    monkeypatch.delenv("RUNPOD_API_KEY", raising=False)
+    monkeypatch.delenv("RUNPOD_WHISPER_ENDPOINT_ID", raising=False)
+    monkeypatch.setattr(transcription, "_host_has_gpu", lambda: True)
+    provider = transcription.select_transcription_provider()
+    assert isinstance(provider, transcription.LocalWhisperProvider)
