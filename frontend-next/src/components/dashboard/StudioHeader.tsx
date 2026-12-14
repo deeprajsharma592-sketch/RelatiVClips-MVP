@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Bell, ExternalLink, History, Loader2, Zap } from "lucide-react";
+import { Bell, ChevronDown, ExternalLink, History, Loader2, Zap } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 import { getAccountPlan } from "@/lib/account-plan";
 import { fetchCredits, type CreditSummary } from "@/lib/api";
@@ -147,6 +147,9 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   const displayedBalance = activeOverride !== null ? activeOverride : user?.credit_balance;
   const isOffline = Boolean(user?.balance_offline && activeOverride === null);
   const usedCredits = typeof creditHistory?.used === "number" ? creditHistory.used : null;
+  const clipRate = creditHistory?.credits_per_clip ?? 200;
+  const polishRate = creditHistory?.edit_polish_credits ?? 50;
+  const remakeRate = creditHistory?.remake_fee ?? 400;
 
   useEffect(() => {
     if (!notificationsOpen) return;
@@ -251,7 +254,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
                 isAdmin
                   ? "Credits: unlimited"
                   : hasVerifiedBalance && typeof displayedBalance === "number"
-                    ? `Credits: ${displayedBalance.toLocaleString()} available${usedCredits ? `, ${usedCredits.toLocaleString()} used` : ""}`
+                    ? `Credits: ${displayedBalance.toLocaleString()} available${usedCredits ? `, ${usedCredits.toLocaleString()} used` : ""}${isOffline ? ", offline" : ""}`
                     : "Credits"
               }
               onClick={() => {
@@ -284,12 +287,16 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
               )}
               {isOffline && (
                 <span
-                  role="status"
-                  className="rounded-full border border-amber-600/30 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800"
-                >
-                  Offline
-                </span>
+                  aria-hidden="true"
+                  title="Backend unreachable — showing last verified balance"
+                  className="h-1.5 w-1.5 rounded-full bg-amber-500"
+                />
               )}
+              <ChevronDown
+                size={12}
+                aria-hidden="true"
+                className={`text-[#8A919E] transition-transform ${creditsOpen ? "rotate-180" : ""}`}
+              />
             </button>
 
             <section
@@ -331,6 +338,29 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
                     </p>
                   </div>
                 </div>
+                <div className="mt-2 rounded-lg border border-[#141519]/[0.06] px-2.5 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">Usage rates</p>
+                  <dl className="mt-1 space-y-0.5 text-[11px] leading-snug">
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-[#4B5260]">Clip generation</dt>
+                      <dd className="font-semibold tabular-nums text-[#141519]">
+                        {clipRate.toLocaleString()} / clip
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-[#4B5260]">AI polish</dt>
+                      <dd className="font-semibold tabular-nums text-[#141519]">
+                        +{polishRate.toLocaleString()} / clip
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-[#4B5260]">Remake</dt>
+                      <dd className="font-semibold tabular-nums text-[#141519]">
+                        {remakeRate.toLocaleString()} + clip cost
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
                 {isOffline && (
                   <p role="status" className="mt-2 text-[10px] font-medium text-amber-800">
                     Backend unreachable — showing the last verified balance.
@@ -343,9 +373,16 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
                   <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">Credit history</h3>
                 </div>
                 {historyError && (
-                  <p role="alert" className="mt-2 rounded-md border border-rose-600/25 bg-rose-50 px-2.5 py-2 text-[11px] font-medium text-rose-800">
-                    {historyError}
-                  </p>
+                  <div role="alert" className="mt-2 flex items-start justify-between gap-2 rounded-md border border-rose-600/25 bg-rose-50 px-2.5 py-2 text-[11px] font-medium text-rose-800">
+                    <span>{historyError}</span>
+                    <button
+                      type="button"
+                      onClick={() => void loadCreditSummary()}
+                      className="shrink-0 cursor-pointer font-semibold underline underline-offset-2 hover:text-rose-900"
+                    >
+                      Retry
+                    </button>
+                  </div>
                 )}
                 {!creditHistory && !historyError ? (
                   <p className="mt-2 flex items-center gap-2 text-xs text-[#666E7D]">
