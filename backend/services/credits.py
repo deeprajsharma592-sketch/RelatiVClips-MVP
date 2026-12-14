@@ -73,6 +73,7 @@ async def reserve_for_job(
     clip_count: int,
     is_remake: bool = False,
     enable_editing: bool = False,
+    commit: bool = True,
 ) -> CreditReservation:
     cost = calculate_credit_cost(clip_count, is_remake=is_remake, enable_editing=enable_editing)
     reference = f"task:{task_id}:reserve"
@@ -153,7 +154,10 @@ async def reserve_for_job(
             "remake_fee": REMAKE_FEE,
         },
     ))
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return CreditReservation(
         user.id,
         task_id,

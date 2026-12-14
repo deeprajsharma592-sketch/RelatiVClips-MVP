@@ -17,7 +17,9 @@ import logging
 import os
 from typing import Awaitable, Callable, Dict, Optional, Tuple
 
-from sqlalchemy import select, update
+from fastapi import HTTPException
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database.models import (
@@ -25,7 +27,7 @@ from ..database.models import (
     TaskModel,
     TaskStatus as DBTaskStatus,
 )
-from ..services.credits import CreditReservation, settle_job
+from ..services.credits import CreditReservation, reserve_for_job, settle_job
 from .task_store import TaskStatus, task_store
 
 logger = logging.getLogger("relativ.queue")
@@ -145,6 +147,15 @@ class FCFSTaskQueue:
 fcfs_queue = FCFSTaskQueue(max_concurrent=max(1, int(os.getenv("PIPELINE_MAX_CONCURRENT", "2"))))
 
 
+def _as_naive_local(dt: Optional[datetime]) -> Optional[datetime]:
+    """Normalize optional aware datetimes to naive local time for safe comparison."""
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone().replace(tzinfo=None)
+    return dt
+
+
 async def _refund_stale_task_reservations(
     session: AsyncSession,
     stale_task_ids: list[str],
@@ -196,7 +207,13 @@ async def _refund_stale_task_reservations(
     refunded = 0
     for reservation in pending_refunds:
         try:
-            await settle_job(session, reservation, output_clips=0, failed=True)
+            if isinstance(session, AsyncSession):
+                # Isolate each refund in a SAVEPOINT so a single failure cannot
+                # mark the outer reconciliation transaction as rolled back.
+                async with session.begin_nested():
+                    await settle_job(session, reservation, output_clips=0, failed=True)
+            else:
+                await settle_job(session, reservation, output_clips=0, failed=True)
             refunded += 1
         except Exception as exc:
             logger.error(
@@ -249,7 +266,7 @@ async def reconcile_stale_tasks(
             else:
                 # Not in live memory/queue of this process. If older than cutoff (or
                 # not in memory at all on single-worker), mark failed so user isn't blocked.
-                updated_at = row.updated_at or row.created_at or now
+                updated_at = _as_naive_local(row.updated_at or row.created_at) or now
                 is_stale = updated_at <= cutoff or in_memory is None
 
         if is_stale:
@@ -272,3 +289,97 @@ async def reconcile_stale_tasks(
         )
 
     return cleaned
+
+
+async def admit_user_task(
+    session: AsyncSession,
+    *,
+    user_id: str,
+    plan_concurrency: int,
+    conflict_detail: object,
+) -> None:
+    """Reconcile stale jobs, acquire per-user lock, and enforce active limit."""
+    await reconcile_stale_tasks(session, user_id=user_id)
+    # Acquire transaction advisory lock AFTER reconcile commits so it holds
+    # through TaskRepository.create + reserve_for_job in one transaction.
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": user_id})
+    active_count = (await session.execute(
+        select(func.count(TaskModel.task_id)).where(
+            TaskModel.user_id == user_id,
+            TaskModel.status.in_([DBTaskStatus.QUEUED.value, DBTaskStatus.PROCESSING.value]),
+        )
+    )).scalar() or 0
+    if active_count >= plan_concurrency:
+        raise HTTPException(status_code=409, detail=conflict_detail)
+
+
+async def persist_task_and_reserve(
+    session: AsyncSession,
+    *,
+    task: dict,
+    user_id: str,
+    clips_requested: int,
+    is_remake: bool,
+    enable_editing: bool,
+    conflict_detail: object,
+    on_cleanup: Callable[[str], None],
+    log_label: str,
+) -> CreditReservation:
+    """Persist TaskModel and reserve credits in one transaction with safe rollback."""
+    from ..database.repository import TaskRepository
+
+    try:
+        await TaskRepository.create(
+            session,
+            task["url"],
+            task["task_id"],
+            user_id=user_id,
+            status=task["status"].value,
+            clips_requested=clips_requested,
+            commit=False,
+        )
+        reservation = await reserve_for_job(
+            session,
+            user_id=user_id,
+            task_id=task["task_id"],
+            clip_count=clips_requested,
+            is_remake=is_remake,
+            enable_editing=enable_editing,
+            commit=False,
+        )
+        await session.commit()
+        return reservation
+    except IntegrityError:
+        await session.rollback()
+        on_cleanup(task["task_id"])
+        task_store.update_task(
+            task["task_id"],
+            persist=False,
+            status=TaskStatus.FAILED,
+            error=str(conflict_detail),
+        )
+        raise HTTPException(status_code=409, detail=conflict_detail) from None
+    except HTTPException:
+        await session.rollback()
+        on_cleanup(task["task_id"])
+        task_store.update_task(
+            task["task_id"],
+            persist=False,
+            status=TaskStatus.FAILED,
+            error="Task could not be queued",
+        )
+        raise
+    except Exception as exc:
+        await session.rollback()
+        on_cleanup(task["task_id"])
+        task_store.update_task(
+            task["task_id"],
+            persist=False,
+            status=TaskStatus.FAILED,
+            error="Task enqueue failed",
+        )
+        logger.exception("[%s] Failed to persist/reserve task %s", log_label, task["task_id"])
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unable to start processing right now ({type(exc).__name__}). Please try again.",
+        ) from exc

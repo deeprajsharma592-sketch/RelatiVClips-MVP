@@ -18,11 +18,22 @@ class TaskRepository:
         task_id: str,
         user_id: str | None = None,
         status: str = TaskStatus.QUEUED.value,
+        clips_requested: int | None = None,
+        commit: bool = True,
     ) -> TaskModel:
-        task = TaskModel(task_id=task_id, url=url, user_id=user_id, status=status)
+        task = TaskModel(
+            task_id=task_id,
+            url=url,
+            user_id=user_id,
+            status=status,
+            clips_requested=clips_requested,
+        )
         session.add(task)
-        await session.commit()
-        await session.refresh(task)
+        if commit:
+            await session.commit()
+            await session.refresh(task)
+        else:
+            await session.flush()
         return task
 
     @staticmethod

@@ -1,6 +1,35 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { OPTIONS } from "./route";
+
+const { mockGetUser, mockGetSession, mockRefreshSession } = vi.hoisted(() => ({
+  mockGetUser: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockRefreshSession: vi.fn(),
+}));
+
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
+    auth: {
+      getUser: mockGetUser,
+      getSession: mockGetSession,
+      refreshSession: mockRefreshSession,
+    },
+  }),
+}));
+
+vi.mock("@/lib/supabase/config", () => ({
+  authCookieOptions: () => ({}),
+  getSupabasePublicConfig: () => ({
+    url: "https://example.supabase.co",
+    key: "anon-key",
+  }),
+}));
+
+vi.mock("@/lib/backend-base", () => ({
+  getBackendBase: () => "https://api.example.test",
+}));
+
+import { GET, OPTIONS, POST } from "./route";
 
 function preflight(origin?: string) {
   return new NextRequest("https://www.relativclips.com/api/proxy/health", {
@@ -28,5 +57,80 @@ describe("/api/proxy CORS preflight", () => {
       expect(res.headers.get("access-control-allow-credentials")).toBeNull();
       expect(res.headers.get("vary")).toBe("Origin");
     }
+  });
+});
+
+describe("/api/proxy Supabase auth error resilience", () => {
+  beforeEach(() => {
+    mockGetUser.mockReset();
+    mockGetSession.mockReset();
+    mockRefreshSession.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("still forwards the existing access token when refreshSession throws", async () => {
+    mockGetSession.mockResolvedValue({
+      data: { session: { access_token: "token-123", expires_at: 1 } },
+    });
+    mockRefreshSession.mockRejectedValue(new Error("supabase transient outage"));
+
+    const upstreamFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ task_id: "t1", status: "queued" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const req = new NextRequest("https://www.relativclips.com/api/proxy/api/v1/process/youtube", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ path: ["api", "v1", "process", "youtube"] }) });
+    expect(res.status).toBe(200);
+    const [, init] = upstreamFetch.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Headers).get("authorization")).toBe("Bearer token-123");
+  });
+
+  it("forwards cleanly instead of crashing 500 when getSession throws on non-download routes", async () => {
+    mockGetSession.mockRejectedValue(new Error("corrupt session store"));
+
+    const upstreamFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Not authenticated" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const req = new NextRequest("https://www.relativclips.com/api/proxy/api/v1/process/youtube", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ path: ["api", "v1", "process", "youtube"] }) });
+    expect(res.status).toBe(401);
+  });
+
+  it("fails closed with structured 503 JSON when download verification throws", async () => {
+    mockGetUser.mockRejectedValue(new Error("auth check timeout"));
+    const upstreamFetch = vi.fn();
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const req = new NextRequest("https://www.relativclips.com/api/proxy/api/v1/download/c1?download=1", {
+      method: "GET",
+    });
+
+    const res = await GET(req, { params: Promise.resolve({ path: ["api", "v1", "download", "c1"] }) });
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body.detail).toContain("download session");
+    expect(upstreamFetch).not.toHaveBeenCalled();
   });
 });

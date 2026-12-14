@@ -256,7 +256,7 @@ class TaskStore:
                 **clip_count_status({"status": task.status, "clips_requested": getattr(task, "clips_requested", None), "clips_selected": getattr(task, "clips_selected", None)}, len(serialized_clips)),
             }
 
-    def update_task(self, task_id: str, **kwargs) -> Optional[dict]:
+    def update_task(self, task_id: str, *, persist: bool = True, **kwargs) -> Optional[dict]:
         """Update task fields.
 
         BUGFIX 2026-06-16: now rate-limits DB writes. `current_step` is
@@ -296,7 +296,7 @@ class TaskStore:
 
                 updated_task = task
 
-        if db_snapshot is not None:
+        if persist and db_snapshot is not None:
             _run_async(self._db_update_task(task_id, db_snapshot))
         return updated_task
 

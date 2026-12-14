@@ -99,31 +99,45 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   let supabaseCookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }> = [];
   const supabaseConfig = getSupabasePublicConfig();
   if (supabaseConfig) {
-    const supabase = createServerClient(supabaseConfig.url, supabaseConfig.key, {
-      cookieOptions: authCookieOptions(req.nextUrl.hostname),
-      cookies: {
-        getAll: () => req.cookies.getAll(),
-        setAll: (cookies) => { supabaseCookiesToSet = cookies; },
-      },
-    });
-    if (requiresDownloadSession) {
-      const { data, error } = await supabase.auth.getUser();
-      if (error || !data.user) {
-        return NextResponse.json({ detail: "Sign in to download this clip." }, { status: 401 });
+    try {
+      const supabase = createServerClient(supabaseConfig.url, supabaseConfig.key, {
+        cookieOptions: authCookieOptions(req.nextUrl.hostname),
+        cookies: {
+          getAll: () => req.cookies.getAll(),
+          setAll: (cookies) => { supabaseCookiesToSet = cookies; },
+        },
+      });
+      if (requiresDownloadSession) {
+        const { data, error } = await supabase.auth.getUser();
+        if (error || !data.user) {
+          return NextResponse.json({ detail: "Sign in to download this clip." }, { status: 401 });
+        }
       }
-    }
-    const { data } = await supabase.auth.getSession();
-    let session = data.session;
-    const nowSec = Math.floor(Date.now() / 1000);
-    // Refresh proactively if the access token is expired or within 2 minutes of expiry
-    if (session && (!session.expires_at || session.expires_at - nowSec < 120)) {
-      const { data: refreshed } = await supabase.auth.refreshSession();
-      if (refreshed.session) {
-        session = refreshed.session;
+      const { data } = await supabase.auth.getSession();
+      let session = data.session;
+      const nowSec = Math.floor(Date.now() / 1000);
+      // Refresh proactively if the access token is expired or within 2 minutes of expiry
+      if (session && (!session.expires_at || session.expires_at - nowSec < 120)) {
+        try {
+          const { data: refreshed } = await supabase.auth.refreshSession();
+          if (refreshed.session) {
+            session = refreshed.session;
+          }
+        } catch (refreshErr) {
+          console.error("[proxy] Supabase refreshSession failed:", refreshErr);
+        }
       }
-    }
-    if (session?.access_token) {
-      headers.set("authorization", `Bearer ${session.access_token}`);
+      if (session?.access_token) {
+        headers.set("authorization", `Bearer ${session.access_token}`);
+      }
+    } catch (authErr) {
+      console.error("[proxy] Supabase session resolution failed:", authErr);
+      if (requiresDownloadSession) {
+        return NextResponse.json(
+          { detail: "Unable to verify your download session right now. Please try again." },
+          { status: 503 },
+        );
+      }
     }
   }
 

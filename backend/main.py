@@ -32,6 +32,7 @@ except ImportError:
     sys.modules["pkg_resources"] = pr
 
 import asyncio
+import logging
 import re
 import uuid
 from contextlib import asynccontextmanager
@@ -172,6 +173,23 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+
+
+_logger = logging.getLogger(__name__)
+
+
+# Always log unexpected unhandled exceptions and return structured JSON inside
+# CORSMiddleware rather than leaking Starlette's plain-text 500 page.
+@app.middleware("http")
+async def json_unhandled_exceptions(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception:
+        _logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Unexpected server error. Please try again shortly."},
+        )
 
 
 # Legacy operator/debug routes are fail-closed. See backend/utils/ops_guard.py.

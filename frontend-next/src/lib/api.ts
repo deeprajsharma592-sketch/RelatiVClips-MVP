@@ -71,6 +71,36 @@ export async function remakeClip(clipId: string, payload: ClipRemakePayload) {
   return data;
 }
 
+async function extractApiError(res: Response): Promise<string> {
+  const raw = await res.text().catch(() => "");
+  if (raw) {
+    try {
+      const err = JSON.parse(raw);
+      const detail = err?.detail;
+      const msg =
+        (typeof detail === "string" ? detail : detail?.message) ||
+        err?.error ||
+        err?.message;
+      if (msg) return String(msg);
+    } catch {
+      const clean = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (
+        clean &&
+        clean.length <= 180 &&
+        clean.toLowerCase() !== "internal server error" &&
+        !clean.toLowerCase().includes("<!doctype")
+      ) {
+        return `${clean} (HTTP ${res.status})`;
+      }
+    }
+  }
+  if (res.status >= 500) {
+    return `Server error while processing request (HTTP ${res.status}). Please try again.`;
+  }
+  return `Request failed with status ${res.status}`;
+}
+
+
 export async function submitYouTubeUrl(
   url: string,
   options?: {
@@ -106,13 +136,7 @@ export async function submitYouTubeUrl(
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const detail = err.detail;
-    throw new Error(
-      (typeof detail === "string" ? detail : detail?.message) ||
-      err.error ||
-      `Request failed with status ${res.status}`
-    );
+    throw new Error(await extractApiError(res));
   }
 
   const data = await res.json();
@@ -240,8 +264,7 @@ export async function submitLocalVideo(filePath: string, fileName?: string): Pro
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || err.error || `Request failed with status ${res.status}`);
+    throw new Error(await extractApiError(res));
   }
 
   const data = await res.json();

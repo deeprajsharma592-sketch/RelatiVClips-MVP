@@ -419,23 +419,21 @@ async def process_local_video(
     if limit_s and duration_s > limit_s:
         raise HTTPException(413, f"This plan accepts source videos up to {limit_s // 60} minutes.")
     plan_concurrency = concurrency_limit(effective_plan_tier(user))
-    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": user.id})
-    from ..utils.task_queue import fcfs_queue, reconcile_stale_tasks
-    await reconcile_stale_tasks(session, user_id=user.id)
-    active_count = (await session.execute(
-        select(func.count(TaskModel.task_id)).where(
-            TaskModel.user_id == user.id,
-            TaskModel.status.in_(["queued", "processing"]),
-        )
-    )).scalar() or 0
-    if active_count >= plan_concurrency:
-        raise HTTPException(409, f"Your plan allows {plan_concurrency} active processing task(s) at a time.")
+    conflict_detail = f"Your plan allows {plan_concurrency} active processing task(s) at a time."
+    from ..utils.task_queue import admit_user_task, fcfs_queue, persist_task_and_reserve
+    await admit_user_task(
+        session,
+        user_id=user.id,
+        plan_concurrency=plan_concurrency,
+        conflict_detail=conflict_detail,
+    )
 
     from ..utils.time_estimate import estimate_initial_task_seconds
     initial_estimate_s = estimate_initial_task_seconds(2, video_duration_s=duration_s, is_local=True)
     task = task_store.create_task(f"Local: {Path(request.file_path).name}", user_id=user.id, persist=False)
     task_store.update_task(
         task["task_id"],
+        persist=False,
         clips_requested=2,
         enable_editing=True,
         base_estimate_seconds=initial_estimate_s,
@@ -444,26 +442,17 @@ async def process_local_video(
     )
     await asyncio.to_thread(_create_source_thumbnail, task["task_id"], str(resolved_path))
     _track_user_task(user.id, task["task_id"])
-    try:
-        await TaskRepository.create(
-            session,
-            task["url"],
-            task["task_id"],
-            user_id=user.id,
-            status=task["status"].value,
-        )
-        await TaskRepository.update(session, task["task_id"], clips_requested=2)
-        reservation = await reserve_for_job(
-            session, user_id=user.id, task_id=task["task_id"], clip_count=2,
-        )
-    except IntegrityError:
-        await session.rollback()
-        _release_user_task(user.id, task["task_id"])
-        raise HTTPException(409, f"Your plan allows {plan_concurrency} active processing task(s) at a time.") from None
-    except Exception:
-        _release_user_task(user.id, task["task_id"])
-        task_store.update_task(task["task_id"], status=TaskStatus.FAILED, error="Credit reservation failed")
-        raise
+    reservation = await persist_task_and_reserve(
+        session,
+        task=task,
+        user_id=user.id,
+        clips_requested=2,
+        is_remake=False,
+        enable_editing=True,
+        conflict_detail=conflict_detail,
+        on_cleanup=lambda tid: _release_user_task(user.id, tid),
+        log_label="Local",
+    )
 
     await fcfs_queue.enqueue(
         task["task_id"],

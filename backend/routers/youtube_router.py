@@ -2170,27 +2170,22 @@ async def process_youtube_url(
             raise HTTPException(status_code=422, detail="clip_count must be between 1 and 4")
 
     plan_concurrency = concurrency_limit(effective_plan_tier(user))
-    # Serialize admission per user across backend workers. The task row is
-    # committed before the advisory lock is released by TaskRepository.create.
-    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": user.id})
-    from ..utils.task_queue import fcfs_queue, reconcile_stale_tasks
-    await reconcile_stale_tasks(session, user_id=user.id)
-    active_count = (await session.execute(
-        select(func.count(TaskModel.task_id)).where(
-            TaskModel.user_id == user.id,
-            TaskModel.status.in_(["queued", "processing"]),
-        )
-    )).scalar() or 0
-    if active_count >= plan_concurrency:
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "ACTIVE_JOB_LIMIT", "message": f"Your plan allows {plan_concurrency} active processing task(s) at a time."},
-        )
+    conflict_detail = {
+        "code": "ACTIVE_JOB_LIMIT",
+        "message": f"Your plan allows {plan_concurrency} active processing task(s) at a time.",
+    }
+    from ..utils.task_queue import admit_user_task, fcfs_queue, persist_task_and_reserve
+    await admit_user_task(
+        session,
+        user_id=user.id,
+        plan_concurrency=plan_concurrency,
+        conflict_detail=conflict_detail,
+    )
 
     task = task_store.create_task(f"YouTube [{platform}]: {url[:50]}", user_id=user.id, persist=False)
     from ..pipeline.transcript_fetcher import _extract_video_id
     video_id = _extract_video_id(url)
-    video_title = _get_youtube_video_title(video_id) if video_id else None
+    video_title = await asyncio.to_thread(_get_youtube_video_title, video_id) if video_id else None
     if video_title:
         source_name = f'Youtube Video : "{video_title}"'
     elif video_id:
@@ -2205,6 +2200,7 @@ async def process_youtube_url(
     )
     task_store.update_task(
         task["task_id"],
+        persist=False,
         clips_requested=requested_clip_count,
         enable_editing=enable_editing,
         base_estimate_seconds=initial_estimate_s,
@@ -2213,35 +2209,17 @@ async def process_youtube_url(
     )
     _active_user_tasks.setdefault(user.id, set()).add(task["task_id"])
 
-    try:
-        await TaskRepository.create(
-            session,
-            task["url"],
-            task["task_id"],
-            user_id=user.id,
-            status=task["status"].value,
-        )
-        await TaskRepository.update(session, task["task_id"], clips_requested=requested_clip_count)
-        reservation = await reserve_for_job(
-            session,
-            user_id=user.id,
-            task_id=task["task_id"],
-            clip_count=requested_clip_count,
-            is_remake=is_remake,
-            enable_editing=enable_editing,
-        )
-    except IntegrityError:
-        await session.rollback()
-        _release_active_task(task["task_id"])
-        raise HTTPException(409, f"Your plan allows {plan_concurrency} active processing task(s) at a time.") from None
-    except Exception:
-        _release_active_task(task["task_id"])
-        task_store.update_task(
-            task["task_id"],
-            status=TaskStatus.FAILED,
-            error="Credit reservation failed",
-        )
-        raise
+    reservation = await persist_task_and_reserve(
+        session,
+        task=task,
+        user_id=user.id,
+        clips_requested=requested_clip_count,
+        is_remake=is_remake,
+        enable_editing=enable_editing,
+        conflict_detail=conflict_detail,
+        on_cleanup=_release_active_task,
+        log_label="YouTube",
+    )
 
     max_dur = source_limit_seconds(
         effective_plan_tier(user),
@@ -2256,6 +2234,7 @@ async def process_youtube_url(
             .where(TaskModel.user_id == user.id)
         )).scalar() or 0)
     except Exception:
+        await session.rollback()
         prior_clips = 0
     llm_pref = "claude" if effective_plan_tier(user) in {"go", "creator_go"} else None
     await fcfs_queue.enqueue(

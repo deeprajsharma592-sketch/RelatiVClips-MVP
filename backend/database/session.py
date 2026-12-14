@@ -41,9 +41,17 @@ if "sslmode" in _database_query and "ssl" not in _database_query:
     _database_url = _database_url.set(query=_database_query)
 DATABASE_URL = _database_url.render_as_string(hide_password=False)
 
+_db_host = (_database_url.host or "").lower()
+_uses_pgbouncer = (
+    "asyncpg" in (_database_url.drivername or "")
+    and ("pooler" in _db_host or _database_url.port == 6543 or "pgbouncer" in _database_query)
+)
+_connect_args = {"statement_cache_size": 0} if _uses_pgbouncer else {}
+
 # Supabase's pooler drops idle server-side connections (seen as asyncpg
 # ConnectionDoesNotExistError mid-query). Pre-ping revalidates pooled
 # connections and recycling keeps them younger than the pooler idle timeout.
+# Transaction-mode PgBouncer also requires disabling asyncpg's statement cache.
 engine = create_async_engine(
     DATABASE_URL,
     echo=False,
@@ -52,6 +60,7 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_recycle=240,
     pool_timeout=30,
+    connect_args=_connect_args,
 )
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
