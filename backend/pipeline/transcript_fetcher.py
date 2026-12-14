@@ -573,19 +573,82 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
         result = _run_with_retry(cmd, log, label="audio download", max_attempts=4, timeout=600)
         if result is None or result.returncode != 0:
             log("  Audio download failed after retries")
-            return None
+            return _residential_audio_fallback(url, audio_path, log)
 
         if audio_path.exists() and audio_path.stat().st_size > 0:
             log(f"  Audio downloaded ({audio_path.stat().st_size / 1024 / 1024:.1f}MB)")
             return str(audio_path)
 
         log("  Audio file not created")
+        return _residential_audio_fallback(url, audio_path, log)
     except subprocess.TimeoutExpired:
         log("  Audio download timed out")
+        return _residential_audio_fallback(url, audio_path, log)
     except Exception as e:
         log(f"  Audio download error: {str(e)[:100]}")
 
     return None
+
+
+def _residential_audio_fallback(url: str, audio_path: Path, log: Callable) -> Optional[str]:
+    """Fetch the source through the residential downloader when direct yt-dlp
+    is 403-blocked, then extract the transcription WAV locally.
+
+    The homelab/server IP is frequently flagged by YouTube CDN; the residential
+    IP (LOQ box / laptop) is not. The full video is downloaded over the
+    residential link and trimmed to a 16 kHz mono WAV for Whisper.
+    """
+    try:
+        from ..utils.residential_downloader import (
+            download_video as resi_download,
+            is_configured as resi_configured,
+        )
+
+        if not resi_configured():
+            log("  Residential audio fallback skipped (not configured)")
+            return None
+
+        log("  Trying residential downloader for the transcription source...")
+        resi_video = resi_download(url, str(TEMP_DIR / f"{audio_path.stem}_resi.mp4"))
+        if not resi_video or not Path(resi_video).exists() or Path(resi_video).stat().st_size == 0:
+            log("  Residential download returned no media")
+            return None
+
+        log(
+            f"  Residential source downloaded "
+            f"({Path(resi_video).stat().st_size / 1024 / 1024:.1f}MB) — extracting audio"
+        )
+        extract_cmd = [
+            FFMPEG_PATH,
+            "-y",
+            "-hide_banner",
+            "-loglevel", "error",
+            "-i", resi_video,
+            "-map", "0:a:0",
+            "-vn",
+            "-ac", "1",
+            "-ar", "16000",
+            "-c:a", "pcm_s16le",
+            str(audio_path),
+        ]
+        extracted = subprocess.run(extract_cmd, capture_output=True, text=True, timeout=900)
+        if extracted.returncode == 0 and audio_path.exists() and audio_path.stat().st_size > 1024:
+            log(
+                f"  Audio extracted from residential source "
+                f"({audio_path.stat().st_size / 1024 / 1024:.1f}MB)"
+            )
+            try:
+                Path(resi_video).unlink(missing_ok=True)
+            except Exception:
+                pass
+            return str(audio_path)
+
+        error = (extracted.stderr or "FFmpeg did not create audio")[:180].replace("\n", " ")
+        log(f"  Residential audio extraction failed: {error}")
+        return None
+    except Exception as exc:
+        log(f"  Residential audio fallback failed: {str(exc)[:220]}")
+        return None
 
 
 def _try_monid_transcript(url: str, log: Callable) -> Optional[dict]:
