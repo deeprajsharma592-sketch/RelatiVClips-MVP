@@ -74,13 +74,34 @@ export default function VideoProcessingView({
 
   const hasRemaining = typeof estimatedRemainingSeconds === "number" && estimatedRemainingSeconds > 0;
   const hasTotal = typeof estimatedTotalSeconds === "number" && estimatedTotalSeconds > 0;
+  const estimate = hasRemaining ? estimatedRemainingSeconds : estimatedTotalSeconds;
   const clipLabel =
     typeof clipsRequested === "number" && clipsRequested > 0
       ? `${clipsReady}/${clipsRequested} ${clipsRequested === 1 ? "clip" : "clips"}`
       : null;
 
   return (
-    <div className="w-full max-w-3xl mx-auto py-6 sm:py-9 px-3 sm:px-6 flex flex-col items-center justify-center font-sans select-none">
+    <div className="w-full pb-6 sm:pb-9 font-sans select-none">
+      {typeof estimate === "number" && estimate > 0 && (
+        <div
+          data-testid="processing-time-estimate"
+          className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[#2546D8] tabular-nums sm:mb-5"
+        >
+          <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
+            <Clock className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
+            <span>
+              {isUpperBound
+                ? `Worst case ≤ ${formatWorstCaseDuration(estimate)}`
+                : `Est. ~${formatEstimatedDuration(estimate)}`}
+              {hasRemaining && " left"}
+            </span>
+          </span>
+          <span className="text-xs font-medium sm:text-sm">
+            {[hasTotal && hasRemaining && elapsedSeconds > 0 && `${formatEstimatedDuration(elapsedSeconds)} elapsed`, clipLabel]
+              .filter(Boolean).join(" · ")}
+          </span>
+        </div>
+      )}
       {/* ── Centerpiece: Submitted Video Thumbnail in 16:9 Frame ── */}
       <div className="relative aspect-video w-full max-w-2xl mx-auto rounded-2xl overflow-hidden border border-[#141519]/15 bg-[#0B0C10] shadow-[0_18px_48px_rgba(20,21,25,0.22)] group">
         {/* Background Image / Slate */}
@@ -109,36 +130,14 @@ export default function VideoProcessingView({
         {/* Cinematic dark vignette for text and HUD readability */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/60 pointer-events-none" />
 
-        {/* ── Processing state + buffered time estimate inside thumbnail ── */}
-        <div className="absolute top-3.5 left-3.5 right-3.5 z-30 pointer-events-none flex flex-wrap items-center justify-between gap-2">
+        {/* ── Processing step inside thumbnail ── */}
+        <div className="absolute top-3.5 left-3.5 right-3.5 z-30 pointer-events-none flex items-center">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg max-w-full">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
             <span className="text-[10px] sm:text-[11px] font-mono tracking-wider text-zinc-200 font-medium uppercase truncate">
               {stepName || "Processing"}
             </span>
           </div>
-
-          {(hasRemaining || hasTotal) && (
-            <div
-              data-testid="processing-time-estimate"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg"
-            >
-              <Clock className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
-              <span className="text-[10px] sm:text-[11px] font-mono tracking-wide text-zinc-100 font-medium">
-                {hasRemaining
-                  ? isUpperBound
-                    ? `Worst case ≤ ${formatWorstCaseDuration(estimatedRemainingSeconds!)} left`
-                    : `Est. ~${formatEstimatedDuration(estimatedRemainingSeconds!)} left`
-                  : isUpperBound
-                    ? `Worst case ≤ ${formatWorstCaseDuration(estimatedTotalSeconds!)}`
-                    : `Est. ~${formatEstimatedDuration(estimatedTotalSeconds!)}`}
-                {hasTotal && hasRemaining && elapsedSeconds > 0
-                  ? ` · ${formatEstimatedDuration(elapsedSeconds)} elapsed`
-                  : ""}
-                {clipLabel ? ` · ${clipLabel}` : ""}
-              </span>
-            </div>
-          )}
         </div>
 
         {/* Viewfinder Technical Corner Brackets */}
