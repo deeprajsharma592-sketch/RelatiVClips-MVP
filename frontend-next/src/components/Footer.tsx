@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Check, Copy, Rewind, SquareTerminal } from "lucide-react";
+import { Rewind } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 
 const sections = {
@@ -34,59 +33,6 @@ const sections = {
     ["Contact us", "/contact"],
   ],
 };
-
-const brief = `Help me create a clipping brief for RelatiV. Use https://relativclips.com/llms.txt for product context.
-Ask me about my video, intended audience, platform and editing taste. Then ask for a transcript or a description of the footage.
-Suggest three distinct cuts. For each, give me an opening line, the payoff, caption style and framing notes. Only include timestamps if I supplied them. Finish with a short taste profile I can use in RelatiV.`;
-
-function AgentBrief() {
-  const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");
-
-  useEffect(() => {
-    if (status !== "copied") return;
-    const timer = window.setTimeout(() => setStatus("idle"), 2500);
-    return () => window.clearTimeout(timer);
-  }, [status]);
-
-  async function copyBrief() {
-    try {
-      await navigator.clipboard.writeText(brief);
-      setStatus("copied");
-    } catch {
-      setStatus("manual");
-    }
-  }
-
-  return (
-    <section className="border-y border-white/15 py-7" aria-labelledby="agent-title">
-      <div className="flex flex-wrap items-center justify-between gap-5">
-        <div>
-          <h2 id="agent-title" className="flex items-center gap-2 text-lg font-semibold text-white">
-            <SquareTerminal size={20} color="#ffcc00" aria-hidden /> For AI agents
-          </h2>
-          <p className="mt-1.5">Paste the prompt into your assistant to plan three cuts from one video.</p>
-        </div>
-        <button type="button" onClick={copyBrief} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#ffcc00] px-5 font-semibold text-[#141519] hover:bg-[#ffdc56]" aria-live="polite">
-          {status === "copied" ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
-          {status === "copied" ? "Prompt copied" : "Copy editing prompt"}
-        </button>
-      </div>
-      {status === "manual" && (
-        <label className="mt-4 block">
-          Select and copy the prompt manually:
-          <textarea readOnly onFocus={(event) => event.target.select()} className="mt-2 block w-full rounded-lg border border-white/30 bg-transparent p-3" rows={6} value={brief} />
-        </label>
-      )}
-      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 font-mono text-[13px]">
-        <a href="/llms.txt">llms.txt</a>
-        <a href="/pricing.md">pricing.md</a>
-        <a href="/sitemap.xml">sitemap.xml</a>
-        <a href="/robots.txt">robots.txt</a>
-        <Link href="/api-access">API access</Link>
-      </div>
-    </section>
-  );
-}
 
 const waveform = Array.from({ length: 200 }, (_, index) => {
   const height = 3 + Math.round(22 * Math.abs(Math.sin(index * 0.13) * Math.cos(index * 2.6)));
@@ -135,7 +81,6 @@ export default function Footer() {
             ))}
           </nav>
         </div>
-        <AgentBrief />
         <div className="flex flex-wrap items-center justify-between gap-4 py-7 text-[13px]">
           <p>© RelatiV by 80 Galaxy Media <span className="ml-4 hidden sm:inline">Built in Bengaluru</span></p>
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-1">
