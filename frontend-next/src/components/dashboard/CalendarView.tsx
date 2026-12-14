@@ -19,6 +19,7 @@ import {
   ScheduledPost,
   SocialPlatform,
   createScheduledPost,
+  immediateClipUrl,
   deleteScheduledPost,
   fetchScheduledPosts,
   fetchSocialAccounts,
@@ -90,6 +91,7 @@ export default function CalendarView({
 }) {
   const [cursor, setCursor] = useState(() => new Date());
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const [resolvesClipIds, setResolvesClipIds] = useState(false);
   const [posts, setPosts] = useState<ScheduledPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +137,10 @@ export default function CalendarView({
           const allowed = list.filter(a => a.can_publish && CALENDAR_PLATFORMS.has(a.platform));
           setTargetPlatforms(allowed.length === 1 ? [allowed[0].platform] : []);
         }
-        if (schedRes.status === "fulfilled") setPosts(schedRes.value.posts || []);
+        if (schedRes.status === "fulfilled") {
+          setResolvesClipIds(Boolean(schedRes.value.resolves_clip_ids));
+          setPosts(schedRes.value.posts || []);
+        }
         if (accRes.status === "rejected") throw accRes.reason;
         if (schedRes.status === "rejected") throw schedRes.reason;
       } catch (err) {
@@ -158,6 +163,7 @@ export default function CalendarView({
         const result = await fetchScheduledPosts();
         if (cancelled) return;
         setError(null);
+        setResolvesClipIds(Boolean(result.resolves_clip_ids));
         setPosts(result.posts);
         setActivePost(current => current && (result.posts.find(p => p.id === current.id) || null));
       } catch {
@@ -263,9 +269,14 @@ export default function CalendarView({
     }
     setSaving(true);
     try {
+      let source = selectedClipId ? undefined : videoUrl.trim();
+      if (publishNow && selectedClipId && !resolvesClipIds) {
+        const cached = availableClips.find(c => c.id === selectedClipId)?.videoUrl;
+        source = await immediateClipUrl(selectedClipId, cached);
+      }
       const res = await createScheduledPost({
         clip_id: selectedClipId || undefined,
-        video_url: selectedClipId ? undefined : videoUrl.trim(),
+        video_url: source,
         title: title.trim(),
         caption: caption.trim(),
         hashtags: hashtags.trim() || undefined,
@@ -326,9 +337,30 @@ export default function CalendarView({
     }
   };
 
+  // Legacy failed rows cannot have their missing URL patched. Let the user
+  // review the destination and clip before submitting a replacement.
+  const missingMedia = activePost?.status === "failed" && !activePost.video_url &&
+    activePost.error_message?.includes("A video URL or clip file is required to publish.");
+  const reviewClip = missingMedia && (!resolvesClipIds || !activePost?.clip_id);
+
   const handlePublishNow = async () => {
     if (!activePost) return;
     setPostError("");
+    if (reviewClip) {
+      const clip = availableClips.find(c => c.id === activePost.clip_id);
+      setSelectedClipId(clip?.id || "");
+      setVideoUrl("");
+      setTitle(activePost.title);
+      setCaption(activePost.caption);
+      setHashtags(activePost.hashtags || "");
+      setPrivacyStatus(activePost.privacy_status || "private");
+      setTargetPlatforms(activePost.platforms.filter(platform =>
+        accounts.some(a => a.platform === platform && a.can_publish)));
+      setModalError(clip ? null : "Select the clip again or enter its public HTTPS link.");
+      setActivePost(null);
+      setIsScheduleOpen(true);
+      return;
+    }
     setPostBusy(true);
     try {
       const res = await publishScheduledPostNow(activePost.id);
@@ -850,13 +882,20 @@ export default function CalendarView({
             {["queued", "publishing"].includes(activePost.status) && (
               <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="animate-spin" size={15} />Publishing in the background. You can close this window.</p>
             )}
-            {activePost.error_message && (
+            {activePost.error_message && !missingMedia && (
               <div className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
                 {activePost.error_message}
               </div>
             )}
 
-            {activePost.publish_results && Object.keys(activePost.publish_results).length > 0 && (
+            {missingMedia && (
+              <p role="alert" className="text-sm text-rose-700">
+                {reviewClip
+                  ? "The video was missing from this upload. Review the clip and channel before creating a replacement post."
+                  : "The video was missing from this upload. Publish now will retrieve it from your vault."}
+              </p>
+            )}
+            {!missingMedia && activePost.publish_results && Object.keys(activePost.publish_results).length > 0 && (
               <div className="space-y-1.5 rounded-lg border border-[#141519]/[0.08] bg-[#FAF8F3] p-3 text-xs">
                 {Object.entries(activePost.publish_results).map(([plat, res]) => (
                   <div key={plat} className="flex items-center justify-between gap-2">
@@ -879,7 +918,7 @@ export default function CalendarView({
               </div>
             )}
 
-            {["scheduled", "failed"].includes(activePost.status) && (
+            {!reviewClip && ["scheduled", "failed"].includes(activePost.status) && (
               <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="date"
@@ -909,14 +948,14 @@ export default function CalendarView({
 
               {["scheduled", "failed"].includes(activePost.status) && (
                 <div className="flex items-center gap-2">
-                  <button
+                  {!reviewClip && <button
                     type="button"
                     disabled={postBusy}
                     onClick={handleReschedule}
                     className="h-8 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#141519] hover:bg-[#FAF8F3] cursor-pointer"
                   >
                     Reschedule
-                  </button>
+                  </button>}
                   <button
                     type="button"
                     disabled={postBusy}
@@ -924,7 +963,7 @@ export default function CalendarView({
                     className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
                   >
                     {postBusy && <Loader2 size={12} className="animate-spin" />}
-                    <span>Publish now</span>
+                    <span>{reviewClip ? "Review clip" : "Publish now"}</span>
                   </button>
                 </div>
               )}

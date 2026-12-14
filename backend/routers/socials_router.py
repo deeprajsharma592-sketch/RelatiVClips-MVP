@@ -574,6 +574,7 @@ async def list_scheduled_posts(
     ).scalars().all()
     return {
         "success": True,
+        "resolves_clip_ids": True,
         "posts": [_serialize_post(r) for r in rows],
     }
 

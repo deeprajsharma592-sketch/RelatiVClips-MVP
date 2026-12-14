@@ -1,4 +1,5 @@
 import { apiPath } from "./apiBase";
+import { fetchVaultProjects, getClipCloudUrl } from "./projectStorage";
 
 export type SocialPlatform =
   | "youtube"
@@ -165,11 +166,20 @@ export async function disconnectSocialAccount(accountId: string): Promise<void> 
   await parseJsonOrThrow(res);
 }
 
-export async function fetchScheduledPosts(): Promise<{ success: boolean; posts: ScheduledPost[] }> {
+export async function fetchScheduledPosts(): Promise<{ success: boolean; resolves_clip_ids?: boolean; posts: ScheduledPost[] }> {
   const res = await fetch(apiPath("/api/v1/socials/schedule"), {
     credentials: "include",
   });
   return parseJsonOrThrow(res);
+}
+
+// Older uploaders read only video_url. A temporary URL is suitable for an
+// immediate upload, never a future schedule. Local clips still use their ID.
+export async function immediateClipUrl(clipId: string, cachedUrl?: string): Promise<string | undefined> {
+  const vault = await fetchVaultProjects();
+  const fresh = vault?.flatMap(project => project.clips).find(clip => clip.clip_id === clipId);
+  const url = getClipCloudUrl(fresh) || cachedUrl;
+  return url?.startsWith("https://") && url.length <= 1000 ? url : undefined;
 }
 
 export async function createScheduledPost(payload: {

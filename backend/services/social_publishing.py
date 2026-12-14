@@ -18,6 +18,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from ..utils.config import OUTPUTS_DIR
 from .social_platforms import facebook as facebook_connector
 from .social_platforms import linkedin as linkedin_connector
 from .social_platforms import tiktok as tiktok_connector
@@ -685,19 +686,42 @@ async def publish_to_instagram(
         }
 
 
+def is_allowed_publish_url(url: str) -> bool:
+    """Recognize configured storage origins whose signed links may exceed the DB URL limit."""
+    try:
+        parsed = urlsplit(url)
+        hosts = {urlsplit(os.getenv(key, "")).hostname for key in
+                 ("R2_PUBLIC_URL", "R2_ENDPOINT", "SUPABASE_URL")}
+        account = os.getenv("R2_ACCOUNT_ID", "").strip()
+        if account:
+            hosts.add(f"{account}.r2.cloudflarestorage.com")
+        return bool(parsed.scheme == "https" and parsed.hostname and parsed.hostname in hosts
+                    and parsed.username is None and parsed.port in (None, 443))
+    except ValueError:
+        return False
+
+
+def _rendered_clip(source: str) -> Optional[Path]:
+    path = Path(source).resolve()
+    if (path.is_relative_to(OUTPUTS_DIR.resolve()) and path.suffix.lower() == ".mp4"
+            and path.is_file() and path.stat().st_size):
+        return path
+    return None
+
+
 async def public_media_host(url: str) -> str:
     """Check a custom media URL and return a public address for the HTTPS request."""
     try:
         parsed = urlsplit(url)
         if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
-                or parsed.port not in (None, 443) or len(url) > 1000):
+                or parsed.port not in (None, 443) or (len(url) > 1000 and not is_allowed_publish_url(url))):
             raise ValueError
         addresses = await asyncio.wait_for(
             asyncio.get_running_loop().getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM), 5
         )
         if not addresses or not all(ipaddress.ip_address(row[4][0]).is_global for row in addresses):
             raise ValueError
-        return addresses[0][4][0]
+        return next((row[4][0] for row in addresses if row[0] == socket.AF_INET), addresses[0][4][0])
     except (ValueError, OSError, asyncio.TimeoutError) as exc:
         raise ValueError("Choose a vault clip or enter a public HTTPS video URL.") from exc
 
@@ -711,6 +735,8 @@ async def resolve_post_media(session: Any, user_id: str, clip_id: Optional[str],
 
     if not clip_id:
         url = (video_url or "").strip()
+        if len(url) > 1000:
+            raise ValueError("The video link is too long. Select the clip from your vault.")
         await public_media_host(url)
         return url
     clip = (await session.execute(
@@ -718,13 +744,16 @@ async def resolve_post_media(session: Any, user_id: str, clip_id: Optional[str],
     )).scalar_one_or_none()
     if not clip:
         raise ValueError("This clip is unavailable in your vault. Select another clip.")
+    # Use the rendered MP4 directly when available. Instagram fetches its own HTTPS copy.
+    if "instagram" not in platforms and clip.file_path:
+        rendered = _rendered_clip(clip.file_path)
+        if rendered:
+            return str(rendered)
     url, _ = resolve_clip_urls(clip.storage_key, clip.storage_url, None)
     if url and url.startswith("https://"):
         return url
     if "instagram" in platforms:
         raise ValueError("Instagram needs a publicly reachable HTTPS video. Choose a cloud clip.")
-    if clip.file_path and Path(clip.file_path).is_file():
-        return clip.file_path
     raise ValueError("The video file is unavailable. Choose a different clip or a public HTTPS URL.")
 
 
@@ -864,8 +893,8 @@ async def _load_video_bytes(video_source: str) -> bytes:
             if resp.status_code != 200 or resp.headers.get("content-type", "").startswith("text/"):
                 raise ValueError(f"Could not download the video (HTTP {resp.status_code}). Use a direct MP4 link.")
             return resp.content
-    local_path = Path(video_source)
-    if local_path.is_file():
+    local_path = _rendered_clip(video_source)
+    if local_path:
         return await asyncio.to_thread(local_path.read_bytes)
     raise ValueError("Video source is neither an existing local file nor a valid HTTP(S) URL.")
 

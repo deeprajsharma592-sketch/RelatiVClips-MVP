@@ -4,6 +4,7 @@ from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine
@@ -31,10 +32,11 @@ def calendar(monkeypatch):
             for name in ["execute", "refresh", "commit", "delete", "rollback", "get"]
         })
         upload = AsyncMock(return_value={"status": "published", "post_url": "https://example.com/post"})
+        youtube = worker.publish_to_youtube
         monkeypatch.setattr(worker, "publish_to_youtube", upload)
         monkeypatch.setattr(clip_storage, "resolve_clip_urls", lambda *_: ("https://example.com/fresh", None))
         yield SimpleNamespace(db=db, session=session, user=SimpleNamespace(id="creator"),
-                              account=account, upload=upload)
+                              account=account, upload=upload, youtube=youtube)
     engine.dispose()
 
 
@@ -143,3 +145,48 @@ def test_partial_success_cannot_repost_to_successful_channel(calendar, monkeypat
         asyncio.run(api.publish_scheduled_post_now(post["id"], calendar.user, calendar.session))
     assert conflict.value.status_code == 409
     calendar.upload.assert_awaited_once()
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_retry_missing_url_sends_clip_bytes_to_youtube(calendar, monkeypatch, tmp_path, local):
+    """Retry a legacy row through the actual uploader, replacing only network I/O."""
+    monkeypatch.setattr(worker, "publish_to_youtube", calendar.youtube)
+    monkeypatch.setattr(worker, "OUTPUTS_DIR", tmp_path)
+    video = b"fixture mp4 bytes"
+    if local:
+        path = tmp_path / "clip.mp4"
+        path.write_bytes(video)
+        calendar.db.query(ClipModel).one().file_path = str(path)
+    post = create(calendar)
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    saved.status = "failed"
+    saved.error_message = "youtube: A video URL or clip file is required to publish."
+    saved.target_accounts = None
+    calendar.db.commit()
+    assert saved.video_url is None
+    calls = []
+
+    def respond(request):
+        calls.append(request.method)
+        if request.method == "GET":
+            assert request.headers["host"] == "example.com"
+            assert request.url.path == "/fresh"
+            return httpx.Response(200, content=video, headers={"content-type": "video/mp4"})
+        if request.method == "POST":
+            assert request.url.host == "www.googleapis.com"
+            assert request.headers["X-Upload-Content-Length"] == str(len(video))
+            return httpx.Response(200, headers={"location": "https://upload.example/session"})
+        assert request.url.host == "upload.example"
+        assert request.content == video
+        return httpx.Response(201, json={"id": "video-id"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(worker, "public_media_host", AsyncMock(return_value="203.0.113.1"))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+        transport=httpx.MockTransport(respond), **kwargs))
+    asyncio.run(api.publish_scheduled_post_now(post["id"], calendar.user, calendar.session))
+    asyncio.run(worker.publish_next_due(calendar.session))
+    assert saved.status == "published", saved.error_message
+    assert saved.publish_results["youtube"]["post_id"] == "video-id"
+    assert calls == (["POST", "PUT"] if local else ["GET", "POST", "PUT"])
+    assert calendar.db.query(ScheduledPostModel).count() == 1

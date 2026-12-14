@@ -153,7 +153,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   };
 
   const ac = new AbortController();
-  const timeoutId = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS);
+  // Legacy social servers complete the upload before replying to Publish now.
+  const publishing = req.method === "POST" && /^api\/v1\/socials\/schedule(?:\/[^/]+\/publish)?$/.test(pathStr);
+  const timeoutMs = publishing ? 120_000 : REQUEST_TIMEOUT_MS;
+  const timeoutId = setTimeout(() => ac.abort(), timeoutMs);
   const startTime = Date.now();
 
   try {
@@ -228,7 +231,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     let code = "unknown";
 
     if (isTimeout) {
-      detail = `Backend didn't respond within ${REQUEST_TIMEOUT_MS}ms`;
+      detail = `Backend didn't respond within ${timeoutMs}ms`;
       code = "ETIMEDOUT";
     } else if (err instanceof Error) {
       // Vercel/Node.js fetch errors include a .cause with the underlying error
