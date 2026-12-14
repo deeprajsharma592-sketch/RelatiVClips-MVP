@@ -107,18 +107,36 @@ STAGE_WORST_CASE = {
     6: (70.0, 0.7, 70.0),   # render (per clip handled below)
 }
 
+# 9-stage pipeline used by PIPELINE_VERSION=2 (local uploads + pool workers):
+# analyze, energy, hooks, surgical, transcribe, taste, faces, render, captions.
+STAGE_WORST_CASE_9 = {
+    1: (75.0, 1.6, 0.0),    # analyze source
+    2: (15.0, 0.5, 0.0),    # energy peaks
+    3: (30.0, 1.5, 0.0),    # hooks / moment candidates
+    4: (20.0, 1.0, 0.0),    # surgical extraction
+    5: (30.0, 3.2, 0.0),    # per-segment transcription
+    6: (25.0, 0.0, 12.0),   # taste / LLM selection
+    7: (20.0, 2.2, 0.0),    # face tracking
+    8: (70.0, 0.7, 70.0),   # render
+    9: (30.0, 0.5, 0.0),    # captions / finalize
+}
 
-def stage_budget_seconds(step: int, *, duration_min: float, clips: int) -> float:
-    fixed, per_min, per_clip = STAGE_WORST_CASE.get(step, (90.0, 0.0, 0.0))
+RENDER_STEP = {6: 6, 9: 8}
+
+
+def stage_budget_seconds(step: int, *, duration_min: float, clips: int, total_steps: int = 6) -> float:
+    table = STAGE_WORST_CASE_9 if total_steps >= 9 else STAGE_WORST_CASE
+    render_step = RENDER_STEP[9 if total_steps >= 9 else 6]
+    fixed, per_min, per_clip = table.get(step, (90.0, 0.0, 0.0))
     d = max(0.0, min(duration_min, 90.0))
     n = max(1, min(clips, 4))
-    if step == 6:
+    if step == render_step:
         return fixed * n + per_min * d
     return fixed + per_min * d + per_clip * n
 
 
-# Progress (%) windows per pipeline step. Mirrors PIPELINE_STEPS in
-# utils/task_store.py; kept inline so this module stays import-safe.
+# Progress (%) windows per pipeline step. 6-step = weighted legacy ranges
+# (mirrors PIPELINE_STEPS in task_store); 9-step workers heartbeat step*10.
 _STEP_PROGRESS = {
     1: (0.0, 10.0),
     2: (10.0, 20.0),
@@ -127,11 +145,13 @@ _STEP_PROGRESS = {
     5: (70.0, 85.0),
     6: (85.0, 100.0),
 }
+_STEP_PROGRESS_9 = {s: (s * 10.0, (s + 1) * 10.0) for s in range(1, 10)}
 
 
-def step_progress_fraction(step: int, progress: float) -> float:
-    """How far through `step` the job is, using the real weighted progress ranges."""
-    start, end = _STEP_PROGRESS.get(step, (0.0, 100.0))
+def step_progress_fraction(step: int, progress: float, total_steps: int = 6) -> float:
+    """How far through `step` the job is, using that pipeline's progress ranges."""
+    table = _STEP_PROGRESS_9 if total_steps >= 9 else _STEP_PROGRESS
+    start, end = table.get(step, (0.0, 100.0))
     span = max(1.0, end - start)
     return min(1.0, max(0.0, (progress - start) / span))
 
@@ -203,15 +223,29 @@ def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[in
     # 2-clip jobs) so the first number shown is never optimistic.
     duration_min = duration_s / 60.0 if duration_s > 0 else 30.0
     step = int(task.get("step_number") or 0) or 1
-    stage_total = sum(stage_budget_seconds(s, duration_min=duration_min, clips=requested) for s in range(1, 7))
-    frac = step_progress_fraction(step, progress)
-    stage_remaining = sum(stage_budget_seconds(s, duration_min=duration_min, clips=requested) for s in range(step + 1, 7))
-    stage_remaining += stage_budget_seconds(step, duration_min=duration_min, clips=requested) * (1.0 - frac)
+    total_steps = 9 if int(task.get("total_steps") or 6) >= 9 else 6
+    last_step = 9 if total_steps == 9 else 6
+    render_step = RENDER_STEP[total_steps]
+    stage_total = sum(
+        stage_budget_seconds(s, duration_min=duration_min, clips=requested, total_steps=total_steps)
+        for s in range(1, last_step + 1)
+    )
+    frac = step_progress_fraction(step, progress, total_steps)
+    stage_remaining = sum(
+        stage_budget_seconds(s, duration_min=duration_min, clips=requested, total_steps=total_steps)
+        for s in range(step + 1, last_step + 1)
+    )
+    stage_remaining += stage_budget_seconds(
+        step, duration_min=duration_min, clips=requested, total_steps=total_steps
+    ) * (1.0 - frac)
 
     # Renders run in parallel. During the render stage, scale the per-clip
     # budget by how much of the stage is left instead of pinning the ETA to
     # the full remaining clip sum until the very last frame.
-    if step >= 6 and isinstance(clip_estimates, list) and clip_estimates:
+    if step > render_step:
+        # Clips are already encoded; only captions/finalization remain.
+        remaining = max(stage_remaining, MIN_ESTIMATE_SECONDS)
+    elif step >= render_step and isinstance(clip_estimates, list) and clip_estimates:
         remaining = max(float(remaining) * (1.0 - frac), stage_remaining, MIN_ESTIMATE_SECONDS)
     else:
         remaining = max(remaining, stage_remaining, MIN_ESTIMATE_SECONDS)

@@ -247,6 +247,7 @@ class TaskStore:
                 "step_number": task.step_number,
                 "clips_requested": task.clips_requested,
                 "position": position,
+                "total_steps": 9 if getattr(task, "worker_pool", None) else 6,
             }, elapsed_seconds)
 
             yt_match = re.search(
@@ -504,6 +505,7 @@ class TaskStore:
 
         from .time_estimate import compute_buffered_time_estimate
 
+        task.setdefault("total_steps", 6)
         time_estimate, time_estimate_total = compute_buffered_time_estimate(task, elapsed_seconds)
 
         # Build per-step durations for the frontend.
