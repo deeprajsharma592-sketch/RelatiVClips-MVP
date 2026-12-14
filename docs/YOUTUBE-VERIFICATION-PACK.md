@@ -1,6 +1,8 @@
 # YouTube OAuth Verification & API Compliance Pack
 
 **Status:** research + documentation only. No code, Azure, DNS, production, or demo data was changed. This is not legal advice; the founder/legal owner must approve the privacy and deletion commitments before publishing them.
+
+> **Post-fix update — December 14, 2026:** P0-A (clip inspector route/fields), P0-B (YouTube visibility selector), P0-C (forced `#Shorts`), P0-D (Google token revocation on disconnect), and the privacy/compliance-page gaps are fixed and deployed. The public YouTube API Services page is live at <https://www.relativclips.com/youtube-api-services>. The backend now gates YouTube to the allowlisted test emails until `YOUTUBE_OAUTH_PUBLIC=true`. Remaining submission gates are the real upload + analytics evidence, Search Console domain proof, reviewer account credentials, and confirming database encryption/backup retention. Update the answers below only where they still say `[CONFIRM]`.
 **Prepared:** 14 December 2026
 **Google Cloud project under review:** `relativ-youtube-prod` (project number `714417486973`)
 **Login project (not under review):** `relativ-auth-prod` (project number `428748246111`)
