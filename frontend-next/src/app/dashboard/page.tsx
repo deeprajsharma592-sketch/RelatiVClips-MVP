@@ -93,9 +93,10 @@ function DashboardContent() {
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
   const folderTaskId = searchParams.get("folder") || undefined;
+  const percent = searchParams.get("rangeUnit") === "percent";
   const startParam = searchParams.get("startSec");
   const endParam = searchParams.get("endSec");
-  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam]);
+  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent]);
   const aspectRatio = parseClipRatio(searchParams.get("aspectRatio"));
   const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
@@ -470,7 +471,7 @@ function DashboardContent() {
             aspectRatio,
             folderTaskId,
             sourceRange: startParam !== null && endParam !== null
-              ? { start: Number(startParam), end: Number(endParam) } : undefined,
+              ? { start: Number(startParam), end: Number(endParam), percent } : undefined,
             captionStyle,
             tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
             thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
@@ -515,7 +516,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, selectionKey]);
+  }, [owner, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
 
   // Elapsed timer only — progress and the worst-case ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -696,7 +697,7 @@ function DashboardContent() {
                   const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
                   setGenerationTotal(config.clipCount);
                   const range = config.sourceRange;
-                  const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}` : "";
+                  const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}${range.percent ? "&rangeUnit=percent" : ""}` : "";
                   const folderQuery = config.folderTaskId ? `&folder=${encodeURIComponent(config.folderTaskId)}` : "";
                   router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`);
                 }}

@@ -37,10 +37,9 @@ def test_matching_legacy_folder():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("parent", [None, SimpleNamespace(url="https://youtu.be/12345678901")])
-async def test_unavailable_or_wrong_video_folder_rejected_before_reserving(parent):
+async def test_unavailable_folder_rejected_before_reserving():
     session = AsyncMock()
-    session.scalar.return_value = parent
+    session.scalar.return_value = None
     with pytest.raises(HTTPException) as error:
         await router.process_youtube_url({"url": "https://youtu.be/abcdefghijk", "folder_task_id": "old"},
                                          user=SimpleNamespace(id="owner"), session=session)
@@ -55,7 +54,7 @@ async def test_submission_forwards_folder_and_bounds(monkeypatch):
     admit = AsyncMock(return_value="ok")
     monkeypatch.setattr(dispatch, "admit", admit)
     session = AsyncMock()
-    session.scalar.return_value = SimpleNamespace(url="YouTube [universal]: https://youtu.be/abcdefghijk")
+    session.scalar.return_value = SimpleNamespace(url="YouTube [universal]: https://youtu.be/12345678901")
     await router.process_youtube_url({"url": "https://youtube.com/watch?v=abcdefghijk", "folder_task_id": "old",
                                       "start_sec": 75, "end_sec": 200},
                                      user=SimpleNamespace(id="owner"), session=session)
@@ -98,3 +97,12 @@ def test_preview_samples_real_storyboard_frames(monkeypatch):
     preview = router._source_preview("abcdefghijk")
     assert preview["duration"] == 100
     assert [(f["x"], f["y"]) for f in preview["frames"]] == [(i % 5, i // 5) for i in range(10)]
+
+
+def test_relative_trim():
+    from backend.pipeline.source_window import parse_percent, resolve_percent
+    bounds = parse_percent({"start_percent": 20, "end_percent": 75})
+    assert resolve_percent(bounds, 600) == (120, 450)
+    for invalid in ({"end_percent": 110}, {"start_percent": 80}, {"start_sec": 1}):
+        with pytest.raises(ValueError):
+            parse_percent({"start_percent": 20, "end_percent": 75, **invalid})

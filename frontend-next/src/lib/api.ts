@@ -126,8 +126,9 @@ export async function submitYouTubeUrl(
       url,
       enable_editing: enableEditing,
       aspect_ratio: options?.aspectRatio,
-      start_sec: options?.sourceRange?.start,
-      end_sec: options?.sourceRange?.end,
+      ...(options?.sourceRange?.percent
+        ? { start_percent: options.sourceRange.start, end_percent: options.sourceRange.end }
+        : { start_sec: options?.sourceRange?.start, end_sec: options?.sourceRange?.end }),
       folder_task_id: options?.folderTaskId,
       niche: options?.niche,
       enable_motion_graphics: options?.enableMotionGraphics,

@@ -38,3 +38,15 @@ it("groups two more clips without overwriting, duplicating or merging a separate
   expect(original.clips).toHaveLength(2);
   expect(folders.find(p => p.id === "independent")?.clips).toHaveLength(2);
 });
+
+it("sends percentage bounds without treating them as seconds when preview fails", async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ task_id: "new" }));
+  vi.stubGlobal("fetch", fetch);
+  await submitYouTubeUrl("https://youtu.be/abcdefghijk", {
+    sourceRange: { start: 20, end: 75, percent: true }, folderTaskId: "other-video",
+  });
+  const body = JSON.parse(fetch.mock.calls[0][1].body);
+  expect(body).toMatchObject({ start_percent: 20, end_percent: 75, folder_task_id: "other-video" });
+  expect(body).not.toHaveProperty("start_sec");
+  expect(body).not.toHaveProperty("end_sec");
+});

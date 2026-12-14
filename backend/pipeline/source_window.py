@@ -8,6 +8,23 @@ def youtube_id(source: str) -> str | None:
     return match[1] if match else None
 
 
+def parse_percent(request: dict) -> tuple[int, int] | None:
+    if "start_percent" not in request and "end_percent" not in request:
+        return None
+    start, end = request.get("start_percent"), request.get("end_percent")
+    if ("start_sec" in request or "end_sec" in request or type(start) is not int
+            or type(end) is not int or not 0 <= start < end <= 100):
+        raise ValueError("Choose a valid percentage range.")
+    return start, end
+
+
+def resolve_percent(bounds, duration):
+    from math import ceil, floor
+    if not duration or duration <= 0:
+        raise ValueError("Video duration unavailable. Enter exact timestamps.")
+    return floor(duration * bounds[0] / 100), ceil(duration * bounds[1] / 100)
+
+
 def parse_window(request: dict) -> tuple[int, int] | None:
     if "start_sec" not in request and "end_sec" not in request:
         return None

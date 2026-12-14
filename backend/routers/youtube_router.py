@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from ..pipeline.output_size import OUTPUT_SIZES
-from ..pipeline.source_window import constrain_pick, focus_source, parse_window, youtube_id
+from ..pipeline.source_window import constrain_pick, focus_source, parse_window, parse_percent, resolve_percent
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, text
@@ -649,6 +649,9 @@ async def run_youtube_orchestrator(
         )
 
     window = (creative_options or {}).get("source_window")
+    if creative_options and creative_options.get("source_percent"):
+        window = resolve_percent(creative_options["source_percent"], source_duration)
+        creative_options["source_window"] = window
     if window and (moments or info.get("transcript")):
         moments, info = focus_source(moments, info, window)
     if not moments:
@@ -1962,7 +1965,7 @@ async def run_youtube_pipeline_async(
         # Cache must never break the pipeline — log and continue
         print(f"[CACHE] Database cache check failed (continuing): {e}")
 
-    if PIPELINE_VERSION == 2 or (creative_options or {}).get("source_window"):
+    if PIPELINE_VERSION == 2 or (creative_options and ("source_window" in creative_options or "source_percent" in creative_options)):
         # Delegate to the new orchestrator.
         try:
             result = await run_youtube_orchestrator(
@@ -2228,6 +2231,9 @@ async def process_youtube_url(
         creative_options["aspect_ratio"] = ratio
     try:
         window = parse_window(request)
+        percent = parse_percent(request)
+        if percent:
+            creative_options["source_percent"] = percent
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if window:
@@ -2240,8 +2246,8 @@ async def process_youtube_url(
             TaskModel.task_id == folder_id, TaskModel.user_id == user.id,
             TaskModel.status == "complete", TaskModel.folder_task_id.is_(None),
         ))
-        if not parent or not youtube_id(url) or youtube_id(parent.url) != youtube_id(url):
-            raise HTTPException(422, "Choose a folder for this video or save as new.")
+        if not parent:
+            raise HTTPException(422, "Choose an available folder in your Clip Vault.")
         creative_options["folder_task_id"] = folder_id
     raw_clip_count = request.get("clip_count")
     # Two clips is the default first run and exactly matches the two starter

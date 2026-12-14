@@ -9,3 +9,9 @@
 .times { display:flex; align-items:center; justify-content:space-between; gap:4px; margin:7px 0; font-size:11px; font-variant-numeric:tabular-nums; color:#666e7d; }
 .times input { background:#f4f5f8; color:#191b23; width:7em; padding:6px 2px; text-align:center; border-radius:7px; font-size:12px; }
 .times input:last-of-type { order:2; }
+.track input { touch-action:none; }
+.folder { display:flex; align-items:center; gap:10px; width:100%; padding:7px 10px; border:1px solid #1415191a; border-radius:9px; text-align:left; background:white; cursor:pointer; }
+.folder:hover, .folder[aria-pressed=true] { border-color:#93b4ff; background:#f2f6ff; }
+/* Reserve one thumb width so both grips remain reachable on narrow selections. */
+.track input { width:calc(100% - 15px); right:auto; }
+.track input:last-child { left:15px; }

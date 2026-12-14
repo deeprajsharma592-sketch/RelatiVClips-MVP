@@ -1,4 +1,4 @@
-export type SourceRange = { start: number; end: number };
+export type SourceRange = { start: number; end: number; percent?: boolean };
 
 export function formatTime(seconds: number) {
   const pad = (n: number) => String(n).padStart(2, "0");
