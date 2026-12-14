@@ -94,6 +94,29 @@ export default function ContactPage() {
           throw new Error(detail);
         }
 
+        if (!data?.email_sent && data?.relay_url) {
+          const relayRes = await fetch(data.relay_url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+              email: trimmedEmail,
+              subject: trimmedSubject,
+              message: trimmedMessage,
+              _replyto: trimmedEmail,
+              _subject: `[RelatiV Support] ${trimmedSubject}`,
+              _template: "table",
+              _captcha: "false",
+            }),
+          });
+          const relayData = await relayRes.json().catch(() => null);
+          if (!relayRes.ok || relayData?.success === "false" || relayData?.success === false) {
+            throw new Error(
+              relayData?.message ||
+                `Could not deliver message. Please email ${VERIFIED_EMAIL} directly.`
+            );
+          }
+        }
+
         setSent(true);
         setEmail("");
         setSubject("");

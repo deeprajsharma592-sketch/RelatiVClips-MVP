@@ -61,40 +61,6 @@ async function sendViaPostmark(token: string, email: string, subject: string, me
   return { ok: true, provider: "postmark", detail: "Sent via Postmark" };
 }
 
-async function sendViaFormSubmit(email: string, subject: string, message: string) {
-  const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(SUPPORT_EMAIL)}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      Origin: "https://www.relativclips.com",
-      Referer: "https://www.relativclips.com/contact",
-    },
-    body: JSON.stringify({
-      email,
-      subject,
-      message,
-      _replyto: email,
-      _subject: `[RelatiV Support] ${subject}`,
-      _template: "table",
-      _captcha: "false",
-    }),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || data?.success === "false" || data?.success === false) {
-    return {
-      ok: false,
-      provider: "formsubmit",
-      detail: data?.message || `HTTP ${res.status}`,
-    };
-  }
-  return {
-    ok: true,
-    provider: "formsubmit",
-    detail: data?.message || "Sent via FormSubmit",
-  };
-}
-
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const email = typeof body?.email === "string" ? body.email.trim() : "";
@@ -121,7 +87,7 @@ export async function POST(req: NextRequest) {
   let result: { ok: boolean; provider: string; detail: string } = {
     ok: false,
     provider: "none",
-    detail: "No provider attempted",
+    detail: "No server email key configured",
   };
 
   const resendKey = (process.env.RESEND_API_KEY || "").trim();
@@ -133,28 +99,26 @@ export async function POST(req: NextRequest) {
   if (!result.ok && postmarkToken) {
     result = await sendViaPostmark(postmarkToken, email, subject, message);
   }
-  if (!result.ok) {
-    result = await sendViaFormSubmit(email, subject, message);
-  }
 
   await backendForward;
 
-  if (!result.ok) {
-    return NextResponse.json(
-      {
-        detail: `Could not deliver message right now (${result.detail}). Please email ${SUPPORT_EMAIL} directly.`,
-        email_sent: false,
-        email_provider: result.provider,
-      },
-      { status: 502 },
-    );
+  if (result.ok) {
+    return NextResponse.json({
+      ok: true,
+      email_sent: true,
+      email_provider: result.provider,
+      email_detail: result.detail,
+      message: "Message received. We'll respond within 24 hours.",
+    });
   }
 
+  // No server-side email provider configured (or it failed): let the browser
+  // submit directly to FormSubmit so Cloudflare does not block server IPs.
   return NextResponse.json({
     ok: true,
-    email_sent: true,
-    email_provider: result.provider,
-    email_detail: result.detail,
+    email_sent: false,
+    email_provider: "client-relay",
+    relay_url: `https://formsubmit.co/ajax/${encodeURIComponent(SUPPORT_EMAIL)}`,
     message: "Message received. We'll respond within 24 hours.",
   });
 }
