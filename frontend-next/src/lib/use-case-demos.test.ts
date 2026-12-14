@@ -69,15 +69,27 @@ describe("use-case demo references", () => {
     expect(views[2].isPlaceholder).toBe(true);
   });
 
-  it("leaves uncurated pages on a safe placeholder path until they are filled", () => {
-    for (const slug of ["church", "ecommerce"] as const) {
+  it("publishes three real, unique clips on every other curated page", () => {
+    for (const slug of [
+      "media-entertainment",
+      "creators",
+      "livestreamers",
+      "advertisers",
+      "real-estate",
+      "agencies",
+      "church",
+      "marketers",
+      "ecommerce",
+    ] as const) {
       const useCase = getUseCase(slug);
       expect(useCase, slug).toBeDefined();
       if (!useCase) continue;
-      expect(
-        resolveUseCaseDemos(useCase.demos).every((demo) => demo.isPlaceholder),
-        slug,
-      ).toBe(true);
+
+      const views = resolveUseCaseDemos(useCase.demos);
+      expect(views, slug).toHaveLength(3);
+      expect(views.every((demo) => !demo.isPlaceholder), slug).toBe(true);
+      expect(new Set(views.map((demo) => demo.key)).size, slug).toBe(3);
+      expect(views.every((demo) => demo.clipCount > 0), slug).toBe(true);
     }
   });
 });
