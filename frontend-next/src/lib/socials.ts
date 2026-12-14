@@ -47,7 +47,7 @@ export interface ScheduledPost {
   scheduled_at: string;
   timezone_name?: string | null;
   privacy_status?: "public" | "unlisted" | "private";
-  status: "scheduled" | "publishing" | "published" | "failed" | "cancelled";
+  status: "scheduled" | "queued" | "publishing" | "partial" | "published" | "failed" | "cancelled";
   publish_results?: Record<string, { status: string; post_url?: string; error?: string }>;
   error_message?: string | null;
   published_at?: string | null;
@@ -111,9 +111,6 @@ export async function startSocialOAuth(platform: SocialPlatform): Promise<{ auth
   const res = await fetch(apiPath(`/api/v1/socials/oauth/${platform}/start`), {
     credentials: "include",
   });
-  if (platform === "youtube" && (res.status === 501 || res.status === 503)) {
-    throw new Error("YouTube connections are currently unavailable. Please try again later.");
-  }
   return parseJsonOrThrow<{ auth_url: string }>(res);
 }
 

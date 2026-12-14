@@ -452,7 +452,8 @@ class ScheduledPostModel(Base):
     caption: Mapped[str] = mapped_column(Text, default="")
     hashtags: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     platforms: Mapped[list] = mapped_column(JSON, default=list)  # ["youtube", "instagram"]
-    privacy_status: Mapped[str] = mapped_column(String(20), default="public")  # youtube: public, unlisted, private
+    target_accounts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    privacy_status: Mapped[str] = mapped_column(String(20), default="private")  # youtube: public, unlisted, private
     scheduled_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     timezone_name: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="scheduled", index=True)  # scheduled, publishing, published, failed, cancelled

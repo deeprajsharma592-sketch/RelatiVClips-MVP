@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import ipaddress
+import socket
 import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -658,6 +660,9 @@ async def publish_to_instagram(
                 if code == "ERROR":
                     raise ValueError("Instagram rejected or failed to process the video container.")
 
+        else:
+            raise ValueError("Instagram is still processing this video. Check the platform before retrying.")
+
         pub_resp = await client.post(
             f"{META_GRAPH_BASE}/{ig_id}/media_publish",
             params={"creation_id": creation_id, "access_token": token},
@@ -665,14 +670,102 @@ async def publish_to_instagram(
         if pub_resp.status_code != 200:
             raise ValueError(f"Instagram publish failed: {_extract_meta_error(pub_resp)}")
         media_id = pub_resp.json().get("id")
+        permalink = None
+        try:
+            details = await client.get(f"{META_GRAPH_BASE}/{media_id}",
+                                       params={"fields": "permalink", "access_token": token})
+            if details.is_success:
+                permalink = details.json().get("permalink")
+        except (httpx.HTTPError, ValueError):
+            pass  # The Reel is already live. A missing link must not cause a duplicate retry.
         return {
             "status": "published",
             "post_id": media_id,
-            "post_url": f"https://www.instagram.com/reel/{media_id}/",
+            "post_url": permalink,
         }
 
 
-async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: Dict[str, Any]) -> Dict[str, Any]:
+async def public_media_host(url: str) -> str:
+    """Check a custom media URL and return a public address for the HTTPS request."""
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+                or parsed.port not in (None, 443) or len(url) > 1000):
+            raise ValueError
+        addresses = await asyncio.wait_for(
+            asyncio.get_running_loop().getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM), 5
+        )
+        if not addresses or not all(ipaddress.ip_address(row[4][0]).is_global for row in addresses):
+            raise ValueError
+        return addresses[0][4][0]
+    except (ValueError, OSError, asyncio.TimeoutError) as exc:
+        raise ValueError("Choose a vault clip or enter a public HTTPS video URL.") from exc
+
+
+async def resolve_post_media(session: Any, user_id: str, clip_id: Optional[str],
+                             video_url: Optional[str], platforms: list[str]) -> str:
+    """Re-resolve owned media at dispatch so temporary vault links never go stale."""
+    from sqlalchemy import select
+    from ..database.models import ClipModel, TaskModel
+    from .clip_storage import resolve_clip_urls
+
+    if not clip_id:
+        url = (video_url or "").strip()
+        await public_media_host(url)
+        return url
+    clip = (await session.execute(
+        select(ClipModel).join(TaskModel).where(ClipModel.clip_id == clip_id, TaskModel.user_id == user_id)
+    )).scalar_one_or_none()
+    if not clip:
+        raise ValueError("This clip is unavailable in your vault. Select another clip.")
+    url, _ = resolve_clip_urls(clip.storage_key, clip.storage_url, None)
+    if url and url.startswith("https://"):
+        return url
+    if "instagram" in platforms:
+        raise ValueError("Instagram needs a publicly reachable HTTPS video. Choose a cloud clip.")
+    if clip.file_path and Path(clip.file_path).is_file():
+        return clip.file_path
+    raise ValueError("The video file is unavailable. Choose a different clip or a public HTTPS URL.")
+
+
+async def publish_next_due(session: Any) -> bool:
+    """Claim one post at a time. Concurrent workers skip rows already being claimed."""
+    from sqlalchemy import select
+    from ..database.models import ScheduledPostModel, SocialAccountModel
+
+    post = (await session.execute(
+        select(ScheduledPostModel).where(
+            ScheduledPostModel.status.in_(["queued", "scheduled"]),
+            ScheduledPostModel.scheduled_at <= utc_now_naive(),
+        ).order_by(ScheduledPostModel.scheduled_at).limit(1).with_for_update(skip_locked=True)
+    )).scalar_one_or_none()
+    if not post:
+        return False
+    automatic = post.status == "scheduled"
+    accounts = (await session.execute(
+        select(SocialAccountModel).where(
+            SocialAccountModel.user_id == post.user_id,
+            SocialAccountModel.platform.in_(post.platforms),
+        )
+    )).scalars().all()
+    post.status = "publishing"
+    post.updated_at = utc_now_naive()
+    post_id = post.id
+    await session.commit()
+    try:
+        await execute_scheduled_post(session, post, {a.platform: a for a in accounts}, automatic=automatic)
+    except Exception as exc:
+        await session.rollback()
+        logger.error("Publishing job %s interrupted (%s)", post_id, type(exc).__name__)
+        current = await session.get(ScheduledPostModel, post_id)
+        if current and current.status == "publishing":
+            current.status = "failed"
+            current.error_message = "Publishing was interrupted. Check your channels before retrying."
+            await session.commit()
+    return True
+
+
+async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: Dict[str, Any], *, automatic: bool = False) -> Dict[str, Any]:
     """Dispatch a scheduled post to its target connected platforms."""
     full_caption = post.caption or ""
     if post.hashtags:
@@ -683,17 +776,33 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
     errors: List[str] = []
     video_cache: Optional[bytes] = None
 
-    for platform in (post.platforms or []):
+    try:
+        source = await resolve_post_media(session, post.user_id, post.clip_id, post.video_url, post.platforms)
+    except ValueError as exc:
+        post.status = "failed"
+        post.error_message = str(exc)
+        post.publish_results = {}
+        await session.commit()
+        return {}
+
+    for platform in dict.fromkeys(post.platforms or []):
         acc = accounts_by_platform.get(platform)
         if not acc:
             results[platform] = {"status": "failed", "error": f"No connected {platform} account"}
             errors.append(f"{platform}: account not connected")
             continue
         try:
+            expected = (post.target_accounts or {}).get(platform)
+            if expected and expected != (acc.platform_account_id or acc.id):
+                raise ValueError("The linked account changed. Create a new post for the new account.")
+            if not acc.access_token:
+                raise ValueError("Reconnect the account to enable publishing.")
+            if automatic and not acc.auto_publish:
+                raise ValueError("Auto-post is off. Enable it before scheduling.")
             if platform == "youtube":
                 res = await publish_to_youtube(
                     acc,
-                    post.video_url or "",
+                    source,
                     post.title,
                     full_caption,
                     privacy_status=getattr(post, "privacy_status", "public") or "public",
@@ -701,12 +810,12 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
                 results["youtube"] = res
                 any_success = True
             elif platform == "instagram":
-                res = await publish_to_instagram(acc, post.video_url or "", full_caption)
+                res = await publish_to_instagram(acc, source, full_caption)
                 results["instagram"] = res
                 any_success = True
             elif platform in {"tiktok", "linkedin", "facebook"}:
                 if video_cache is None:
-                    video_cache = await _load_video_bytes(post.video_url or "")
+                    video_cache = await _load_video_bytes(source)
                 if platform == "tiktok":
                     res = await tiktok_connector.publish_video(
                         acc, video_cache, post.title, full_caption
@@ -725,16 +834,15 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
                 results[platform] = {"status": "failed", "error": f"Direct API publishing for {platform} not configured"}
                 errors.append(f"{platform}: unsupported")
         except Exception as exc:
-            results[platform] = {"status": "failed", "error": str(exc)}
-            errors.append(f"{platform}: {exc}")
+            from .social_platforms.base import SocialPlatformError
+            message = str(exc) if isinstance(exc, (ValueError, SocialPlatformError)) else "Upload interrupted. Check the platform before retrying."
+            results[platform] = {"status": "failed", "error": message}
+            errors.append(f"{platform}: {message}")
 
     post.publish_results = results
     post.error_message = "; ".join(errors) if errors else None
-    if any_success and not errors:
-        post.status = "published"
-        post.published_at = utc_now_naive()
-    elif any_success:
-        post.status = "published"
+    if any_success:
+        post.status = "partial" if errors else "published"
         post.published_at = utc_now_naive()
     else:
         post.status = "failed"
@@ -746,15 +854,19 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
 async def _load_video_bytes(video_source: str) -> bytes:
     if not video_source:
         raise ValueError("A video URL or clip file is required to publish.")
-    local_path = Path(video_source)
-    if local_path.exists() and local_path.is_file():
-        return local_path.read_bytes()
-    if video_source.startswith(("http://", "https://")):
-        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
-            resp = await client.get(video_source)
-            if resp.status_code != 200:
-                raise ValueError(f"Could not download clip video from URL (HTTP {resp.status_code}).")
+    if video_source.startswith("https://"):
+        # Pin the checked IP while retaining the original TLS and HTTP hostname.
+        address = await public_media_host(video_source)
+        url = httpx.URL(video_source)
+        async with httpx.AsyncClient(timeout=60.0, trust_env=False) as client:
+            resp = await client.get(url.copy_with(host=address), headers={"Host": url.host},
+                                    extensions={"sni_hostname": url.host})
+            if resp.status_code != 200 or resp.headers.get("content-type", "").startswith("text/"):
+                raise ValueError(f"Could not download the video (HTTP {resp.status_code}). Use a direct MP4 link.")
             return resp.content
+    local_path = Path(video_source)
+    if local_path.is_file():
+        return await asyncio.to_thread(local_path.read_bytes)
     raise ValueError("Video source is neither an existing local file nor a valid HTTP(S) URL.")
 
 

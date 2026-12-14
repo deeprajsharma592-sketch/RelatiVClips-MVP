@@ -40,7 +40,7 @@ from ..services.social_publishing import (
     _meta_oauth_creds,
     build_google_oauth_url,
     build_meta_oauth_url,
-    execute_scheduled_post,
+    resolve_post_media,
     fetch_instagram_account_info,
     fetch_instagram_analytics,
     fetch_youtube_analytics,
@@ -578,73 +578,74 @@ async def list_scheduled_posts(
     }
 
 
+def _future_time(value: Optional[str]) -> datetime:
+    try:
+        dt = datetime.fromisoformat((value or "").replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            raise ValueError
+        result = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    except ValueError as exc:
+        raise HTTPException(400, "Select a date and time with a timezone.") from exc
+    if result <= utc_now_naive():
+        raise HTTPException(400, "Select a future time or choose Publish now.")
+    return result
+
+
+async def _check_targets(session: AsyncSession, user_id: str, platforms: List[str], *,
+                         automatic: bool) -> Dict[str, str]:
+    targets = list(dict.fromkeys(p.lower().strip() for p in platforms))
+    if not targets or not set(targets).issubset(LIVE_PLATFORMS):
+        raise HTTPException(400, "Select at least one supported platform.")
+    rows = (await session.execute(select(SocialAccountModel).where(
+        SocialAccountModel.user_id == user_id, SocialAccountModel.platform.in_(targets)
+    ))).scalars().all()
+    accounts = {row.platform: row for row in rows}
+    for target in targets:
+        account = accounts.get(target)
+        if not account or not account.access_token:
+            raise HTTPException(400, f"Connect {target.title()} with publishing access first.")
+        if automatic and not account.auto_publish:
+            raise HTTPException(400, f"Turn on Auto-post for {target.title()} before scheduling.")
+    return {p: accounts[p].platform_account_id or accounts[p].id for p in targets}
+
+
 @router.post("/schedule")
 async def create_scheduled_post(
     req: SchedulePostRequest,
     user: UserModel = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Dict[str, Any]:
-    platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in LIVE_PLATFORMS]
-    if not platforms:
-        raise HTTPException(status_code=400, detail="Select at least one target platform.")
+    if not req.title.strip():
+        raise HTTPException(400, "Enter a post title.")
+    scheduled_naive = utc_now_naive() if req.publish_now else _future_time(req.scheduled_at)
+    targets = await _check_targets(session, user.id, req.platforms, automatic=not req.publish_now)
+    platforms = list(targets)
+    try:
+        await resolve_post_media(session, user.id, req.clip_id, req.video_url, platforms)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
-    connected = (
-        await session.execute(
-            select(SocialAccountModel).where(
-                SocialAccountModel.user_id == user.id,
-                SocialAccountModel.platform.in_(platforms),
-            )
-        )
-    ).scalars().all()
-    accounts_by_platform = {a.platform: a for a in connected}
-
-    missing = [p for p in platforms if p not in accounts_by_platform]
-    if missing:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Connect your {', '.join(m.title() for m in missing)} account before scheduling.",
-        )
-
-    no_oauth = [p for p in platforms if not accounts_by_platform[p].access_token]
-    if req.publish_now and no_oauth:
-        raise HTTPException(
-            status_code=400,
-            detail=f"{', '.join(p.title() for p in no_oauth)} requires an OAuth access token to publish videos.",
-        )
-
-    privacy_status = (req.privacy_status or "public").strip().lower()
+    privacy_status = (req.privacy_status or "private").strip().lower()
     if privacy_status not in {"public", "unlisted", "private"}:
         raise HTTPException(status_code=400, detail="privacy_status must be public, unlisted, or private.")
-
-    if req.scheduled_at:
-        try:
-            dt = datetime.fromisoformat(req.scheduled_at.replace("Z", "+00:00"))
-            scheduled_naive = dt.astimezone(timezone.utc).replace(tzinfo=None)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid scheduled_at ISO timestamp") from exc
-    else:
-        scheduled_naive = utc_now_naive()
 
     post = ScheduledPostModel(
         user_id=user.id,
         clip_id=req.clip_id,
-        video_url=req.video_url,
+        video_url=None if req.clip_id else (req.video_url or "").strip(),
         title=req.title.strip(),
         caption=req.caption.strip(),
         hashtags=(req.hashtags or "").strip() or None,
         platforms=platforms,
+        target_accounts=targets,
         privacy_status=privacy_status,
         scheduled_at=scheduled_naive,
         timezone_name=req.timezone_name,
-        status="publishing" if req.publish_now else "scheduled",
+        status="queued" if req.publish_now else "scheduled",
     )
     session.add(post)
     await session.commit()
     await session.refresh(post)
-
-    if req.publish_now:
-        await execute_scheduled_post(session, post, accounts_by_platform)
-        await session.refresh(post)
 
     return {
         "success": True,
@@ -664,33 +665,44 @@ async def update_scheduled_post(
             select(ScheduledPostModel).where(
                 ScheduledPostModel.id == post_id,
                 ScheduledPostModel.user_id == user.id,
-            )
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Scheduled post not found")
 
+    if post.status not in {"scheduled", "failed", "cancelled"}:
+        raise HTTPException(409, "This post has already been submitted.")
     if req.title is not None:
+        if not req.title.strip() or len(req.title) > 200:
+            raise HTTPException(400, "Enter a title of up to 200 characters.")
         post.title = req.title.strip()
     if req.caption is not None:
         post.caption = req.caption.strip()
     if req.hashtags is not None:
         post.hashtags = req.hashtags.strip() or None
-    if req.platforms is not None:
-        post.platforms = [p.lower().strip() for p in req.platforms if p.lower().strip() in LIVE_PLATFORMS]
+    if req.platforms is not None or req.scheduled_at is not None or req.status == "scheduled":
+        targets = await _check_targets(
+            session, user.id, req.platforms if req.platforms is not None else post.platforms, automatic=True
+        )
+        if req.platforms is None and post.target_accounts and targets != post.target_accounts:
+            raise HTTPException(409, "The connected account has changed. Create a new post.")
+        post.platforms = list(targets)
+        post.target_accounts = targets
     if req.privacy_status is not None:
         privacy_status = req.privacy_status.strip().lower()
         if privacy_status not in {"public", "unlisted", "private"}:
             raise HTTPException(status_code=400, detail="privacy_status must be public, unlisted, or private.")
         post.privacy_status = privacy_status
     if req.scheduled_at is not None:
-        try:
-            dt = datetime.fromisoformat(req.scheduled_at.replace("Z", "+00:00"))
-            post.scheduled_at = dt.astimezone(timezone.utc).replace(tzinfo=None)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Invalid scheduled_at timestamp") from exc
-    if req.status is not None and req.status in {"scheduled", "cancelled"}:
-        post.status = req.status
+        post.scheduled_at = _future_time(req.scheduled_at)
+        post.status = "scheduled"
+        post.error_message = None
+        post.publish_results = {}
+    if req.status == "scheduled" and post.status != "scheduled":
+        raise HTTPException(400, "Choose a new date and time to reschedule.")
+    if req.status == "cancelled":
+        post.status = "cancelled"
     post.updated_at = utc_now_naive()
     await session.commit()
     await session.refresh(post)
@@ -708,25 +720,23 @@ async def publish_scheduled_post_now(
             select(ScheduledPostModel).where(
                 ScheduledPostModel.id == post_id,
                 ScheduledPostModel.user_id == user.id,
-            )
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Scheduled post not found")
 
-    connected = (
-        await session.execute(
-            select(SocialAccountModel).where(
-                SocialAccountModel.user_id == user.id,
-                SocialAccountModel.platform.in_(post.platforms or []),
-            )
-        )
-    ).scalars().all()
-    accounts_by_platform = {a.platform: a for a in connected}
-
-    post.status = "publishing"
+    if post.status not in {"scheduled", "failed"}:
+        raise HTTPException(409, "This post has already been submitted or cancelled.")
+    targets = await _check_targets(session, user.id, post.platforms, automatic=False)
+    if post.target_accounts and targets != post.target_accounts:
+        raise HTTPException(409, "The connected account has changed. Create a new post.")
+    post.target_accounts = targets
+    post.status = "queued"
+    post.scheduled_at = utc_now_naive()
+    post.error_message = None
+    post.publish_results = {}
     await session.commit()
-    await execute_scheduled_post(session, post, accounts_by_platform)
     await session.refresh(post)
     return {"success": True, "post": _serialize_post(post)}
 
@@ -742,11 +752,13 @@ async def delete_scheduled_post(
             select(ScheduledPostModel).where(
                 ScheduledPostModel.id == post_id,
                 ScheduledPostModel.user_id == user.id,
-            )
+            ).with_for_update()
         )
     ).scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Scheduled post not found")
+    if post.status in {"queued", "publishing"}:
+        raise HTTPException(409, "Publishing is already in progress.")
     await session.delete(post)
     await session.commit()
     return {"success": True, "message": "Scheduled post removed"}
@@ -923,6 +935,12 @@ async def _upsert_social_account(
         **extra,
     }
     if existing:
+        if info.get("platform_account_id") and info["platform_account_id"] != existing.platform_account_id:
+            # A different channel must never inherit the previous channel's grant.
+            existing.access_token = existing.refresh_token = existing.api_key = None
+            existing.expires_at = None
+            existing.extra_metadata = {}
+            existing.avatar_url = existing.followers_text = None
         existing.platform_account_id = info.get("platform_account_id") or existing.platform_account_id
         existing.account_name = info.get("account_name") or existing.account_name
         existing.account_handle = info.get("account_handle") or existing.account_handle

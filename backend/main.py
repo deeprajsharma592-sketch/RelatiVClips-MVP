@@ -123,42 +123,18 @@ async def lifespan(app: FastAPI):
     start_cleanup_scheduler()
 
     async def _social_publish_loop():
-        from sqlalchemy import select
-        from .database.models import ScheduledPostModel, SocialAccountModel
         from .database.session import async_session
-        from .services.social_publishing import execute_scheduled_post, utc_now_naive
+        from .services.social_publishing import publish_next_due
         while True:
-            await asyncio.sleep(60)
             try:
                 async with async_session() as session:
-                    due = (
-                        await session.execute(
-                            select(ScheduledPostModel).where(
-                                ScheduledPostModel.status == "scheduled",
-                                ScheduledPostModel.scheduled_at <= utc_now_naive(),
-                            )
-                        )
-                    ).scalars().all()
-                    for post in due:
-                        post.status = "publishing"
-                        await session.commit()
-                        accs = (
-                            await session.execute(
-                                select(SocialAccountModel).where(
-                                    SocialAccountModel.user_id == post.user_id,
-                                    SocialAccountModel.platform.in_(post.platforms or []),
-                                )
-                            )
-                        ).scalars().all()
-                        await execute_scheduled_post(session, post, {a.platform: a for a in accs})
+                    if await publish_next_due(session):
+                        continue
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                print(f"[SocialScheduler] Tick error: {exc}")
-                try:
-                    await session.rollback()
-                except Exception:
-                    pass
+                print(f"[SocialScheduler] Tick error: {type(exc).__name__}")
+            await asyncio.sleep(5)
 
     social_scheduler_task = asyncio.create_task(_social_publish_loop())
 

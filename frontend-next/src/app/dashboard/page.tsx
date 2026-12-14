@@ -106,17 +106,18 @@ function DashboardContent() {
     title: string;
     videoUrl: string;
     thumb: string;
+    compose?: boolean;
   } | null>(null);
 
   // "Clip is taken" → fly the thumbnail toward the calendar, then open the
   // calendar in placement mode where any date + time can be picked.
-  const startScheduling = (clip: Clip) => {
+  const startScheduling = (clip: Clip, compose = false) => {
     const id = clip.clip_id || `${clip.task_id || "clip"}`;
     const card = document.querySelector(`[data-clip-card="${CSS.escape(id)}"]`);
     const rect = card?.getBoundingClientRect();
     const thumb =
       clip.thumbnail_url || (clip.clip_id ? apiPath(`/thumbnail/${clip.clip_id}`) : "");
-    if (rect) {
+    if (rect && !compose && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const img = document.createElement("img");
       img.src = thumb;
       img.alt = "";
@@ -137,6 +138,7 @@ function DashboardContent() {
       anim.onfinish = () => img.remove();
     }
     setSchedulingClip({
+      compose,
       id,
       title: clip.viral_title || clip.caption || "Untitled clip",
       videoUrl: getClipCloudUrl(clip) || clip.download_url || "",
@@ -171,25 +173,39 @@ function DashboardContent() {
     return () => window.clearTimeout(timer);
   }, [paymentSucceeded, refreshUser]);
 
+  // Keep only a user-scoped clip ID across provider redirects.
+  const draftKey = `relativ:publish-clip:${user?.id}`;
+  const returningFromConnect = Boolean(user?.id && searchParams.get("connected"));
   useEffect(() => {
     let active = true;
     setProjects(getStoredProjects());
     void syncVaultProjects().then(async (synced) => {
       if (!active) return;
       setProjects(synced);
+      const id = returningFromConnect && sessionStorage.getItem(draftKey);
+      const clip = id && synced.flatMap(project => project.clips || []).find(item => item.clip_id === id);
+      if (id && clip) {
+        sessionStorage.removeItem(draftKey);
+        setSchedulingClip({
+          id, compose: true, title: clip.viral_title || clip.caption || "Untitled clip",
+          videoUrl: getClipCloudUrl(clip) || "", thumb: clip.thumbnail_url || "",
+        });
+        setActiveTab("calendar");
+      }
       const updated = await resolveYouTubeVideoTitles();
       if (active && updated) setProjects(getStoredProjects());
     });
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [draftKey, returningFromConnect]);
 
   const refreshProjects = () => setProjects(getStoredProjects());
 
   // Handle incoming taskId or url from VideoIntake redirect
   useEffect(() => {
     if (!taskIdParam && !urlParam) {
+      if (tabParam === "socials" || tabParam === "calendar") return;
       let cancelled = false;
       void (async () => {
         // Verify with backend first so stale localStorage never locks UI,
@@ -410,7 +426,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [router, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam]);
+  }, [router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam]);
 
   // Elapsed timer when generation is active
   useEffect(() => {
@@ -477,6 +493,7 @@ function DashboardContent() {
   };
 
   const renderProjectClips = (project: StoredProject, showEditAction = false, totalClips?: number | null) => {
+    const firstPublishable = project.clips?.find(clip => clip.clip_id);
     const readyCount = project.clips?.length || 0;
     const totalCount = Math.max(readyCount, totalClips || 0);
     const placeholderCount = Math.max(0, totalCount - readyCount);
@@ -497,7 +514,8 @@ function DashboardContent() {
 
         <div className="flex items-center gap-2.5">
           <button
-            onClick={() => setActiveTab("socials")}
+            disabled={!firstPublishable}
+            onClick={() => firstPublishable && startScheduling(firstPublishable, true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5" />
@@ -729,15 +747,23 @@ function DashboardContent() {
           {/* TAB 7: CALENDAR */}
           {activeTab === "calendar" && (
             <CalendarView
-              onOpenSocials={() => setActiveTab("socials")}
+              onOpenSocials={(clip) => {
+                if (clip) {
+                  setSchedulingClip({ ...clip, thumb: clip.thumb || "", compose: true });
+                  sessionStorage.setItem(draftKey, clip.id);
+                } else {
+                  sessionStorage.removeItem(draftKey);
+                }
+                setActiveTab("socials");
+              }}
               pendingClip={schedulingClip}
-              onPlacementDone={() => setSchedulingClip(null)}
+              onPlacementDone={() => { setSchedulingClip(null); sessionStorage.removeItem(draftKey); }}
               availableClips={projects.flatMap((p) =>
-                (p.clips || []).map((c, idx) => ({
-                  id: c.clip_id || `${p.id}-${idx}`,
+                (p.clips || []).filter(c => c.clip_id).map((c, idx) => ({
+                  id: c.clip_id!,
                   title: c.viral_title || c.caption || `${p.title} #${idx + 1}`,
                   videoUrl: getClipCloudUrl(c) || c.download_url || "",
-                  thumb: c.thumbnail_url || (c.clip_id ? `/thumbnail/${c.clip_id}` : ""),
+                  thumb: c.thumbnail_url || (c.clip_id ? apiPath(`/thumbnail/${c.clip_id}`) : ""),
                 }))
               )}
             />
@@ -825,7 +851,7 @@ function ClipCard({
     icon: React.ComponentType<{ className?: string }>;
     run: () => void;
   }> = [
-    { label: "Schedule clip", icon: Calendar, run: onSchedule },
+    ...(clip.clip_id ? [{ label: "Schedule clip", icon: Calendar, run: onSchedule }] : []),
     { label: "Download clip", icon: Download, run: onRequestDownload },
     ...(onEdit ? [{ label: "Edit clip", icon: Pencil, run: onEdit }] : []),
     ...(onCopyFormat ? [{ label: "Copy format", badge: "Next step", icon: Sparkles, run: onCopyFormat }] : []),

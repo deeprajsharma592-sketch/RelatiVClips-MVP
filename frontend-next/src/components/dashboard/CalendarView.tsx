@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -60,10 +59,15 @@ export interface CalendarClipOption {
 }
 
 export interface PendingScheduleClip {
+  compose?: boolean;
   id: string;
   title: string;
   videoUrl: string;
   thumb?: string;
+}
+
+function nextSlot() {
+  return new Date(Date.now() + 30 * 60000);
 }
 
 function toLocalDateInput(d: Date): string {
@@ -79,7 +83,7 @@ export default function CalendarView({
   pendingClip = null,
   onPlacementDone,
 }: {
-  onOpenSocials: () => void;
+  onOpenSocials: (clip?: CalendarClipOption) => void;
   availableClips?: CalendarClipOption[];
   pendingClip?: PendingScheduleClip | null;
   onPlacementDone?: () => void;
@@ -92,20 +96,20 @@ export default function CalendarView({
 
   // Placement mode: a clip was "taken" from the vault and is being carried
   // to a date on this calendar. Picking a day opens the setup popup.
-  const [placing, setPlacing] = useState(false);
+  const [placing, setPlacing] = useState(Boolean(pendingClip));
   const [justPlacedKey, setJustPlacedKey] = useState<string | null>(null);
 
   // Schedule modal state
-  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
-  const [selectedClipId, setSelectedClipId] = useState<string>("");
+  const [isScheduleOpen, setIsScheduleOpen] = useState(Boolean(pendingClip?.compose));
+  const [selectedClipId, setSelectedClipId] = useState<string>(pendingClip?.id || "");
   const [videoUrl, setVideoUrl] = useState("");
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(pendingClip?.title || "");
   const [caption, setCaption] = useState("");
   const [hashtags, setHashtags] = useState("#shorts #reels");
   const [privacyStatus, setPrivacyStatus] = useState<"public" | "unlisted" | "private">("private");
   const [targetPlatforms, setTargetPlatforms] = useState<SocialPlatform[]>([]);
-  const [scheduleDate, setScheduleDate] = useState(() => toLocalDateInput(new Date()));
-  const [scheduleTime, setScheduleTime] = useState("18:30");
+  const [scheduleDate, setScheduleDate] = useState(() => toLocalDateInput(nextSlot()));
+  const [scheduleTime, setScheduleTime] = useState(() => nextSlot().toTimeString().slice(0, 5));
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -115,44 +119,56 @@ export default function CalendarView({
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [postBusy, setPostBusy] = useState(false);
 
-  // YouTube Auto-Upload modal state
+  const [notice, setNotice] = useState("");
+  const [postError, setPostError] = useState("");
+  const openSocials = () => onOpenSocials(availableClips.find(c => c.id === selectedClipId) || pendingClip || undefined);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [accRes, schedRes] = await Promise.all([
-        fetchSocialAccounts(),
-        fetchScheduledPosts(),
-      ]);
-      const accList = accRes.accounts || [];
-      setAccounts(accList);
-      setPosts(schedRes.posts || []);
-      setTargetPlatforms(
-        accList
-          .map((a) => a.platform)
-          .filter((p): p is SocialPlatform => CALENDAR_PLATFORMS.has(p)),
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load calendar.");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    let cancelled = false;
+    async function loadData() {
+      try {
+        const [accRes, schedRes] = await Promise.allSettled([fetchSocialAccounts(), fetchScheduledPosts()]);
+        if (cancelled) return;
+        if (accRes.status === "fulfilled") {
+          const list = accRes.value.accounts || [];
+          setAccounts(list);
+          const allowed = list.filter(a => a.can_publish && CALENDAR_PLATFORMS.has(a.platform));
+          setTargetPlatforms(allowed.length === 1 ? [allowed[0].platform] : []);
+        }
+        if (schedRes.status === "fulfilled") setPosts(schedRes.value.posts || []);
+        if (accRes.status === "rejected") throw accRes.reason;
+        if (schedRes.status === "rejected") throw schedRes.reason;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load calendar.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
+    void loadData();
+    return () => { cancelled = true; };
   }, []);
 
+  // Watch queued uploads and upcoming posts without resetting the open composer.
   useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  // Clip handoff from the vault: preselect it and enter placement mode.
-  useEffect(() => {
-    if (!pendingClip) return;
-    setSelectedClipId(pendingClip.id);
-    setVideoUrl(pendingClip.videoUrl);
-    setTitle(pendingClip.title);
-    setPlacing(true);
-    setIsScheduleOpen(false);
-  }, [pendingClip]);
+    const busy = posts.some(p => p.status === "queued" || p.status === "publishing");
+    if (!busy && !posts.some(p => p.status === "scheduled")) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await fetchScheduledPosts();
+        if (cancelled) return;
+        setError(null);
+        setPosts(result.posts);
+        setActivePost(current => current && (result.posts.find(p => p.id === current.id) || null));
+      } catch {
+        if (!cancelled) {
+          setError("Could not refresh publishing status. Retrying…");
+          setPosts(prev => [...prev]);
+        }
+      }
+    }, busy ? 4000 : 30000);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [posts]);
 
   const cells = useMemo(() => {
     const year = cursor.getFullYear(),
@@ -178,24 +194,27 @@ export default function CalendarView({
     return map;
   }, [posts]);
 
-  const anyConnected = accounts.length > 0;
+  const anyConnected = accounts.some(a => a.can_publish);
+  const paused = accounts.filter(a => targetPlatforms.includes(a.platform) && !a.auto_publish);
 
   const move = (amount: number) =>
     setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + amount, 1));
   const today = new Date();
 
   const openScheduleModal = (day?: Date) => {
-    setScheduleDate(toLocalDateInput(day || new Date()));
-    setScheduleTime("18:30");
+    const soon = nextSlot();
+    const date = day || soon;
+    setScheduleDate(toLocalDateInput(date));
+    setScheduleTime(toLocalDateInput(date) === toLocalDateInput(soon) ? soon.toTimeString().slice(0, 5) : "18:30");
     setPrivacyStatus("private");
     setModalError(null);
     if (pendingClip) {
       setSelectedClipId(pendingClip.id);
-      setVideoUrl(pendingClip.videoUrl);
+      setVideoUrl("");
       if (!title) setTitle(pendingClip.title);
     } else if (availableClips.length > 0 && !selectedClipId) {
       setSelectedClipId(availableClips[0].id);
-      setVideoUrl(availableClips[0].videoUrl);
+      setVideoUrl("");
       if (!title) setTitle(availableClips[0].title);
     }
     setIsScheduleOpen(true);
@@ -211,8 +230,11 @@ export default function CalendarView({
     setSelectedClipId(clipId);
     const found = availableClips.find((c) => c.id === clipId);
     if (found) {
-      setVideoUrl(found.videoUrl);
-      if (!title.trim()) setTitle(found.title);
+      setVideoUrl("");
+      setTitle(found.title);
+    } else {
+      setVideoUrl("");
+      setTitle("");
     }
   };
 
@@ -226,27 +248,44 @@ export default function CalendarView({
       setModalError("Select at least one connected platform.");
       return;
     }
-    const iso = new Date(`${scheduleDate}T${scheduleTime}:00`).toISOString();
+    if (!selectedClipId && !/^https:\/\//i.test(videoUrl.trim())) {
+      setModalError("Select a clip or enter a public HTTPS video URL.");
+      return;
+    }
+    const when = new Date(`${scheduleDate}T${scheduleTime}:00`);
+    if (!publishNow && !(when.getTime() > new Date().getTime())) {
+      setModalError("Select a future time or choose Publish now.");
+      return;
+    }
+    if (!publishNow && paused.length) {
+      setModalError("Enable Auto-post in Social accounts for the selected channels or choose Publish now.");
+      return;
+    }
     setSaving(true);
     try {
       const res = await createScheduledPost({
         clip_id: selectedClipId || undefined,
-        video_url: videoUrl.trim() || undefined,
+        video_url: selectedClipId ? undefined : videoUrl.trim(),
         title: title.trim(),
         caption: caption.trim(),
         hashtags: hashtags.trim() || undefined,
         platforms: targetPlatforms,
-        scheduled_at: iso,
+        scheduled_at: publishNow ? undefined : when.toISOString(),
         timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
         privacy_status: targetPlatforms.includes("youtube") ? privacyStatus : undefined,
         publish_now: publishNow,
       });
       setPosts((prev) => [...prev, res.post]);
+      setCursor(new Date(res.post.scheduled_at));
+      setNotice(publishNow ? "" : "Post scheduled for " + new Date(res.post.scheduled_at).toLocaleString());
+      if (publishNow) openPostDetail(res.post);
+      setSelectedClipId("");
+      setVideoUrl("");
       setIsScheduleOpen(false);
       setTitle("");
       setCaption("");
       if (placing) {
-        setJustPlacedKey(toLocalDateInput(new Date(`${scheduleDate}T${scheduleTime}:00`)));
+        setJustPlacedKey(toLocalDateInput(new Date(res.post.scheduled_at)));
         setPlacing(false);
         onPlacementDone?.();
         window.setTimeout(() => setJustPlacedKey(null), 2600);
@@ -259,6 +298,7 @@ export default function CalendarView({
   };
 
   const openPostDetail = (post: ScheduledPost) => {
+    setPostError("");
     setActivePost(post);
     const dt = new Date(post.scheduled_at);
     setRescheduleDate(toLocalDateInput(dt));
@@ -269,14 +309,18 @@ export default function CalendarView({
 
   const handleReschedule = async () => {
     if (!activePost) return;
+    setPostError("");
     setPostBusy(true);
     try {
-      const iso = new Date(`${rescheduleDate}T${rescheduleTime}:00`).toISOString();
+      const date = new Date(`${rescheduleDate}T${rescheduleTime}:00`);
+      if (!(date > new Date())) throw new Error("Choose a future date and time.");
+      const iso = date.toISOString();
       const res = await updateScheduledPost(activePost.id, { scheduled_at: iso });
       setPosts((prev) => prev.map((p) => (p.id === activePost.id ? res.post : p)));
+      setCursor(new Date(res.post.scheduled_at));
       setActivePost(res.post);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reschedule post.");
+      setPostError(err instanceof Error ? err.message : "Could not reschedule post.");
     } finally {
       setPostBusy(false);
     }
@@ -284,13 +328,15 @@ export default function CalendarView({
 
   const handlePublishNow = async () => {
     if (!activePost) return;
+    setPostError("");
     setPostBusy(true);
     try {
       const res = await publishScheduledPostNow(activePost.id);
       setPosts((prev) => prev.map((p) => (p.id === activePost.id ? res.post : p)));
+      setCursor(new Date(res.post.scheduled_at));
       setActivePost(res.post);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Publish failed.");
+      setPostError(err instanceof Error ? err.message : "Publish failed.");
     } finally {
       setPostBusy(false);
     }
@@ -298,13 +344,14 @@ export default function CalendarView({
 
   const handleDeletePost = async () => {
     if (!activePost) return;
+    setPostError("");
     setPostBusy(true);
     try {
       await deleteScheduledPost(activePost.id);
       setPosts((prev) => prev.filter((p) => p.id !== activePost.id));
       setActivePost(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed.");
+      setPostError(err instanceof Error ? err.message : "Delete failed.");
     } finally {
       setPostBusy(false);
     }
@@ -326,7 +373,7 @@ export default function CalendarView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onOpenSocials}
+            onClick={openSocials}
             className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
           >
             <span
@@ -347,7 +394,7 @@ export default function CalendarView({
       </div>
 
       {/* Prompt when no account is connected */}
-      {!loading && !anyConnected && (
+      {!loading && !anyConnected && !isScheduleOpen && (
         <div className="flex flex-col gap-3 rounded-xl border border-[#2546D8]/20 bg-[#F5F7FF] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5 text-xs font-medium text-[#2546D8]">
             <span className="h-2 w-2 rounded-full bg-[#2546D8]" />
@@ -357,7 +404,7 @@ export default function CalendarView({
           </div>
           <button
             type="button"
-            onClick={onOpenSocials}
+            onClick={openSocials}
             className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
           >
             Connect an account
@@ -365,24 +412,7 @@ export default function CalendarView({
         </div>
       )}
 
-      {/* Prompt if neither YouTube nor Instagram is connected */}
-      {!loading && !anyConnected && (
-        <div className="flex flex-col gap-3 rounded-xl border border-amber-600/25 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5 text-xs font-medium text-amber-900">
-            <AlertCircle size={15} className="shrink-0 text-amber-600" />
-            <span>
-              Connect your YouTube or Instagram API account first to schedule and publish posts directly from the calendar.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenSocials}
-            className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
-          >
-            Connect accounts
-          </button>
-        </div>
-      )}
+      {notice && <p role="status" className="text-sm text-emerald-800">{notice}</p>}
 
       {error && (
         <div className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
@@ -495,7 +525,7 @@ export default function CalendarView({
                 </div>
 
                 <div className="mt-1.5 space-y-1">
-                  {dayPosts.slice(0, 3).map((post) => {
+                  {dayPosts.map((post) => {
                     const timeStr = new Date(post.scheduled_at).toLocaleTimeString([], {
                       hour: "2-digit",
                       minute: "2-digit",
@@ -529,11 +559,6 @@ export default function CalendarView({
                       </button>
                     );
                   })}
-                  {dayPosts.length > 3 && (
-                    <div className="px-1 text-[10px] text-[#666E7D]">
-                      +{dayPosts.length - 3} more
-                    </div>
-                  )}
                 </div>
               </div>
             );
@@ -552,7 +577,7 @@ export default function CalendarView({
           <div className="w-full max-w-lg rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#141519]/10 pb-3.5">
               <h3 className="text-sm font-semibold text-[#141519]">
-                {placing ? "Set up your clip" : "Schedule post"}
+                {placing ? "Publish or schedule clip" : "Schedule post"}
               </h3>
               <button
                 type="button"
@@ -570,6 +595,16 @@ export default function CalendarView({
             </div>
 
             <div className="mt-4 space-y-4">
+              {loading ? <p role="status">Loading social accounts…</p> : (
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span>{anyConnected ? "Choose where to publish." : "Connect an account with publishing access first."}</span>
+                  <button type="button" onClick={openSocials} className="shrink-0 font-semibold text-[#2546D8] cursor-pointer">
+                    {anyConnected ? "Manage accounts" : "Connect an account"}
+                  </button>
+                </div>
+              )}
+              {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+              {paused.length > 0 && <p className="text-xs text-amber-800">Auto-post is off for {paused.map(a => a.handle).join(", ")}. Enable it in Social accounts to schedule, or publish now.</p>}
               {/* Target platforms */}
               <div>
                 <label className="mb-1.5 block text-[11px] font-medium text-[#4B5260]">
@@ -583,10 +618,11 @@ export default function CalendarView({
                       <button
                         key={option.id}
                         type="button"
-                        disabled={!account}
+                        disabled={!account?.can_publish}
+                        aria-pressed={selected}
                         onClick={() => togglePlatform(option.id)}
                         className={`flex items-center justify-between rounded-lg border p-2.5 text-left text-xs transition ${
-                          !account
+                          !account?.can_publish
                             ? "border-[#141519]/[0.07] bg-[#FAF8F3] text-[#A8AEB9] cursor-not-allowed"
                             : selected
                               ? "border-[#2546D8] bg-[#F5F7FF] text-[#141519] ring-1 ring-[#2546D8]/20 cursor-pointer"
@@ -602,7 +638,7 @@ export default function CalendarView({
                           <div className="min-w-0">
                             <div className="font-medium truncate">{option.label}</div>
                             <div className="text-[10px] text-[#666E7D] truncate">
-                              {account ? account.handle : "Not connected"}
+                              {account ? account.can_publish ? account.handle : "Reconnect to publish" : "Not connected"}
                             </div>
                           </div>
                         </div>
@@ -621,6 +657,7 @@ export default function CalendarView({
                     YouTube visibility
                   </label>
                   <select
+                    aria-label="YouTube visibility"
                     value={privacyStatus}
                     onChange={(e) =>
                       setPrivacyStatus(e.target.value as "public" | "unlisted" | "private")
@@ -644,6 +681,7 @@ export default function CalendarView({
                     Select generated clip
                   </label>
                   <select
+                    aria-label="Select generated clip"
                     value={selectedClipId}
                     onChange={(e) => handleClipSelect(e.target.value)}
                     className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
@@ -658,22 +696,24 @@ export default function CalendarView({
                 </div>
               )}
 
-              <div>
-                <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                  Video URL (MP4 / public clip URL)
-                </label>
-                <div className="relative">
-                  <Film size={13} className="absolute left-3 top-2.5 text-[#8A919E]" />
-                  <input
-                    type="text"
-                    value={videoUrl}
-                    onChange={(e) => setVideoUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white pl-8 pr-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
-                  />
+              {!selectedClipId && (
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                    Video URL (MP4 / public clip URL)
+                  </label>
+                  <div className="relative">
+                    <Film size={13} className="absolute left-3 top-2.5 text-[#8A919E]" />
+                    <input
+                      type="text"
+                      value={videoUrl}
+                      onChange={(e) => setVideoUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="h-9 w-full rounded-md border border-[#141519]/12 bg-white pl-8 pr-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
 
+              )}
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                   Title
@@ -681,7 +721,7 @@ export default function CalendarView({
                 <input
                   type="text"
                   value={title}
-                  autoFocus={placing}
+                  maxLength={200}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Clip title for YouTube Shorts..."
                   className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
@@ -708,6 +748,7 @@ export default function CalendarView({
                   </label>
                   <input
                     type="date"
+                    min={toLocalDateInput(today)}
                     value={scheduleDate}
                     onChange={(e) => setScheduleDate(e.target.value)}
                     className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
@@ -747,7 +788,7 @@ export default function CalendarView({
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || loading || !anyConnected}
                   onClick={() => handleCreateSchedule(true)}
                   className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#141519]/12 bg-white px-3.5 text-xs font-medium text-[#141519] hover:bg-[#FAF8F3] disabled:opacity-50 cursor-pointer"
                 >
@@ -756,7 +797,7 @@ export default function CalendarView({
                 </button>
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || loading || !anyConnected}
                   onClick={() => handleCreateSchedule(false)}
                   className="inline-flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
                 >
@@ -776,7 +817,7 @@ export default function CalendarView({
             <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 pb-3.5">
               <div className="min-w-0">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
-                  {activePost.status}
+                  {activePost.status === "partial" ? "Published to some accounts" : activePost.status}
                 </span>
                 <h3 className="truncate text-sm font-semibold text-[#141519]">{activePost.title}</h3>
               </div>
@@ -805,6 +846,10 @@ export default function CalendarView({
               ))}
             </div>
 
+            {postError && <p role="alert" className="text-xs text-rose-700">{postError}</p>}
+            {["queued", "publishing"].includes(activePost.status) && (
+              <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="animate-spin" size={15} />Publishing in the background. You can close this window.</p>
+            )}
             {activePost.error_message && (
               <div className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
                 {activePost.error_message}
@@ -827,14 +872,14 @@ export default function CalendarView({
                         <ExternalLink size={11} />
                       </a>
                     ) : (
-                      <span className="text-rose-700 text-[11px] truncate">{res.error || res.status}</span>
+                      <span className={res.error ? "text-rose-700 text-[11px]" : "text-emerald-700 text-[11px]"}>{res.error || res.status}</span>
                     )}
                   </div>
                 ))}
               </div>
             )}
 
-            {activePost.status !== "published" && (
+            {["scheduled", "failed"].includes(activePost.status) && (
               <div className="grid grid-cols-2 gap-2.5">
                 <input
                   type="date"
@@ -854,7 +899,7 @@ export default function CalendarView({
             <div className="flex items-center justify-between border-t border-[#141519]/10 pt-3">
               <button
                 type="button"
-                disabled={postBusy}
+                disabled={postBusy || ["queued", "publishing"].includes(activePost.status)}
                 onClick={handleDeletePost}
                 className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
               >
@@ -862,7 +907,7 @@ export default function CalendarView({
                 <span>Delete</span>
               </button>
 
-              {activePost.status !== "published" && (
+              {["scheduled", "failed"].includes(activePost.status) && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
