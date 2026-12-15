@@ -1015,9 +1015,10 @@ def _run_moment_pipeline(
         "youtube_replay": fetch_youtube_replay_signal(url),
         "transcript_density": extract_transcript_density_signal(orig_transcript, dur_s),
     }
-    # Download audio once when captions supplied no local audio. Signal extraction
-    # is local; DeepSeek receives numeric cues, never unsupported raw audio.
-    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and not info.get("audio_path"):
+    # Download audio once when captions supplied no local audio. Skip downloading
+    # the entire source when the user trimmed a specific window on a long video.
+    active_window = (creative_options or {}).get("source_window")
+    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and not info.get("audio_path") and not active_window:
         try:
             with timed("download"):
                 audio = _download_audio(url, task_id, lambda message: _bridge("audio", message))
@@ -1437,23 +1438,29 @@ def _run_moment_pipeline(
         )
 
     # 3a. Validate format bounds & natural variable durations
+    window = (creative_options or {}).get("source_window")
     try:
         all_orig_segs = info.get("transcript", {}).get("segments", []) if info.get("transcript") else []
         adjusted = []
+        min_bound = float(window[0]) if window else 0.0
+        max_bound = min(float(video_duration_s), float(window[1])) if (window and video_duration_s) else (float(window[1]) if window else float(video_duration_s))
         for clip in final_clips:
             c_start = float(clip.get("start", 0))
             c_end = float(clip.get("end", 0))
 
-            new_start, new_end = max(0.0, c_start), min(float(video_duration_s), c_end)
+            new_start, new_end = max(min_bound, c_start), min(max_bound, c_end)
+            if new_end <= new_start:
+                continue
             reason = "Narrative boundaries preserved"
             clip.update(story_metadata(clip))
             calibrated_end = new_end
             new_end, applied_tail = apply_finishing_window(
                 new_start,
                 calibrated_end,
-                video_duration=float(video_duration_s),
+                video_duration=max_bound,
                 tail_buffer_s=0.0,
             )
+            new_end = min(max_bound, new_end)
             if applied_tail:
                 reason = f"{reason}; +{applied_tail:.1f}s natural tail"
             clip["start"] = round(new_start, 2)
@@ -2180,12 +2187,16 @@ router = APIRouter(prefix="/process/youtube", tags=["YouTube"])
 
 def _source_preview(video_id: str) -> dict:
     # Only return thumbnails and timing, never direct media URLs or request headers.
-    result = subprocess.run(
-        [YTDLP_PATH, "--ignore-config", "--no-playlist", "--skip-download",
-         "--no-warnings", "--retries", "0", "--socket-timeout", "5", "-J",
-         f"https://www.youtube.com/watch?v={video_id}"],
-        capture_output=True, text=True, timeout=14, check=True,
-    )
+    from ..utils.config import BGUTIL_POT_BASE_URL, get_cookie_args
+    cmd = [
+        YTDLP_PATH, "--ignore-config", "--no-playlist", "--skip-download",
+        "--no-warnings", "--retries", "0", "--socket-timeout", "5", "-J",
+    ]
+    if BGUTIL_POT_BASE_URL:
+        cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={BGUTIL_POT_BASE_URL}"])
+    cmd.extend(get_cookie_args())
+    cmd.append(f"https://www.youtube.com/watch?v={video_id}")
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=14, check=True)
     data = json.loads(result.stdout)
     duration = int(data.get("duration") or 0)
     if duration <= 0 or data.get("is_live"):

@@ -107,6 +107,16 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         <span>{valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
       </div>
       {!full && !valid && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
+      {duration && duration > 3600 && full && (
+        <p className="mt-1.5 text-[11px] font-medium text-amber-800">
+          Video is over 60 min ({formatTime(duration)}). Drag the playheads or enter start &amp; end times to pick the section you want clipped.
+        </p>
+      )}
+      {!full && valid && (
+        <p className="mt-1.5 text-[11px] text-[#2546D8]">
+          Clips will only be generated from {formatTime(start)} to {formatTime(end)}.
+        </p>
+      )}
       <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
         <button type="button" aria-label="Destination folder" aria-expanded={open}
           className={styles.folder} onClick={() => setOpen(!open)}>

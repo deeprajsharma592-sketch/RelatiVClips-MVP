@@ -505,12 +505,19 @@ def _transcribe_local_source(audio_path: str, task_id: str, log: Optional[Callab
     return {"segments": segment_list, "language": info.language or "en", "source": "whisper"}
 
 
-def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
+def _download_audio(
+    url: str,
+    task_id: str,
+    log: Callable,
+    *,
+    start: Optional[float] = None,
+    end: Optional[float] = None,
+) -> Optional[str]:
     """Build transcription audio, preferring ytagent's verified cached source.
 
-    This is deliberately the same source cache used later by surgical clip
-    downloads. One successful YouTube download therefore feeds Whisper and all
-    rendered clips instead of hitting YouTube independently for each stage.
+    When `start` and `end` are supplied for a trimmed source range, premium
+    workers fetch only that window from LOQ so >60 min videos never download
+    the entire source just to transcribe a selected chapter.
     """
     audio_path = TEMP_DIR / f"{task_id}_audio.wav"
 
@@ -523,7 +530,7 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
     from ..utils.residential_downloader import pipeline_role
 
     if pipeline_role() == "premium":
-        return _residential_audio_fallback(url, audio_path, log)
+        return _residential_audio_fallback(url, audio_path, log, start=start, end=end)
 
     cookie_args = get_cookie_args()
 
@@ -615,15 +622,28 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
     return None
 
 
-def _residential_audio_fallback(url: str, audio_path: Path, log: Callable) -> Optional[str]:
+def _residential_audio_fallback(
+    url: str,
+    audio_path: Path,
+    log: Callable,
+    *,
+    start: Optional[float] = None,
+    end: Optional[float] = None,
+) -> Optional[str]:
     """Only source for premium; last resort for legacy local downloads."""
     from ..utils import residential_downloader
 
     if residential_downloader.pipeline_role() == "free":
         return None
     try:
-        log("  Fetching transcription audio via LOQ...")
-        return residential_downloader.download_audio(url, audio_path)
+        if start is not None and end is not None:
+            log(f"  Fetching selected transcription audio [{start:.0f}s - {end:.0f}s] via LOQ...")
+        else:
+            log("  Fetching transcription audio via LOQ...")
+        downloaded = residential_downloader.download_audio(url, audio_path, start=start, end=end)
+        if downloaded and residential_downloader.pipeline_role() == "premium":
+            return _PremiumYouTubeAudio(downloaded)
+        return downloaded
     except Exception as exc:
         log(f"  LOQ audio download failed: {str(exc)[:220]}")
         return None

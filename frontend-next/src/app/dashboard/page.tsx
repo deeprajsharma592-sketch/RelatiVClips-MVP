@@ -274,27 +274,30 @@ function DashboardContent() {
 
   const refreshProjects = () => setProjects(getStoredProjects());
 
+  // Re-attach to any active backend job when returning to Home without a URL/taskId.
+  useEffect(() => {
+    if (activeTab !== "home" || isGenerating || taskIdParam || urlParam) return;
+    let cancelled = false;
+    void (async () => {
+      const live = await getActiveProcessingTasks();
+      if (cancelled) return;
+      if (live.active && live.tasks.length > 0) {
+        router.replace(`/dashboard?taskId=${encodeURIComponent(live.tasks[0].task_id)}`);
+        return;
+      }
+      try {
+        window.localStorage.removeItem("relativ:active-job");
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, isGenerating, taskIdParam, urlParam, router]);
+
   // Handle incoming taskId or url from VideoIntake redirect
   useEffect(() => {
     if (!taskIdParam && !urlParam) {
-      if (tabParam === "socials" || tabParam === "calendar") return;
-      let cancelled = false;
-      void (async () => {
-        // Verify with backend first so stale localStorage never locks UI,
-        // and any real active backend job locks UI into "Processing..."
-        const live = await getActiveProcessingTasks();
-        if (cancelled) return;
-        if (live.active && live.tasks.length > 0) {
-          router.replace(`/dashboard?taskId=${encodeURIComponent(live.tasks[0].task_id)}`);
-          return;
-        }
-        try {
-          window.localStorage.removeItem("relativ:active-job");
-        } catch {}
-      })();
-      return () => {
-        cancelled = true;
-      };
+      return;
     }
 
     let restoredTaskId = taskIdParam || undefined;
@@ -849,6 +852,58 @@ function DashboardContent() {
                 </div>
               )}
 
+              {/* ── Processing projects synced from Clip Vault when not actively polling on Home ── */}
+              {!isGenerating && projects.some((p) => p.status === "processing") && (
+                <div className="space-y-2.5">
+                  {projects.filter((p) => p.status === "processing").map((proj) => (
+                    <div
+                      key={proj.id}
+                      className="flex items-center justify-between gap-4 rounded-xl border border-[#2546D8]/20 bg-white px-4 py-3 shadow-[0_6px_20px_rgba(20,21,25,0.05)]"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {proj.sourceThumbnailUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={proj.sourceThumbnailUrl}
+                            alt=""
+                            className="h-12 w-20 shrink-0 rounded-lg object-cover bg-[#EDE8DD]"
+                          />
+                        ) : (
+                          <span className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-[#EEF1FD] text-[#2546D8]">
+                            <Video className="h-5 w-5" />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF1FD] px-2 py-0.5 text-[11px] font-semibold text-[#2546D8]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#2546D8] animate-pulse" />
+                              Processing
+                            </span>
+                            {typeof proj.progress === "number" && proj.progress > 0 && (
+                              <span className="text-xs font-medium text-[#666E7D] tabular-nums">
+                                {Math.min(99, Math.round(proj.progress))}%
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 truncate text-sm font-semibold text-[#141519]">
+                            {formatProjectTitle(proj.title)}
+                          </p>
+                        </div>
+                      </div>
+                      {proj.taskId && (
+                        <button
+                          type="button"
+                          onClick={() => router.replace(`/dashboard?taskId=${encodeURIComponent(proj.taskId!)}`)}
+                          className="shrink-0 rounded-lg bg-[#141519] px-3.5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+                        >
+                          View progress
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* ── Error Banner ── */}
               {generationError && !isGenerating && (
                 <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-600/20 flex items-center justify-between gap-3 text-xs font-medium text-rose-800">
@@ -923,10 +978,17 @@ function DashboardContent() {
               <ProjectsView
                 projects={folders}
                 sourceLinks={sourceLinks}
-                onSelectProject={setVaultProjectId}
+                onSelectProject={(projectId) => {
+                  const chosen = folders.find((p) => p.id === projectId);
+                  if (chosen && chosen.status === "processing" && chosen.taskId && (chosen.clips?.length || 0) === 0) {
+                    setActiveTab("home");
+                    router.replace(`/dashboard?taskId=${encodeURIComponent(chosen.taskId)}`);
+                    return;
+                  }
+                  setVaultProjectId(projectId);
+                }}
                 onRefresh={refreshProjects}
                 onNewClip={() => {
-                  setIsGenerating(false);
                   setActiveTab("home");
                 }}
               />

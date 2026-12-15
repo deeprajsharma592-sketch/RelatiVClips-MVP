@@ -862,23 +862,39 @@ def detect_moments(
 
     # --- PATH 2: Whisper transcript fallback ---
     log("  Captions unavailable — preparing audio for Whisper transcription")
+    from ..utils.residential_downloader import pipeline_role
+    window = source_window
+    windowed_download = bool(window and not precomputed_audio_path and pipeline_role() == "premium")
+    if windowed_download and max_source_duration_s and (window[1] - window[0]) > max_source_duration_s:
+        raise RuntimeError(f"SOURCE_TOO_LONG: Select up to {max_source_duration_s // 60} minutes.")
+
     with timed("download"):
-        audio_path = precomputed_audio_path or _download_audio(source, task_id, log)
+        if windowed_download:
+            audio_path = _download_audio(source, task_id, log, start=window[0], end=window[1])
+        else:
+            audio_path = precomputed_audio_path or _download_audio(source, task_id, log)
     if not audio_path:
         info["failure_stage"] = "audio_download"
         log("  Audio download also failed — returning empty moments")
         return [], info
 
     info["source"] = "audio"
-    info["audio_path"] = audio_path
+    if not windowed_download:
+        info["audio_path"] = audio_path
     info.pop("auth_error", None)
-    # The full audio remains available for absolute-time rendering. Whisper
-    # only needs the selected samples, with timestamps restored afterwards.
-    window = source_window
+    # The full audio remains available for absolute-time rendering. When a
+    # trimmed window was downloaded directly from LOQ, it already contains only
+    # [window[0], window[1]] and its timestamps are restored back to source time.
     duration = 0.0
     extract_duration = 0.0
     try:
-        if max_source_duration_s or window or source_percent:
+        if windowed_download:
+            from .ingestion import get_video_duration
+            extract_duration = get_video_duration(str(audio_path))
+            if extract_duration <= 0:
+                raise ValueError("Selected timestamps exceed the video duration.")
+            duration = max(float(window[1]), float(window[0]) + extract_duration)
+        elif max_source_duration_s or window or source_percent:
             from .ingestion import get_video_duration
             duration = get_video_duration(str(audio_path))
             window = _validate_window_limit(
@@ -893,8 +909,13 @@ def detect_moments(
 
     whisper_tr = None
     try:
-        from .transcript_fetcher import _try_whisper_transcript
-        if window:
+        from .transcript_fetcher import _try_whisper_transcript, _PremiumYouTubeAudio
+        if windowed_download:
+            from .source_window import restore_source_times
+            relative = _try_whisper_transcript(audio_path, task_id, log)
+            if relative:
+                whisper_tr = restore_source_times(relative, window[0], duration)
+        elif window:
             from ..utils.config import FFMPEG_PATH
             from .source_window import restore_source_times
             with tempfile.TemporaryDirectory(dir=Path(audio_path).parent) as tmp:
@@ -904,6 +925,8 @@ def detect_moments(
                     "-i", str(audio_path), "-t", str(extract_duration), "-vn",
                     "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", excerpt,
                 ], check=True, capture_output=True, timeout=180)
+                if isinstance(audio_path, _PremiumYouTubeAudio):
+                    excerpt = _PremiumYouTubeAudio(excerpt)
                 relative = _try_whisper_transcript(excerpt, task_id, log)
                 if relative:
                     whisper_tr = restore_source_times(relative, window[0], duration)
@@ -917,6 +940,12 @@ def detect_moments(
             log(f"  Whisper transcription succeeded ({len(whisper_tr['segments'])} segments)")
     except Exception as exc:
         log(f"  Whisper transcription skipped: {type(exc).__name__}")
+    finally:
+        if windowed_download:
+            try:
+                Path(audio_path).unlink(missing_ok=True)
+            except OSError:
+                pass
 
     transcript = info.get("transcript")
     if not transcript or not transcript.get("segments"):

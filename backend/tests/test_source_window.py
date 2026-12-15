@@ -200,3 +200,64 @@ def test_captions_path_enforces_range_limit_and_stays_inside_window(duration, wi
     assert info["duration_s"] == float(duration)
     assert moments and all(window[0] <= m.start < m.end <= window[1] for m in moments)
     assert all(s["start"] >= window[0] and s["end"] <= window[1] for s in info["transcript"]["segments"])
+
+
+def test_premium_whisper_fallback_downloads_only_selected_window_and_restores_times(monkeypatch, tmp_path):
+    """Trimming a >60 min video to 50m–70m downloads only that 20m slice and keeps absolute timestamps."""
+    from backend.pipeline import ingestion, moment_detector, transcript_fetcher
+    from backend.utils import residential_downloader
+
+    excerpt_file = tmp_path / "excerpt.wav"
+    excerpt_file.write_bytes(b"RIFF" + b"\x00" * 2048)
+
+    download_calls = []
+
+    def fake_download_audio(url, task_id, log, *, start=None, end=None):
+        download_calls.append((start, end))
+        return transcript_fetcher._PremiumYouTubeAudio(str(excerpt_file))
+
+    monkeypatch.setattr(residential_downloader, "pipeline_role", lambda: "premium")
+    monkeypatch.setattr(moment_detector, "_try_ytdlp_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(moment_detector, "_download_audio", fake_download_audio)
+    monkeypatch.setattr(ingestion, "get_video_duration", lambda path: 1200.0)
+    monkeypatch.setattr(
+        transcript_fetcher,
+        "_try_whisper_transcript",
+        lambda path, task_id, log: {
+            "source": "runpod",
+            "segments": [
+                {
+                    "start": 10.0,
+                    "end": 45.0,
+                    "text": "This moment happens right after the fifty minute mark.",
+                    "words": [{"word": "This", "start": 10.0, "end": 10.5}],
+                }
+            ],
+        },
+    )
+
+    moments, info = moment_detector.detect_moments(
+        "https://www.youtube.com/watch?v=9PbHCVmw7nE",
+        "task-long-trim",
+        max_source_duration_s=3600,
+        source_window=(3000, 4200),
+    )
+    assert download_calls == [(3000, 4200)]
+    assert info["source"] == "whisper"
+    assert "audio_path" not in info
+    seg = info["transcript"]["segments"][0]
+    assert seg["start"] == 3010.0 and seg["end"] == 3045.0
+    assert seg["words"][0]["start"] == 3010.0
+    assert moments and all(3000.0 <= m.start < m.end <= 4200.0 for m in moments)
+
+    # A selection longer than the plan limit must be rejected BEFORE downloading.
+    download_calls.clear()
+    import pytest
+    with pytest.raises(RuntimeError, match="SOURCE_TOO_LONG"):
+        moment_detector.detect_moments(
+            "https://www.youtube.com/watch?v=9PbHCVmw7nE",
+            "task-too-long",
+            max_source_duration_s=3600,
+            source_window=(0, 4200),
+        )
+    assert download_calls == []
