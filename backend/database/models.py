@@ -701,3 +701,19 @@ class UserFeedbackRequestModel(Base):
     comments: Mapped[str] = mapped_column(Text, default="")
     context: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class SupportMessageModel(Base):
+    """Public support contact inquiries from /contact and /help-center."""
+
+    __tablename__ = "support_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    email_sent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    email_provider: Mapped[str] = mapped_column(String(40), default="none", nullable=False)
+    submitted_at: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)

@@ -32,10 +32,20 @@ class OutgoingEmail:
     reply_to: str | None = None
 
 
+def _unquote(value: str | None) -> str:
+    """Strip surrounding whitespace and matching quotes from env values."""
+    cleaned = (value or "").strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ('"', "'"):
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
 def default_from_address() -> str:
     """Sender configured for this deployment (never a secret)."""
     return (
-        (os.getenv("EMAIL_FROM") or os.getenv("RESEND_FROM") or os.getenv("SMTP_FROM") or "").strip()
+        _unquote(os.getenv("EMAIL_FROM"))
+        or _unquote(os.getenv("RESEND_FROM"))
+        or _unquote(os.getenv("SMTP_FROM"))
         or "RelatiV <noreply@relativclips.com>"
     )
 
@@ -46,13 +56,14 @@ def _effective_from(msg: OutgoingEmail) -> str:
 
 def configured_provider() -> tuple[str, str]:
     """Return (provider, from_addr) for startup logs; no secrets included."""
-    if (os.getenv("RESEND_API_KEY") or "").strip():
+    if _unquote(os.getenv("RESEND_API_KEY")):
         return "resend", default_from_address()
-    if (os.getenv("POSTMARK_TOKEN") or "").strip():
+    if _unquote(os.getenv("POSTMARK_TOKEN")):
         return "postmark", default_from_address()
-    if (os.getenv("SMTP_HOST") or "").strip():
-        port = (os.getenv("SMTP_PORT") or "587").strip()
-        return "smtp", f"{default_from_address()} via {os.getenv('SMTP_HOST')}:{port}"
+    smtp_host = _unquote(os.getenv("SMTP_HOST"))
+    if smtp_host:
+        port = _unquote(os.getenv("SMTP_PORT")) or "587"
+        return "smtp", f"{default_from_address()} via {smtp_host}:{port}"
     return "console", default_from_address()
 
 
@@ -61,17 +72,17 @@ async def send(msg: OutgoingEmail) -> bool:
     text_body = msg.text or _strip_html(msg.html)
 
     # Backend 1: Resend
-    resend_key = os.getenv("RESEND_API_KEY")
+    resend_key = _unquote(os.getenv("RESEND_API_KEY"))
     if resend_key:
         return await _send_resend(msg, resend_key)
 
     # Backend 2: Postmark
-    postmark = os.getenv("POSTMARK_TOKEN")
+    postmark = _unquote(os.getenv("POSTMARK_TOKEN"))
     if postmark:
         return await _send_postmark(msg, postmark)
 
     # Backend 3: SMTP
-    smtp_host = os.getenv("SMTP_HOST")
+    smtp_host = _unquote(os.getenv("SMTP_HOST"))
     if smtp_host:
         return await _send_smtp(msg, text_body)
 
@@ -85,21 +96,21 @@ async def send_with_status(msg: OutgoingEmail) -> tuple[bool, str, str]:
     text_body = msg.text or _strip_html(msg.html)
     errors: list[str] = []
 
-    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    resend_key = _unquote(os.getenv("RESEND_API_KEY"))
     if resend_key:
         ok, detail = await _send_resend_with_detail(msg, resend_key)
         if ok:
             return True, "resend", detail
         errors.append(f"resend: {detail}")
 
-    postmark = (os.getenv("POSTMARK_TOKEN") or "").strip()
+    postmark = _unquote(os.getenv("POSTMARK_TOKEN"))
     if postmark:
-        ok = await _send_postmark(msg, postmark)
+        ok, detail = await _send_postmark_with_detail(msg, postmark)
         if ok:
-            return True, "postmark", "Sent via Postmark"
-        errors.append("postmark: delivery failed")
+            return True, "postmark", detail
+        errors.append(f"postmark: {detail}")
 
-    smtp_host = (os.getenv("SMTP_HOST") or "").strip()
+    smtp_host = _unquote(os.getenv("SMTP_HOST"))
     if smtp_host:
         ok, detail = await send_via_smtp(msg)
         if ok:
@@ -130,7 +141,7 @@ async def _send_resend_with_detail(msg: OutgoingEmail, api_key: str) -> tuple[bo
                     "to": [msg.to],
                     "subject": msg.subject,
                     "html": msg.html,
-                    "text": msg.text or "",
+                    "text": msg.text or _strip_html(msg.html),
                     **({"reply_to": msg.reply_to} if msg.reply_to else {}),
                 },
             )
@@ -149,13 +160,13 @@ async def _send_resend(msg: OutgoingEmail, api_key: str) -> bool:
     return ok
 
 
-async def _send_postmark(msg: OutgoingEmail, token: str) -> bool:
+async def _send_postmark_with_detail(msg: OutgoingEmail, token: str) -> tuple[bool, str]:
     """Postmark (https://postmarkapp.com/developer/api/email-api)."""
     try:
         import httpx
     except ImportError:
         log.error("POSTMARK_TOKEN set but httpx not installed")
-        return False
+        return False, "httpx not installed"
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             r = await client.post(
@@ -169,33 +180,40 @@ async def _send_postmark(msg: OutgoingEmail, token: str) -> bool:
                     "To": msg.to,
                     "Subject": msg.subject,
                     "HtmlBody": msg.html,
-                    "TextBody": msg.text or "",
+                    "TextBody": msg.text or _strip_html(msg.html),
                     **({"ReplyTo": msg.reply_to} if msg.reply_to else {}),
                 },
             )
             if r.status_code >= 300:
-                log.error(f"Postmark send failed: {r.status_code} {r.text[:200]}")
-                return False
-            return True
+                err_txt = r.text[:200]
+                log.error(f"Postmark send failed: {r.status_code} {err_txt}")
+                return False, f"HTTP {r.status_code}: {err_txt}"
+            return True, "Sent via Postmark"
     except Exception as e:
         log.error(f"Postmark send error: {e}")
-        return False
+        return False, str(e)
+
+
+async def _send_postmark(msg: OutgoingEmail, token: str) -> bool:
+    ok, _ = await _send_postmark_with_detail(msg, token)
+    return ok
 
 
 async def send_via_smtp(msg: OutgoingEmail) -> tuple[bool, str]:
     """Send an email explicitly via SMTP (no Resend/Postmark/console fallback)."""
-    host = (os.getenv("SMTP_HOST") or "").strip()
+    host = _unquote(os.getenv("SMTP_HOST"))
     if not host:
         return False, "SMTP_HOST is not configured"
 
     import asyncio
     import smtplib
 
-    port = int(os.getenv("SMTP_PORT", "587"))
-    user = (os.getenv("SMTP_USER") or "").strip() or None
+    port = int(_unquote(os.getenv("SMTP_PORT")) or "587")
+    user = _unquote(os.getenv("SMTP_USER")) or None
     pw = os.getenv("SMTP_PASSWORD")
     from_addr = (
-        (os.getenv("EMAIL_FROM") or os.getenv("SMTP_FROM") or "").strip()
+        _unquote(os.getenv("EMAIL_FROM"))
+        or _unquote(os.getenv("SMTP_FROM"))
         or (f"RelatiV <{user}>" if user and "@" in user else msg.from_addr)
     )
     text_body = msg.text or _strip_html(msg.html)
@@ -229,34 +247,11 @@ async def send_via_smtp(msg: OutgoingEmail) -> tuple[bool, str]:
         return False, str(e)
 
 
-async def _send_smtp(msg: OutgoingEmail, text_body: str) -> bool:
-    """Generic SMTP via aiosmtplib (or stdlib smtplib as fallback)."""
-    import asyncio
-    import smtplib
-    host = os.getenv("SMTP_HOST", "localhost")
-    port = int(os.getenv("SMTP_PORT", "587"))
-    user = os.getenv("SMTP_USER")
-    pw = os.getenv("SMTP_PASSWORD")
-
-    def _send_sync():
-        m = PyEmailMessage()
-        m["From"] = msg.from_addr
-        m["To"] = msg.to
-        m["Subject"] = msg.subject
-        m.set_content(text_body)
-        m.add_alternative(msg.html, subtype="html")
-        with smtplib.SMTP(host, port, timeout=15) as s:
-            s.starttls()
-            if user and pw:
-                s.login(user, pw)
-            s.send_message(m)
-
-    try:
-        await asyncio.to_thread(_send_sync)
-        return True
-    except Exception as e:
-        log.error(f"SMTP send error: {e}")
-        return False
+async def _send_smtp(msg: OutgoingEmail, text_body: str = "") -> bool:
+    """Delegate SMTP delivery so Reply-To, EMAIL_FROM, and SSL handling stay consistent."""
+    del text_body  # send_via_smtp computes fallback text from msg.html when msg.text is unset
+    ok, _ = await send_via_smtp(msg)
+    return ok
 
 
 def _send_console(msg: OutgoingEmail, text_body: str) -> None:

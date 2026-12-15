@@ -119,3 +119,156 @@ def test_configured_provider_names(monkeypatch):
     assert provider == "smtp"
     assert "smtp.gmail.com:587" in detail
     assert "re_test" not in detail and "pm_test" not in detail
+
+
+def test_configured_provider_strips_env_quotes(monkeypatch):
+    for key in ("RESEND_API_KEY", "POSTMARK_TOKEN", "SMTP_HOST", "SMTP_PORT", "EMAIL_FROM"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SMTP_HOST", '"smtp.gmail.com"')
+    monkeypatch.setenv("SMTP_PORT", '"587"')
+    monkeypatch.setenv("EMAIL_FROM", '"RelatiV Support <deepraj@tryrelativ.com>"')
+    provider, detail = email_service.configured_provider()
+    assert provider == "smtp"
+    assert detail == "RelatiV Support <deepraj@tryrelativ.com> via smtp.gmail.com:587"
+    assert email_service.default_from_address() == "RelatiV Support <deepraj@tryrelativ.com>"
+
+
+def test_support_trims_input_and_rejects_bad_email(client, monkeypatch):
+    sent = []
+
+    async def fake_send(msg):
+        sent.append(msg)
+        return True, "smtp", "Sent via smtp.gmail.com:587"
+
+    monkeypatch.setattr(email_service, "send_with_status", fake_send)
+
+    bad = client.post("/api/v1/support/contact", json={
+        "email": "not-an-email",
+        "subject": "Help",
+        "message": "Body",
+    })
+    assert bad.status_code == 422
+
+    blank = client.post("/api/v1/support/contact", json={
+        "email": "user@example.com",
+        "subject": "   ",
+        "message": "Body",
+    })
+    assert blank.status_code == 422
+
+    trimmed = client.post("/api/v1/support/contact", json={
+        "email": "  user@example.com  ",
+        "subject": "  Need help \n now ",
+        "message": "  Please check my account.  ",
+    })
+    assert trimmed.status_code == 200, trimmed.text
+    assert len(sent) == 1
+    assert sent[0].reply_to == "user@example.com"
+    assert sent[0].subject == "[RelatiV Support] Need help   now"
+    assert intake.list_support_messages()[0]["email_sent"] is True
+    assert intake.list_support_messages()[0]["email_provider"] == "smtp"
+
+
+def test_send_with_status_falls_back_from_failing_provider_to_smtp(monkeypatch):
+    monkeypatch.setenv("POSTMARK_TOKEN", "pm_bad")
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+
+    async def fake_postmark(_msg, _token):
+        return False, "HTTP 422: Sender Signature not confirmed"
+
+    async def fake_smtp(_msg):
+        return True, "Sent via smtp.gmail.com:587"
+
+    monkeypatch.setattr(email_service, "_send_postmark_with_detail", fake_postmark)
+    monkeypatch.setattr(email_service, "send_via_smtp", fake_smtp)
+
+    import asyncio
+    ok, provider, detail = asyncio.run(
+        email_service.send_with_status(
+            email_service.OutgoingEmail(
+                to="support@tryrelativ.com",
+                subject="Test",
+                html="<p>Hi</p>",
+            )
+        )
+    )
+    assert ok is True
+    assert provider == "smtp"
+    assert "smtp.gmail.com:587" in detail
+
+
+def test_support_returns_email_sent_false_when_all_providers_fail(client, monkeypatch):
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("POSTMARK_TOKEN", raising=False)
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+
+    async def fail_smtp(_msg):
+        return False, "535 Authentication failed"
+
+    monkeypatch.setattr(email_service, "send_via_smtp", fail_smtp)
+    res = client.post("/api/v1/support/contact", json=PAYLOAD)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["email_sent"] is False
+    assert body["email_provider"] == "multi"
+    assert "535" not in str(body)  # provider error details stay in logs only
+    assert intake.list_support_messages()[0]["email_sent"] is False
+
+
+def test_admin_records_merges_persisted_support_messages(client):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from backend.database.models import SupportMessageModel
+    from backend.database.session import get_session
+    from backend.routers.admin_router import require_admin
+
+    persisted_row = SupportMessageModel(
+        id="msg_persisted_01",
+        email="older@example.com",
+        subject="Old inquiry",
+        message="From before restart",
+        ip="1.2.3.4",
+        email_sent=True,
+        email_provider="smtp",
+        submitted_at="2026-12-15T00:00:00+00:00",
+        created_at=datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc),
+    )
+
+    class _FakeScalars:
+        def all(self):
+            return [persisted_row]
+
+    class _FakeResult:
+        def scalars(self):
+            return _FakeScalars()
+
+    class _FakeSession:
+        async def execute(self, _stmt):
+            return _FakeResult()
+
+    intake._support_messages.append({
+        "id": "msg_memory_02",
+        "email": "newer@example.com",
+        "subject": "Live inquiry",
+        "message": "After restart",
+        "ip": "5.6.7.8",
+        "email_sent": True,
+        "email_provider": "smtp",
+        "submitted_at": "2026-12-15T01:00:00+00:00",
+    })
+
+    app.dependency_overrides[require_admin] = lambda: SimpleNamespace(id="admin-1", email="deepraj@relativclips.com")
+    app.dependency_overrides[get_session] = lambda: _FakeSession()
+    try:
+        res = client.get("/api/v1/admin/records", params={"collection": "support_messages"})
+    finally:
+        app.dependency_overrides.pop(require_admin, None)
+        app.dependency_overrides.pop(get_session, None)
+
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["total"] == 2
+    assert [row["id"] for row in data["records"]] == ["msg_memory_02", "msg_persisted_01"]
+    assert data["records"][1]["email_sent"] is True
+    assert data["records"][1]["email_provider"] == "smtp"

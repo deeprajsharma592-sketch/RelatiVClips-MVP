@@ -33,6 +33,7 @@ from ..database.models import (
     ClipFeedbackEventModel,
     ClipModel,
     SessionModel,
+    SupportMessageModel,
     TaskModel,
     UserModel,
 )
@@ -442,12 +443,47 @@ async def admin_records(
             }
             for f, email in items
         ]
+    elif collection == "support_messages":
+        merged: dict[str, dict] = {}
+        try:
+            db_items = (
+                await session.execute(
+                    select(SupportMessageModel)
+                    .order_by(SupportMessageModel.created_at.desc())
+                    .limit(10000)
+                )
+            ).scalars().all()
+        except Exception:
+            db_items = []
+        for item in db_items:
+            merged[item.id] = {
+                "id": item.id,
+                "email": item.email,
+                "subject": item.subject,
+                "message": item.message,
+                "ip": item.ip,
+                "email_sent": item.email_sent,
+                "email_provider": item.email_provider,
+                "submitted_at": item.submitted_at or _iso(item.created_at),
+            }
+        for row in intake.list_support_messages(10000):
+            row_id = str(row.get("id") or "")
+            if row_id:
+                merged[row_id] = dict(row)
+        source = sorted(
+            merged.values(),
+            key=lambda row: str(row.get("submitted_at") or ""),
+            reverse=True,
+        )
+        if needle:
+            source = [row for row in source if needle.casefold() in str(row).casefold()]
+        total = len(source)
+        rows = source[offset:offset + page_size]
     else:
         source = {
             "applications": intake.list_clipper_applications(10000),
             "brand_contacts": intake.list_brand_contacts(10000),
             "quotes": intake.list_campaign_quotes(10000),
-            "support_messages": intake.list_support_messages(10000),
         }[collection]
         if needle:
             source = [row for row in source if needle.casefold() in str(row).casefold()]

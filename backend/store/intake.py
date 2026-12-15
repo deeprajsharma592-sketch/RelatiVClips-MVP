@@ -159,12 +159,24 @@ def save_support_message(email: str, subject: str, message: str, ip: str = "") -
         "subject": subject,
         "message": message,
         "ip": ip,
+        "email_sent": False,
+        "email_provider": "none",
         "submitted_at": _now(),
     }
     with _lock:
         _support_messages.append(record)
     print(f"[Intake] Support message {record['id']} from {email} — {subject!r}")
     return record
+
+
+def update_support_message_delivery(message_id: str, email_sent: bool, email_provider: str) -> None:
+    """Record delivery outcome on an existing in-memory support message."""
+    with _lock:
+        for record in reversed(_support_messages):
+            if record.get("id") == message_id:
+                record["email_sent"] = bool(email_sent)
+                record["email_provider"] = email_provider or "none"
+                return
 
 
 def list_support_messages(limit: int = 100) -> List[dict]:

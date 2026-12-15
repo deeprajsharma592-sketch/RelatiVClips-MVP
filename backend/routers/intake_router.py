@@ -18,7 +18,7 @@ from collections import defaultdict
 from threading import Lock
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, field_validator
 
 from ..database.models import UserModel
 from .admin_router import require_admin
@@ -140,6 +140,33 @@ class SupportMessage(BaseModel):
     subject: str = Field(..., min_length=1, max_length=200)
     message: str = Field(..., min_length=1, max_length=4000)
 
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        cleaned = value.strip()
+        if any(ch in cleaned for ch in ("\r", "\n")) or any(ch.isspace() for ch in cleaned):
+            raise ValueError("Please enter a valid email address.")
+        local, sep, domain = cleaned.partition("@")
+        if not sep or not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
+            raise ValueError("Please enter a valid email address.")
+        return cleaned
+
+    @field_validator("subject")
+    @classmethod
+    def _validate_subject(cls, value: str) -> str:
+        cleaned = value.replace("\r", " ").replace("\n", " ").strip()
+        if not cleaned:
+            raise ValueError("Subject cannot be empty.")
+        return cleaned
+
+    @field_validator("message")
+    @classmethod
+    def _validate_message(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Message cannot be empty.")
+        return cleaned
+
 
 # A browser retry, a double-click, or a proxy timeout must not create a
 # second email. Successful sends are cached for five minutes under a hash of
@@ -160,11 +187,44 @@ def _prune_support_cache(now: float) -> None:
         _support_recent.pop(key, None)
 
 
+async def _upsert_support_message_db(record: dict) -> None:
+    """Persist or update the support inquiry in Postgres when the DB pool is active."""
+    from ..database import session as db_session
+    from ..database.models import SupportMessageModel
+
+    if not db_session._DB_AVAILABLE:
+        return
+    try:
+        async with db_session.async_session() as db:
+            existing = await db.get(SupportMessageModel, record["id"])
+            if existing is None:
+                db.add(
+                    SupportMessageModel(
+                        id=record["id"],
+                        email=record["email"],
+                        subject=record["subject"],
+                        message=record["message"],
+                        ip=record.get("ip", ""),
+                        email_sent=bool(record.get("email_sent", False)),
+                        email_provider=str(record.get("email_provider", "none")),
+                        submitted_at=str(record.get("submitted_at", "")),
+                    )
+                )
+            else:
+                existing.email_sent = bool(record.get("email_sent", False))
+                existing.email_provider = str(record.get("email_provider", "none"))
+            await db.commit()
+    except Exception as exc:
+        logging.getLogger("relativ.support").warning(
+            "Failed to persist support message %s to DB: %s", record["id"], exc
+        )
+
+
 @router.post("/support/contact")
 async def support_contact(msg: SupportMessage, request: Request) -> dict:
     """
     Receive a support message from /contact or /help-center.
-    Persists to intake store (visible in /admin -> Support messages),
+    Persists to intake store and Postgres (visible in /admin -> Support messages),
     logs the full inquiry, and forwards it to support@tryrelativ.com.
     """
     ip = _client_ip(request)
@@ -197,7 +257,7 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
         record["id"], ip, msg.email, msg.subject, msg.message,
     )
 
-    support_to = os.getenv("SUPPORT_EMAIL", "support@tryrelativ.com")
+    support_to = email_service._unquote(os.getenv("SUPPORT_EMAIL")) or "support@tryrelativ.com"
     safe_email = html.escape(msg.email)
     safe_subject = html.escape(msg.subject)
     safe_message = html.escape(msg.message).replace("\n", "<br>")
@@ -234,6 +294,9 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
     except Exception as exc:
         email_detail = str(exc)
         logger.warning("Failed to forward support message %s via email: %s", record["id"], exc)
+
+    intake.update_support_message_delivery(record["id"], email_sent, email_provider)
+    await _upsert_support_message_db(record)
 
     # Never expose provider error text (hostnames, response bodies) publicly;
     # it is already logged above for operators.
