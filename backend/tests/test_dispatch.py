@@ -31,7 +31,8 @@ from backend.services import dispatch, worker_media
 
 @pytest.mark.parametrize("plan,status,cancel,pool", [
     ("free", "none", False, "free"), ("creator_max", "active", False, "premium"),
-    ("pro", "active", True, "free"), ("creator_go", "ended", False, "free"),
+    # Cancel-at-period-end keeps paid access until the period ends.
+    ("pro", "active", True, "premium"), ("creator_go", "ended", False, "free"),
     ("go", "active", False, "premium"), ("unknown", "active", False, "free"),
 ])
 def test_server_chooses_pool(plan, status, cancel, pool):
