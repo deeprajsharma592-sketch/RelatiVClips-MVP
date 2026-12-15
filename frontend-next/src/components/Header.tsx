@@ -80,7 +80,7 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-50">
-      <div className="flex h-16 w-full items-center justify-between px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
+      <div className="flex h-16 w-full items-center justify-between max-sm:gap-3 px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
         {/* Brand Logo (Clean, crisp white) */}
         <div className="flex items-center gap-3">
           <Link href="/" className="group" onClick={closeMenu} aria-label="RelatiV home">
@@ -191,7 +191,7 @@ export default function Header() {
             <>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-[#141519]/15 bg-white/80 hover:bg-white text-[#141519] text-xs font-semibold transition shadow-[0_1px_2px_rgba(20,21,25,0.05)]"
+                className="hidden min-[460px]:inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-[#141519]/15 bg-white/80 hover:bg-white text-[#141519] text-xs font-semibold transition shadow-[0_1px_2px_rgba(20,21,25,0.05)]"
               >
                 My dashboard
               </Link>
@@ -206,7 +206,7 @@ export default function Header() {
             <>
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-[#141519]/15 bg-white/80 hover:bg-white text-[#141519] text-xs font-semibold transition"
+                className="hidden min-[370px]:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full whitespace-nowrap border border-[#141519]/15 bg-white/80 hover:bg-white text-[#141519] text-xs font-semibold transition"
               >
                 Open Studio
               </Link>

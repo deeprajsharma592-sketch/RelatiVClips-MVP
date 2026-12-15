@@ -89,9 +89,9 @@ export default function InteractiveTierCards({
   return (
     <div className={`w-full ${className}`}>
       {sale && <ChristmasReward />}
-      <p className="mb-4 text-center text-sm text-[#4B5260]">
-        Prices shown in USD. Polar may show local prices and taxes at checkout.
-        {sale && " Check that your discount appears before paying."}
+      <p className="mb-4 text-center text-xs sm:text-sm text-[#4B5260]">
+        USD prices. Local prices and taxes may vary.
+        {sale && " Check your discount before paying."}
       </p>
       <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 lg:grid-cols-3 lg:gap-7">
         {TIERS_CONFIG.map((tier) => {
@@ -101,7 +101,7 @@ export default function InteractiveTierCards({
               key={tier.id}
               className="group flex flex-col overflow-hidden rounded-[26px] border border-[#141519]/12 bg-white shadow-[0_18px_48px_rgba(20,21,25,0.08)]"
             >
-              <div className="relative h-[200px] lg:h-[235px] overflow-hidden">
+              <div className="relative h-36 sm:h-[200px] lg:h-[235px] overflow-hidden">
                 <Image
                   src={tier.image}
                   alt=""
@@ -117,7 +117,7 @@ export default function InteractiveTierCards({
                   {tier.name}
                 </h3>
               </div>
-              <div className="flex flex-1 flex-col p-6">
+              <div className="flex flex-1 flex-col p-5 sm:p-6">
                 <div className="border-b border-[#141519]/10 pb-4">
                   <p className="text-sm text-[#4B5260]">
                     {tier.clipsCount}
