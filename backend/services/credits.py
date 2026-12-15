@@ -23,6 +23,7 @@ from .entitlements import (
     CLIP_CREDIT_COST,
     EDIT_POLISH_CREDITS,
     ONBOARDING_CREDITS,
+    REFERRAL_REWARD_CREDITS,
     REMAKE_BASE_CREDITS,
 )
 
@@ -31,6 +32,17 @@ STARTER_CREDITS = ONBOARDING_CREDITS
 CREDITS_PER_CLIP = CLIP_CREDIT_COST
 EDITING_CREDITS_PER_CLIP = EDIT_POLISH_CREDITS
 REMAKE_FEE = REMAKE_BASE_CREDITS
+
+
+def award_referral(session: AsyncSession, locked_referrer: UserModel, referred_id: str) -> None:
+    locked_referrer.credit_balance += REFERRAL_REWARD_CREDITS
+    session.add(CreditTransactionModel(
+        user_id=locked_referrer.id,
+        amount=REFERRAL_REWARD_CREDITS,
+        balance_after=locked_referrer.credit_balance,
+        kind="referral_reward",
+        reference_id=f"referral:{referred_id}",
+    ))
 
 
 def calculate_credit_cost(

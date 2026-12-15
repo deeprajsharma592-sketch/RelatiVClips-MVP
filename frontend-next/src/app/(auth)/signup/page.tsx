@@ -5,16 +5,15 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowRight,
   Loader2,
   CheckCircle2,
   Eye,
   EyeOff,
   AlertCircle,
-  Shield,
 } from "lucide-react";
 import { signup, signInWithGoogle } from "@/lib/auth";
 import { authPageHref, safeAuthDestination } from "@/lib/auth-destination";
+import ReferralField from "@/components/ReferralField";
 
 function SignupForm() {
   const router = useRouter();
@@ -147,6 +146,7 @@ function SignupForm() {
             </motion.div>
           ) : (
             <div className="space-y-5">
+              <ReferralField />
               {/* Google OAuth Button */}
               <button
                 type="button"

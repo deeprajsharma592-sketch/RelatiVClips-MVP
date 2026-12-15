@@ -3,6 +3,7 @@ import { apiPath } from "./apiBase";
 import { getSupabaseBrowserClient } from "./supabase/client";
 
 import { GOOGLE_AUTH_NEXT_COOKIE, safeAuthDestination } from "./auth-destination";
+import { pendingReferral } from "./referrals";
 
 export type UserRole = "creator" | "brand" | "clipper";
 
@@ -214,12 +215,16 @@ export async function signup(payload: {
   if (!payload.accept_tos) throw new Error("Please accept the Terms of Service to continue.");
   const origin = typeof window === "undefined" ? "https://relativclips.com" : window.location.origin;
   const next = payload.redirectTo?.startsWith("/") ? payload.redirectTo : "/dashboard";
+  const callback = new URL("/auth/callback", origin);
+  callback.searchParams.set("next", next);
+  const referral = typeof document !== "undefined" && pendingReferral();
+  if (referral) callback.searchParams.set("ref", referral);
   const { data, error } = await getSupabaseBrowserClient().auth.signUp({
     email: payload.email.trim().toLowerCase(),
     password: payload.password,
     options: {
       data: { name: payload.name.trim(), role: "creator" },
-      emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      emailRedirectTo: callback.href,
     },
   });
   if (error) throw new Error(error.message);

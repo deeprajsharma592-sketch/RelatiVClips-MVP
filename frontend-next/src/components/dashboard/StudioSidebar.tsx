@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound,
 } from "lucide-react";
+import ReferralDialog from "./ReferralDialog";
 import { getAccountPlan } from "@/lib/account-plan";
 import { useAuth } from "@/lib/AuthContext";
 import BrandLogo from "@/components/BrandLogo";
@@ -24,7 +25,7 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
   const ToggleIcon = collapsed ? ChevronsRight : ChevronsLeft;
   const name = user?.name || "Creator";
   const plan = user?.profile_pending ? null : getAccountPlan(user?.plan_tier);
-  const isUnlimited = user?.is_admin || plan?.name === "Unlimited";
+  const [inviting, setInviting] = useState(false);
   const initial = name.charAt(0).toUpperCase();
 
   const group = (label: string, items: NavItem[]) => (
@@ -66,15 +67,17 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
       </nav>
 
       <div className="shrink-0 border-t border-[#141519]/[0.08] p-3">
-        {!loading && !user?.profile_pending && !isUnlimited && (
-          <Link
-            href="/contact?intent=clip-credits"
+        {!loading && user && (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setInviting(true)}
             title={collapsed ? "Get Free Credits" : undefined}
-            className={`mb-2 flex h-9 items-center gap-2 rounded-lg text-xs font-medium text-text-secondary transition-colors hover:bg-accent-soft hover:text-accent ${collapsed ? "justify-center" : "px-3"}`}
+            className={`mb-2 flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg text-xs font-medium text-text-secondary transition-colors hover:bg-accent-soft hover:text-accent ${collapsed ? "justify-center" : "px-3"}`}
           >
             <Zap size={14} aria-hidden="true" />
             <span className={collapsed ? "sr-only" : undefined}>Get Free Credits</span>
-          </Link>
+          </button>
         )}
         <details className="group/profile relative">
           <summary aria-label={collapsed ? `${name} profile menu` : undefined} className={`flex cursor-pointer list-none items-center gap-2.5 rounded-xl border border-[#141519]/10 bg-white px-2.5 py-2 text-left shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] [&::-webkit-details-marker]:hidden ${collapsed ? "justify-center !px-0" : ""}`}>
@@ -114,9 +117,16 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
     </aside>
     <nav className="fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-xl border border-[#141519]/12 bg-white/95 px-2 shadow-[0_12px_32px_rgba(20,21,25,0.12)] backdrop-blur-xl lg:hidden">
       {[...CREATE.slice(0, 2), ...PUBLISH.slice(0, 2)].map(({ id, label, icon: Icon }) => (
-        <button key={id} onClick={() => onSelectTab(id)} className={`flex min-w-16 flex-col items-center gap-1 text-[11px] font-semibold ${activeTab === id ? "text-[#2546D8]" : "text-[#525A69] hover:text-[#141519]"}`}><Icon size={16} /><span>{label.replace("My ", "")}</span></button>
+        <button key={id} onClick={() => onSelectTab(id)} className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${activeTab === id ? "text-[#2546D8]" : "text-[#525A69] hover:text-[#141519]"}`}><Icon size={16} /><span>{label.replace("My ", "")}</span></button>
       ))}
+      {user && (
+        <button type="button" aria-label="Get Free Credits" aria-haspopup="dialog" onClick={() => setInviting(true)}
+          className="flex flex-col items-center gap-1 text-[11px] font-semibold text-[#2546D8]">
+          <Zap size={16} /> Invite
+        </button>
+      )}
     </nav>
+    {inviting && user && <ReferralDialog key={user.id} onClose={() => setInviting(false)} />}
     </>
   );
 }

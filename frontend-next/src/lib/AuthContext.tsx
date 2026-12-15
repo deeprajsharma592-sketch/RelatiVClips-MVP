@@ -5,12 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { me as getCurrentUser, logout as signOut, type User } from "@/lib/auth";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { claimPendingReferral } from "@/lib/referrals";
 
 interface AuthContextValue {
   user: User | null;
@@ -26,8 +26,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const userRef = useRef<User | null>(null);
-  userRef.current = user;
 
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -35,6 +33,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getCurrentUser();
       const nextUser = response?.user || null;
+      if (nextUser?.is_verified && !nextUser.profile_pending && !nextUser.balance_offline) {
+        void claimPendingReferral().catch(() => undefined);
+      }
       setUser((current) =>
         nextUser?.profile_pending && current?.id === nextUser.id && !current.profile_pending
           ? current
@@ -42,10 +43,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : "Could not check your account session.");
-      // Keep existing signed-in user on transient network/backend errors instead of logging them out
-      if (!userRef.current) {
-        setUser(null);
-      }
     } finally {
       if (!silent) setLoading(false);
     }

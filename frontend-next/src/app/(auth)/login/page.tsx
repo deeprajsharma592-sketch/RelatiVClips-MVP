@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Eye, EyeOff, AlertCircle, Loader2 } from "lucide-react";
 import { login, signInWithGoogle } from "@/lib/auth";
 import { authPageHref, safeAuthDestination } from "@/lib/auth-destination";
+import ReferralField from "@/components/ReferralField";
 
 function LoginForm() {
   const search = useSearchParams();
@@ -103,6 +104,7 @@ function LoginForm() {
           <div className="pointer-events-none absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-black/10 dark:via-white/15 to-transparent rounded-t-3xl" />
 
           <div className="space-y-5">
+            <ReferralField />
             {/* Google OAuth Button */}
             <button
               type="button"

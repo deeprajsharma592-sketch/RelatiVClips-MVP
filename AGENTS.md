@@ -150,6 +150,10 @@ Notes:
   the public demo catalog. Distinguish creator-supplied audience preferences from analytics.
 - **Footer:** Public navigation lives in `frontend-next/src/components/Footer.tsx`.
   The clipping guide uses `/learning-center`. Keep policy links and contact in the lower row.
+- **Referrals:** Dashboard invitations use the existing Supabase login. Only verified
+  new users within 24 hours of signup and before tasks or prior referrals qualify.
+  `REFERRAL_REWARD_CREDITS` in the API environment overrides the 200-credit default.
+  See `docs/REFERRALS.md` for rollout checks and ledger semantics.
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
   400 starter credits. Pricing constants live in
   `backend/services/entitlements.py` — do not duplicate them in new UI without a

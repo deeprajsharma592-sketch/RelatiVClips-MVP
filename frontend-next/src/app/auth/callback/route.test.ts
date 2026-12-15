@@ -39,6 +39,7 @@ describe("Studio sign-in", () => {
       const callback = new NextRequest(hop.headers.get("location")!);
       callback.cookies.set(verifier, JSON.stringify("test-verifier"));
       callback.cookies.set(GOOGLE_AUTH_NEXT_COOKIE, next);
+      callback.cookies.set("relativ-referral", "abc123");
       expect((await middleware(callback)).headers.get("location")).toBeNull();
 
       const studio = new NextRequest(origin + next);
@@ -65,6 +66,7 @@ describe("Studio sign-in", () => {
       const result = await GET(callback);
       expect(result.headers.get("location")).toBe(origin + next);
       expect(result.cookies.get(GOOGLE_AUTH_NEXT_COOKIE)?.value).toBe("");
+      expect(result.cookies.get("relativ-referral")?.value).toBe("ABC123");
       expect(set).toHaveBeenCalledWith(
         token,
         expect.any(String),

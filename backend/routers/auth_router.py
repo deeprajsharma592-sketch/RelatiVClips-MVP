@@ -23,7 +23,7 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -186,6 +186,16 @@ async def _user_from_session_token(token: str, session: AsyncSession) -> UserMod
     return user
 
 
+def referral_deadline(identity: dict) -> datetime | None:
+    try:
+        created = datetime.fromisoformat(identity["created_at"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if created.tzinfo is None:
+        return None
+    return created.astimezone(timezone.utc).replace(tzinfo=None) + timedelta(hours=24)
+
+
 async def get_current_user(
     request: Request,
     session: AsyncSession = Depends(get_session),
@@ -228,6 +238,7 @@ async def get_current_user(
             user = UserModel(
                 id=auth_user_id,
                 auth_user_id=auth_user_id,
+                referral_eligible_until=referral_deadline(identity),
                 email=email,
                 hashed_password=None,
                 role=UserRole.CREATOR.value,

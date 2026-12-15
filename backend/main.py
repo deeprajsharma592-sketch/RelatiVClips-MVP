@@ -64,6 +64,7 @@ from .routers import (
     admin_router,
     socials_router,
     credits_router,
+    referrals_router,
     captions_router,
     editor_router,
     feedback_router,
@@ -311,6 +312,7 @@ app.include_router(outreach_router.public_router)
 app.include_router(residential_router.router)
 app.include_router(socials_router.router)
 app.include_router(credits_router.router)
+app.include_router(referrals_router.router)
 app.include_router(captions_router.router)
 app.include_router(editor_router.router)
 app.include_router(feedback_router.router)

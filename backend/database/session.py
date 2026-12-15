@@ -91,12 +91,26 @@ async def get_session() -> AsyncSession:
             await session.close()
 
 
+async def migrate_referrals(conn):
+    from .models import ReferralModel
+
+    await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(12)"))
+    await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_eligible_until TIMESTAMP"))
+    await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_referral_code ON users (referral_code)"))
+    await conn.run_sync(lambda connection: ReferralModel.__table__.create(connection, checkfirst=True))
+    await conn.execute(text("ALTER TABLE referrals ENABLE ROW LEVEL SECURITY"))
+    for role in ("anon", "authenticated"):
+        if await conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :role"), {"role": role}):
+            await conn.execute(text(f"REVOKE ALL ON TABLE referrals FROM {role}"))
+
+
 async def init_db():
     global _DB_AVAILABLE
     from .models import Base
     from ..caching.models import VideoCacheModel
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await migrate_referrals(conn)
         # Additive bridge columns let existing app records link to Supabase
         # identities without replacing user IDs or marketplace foreign keys.
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_user_id VARCHAR(36)"))

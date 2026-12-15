@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { authCookieOptions } from "@/lib/supabase/config";
+import { normalizeReferral, REFERRAL_COOKIE, REFERRAL_TTL } from "@/lib/referrals";
 
 import { GOOGLE_AUTH_NEXT_COOKIE, safeAuthDestination } from "@/lib/auth-destination";
 
@@ -43,5 +45,12 @@ export async function GET(request: NextRequest) {
     return loginError("configuration");
   }
 
-  return redirect(new URL(next || "/dashboard", request.url));
+  const response = redirect(new URL(next || "/dashboard", request.url));
+  const referral = normalizeReferral(request.cookies.get(REFERRAL_COOKIE)?.value ?? url.searchParams.get("ref"));
+  if (referral) {
+    response.cookies.set(REFERRAL_COOKIE, referral, {
+      ...authCookieOptions(url.hostname), maxAge: REFERRAL_TTL,
+    });
+  }
+  return response;
 }

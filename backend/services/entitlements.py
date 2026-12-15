@@ -4,6 +4,12 @@ Keep billing, the API, and the UI backed by the same server-side values.
 """
 from __future__ import annotations
 
+import os
+
+REFERRAL_REWARD_CREDITS = int(os.getenv("REFERRAL_REWARD_CREDITS", "200"))
+if REFERRAL_REWARD_CREDITS <= 0:
+    raise ValueError("REFERRAL_REWARD_CREDITS must be positive")
+
 CLIP_CREDIT_COST = 200
 EDIT_POLISH_CREDITS = 50
 ONBOARDING_CLIPS = 2

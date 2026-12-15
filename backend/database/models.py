@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, Integer, DateTime, JSON, Text, Boolean, Enum as SAEnum, ForeignKey, Index
+from sqlalchemy import CheckConstraint, Column, String, Float, Integer, DateTime, JSON, Text, Boolean, Enum as SAEnum, ForeignKey, Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional, List
 import enum
@@ -111,6 +111,8 @@ class UserModel(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     auth_user_id: Mapped[Optional[str]] = mapped_column(String(36), unique=True, nullable=True, index=True)
+    referral_code: Mapped[Optional[str]] = mapped_column(String(12), unique=True, index=True)
+    referral_eligible_until: Mapped[Optional[datetime]] = mapped_column(DateTime)
     email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, index=True)
     # Passwords are managed by Supabase Auth. Nullable while legacy accounts
     # are linked; new identities never store a password hash in the app DB.
@@ -154,6 +156,23 @@ class UserModel(Base):
     campaigns_as_brand = relationship("CampaignModel", back_populates="brand", cascade="all, delete-orphan", foreign_keys="CampaignModel.brand_user_id")
     claims_as_clipper = relationship("CampaignClaimModel", back_populates="clipper", cascade="all, delete-orphan", foreign_keys="CampaignClaimModel.clipper_user_id")
     clips_as_clipper = relationship("CampaignClipModel", back_populates="clipper", cascade="all, delete-orphan", foreign_keys="CampaignClipModel.clipper_user_id")
+
+
+class ReferralModel(Base):
+    __tablename__ = "referrals"
+    __table_args__ = (
+        CheckConstraint("referrer_user_id <> referred_user_id"),
+        CheckConstraint("status IN ('pending', 'awarded')"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    referrer_user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    referred_user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    code_used: Mapped[str] = mapped_column(String(12))
+    credits_awarded: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    awarded_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
 
 
 class CreditTransactionModel(Base):
