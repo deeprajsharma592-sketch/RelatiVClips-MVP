@@ -140,6 +140,12 @@ def _serialize_account(acc: SocialAccountModel) -> Dict[str, Any]:
     }
 
 
+def _waiting_retry(post: ScheduledPostModel) -> bool:
+    """A queued post pushed to a later time by an automatic retry is not mid-upload."""
+    return bool(post.status == "queued" and post.scheduled_at
+                and post.scheduled_at > utc_now_naive() + timedelta(seconds=30))
+
+
 def _serialize_post(post: ScheduledPostModel) -> Dict[str, Any]:
     return {
         "id": post.id,
@@ -764,7 +770,7 @@ async def publish_scheduled_post_now(
     if not post:
         raise HTTPException(status_code=404, detail="Scheduled post not found")
 
-    if post.status not in {"scheduled", "failed"}:
+    if post.status not in {"scheduled", "failed"} and not _waiting_retry(post):
         raise HTTPException(409, "This post has already been submitted or cancelled.")
     targets = await _check_targets(session, user.id, post.platforms, automatic=False)
     if post.target_accounts and targets != post.target_accounts:
@@ -796,7 +802,7 @@ async def delete_scheduled_post(
     ).scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Scheduled post not found")
-    if post.status in {"queued", "publishing"}:
+    if post.status in {"queued", "publishing"} and not _waiting_retry(post):
         raise HTTPException(409, "Publishing is already in progress.")
     await session.delete(post)
     await session.commit()

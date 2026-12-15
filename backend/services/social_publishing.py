@@ -37,6 +37,80 @@ def utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+class PublishDeferred(ValueError):
+    """A safe-to-retry failure: nothing was uploaded, so the post can wait and try again."""
+
+    def __init__(self, message: str, retry_at: datetime, reason: str = "retry"):
+        super().__init__(message)
+        self.retry_at = retry_at
+        self.reason = reason
+
+
+# Quota waits recover once a day, so allow a week. Transient errors get a few tries.
+MAX_DEFERRALS = {"quota": 7, "channel_limit": 7, "rate": 6, "retry": 3}
+YOUTUBE_RECONNECT = "YouTube access expired. Reconnect YouTube in Social accounts, then retry."
+
+
+def next_youtube_quota_reset(now: Optional[datetime] = None) -> datetime:
+    """YouTube Data API quota resets at midnight Pacific time. Return naive UTC."""
+    pacific = ZoneInfo("America/Los_Angeles")
+    current = (now or utc_now_naive()).replace(tzinfo=timezone.utc).astimezone(pacific)
+    midnight = datetime.combine(current.date() + timedelta(days=1), datetime.min.time(), tzinfo=pacific)
+    return (midnight + timedelta(minutes=10)).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _google_reason(resp: httpx.Response) -> str:
+    try:
+        errors = resp.json().get("error", {}).get("errors") or []
+        return str(errors[0].get("reason") or "") if errors else ""
+    except Exception:
+        return ""
+
+
+def _youtube_upload_error(resp: httpx.Response, stage: str) -> ValueError:
+    """Turn a rejected YouTube request into a clear message, deferring safe retries."""
+    reason = _google_reason(resp)
+    detail = _extract_google_error(resp)
+    now = utc_now_naive()
+    if reason in {"quotaExceeded", "dailyLimitExceeded"}:
+        retry_at = next_youtube_quota_reset(now)
+        return PublishDeferred(
+            "YouTube's daily API upload quota for RelatiV is used up. "
+            "This post will retry automatically after it resets.", retry_at, "quota")
+    if reason == "uploadLimitExceeded":
+        return PublishDeferred(
+            "This YouTube channel reached its daily upload limit. "
+            "This post will retry automatically in a few hours.", now + timedelta(hours=6), "channel_limit")
+    if resp.status_code == 429 or reason in {"rateLimitExceeded", "userRateLimitExceeded"}:
+        return PublishDeferred(
+            "YouTube asked RelatiV to slow down. This post will retry automatically shortly.",
+            now + timedelta(minutes=15), "rate")
+    if resp.status_code >= 500:
+        return PublishDeferred(
+            "YouTube was temporarily unavailable. This post will retry automatically shortly.",
+            now + timedelta(minutes=10), "retry")
+    if resp.status_code == 401 or reason in {"authError", "invalidCredentials"}:
+        return ValueError(YOUTUBE_RECONNECT)
+    if reason == "youtubeSignupRequired":
+        return ValueError("This Google account has no YouTube channel. Create one, then reconnect YouTube.")
+    if reason in {"insufficientPermissions", "forbidden"} and "scope" in detail.lower():
+        return ValueError("YouTube upload permission is missing. Reconnect YouTube and allow uploads.")
+    return ValueError(f"YouTube {stage} failed: {detail}")
+
+
+def youtube_upload_metadata(title: str, description: str) -> tuple[str, str]:
+    """YouTube rejects angle brackets, titles over 100 characters and descriptions over 5000 bytes."""
+    def clean(text: str) -> str:
+        return "".join(ch for ch in (text or "") if ch not in "<>" and (ch in "\n\t" or ord(ch) >= 32))
+
+    short_title = " ".join(clean(title).split())[:100].strip() or "RelatiV Short"
+    body = clean(description).strip()
+    encoded = body.encode("utf-8")
+    if len(encoded) > 5000:
+        body = encoded[:5000].decode("utf-8", errors="ignore").rstrip()
+    return short_title, body
+
+
 def format_compact_count(value: Any, suffix: str = "") -> str:
     try:
         n = int(value)
@@ -82,17 +156,28 @@ def _meta_oauth_creds() -> tuple[str, str]:
     )
 
 
-async def refresh_youtube_token(account: Any) -> Optional[str]:
-    """Refresh YouTube OAuth access token if expired and refresh_token is available."""
+async def refresh_youtube_token(account: Any, *, strict: bool = False) -> Optional[str]:
+    """Refresh YouTube OAuth access token if expired and refresh_token is available.
+
+    Read-only callers keep the lenient behaviour. Uploads pass ``strict=True`` so
+    an expired token is reported clearly instead of failing inside YouTube.
+    """
     if not getattr(account, "access_token", None):
         return None
     expires_at = getattr(account, "expires_at", None)
-    if expires_at and expires_at > utc_now_naive() + timedelta(minutes=2):
+    now = utc_now_naive()
+    if expires_at and expires_at > now + timedelta(minutes=2):
         return account.access_token
+    expired = bool(expires_at and expires_at <= now)
 
     refresh_tok = getattr(account, "refresh_token", None)
     client_id, client_secret = _google_oauth_creds()
     if not refresh_tok or not client_id or not client_secret:
+        if strict and expired:
+            if not refresh_tok:
+                raise ValueError(YOUTUBE_RECONNECT)
+            logger.error("[Socials] Cannot refresh YouTube token: GOOGLE_CLIENT_ID/SECRET missing on this server")
+            raise ValueError("YouTube publishing is not configured on the server. Contact RelatiV support.")
         return account.access_token
 
     try:
@@ -106,14 +191,36 @@ async def refresh_youtube_token(account: Any) -> Optional[str]:
                     "grant_type": "refresh_token",
                 },
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                account.access_token = data["access_token"]
-                expires_in = int(data.get("expires_in", 3600))
-                account.expires_at = utc_now_naive() + timedelta(seconds=expires_in)
-                return account.access_token
-    except Exception as exc:
-        logger.warning(f"[Socials] YouTube token refresh failed: {exc}")
+    except httpx.HTTPError as exc:
+        logger.warning("[Socials] YouTube token refresh unreachable: %s", type(exc).__name__)
+        if strict and expired:
+            raise PublishDeferred("Google sign-in was unreachable. This post will retry automatically shortly.",
+                                  now + timedelta(minutes=10)) from exc
+        return account.access_token
+
+    if resp.status_code == 200:
+        try:
+            data = resp.json()
+            account.access_token = data["access_token"]
+            expires_in = int(data.get("expires_in", 3600))
+        except (ValueError, KeyError, TypeError):
+            data, expires_in = None, 0
+        if data is not None:
+            account.expires_at = utc_now_naive() + timedelta(seconds=expires_in)
+            return account.access_token
+
+    try:
+        error = str(resp.json().get("error") or "")
+    except Exception:
+        error = ""
+    logger.warning("[Socials] YouTube token refresh rejected (HTTP %s, %s)", resp.status_code, error or "unknown")
+    if strict:
+        if error in {"invalid_grant", "unauthorized_client", "invalid_client"} or resp.status_code in (400, 401):
+            # The refresh token was revoked, expired, or minted by another OAuth client.
+            raise ValueError(YOUTUBE_RECONNECT)
+        if expired:
+            raise PublishDeferred("Google sign-in was temporarily unavailable. This post will retry automatically shortly.",
+                                  now + timedelta(minutes=10))
     return account.access_token
 
 
@@ -566,7 +673,7 @@ async def publish_to_youtube(
     privacy_status: str = "public",
 ) -> Dict[str, Any]:
     """Upload a vertical Short to YouTube using YouTube Data API v3 resumable upload."""
-    token = await refresh_youtube_token(account)
+    token = await refresh_youtube_token(account, strict=True)
     if not token:
         raise ValueError("YouTube OAuth access token is required to publish videos (API keys are read-only).")
 
@@ -575,12 +682,14 @@ async def publish_to_youtube(
         raise ValueError("YouTube privacy_status must be public, unlisted, or private.")
 
     video_bytes = await _load_video_bytes(video_source)
-    short_title = (title or "RelatiV Short").strip()[:100]
+    if not video_bytes:
+        raise ValueError("The video file is empty. Choose a different clip.")
+    short_title, clean_description = youtube_upload_metadata(title, description)
 
     metadata = {
         "snippet": {
             "title": short_title,
-            "description": (description or "")[:5000],
+            "description": clean_description,
             "categoryId": "22",
         },
         "status": {
@@ -589,20 +698,25 @@ async def publish_to_youtube(
         },
     }
 
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        init_resp = await client.post(
-            f"{YOUTUBE_UPLOAD_BASE}/videos",
-            params={"uploadType": "resumable", "part": "snippet,status"},
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json; charset=UTF-8",
-                "X-Upload-Content-Length": str(len(video_bytes)),
-                "X-Upload-Content-Type": "video/mp4",
-            },
-            json=metadata,
-        )
+    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=20.0)) as client:
+        try:
+            init_resp = await client.post(
+                f"{YOUTUBE_UPLOAD_BASE}/videos",
+                params={"uploadType": "resumable", "part": "snippet,status"},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                    "X-Upload-Content-Length": str(len(video_bytes)),
+                    "X-Upload-Content-Type": "video/mp4",
+                },
+                json=metadata,
+            )
+        except httpx.HTTPError as exc:
+            # No video exists before the session starts, so retrying cannot duplicate it.
+            raise PublishDeferred("Could not reach YouTube. This post will retry automatically shortly.",
+                                  utc_now_naive() + timedelta(minutes=10)) from exc
         if init_resp.status_code not in (200, 201):
-            raise ValueError(f"YouTube upload init failed: {_extract_google_error(init_resp)}")
+            raise _youtube_upload_error(init_resp, "upload init")
         upload_url = init_resp.headers.get("Location")
         if not upload_url:
             raise ValueError("YouTube did not return a resumable upload Location header.")
@@ -613,7 +727,7 @@ async def publish_to_youtube(
             content=video_bytes,
         )
         if up_resp.status_code not in (200, 201):
-            raise ValueError(f"YouTube video upload failed: {_extract_google_error(up_resp)}")
+            raise _youtube_upload_error(up_resp, "video upload")
         video_id = up_resp.json().get("id")
         return {
             "status": "published",
@@ -837,6 +951,8 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
     results: Dict[str, Any] = {}
     any_success = False
     errors: List[str] = []
+    deferred: Dict[str, PublishDeferred] = {}
+    previous = post.publish_results if isinstance(post.publish_results, dict) else {}
     video_cache: Optional[bytes] = None
 
     try:
@@ -900,12 +1016,41 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
             else:
                 results[platform] = {"status": "failed", "error": f"Direct API publishing for {platform} not configured"}
                 errors.append(f"{platform}: unsupported")
+        except PublishDeferred as exc:
+            deferred[platform] = exc
+            results[platform] = {"status": "failed", "error": str(exc)}
+            errors.append(f"{platform}: {exc}")
         except Exception as exc:
             from .social_platforms.base import SocialPlatformError
             message = str(exc) if isinstance(exc, (ValueError, SocialPlatformError)) else "Upload interrupted. Check the platform before retrying."
             results[platform] = {"status": "failed", "error": message}
             errors.append(f"{platform}: {message}")
 
+    if deferred and not any_success and len(deferred) == len(errors):
+        # Nothing went live and every failure is safe to retry: wait instead of failing.
+        attempts = {p: int((previous.get(p) or {}).get("attempts") or 0) + 1 for p in deferred}
+        if all(attempts[p] <= MAX_DEFERRALS.get(exc.reason, 3) for p, exc in deferred.items()):
+            retry_at = max(exc.retry_at for exc in deferred.values())
+            post.status = "queued"
+            post.scheduled_at = retry_at
+            post.publish_results = {
+                p: {"status": "waiting", "error": str(exc), "reason": exc.reason,
+                    "attempts": attempts[p], "retry_at": retry_at.replace(tzinfo=timezone.utc).isoformat()}
+                for p, exc in deferred.items()
+            }
+            post.error_message = "; ".join(str(exc) for exc in deferred.values())
+            post.updated_at = utc_now_naive()
+            logger.warning("Publishing post %s deferred until %s (%s)", post.id, retry_at.isoformat(),
+                           ",".join(exc.reason for exc in deferred.values()))
+            await session.commit()
+            return results
+        for platform, exc in deferred.items():
+            message = f"{exc} Automatic retries ran out. Use Publish now to try again."
+            results[platform] = {"status": "failed", "error": message, "attempts": attempts[platform]}
+        errors = [f"{p}: {results[p]['error']}" for p in deferred]
+
+    if errors and not any_success:
+        logger.warning("Publishing post %s failed: %s", getattr(post, "id", "?"), "; ".join(errors)[:500])
     post.publish_results = results
     post.error_message = "; ".join(errors) if errors else None
     if any_success:

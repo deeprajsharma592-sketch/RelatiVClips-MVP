@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +11,7 @@ import {
   Film,
   Loader2,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
   Trash2,
@@ -26,6 +28,14 @@ import {
   updateScheduledPost,
 } from "@/lib/socials";
 import type { CalendarCache } from "@/lib/calendarCache";
+import {
+  POST_STATE_META,
+  canRetry,
+  isActivelyPublishing,
+  needsClipReview,
+  postState,
+  summarizeDay,
+} from "@/lib/calendarPostState";
 import { PlatformMark } from "./SocialAccountsView";
 
 const SOCIAL_PLATFORM_OPTIONS: Array<{
@@ -131,6 +141,11 @@ export default function CalendarView({
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
+  // Selected date drawer / panel — clicking any date opens all uploads for that day
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [retryingDay, setRetryingDay] = useState(false);
+
   // Post inspector modal
   const [activePost, setActivePost] = useState<ScheduledPost | null>(null);
   const [rescheduleDate, setRescheduleDate] = useState("");
@@ -234,8 +249,8 @@ export default function CalendarView({
       }
       if (!active) return;
       const current = cache.schedule.read()?.posts;
-      const busy = current?.some(p => p.status === "queued" || p.status === "publishing");
-      if (busy || current?.some(p => p.status === "scheduled") || failed) {
+      const busy = current?.some(p => isActivelyPublishing(p));
+      if (busy || current?.some(p => p.status === "scheduled" || p.status === "queued") || failed) {
         timer = window.setTimeout(refresh, busy || failed ? 4000 : 30000);
       }
     }
@@ -409,9 +424,56 @@ export default function CalendarView({
 
   // Legacy failed rows cannot have their missing URL patched. Let the user
   // review the destination and clip before submitting a replacement.
+  const activeState = activePost ? postState(activePost) : null;
   const missingMedia = activePost?.status === "failed" && !activePost.video_url &&
     activePost.error_message?.includes("A video URL or clip file is required to publish.");
-  const reviewClip = missingMedia && (!resolvesClipIds || !activePost?.clip_id);
+  const reviewClip = activePost ? needsClipReview(activePost, resolvesClipIds) : false;
+
+  const selectedDayDate = useMemo(() => {
+    if (!selectedDayKey) return null;
+    const [y, m, d] = selectedDayKey.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }, [selectedDayKey]);
+
+  const selectedDayPosts = useMemo(
+    () => (selectedDayKey ? postsByDay.get(selectedDayKey) || EMPTY_POSTS : EMPTY_POSTS),
+    [selectedDayKey, postsByDay],
+  );
+
+  const retrySinglePost = async (post: ScheduledPost) => {
+    setPostError("");
+    setRetryingId(post.id);
+    try {
+      const res = await publishScheduledPostNow(post.id);
+      updatePosts((prev) => prev.map((p) => (p.id === post.id ? res.post : p)));
+      setNotice(`Retrying "${post.title}" now.`);
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : "Could not retry upload.");
+    } finally {
+      setRetryingId(null);
+    }
+  };
+
+  const retryFailedForSelectedDay = async () => {
+    const retryable = selectedDayPosts.filter((p) => canRetry(p, resolvesClipIds));
+    if (!retryable.length) return;
+    setPostError("");
+    setRetryingDay(true);
+    let queued = 0;
+    let firstErr = "";
+    for (const post of retryable) {
+      try {
+        const res = await publishScheduledPostNow(post.id);
+        updatePosts((prev) => prev.map((p) => (p.id === post.id ? res.post : p)));
+        queued += 1;
+      } catch (err) {
+        if (!firstErr) firstErr = err instanceof Error ? err.message : "Could not retry upload.";
+      }
+    }
+    setRetryingDay(false);
+    if (queued > 0) setNotice(`Queued ${queued} of ${retryable.length} uploads to retry now.`);
+    if (firstErr) setPostError(firstErr);
+  };
 
   const handlePublishNow = async () => {
     if (!activePost) return;
@@ -607,72 +669,118 @@ export default function CalendarView({
             const isToday = day.toDateString() === today.toDateString();
             const key = toLocalDateInput(day);
             const dayPosts = postsByDay.get(key) || [];
+            const isSelected = selectedDayKey === key;
+            const summary = dayPosts.length > 0 ? summarizeDay(dayPosts) : null;
+            const visiblePosts = dayPosts.slice(0, 2);
+            const overflowCount = dayPosts.length - visiblePosts.length;
             return (
               <div
                 key={key}
-                onClick={() => openScheduleModal(day)}
-                className={`group min-w-0 h-20 @min-[700px]:h-32 border-b border-r border-[#141519]/[0.07] p-0.5 @min-[700px]:p-2 text-left align-top hover:bg-[#FAF8F3] cursor-pointer transition ${
-                  inMonth ? "text-[#323741]" : "text-[#A8AEB9]"
-                }`}
+                role="button"
+                tabIndex={0}
+                aria-label={`${day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${dayPosts.length} ${dayPosts.length === 1 ? "upload" : "uploads"}`}
+                onClick={() => {
+                  if (placing) {
+                    openScheduleModal(day);
+                  } else {
+                    setPostError("");
+                    setSelectedDayKey(key);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (placing) openScheduleModal(day);
+                    else {
+                      setPostError("");
+                      setSelectedDayKey(key);
+                    }
+                  }
+                }}
+                className={`group min-w-0 h-24 @min-[700px]:h-32 border-b border-r border-[#141519]/[0.07] p-1 @min-[700px]:p-2 text-left align-top transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2546D8] ${
+                  isSelected
+                    ? "bg-[#F5F7FF] ring-1 ring-inset ring-[#2546D8]/35"
+                    : "hover:bg-[#FAF8F3]"
+                } ${inMonth ? "text-[#323741]" : "text-[#A8AEB9]"}`}
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <span
-                    className={`inline-grid h-6 min-w-6 place-items-center rounded-full px-1 text-[11px] ${
+                    className={`inline-grid h-6 min-w-6 place-items-center rounded-full px-1 text-[11px] tabular-nums ${
                       isToday ? "bg-[#2546D8] font-semibold text-white" : ""
                     }`}
                   >
                     {day.getDate()}
                   </span>
-                  {dayPosts.length > 1 && (
-                    <span className={`ml-auto text-[10px] tabular-nums text-[#666E7D] ${dayPosts.length === 2 ? "@min-[700px]:hidden" : ""}`}
-                      title={`${dayPosts.length} posts. Scroll to see all.`}>
-                      {dayPosts.length}
-                    </span>
+                  {summary && (
+                    <div className="ml-auto flex items-center gap-1 text-[10px] tabular-nums">
+                      {summary.failed > 0 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1 py-0.5 font-semibold text-rose-700"
+                          title={`${summary.failed} failed`}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                          {summary.failed}
+                        </span>
+                      )}
+                      {summary.waiting > 0 && (
+                        <span
+                          className="hidden @min-[700px]:inline-flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-800"
+                          title={`${summary.waiting} waiting to retry`}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                          {summary.waiting}
+                        </span>
+                      )}
+                      {summary.published > 0 && (
+                        <span
+                          className="hidden @min-[700px]:inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1 py-0.5 font-semibold text-emerald-700"
+                          title={`${summary.published} published`}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          {summary.published}
+                        </span>
+                      )}
+                      {dayPosts.length > 0 && summary.failed === 0 && summary.waiting === 0 && summary.published === 0 && (
+                        <span className="text-[#666E7D]">{dayPosts.length}</span>
+                      )}
+                    </div>
                   )}
-                  <span className="ml-1 hidden @min-[700px]:block opacity-0 group-hover:opacity-100 text-[10px] text-[#666E7D] transition">
-                    +
-                  </span>
                 </div>
 
                 {dayPosts.length > 0 && (
-                  <div role="group" aria-label={`${dayPosts.length} posts for ${day.toDateString()}`}
-                    onClick={event => event.stopPropagation()}
-                    className="mt-1 max-h-6 space-y-1 overflow-y-auto overscroll-y-contain @min-[700px]:max-h-[3.25rem]">
-                    {dayPosts.map((post) => {
+                  <div className="mt-1.5 space-y-1">
+                    {visiblePosts.map((post) => {
                       const timeStr = new Date(post.scheduled_at).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
                       });
-                      const statusDot =
-                        post.status === "published"
-                          ? "bg-emerald-400"
-                          : post.status === "failed"
-                          ? "bg-red-400"
-                          : "bg-amber-400";
-
+                      const state = postState(post);
+                      const meta = POST_STATE_META[state];
                       const justPlaced =
                         justPlacedKey === key && post.status === "scheduled";
                       return (
-                        <button
+                        <div
                           key={post.id}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openPostDetail(post);
-                          }}
-                          title={`${post.title} · ${timeStr} · ${post.status}`}
-                          className={`flex h-6 w-full items-center gap-1.5 rounded border bg-[#F3EFE6] px-1.5 py-1 text-left text-[10px] font-medium text-[#141519] transition cursor-pointer ${
+                          title={`${post.title} · ${timeStr} · ${meta.label}`}
+                          className={`flex h-5 @min-[700px]:h-6 w-full items-center gap-1.5 rounded border bg-[#F3EFE6] px-1.5 text-left text-[10px] font-medium text-[#141519] ${
                             justPlaced
                               ? "border-[#2546D8] ring-2 ring-[#2546D8]/40 animate-pulse"
-                              : "border-[#141519]/10 hover:border-[#141519]/25"
+                              : state === "failed"
+                                ? "border-rose-600/25 bg-rose-50/60"
+                                : "border-[#141519]/10"
                           }`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusDot}`} />
+                          <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${meta.dot}`} />
                           <span className="truncate flex-1 font-medium">{post.title}</span>
-                          <span className="hidden @min-[700px]:inline text-[9px] whitespace-nowrap text-[#666E7D] shrink-0">{timeStr}</span>
-                        </button>
+                          <span className="hidden @min-[700px]:inline text-[9px] whitespace-nowrap text-[#666E7D] tabular-nums shrink-0">{timeStr}</span>
+                        </div>
                       );
                     })}
+                    {overflowCount > 0 && (
+                      <div className="px-1 text-[10px] font-semibold text-[#2546D8] tabular-nums">
+                        +{overflowCount} more
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -680,6 +788,199 @@ export default function CalendarView({
           })}
         </div>
       </div>
+
+      {/* Day Uploads Modal — opens when clicking any date */}
+      {selectedDayKey && selectedDayDate && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+          onClick={() => setSelectedDayKey(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Uploads for ${selectedDayDate.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}`}
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#141519]/12 bg-[#FAF8F3] shadow-[0_24px_64px_rgba(20,21,25,0.24)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#141519]/10 bg-white px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold tracking-[-0.02em] text-[#141519]">
+                  {selectedDayDate.toLocaleDateString(undefined, {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#666E7D] tabular-nums">
+                  {selectedDayPosts.length === 0
+                    ? "No uploads scheduled for this date."
+                    : `${selectedDayPosts.length} ${selectedDayPosts.length === 1 ? "upload" : "uploads"}`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {selectedDayPosts.some((p) => canRetry(p, resolvesClipIds)) && (
+                  <button
+                    type="button"
+                    disabled={retryingDay}
+                    onClick={retryFailedForSelectedDay}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#141519]/15 bg-white px-3 text-xs font-semibold text-[#141519] hover:border-[#2546D8] hover:text-[#2546D8] disabled:opacity-50 cursor-pointer"
+                  >
+                    {retryingDay ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                    <span>Retry failed</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = selectedDayDate;
+                    setSelectedDayKey(null);
+                    openScheduleModal(d);
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+                >
+                  <Plus size={13} />
+                  <span>Schedule post</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDayKey(null)}
+                  aria-label="Close day uploads"
+                  className="grid h-8 w-8 place-items-center rounded-md text-[#666E7D] hover:bg-[#F3EFE6] hover:text-[#141519] cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {postError && (
+              <div className="border-b border-rose-600/20 bg-rose-50 px-5 py-2.5 text-xs font-medium text-rose-800">
+                {postError}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              {selectedDayPosts.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#141519]/15 bg-white px-6 py-12 text-center">
+                  <p className="text-sm font-medium text-[#141519]">Nothing scheduled on this day</p>
+                  <p className="mt-1 text-xs text-[#666E7D]">
+                    Schedule a clip from your Clip Vault or paste a video link.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = selectedDayDate;
+                      setSelectedDayKey(null);
+                      openScheduleModal(d);
+                    }}
+                    className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Schedule post for {selectedDayDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {selectedDayPosts.map((post) => {
+                    const state = postState(post);
+                    const meta = POST_STATE_META[state];
+                    const timeStr = new Date(post.scheduled_at).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    });
+                    const ytUrl = post.publish_results?.youtube?.post_url;
+                    const retryable = canRetry(post, resolvesClipIds);
+                    return (
+                      <div
+                        key={post.id}
+                        className="rounded-lg border border-[#141519]/10 bg-white p-3.5 transition hover:border-[#141519]/25"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.badge}`}
+                              >
+                                <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} />
+                                {meta.label}
+                              </span>
+                              <span className="text-[11px] font-medium text-[#666E7D] tabular-nums">
+                                {timeStr}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {post.platforms.map((p) => (
+                                  <span
+                                    key={p}
+                                    className="inline-flex items-center gap-1 rounded border border-[#141519]/10 bg-[#FAF8F3] px-1.5 py-0.5 text-[10px] font-medium capitalize text-[#4B5260]"
+                                  >
+                                    <PlatformMark platform={p} compact />
+                                    <span>{p}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                            <h3 className="mt-2 text-sm font-semibold text-[#141519] leading-snug">
+                              {post.title}
+                            </h3>
+                            {post.error_message && (state === "failed" || state === "waiting" || state === "partial") && (
+                              <div
+                                className={`mt-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
+                                  state === "waiting"
+                                    ? "border-amber-600/20 bg-amber-50 text-amber-900"
+                                    : "border-rose-600/20 bg-rose-50 text-rose-800"
+                                }`}
+                              >
+                                <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                                <span>{post.error_message}</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {ytUrl && (
+                              <a
+                                href={ytUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex h-8 items-center gap-1 rounded-md border border-emerald-600/25 bg-emerald-50 px-2.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <span>Watch</span>
+                                <ExternalLink size={11} />
+                              </a>
+                            )}
+                            {retryable && (
+                              <button
+                                type="button"
+                                disabled={retryingId === post.id || retryingDay}
+                                onClick={() => retrySinglePost(post)}
+                                className="inline-flex h-8 items-center gap-1 rounded-md bg-[#141519] px-2.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
+                              >
+                                {retryingId === post.id ? (
+                                  <Loader2 size={12} className="animate-spin" />
+                                ) : (
+                                  <RefreshCw size={12} />
+                                )}
+                                <span>Retry</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openPostDetail(post)}
+                              className="inline-flex h-8 items-center rounded-md border border-[#141519]/12 bg-[#FAF8F3] px-2.5 text-xs font-medium text-[#141519] hover:bg-[#F3EFE6] cursor-pointer"
+                            >
+                              Details
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <p className="flex items-center gap-2 text-[11px] text-[#666E7D]">
         <Clock3 size={13} />
@@ -958,7 +1259,7 @@ export default function CalendarView({
             <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 pb-3.5">
               <div className="min-w-0">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
-                  {activePost.status === "partial" ? "Published to some accounts" : activePost.status}
+                  {activeState ? POST_STATE_META[activeState].label : activePost.status}
                 </span>
                 <h3 className="truncate text-sm font-semibold text-[#141519]">{activePost.title}</h3>
               </div>
@@ -989,8 +1290,13 @@ export default function CalendarView({
             </div>
 
             {postError && <p role="alert" className="text-xs text-rose-700">{postError}</p>}
-            {["queued", "publishing"].includes(activePost.status) && (
+            {activeState === "publishing" && (
               <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="animate-spin" size={15} />Publishing in the background. You can close this window.</p>
+            )}
+            {activeState === "waiting" && (
+              <p role="status" className="text-xs text-amber-900">
+                Scheduled to retry automatically at {new Date(activePost.scheduled_at).toLocaleString()}.
+              </p>
             )}
             {activePost.error_message && !missingMedia && (
               <div className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
@@ -1048,17 +1354,17 @@ export default function CalendarView({
             <div className="flex items-center justify-between border-t border-[#141519]/10 pt-3">
               <button
                 type="button"
-                disabled={postBusy || ["queued", "publishing"].includes(activePost.status)}
+                disabled={postBusy || activeState === "publishing"}
                 onClick={handleDeletePost}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-40 cursor-pointer"
               >
                 <Trash2 size={13} />
                 <span>Delete</span>
               </button>
 
-              {["scheduled", "failed"].includes(activePost.status) && (
+              {(["scheduled", "failed"].includes(activePost.status) || activeState === "waiting") && (
                 <div className="flex items-center gap-2">
-                  {!reviewClip && <button
+                  {!reviewClip && activeState !== "waiting" && <button
                     type="button"
                     disabled={postBusy}
                     onClick={handleReschedule}
@@ -1073,7 +1379,7 @@ export default function CalendarView({
                     className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
                   >
                     {postBusy && <Loader2 size={12} className="animate-spin" />}
-                    <span>{reviewClip ? "Review clip" : "Publish now"}</span>
+                    <span>{reviewClip ? "Review clip" : activeState === "waiting" ? "Retry now" : "Publish now"}</span>
                   </button>
                 </div>
               )}

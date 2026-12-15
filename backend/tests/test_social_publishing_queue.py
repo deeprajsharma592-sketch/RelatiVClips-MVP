@@ -291,3 +291,167 @@ def test_auto_upload_rechecks_rights_when_media_or_history_changes(calendar, cha
     assert asyncio.run(worker.publish_next_due(calendar.session))
     assert calendar.db.query(ScheduledPostModel).one().status == "cancelled"
     calendar.upload.assert_not_called()
+
+
+# ── YouTube failures: wait for safe retries, explain the rest ──────────────
+
+
+def _youtube_through_network(calendar, monkeypatch, respond):
+    """Run the real uploader with only network I/O replaced."""
+    monkeypatch.setattr(worker, "publish_to_youtube", calendar.youtube)
+    monkeypatch.setattr(worker, "public_media_host", AsyncMock(return_value="203.0.113.1"))
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client(
+        transport=httpx.MockTransport(respond), **kwargs))
+
+
+def _google_error(status, reason, message="Rejected"):
+    return httpx.Response(status, json={"error": {"code": status, "message": message,
+                                                   "errors": [{"reason": reason}]}})
+
+
+def test_quota_exhaustion_waits_for_reset_instead_of_failing(calendar, monkeypatch):
+    calls = []
+
+    def respond(request):
+        calls.append(request.method)
+        if request.method == "GET":
+            return httpx.Response(200, content=b"mp4", headers={"content-type": "video/mp4"})
+        return _google_error(403, "quotaExceeded", "The request cannot be completed because you have exceeded your quota.")
+
+    _youtube_through_network(calendar, monkeypatch, respond)
+    post = create(calendar)
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert saved.status == "queued", saved.error_message
+    assert saved.scheduled_at == worker.next_youtube_quota_reset()
+    assert saved.publish_results["youtube"]["status"] == "waiting"
+    assert saved.publish_results["youtube"]["attempts"] == 1
+    assert "quota" in saved.error_message and "retry automatically" in saved.error_message
+    assert calls == ["GET", "POST"]  # No upload session was opened, so nothing can be duplicated.
+    # It is not due again until the reset, so the worker leaves it alone.
+    assert not asyncio.run(worker.publish_next_due(calendar.session))
+    serialized = asyncio.run(api.list_scheduled_posts(calendar.user, calendar.session))["posts"][0]
+    assert serialized["status"] == "queued" and serialized["publish_results"]["youtube"]["retry_at"]
+
+
+def test_waiting_post_can_be_cancelled_or_retried_now(calendar):
+    calendar.upload.side_effect = worker.PublishDeferred(
+        "quota", worker.utc_now_naive() + timedelta(hours=3), "quota")
+    post = create(calendar)
+    asyncio.run(worker.publish_next_due(calendar.session))
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    assert saved.status == "queued"
+    calendar.upload.side_effect = None
+    asyncio.run(api.publish_scheduled_post_now(post["id"], calendar.user, calendar.session))
+    assert saved.publish_results == {} and saved.scheduled_at <= worker.utc_now_naive()
+    assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert saved.status == "published"
+
+    calendar.upload.side_effect = worker.PublishDeferred(
+        "quota", worker.utc_now_naive() + timedelta(hours=3), "quota")
+    other = create(calendar)
+    asyncio.run(worker.publish_next_due(calendar.session))
+    asyncio.run(api.delete_scheduled_post(other["id"], calendar.user, calendar.session))
+    assert calendar.db.get(ScheduledPostModel, other["id"]) is None
+
+
+def test_active_upload_still_cannot_be_deleted(calendar):
+    post = create(calendar)
+    with pytest.raises(HTTPException) as busy:
+        asyncio.run(api.delete_scheduled_post(post["id"], calendar.user, calendar.session))
+    assert busy.value.status_code == 409
+
+
+def test_automatic_retries_are_bounded(calendar):
+    post = create(calendar)
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    for attempt in range(1, worker.MAX_DEFERRALS["retry"] + 2):
+        calendar.upload.side_effect = worker.PublishDeferred(
+            "YouTube was temporarily unavailable.", worker.utc_now_naive() - timedelta(seconds=1))
+        assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert saved.status == "failed"
+    assert "Automatic retries ran out" in saved.error_message
+    assert calendar.upload.await_count == worker.MAX_DEFERRALS["retry"] + 1
+
+
+def test_partial_success_is_never_requeued(calendar, monkeypatch):
+    calendar.db.add(SocialAccountModel(user_id="creator", platform="instagram", account_handle="@c",
+                                       platform_account_id="ig", access_token="t", auto_publish=True))
+    calendar.db.commit()
+    monkeypatch.setattr(worker, "publish_to_instagram", AsyncMock(return_value={"status": "published"}))
+    calendar.upload.side_effect = worker.PublishDeferred(
+        "quota", worker.utc_now_naive() + timedelta(hours=3), "quota")
+    post = create(calendar, platforms=["youtube", "instagram"])
+    asyncio.run(worker.publish_next_due(calendar.session))
+    assert calendar.db.get(ScheduledPostModel, post["id"]).status == "partial"
+
+
+@pytest.mark.parametrize("status,reason,expected", [
+    (401, "authError", "Reconnect YouTube"),
+    (403, "youtubeSignupRequired", "no YouTube channel"),
+    (400, "invalidTitle", "YouTube upload init failed: Rejected"),
+])
+def test_permanent_youtube_errors_fail_with_clear_message(calendar, monkeypatch, status, reason, expected):
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, content=b"mp4", headers={"content-type": "video/mp4"})
+        return _google_error(status, reason)
+
+    _youtube_through_network(calendar, monkeypatch, respond)
+    post = create(calendar)
+    asyncio.run(worker.publish_next_due(calendar.session))
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    assert saved.status == "failed" and expected in saved.error_message
+
+
+def test_revoked_refresh_token_asks_to_reconnect_without_calling_youtube(calendar, monkeypatch):
+    calendar.account.refresh_token = "revoked"
+    calendar.account.expires_at = worker.utc_now_naive() - timedelta(minutes=5)
+    calendar.db.commit()
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "secret")
+    hosts = []
+
+    def respond(request):
+        hosts.append(request.url.host)
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(500)
+
+    _youtube_through_network(calendar, monkeypatch, respond)
+    post = create(calendar)
+    asyncio.run(worker.publish_next_due(calendar.session))
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    assert saved.status == "failed" and saved.error_message == f"youtube: {worker.YOUTUBE_RECONNECT}"
+    assert hosts == ["oauth2.googleapis.com"]
+
+
+def test_expired_token_without_server_oauth_client_is_explained(monkeypatch):
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
+    monkeypatch.delenv("GOOGLE_OAUTH_CLIENT_FILE", raising=False)
+    account = SimpleNamespace(access_token="old", refresh_token="r",
+                              expires_at=worker.utc_now_naive() - timedelta(minutes=1))
+    with pytest.raises(ValueError, match="not configured on the server"):
+        asyncio.run(worker.refresh_youtube_token(account, strict=True))
+    # Read-only callers such as analytics keep working with the lenient default.
+    assert asyncio.run(worker.refresh_youtube_token(account)) == "old"
+
+
+def test_youtube_metadata_is_made_acceptable():
+    title, body = worker.youtube_upload_metadata("  <Pereira>   vs\nAnkalaev " + "x" * 200, "a<b>c\u0007 " + "é" * 4000)
+    assert title.startswith("Pereira vs Ankalaev") and len(title) <= 100 and "<" not in title
+    assert "<" not in body and ">" not in body and "\u0007" not in body
+    assert len(body.encode("utf-8")) <= 5000
+    assert worker.youtube_upload_metadata("<>", "")[0] == "RelatiV Short"
+
+
+@pytest.mark.parametrize("now,expected", [
+    ("2026-12-15T11:40:00", "2026-12-16T08:10:00"),  # PST: midnight Pacific is 08:00 UTC
+    ("2026-07-01T06:59:00", "2026-07-01T07:10:00"),  # PDT: midnight Pacific is 07:00 UTC
+    ("2026-07-01T07:05:00", "2026-07-02T07:10:00"),
+])
+def test_quota_reset_follows_pacific_midnight(now, expected):
+    from datetime import datetime
+    assert worker.next_youtube_quota_reset(datetime.fromisoformat(now)) == datetime.fromisoformat(expected)

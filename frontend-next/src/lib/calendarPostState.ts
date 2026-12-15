@@ -1,0 +1,64 @@
+import type { ScheduledPost } from "./socials";
+
+/** What the creator should understand about a calendar post at a glance. */
+export type PostState =
+  | "published"
+  | "partial"
+  | "failed"
+  | "waiting"
+  | "publishing"
+  | "scheduled"
+  | "cancelled";
+
+const WAIT_MARGIN_MS = 30_000;
+
+export function postState(post: ScheduledPost, now = Date.now()): PostState {
+  switch (post.status) {
+    case "published":
+    case "partial":
+    case "failed":
+    case "cancelled":
+    case "scheduled":
+      return post.status;
+    case "queued":
+      // The server pushes a queued post later when YouTube asks it to wait.
+      return Date.parse(post.scheduled_at) > now + WAIT_MARGIN_MS ? "waiting" : "publishing";
+    default:
+      return "publishing";
+  }
+}
+
+export const POST_STATE_META: Record<PostState, { label: string; dot: string; badge: string }> = {
+  published: { label: "Published", dot: "bg-emerald-500", badge: "bg-emerald-50 text-emerald-800 border-emerald-600/20" },
+  partial: { label: "Partly published", dot: "bg-amber-500", badge: "bg-amber-50 text-amber-900 border-amber-600/25" },
+  failed: { label: "Failed", dot: "bg-red-500", badge: "bg-rose-50 text-rose-800 border-rose-600/25" },
+  waiting: { label: "Waiting to retry", dot: "bg-amber-400", badge: "bg-amber-50 text-amber-900 border-amber-600/25" },
+  publishing: { label: "Uploading", dot: "bg-[#2546D8] animate-pulse", badge: "bg-[#EEF1FD] text-[#2546D8] border-[#2546D8]/25" },
+  scheduled: { label: "Scheduled", dot: "bg-[#8A919E]", badge: "bg-[#F3EFE6] text-[#4B5260] border-[#141519]/10" },
+  cancelled: { label: "Cancelled", dot: "bg-[#C9C2B4]", badge: "bg-[#F6F3EC] text-[#666E7D] border-[#141519]/10" },
+};
+
+/** Failed rows whose video link is missing must be rebuilt from the clip, not retried blindly. */
+export function needsClipReview(post: ScheduledPost, resolvesClipIds: boolean): boolean {
+  const missingMedia = post.status === "failed" && !post.video_url &&
+    Boolean(post.error_message?.includes("A video URL or clip file is required to publish."));
+  return missingMedia && (!resolvesClipIds || !post.clip_id);
+}
+
+export function canRetry(post: ScheduledPost, resolvesClipIds: boolean, now = Date.now()): boolean {
+  const state = postState(post, now);
+  return (state === "failed" || state === "waiting") && !needsClipReview(post, resolvesClipIds);
+}
+
+/** Lets the calendar poll quickly only while something is actually uploading. */
+export function isActivelyPublishing(post: ScheduledPost, now = Date.now()): boolean {
+  return postState(post, now) === "publishing";
+}
+
+export function summarizeDay(posts: ScheduledPost[], now = Date.now()): Record<PostState, number> {
+  const counts: Record<PostState, number> = {
+    published: 0, partial: 0, failed: 0, waiting: 0, publishing: 0, scheduled: 0, cancelled: 0,
+  };
+  for (const post of posts) counts[postState(post, now)] += 1;
+  return counts;
+}
