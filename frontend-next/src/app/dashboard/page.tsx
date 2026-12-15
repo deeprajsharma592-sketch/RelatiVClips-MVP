@@ -51,7 +51,7 @@ import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
 import { HOME_DURATION, latestHomeBatch, restoreHomeBatch, type HomeBatch } from "@/lib/homeClips";
 import { parseClipRatio } from "@/lib/clipSize";
-import { checkProcessingStatus, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
+import { checkProcessingStatus, fetchCredits, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
 import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
@@ -407,6 +407,12 @@ function DashboardContent() {
         try {
           const status = await checkProcessingStatus(tid);
           if (!isMounted) return;
+          // The worker settles reservations before publishing a terminal status.
+          if (status.status === "failed" || status.status === "complete") {
+            void fetchCredits().catch(() => {
+              // A balance refresh failure must not hide the generation result.
+            });
+          }
           updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url);
           if (status.source_thumbnail_url) {
             setProcessingThumbnailUrl(status.source_thumbnail_url);

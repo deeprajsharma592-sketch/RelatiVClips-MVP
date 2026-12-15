@@ -72,3 +72,20 @@ No production job was submitted during this check.
   `/demos/E9P8rXGnzHc`;
 - Escape closes it and restores focus to the card;
 - all use-case pages, `/demos` and `/demos/E9P8rXGnzHc` return 200.
+
+## LOQ free worker audio downloads (2026-12-16)
+
+The older downloader could read metadata but returned HTTP 403 for the media.
+From the LOQ checkout, install the tested pair into a fresh directory.
+
+```sh
+venv/bin/python -m pip install --no-deps --target .runtime/ytdlp-20261212 yt-dlp==2026.12.12 yt-dlp-ejs==0.9.0
+PATH="$HOME/node22/bin:$PATH" scripts/free_worker_ytdlp.sh --version
+```
+
+Deploy the launcher, wrapper and current transcript fetcher together. Drain the
+free worker and restart through `scripts/start_free_worker.sh`. Check an actual
+audio download with temporary output and confirm the WAV is readable. A preview
+or metadata probe alone can succeed even when the download fails. The wrapper
+only affects the free worker. To roll back, move the isolated directory aside
+and restart the idle worker. No Azure image or billing changes are needed.
