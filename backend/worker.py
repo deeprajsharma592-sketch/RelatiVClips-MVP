@@ -138,7 +138,13 @@ async def child():
     try:
         outcome = {"clips": await render(claim, progress)}
     except Exception as exc:
-        log.error("task=%s render failed: %s", claim.task_id, type(exc).__name__)
+        log.error(
+            "task=%s render failed: %s: %s",
+            claim.task_id,
+            type(exc).__name__,
+            str(exc)[:500],
+        )
+        log.debug("task=%s failure detail", claim.task_id, exc_info=True)
         outcome = failure(exc)
     timings = pipeline_metrics.snapshot()
     log.info("task=%s resources=%s", claim.task_id, pipeline_metrics.resources())

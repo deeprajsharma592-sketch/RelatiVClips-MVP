@@ -98,11 +98,29 @@ def scout_candidates(
             json.dumps({"request_context": request_context, "transcript": window, "audio_cues": cues}, ensure_ascii=False),
         ])
         report(f"DeepSeek scout request {number}: {len(window)} segments, {len(cues)} audio cues")
-        raw = generate(prompt).strip()
-        if raw.startswith('```'):
-            raw = raw.split('\n', 1)[-1].rsplit('```', 1)[0]
-        data = json.loads(raw)
+        try:
+            raw = (generate(prompt) or "").strip()
+            if raw.startswith('```'):
+                raw = raw.split('\n', 1)[-1].rsplit('```', 1)[0].strip()
+            data = json.loads(raw)
+        except Exception as exc:
+            # A transport hiccup or a truncated/malformed JSON body must not
+            # kill the whole job: the router keeps its deterministic moments
+            # when scouting returns nothing, and other windows still count.
+            report(
+                f"Scout request {number} unavailable ({type(exc).__name__}); "
+                "deterministic moments retained for this window"
+            )
+            continue
+        if not isinstance(data, dict):
+            report(
+                f"Scout request {number} returned non-object JSON; "
+                "deterministic moments retained for this window"
+            )
+            continue
         for item in data.get("clips", []):
+            if not isinstance(item, dict):
+                continue
             try:
                 s, e = float(item["start"]), float(item["end"])
                 if not (math.isfinite(s) and math.isfinite(e) and start <= s < e <= end):

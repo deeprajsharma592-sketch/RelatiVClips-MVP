@@ -83,6 +83,38 @@ def test_staged_scout_uses_relativsauce_contract_and_returns_edit_handoff():
     assert result[0]['edit_context']['must_keep'] == ['the failed launch']
 
 
+def test_staged_scout_survives_malformed_or_failed_windows():
+    from backend.taste.staged_selection import scout_candidates
+
+    reports = []
+    result = scout_candidates(
+        segments(12), requested_count=1,
+        generate=lambda _prompt: '{"clips": [{"start": 0,',
+        report=reports.append,
+    )
+    assert result == []
+    assert any("Scout request 1 unavailable (JSONDecodeError)" in r for r in reports)
+
+    def timeout(_prompt):
+        raise TimeoutError("gateway timeout")
+
+    result = scout_candidates(segments(12), requested_count=1, generate=timeout)
+    assert result == []
+    assert scout_candidates(
+        segments(12), requested_count=1, generate=lambda _prompt: "[]"
+    ) == []
+
+
+def test_staged_scout_strips_code_fences():
+    from backend.taste.staged_selection import scout_candidates
+
+    fenced = '```json\n{"clips": [{"start": 0, "end": 30, "score": 70}]}\n```'
+    result = scout_candidates(
+        segments(12), requested_count=1, generate=lambda _prompt: fenced
+    )
+    assert len(result) == 1 and result[0]["score"] == 70
+
+
 def test_story_metadata_preserves_edit_context():
     metadata = story_metadata({
         'hook': 'Exact opening',
