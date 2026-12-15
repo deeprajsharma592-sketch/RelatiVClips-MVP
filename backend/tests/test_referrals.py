@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from backend.database.models import CreditTransactionModel, ReferralModel, TaskModel, UserModel
-from backend.routers.auth_router import referral_deadline
+from backend.routers.auth_router import referral_deadline, grant_referral_eligibility
 from backend.routers.referrals_router import ClaimRequest, claim_referral, referral_summary
 from backend.services.entitlements import REFERRAL_REWARD_CREDITS
 
@@ -95,3 +95,49 @@ async def test_ineligible(accounts, case, status):
     assert owner.credit_balance == 400
     assert not await session.scalar(select(ReferralModel.id))
     assert not await session.scalar(select(CreditTransactionModel.id))
+
+
+def test_referral_deadline_uses_supabase_creation():
+    created = datetime.now(timezone.utc) - timedelta(hours=2)
+    assert referral_deadline({"created_at": created.isoformat()}) == (
+        created.replace(tzinfo=None) + timedelta(hours=24)
+    )
+    assert referral_deadline({"created_at": created.replace(tzinfo=None).isoformat()}) is None
+    assert referral_deadline({}) is None
+    assert referral_deadline({"created_at": "not-a-date"}) is None
+
+
+@pytest.mark.asyncio
+async def test_missing_trigger_deadline_is_rebuilt_for_a_new_identity(accounts):
+    session, _, friend, _ = accounts
+    now = datetime.now(timezone.utc)
+    friend.referral_eligible_until = None
+    friend.created_at = now.replace(tzinfo=None) - timedelta(hours=1)
+    await session.commit()
+    identity = {"id": friend.auth_user_id, "created_at": (now - timedelta(hours=1)).isoformat()}
+    assert await grant_referral_eligibility(session, friend, identity) is True
+    assert friend.referral_eligible_until == now.replace(tzinfo=None) + timedelta(hours=23)
+    assert await grant_referral_eligibility(session, friend, identity) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["old_identity", "legacy_row", "task", "referral"])
+async def test_eligibility_repair_refuses_used_or_old_accounts(accounts, case):
+    session, owner, friend, _ = accounts
+    now = datetime.now(timezone.utc)
+    friend.referral_eligible_until = None
+    identity = {"id": friend.auth_user_id, "created_at": (now - timedelta(hours=1)).isoformat()}
+    if case == "old_identity":
+        identity["created_at"] = (now - timedelta(hours=25)).isoformat()
+    elif case == "legacy_row":
+        friend.created_at = now.replace(tzinfo=None) - timedelta(days=30)
+    elif case == "task":
+        session.add(TaskModel(user_id=friend.id, url="https://example.org"))
+    else:
+        session.add(ReferralModel(
+            referrer_user_id=owner.id, referred_user_id=friend.id,
+            code_used="ABC", credits_awarded=REFERRAL_REWARD_CREDITS, status="awarded",
+        ))
+    await session.commit()
+    assert await grant_referral_eligibility(session, friend, identity) is False
+    assert friend.referral_eligible_until is None

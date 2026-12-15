@@ -28,7 +28,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..services.entitlements import ONBOARDING_CREDITS, effective_plan_tier, subscription_ended
@@ -48,7 +48,9 @@ from ..database.models import (
     ClipperProfileModel,
     CreatorProfileModel,
     CreditTransactionModel,
+    ReferralModel,
     SessionModel,
+    TaskModel,
     UserModel,
     UserRole,
 )
@@ -195,6 +197,37 @@ def referral_deadline(identity: dict) -> datetime | None:
     return created.astimezone(timezone.utc).replace(tzinfo=None) + timedelta(hours=24)
 
 
+async def grant_referral_eligibility(
+    session: AsyncSession, user: UserModel, identity: dict
+) -> bool:
+    """Give a genuinely new Supabase identity its single referral window.
+
+    The auth trigger normally writes ``referral_eligible_until`` at signup.
+    Managed Supabase projects can reject trigger creation, so re-derive the
+    deadline from Supabase's trusted creation time when it is missing. App-row
+    age, task and referral guards keep legacy or already-active accounts out.
+    """
+    if user.referral_eligible_until is not None:
+        return False
+    if user.auth_user_id != str(identity.get("id")):
+        return False
+    deadline = referral_deadline(identity)
+    now = datetime.utcnow()
+    if deadline is None or deadline <= now:
+        return False
+    if user.created_at and user.created_at < now - timedelta(hours=24):
+        return False
+    if await session.scalar(select(TaskModel.task_id).where(TaskModel.user_id == user.id).limit(1)):
+        return False
+    if await session.scalar(select(ReferralModel.id).where(or_(
+        ReferralModel.referred_user_id == user.id,
+        ReferralModel.referrer_user_id == user.id,
+    )).limit(1)):
+        return False
+    user.referral_eligible_until = deadline
+    return True
+
+
 async def get_current_user(
     request: Request,
     session: AsyncSession = Depends(get_session),
@@ -277,6 +310,7 @@ async def get_current_user(
         if not confirmed_at:
             await session.commit()
             raise HTTPException(status_code=403, detail="Verify your email before using RelatiV")
+        await grant_referral_eligibility(session, user, identity)
         user.last_login_at = datetime.utcnow()
         await session.commit()
         return user

@@ -13,8 +13,11 @@ or a permanent rejection clears the cookie. Network failures retry on a later
 session refresh. A referral does not block login.
 
 Only newly provisioned Supabase accounts get a deadline based on the trusted
-Auth creation timestamp. Existing database rows stay ineligible. A verified
-friend must claim within 24 hours, before any task or previous participation.
+Auth creation timestamp. The `auth.users` trigger writes that deadline at
+signup, and startup repairs a missing deadline for identities younger than 24
+hours so an older trigger cannot strand new accounts. Existing database rows
+stay ineligible. A verified friend must claim within 24 hours, before any task
+or previous participation.
 The referrer can invite multiple friends. Both user rows are locked in ID order.
 The referral, balance increment and referral_reward transaction commit together;
 the referred user and ledger reference are unique. Duplicate claims return 409.

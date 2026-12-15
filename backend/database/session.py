@@ -231,13 +231,15 @@ async def init_db():
                                 INSERT INTO public.users (
                                     id, auth_user_id, email, hashed_password, role, name,
                                     is_active, is_verified, credit_balance, credit_unit_version,
-                                    is_admin, created_at, updated_at, email_verified_at
+                                    is_admin, created_at, updated_at, email_verified_at,
+                                    referral_eligible_until
                                 ) VALUES (
                                     NEW.id::text, NEW.id::text, lower(NEW.email), NULL, 'creator',
                                     COALESCE(NULLIF(NEW.raw_user_meta_data->>'name', ''), split_part(NEW.email, '@', 1)),
                                     true, (NEW.email_confirmed_at IS NOT NULL), 400, 2,
                                     (lower(NEW.email) = 'deeprajsharma592@gmail.com'),
-                                    COALESCE(NEW.created_at, now()), now(), NEW.email_confirmed_at
+                                    COALESCE(NEW.created_at, now()), now(), NEW.email_confirmed_at,
+                                    COALESCE(NEW.created_at, now()) + interval '24 hours'
                                 )
                                 ON CONFLICT (auth_user_id) DO UPDATE SET
                                     email = EXCLUDED.email,
@@ -257,6 +259,19 @@ async def init_db():
                         AFTER INSERT OR UPDATE OF email, email_confirmed_at, raw_user_meta_data
                         ON auth.users
                         FOR EACH ROW EXECUTE FUNCTION public.sync_relativ_auth_user()
+                    """))
+                    # Accounts created while the auth trigger predated this
+                    # column would otherwise stay ineligible forever. Only
+                    # identities created within the claiming window qualify,
+                    # so legacy rows never reopen.
+                    await conn.execute(text("""
+                        UPDATE public.users u
+                        SET referral_eligible_until = au.created_at + interval '24 hours'
+                        FROM auth.users au
+                        WHERE u.auth_user_id = au.id::text
+                          AND u.referral_eligible_until IS NULL
+                          AND au.created_at > now() - interval '24 hours'
+                          AND u.created_at > now() - interval '24 hours'
                     """))
             except Exception as trigger_e:
                 # In managed Supabase, trigger creation on auth.users requires elevated permissions.
