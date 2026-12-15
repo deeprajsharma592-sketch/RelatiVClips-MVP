@@ -114,7 +114,7 @@ export default function HeroStudio() {
         id="homepage-hero"
         data-section-name="hero-message"
         aria-label="Hero message"
-        className={`relative flex w-full items-center justify-center overflow-hidden px-5 pt-12 pb-6 text-[#141519] sm:px-8 md:min-h-[calc(100svh-4rem)] md:py-20`}
+        className={`relative flex min-h-[38rem] w-full items-center justify-center overflow-hidden px-6 py-20 text-[#141519] sm:px-8 md:min-h-[calc(100svh-4rem)] md:py-20`}
       >
         <div className={styles.wheel} aria-hidden="true">
           {WHEEL_PHOTOS.map((photo, index) => (
@@ -138,7 +138,7 @@ export default function HeroStudio() {
         <div className={styles.thumbnailLayer} data-thumbnail-layer aria-hidden="true" />
         <div className="pointer-events-none relative z-[1] mx-auto flex w-full max-w-[1500px] flex-col items-center text-center">
           <div className={`${styles.entryCopy} pointer-events-auto flex w-full flex-col items-center cursor-default`}>
-            <h1 className="w-full max-w-[1200px] text-[clamp(2.625rem,6.8vw,7rem)] font-sans font-medium leading-[0.98] tracking-[-0.05em] text-[#141519] lg:text-[clamp(3.75rem,5.8vw,5.25rem)]">
+            <h1 className="w-full max-w-[1200px] text-[clamp(2rem,6.8vw,7rem)] font-sans font-medium leading-[1.04] tracking-[-0.045em] text-[#141519] sm:leading-[0.98] sm:tracking-[-0.05em] lg:text-[clamp(3.75rem,5.8vw,5.25rem)]">
               Turn{" "}
               <span className={styles.headlineEnd}>
                 <span className={styles.featuredSlot} data-thumbnail-slot="opening" aria-hidden="true" />
@@ -149,25 +149,25 @@ export default function HeroStudio() {
                 <span className={styles.featuredSlot} data-thumbnail-slot="headline" aria-hidden="true" />
                 into
               </span>
-              <span className="mt-3 flex w-full items-center text-[clamp(1.9475rem,5.002vw,5.125rem)] font-medium tracking-[-0.035em] text-[#2546D8] sm:mt-5 lg:mt-4 lg:text-[clamp(2.75rem,4.25vw,3.875rem)]">
+              <span className="mt-3.5 flex w-full items-center text-[clamp(1.5rem,5.002vw,5.125rem)] font-medium tracking-[-0.035em] text-[#2546D8] sm:mt-5 lg:mt-4 lg:text-[clamp(2.75rem,4.25vw,3.875rem)]">
                 <ShatterPhrase
                   phrases={HERO_PHRASES}
                   thumbnailSlot={<span className={`${styles.featuredSlot} ${styles.shatterSlot}`} data-thumbnail-slot="shatter" aria-hidden="true" />}
                 />
               </span>
             </h1>
-            <p className="mt-7 text-[clamp(1.75rem,4vw,3.875rem)] font-sans font-semibold leading-none tracking-[-0.04em] text-[#141519] lg:mt-6 lg:text-[clamp(2.25rem,3.2vw,2.875rem)]">Your taste{" "}
+            <p className="mt-6 text-[clamp(1.375rem,4vw,3.875rem)] font-sans font-semibold leading-none tracking-[-0.04em] text-[#141519] sm:mt-7 lg:mt-6 lg:text-[clamp(2.25rem,3.2vw,2.875rem)]">Your taste{" "}
               <span className={styles.headlineEnd}>
                 <span className={styles.featuredSlot} data-thumbnail-slot="speed" aria-hidden="true" />
                 comes first
               </span>
             </p>
-            <p className="mt-6 max-w-2xl text-sm leading-relaxed text-[#4B5260] sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
+            <p className="mt-5 max-w-[22rem] text-[13px] leading-relaxed text-[#4B5260] sm:mt-6 sm:max-w-2xl sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
               Paste a link or drop a raw take. Give RelatiV your creative preferences and intended audience to guide personalized clip selection, captions and vertical framing.
             </p>
           </div>
-          <div className="mt-8 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">
-            <p className="mb-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[13px] font-medium text-[#3f4652]">
+          <div className="mt-9 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">
+            <p className="mb-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5 text-center text-xs font-medium text-[#3f4652] sm:mb-3 sm:text-[13px]">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/10 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-800">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                 2 clips free
@@ -178,7 +178,7 @@ export default function HeroStudio() {
               onSubmit={handleSubmit}
               aria-label="Create clips"
               aria-busy={pending !== null}
-              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-3 sm:flex-nowrap"
+              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-3.5 sm:flex-nowrap sm:gap-y-3"
             >
               <div
                 onDragOver={(event) => event.preventDefault()}
