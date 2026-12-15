@@ -54,11 +54,14 @@ billing, an admin console, and marketing pages.
   is the fallback. Downloads use short-lived signed tickets.
 - **Media / AI:** FFmpeg, faster-whisper, RunPod serverless Whisper, YOLO,
   Claude / OpenRouter / JarvisLabs models, HyperFrames rendering.
-- **Infra:** Vercel hosts the frontend. As of the December 2026 runbooks, the
-  public backend origin is a homelab host behind a Cloudflare Tunnel
-  (`deploy/systemd/`). A Docker Compose stack (`docker-compose.yml`, Caddy) can
-  run the full stack on one host. The Azure candidate, RunPod premium worker and
-  LOQ free worker are separate roles; read the newest runbook before changing
+- **Infra:** Vercel hosts the frontend. As of 2026-12-15 the **public API origin
+  is Azure** (`relativ-candidate`, Docker Compose backend) exposed through a
+  dedicated Cloudflare Tunnel (`relativ-azure-api`, 4e61ad4c-…): `api.relativclips.com`
+  → tunnel → `127.0.0.1:9000`. The LOQ homelab is no longer a public API host; it
+  runs the `free` worker, the residential downloader (`:8765` local, `:8766`
+  Tailscale) and the outreach agent. The old homelab tunnel (`Relati_server_`)
+  still carries `loq.relativclips.com`/`relativserver.relativclips.com` and is
+  the rollback target for `api.*`. Read the newest runbook before changing
   topology.
 
 ## Local setup
@@ -200,10 +203,15 @@ Notes:
 
 - **Frontend:** pushing to `main` triggers a Vercel build from `frontend-next/`
   (`vercel.json`). Production is live within a few minutes.
-- **Backend:** **not** deployed by Vercel. Production runs on the homelab host
-  via systemd (`deploy/systemd/`) behind Cloudflare Tunnel, or via the Docker
-  Compose stack (`make deploy` / `scripts/deploy.sh`). The Azure candidate,
-  RunPod premium worker and LOQ free worker are separate roles.
+- **Backend:** **not** deployed by Vercel. Production API runs on Azure
+  (`/srv/relativ/app`, `deploy/azure/docker-compose.yml`, image
+  `relativ-backend:<tag>`), with the premium worker in the same Compose project.
+  `api.relativclips.com` is a Cloudflare Tunnel CNAME to the Azure tunnel
+  (`relativ-azure-api`), verified by a probe appearing in the Azure backend logs
+  and not the homelab. Rollback: from the homelab run
+  `cloudflared tunnel route dns --overwrite-dns Relati_server_ api.relativclips.com`.
+  The LOQ homelab keeps the free worker, residential downloader and outreach
+  agent.
 - **Health:** `GET /health` (liveness + `db_available`), `GET /ready` (readiness),
   and `GET /api/proxy/health` through the Next proxy.
 - **Current ops runbooks:** `docs/PRODUCTION-HANDOFF-2026-12-12.md`,
