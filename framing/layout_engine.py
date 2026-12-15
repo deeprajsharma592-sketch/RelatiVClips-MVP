@@ -460,6 +460,29 @@ def _plan_covered(
     return plan
 
 
+def _median_panel_overlap_ratio(
+    frames_a: Sequence[Tuple[float, float, float, float, float]],
+    frames_b: Sequence[Tuple[float, float, float, float, float]],
+) -> float:
+    """Return median intersection / min(area_a, area_b) across two crop frame series."""
+    if not frames_a or not frames_b:
+        return 0.0
+    n = min(len(frames_a), len(frames_b))
+    ratios: List[float] = []
+    for i in range(n):
+        _, ax, ay, aw, ah = frames_a[i]
+        _, bx, by, bw, bh = frames_b[i]
+        ix = max(0.0, min(ax + aw, bx + bw) - max(ax, bx))
+        iy = max(0.0, min(ay + ah, by + bh) - max(ay, by))
+        inter = ix * iy
+        min_area = min(max(1.0, aw * ah), max(1.0, bw * bh))
+        ratios.append(inter / min_area)
+    if not ratios:
+        return 0.0
+    ratios.sort()
+    return ratios[len(ratios) // 2]
+
+
 def _track_box_series(
     track: Dict[str, Any],
     times: Sequence[float],
@@ -582,6 +605,7 @@ def build_edit_segments(
         "min_dwell_s": min_dwell,
         "decision_hz": DECISION_HZ,
         "segments_dropped_infeasible": 0,
+        "segments_dropped_overlap": 0,
         "reasons": sorted(set(reasons)),
     }
 
@@ -657,6 +681,35 @@ def build_edit_segments(
                 seg.type, seg.track_ids = "blur_fit", []
                 diagnostics["segments_dropped_infeasible"] += 1
                 planned.append({"segment": seg, "panels": [], "feasible": False, "reason": seg.reason})
+                continue
+            if _median_panel_overlap_ratio(panels[0]["frames"], panels[1]["frames"]) > 0.25:
+                diagnostics["segments_dropped_overlap"] += 1
+                siblings_a = [t for t in tracks
+                              if t.get("identity_id") == trk_a.get("identity_id")
+                              and t.get("shot_id") == trk_a.get("shot_id")]
+                single_plan = _plan_covered(
+                    trk_a, siblings_a, frame_times, src_w, src_h, ASPECT_SINGLE, config,
+                    face_height_frac=float(cam_cfg.get("single_face_height_frac", 0.30)),
+                    eye_line_frac=float(cam_cfg.get("eye_line_frac", 0.38)),
+                    min_height_frac=single_min_h,
+                    safe_margin_frac=safe_margin,
+                    fps=fps,
+                )
+                if single_plan["feasible"]:
+                    seg.type = "one_face"
+                    seg.track_ids = [int(trk_a["track_id"])]
+                    seg.reason = "overlap_guard_solo"
+                    planned.append({"segment": seg, "panels": [{
+                        "track_id": int(trk_a["track_id"]),
+                        "identity_id": trk_a.get("identity_id"),
+                        "keyframes": simplify_keyframes(single_plan["frames"], src_w, src_h),
+                        "frames": single_plan["frames"],
+                        "window": single_plan["window"],
+                    }], "feasible": True, "reason": "overlap_guard_solo"})
+                else:
+                    seg.type, seg.track_ids = "blur_fit", []
+                    seg.reason = "overlapping_split_panels"
+                    planned.append({"segment": seg, "panels": [], "feasible": False, "reason": "overlapping_split_panels"})
                 continue
             planned.append({"segment": seg, "panels": panels, "feasible": True, "reason": "ok"})
 

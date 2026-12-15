@@ -138,8 +138,18 @@ def _word_count(text: str) -> int:
     return len(re.findall(r"\b\w+\b", text))
 
 
+_WEAK_LEADIN_RE = re.compile(
+    r"^(?:hey\s+guys|welcome\s+back|hello\s+everyone|before\s+we\s+start|all\s+right\s+so|alright\s+so|okay\s+so|so\s+yeah|um+|uh+|basically|literally)[\s,.:;-]+",
+    re.IGNORECASE,
+)
+
+
 def _rewrite_hook(original: str, archetype: str) -> Optional[str]:
-    """If the hook is weak, substitute an archetype template."""
+    """Enforce the 2-second hook rule: strip weak lead-ins or substitute a template."""
+    stripped = _WEAK_LEADIN_RE.sub("", (original or "").strip()).strip()
+    if stripped and stripped != (original or "").strip():
+        if _has_open_loop(stripped) and _word_count(stripped) >= 4:
+            return stripped[0].upper() + stripped[1:]
     if _has_open_loop(original) and _word_count(original) >= 4:
         return None  # hook is fine
     templates = get_hook_templates(archetype)
