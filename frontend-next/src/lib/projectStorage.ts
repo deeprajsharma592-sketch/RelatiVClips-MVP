@@ -219,6 +219,7 @@ export function updateProjectSource(
   id: string,
   sourceName?: string | null,
   sourceThumbnailUrl?: string | null,
+  sourceVideoId?: string | null,
 ): void {
   if (typeof window === "undefined" || !id) return;
   const project = getStoredProjects().find((item) => item.id === id);
@@ -227,6 +228,7 @@ export function updateProjectSource(
     ...project,
     title: sourceName?.trim() || project.title,
     sourceThumbnailUrl: sourceThumbnailUrl || project.sourceThumbnailUrl,
+    sourceVideoId: sourceVideoId || project.sourceVideoId,
   });
 }
 

@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, Trash2, Clock3, CircleCheck, CircleAlert, Video } from "lucide-react";
 import { type StoredProject, deleteProject, getClipCloudThumbnailUrl } from "@/lib/projectStorage";
+import VaultSourceLink from "./VaultSourceLink";
+import { folderSourceUrl } from "@/lib/vaultSource";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import { checkProcessingStatus } from "@/lib/api";
 
-interface Props { projects: StoredProject[]; onSelectProject: (id: string) => void; onRefresh: () => void; onNewClip: () => void }
+interface Props { sourceLinks: ReadonlyMap<string, string>; projects: StoredProject[]; onSelectProject: (id: string) => void; onRefresh: () => void; onNewClip: () => void }
 
 function ProjectThumbnail({ project }: { project: StoredProject }) {
   const { taskId, sourceThumbnailUrl, clips } = project;
@@ -40,7 +42,7 @@ function ProjectThumbnail({ project }: { project: StoredProject }) {
   );
 }
 
-export default function ProjectsView({ projects, onSelectProject, onRefresh, onNewClip }: Props) {
+export default function ProjectsView({ projects, sourceLinks, onSelectProject, onRefresh, onNewClip }: Props) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"all" | "ready" | "processing">("all");
   const visible = useMemo(() => projects.filter((project) => {
@@ -78,7 +80,9 @@ export default function ProjectsView({ projects, onSelectProject, onRefresh, onN
               <article key={project.id} className="group relative overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#141519]/25 hover:shadow-[0_10px_28px_rgba(20,21,25,0.08)]">
                 <button type="button" aria-label={`Open ${project.title}`} onClick={() => onSelectProject(project.id)} className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#2546D8]" />
                 <div className="relative aspect-video overflow-hidden bg-[#EDE8DD]"><div className="grid h-full place-items-center text-[#8A919E]"><Video size={28} /></div><ProjectThumbnail project={project} /><span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[#141519]/85 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm"><StateIcon size={11} />{project.status}</span>{(project.clips?.length || 0) > 0 && <span className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white">{project.clips.length} {project.clips.length === 1 ? "clip" : "clips"}</span>}</div>
-                <div className="flex items-start justify-between gap-3 p-3"><div className="min-w-0"><h3 className="truncate text-xs font-semibold text-[#141519]">{project.title}</h3><p className="mt-1 text-[10px] text-[#666E7D]">{project.clips?.length || 0} clips · {new Date(project.createdAt).toLocaleDateString()}</p></div><button onClick={(event) => remove(event, project.id)} aria-label="Delete project" className="relative z-20 text-[#8A919E] opacity-0 transition hover:text-rose-600 focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></button></div>
+                <div className="flex items-start justify-between gap-3 p-3"><div className="min-w-0"><h3 className="truncate text-xs font-semibold text-[#141519]">{project.title}</h3><p className="mt-1 text-[10px] text-[#666E7D]">{project.clips?.length || 0} clips · {new Date(project.createdAt).toLocaleDateString()}</p>
+                  <VaultSourceLink href={folderSourceUrl(project, sourceLinks)} />
+                </div><button onClick={(event) => remove(event, project.id)} aria-label="Delete project" className="relative z-20 text-[#8A919E] opacity-0 transition hover:text-rose-600 focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></button></div>
               </article>
             );
           })}

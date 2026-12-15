@@ -1,0 +1,17 @@
+import { ExternalLink } from "lucide-react";
+
+export default function VaultSourceLink({ href }: { href?: string }) {
+  if (!href) return null;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="relative z-20 inline-flex min-h-8 items-center gap-1 rounded text-xs font-medium text-[#2546D8] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      YouTube source
+      <ExternalLink size={13} aria-hidden="true" />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
