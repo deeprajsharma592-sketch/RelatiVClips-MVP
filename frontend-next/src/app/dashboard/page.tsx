@@ -610,30 +610,20 @@ function DashboardContent() {
   const executeDownload = async (clip: Clip) => {
     const clipId = clip.clip_id;
     if (!clipId) return;
-    const cloudUrl = getClipCloudUrl(clip);
     let downloadHref: string;
     try {
-      // Signed ticket → MP4 streams straight from the backend or refreshed R2 URL.
-      // Cap ticket wait when a durable cloud URL is already cached so offline LOQ doesn't stall.
-      const ticketPromise = getDirectMediaUrl(clipId, true);
-      downloadHref = cloudUrl
-        ? await Promise.race([
-            ticketPromise,
-            new Promise<string>((_, reject) =>
-              window.setTimeout(() => reject(new Error("Ticket timeout")), 3500)
-            ),
-          ])
-        : await ticketPromise;
+      // Always ask for a download ticket. A plain public media URL has no
+      // Content-Disposition, so cross-origin browsers open it in a new tab
+      // instead of saving it.
+      downloadHref = await Promise.race([
+        getDirectMediaUrl(clipId, true),
+        new Promise<string>((_, reject) =>
+          window.setTimeout(() => reject(new Error("Ticket timeout")), 15000)
+        ),
+      ]);
     } catch {
-      downloadHref =
-        cloudUrl ||
-        (clip.download_url
-          ? clip.download_url.startsWith("http")
-            ? clip.download_url
-            : apiPath(clip.download_url)
-          : clip.file_path && clip.file_path.startsWith("http")
-          ? clip.file_path
-          : apiPath(`/download/${clip.clip_id}`));
+      // Same-origin proxy download always sets attachment disposition.
+      downloadHref = apiPath(`/download/${encodeURIComponent(clipId)}?download=1`);
     }
     const a = document.createElement("a");
     a.href = downloadHref;

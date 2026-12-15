@@ -108,6 +108,33 @@ class TestClipStorageService:
         assert body_t == b"jpeg-payload-456"
         assert headers_t["content-type"] == "image/jpeg"
 
+    def test_public_r2_download_forces_attachment_url(self, monkeypatch):
+        from backend.services import clip_storage
+
+        _clear_storage_env(monkeypatch)
+        monkeypatch.setenv("R2_ACCOUNT_ID", "acct123")
+        monkeypatch.setenv("R2_BUCKET", "relativ-clips")
+        monkeypatch.setenv("R2_ACCESS_KEY_ID", "AKIA_TEST_KEY")
+        monkeypatch.setenv("R2_SECRET_ACCESS_KEY", "SECRET_TEST_KEY")
+        monkeypatch.setenv("R2_PUBLIC_URL", "https://media.relativclips.com/")
+
+        inline, _ = clip_storage.resolve_clip_urls(
+            "clips/task_1/clip_1.mp4",
+            "https://media.relativclips.com/clips/task_1/clip_1.mp4",
+            None,
+        )
+        assert inline == "https://media.relativclips.com/clips/task_1/clip_1.mp4"
+
+        download, _ = clip_storage.resolve_clip_urls(
+            "clips/task_1/clip_1.mp4",
+            "https://media.relativclips.com/clips/task_1/clip_1.mp4",
+            None,
+            download_filename="clip_1.mp4",
+        )
+        assert download is not None
+        assert "X-Amz-Signature=" in download
+        assert "response-content-disposition=attachment" in download
+
     def test_r2_private_presigned_url_signature_valid(self, monkeypatch, tmp_path: Path):
         from backend.services import clip_storage
 

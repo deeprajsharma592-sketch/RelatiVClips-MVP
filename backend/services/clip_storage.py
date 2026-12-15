@@ -710,7 +710,11 @@ def resolve_clip_urls(
     r2_cfg = _r2_config()
     if r2_cfg is not None:
         public_url = r2_cfg["public_url"]
-        if public_url:
+        # Public object URLs cannot carry Content-Disposition. For an explicit
+        # download, use a private presigned URL so the browser saves the file
+        # instead of opening a new tab (the `download` attribute is ignored
+        # for cross-origin responses).
+        if public_url and not download_filename:
             resolved_video = (
                 f"{public_url}/{storage_key.lstrip('/')}" if storage_key else storage_url
             )
