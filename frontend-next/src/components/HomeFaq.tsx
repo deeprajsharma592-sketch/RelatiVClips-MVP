@@ -71,13 +71,9 @@ export default function HomeFaq() {
       <div className="mx-auto w-full max-w-[1180px] px-5 pb-20 pt-16 sm:px-8 sm:pb-24 sm:pt-20 lg:pb-28 lg:pt-24">
         <div className="grid gap-10 border-t border-[#141519]/[0.12] pt-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-20 lg:pt-14">
           <div className="lg:sticky lg:top-28 lg:self-start" data-reveal>
-            <p className="flex items-center gap-3 font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-[#2546D8]">
-              <span aria-hidden="true" className="h-px w-8 bg-[#2546D8]" />
-              FAQ / 02
-            </p>
             <h2
               id="faq-title"
-              className="mt-5 max-w-[420px] font-display text-[clamp(2.4rem,4.6vw,4rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
+              className="max-w-[420px] font-display text-[clamp(2.4rem,4.6vw,4rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
             >
               Questions, answered plainly.
             </h2>

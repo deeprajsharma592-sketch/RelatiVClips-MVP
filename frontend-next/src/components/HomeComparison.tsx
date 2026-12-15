@@ -119,9 +119,6 @@ const ROWS: ComparisonRow[] = [
   },
 ];
 
-const FOOTNOTE =
-  "Based on public product information and pricing observed in December 2026. Competitor features and pricing change; verify current details on their sites.";
-
 function ValueIcon({ value, primary }: { value: string; primary: boolean }) {
   const className = `mt-[1px] shrink-0 ${
     primary ? "text-[#FFCC00]" : "text-[#858C9A]"
@@ -213,7 +210,6 @@ export default function HomeComparison() {
           className="overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#FFCC00]"
         >
           <table
-            aria-describedby="compare-note"
             className="w-full min-w-[680px] table-fixed border-collapse text-left sm:min-w-[840px] lg:min-w-0 max-lg:[&_th:first-child]:sticky max-lg:[&_th:first-child]:left-0 max-lg:[&_th:first-child]:z-10 max-lg:[&_th:first-child]:bg-[#101114] max-lg:[&_th:first-child]:shadow-[1px_0_0_#3D55B4] max-sm:[&_th]:px-3 max-sm:[&_td]:px-3"
           >
             <caption className="sr-only">
@@ -303,24 +299,10 @@ export default function HomeComparison() {
         </div>
       </div>
 
-      <div className="mt-5 flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between sm:gap-10">
-        <div className="flex max-w-[760px] items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="mt-[1px] shrink-0 font-mono text-[10px] leading-[1.7] text-[#2546D8]"
-          >
-            n.01
-          </span>
-          <p
-            id="compare-note"
-            className="font-sans text-[12px] leading-relaxed text-[#4B5260]"
-          >
-            {FOOTNOTE}
-          </p>
-        </div>
+      <div className="mt-5 flex justify-end">
         <Link
           href="/signup"
-          className="group inline-flex shrink-0 items-center justify-center gap-2 self-start rounded-full bg-[#2546D8] px-5 py-3 font-sans text-[13px] font-semibold text-white transition-colors hover:bg-[#1D3AC7] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2546D8] sm:self-auto"
+          className="group inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#2546D8] px-5 py-3 font-sans text-[13px] font-semibold text-white transition-colors hover:bg-[#1D3AC7] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2546D8]"
         >
           Start with 2 free clips
           <ArrowRight
