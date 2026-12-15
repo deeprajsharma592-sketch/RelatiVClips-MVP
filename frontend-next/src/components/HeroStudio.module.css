@@ -16,6 +16,8 @@
   z-index: 0;
   pointer-events: none;
   container-type: size;
+  /* Keep the ink and form legible as photos pass behind them. */
+  mask-image: radial-gradient(ellipse 46% 60% at center, #0001 45%, #000 85%);
   animation:
     orbit 58s linear infinite,
     entry-turn 1.04s cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -155,4 +157,8 @@
   .photo {
     --photo-size: clamp(4rem, 8.6cqw, 7.5rem);
   }
+}
+
+@media (max-width: 48rem) {
+  .wheel { opacity: 0.24; }
 }

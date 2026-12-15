@@ -139,6 +139,11 @@ Notes:
   The combined logo uses a 438 × 120 viewBox. Regenerate with
   `python3 brand/build_logos.py` then `node brand/build_icons.cjs` (see `brand/README.md`).
 
+- **Handwriting:** Homepage and footer lettering uses the SVG paths in
+  `frontend-next/public/handwriting/ink.svg` via `Handwriting.tsx`. The pre-FAQ
+  link targets `/dashboard` and the footer targets the hero input `#clip-source`.
+  The motto, “Clip Now” and “Thanks for scrolling” use Geist alongside animated ink.
+  Keep reduced motion support.
 - **Footer:** Public navigation lives in `frontend-next/src/components/Footer.tsx`.
   The clipping guide uses `/learning-center`. Keep policy links and contact in the lower row.
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,

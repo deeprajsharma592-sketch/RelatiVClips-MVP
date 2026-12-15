@@ -1,3 +1,4 @@
+import { ClipNow, NewMedia } from "./Handwriting";
 import Link from "next/link";
 import {
   ArrowLeftRight,
@@ -175,18 +176,21 @@ export default function HomeComparison() {
       aria-labelledby="compare-title"
       className="relative mx-auto w-full max-w-[1180px] scroll-mt-24 px-5 pb-16 pt-14 sm:px-8 sm:pt-20 lg:pb-24 lg:pt-24"
     >
-      <div className="max-w-[830px]" data-reveal>
-        <h2
-          id="compare-title"
-          className="font-display text-[clamp(2.45rem,5vw,4.35rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
-        >
-          A taste model,{" "}
-          <span className="text-[#2546D8]">not a highlight reel.</span>
-        </h2>
-        <p className="mt-6 max-w-[700px] font-sans text-[15px] leading-relaxed text-[#4B5260] sm:text-[17px]">
-          The honest read: RelatiV is the clipper that learns your taste. The
-          others are built to find a hook.
-        </p>
+      <div className="flex flex-col items-center gap-7 lg:flex-row lg:justify-between" data-reveal>
+        <div className="max-w-[830px]">
+          <h2
+            id="compare-title"
+            className="font-display text-[clamp(2.45rem,5vw,4.35rem)] font-semibold leading-[0.98] tracking-[-0.045em] text-[#141519] text-balance"
+          >
+            A taste model,{" "}
+            <span className="text-[#2546D8]">not a highlight reel.</span>
+          </h2>
+          <p className="mt-6 max-w-[700px] font-sans text-[15px] leading-relaxed text-[#4B5260] sm:text-[17px]">
+            The honest read: RelatiV is the clipper that learns your taste. The
+            others are built to find a hook.
+          </p>
+        </div>
+        <NewMedia />
       </div>
 
       <div data-reveal data-reveal-delay="90" className="mt-10 overflow-hidden rounded-[22px] border border-[#141519] bg-[#101114] text-[#F6F3EC] shadow-[0_36px_90px_-42px_rgba(20,21,25,0.62)] sm:mt-12">
@@ -313,6 +317,7 @@ export default function HomeComparison() {
           />
         </Link>
       </div>
+      <ClipNow />
     </section>
   );
 }
