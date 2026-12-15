@@ -49,6 +49,7 @@ from ..taste import store as taste_store
 from ..taste.providers import select_provider as _select_provider  # noqa: E402
 
 from ..services import transcription as transcription_service
+from ..services.pipeline_metrics import timed
 
 log = logging.getLogger(__name__)
 
@@ -124,6 +125,7 @@ def _run_stage_3_hooks(
     )
 
 
+@timed("extraction")
 def _run_stage_4_surgical(
     source: str, candidates: List[Dict], source_type: str,
     task_id: str, progress: ProgressCallback,
@@ -140,6 +142,7 @@ def _run_stage_4_surgical(
     )
 
 
+@timed("transcription")
 def _run_stage_5_transcribe_segments(
     segments: List[Dict], task_id: str, progress: ProgressCallback,
     precomputed_transcript: Optional[Dict] = None,
@@ -178,6 +181,7 @@ def _run_stage_5_transcribe_segments(
     return results
 
 
+@timed("selection")
 def _run_stage_6_taste_select(
     candidates: List[Dict],
     transcript: Optional[Dict],
@@ -509,6 +513,7 @@ def _run_stage_6_taste_select(
     return ranked
 
 
+@timed("tracking")
 def _run_stage_7_face_data(
     source: str, segments: List[Dict], progress: ProgressCallback,
 ) -> List[Dict]:
@@ -528,9 +533,11 @@ def _run_stage_7_face_data(
     return segments
 
 
+@timed("render")
 def _run_stage_8_render(
     clips: List[Dict], source: str, video_id: str, task_id: str,
     progress: ProgressCallback,
+    on_clip=None,
 ) -> List[Dict]:
     """Stage 8: render each final clip with ffmpeg.
 
@@ -569,12 +576,16 @@ def _run_stage_8_render(
                 duration = round(clip.get("end", 0) - clip.get("start", 0), 2)
                 rendered.append({
                     **clip,
+                    **out,
+                    "caption": clip.get("suggested_caption") or clip.get("caption") or "",
                     "clip_id": out.get("clip_id"),
                     "file_path": out.get("file_path"),  # was "output_path"
                     "file_size_mb": out.get("file_size_mb", 0),
                     "duration_s": duration,
                     "created_at": datetime.utcnow().isoformat() + "Z",
                 })
+                if on_clip is not None:
+                    on_clip(len(rendered) - 1, rendered[-1])
         except Exception as e:
             log.error(f"render failed for clip {i}: {e}")
     return rendered
@@ -598,6 +609,7 @@ def run_new_pipeline(
     stages: Optional[List[int]] = None,
     task_id: Optional[str] = None,
     precomputed_transcript: Optional[Dict] = None,
+    on_clip=None,
 ) -> Dict:
     """Run the 9-stage pipeline. Returns a result dict.
 
@@ -832,7 +844,7 @@ def run_new_pipeline(
     if 8 in run_set and final_clips:
         rendered_clips = _run_stage_8_render(
             final_clips, source, video_meta.get("video_id") or "local",
-            task_id, progress,
+            task_id, progress, **({"on_clip": on_clip} if on_clip else {}),
         )
         result["stages_run"].append(8)
         _publish(

@@ -17,12 +17,15 @@ Usage:
     segments = transcribe("/path/to/segment.m4a", task_id="t1")
 """
 import base64
+import hashlib
 import json
 import logging
 import math
 import os
 import re
+import stat
 import subprocess
+import tempfile
 import time
 import uuid
 import wave
@@ -38,11 +41,89 @@ from ..pipeline import transcription as local_transcription
 from ..utils import config
 from . import clip_storage
 from .entitlements import MAX_MAX_SOURCE_SECONDS
+from .pipeline_metrics import record_ms
 
 log = logging.getLogger(__name__)
 
 ProgressCallback = Optional[Callable[[str], None]]
 LocalTranscriber = Callable[[str, str, ProgressCallback], dict]
+
+_CACHE_BYTES = 4 * 1024 * 1024
+_CACHE_ENTRIES = 64
+_CACHE_TTL = 24 * 3600
+_checkpoint = None
+
+
+def _fingerprint(audio: Path, settings: dict) -> str:
+    with audio.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256")
+    digest.update(json.dumps(settings, sort_keys=True).encode())
+    return digest.hexdigest()
+
+
+def _cache_path(fingerprint: str) -> Path:
+    root = config.CACHE_DIR / "premium-youtube-v1"
+    root.mkdir(mode=0o700, exist_ok=True)
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise PermissionError("Unsafe transcript cache directory")
+    return root / (fingerprint + ".json")
+
+
+def _read_cache(path: Path) -> dict | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077 or info.st_size > _CACHE_BYTES
+            or not 0 <= time.time() - info.st_mtime < _CACHE_TTL):
+        return None
+    with open(path, "rb", opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as stream:
+        data = stream.read(_CACHE_BYTES + 1)
+    if len(data) > _CACHE_BYTES:
+        return None
+    entry = json.loads(data)
+    if not isinstance(entry, dict) or entry.get("key") != path.stem:
+        return None
+    return entry["output"]
+
+
+def _write_cache(path: Path, transcript: dict) -> None:
+    output = {key: transcript[key] for key in ("language", "segments")}
+    data = json.dumps({"key": path.stem, "output": output}, allow_nan=False).encode()
+    if len(data) > _CACHE_BYTES:
+        return
+    stream = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            stream.write(data)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    now = time.time()
+    entries = []
+    for candidate in path.parent.glob("*.json"):
+        if not re.fullmatch(r"[0-9a-f]{64}\.json", candidate.name):
+            continue
+        try:
+            modified = candidate.lstat().st_mtime
+        except FileNotFoundError:
+            continue
+        if 0 <= now - modified < _CACHE_TTL:
+            entries.append((modified, candidate))
+        else:
+            candidate.unlink(missing_ok=True)
+    for _, old in sorted(entries, reverse=True)[_CACHE_ENTRIES:]:
+        old.unlink(missing_ok=True)
+
+
+def _record_runpod_times(body: dict) -> None:
+    for field, metric in (("delayTime", "runpod_queue"), ("executionTime", "runpod_execution")):
+        value = body.get(field)
+        if type(value) in (int, float) and 0 <= value <= 2**53:
+            record_ms(metric, value)
 
 
 # --- ABC ---
@@ -298,14 +379,29 @@ class RunPodWhisperProvider(TranscriptionProvider):
         """Poll until the job is COMPLETED/FAILED. Return the full response body."""
         deadline = time.monotonic() + self.timeout_s
         url = self._status_url(job_id)
+        failures = 0
         with httpx.Client(timeout=30) as client:
             while (remaining := deadline - time.monotonic()) > 0:
-                response = client.get(url, headers=self._headers(), timeout=min(30, remaining))
+                try:
+                    response = client.get(url, headers=self._headers(), timeout=min(30, remaining))
+                except httpx.TransportError:
+                    if failures >= 3:
+                        raise
+                    response = None
+                if response is None or response.status_code in (408, 429, 500, 502, 503, 504):
+                    if failures >= 3:
+                        raise RuntimeError("RunPod status retries exhausted")
+                    from ..utils.residential_downloader import _retry_delay
+                    header = response.headers.get("Retry-After", "") if response is not None else ""
+                    time.sleep(min(_retry_delay(header, failures), max(0, deadline - time.monotonic())))
+                    failures += 1
+                    continue
                 body = self._response(response)
                 if time.monotonic() >= deadline:
                     break
                 status = str(body.get("status", "")).upper()
                 if status in ("COMPLETED", "FAILED", "CANCELLED", "TIMED_OUT"):
+                    _record_runpod_times(body)
                     return body
                 if status not in ("IN_QUEUE", "IN_PROGRESS"):
                     raise RuntimeError("Invalid RunPod job status")
@@ -402,6 +498,7 @@ class RunPodWhisperProvider(TranscriptionProvider):
         audio_path: str,
         task_id: str,
         progress: ProgressCallback = None,
+        *, youtube_source: bool = False,
     ) -> dict:
         if transcription_mode() == "local":
             raise RuntimeError("RunPod transcription is disabled on this worker")
@@ -417,6 +514,48 @@ class RunPodWhisperProvider(TranscriptionProvider):
         if not 0 < size <= self.MAX_AUDIO_BYTES:
             raise ValueError("RunPod audio size outside supported range")
         duration = _audio_duration(path)
+        cache = None
+        cache_enabled = (youtube_source and os.getenv("PIPELINE_ROLE", "").strip().lower() == "premium"
+                         and os.getenv("PREMIUM_YOUTUBE_TRANSCRIPT_CACHE") == "1")
+        fingerprint = None
+        if cache_enabled or _checkpoint:
+            fingerprint = _fingerprint(path, {"endpoint": self.endpoint_id, **self._build_input()})
+        if cache_enabled:
+            try:
+                cache = _cache_path(fingerprint)
+                output = _read_cache(cache)
+                if output is not None:
+                    cached = self._validated_transcript({"output": output}, task_id, duration)
+                    if output != {key: cached[key] for key in ("language", "segments")}:
+                        raise ValueError("Noncanonical cached transcript")
+                    if progress:
+                        progress("Reusing validated YouTube transcript")
+                    return cached
+            except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                log.warning("Ignoring unavailable or invalid YouTube transcript cache")
+        job_id = _checkpoint(fingerprint) if _checkpoint else None
+        if job_id:
+            if not isinstance(job_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", job_id):
+                raise RuntimeError("Invalid RunPod checkpoint")
+            body = self._poll(job_id)
+        else:
+            body = self._submit_and_poll(path, size, progress, fingerprint)
+        if str(body.get("status", "")).upper() != "COMPLETED":
+            raise RuntimeError("RunPod transcription did not complete successfully")
+        transcript = self._validated_transcript(body, task_id, duration)
+        if cache is not None:
+            try:
+                _write_cache(cache, transcript)
+            except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+                log.warning("Could not save YouTube transcript cache")
+        if progress:
+            progress(
+                f"RunPod transcription done: {len(transcript['segments'])} segments, "
+                f"{transcript['duration_s']}s"
+            )
+        return transcript
+
+    def _submit_and_poll(self, path, size, progress, fingerprint):
         inline_size = len(self._serialize(self._build_input())) + 4 * ((size + 2) // 3)
         staging = (
             _private_audio_url(path, size, math.ceil(self.timeout_s) + 120)
@@ -435,15 +574,17 @@ class RunPodWhisperProvider(TranscriptionProvider):
                 progress("Submitting audio for RunPod transcription")
             try:
                 job_id = self._kickoff(payload)
+                if _checkpoint:
+                    _checkpoint(fingerprint, job_id)
                 if progress:
                     progress("RunPod job queued, polling...")
-                body = self._poll(job_id)
+                return self._poll(job_id)
             except httpx.TimeoutException:
                 raise TimeoutError("RunPod request timed out") from None
             except httpx.HTTPError:
                 raise RuntimeError("RunPod request failed") from None
-        if str(body.get("status", "")).upper() != "COMPLETED":
-            raise RuntimeError("RunPod transcription did not complete successfully")
+
+    def _validated_transcript(self, body: dict, task_id: str, duration: float) -> dict:
         transcript = self._result_to_transcript(body, task_id)
         tolerance = max(5.0, duration * 0.03)
         if transcript["duration_s"] > duration + tolerance:
@@ -469,11 +610,6 @@ class RunPodWhisperProvider(TranscriptionProvider):
                 raise ValueError("RunPod timestamps exceed the submitted audio duration")
             transcript["segments"] = clamped_segments
         transcript["duration_s"] = max_end
-        if progress:
-            progress(
-                f"RunPod transcription done: {len(transcript['segments'])} segments, "
-                f"{transcript['duration_s']}s"
-            )
         return transcript
 
 
@@ -602,9 +738,10 @@ def transcribe(
     audio_path: str,
     task_id: str,
     progress: ProgressCallback = None,
-    *, local_transcriber: LocalTranscriber | None = None,
+    *, local_transcriber: LocalTranscriber | None = None, youtube_source: bool = False,
 ) -> dict:
     """One-shot transcription using the auto-selected provider."""
-    return select_transcription_provider(local_transcriber=local_transcriber).transcribe(
-        audio_path, task_id=task_id, progress=progress,
-    )
+    provider = select_transcription_provider(local_transcriber=local_transcriber)
+    if youtube_source and isinstance(provider, RunPodWhisperProvider):
+        return provider.transcribe(audio_path, task_id, progress, youtube_source=True)
+    return provider.transcribe(audio_path, task_id=task_id, progress=progress)

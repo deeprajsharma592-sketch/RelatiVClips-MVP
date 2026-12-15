@@ -154,17 +154,21 @@ def build_ass(clip: dict, output_path: Path, style_payload: object = None) -> di
         group.update({"lines": lines, "font_size": size, "block_size": block})
         fitted.append(group)
     position_mode = ((style_payload or {}).get("overrides") or {}).get("position_mode", "auto") if isinstance(style_payload, dict) else "auto"
-    if position_mode == "auto":
-        layout = choose_layout(fitted, clip.get("subject_track"), style["id"])
+    baked_zones = clip.get("caption_baked_zones") if isinstance(clip, dict) else None
+    if position_mode == "auto" or (baked_zones and baked_zones.get("has_collision") and int(style["position"]["y_percent"] * 1920) >= 1100):
+        layout = choose_layout(fitted, clip.get("subject_track"), style["id"], baked_zones=baked_zones)
     else:
         y = int(style["position"]["y_percent"] * 1920)
         layout = [{"group_id": i, "slot": position_mode, "x": int(style["position"].get("x", 540)), "y": y, "scale": 1.0, "face_overlap": 0} for i in range(len(fitted))]
     primary, accent, accent2 = (_ass_color(style["colors"][key]) for key in ("primary", "accent", "accent2"))
     outline, shadow = _ass_color(style["colors"]["outline"]), _ass_color(style["colors"]["shadow"], "80")
-    header = f"""[Script Info]\nTitle: RelatiV Captions\nScriptType: v4.00+\nWrapStyle: 2\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Default,{style['font']['family']},{style['sizes']['normal']},{primary},{primary},{outline},{shadow},0,0,0,0,100,100,{style['letter_spacing']},0,1,{style['outline_px']},{style['shadow_px']},5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"""
+    header = f"""[Script Info]\nTitle: RelatiV Captions\nScriptType: v4.00+\nWrapStyle: 2\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Default,{style['font']['family']},{style['sizes']['normal']},{primary},{primary},{outline},{shadow},0,0,0,0,100,100,{style['letter_spacing']},0,1,{style['outline_px']},{style['shadow_px']},5,0,0,0,1\nStyle: PillBox,{style['font']['family']},{style['sizes']['normal']},{primary},{primary},&H2807090D,&HCC07090D,0,0,0,0,100,100,{style['letter_spacing']},0,3,14,0,5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"""
     events = []
     for index, group in enumerate(fitted):
         pos = layout[index]
+        if pos.get("suppress"):
+            continue
+        style_name = "PillBox" if pos.get("pill_bg") else "Default"
         flat = group["words"]
         next_group_start = (
             fitted[index + 1]["words"][0]["start"]
@@ -207,7 +211,7 @@ def build_ass(clip: dict, output_path: Path, style_payload: object = None) -> di
                     prefix = rf"{{\an5\pos({int(pos['x'])},{int(pos['y'])})\fscx88\fscy88\blur3.5\t(0,70,\fscx106\fscy106\blur1.8)\t(70,130,\fscx100\fscy100\blur{blur_val})}}"
                 else:
                     prefix = rf"{{\an5\pos({int(pos['x'])},{int(pos['y'])})\fscx82\fscy82\t(0,90,\fscx108\fscy108)\t(90,160,\fscx100\fscy100)}}"
-            events.append(f"Dialogue: 0,{_ts(ev_start)},{_ts(ev_end)},Default,,0,0,0,,{prefix}" + r"\N".join(rendered_lines))
+            events.append(f"Dialogue: 0,{_ts(ev_start)},{_ts(ev_end)},{style_name},,0,0,0,,{prefix}" + r"\N".join(rendered_lines))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return {"path": str(output_path), "groups": fitted, "layout": layout, "words": words, "style": style}

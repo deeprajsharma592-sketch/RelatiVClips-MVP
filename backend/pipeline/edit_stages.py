@@ -981,12 +981,12 @@ def run_edit_stages(
         start=clip.start,
         end=clip.end,
         params={
-            "grouping_version": "phrase-safe-v3",
+            "grouping_version": "phrase-safe-v4",
             "max_words": MAX_CAPTION_WORDS,
             "min_display_s": MIN_CAPTION_DISPLAY_S,
             "style": style,
         },
-        deps={"transcript": transcript_key},
+        deps={"transcript": transcript_key, "layout": layout_key},
         pipeline_version=pipeline_version,
     )
     try:
@@ -996,6 +996,23 @@ def run_edit_stages(
             captions = (providers.captions or default_captions_provider)(
                 clip, transcript, style
             )
+            if providers.captions is None and clip.source_path and Path(clip.source_path).is_file():
+                try:
+                    from backend.captioning.baked_text import (
+                        analyze_baked_text_zones,
+                        resolve_edit_captions_for_baked_text,
+                    )
+
+                    collision = analyze_baked_text_zones(
+                        clip.source_path,
+                        t_start=float(clip.start),
+                        t_end=float(clip.end),
+                        layout_segments=segments,
+                        detections=detections,
+                    )
+                    captions = resolve_edit_captions_for_baked_text(captions, collision)
+                except Exception as exc:  # pragma: no cover - defensive CV fallback
+                    log.debug("Baked text collision check skipped for %s: %s", clip.clip_id, exc)
             compute_seconds = time.perf_counter() - compute_started
             cache.put_json(
                 "captions",

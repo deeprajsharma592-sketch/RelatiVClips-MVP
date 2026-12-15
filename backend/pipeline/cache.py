@@ -41,6 +41,7 @@ import hashlib
 import json
 import logging
 import shutil
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -215,10 +216,14 @@ def get_cached_segment(
         Path to cached segment file, or None if miss/stale.
     """
     path = segment_cache_path(url, start, end)
-    if not path.exists():
+    try:
+        stats = path.stat()
+    except OSError:
+        return None
+    if not stats.st_size:
         return None
 
-    age_h = (time.time() - path.stat().st_mtime) / 3600
+    age_h = (time.time() - stats.st_mtime) / 3600
     if age_h >= max_age_hours:
         log.debug(f"[CACHE] Segment stale ({age_h:.1f}h > {max_age_hours}h): {path.name}")
         return None
@@ -227,13 +232,13 @@ def get_cached_segment(
     try:
         import cv2
         cap = cv2.VideoCapture(str(path))
-        h = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-        cap.release()
-        if h > 0 and h < 720:
-            log.info(f"[CACHE] Skipping low-res ({int(h)}p) cached segment: {path.name}")
-            return None
+        try:
+            if not cap.isOpened() or cap.get(cv2.CAP_PROP_FRAME_HEIGHT) < 720 or not cap.grab():
+                return None
+        finally:
+            cap.release()
     except Exception:
-        pass
+        return None
 
     log.info(f"[CACHE] HIT segment: {url[:50]}... [{start:.1f}-{end:.1f}] → {path.name}")
     return path
@@ -249,13 +254,13 @@ def save_segment_cache(url: str, start: float, end: float, segment_path: Path) -
     target = segment_cache_path(url, start, end)
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    if target.exists():
-        age_h = (time.time() - target.stat().st_mtime) / 3600
-        if age_h < FILE_RETENTION_HOURS:
-            return False
-
     try:
-        shutil.copy2(segment_path, target)
+        if not segment_path.stat().st_size:
+            return False
+        with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+            partial = Path(directory) / target.name
+            shutil.copyfile(segment_path, partial)
+            partial.replace(target)
         log.info(
             f"[CACHE] Saved segment: {url[:50]}... [{start:.1f}-{end:.1f}] "
             f"→ {target.name} ({target.stat().st_size // 1024}KB)"

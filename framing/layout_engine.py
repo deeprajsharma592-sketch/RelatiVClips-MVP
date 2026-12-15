@@ -33,6 +33,7 @@ from .crop_planner import (
     plan_segment_crop_path,
     simplify_keyframes,
 )
+from .inset_detector import panel_crops_overlap
 
 DECISION_HZ = 10.0
 STATE_FOR_TYPE = {
@@ -52,6 +53,8 @@ class Segment:
     shot_id: int = 0
     reason: str = ""
     scene_position: str = "top"
+    content_box_norm: Optional[List[float]] = None
+    scene_crop_norm: Optional[List[float]] = None
 
     def key(self) -> Tuple[str, Tuple[int, ...]]:
         return (self.type, tuple(sorted(self.track_ids)))
@@ -134,6 +137,44 @@ def _corner_face(box: Sequence[float], src_w: int, src_h: int) -> bool:
     return (cx < 0.33 * src_w or cx > 0.67 * src_w) and (cy < 0.33 * src_h or cy > 0.67 * src_h)
 
 
+def _is_static_corner_facecam(
+    trk: Dict[str, Any],
+    t: float,
+    src_w: int,
+    src_h: int,
+    config: Dict[str, Any],
+) -> bool:
+    """True when ``trk`` looks like a small static streamer/reaction corner facecam."""
+    box = _mean_box(trk, t, 0.12)
+    if box is None:
+        return False
+    area_frac = (box[2] * box[3]) / max(1.0, src_w * src_h)
+    facecam_area = float(_cfg(config, "layout", "facecam_max_area_frac", 0.08))
+    facecam_speed_frac = float(_cfg(config, "layout", "facecam_max_speed_frac", 0.05))
+    landscape = src_w > src_h * 1.15
+    speed = _centre_speed(trk, t, 0.6)
+    return bool(
+        landscape
+        and area_frac <= facecam_area
+        and _corner_face(box, src_w, src_h)
+        and speed <= facecam_speed_frac * src_w
+    )
+
+
+def _hint_for_shot(content_hints: Optional[Dict[str, Any]], shot_id: int) -> Dict[str, Any]:
+    if not content_hints:
+        return {}
+    by_shot = content_hints.get("by_shot")
+    if isinstance(by_shot, dict):
+        if shot_id in by_shot and isinstance(by_shot[shot_id], dict):
+            return by_shot[shot_id]
+        if str(shot_id) in by_shot and isinstance(by_shot[str(shot_id)], dict):
+            return by_shot[str(shot_id)]
+    if "has_embedded_portrait" in content_hints or "center_content_box_norm" in content_hints:
+        return content_hints
+    return {}
+
+
 def _classify(
     present: Sequence[Dict[str, Any]],
     t: float,
@@ -143,10 +184,19 @@ def _classify(
     speech_frames: Sequence[Dict[str, Any]],
     previous_type: Optional[str],
     previous_tracks: Sequence[int],
+    content_hint: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, List[int], str]:
     """Return (type, ordered track ids, reason) for one decision instant."""
-    if not present:
-        return "blur_fit", [], "no_face"
+    hint = content_hint or {}
+    embedded_enabled = bool(_cfg(config, "layout", "embedded_portrait_enabled", True))
+    has_embedded_portrait = bool(
+        embedded_enabled
+        and hint.get("has_embedded_portrait")
+        and isinstance(hint.get("embedded_box_norm"), (list, tuple))
+        and len(hint["embedded_box_norm"]) == 4
+    )
+    center_box = hint.get("center_content_box_norm")
+    has_center_box = bool(isinstance(center_box, (list, tuple)) and len(center_box) == 4)
 
     # de-duplicate a face seen twice in one detection pass (IoU >= 0.2)
     distinct: List[Dict[str, Any]] = []
@@ -158,32 +208,45 @@ def _classify(
             continue
         distinct.append(trk)
 
+    if has_embedded_portrait:
+        ex, _, ew, _ = (float(v) for v in hint["embedded_box_norm"])
+        external_non_corner = 0
+        inside_tracks: List[Dict[str, Any]] = []
+        for trk in distinct:
+            box = _mean_box(trk, t, 0.12) or [0, 0, 0, 0]
+            cx_norm = (box[0] + box[2] / 2.0) / max(1.0, float(src_w))
+            if (ex - 0.04) <= cx_norm <= (ex + ew + 0.04):
+                inside_tracks.append(trk)
+            elif not _is_static_corner_facecam(trk, t, src_w, src_h, config):
+                external_non_corner += 1
+        if external_non_corner == 0:
+            tid = int(inside_tracks[0]["track_id"]) if inside_tracks else 0
+            return "single_face", [tid], "embedded_portrait"
+
     if not distinct:
-        return "blur_fit", [], "no_distinct_face"
+        return "blur_fit", [], "no_face"
 
     if len(distinct) == 1:
         trk = distinct[0]
-        box = _mean_box(trk, t, 0.12) or [0, 0, 0, 0]
-        area_frac = (box[2] * box[3]) / max(1.0, src_w * src_h)
-        facecam_area = float(_cfg(config, "layout", "facecam_max_area_frac", 0.08))
-        facecam_speed_frac = float(_cfg(config, "layout", "facecam_max_speed_frac", 0.05))
-        landscape = src_w > src_h * 1.15
-        # A streamer facecam is a *static* overlay. A small moving face in a
-        # music video / wide shot is not a facecam, however cornered it is.
-        speed = _centre_speed(trk, t, 0.6)
-        stable = speed <= facecam_speed_frac * src_w
         if (
             bool(_cfg(config, "layout", "facecam_stack_enabled", False))
-            and landscape
-            and area_frac <= facecam_area
-            and _corner_face(box, src_w, src_h)
-            and stable
+            and _is_static_corner_facecam(trk, t, src_w, src_h, config)
         ):
             return "facecam_stack", [int(trk["track_id"])], "corner_facecam"
         return "single_face", [int(trk["track_id"])], "one_face"
 
     if len(distinct) == 2:
         a, b = distinct[0], distinct[1]
+        a_corner = _is_static_corner_facecam(a, t, src_w, src_h, config)
+        b_corner = _is_static_corner_facecam(b, t, src_w, src_h, config)
+        if a_corner and b_corner and has_center_box:
+            ma = _mouth_score(a, t, 0.4)
+            mb = _mouth_score(b, t, 0.4)
+            top = a if ma >= mb else b
+            m_top, m_sec = max(ma, mb), min(ma, mb)
+            if m_top > 1e-4 and m_top >= 1.4 * max(m_sec, 1e-5):
+                return "facecam_stack", [int(top["track_id"])], "reaction_facecam_stack"
+            return "blur_fit", [], "corner_reaction_center"
         if _audio_active(speech_frames, t):
             # top-to-bottom panel order follows left-to-right identity order
             ba, bb = _mean_box(a, t, 0.12) or [0, 0, 0, 0], _mean_box(b, t, 0.12) or [0, 0, 0, 0]
@@ -214,7 +277,10 @@ def _classify(
     second_mouth = scored[1][0] if len(scored) > 1 else 0.0
     margin = float(_cfg(config, "layout", "active_speaker_margin", 1.25))
     if top_mouth > 1e-4 and top_mouth >= margin * max(second_mouth, 1e-5):
-        return "single_face", [int(scored[0][2]["track_id"])], "active_speaker"
+        best_trk = scored[0][2]
+        if has_center_box and _is_static_corner_facecam(best_trk, t, src_w, src_h, config):
+            return "facecam_stack", [int(best_trk["track_id"])], "reaction_facecam_stack"
+        return "single_face", [int(best_trk["track_id"])], "active_speaker"
     return "blur_fit", [], "crowd_no_clear_speaker"
 
 
@@ -473,6 +539,230 @@ def _track_box_series(
     return [vision.track_box_at(track, t) for t in times]
 
 
+def _plan_static_box_panel(
+    box_norm: Sequence[float],
+    frame_times: Sequence[float],
+    src_w: int,
+    src_h: int,
+    *,
+    track_id: int = 0,
+    is_content_crop: bool = True,
+) -> Dict[str, Any]:
+    nx, ny, nw, nh = (float(v) for v in box_norm[:4])
+    cx = nx * src_w
+    cy = ny * src_h
+    cw = nw * src_w
+    ch = nh * src_h
+    crop_px = [cx, cy, cw, ch]
+    frames = [
+        {
+            "t": round(float(t), 6),
+            "crop": list(crop_px),
+            "face_box": None,
+            "contains_face": True,
+            "contains_margin": True,
+            "face_fully_visible": True,
+            "face_present": False,
+            "is_content_crop": is_content_crop,
+        }
+        for t in frame_times
+    ]
+    return {
+        "track_id": int(track_id),
+        "identity_id": None,
+        "keyframes": simplify_keyframes(frames, src_w, src_h),
+        "frames": frames,
+        "window": (cw, ch),
+        "is_content_crop": is_content_crop,
+    }
+
+
+def _pick_primary_track(
+    trk_a: Dict[str, Any],
+    trk_b: Dict[str, Any],
+    frame_times: Sequence[float],
+) -> Dict[str, Any]:
+    mid_t = frame_times[len(frame_times) // 2] if frame_times else 0.0
+    half_win = max(0.5, (frame_times[-1] - frame_times[0]) / 2.0) if len(frame_times) > 1 else 0.5
+    score_a = (_mouth_score(trk_a, mid_t, half_win), _median_area(trk_a))
+    score_b = (_mouth_score(trk_b, mid_t, half_win), _median_area(trk_b))
+    return trk_a if score_a >= score_b else trk_b
+
+
+def _plan_single_segment(
+    seg: Segment,
+    tracks: Sequence[Dict[str, Any]],
+    tracks_by_id: Dict[int, Dict[str, Any]],
+    src_w: int,
+    src_h: int,
+    fps: float,
+    config: Dict[str, Any],
+    diagnostics: Dict[str, Any],
+    content_hints: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    cam_cfg = config.get("camera", {})
+    safe_margin = float(cam_cfg.get("safe_margin_frac", 0.05))
+    single_min_h = float(cam_cfg.get("min_source_height_frac", 0.90))
+    panel_min_h = float(cam_cfg.get("min_stack_source_height_frac", 0.55))
+    max_h_overlap = float(_cfg(config, "layout", "stack_max_horizontal_overlap", 0.15))
+    max_iou = float(_cfg(config, "layout", "stack_max_iou", 0.15))
+    tight_blur_enabled = bool(_cfg(config, "layout", "tight_blur_crop_enabled", True))
+    hint = _hint_for_shot(content_hints, seg.shot_id)
+
+    n_frames = max(1, int(round((seg.t1 - seg.t0) * fps)))
+    frame_times = [seg.t0 + i / fps for i in range(n_frames)]
+    frame_times = [t for t in frame_times if t < seg.t1 - 1e-6] or [seg.t0]
+
+    if seg.type == "single_face":
+        if seg.reason == "embedded_portrait" and isinstance(hint.get("embedded_box_norm"), (list, tuple)):
+            tid = seg.track_ids[0] if seg.track_ids else 0
+            panel = _plan_static_box_panel(
+                hint["embedded_box_norm"], frame_times, src_w, src_h, track_id=tid, is_content_crop=True
+            )
+            seg.content_box_norm = [float(v) for v in hint["embedded_box_norm"][:4]]
+            return {"segment": seg, "panels": [panel], "feasible": True, "reason": "embedded_portrait", "is_content_crop": True}
+
+        trk = tracks_by_id.get(seg.track_ids[0]) if seg.track_ids else None
+        if trk is None:
+            seg.type, seg.track_ids, seg.reason = "blur_fit", [], "missing_track"
+        else:
+            siblings = [t for t in tracks if t.get("identity_id") == trk.get("identity_id") and t.get("shot_id") == trk.get("shot_id")]
+            plan = _plan_covered(
+                trk, siblings, frame_times, src_w, src_h, ASPECT_SINGLE, config,
+                face_height_frac=float(cam_cfg.get("single_face_height_frac", 0.30)),
+                eye_line_frac=float(cam_cfg.get("eye_line_frac", 0.38)),
+                min_height_frac=single_min_h,
+                safe_margin_frac=safe_margin,
+                fps=fps,
+            )
+            if plan["feasible"]:
+                return {
+                    "segment": seg,
+                    "panels": [{
+                        "track_id": int(trk["track_id"]),
+                        "identity_id": trk.get("identity_id"),
+                        "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
+                        "frames": plan["frames"],
+                        "window": plan["window"],
+                    }],
+                    "feasible": True,
+                    "reason": "ok",
+                }
+            seg.type, seg.track_ids, seg.reason = "blur_fit", [], plan["reason"]
+            diagnostics["segments_dropped_infeasible"] += 1
+
+    elif seg.type == "stack_2":
+        id_a, id_b = (seg.track_ids[0], seg.track_ids[1]) if len(seg.track_ids) >= 2 else (-1, -1)
+        trk_a, trk_b = tracks_by_id.get(id_a), tracks_by_id.get(id_b)
+        if trk_a is None or trk_b is None:
+            seg.type, seg.track_ids, seg.reason = "blur_fit", [], "missing_track"
+        else:
+            panels = []
+            ok = True
+            for trk in (trk_a, trk_b):
+                siblings = [t for t in tracks if t.get("identity_id") == trk.get("identity_id") and t.get("shot_id") == trk.get("shot_id")]
+                plan = _plan_covered(
+                    trk, siblings, frame_times, src_w, src_h, ASPECT_STACK_PANEL, config,
+                    face_height_frac=float(cam_cfg.get("stack_face_height_frac", 0.35)),
+                    eye_line_frac=float(cam_cfg.get("eye_line_frac", 0.38)),
+                    min_height_frac=panel_min_h,
+                    safe_margin_frac=safe_margin,
+                    fps=fps,
+                )
+                if not plan["feasible"]:
+                    ok = False
+                    seg.reason = plan["reason"]
+                    break
+                panels.append({
+                    "track_id": int(trk["track_id"]),
+                    "identity_id": trk.get("identity_id"),
+                    "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
+                    "frames": plan["frames"],
+                    "window": plan["window"],
+                })
+            if ok and panel_crops_overlap(
+                panels[0]["frames"], panels[1]["frames"], max_h_overlap=max_h_overlap, max_iou=max_iou
+            ):
+                diagnostics["stack_overlap_blocked"] = int(diagnostics.get("stack_overlap_blocked", 0)) + 1
+                best_trk = _pick_primary_track(trk_a, trk_b, frame_times)
+                seg.type = "single_face"
+                seg.track_ids = [int(best_trk["track_id"])]
+                seg.reason = "stack_overlap_single"
+                return _plan_single_segment(
+                    seg, tracks, tracks_by_id, src_w, src_h, fps, config, diagnostics, content_hints=content_hints
+                )
+            if ok:
+                return {"segment": seg, "panels": panels, "feasible": True, "reason": "ok"}
+            seg.type, seg.track_ids = "blur_fit", []
+            diagnostics["segments_dropped_infeasible"] += 1
+
+    elif seg.type == "facecam_stack":
+        trk = tracks_by_id.get(seg.track_ids[0]) if seg.track_ids else None
+        if trk is None:
+            seg.type, seg.track_ids, seg.reason = "blur_fit", [], "missing_track"
+        else:
+            from .s9_render import context_scene_panel_height
+            out_cfg = config.get("output", {})
+            out_w = int(out_cfg.get("width", 1080))
+            out_h = int(out_cfg.get("height", 1920))
+            scene_crop_norm = hint.get("center_content_box_norm")
+            eff_w = int(round(scene_crop_norm[2] * src_w)) if scene_crop_norm else src_w
+            eff_h = int(round(scene_crop_norm[3] * src_h)) if scene_crop_norm else src_h
+            scene_h = context_scene_panel_height(max(1, eff_w), max(1, eff_h), out_w, out_h)
+            tracked_h = max(1, out_h - scene_h)
+            facecam_aspect = out_w / float(tracked_h)
+            siblings = [t for t in tracks if t.get("identity_id") == trk.get("identity_id") and t.get("shot_id") == trk.get("shot_id")]
+            plan = _plan_covered(
+                trk, siblings, frame_times, src_w, src_h, facecam_aspect, config,
+                face_height_frac=float(cam_cfg.get("context_face_height_frac", 0.34)),
+                eye_line_frac=float(cam_cfg.get("context_eye_line_frac", 0.35)),
+                min_height_frac=panel_min_h,
+                safe_margin_frac=safe_margin,
+                fps=fps,
+            )
+            if plan["feasible"]:
+                if scene_crop_norm:
+                    seg.scene_crop_norm = [float(v) for v in scene_crop_norm[:4]]
+                return {
+                    "segment": seg,
+                    "panels": [{
+                        "track_id": int(trk["track_id"]),
+                        "identity_id": trk.get("identity_id"),
+                        "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
+                        "frames": plan["frames"],
+                        "window": plan["window"],
+                    }],
+                    "feasible": True,
+                    "reason": "ok",
+                    "scene_position": seg.scene_position,
+                    "scene_crop": ([scene_crop_norm[0] * src_w, scene_crop_norm[1] * src_h, scene_crop_norm[2] * src_w, scene_crop_norm[3] * src_h] if scene_crop_norm else None),
+                }
+            seg.type, seg.track_ids, seg.reason = "blur_fit", [], plan["reason"]
+            diagnostics["segments_dropped_infeasible"] += 1
+
+    # blur_fit fallback (with tighter center content crop when detected)
+    center_box_norm = hint.get("center_content_box_norm") if tight_blur_enabled else None
+    if isinstance(center_box_norm, (list, tuple)) and len(center_box_norm) == 4:
+        seg.content_box_norm = [float(v) for v in center_box_norm[:4]]
+        panel = _plan_static_box_panel(
+            seg.content_box_norm, frame_times, src_w, src_h, track_id=0, is_content_crop=True
+        )
+        cx, cy, cw, ch = (
+            seg.content_box_norm[0] * src_w,
+            seg.content_box_norm[1] * src_h,
+            seg.content_box_norm[2] * src_w,
+            seg.content_box_norm[3] * src_h,
+        )
+        return {
+            "segment": seg,
+            "panels": [panel],
+            "feasible": True,
+            "reason": seg.reason or "blur_fit_tight",
+            "content_box": [cx, cy, cw, ch],
+        }
+    return {"segment": seg, "panels": [], "feasible": seg.reason == "" or seg.reason == "blur_fit", "reason": seg.reason or "blur_fit"}
+
+
 def build_edit_segments(
     tracks: Sequence[Dict[str, Any]],
     shots: Sequence[Dict[str, Any]],
@@ -482,6 +772,7 @@ def build_edit_segments(
     config: Dict[str, Any],
     speech_frames: Sequence[Dict[str, Any]] = (),
     scene_position: str = "top",
+    content_hints: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Plan layout segments and their crop paths.
 
@@ -489,13 +780,9 @@ def build_edit_segments(
     where each ``Segment`` carries planner detail through ``extra`` keys.
     """
     layout_cfg = config.get("layout", {})
-    min_dwell = float(layout_cfg.get("min_hold_s", 1.5))
+    min_dwell = float(layout_cfg.get("min_hold_s", 2.0))
     detect_fps = float((config.get("faces") or {}).get("detect_fps", 8.0))
     tol = 0.5 / max(1.0, detect_fps) + 1e-3
-    cam_cfg = config.get("camera", {})
-    safe_margin = float(cam_cfg.get("safe_margin_frac", 0.05))
-    single_min_h = float(cam_cfg.get("min_source_height_frac", 0.90))
-    panel_min_h = float(cam_cfg.get("min_stack_source_height_frac", 0.55))
 
     if not shots:
         shots = [{"shot_id": 0, "start_s": 0.0, "end_s": 0.0}]
@@ -510,6 +797,7 @@ def build_edit_segments(
         duration = shot_t1 - shot_t0
         if duration <= 1e-4:
             continue
+        shot_hint = _hint_for_shot(content_hints, shot_id)
         n_decisions = max(1, int(round(duration * DECISION_HZ)))
         times = [shot_t0 + (i + 0.5) * duration / n_decisions for i in range(n_decisions)]
 
@@ -518,8 +806,10 @@ def build_edit_segments(
         prev_tracks: List[int] = []
         for t in times:
             present = _present(tracks, t, tol)
-            kind, ids, reason = _classify(present, t, src_w, src_h, config, speech_frames,
-                                          prev_type, prev_tracks)
+            kind, ids, reason = _classify(
+                present, t, src_w, src_h, config, speech_frames,
+                prev_type, prev_tracks, content_hint=shot_hint,
+            )
             labels.append((kind, ids, reason))
             prev_type, prev_tracks = kind, ids
 
@@ -577,138 +867,33 @@ def build_edit_segments(
 
     # ---- crop planning per segment ---------------------------------------
     tracks_by_id = {int(t["track_id"]): t for t in tracks}
-    planned: List[Dict[str, Any]] = []
     diagnostics = {
         "min_dwell_s": min_dwell,
         "decision_hz": DECISION_HZ,
         "segments_dropped_infeasible": 0,
+        "stack_overlap_blocked": 0,
         "reasons": sorted(set(reasons)),
     }
 
-    for seg in fixed:
-        n_frames = max(1, int(round((seg.t1 - seg.t0) * fps)))
-        frame_times = [seg.t0 + i / fps for i in range(n_frames)]
-        # never overshoot the segment end
-        frame_times = [t for t in frame_times if t < seg.t1 - 1e-6] or [seg.t0]
+    planned: List[Dict[str, Any]] = [
+        _plan_single_segment(seg, tracks, tracks_by_id, src_w, src_h, fps, config, diagnostics, content_hints=content_hints)
+        for seg in fixed
+    ]
 
-        if seg.type == "single_face":
-            trk = tracks_by_id.get(seg.track_ids[0]) if seg.track_ids else None
-            if trk is None:
-                seg.type, seg.track_ids, seg.reason = "blur_fit", [], "missing_track"
-                planned.append({"segment": seg, "panels": [], "feasible": False, "reason": "missing_track"})
-                continue
-            siblings = [t for t in tracks
-                        if t.get("identity_id") == trk.get("identity_id")
-                        and t.get("shot_id") == trk.get("shot_id")]
-            plan = _plan_covered(
-                trk, siblings, frame_times, src_w, src_h, ASPECT_SINGLE, config,
-                face_height_frac=float(cam_cfg.get("single_face_height_frac", 0.30)),
-                eye_line_frac=float(cam_cfg.get("eye_line_frac", 0.38)),
-                min_height_frac=single_min_h,
-                safe_margin_frac=safe_margin,
-                fps=fps,
-            )
-            if not plan["feasible"]:
-                seg.type, seg.track_ids, seg.reason = "blur_fit", [], plan["reason"]
-                diagnostics["segments_dropped_infeasible"] += 1
-                planned.append({"segment": seg, "panels": [], "feasible": False, "reason": plan["reason"]})
-                continue
-            planned.append({"segment": seg, "panels": [{
-                "track_id": int(trk["track_id"]),
-                "identity_id": trk.get("identity_id"),
-                "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
-                "frames": plan["frames"],
-                "window": plan["window"],
-            }], "feasible": True, "reason": "ok"})
+    # Re-run stability pass in case overlap blocking or crop infeasibility mutated
+    # layouts into adjacent duplicates or sub-dwell segments (e.g. stack_2 <-> blur_fit flicker).
+    stable_segs = _merge_adjacent_segments([item["segment"] for item in planned])
+    before_len = len(stable_segs)
+    stable_segs = _absorb_subdwell_segments(stable_segs, min_dwell)
+    stable_segs = _merge_adjacent_segments(stable_segs)
+    if len(stable_segs) != len(planned) or len(stable_segs) != before_len:
+        planned = [
+            _plan_single_segment(seg, tracks, tracks_by_id, src_w, src_h, fps, config, diagnostics, content_hints=content_hints)
+            for seg in stable_segs
+        ]
 
-        elif seg.type == "stack_2":
-            id_a, id_b = seg.track_ids[0], seg.track_ids[1]
-            trk_a, trk_b = tracks_by_id.get(id_a), tracks_by_id.get(id_b)
-            if trk_a is None or trk_b is None:
-                seg.type, seg.track_ids, seg.reason = "blur_fit", [], "missing_track"
-                planned.append({"segment": seg, "panels": [], "feasible": False, "reason": "missing_track"})
-                continue
-            panels = []
-            ok = True
-            for trk in (trk_a, trk_b):
-                siblings = [t for t in tracks
-                            if t.get("identity_id") == trk.get("identity_id")
-                            and t.get("shot_id") == trk.get("shot_id")]
-                plan = _plan_covered(
-                    trk, siblings, frame_times, src_w, src_h, ASPECT_STACK_PANEL, config,
-                    face_height_frac=float(cam_cfg.get("stack_face_height_frac", 0.35)),
-                    eye_line_frac=float(cam_cfg.get("eye_line_frac", 0.38)),
-                    min_height_frac=panel_min_h,
-                    safe_margin_frac=safe_margin,
-                    fps=fps,
-                )
-                if not plan["feasible"]:
-                    ok = False
-                    seg.reason = plan["reason"]
-                    break
-                panels.append({
-                    "track_id": int(trk["track_id"]),
-                    "identity_id": trk.get("identity_id"),
-                    "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
-                    "frames": plan["frames"],
-                    "window": plan["window"],
-                })
-            if not ok:
-                seg.type, seg.track_ids = "blur_fit", []
-                diagnostics["segments_dropped_infeasible"] += 1
-                planned.append({"segment": seg, "panels": [], "feasible": False, "reason": seg.reason})
-                continue
-            planned.append({"segment": seg, "panels": panels, "feasible": True, "reason": "ok"})
-
-        elif seg.type == "facecam_stack":
-            trk = tracks_by_id.get(seg.track_ids[0]) if seg.track_ids else None
-            if trk is None:
-                seg.type, seg.track_ids, seg.reason = "blur_fit", [], "missing_track"
-                planned.append({"segment": seg, "panels": [], "feasible": False, "reason": "missing_track"})
-                continue
-            # face panel height depends on the scene panel height (see s9_render)
-            from .s9_render import context_scene_panel_height
-            out_cfg = config.get("output", {})
-            out_w = int(out_cfg.get("width", 1080))
-            out_h = int(out_cfg.get("height", 1920))
-            scene_h = context_scene_panel_height(src_w, src_h, out_w, out_h)
-            tracked_h = max(1, out_h - scene_h)
-            facecam_aspect = out_w / float(tracked_h)
-            siblings = [t for t in tracks
-                        if t.get("identity_id") == trk.get("identity_id")
-                        and t.get("shot_id") == trk.get("shot_id")]
-            plan = _plan_covered(
-                trk, siblings, frame_times, src_w, src_h, facecam_aspect, config,
-                face_height_frac=float(cam_cfg.get("context_face_height_frac", 0.34)),
-                eye_line_frac=float(cam_cfg.get("context_eye_line_frac", 0.35)),
-                min_height_frac=panel_min_h,
-                safe_margin_frac=safe_margin,
-                fps=fps,
-            )
-            if not plan["feasible"]:
-                seg.type, seg.track_ids, seg.reason = "blur_fit", [], plan["reason"]
-                diagnostics["segments_dropped_infeasible"] += 1
-                planned.append({"segment": seg, "panels": [], "feasible": False, "reason": plan["reason"]})
-                continue
-            planned.append({"segment": seg, "panels": [{
-                "track_id": int(trk["track_id"]),
-                "identity_id": trk.get("identity_id"),
-                "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
-                "frames": plan["frames"],
-                "window": plan["window"],
-            }], "feasible": True, "reason": "ok", "scene_position": seg.scene_position})
-
-        else:  # blur_fit
-            planned.append({"segment": seg, "panels": [], "feasible": True, "reason": "blur_fit"})
-
-    # merge adjacent blur_fit segments that touch
-    merged_planned: List[Dict[str, Any]] = []
-    for item in planned:
-        if (merged_planned and item["segment"].type == "blur_fit"
-                and merged_planned[-1]["segment"].type == "blur_fit"):
-            merged_planned[-1]["segment"].t1 = item["segment"].t1
-            continue
-        merged_planned.append(item)
+    merged_planned = planned
+    diagnostics["reasons"] = sorted({item["segment"].reason for item in merged_planned if item["segment"].reason} | set(reasons))
 
     legacy = []
     for item in merged_planned:
@@ -745,11 +930,18 @@ def edit_json_segments(planned: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]
             ],
         }
         if seg.type == "facecam_stack":
-            # Additive optional field (announced in the Agent 1 report): the
-            # facecam composition needs the scene panel placement, which §0.1
-            # has no field for. Default when absent: scene panel on top.
-            entry["scene"] = {"panel": "fit", "position": seg.scene_position or "top"}
-        if seg.type == "blur_fit":
+            scene_payload: Dict[str, Any] = {"panel": "fit", "position": seg.scene_position or "top"}
+            if seg.scene_crop_norm:
+                cx, cy, cw, ch = seg.scene_crop_norm
+                scene_payload["crop"] = {
+                    "t": round(seg.t0, 6),
+                    "x": round(cx, 6),
+                    "y": round(cy, 6),
+                    "w": round(cw, 6),
+                    "h": round(ch, 6),
+                }
+            entry["scene"] = scene_payload
+        if seg.type == "blur_fit" and not seg.content_box_norm:
             entry["crops"] = []
         segments.append(entry)
     return segments

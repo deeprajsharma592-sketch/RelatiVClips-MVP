@@ -982,6 +982,16 @@ def render_clip(
                 duration_s=duration,
                 subtitle_offset_s=0.0,
             )
+            if clip.get("caption_baked_zones") is None and media_for_sync and Path(str(media_for_sync)).is_file():
+                try:
+                    from ..captioning.baked_text import analyze_baked_text_zones
+                    clip["caption_baked_zones"] = analyze_baked_text_zones(
+                        media_for_sync,
+                        t_start=float(sync_start_s),
+                        t_end=float(sync_start_s) + float(duration),
+                    )
+                except Exception:
+                    pass
             generated = generate_viral_ass_subtitles(clip, sub_file)
             if generated and Path(generated).exists():
                 _dedupe_ass_overlaps(generated)
@@ -1123,7 +1133,9 @@ def render_clip(
                 )
                 if "drop_secondary_track" in inspect.signature(run_pipeline).parameters:
                     kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
-                framing_result = run_pipeline(**kwargs) or {}
+                from ..services.pipeline_metrics import timed
+                with timed("framing"):
+                    framing_result = run_pipeline(**kwargs) or {}
                 clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
                 clip["framing_qa"] = framing_result
                 for key in ("subject_track", "caption_layout"):

@@ -1,10 +1,42 @@
 from types import SimpleNamespace
+import wave
+from pathlib import Path
 from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 from backend.pipeline.moment_detector import Moment
 from backend.pipeline.source_window import constrain_pick, focus_source, parse_window, youtube_id
 from backend.routers import youtube_router as router
+
+
+@pytest.mark.parametrize("selection", [{"source_window": [2, 4]}, {"source_percent": [25, 50]}])
+def test_whisper_only_receives_range_and_restores_absolute_words(tmp_path, monkeypatch, selection):
+    from backend.pipeline import ingestion, moment_detector, transcript_fetcher
+    source = tmp_path / "original.wav"
+    with wave.open(str(source), "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(8 * 16000 * 2))
+    monkeypatch.setattr(moment_detector, "_try_ytdlp_transcript", lambda *args: None)
+    monkeypatch.setattr(moment_detector, "_try_monid_transcript", lambda *args: None)
+    monkeypatch.setattr(ingestion, "get_video_duration", lambda path: 8)
+    paths = []
+
+    def recognize(path, *args):
+        paths.append(Path(path))
+        assert isinstance(path, transcript_fetcher._PremiumYouTubeAudio)
+        with wave.open(path, "rb") as audio:
+            assert audio.getnframes() == 32000
+        return {"segments": [{"start": 0.1, "end": 1.4, "text": "hello",
+                              "words": [{"start": 0.2, "end": 0.7, "word": "hello"}]}]}
+
+    monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", recognize)
+    original = transcript_fetcher._PremiumYouTubeAudio(str(source))
+    _, info = moment_detector.detect_moments("url", "task", precomputed_audio_path=original,
+                                            max_source_duration_s=2, **selection)
+    assert info["duration_s"] == 8
+    segment = info["transcript"]["segments"][0]
+    assert segment["start"] == 2.1 and segment["words"][0]["end"] == 2.7
+    assert source.exists() and not paths[0].exists()
 
 
 @pytest.mark.parametrize("payload", [{"start_sec": 1}, {"start_sec": -1, "end_sec": 2},

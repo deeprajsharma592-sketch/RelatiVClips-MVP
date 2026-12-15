@@ -355,7 +355,7 @@ HEATMAP_MAX_COVERAGE_PCT = float(os.getenv("HEATMAP_MAX_COVERAGE_PCT", "0.35")) 
 LONG_VIDEO_THRESHOLD_S = float(os.getenv("LONG_VIDEO_THRESHOLD_S", "1200.0"))     # 20 minutes
 
 # Narrative-aware unit & boundary rules
-NARRATIVE_PADDING_START_S = float(os.getenv("NARRATIVE_PADDING_START_S", "0.20"))  # 150-300ms audio breath
+NARRATIVE_PADDING_START_S = float(os.getenv("NARRATIVE_PADDING_START_S", "0.30"))  # ~300ms pre-sentence lead-in
 NARRATIVE_PADDING_END_S = float(os.getenv("NARRATIVE_PADDING_END_S", "0.25"))    # 150-300ms audio breath
 DEAD_AIR_MAX_S = float(os.getenv("DEAD_AIR_MAX_S", "0.40"))
 PAUSE_BOUNDARY_THRESHOLD_S = float(os.getenv("PAUSE_BOUNDARY_THRESHOLD_S", "0.70"))

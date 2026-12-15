@@ -40,11 +40,13 @@ def snap_to_sentence_boundary(
     video_duration: float,
     min_dur: float = CLIP_DURATION_MIN,
     max_dur: float = CLIP_DURATION_MAX,
+    lead_in_s: float = 0.0,
 ) -> Tuple[float, float]:
     """Snap start/end timestamps to clean sentence boundaries.
 
-    Ensures the clip starts on the first word of a thought (not mid-syllable or
-    after a cut-off phrase) and ends after a sentence-closing punctuation mark.
+    Ensures the clip starts on the first word of a thought (optionally adding
+    ``lead_in_s`` breath lead-in without colliding with the previous sentence)
+    and ends after a sentence-closing punctuation mark.
     """
     video_duration = max(0.0, float(video_duration or 0.0))
     start = max(0.0, float(start))
@@ -52,7 +54,7 @@ def snap_to_sentence_boundary(
     source_ceiling = video_duration if video_duration > 0 else max(end, start + max_dur)
     if not transcript or not transcript.get("segments"):
         bounded_end = min(source_ceiling, max(end, start + min_dur))
-        bounded_start = start
+        bounded_start = max(0.0, start - max(0.0, float(lead_in_s)))
         if bounded_end - bounded_start < min_dur:
             bounded_start = max(0.0, bounded_end - min_dur)
         if bounded_end - bounded_start > max_dur:
@@ -66,9 +68,12 @@ def snap_to_sentence_boundary(
         for seg in segments
         if any(mark in str(seg.get("text") or "").strip() for mark in SENTENCE_TERMINATORS)
     }
+    all_ends = [float(seg.get("end", 0)) for seg in segments if seg.get("end") is not None]
     for seg in segments:
         words = seg.get("words") or []
         for index, word in enumerate(words):
+            if word.get("end") is not None:
+                all_ends.append(float(word["end"]))
             text = str(word.get("word") or word.get("w") or "")
             if any(mark in text for mark in SENTENCE_TERMINATORS):
                 sentence_ends.add(float(word.get("end", word.get("start", 0))))
@@ -77,6 +82,12 @@ def snap_to_sentence_boundary(
 
     nearby_starts = [value for value in sentence_starts if 0 <= value <= source_ceiling and abs(value - start) <= 3.5]
     snapped_start = min(nearby_starts, key=lambda value: abs(value - start)) if nearby_starts else start
+    if lead_in_s > 0.0:
+        prev_ends = [e for e in all_ends if e <= snapped_start + 1e-4]
+        prev_end = max(prev_ends) if prev_ends else 0.0
+        max_safe_lead = max(0.0, snapped_start - prev_end - 0.03) if prev_ends else snapped_start
+        snapped_start = max(0.0, round(snapped_start - min(float(lead_in_s), max_safe_lead), 3))
+
     valid_ends = [
         value for value in sentence_ends
         if min_dur <= value - snapped_start <= max_dur and value <= source_ceiling
@@ -156,10 +167,10 @@ def rank_candidates(
             start = max(0.0, cand["start"] + sel.get("trim_start", sel.get("trim_start_offset", 0)))
             end = min(video_duration, cand["end"] + sel.get("trim_end", sel.get("trim_end_offset", 0)))
 
-        # Snap to clean sentence boundaries if transcript is present
+        # Snap to clean sentence boundaries with ~0.3s breath lead-in
         cand_tr = transcript or cand.get("transcript")
         if cand_tr:
-            start, end = snap_to_sentence_boundary(start, end, cand_tr, video_duration)
+            start, end = snap_to_sentence_boundary(start, end, cand_tr, video_duration, lead_in_s=0.30)
 
         # Enforce duration window
         if end - start < CLIP_DURATION_MIN:
@@ -233,7 +244,7 @@ def _fallback_selection(
         end = min(video_duration, start + 35.0)  # default 35s natural clip
         cand_tr = transcript or cand.get("transcript")
         if cand_tr:
-            start, end = snap_to_sentence_boundary(start, end, cand_tr, video_duration)
+            start, end = snap_to_sentence_boundary(start, end, cand_tr, video_duration, lead_in_s=0.30)
         if end - start < CLIP_DURATION_MIN:
             end = min(video_duration, start + CLIP_DURATION_MIN)
         if end - start > CLIP_DURATION_MAX:

@@ -8,7 +8,12 @@ Deterministic boundary refinement after LLM candidate discovery.
 from typing import List, Dict, Any, Optional, Tuple
 import re
 from .units import NarrativeUnit
-from ..utils.config import CLIP_DURATION_HARD_MIN, CLIP_DURATION_HARD_MAX, DEAD_AIR_MAX_S
+from ..utils.config import (
+    CLIP_DURATION_HARD_MIN,
+    CLIP_DURATION_HARD_MAX,
+    DEAD_AIR_MAX_S,
+    NARRATIVE_PADDING_START_S,
+)
 
 # Phrases that indicate the opening sentence depends on previous missing context
 DANGLING_START_PATTERNS = [
@@ -16,7 +21,15 @@ DANGLING_START_PATTERNS = [
     r"^(and\s+then|so\s+then|but\s+then|which\s+is\s+why|this\s+is\s+why|because\s+of\s+that)\b",
     r"^(furthermore|moreover|consequently|in\s+addition|on\s+top\s+of\s+that)\b",
     r"^(he|she|they|it)\s+(was|were|had|is|are|did|said)\b",  # Pronouns without established subject
+    r"^(wait\s+so|so\s+yeah|so\s+anyway|and\s+anyway|speaking\s+of\s+which|what\s+he\s+did|what\s+she\s+did|what\s+they\s+did)\b",
+    r"^(because\s+of\s+(him|her|them)|that\s+one\b|those\s+ones\b)",
 ]
+
+_FILLER_NOISE_WORDS = frozenset({
+    "oh", "bro", "yo", "wait", "what", "yeah", "yea", "yes", "no", "nah",
+    "um", "uh", "hmm", "wow", "omg", "damn", "lol", "haha", "aha", "mm",
+    "literally", "basically", "actually", "right", "okay", "ok", "like", "man", "dude",
+})
 
 # Words/tokens that indicate the speaker was cut off mid-thought
 MID_THOUGHT_END_PATTERNS = [
@@ -40,6 +53,64 @@ def check_dangling_reference(text: str, has_callbacks: bool = False) -> Tuple[bo
             return True, f"Dangling reference at start: matches pattern '{pattern}'"
 
     return False, None
+
+
+def check_opening_standalone(
+    opening_text: str,
+    *,
+    has_callbacks: bool = False,
+) -> Tuple[bool, Optional[str]]:
+    """Verify the first ~3 seconds make sense standalone without prior context.
+
+    Returns ``(is_standalone, reason_if_not)``.
+    """
+    if has_callbacks:
+        return True, None
+
+    raw = (opening_text or "").strip()
+    if not raw:
+        return False, "Opening 3 seconds have no intelligible speech"
+
+    # Reject dangling referential/pronoun/continuation starts
+    is_dangling, dangling_reason = check_dangling_reference(raw, has_callbacks=False)
+    if is_dangling:
+        return False, dangling_reason
+
+    # Reject mid-sentence lowercase fragments (e.g. "because the team..." or "and he went...")
+    first_alpha = next((ch for ch in raw if ch.isalpha()), "")
+    if first_alpha and first_alpha.islower():
+        return False, "Opening 3 seconds start mid-sentence (lowercase fragment)"
+
+    lower = raw.lower()
+    if re.match(r"^(and|but|or)\s+", lower):
+        return False, "Opening 3 seconds start with a continuation conjunction"
+
+    tokens = re.findall(r"[a-zA-Z0-9']+", lower)
+    substantive = [tok for tok in tokens if tok not in _FILLER_NOISE_WORDS]
+    if len(substantive) < 3:
+        return False, "Opening 3 seconds are filler/reaction noise without a standalone premise"
+
+    return True, None
+
+
+def apply_sentence_lead_in(
+    snapped_start: float,
+    all_units: List[NarrativeUnit],
+    included_units: List[NarrativeUnit],
+    lead_in_s: float = NARRATIVE_PADDING_START_S,
+) -> float:
+    """Back clip start up by ~0.3s before the opening sentence when silence/pause permits."""
+    if not included_units or lead_in_s <= 0.0:
+        return max(0.0, snapped_start)
+    first_start = float(included_units[0].start)
+    prev_ends = [float(u.end) for u in all_units if float(u.end) <= first_start + 1e-6 and u is not included_units[0]]
+    if prev_ends:
+        prev_end = max(prev_ends)
+        safe_gap = max(0.0, first_start - prev_end - 0.03)
+    else:
+        safe_gap = first_start
+    applied_lead = min(float(lead_in_s), safe_gap)
+    return max(0.0, snapped_start - applied_lead)
 
 
 def check_mid_thought_end(text: str) -> Tuple[bool, Optional[str]]:
@@ -220,25 +291,51 @@ def refine_clip_candidate(
             if (snapped_end - snapped_start) >= target_floor_s:
                 break
 
-    # Full text of the candidate
+    # Full text of the candidate & opening 3s standalone verification
     combined_text = " ".join(u.text for u in included_units).strip()
-    first_sentence = included_units[0].text
-    last_sentence = included_units[-1].text
-
     has_callbacks = bool(candidate.get("callbacks") and len(candidate["callbacks"]) > 0)
 
-    # Check dangling reference
-    is_dangling, dangling_reason = check_dangling_reference(first_sentence, has_callbacks=has_callbacks)
-    if is_dangling:
-        return None, f"Rejected: {dangling_reason}"
+    def _opening_window_ok(window_units: List[NarrativeUnit], start_t: float) -> Tuple[bool, Optional[str]]:
+        if not window_units:
+            return False, "No opening units"
+        # First sentence itself cannot start mid-thought, dangling, or with pure filler/reaction noise
+        ok_first, reason_first = check_opening_standalone(window_units[0].text, has_callbacks=has_callbacks)
+        if not ok_first:
+            return False, reason_first
+        first_3s = [u.text for u in window_units if float(u.start) < start_t + 3.0]
+        opening_text = " ".join(first_3s).strip() or window_units[0].text
+        return check_opening_standalone(opening_text, has_callbacks=has_callbacks)
+
+    is_standalone, standalone_reason = _opening_window_ok(included_units, snapped_start)
+    if not is_standalone:
+        # Advance to the first clean standalone unit inside the window if enough duration remains
+        salvaged = False
+        min_keep = min(float(CLIP_DURATION_HARD_MIN), snapped_end - snapped_start) if payoff_text else float(CLIP_DURATION_HARD_MIN)
+        for idx in range(1, len(included_units)):
+            cand_start = float(included_units[idx].start)
+            if (snapped_end - cand_start) < max(15.0, min_keep * 0.8):
+                break
+            rem_units = included_units[idx:]
+            ok_rem, _ = _opening_window_ok(rem_units, cand_start)
+            if ok_rem:
+                snapped_start = cand_start
+                included_units = rem_units
+                combined_text = " ".join(u.text for u in included_units).strip()
+                salvaged = True
+                break
+        if not salvaged:
+            return None, f"Rejected: {standalone_reason}"
+
+    last_sentence = included_units[-1].text
 
     # Check mid-thought end
     is_mid_thought, mid_thought_reason = check_mid_thought_end(last_sentence)
     if is_mid_thought:
         return None, f"Rejected: {mid_thought_reason}"
 
-    # Trim dead air
-    clean_start, clean_end = trim_dead_air(snapped_start, snapped_end, included_units)
+    # Apply ~0.3s pre-sentence lead-in before dead-air trimming
+    padded_start = apply_sentence_lead_in(snapped_start, units, included_units)
+    clean_start, clean_end = trim_dead_air(padded_start, snapped_end, included_units)
 
     refined = dict(candidate)
     refined["start"] = round(clean_start, 2)

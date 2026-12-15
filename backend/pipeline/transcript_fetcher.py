@@ -5,6 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Optional, Callable
+from urllib.parse import urlsplit
 
 from ..utils.config import TEMP_DIR, YTDLP_PATH, FFMPEG_PATH, COOKIES_PATH, get_proxy, get_cookie_args, BGUTIL_POT_BASE_URL
 
@@ -407,12 +408,18 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
     return None
 
 
+class _PremiumYouTubeAudio(str):
+    """Carry download provenance through detect_moments without trusting filenames."""
+
+
 def _try_whisper_transcript(audio_path: str, task_id: str, log: Callable) -> Optional[dict]:
     """Use the same worker policy for whole sources, edits and segments."""
     from ..services.transcription import transcribe
 
     try:
-        return transcribe(audio_path, task_id, progress=log, local_transcriber=_transcribe_local_source)
+        options = {"youtube_source": True} if isinstance(audio_path, _PremiumYouTubeAudio) else {}
+        return transcribe(audio_path, task_id, progress=log,
+                          local_transcriber=_transcribe_local_source, **options)
     except Exception as exc:
         log(f"  Whisper failed: {type(exc).__name__}")
         return None
@@ -517,7 +524,14 @@ def _download_audio(url: str, task_id: str, log: Callable) -> Optional[str]:
     from ..utils.residential_downloader import pipeline_role
 
     if pipeline_role() == "premium":
-        return _residential_audio_fallback(url, audio_path, log)
+        downloaded = _residential_audio_fallback(url, audio_path, log)
+        if downloaded:
+            parsed = urlsplit(url)
+            if parsed.scheme in {"http", "https"} and parsed.netloc.lower() in {
+                "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be",
+            }:
+                return _PremiumYouTubeAudio(downloaded)
+        return downloaded
 
     cookie_args = get_cookie_args()
 

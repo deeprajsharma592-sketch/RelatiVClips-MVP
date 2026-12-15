@@ -63,6 +63,8 @@ def fake_ffmpeg(command, **kwargs):
 @pytest.mark.parametrize("failure", [None, "timeout", "missing_url", "missing_token", "busy"])
 def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
     http = MagicMock(return_value=media_response(429 if failure == "busy" else 200))
+    if failure == "busy":
+        http.return_value.headers["Retry-After"] = "60"
     monkeypatch.setattr(requests, "get", http)
     if failure == "timeout":
         http.side_effect = requests.Timeout()
@@ -103,6 +105,76 @@ def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
             assert float(params["start"]) == 0
             assert float(params["end"]) == 20 + surgical.SURGICAL_BUFFER_SECONDS
     assert len(list(tmp_path.iterdir())) == (0 if failure else 3)
+
+
+@pytest.mark.parametrize("status", [408, 429, 502, 503, 504])
+def test_transient_status_retries_with_remaining_budget(monkeypatch, tmp_path, status):
+    temporary = media_response(status)
+    temporary.headers["Retry-After"] = "5"
+    http = MagicMock(side_effect=[temporary, media_response()])
+    monkeypatch.setattr(requests, "get", http)
+    clock = MagicMock()
+    clock.monotonic.side_effect = [0, 2, 2, 7, 8, 9] if status == 503 else [0, 2, 7, 8, 9]
+    clock.sleep.side_effect = lambda delay: temporary.__exit__.assert_called_once()
+    monkeypatch.setattr(loq, "time", clock)
+    target = tmp_path / "media.mp4"
+    assert loq.download_video(URL, str(target), 1, 3, loq.AUDIO_FORMAT) == str(target)
+    clock.sleep.assert_called_once_with(5)
+    first, second = http.call_args_list
+    assert second.kwargs == {**first.kwargs, "timeout": (5, 38)}
+    assert not second.kwargs["allow_redirects"]
+    assert target.read_bytes() == b"video"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_retries_are_bounded_and_honor_http_date(monkeypatch, tmp_path):
+    busy = media_response(429)
+    busy.headers["Retry-After"] = "Thu, 01 Jan 1970 00:01:05 GMT"
+    unavailable = media_response(502)
+    unavailable.headers["Retry-After"] = "invalid"
+    http = MagicMock(side_effect=[busy, unavailable, media_response(504)])
+    monkeypatch.setattr(requests, "get", http)
+    clock = MagicMock()
+    clock.time.return_value = 60
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr(loq, "time", clock)
+    with pytest.raises(RuntimeError, match="HTTP 504"):
+        loq.download_video(URL, str(tmp_path / "media.mp4"))
+    assert [call.args for call in clock.sleep.call_args_list] == [(5,), (2,)]
+    assert http.call_count == 3
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("status", [301, 307, 400, 401, 403, 404, 422, 503])
+def test_permanent_failures_do_not_retry(monkeypatch, tmp_path, status):
+    response = media_response(status)
+    response.headers["Retry-After"] = "1"
+    response.iter_content.return_value = [b'{"detail":"Residential downloader ', b'token not configured"}']
+    http = MagicMock(return_value=response)
+    monkeypatch.setattr(requests, "get", http)
+    monkeypatch.setattr(loq, "time", MagicMock(monotonic=lambda: 0, sleep=forbidden))
+    with pytest.raises(RuntimeError, match=f"HTTP {status}"):
+        loq.download_video(URL, str(tmp_path / "media.mp4"))
+    http.assert_called_once()
+    assert not http.call_args.kwargs["allow_redirects"]
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("times", [[0, 43, 45], [0, 42, 43, 44, 45]])
+def test_retry_cannot_outlive_original_deadline(monkeypatch, tmp_path, times):
+    http = MagicMock(side_effect=[media_response(429), media_response()])
+    monkeypatch.setattr(requests, "get", http)
+    clock = MagicMock()
+    clock.monotonic.side_effect = times
+    monkeypatch.setattr(loq, "time", clock)
+    target = tmp_path / "old.mp4"
+    target.write_bytes(b"old")
+    with pytest.raises(RuntimeError, match="timed out"):
+        loq.download_video(URL, str(target))
+    clock.sleep.assert_called_once_with(1)
+    assert http.call_count == (1 if len(times) == 3 else 2)
+    assert target.read_bytes() == b"old"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 @pytest.mark.parametrize("failure", ["empty", "short", "html", "interrupt", "redirect"])

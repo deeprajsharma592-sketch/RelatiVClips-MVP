@@ -13,7 +13,12 @@ import json
 import re
 
 from .units import NarrativeUnit
-from .refinement import snap_to_narrative_units, check_dangling_reference, check_mid_thought_end
+from .refinement import (
+    check_dangling_reference,
+    check_mid_thought_end,
+    check_opening_standalone,
+    snap_to_narrative_units,
+)
 from ..utils.config import CLIP_DURATION_HARD_MIN, CLIP_DURATION_HARD_MAX
 
 
@@ -39,8 +44,66 @@ If verdict is "fail" but can be saved by adjusting boundaries slightly, provide 
 """
 
 
+def check_first_three_seconds_standalone(
+    candidate: Dict[str, Any],
+    units: List[NarrativeUnit] = (),
+) -> Tuple[bool, Optional[str], Optional[float]]:
+    """Verify that the first 3 seconds stand alone without needing prior context.
+
+    Returns ``(ok, issue_tag, suggested_start)``.
+    """
+    has_callbacks = bool(candidate.get("callbacks") and len(candidate["callbacks"]) > 0)
+    if has_callbacks:
+        return True, None, None
+
+    start = float(candidate.get("start", 0.0))
+    end = float(candidate.get("end", start))
+
+    opening_text = ""
+    first_unit_text = ""
+    if units:
+        first_3s = [u for u in units if float(u.end) > start and float(u.start) < start + 3.0]
+        if first_3s:
+            first_unit_text = first_3s[0].text
+            opening_text = " ".join(u.text for u in first_3s).strip()
+    if not opening_text:
+        opening_text = str(
+            candidate.get("snapped_text")
+            or candidate.get("snippet")
+            or candidate.get("reason")
+            or ""
+        ).strip()
+        # Focus on opening sentence / leading ~12 words when full text is given
+        first_sent = re.split(r"(?<=[.!?])\s+", opening_text, maxsplit=1)[0]
+        opening_text = " ".join(first_sent.split()[:12])
+
+    ok_first, _ = check_opening_standalone(first_unit_text or opening_text, has_callbacks=False)
+    ok_win, _reason = check_opening_standalone(opening_text, has_callbacks=False)
+    if ok_first and ok_win:
+        return True, None, None
+
+    suggested_start = None
+    if units:
+        for u in units:
+            if float(u.start) <= start + 0.05:
+                continue
+            if float(u.start) > start + 12.0 or (end - float(u.start)) < CLIP_DURATION_HARD_MIN:
+                break
+            win = [x for x in units if float(x.end) > float(u.start) and float(x.start) < float(u.start) + 3.0]
+            cand_text = " ".join(x.text for x in win).strip() or u.text
+            ok_u, _ = check_opening_standalone(u.text, has_callbacks=False)
+            ok_next, _ = check_opening_standalone(cand_text, has_callbacks=False)
+            if ok_u and ok_next:
+                suggested_start = float(u.start)
+                break
+
+    issue = "needs_setup" if check_dangling_reference(opening_text, has_callbacks=False)[0] else "cut_mid_context"
+    return False, issue, suggested_start
+
+
 def _heuristic_check(
     candidate: Dict[str, Any],
+    units: List[NarrativeUnit] = (),
 ) -> Dict[str, Any]:
     """Fast programmatic fallback when LLM is unavailable or offline."""
     text = candidate.get("snapped_text", candidate.get("snippet", candidate.get("reason", ""))).strip()
@@ -48,25 +111,32 @@ def _heuristic_check(
     duration = float(candidate.get("duration_s", float(candidate.get("end", 0)) - float(candidate.get("start", 0))))
 
     issues = []
+    suggested_start = None
     has_callbacks = bool(candidate.get("callbacks") and len(candidate["callbacks"]) > 0)
 
-    # 1. Check dangling reference at start
+    # 1. Verify the first 3 seconds make sense standalone without prior context
+    ok_opening, opening_issue, sug_s = check_first_three_seconds_standalone(candidate, units)
+    if not ok_opening and opening_issue:
+        issues.append(opening_issue)
+        suggested_start = sug_s
+
+    # 2. Check dangling reference at start (defensive backup)
     is_dangling, _ = check_dangling_reference(text, has_callbacks=has_callbacks)
-    if is_dangling:
+    if is_dangling and "needs_setup" not in issues:
         issues.append("needs_setup")
 
-    # 2. Check mid-thought cut at end
+    # 3. Check mid-thought cut at end
     is_mid_cut, _ = check_mid_thought_end(text)
     if is_mid_cut:
         issues.append("no_payoff")
 
-    # 3. Check duration & word density
+    # 4. Check duration & word density
     if duration < CLIP_DURATION_HARD_MIN or len(words) < 8:
         issues.append("weak_hook")
     elif duration > CLIP_DURATION_HARD_MAX:
         issues.append("too_long_for_content")
 
-    # 4. Check hook text presence
+    # 5. Check hook text presence
     hook_text = str(candidate.get("hook_text", "")).strip()
     if not hook_text and len(words) < 15:
         issues.append("weak_hook")
@@ -75,7 +145,7 @@ def _heuristic_check(
     return {
         "verdict": verdict,
         "issues": issues,
-        "suggested_start": None,
+        "suggested_start": suggested_start,
         "suggested_end": None,
     }
 
@@ -120,7 +190,7 @@ def run_clip_check_pass(
             check_result = None
 
     if not check_result or "verdict" not in check_result:
-        check_result = _heuristic_check(candidate)
+        check_result = _heuristic_check(candidate, units=units)
 
     if check_result.get("verdict") == "pass":
         candidate["check_pass"] = check_result
@@ -147,7 +217,7 @@ def run_clip_check_pass(
                     _, retried = run_clip_check_pass(refined_retry, [], llm_callable)
                     second_check = retried["check_pass"]
                 else:
-                    second_check = _heuristic_check(refined_retry)
+                    second_check = _heuristic_check(refined_retry, units=units)
                 if second_check.get("verdict") == "pass":
                     refined_retry["check_pass"] = second_check
                     refined_retry["check_pass_resnapped"] = True

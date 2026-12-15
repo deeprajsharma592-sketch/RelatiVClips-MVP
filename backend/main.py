@@ -78,7 +78,7 @@ from .routers import (
 from .caching import cache_router
 from .utils.config import OUTPUTS_DIR, TEMP_DIR, FILE_RETENTION_HOURS
 from .utils.rate_limit import DEFAULT_RULES, client_key, rate_limits, rule_for_path
-from .utils.task_store import set_event_loop, task_store
+from .utils.task_store import ranked_clips, set_event_loop, task_store
 from .utils.ops_guard import is_ops_path, ops_request_allowed
 from .services.supabase_auth import is_supabase_auth_configured
 from .services import dispatch
@@ -1153,6 +1153,7 @@ async def get_clip_vault(
     projects = []
     for task in tasks:
         task_clips = sorted(task.clips or [], key=lambda c: (c.start or 0.0, c.id or 0))
+        task_clips = ranked_clips(task, task_clips)
         if not task_clips and task.status not in ("processing", "queued"):
             continue
 

@@ -133,6 +133,9 @@ class ScenePanel(EditModel):
 
     panel: Literal["fit"] = Field(default="fit")
     position: Literal["top", "bottom"] = Field(default="top")
+    crop: Optional[Keyframe] = Field(
+        default=None, description="Optional tighter normalised crop around scene content."
+    )
 
 
 class LayoutSegment(EditModel):
@@ -160,6 +163,16 @@ class Caption(EditModel):
     emphasis: List[int] = Field(default_factory=list, description="0-based word indexes.")
     anim: CaptionAnim
     style: Optional[str] = None
+    y_pct: Optional[float] = Field(
+        default=None,
+        ge=5,
+        le=95,
+        description="Optional vertical centre override (% of canvas height) to clear baked-in subtitles.",
+    )
+    pill_bg: Optional[bool] = Field(
+        default=None,
+        description="Optional high-contrast dark pill background override when relocated over complex video.",
+    )
 
 
 class MatteQC(EditModel):

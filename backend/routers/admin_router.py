@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 import secrets
+from statistics import median
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -41,7 +42,6 @@ from ..routers.auth_router import get_current_user
 from ..services.email_service import OutgoingEmail, send_via_smtp, send_with_status
 from ..utils.admin_access import is_admin_email, is_allowed_admin_identity
 from ..utils.audit import record_audit_event
-from ..utils.task_store import task_store
 from ..store import intake
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
@@ -75,6 +75,59 @@ async def _count(session: AsyncSession, model, *conditions) -> int:
     return int((await session.execute(query)).scalar_one() or 0)
 
 
+_STAGES = (
+    "queue", "recovery_wait", "first_clip", "processing", "download", "extraction",
+    "captions", "transcription", "runpod_queue", "runpod_execution", "selection",
+    "llm", "tracking", "framing", "render", "storage",
+)
+_SAMPLE_LIMIT = 500
+
+
+def _stage_totals(entries: object) -> dict[str, int]:
+    """Sum repeated spans per job, ignoring legacy progress markers and metadata."""
+    totals = {}
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            stage, ms = entry.get("stage"), entry.get("duration_ms")
+            if stage in _STAGES and type(ms) is int and ms >= 0:
+                totals[stage] = totals.get(stage, 0) + ms
+    return totals
+
+
+async def _task_counts(session: AsyncSession) -> dict[str, int]:
+    result = await session.execute(
+        select(TaskModel.status, func.count()).group_by(TaskModel.status)
+    )
+    return dict(result.all())
+
+
+async def _performance(session: AsyncSession, since: datetime) -> dict:
+    result = await session.execute(
+        select(TaskModel.worker_pool, TaskModel.step_times)
+        .where(TaskModel.status == "complete", TaskModel.updated_at >= since)
+        .order_by(TaskModel.updated_at.desc(), TaskModel.task_id.desc())
+        .limit(_SAMPLE_LIMIT)
+    )
+    jobs = [(pool, _stage_totals(entries)) for pool, entries in result]
+    groups = {}
+    for group in ("all", "free", "premium"):
+        sample = [times for pool, times in jobs if group == "all" or pool == group]
+        stages = []
+        for stage in _STAGES:
+            values = sorted(times[stage] for times in sample if stage in times)
+            if values:
+                stages.append({
+                    "stage": stage,
+                    "count": len(values),
+                    "p50_ms": median(values),
+                    "p95_ms": values[(95 * len(values) - 1) // 100],
+                })
+        groups[group] = {"jobs": len(sample), "stages": stages}
+    return {"sample_limit": _SAMPLE_LIMIT, "groups": groups}
+
+
 @router.get("/overview")
 async def admin_overview(
     _admin: UserModel = Depends(require_admin),
@@ -91,9 +144,9 @@ async def admin_overview(
     generated_total = await _count(session, ClipModel)
     generated_day = await _count(session, ClipModel, ClipModel.created_at >= day_ago)
     generated_week = await _count(session, ClipModel, ClipModel.created_at >= week_ago)
-    tasks_total = await _count(session, TaskModel)
-    task_failed = await _count(session, TaskModel, TaskModel.status == "failed")
-    task_complete = await _count(session, TaskModel, TaskModel.status == "complete")
+    counts = await _task_counts(session)
+    task_failed = counts.get("failed", 0)
+    task_complete = counts.get("complete", 0)
     campaigns_live = await _count(session, CampaignModel, CampaignModel.status == "live")
     marketplace_clips = await _count(session, CampaignClipModel)
 
@@ -137,13 +190,14 @@ async def admin_overview(
             "last_7d": generated_week,
         },
         "jobs": {
-            "all_time": tasks_total,
+            "all_time": sum(counts.values()),
             "completed": task_complete,
             "failed": task_failed,
             "success_rate": round(task_complete / max(task_complete + task_failed, 1) * 100, 1),
-            "active_now": task_store.get_queue_info()["active"],
-            "queued_now": task_store.get_queue_info()["queued"],
+            "active_now": counts.get("processing", 0),
+            "queued_now": counts.get("queued", 0),
         },
+        "performance": await _performance(session, day_ago),
         "accounts": {
             "all_time": user_total,
             "active": user_active,
@@ -280,6 +334,9 @@ async def admin_records(
                 "progress": f"{t.progress}%",
                 "step": t.step_name or t.current_step or "—",
                 "gap_since_prev_clip": gap_label,
+                "timings_ms": " · ".join(
+                    f"{stage} {ms}" for stage, ms in _stage_totals(t.step_times).items()
+                ) or None,
                 "error": t.error or "—",
                 "started_at": _iso(t.created_at),
                 "updated_at": _iso(t.updated_at),
@@ -360,13 +417,14 @@ async def admin_records(
             vram = get_vram_usage()
         except Exception as exc:
             vram = {"available": False, "error": str(exc)}
+        counts = await _task_counts(session)
         rows = [
             {"subsystem": "LLM routing", "status": llm.get("mode", "unknown"), "details": ", ".join(llm.get("providers_configured", [])) or "No providers configured"},
             {"subsystem": "LLM spend today", "status": f"${cost.get('spent_today_usd', 0):.4f}", "details": f"${cost.get('remaining_today_usd', 0):.4f} of ${cost.get('daily_budget_usd', 0):.2f} remaining · resets with backend process"},
             {"subsystem": "LLM calls", "status": str(cost.get("calls_today", 0)), "details": f"{cost.get('input_tokens_today', 0)} input / {cost.get('output_tokens_today', 0)} output tokens; {cost.get('calls_skipped_smart', 0)} smart skips"},
             {"subsystem": "Circuit breakers", "status": "; ".join(f"{name}: {'open' if item.get('open') else 'closed'}" for name, item in llm.get("circuit_breakers", {}).items()) or "No breakers" , "details": "Provider failure protection"},
             {"subsystem": "GPU / VRAM", "status": str(vram.get("status", "available" if vram.get("available", True) else "unavailable")), "details": str(vram)},
-            {"subsystem": "Task worker", "status": "online", "details": f"{task_store.get_queue_info()['active']} active · {task_store.get_queue_info()['queued']} queued · {task_store.get_queue_info()['max_concurrent']} slots"},
+            {"subsystem": "Task queue", "status": "Database", "details": f"{counts.get('processing', 0)} active · {counts.get('queued', 0)} queued"},
         ]
         if needle:
             rows = [row for row in rows if needle.casefold() in str(row).casefold()]

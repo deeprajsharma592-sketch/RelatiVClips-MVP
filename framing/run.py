@@ -22,6 +22,7 @@ from .s3_faces import detect_and_track_faces
 from .s4_speech import attribute_speech_pipeline
 from .s5_turns import compute_turns
 from .layout_engine import build_edit_document, build_edit_segments
+from .inset_detector import analyze_embedded_layout
 from .crop_planner import box_inside
 from .layout_policy import analyze_visual_context, choose_layout
 from .s8_zoom import (
@@ -245,6 +246,7 @@ def run_pipeline(
     # it); the actual layout is decided per shot by layout_engine with real
     # co-occurring identities and a 1.5 s dwell.
     context_signals = analyze_visual_context(norm_video, tracks)
+    embedded_hints = analyze_embedded_layout(norm_video, tracks=tracks)
     layout_decision = choose_layout(
         requested_mode=layout_mode,
         context_position=context_position,
@@ -261,6 +263,7 @@ def run_pipeline(
         config=config,
         speech_frames=speech_data.get("frames", []),
         scene_position=layout_decision.context_position,
+        content_hints=embedded_hints,
     )
     planned = plan_result.get("planned", [])
     layout_segments = plan_result.get("legacy", [])
@@ -415,6 +418,7 @@ def run_pipeline(
                 "contains_face_margin": bool(pf.get("contains_margin", True)),
                 "face_valid": bool(pf.get("face_fully_visible", True)),
                 "face_present": bool(pf.get("face_present", bool(face_box))),
+                "is_content_crop": bool(pf.get("is_content_crop", item.get("is_content_crop", False))),
                 "faces": [face_box] if face_box else [],
                 "track_id": panel.get("track_id"),
                 "zoom_scale": round(zoom_scale, 4),
@@ -486,6 +490,7 @@ def run_pipeline(
                 "face_valid": bool(pf.get("face_fully_visible", True)),
                 "face_present": bool(pf.get("face_present", bool(face_box))),
                 "faces": [face_box] if face_box else [],
+                "scene_crop": item.get("scene_crop"),
                 "track_id": panel.get("track_id"),
                 "zoom_scale": 1.0,
             })
@@ -496,6 +501,7 @@ def run_pipeline(
                 "t": round(t, 6),
                 "state": "FIT_BLUR",
                 "layout_type": "blur_fit",
+                "content_box": item.get("content_box"),
                 "speaker": active_speaker,
                 "faces": [],
                 "is_unsafe": False,

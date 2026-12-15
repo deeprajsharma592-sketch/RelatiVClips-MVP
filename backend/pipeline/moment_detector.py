@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 import logging
+from ..services.pipeline_metrics import timed
 
 from ..taste.icl import Moment  # canonical type — defined in taste/icl.py
 from .transcript_fetcher import (
@@ -689,6 +690,41 @@ def _merge_text_and_audio_moments(
 # ---------------------------------------------------------------------------
 
 
+def _transcribe_range(audio_path, task_id, log, window, duration):
+    """Whisper sees only selected PCM; downstream operations use source time."""
+    import tempfile
+    import wave
+    from .transcript_fetcher import _try_whisper_transcript, _PremiumYouTubeAudio
+
+    if not window:
+        return _try_whisper_transcript(audio_path, task_id, log)
+    start, end = window
+    with tempfile.TemporaryDirectory() as directory:
+        path = str(Path(directory) / "selection.wav")
+        with wave.open(str(audio_path), "rb") as source, wave.open(path, "wb") as selected:
+            rate = source.getframerate()
+            selected.setparams(source.getparams())
+            source.setpos(round(start * rate))
+            remaining = min(source.getnframes(), round(end * rate)) - source.tell()
+            while remaining > 0:
+                frames = min(remaining, rate * 30)
+                data = source.readframes(frames)
+                if len(data) != frames * source.getnchannels() * source.getsampwidth():
+                    raise ValueError("Truncated selection audio")
+                selected.writeframesraw(data)
+                remaining -= frames
+        if isinstance(audio_path, _PremiumYouTubeAudio):
+            path = _PremiumYouTubeAudio(path)
+        result = _try_whisper_transcript(path, task_id, log)
+    if result:
+        result["duration_s"] = duration
+        for segment in result.get("segments", []):
+            for item in [segment, *(segment.get("words") or [])]:
+                item["start"] += start
+                item["end"] += start
+    return result
+
+
 def detect_moments(
     source: str,
     task_id: str,
@@ -696,6 +732,8 @@ def detect_moments(
     log: Optional[Callable] = None,
     precomputed_audio_path: Optional[str] = None,
     max_source_duration_s: Optional[int] = None,
+    source_window=None,
+    source_percent=None,
 ) -> Tuple[List[Moment], dict]:
     """
     Detect candidate moments for the LLM. Returns (moments, info).
@@ -715,7 +753,8 @@ def detect_moments(
     transcript = precomputed_transcript
     if not transcript or not transcript.get("segments"):
         log("  Trying YouTube captions first (no audio download)...")
-        transcript = _try_ytdlp_transcript(source, task_id, log)
+        with timed("captions"):
+            transcript = _try_ytdlp_transcript(source, task_id, log)
         # Propagate auth errors so the router can surface a clear user message
         if transcript and transcript.get("auth_error"):
             info["auth_error"] = True
@@ -780,7 +819,8 @@ def detect_moments(
 
     # --- PATH 2: Whisper transcript fallback ---
     log("  Captions unavailable — preparing audio for Whisper transcription")
-    audio_path = precomputed_audio_path or _download_audio(source, task_id, log)
+    with timed("download"):
+        audio_path = precomputed_audio_path or _download_audio(source, task_id, log)
     if not audio_path:
         info["failure_stage"] = "audio_download"
         log("  Audio download also failed — returning empty moments")
@@ -789,18 +829,27 @@ def detect_moments(
     info["source"] = "audio"
     info["audio_path"] = audio_path
     info.pop("auth_error", None)
-    if max_source_duration_s:
+    duration = None
+    if max_source_duration_s or source_window or source_percent:
         from .ingestion import get_video_duration
+        from .source_window import resolve_percent
         duration = get_video_duration(str(audio_path))
-        if duration > max_source_duration_s:
+        if source_percent:
+            source_window = resolve_percent(source_percent, duration)
+        if source_window and source_window[0] >= duration:
+            if not precomputed_audio_path:
+                Path(audio_path).unlink(missing_ok=True)
+            raise ValueError("Selected timestamps exceed the video duration.")
+        selected_duration = source_window[1] - source_window[0] if source_window else duration
+        if max_source_duration_s and selected_duration > max_source_duration_s:
             if not precomputed_audio_path:
                 Path(audio_path).unlink(missing_ok=True)
             raise RuntimeError(f"SOURCE_TOO_LONG: this plan accepts up to {max_source_duration_s // 60} minutes.")
     # Try transcribing audio with Whisper so we have words for captions and moments
     whisper_tr = None
     try:
-        from .transcript_fetcher import _try_whisper_transcript
-        whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
+        with timed("transcription"):
+            whisper_tr = _transcribe_range(audio_path, task_id, log, source_window, duration)
         if whisper_tr and whisper_tr.get("segments"):
             info["transcript"] = whisper_tr
             info["source"] = "whisper"
