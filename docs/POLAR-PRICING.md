@@ -25,7 +25,8 @@ dates in Polar. The website cannot stop someone entering a code manually.
    Confirm duration, product, amount and renewal price. The USD prices before
    tax should be $7.19, $14.99 and $29.99. A one-time product gets one discount.
 4. After any catalog updates rebuild and check the homepage, /plans and
-   the dashboard upgrade dialog. The display settings do not modify Polar.
+   the dashboard upgrade dialog. The hero sale link targets /plans#creator-plans.
+   The coupon and card decorations share the same sale window. The display settings do not modify Polar.
 
 See [Polar discounts](https://polar.sh/docs/features/discounts) and
 [checkout link parameters](https://polar.sh/docs/features/checkout/links).

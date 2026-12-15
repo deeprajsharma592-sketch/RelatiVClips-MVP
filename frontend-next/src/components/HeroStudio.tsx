@@ -8,6 +8,7 @@ import { getActiveProcessingTasks, submitLocalVideo, uploadVideoFile } from "@/l
 import { useAuth } from "@/lib/AuthContext";
 import ShatterPhrase from "./ShatterPhrase";
 import { animateHeroThumbnails } from "./hero-thumbnail-transfers";
+import { ChristmasSaleLink } from "./pricing/ChristmasReward";
 import styles from "./HeroStudio.module.css";
 
 const WHEEL_PHOTOS = [
@@ -138,6 +139,7 @@ export default function HeroStudio() {
         <div className={styles.thumbnailLayer} data-thumbnail-layer aria-hidden="true" />
         <div className="pointer-events-none relative z-[1] mx-auto flex w-full max-w-[1500px] flex-col items-center text-center">
           <div className={`${styles.entryCopy} pointer-events-auto flex w-full flex-col items-center cursor-default`}>
+            <ChristmasSaleLink />
             <h1 className="w-full max-w-[1200px] text-[clamp(2rem,6.8vw,7rem)] font-sans font-medium leading-[1.04] tracking-[-0.045em] text-[#141519] sm:leading-[0.98] sm:tracking-[-0.05em] lg:text-[clamp(3.75rem,5.8vw,5.25rem)]">
               Turn{" "}
               <span className={styles.headlineEnd}>

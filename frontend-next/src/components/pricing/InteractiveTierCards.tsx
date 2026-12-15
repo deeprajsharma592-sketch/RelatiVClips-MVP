@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { quote } from "@/lib/creator-pricing";
+import styles from "./Christmas.module.css";
 import { ChristmasReward, useChristmasSale } from "./ChristmasReward";
 
 export interface TierConfig {
@@ -111,6 +112,7 @@ export default function InteractiveTierCards({
                   style={{ objectPosition: tier.imagePosition }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#141519]/75 via-[#141519]/15 to-transparent" />
+                {sale && <div aria-hidden="true" className={styles.trim} />}
                 <h3 className="absolute inset-x-6 bottom-6 font-display text-3xl font-semibold tracking-[-0.04em] text-[#FAF8F3] sm:text-4xl">
                   {tier.name}
                 </h3>
