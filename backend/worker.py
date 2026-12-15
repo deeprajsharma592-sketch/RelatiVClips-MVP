@@ -36,6 +36,9 @@ def failure(exc):
     for prefix, detail in (
         ("SOURCE_TOO_LONG", "This video exceeds the duration limit for your plan."),
         ("Selected timestamps exceed", "Select timestamps within the source video."),
+        ("No usable moments in this range", "No usable moments in this range. Choose a longer section."),
+        ("No complete clips in the selected time range", "No complete clips in the selected time range. Try a wider section."),
+        ("Video duration unavailable", "Video duration unavailable. Enter exact start and end timestamps."),
         ("YOUTUBE_AUTH_EXPIRED", "YouTube requested sign-in. Please try uploading the video."),
         ("No usable speech", "No usable speech or clip moments found. Try a different video."),
         ("NO_COMPLETE_STORIES", "No complete stories found. Try a different video."),

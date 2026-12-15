@@ -444,10 +444,26 @@ class RunPodWhisperProvider(TranscriptionProvider):
                 raise RuntimeError("RunPod request failed") from None
         if str(body.get("status", "")).upper() != "COMPLETED":
             raise RuntimeError("RunPod transcription did not complete successfully")
+        transcript = self._validated_transcript(body, task_id, duration)
+        if progress:
+            progress(
+                f"RunPod transcription done: {len(transcript['segments'])} segments, "
+                f"{transcript['duration_s']}s"
+            )
+        return transcript
+
+    def _validated_transcript(self, body: dict, task_id: str, duration: float) -> dict:
         transcript = self._result_to_transcript(body, task_id)
         tolerance = max(5.0, duration * 0.03)
         if transcript["duration_s"] > duration + tolerance:
-            raise ValueError("RunPod timestamps exceed the submitted audio duration")
+            segments = transcript["segments"]
+            tail = segments[-1]
+            if (len(segments) < 2 or not duration - 0.1 <= tail["start"] <= duration + 0.1
+                    or tail["end"] <= duration + tolerance
+                    or any(segment["end"] > duration for segment in segments[:-1])):
+                raise ValueError("RunPod timestamps exceed the submitted audio duration")
+            segments.pop()
+            log.warning("Dropped a single out-of-range transcription tail at EOF")
         max_end = round(duration, 2)
         if transcript["duration_s"] > max_end:
             clamped_segments = []
@@ -469,12 +485,30 @@ class RunPodWhisperProvider(TranscriptionProvider):
                 raise ValueError("RunPod timestamps exceed the submitted audio duration")
             transcript["segments"] = clamped_segments
         transcript["duration_s"] = max_end
-        if progress:
-            progress(
-                f"RunPod transcription done: {len(transcript['segments'])} segments, "
-                f"{transcript['duration_s']}s"
-            )
         return transcript
+
+
+class RunPodWhisperXProvider(RunPodWhisperProvider):
+    """RunPod WhisperX endpoint with word alignment enabled."""
+
+    def _build_input(self, audio_b64: str = "", *, audio_url: str | None = None) -> dict:
+        return {"input": {
+            "audio_file": audio_url or audio_b64,
+            "batch_size": 8,
+            "align_output": True,
+            "diarization": False,
+        }}
+
+    def _result_to_transcript(self, runpod_result: dict, task_id: str) -> dict:
+        output = runpod_result.get("output")
+        if isinstance(output, dict) and isinstance(output.get("segments"), list):
+            for segment in output["segments"]:
+                if isinstance(segment, dict) and isinstance(segment.get("words"), list):
+                    segment["words"] = [
+                        word for word in segment["words"]
+                        if not isinstance(word, dict) or ("start" in word and "end" in word)
+                    ]
+        return super()._result_to_transcript(runpod_result, task_id)
 
 
 # --- Factory ---
@@ -536,6 +570,13 @@ def _runpod_endpoint_id() -> str:
 
 
 def _build_runpod() -> RunPodWhisperProvider:
+    endpoint = os.getenv("RUNPOD_WHISPERX_ENDPOINT_ID", "").strip()
+    if endpoint:
+        return RunPodWhisperXProvider(
+            api_key=os.environ.get("RUNPOD_API_KEY", ""),
+            endpoint_id=endpoint,
+            model="large-v3",
+        )
     return RunPodWhisperProvider(
         api_key=os.environ.get("RUNPOD_API_KEY", ""),
         endpoint_id=_runpod_endpoint_id(),
@@ -602,9 +643,10 @@ def transcribe(
     audio_path: str,
     task_id: str,
     progress: ProgressCallback = None,
-    *, local_transcriber: LocalTranscriber | None = None,
+    *, local_transcriber: LocalTranscriber | None = None, youtube_source: bool = False,
 ) -> dict:
     """One-shot transcription using the auto-selected provider."""
+    _ = youtube_source
     return select_transcription_provider(local_transcriber=local_transcriber).transcribe(
         audio_path, task_id=task_id, progress=progress,
     )

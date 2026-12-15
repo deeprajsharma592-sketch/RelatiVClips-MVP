@@ -49,6 +49,28 @@ def restore_source_times(transcript, offset, duration):
     return restored
 
 
+def slice_transcript(transcript: dict, start: float, end: float) -> dict:
+    """Restrict transcript segments, words, sentences, and text to [start, end] in source time."""
+    segments = []
+    for seg in transcript.get("segments") or []:
+        left, right = max(start, float(seg["start"])), min(end, float(seg["end"]))
+        if right <= left:
+            continue
+        segment = {**seg, "start": left, "end": right}
+        if seg.get("words"):
+            words = [w for w in seg["words"] if start <= w.get("start", -1) and w.get("end", end + 1) <= end]
+            if not words:
+                continue
+            segment["words"] = words
+            segment["text"] = " ".join(str(w.get("word") or w.get("text") or "").strip() for w in words)
+        segments.append(segment)
+    selected = {**transcript, "segments": segments, "text": " ".join(s.get("text", "") for s in segments)}
+    for key in ("words", "sentences"):
+        if isinstance(transcript.get(key), list):
+            selected[key] = [w for w in transcript[key] if start <= w["start"] and w["end"] <= end]
+    return selected
+
+
 def focus_source(moments, info, window):
     """Restrict both the shortlist and the full-transcript selection path."""
     start, end = window
@@ -58,17 +80,8 @@ def focus_source(moments, info, window):
         raise ValueError("Selected timestamps exceed the video duration.")
     if duration:
         end = min(end, duration)
-    transcript = info.get("transcript") or {}
-    segments = []
-    for seg in transcript.get("segments") or []:
-        left, right = max(start, float(seg["start"])), min(end, float(seg["end"]))
-        if right > left:
-            segment = {**seg, "start": left, "end": right}
-            if seg.get("words"):
-                words = [w for w in seg["words"] if start <= w.get("start", -1) and w.get("end", end + 1) <= end]
-                segment["words"] = words
-                segment["text"] = " ".join(str(w.get("word") or w.get("text") or "").strip() for w in words)
-            segments.append(segment)
+    selected = slice_transcript(info.get("transcript") or {}, start, end)
+    segments = selected["segments"]
     focused = []
     for moment in moments:
         left, right = max(start, moment.start), min(end, moment.end)
@@ -83,14 +96,11 @@ def focus_source(moments, info, window):
             left = seg["start"]
             if focused and left < focused[-1].end:
                 continue
-            focused.append(Moment(len(focused), left, min(left + 25, end), "density", 0.5,
+            focused.append(Moment(len(focused) + 1, left, min(left + 25, end), "density", 0.5,
                                   snippet=seg.get("text", ""), source="selected_range"))
     if not focused:
         raise ValueError("No usable moments in this range. Choose a longer section.")
-    selected = {**transcript, "segments": segments, "text": " ".join(s.get("text", "") for s in segments)}
-    for key in ("words", "sentences"):
-        if isinstance(transcript.get(key), list):
-            selected[key] = [w for w in transcript[key] if start <= w["start"] and w["end"] <= end]
+    focused = [replace(m, index=idx) for idx, m in enumerate(focused[:20], 1)]
     return focused, {**info, "transcript": selected, "story_plan": {}}
 
 

@@ -2182,7 +2182,7 @@ def _source_preview(video_id: str) -> dict:
     # Only return thumbnails and timing, never direct media URLs or request headers.
     result = subprocess.run(
         [YTDLP_PATH, "--ignore-config", "--no-playlist", "--skip-download",
-         "--ignore-no-formats-error", "--no-warnings", "--retries", "0", "--socket-timeout", "5", "-J",
+         "--no-warnings", "--retries", "0", "--socket-timeout", "5", "-J",
          f"https://www.youtube.com/watch?v={video_id}"],
         capture_output=True, text=True, timeout=14, check=True,
     )

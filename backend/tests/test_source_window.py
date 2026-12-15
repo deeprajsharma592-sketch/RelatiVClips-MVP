@@ -167,3 +167,36 @@ async def test_26_minutes_of_79_from_submission_to_selector(monkeypatch):
     )
     assert result["info"]["transcript"]["text"] == "3100"
     assert all(3000 <= m.start < m.end <= 4560 for m in result["moments"])
+
+
+@pytest.mark.parametrize("duration,window,allowed", [
+    (4816, (2390, 3913), True),   # 80m video, 25m 23s selection
+    (4744, (1680, 3360), True),   # 79m video, 28m selection
+    (7200, (600, 3600), True),    # 120m video, 50m selection
+    (7200, (1200, 4800), True),   # 120m video, exact 60m selection
+    (7200, (1200, 4860), False),  # 120m video, 61m selection
+    (4816, None, False),          # 80m video without selection
+])
+def test_captions_path_enforces_range_limit_and_stays_inside_window(duration, window, allowed):
+    from backend.pipeline import moment_detector
+
+    segments = [
+        {"start": 30.0, "end": 45.0, "text": "Early viral opener 100% unbelievable! Wait what?!"},
+        {"start": 100.0, "end": 120.0, "text": "More early chatter right here with exclamation!"},
+    ]
+    if window:
+        mid = (window[0] + window[1]) / 2
+        segments.append({"start": mid, "end": mid + 25.0, "text": "Inside selection hook? Nobody expected 500x results!"})
+    transcript = {"duration_s": float(duration), "segments": segments}
+    call = lambda: moment_detector.detect_moments(
+        "https://www.youtube.com/watch?v=9PbHCVmw7nE", "cap-task",
+        precomputed_transcript=transcript, max_source_duration_s=3600, source_window=window,
+    )
+    if not allowed:
+        with pytest.raises(RuntimeError, match="SOURCE_TOO_LONG"):
+            call()
+        return
+    moments, info = call()
+    assert info["duration_s"] == float(duration)
+    assert moments and all(window[0] <= m.start < m.end <= window[1] for m in moments)
+    assert all(s["start"] >= window[0] and s["end"] <= window[1] for s in info["transcript"]["segments"])

@@ -56,3 +56,29 @@ it("shows total minutes and remaining seconds for the selected interval", () => 
   expect(formatSelection(120)).toBe("2 min selected");
   expect(formatSelection(readTime("1:12:35") - readTime("2:05"))).toBe("70 min 30 sec selected");
 });
+
+it("accepts the exact 25m 23s selection inside 1:20:16 and forwards timestamps", async () => {
+  const start = readTime("0:39:50");
+  const end = readTime("1:05:13");
+  const duration = readTime("1:20:16");
+  expect(start).toBe(2390);
+  expect(end).toBe(3913);
+  expect(duration).toBe(4816);
+  expect(validRange(start, end, duration)).toBe(true);
+  expect(formatSelection(end - start)).toBe("25 min 23 sec selected");
+
+  const fetch = vi.fn().mockResolvedValue(Response.json({ task_id: "range-job" }));
+  vi.stubGlobal("fetch", fetch);
+  await submitYouTubeUrl("https://www.youtube.com/watch?v=9PbHCVmw7nE", {
+    clipCount: 2,
+    aspectRatio: "9:16",
+    sourceRange: { start, end },
+  });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({
+    url: "https://www.youtube.com/watch?v=9PbHCVmw7nE",
+    clip_count: 2,
+    aspect_ratio: "9:16",
+    start_sec: 2390,
+    end_sec: 3913,
+  });
+});

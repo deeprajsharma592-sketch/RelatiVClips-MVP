@@ -28,6 +28,7 @@ def worker(monkeypatch):
         "R2_SECRET_ACCESS_KEY": "mock-secret",
     }.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.delenv("RUNPOD_WHISPERX_ENDPOINT_ID", raising=False)
     monkeypatch.setattr(transcription.local_transcription, "transcribe_audio", Mock(side_effect=AssertionError))
     monkeypatch.setattr(transcript_fetcher, "_transcribe_local_source", Mock(side_effect=AssertionError))
     monkeypatch.setattr(moment_detector, "_try_ytdlp_transcript", lambda *args: None)
@@ -268,7 +269,12 @@ def test_small_whisper_tail_overrun_is_clamped(tmp_path, transport):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("duration,start,end", [(4744, 1670, 3364), (4816, 2390, 3913)])
+@pytest.mark.parametrize("duration,start,end", [
+    (4816, 2390, 3913),  # 80m video, 25m 23s selection
+    (4744, 1680, 3360),  # 79m video, 28m selection
+    (7200, 600, 3600),   # 120m video, 50m selection
+    (7200, 1200, 4800),  # 120m video, exact 60m selection
+])
 async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypatch, tmp_path, duration, start, end):
     from unittest.mock import AsyncMock
     from backend import worker
@@ -349,3 +355,113 @@ def test_whisper_rejects_long_selection_before_transcribing(monkeypatch, tmp_pat
         moment_detector.detect_moments("source", "task", precomputed_audio_path=str(path),
                                        max_source_duration_s=3600, source_window=(100, 3701))
     assert path.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("duration,window", [
+    (7200, (1200, 4860)),  # 120m video with 61m selection
+    (4816, None),          # 80m video without selection
+])
+async def test_rejects_over_limit_selection_and_full_source(monkeypatch, tmp_path, duration, window):
+    from unittest.mock import AsyncMock
+    from fastapi import HTTPException
+    from backend import worker
+    from backend.services import dispatch
+    from backend.routers import youtube_router
+
+    path = make_wav(tmp_path)
+    whisper_called = Mock(side_effect=AssertionError("Whisper should not run for over-limit input"))
+    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
+    monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", whisper_called)
+    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: duration)
+
+    if window:
+        monkeypatch.setenv("PIPELINE_ROLE", "api")
+        user = SimpleNamespace(id="owner", email="owner@example.invalid", is_admin=False,
+                               plan_tier="go", polar_subscription_status="active", polar_cancel_at_period_end=False)
+        session = Mock()
+        session.execute = AsyncMock(side_effect=[Mock(scalar_one=lambda: user),
+                                                 Mock(scalar_one_or_none=lambda: None)])
+        session.commit = AsyncMock()
+        reserve = AsyncMock()
+        monkeypatch.setattr(dispatch, "reserve_for_job", reserve)
+        with pytest.raises(HTTPException) as exc:
+            await youtube_router.process_youtube_url(
+                {"url": "https://www.youtube.com/watch?v=9PbHCVmw7nE", "clip_count": 2,
+                 "start_sec": window[0], "end_sec": window[1], "aspect_ratio": "9:16"},
+                user=user, session=session,
+            )
+        assert exc.value.status_code == 413
+        reserve.assert_not_awaited()
+
+    with pytest.raises(RuntimeError, match="SOURCE_TOO_LONG") as worker_exc:
+        moment_detector.detect_moments("source", "task", precomputed_audio_path=str(path),
+                                       max_source_duration_s=3600, source_window=window)
+    assert worker.failure(worker_exc.value)["error"] == "This video exceeds the duration limit for your plan."
+
+
+@pytest.mark.asyncio
+async def test_failed_range_job_releases_reserved_credits(monkeypatch):
+    from contextlib import asynccontextmanager
+    from dataclasses import asdict
+    from unittest.mock import AsyncMock
+    from backend import worker
+    from backend.services import dispatch
+
+    reservation = dispatch.CreditReservation("owner", "task-1", 400, 2, False, 600)
+    row = SimpleNamespace(
+        task_id="task-1", user_id="owner",
+        job_payload={"reservation": asdict(reservation)},
+        step_times=[], attempts=1, status="processing", current_step="", step_name="",
+        progress=0, error=None, clips_selected=0, claim_token="tok", lease_until=None,
+        position=None, updated_at=None, created_at=None,
+    )
+    fake_session = SimpleNamespace(scalar=AsyncMock(return_value=row), add_all=Mock())
+
+    @asynccontextmanager
+    async def session_cm():
+        yield fake_session
+
+    fake_session.begin = session_cm
+    settled = []
+    monkeypatch.setattr(dispatch.db, "async_session", session_cm)
+    monkeypatch.setattr(dispatch, "settle_job", AsyncMock(side_effect=lambda *a, **kw: settled.append((a[1], kw))))
+
+    outcome = worker.failure(RuntimeError("SOURCE_TOO_LONG: Select up to 60 minutes."))
+    status = await dispatch.finish(dispatch.Claim("task-1", "tok", "youtube", "url", row.job_payload, 1), **outcome)
+    assert status == "failed"
+    assert row.error == "This video exceeds the duration limit for your plan."
+    assert len(settled) == 1
+    assert settled[0][0] == reservation
+    assert settled[0][1]["failed"] is True
+    assert settled[0][1]["output_clips"] == 0
+    assert worker.failure(RuntimeError("No usable moments in this range. Choose a longer section."))["error"] == \
+        "No usable moments in this range. Choose a longer section."
+    assert worker.failure(RuntimeError("No complete clips in the selected time range."))["error"] == \
+        "No complete clips in the selected time range. Try a wider section."
+
+
+def test_whisperx_provider_and_youtube_source_compat(monkeypatch, tmp_path, transport):
+    requests, responses = transport
+    monkeypatch.delenv("RUNPOD_WHISPER_ENDPOINT_ID", raising=False)
+    monkeypatch.setenv("RUNPOD_WHISPERX_ENDPOINT_ID", "whisperx-endpoint")
+    path = make_wav(tmp_path, frames=16000 * 10)  # 10.0s audio
+    responses["GET"] = httpx.Response(200, json={
+        "status": "COMPLETED",
+        "output": {"segments": [
+            {"start": 0.5, "end": 4.0, "text": "hello world",
+             "words": [{"word": "hello", "start": 0.5, "end": 1.0}, {"word": "unaligned"}]},
+            {"start": 10.05, "end": 16.5, "text": "stray hallucination tail"},
+        ]},
+    })
+    provider = transcription.select_transcription_provider()
+    assert isinstance(provider, transcription.RunPodWhisperXProvider)
+    # _PremiumYouTubeAudio triggers youtube_source=True inside transcript_fetcher._try_whisper_transcript
+    wrapped = transcript_fetcher._PremiumYouTubeAudio(str(path))
+    transcript = transcript_fetcher._try_whisper_transcript(wrapped, "wx-task", Mock())
+    assert transcript is not None
+    assert len(transcript["segments"]) == 1
+    assert transcript["segments"][0]["words"] == [{"start": 0.5, "end": 1.0, "word": "hello"}]
+    sent_payload = json.loads(requests[0].content)
+    assert sent_payload["input"]["align_output"] is True
+    assert "audio_file" in sent_payload["input"]

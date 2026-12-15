@@ -435,26 +435,32 @@ def _pad_with_temporal_candidates(
     moments: List["Moment"],
     video_duration_s: float,
     target_count: int = 3,
+    window: Optional[Tuple[float, float]] = None,
 ) -> List["Moment"]:
     """Ensure we always have at least `target_count` candidate moments.
 
     If caption-based detection returned fewer (which happens for videos with
-    monotonous pacing — no density peaks, no long pauses), divide the video
-    into N equal temporal segments and add a "temporal" candidate at the
-    center of each segment that doesn't already contain a real moment.
+    monotonous pacing — no density peaks, no long pauses), divide the active
+    interval into N equal temporal segments and add a "temporal" candidate at
+    the center of each segment that doesn't already contain a real moment.
 
     The padded candidates have low score (0.4) so they never outrank real
     density/silence peaks, but they guarantee the LLM/fallback always has
     enough material to pick from. Result: always NUM_CLIPS_YOUTUBE clips
     instead of 0-1 when captions are monotonous.
     """
-    if len(moments) >= target_count or video_duration_s < 30.0:
+    bounds_start = float(window[0]) if window else 0.0
+    bounds_end = min(float(window[1]), float(video_duration_s)) if (window and video_duration_s) else float(window[1] if window else video_duration_s)
+    span = bounds_end - bounds_start
+    if len(moments) >= target_count or span < 30.0:
         return moments
 
-    seg_dur = video_duration_s / target_count
+    seg_dur = span / target_count
     used_segs = set()
     for m in moments:
-        used_segs.add(int(m.start / seg_dur))
+        idx = int((m.start - bounds_start) / seg_dur)
+        if 0 <= idx < target_count:
+            used_segs.add(idx)
 
     padded = list(moments)
     for i in range(target_count):
@@ -462,9 +468,9 @@ def _pad_with_temporal_candidates(
             continue
         # Target natural 35s - 65s story arcs, centered on the segment
         dur = min(max(32.0, seg_dur * 0.7), 65.0)
-        center = (i + 0.5) * seg_dur
-        start = max(0.0, center - (dur * 0.5))
-        end = min(video_duration_s, start + dur)
+        center = bounds_start + (i + 0.5) * seg_dur
+        start = max(bounds_start, center - (dur * 0.5))
+        end = min(bounds_end, start + dur)
         padded.append(Moment(
             index=0,  # re-indexed later
             start=round(start, 2),
@@ -728,6 +734,49 @@ def _transcribe_range(audio_path, task_id, log, window, duration):
     return result
 
 
+def _validate_window_limit(
+    duration: float,
+    source_window: Optional[Tuple[int, int]],
+    source_percent: Optional[Tuple[int, int]],
+    max_source_duration_s: Optional[int],
+) -> Optional[Tuple[int, int]]:
+    """Resolve percentage selections, check source bounds, and enforce plan limit on selection."""
+    window = source_window
+    if max_source_duration_s or window or source_percent:
+        from .source_window import resolve_percent
+        if source_percent:
+            window = resolve_percent(source_percent, duration)
+        if window and not 0 <= window[0] < min(window[1], duration):
+            raise ValueError("Selected timestamps exceed the video duration.")
+        selected = (window[1] - window[0]) if window else duration
+        if max_source_duration_s and selected > max_source_duration_s:
+            raise RuntimeError(f"SOURCE_TOO_LONG: Select up to {max_source_duration_s // 60} minutes.")
+    return window
+
+
+def _score_transcript_moments(
+    transcript: dict,
+    duration_s: float,
+    log: Callable,
+    *,
+    window: Optional[Tuple[int, int]] = None,
+    retry_low_threshold: bool = False,
+) -> List[Moment]:
+    """Build merged density + content + temporal moments scoped to the active window."""
+    text_moments = _caption_moments_from_transcript(transcript, duration_s)
+    content_moments = _content_signal_moments(transcript, duration_s)
+    moments = _merge_text_and_audio_moments(text_moments, content_moments)
+    moments = _pad_with_temporal_candidates(moments, duration_s, target_count=3, window=window)
+    if retry_low_threshold and len([m for m in moments if m.signal_type != "temporal"]) < 3:
+        more_content = _content_signal_moments(transcript, duration_s, min_score=0.15)
+        if more_content:
+            moments = _merge_text_and_audio_moments(moments, more_content)
+            log(f"  Added {len(more_content)} more low-threshold content moments → {len(moments)} total")
+    for i, m in enumerate(moments[:20], 1):
+        m.index = i
+    return moments[:20]
+
+
 def detect_moments(
     source: str,
     task_id: str,
@@ -775,9 +824,9 @@ def detect_moments(
     if transcript and transcript.get("segments"):
         info["source"] = "captions"
         info["transcript"] = transcript
-        # Estimate duration from the last caption
+        # Prefer explicit source duration when present; fallback to last caption end.
         segs = transcript["segments"]
-        info["duration_s"] = float(segs[-1].get("end", 0))
+        info["duration_s"] = float(transcript.get("duration_s") or segs[-1].get("end", 0))
         # Metadata fallback: fill a missing title/duration from the free API.
         try:
             from ..services.monid_client import monid_enabled, youtube_metadata
@@ -791,33 +840,24 @@ def detect_moments(
                     info["metadata_source"] = "monid"
         except Exception:
             pass
-        text_moments = _caption_moments_from_transcript(transcript, info["duration_s"])
 
-        # ── ALSO scan for STORY CONTENT signals (numbers, intensifiers,
-        # first-person, questions, quotes) — these work for uniform-density
-        # content like podcasts and interviews where word density peaks
-        # don't fire. Complement the density/pause detector.
-        content_moments = _content_signal_moments(transcript, info["duration_s"])
-        log(f"  Built {len(text_moments)} density/pause moments + "
-            f"{len(content_moments)} content-signal moments")
+        window = _validate_window_limit(
+            info["duration_s"], source_window, source_percent, max_source_duration_s
+        )
+        working_transcript = transcript
+        if window:
+            from .source_window import slice_transcript
+            upper = min(window[1], info["duration_s"]) if info["duration_s"] else window[1]
+            working_transcript = slice_transcript(transcript, window[0], upper)
+            info["transcript"] = working_transcript
+            if not working_transcript.get("segments"):
+                raise ValueError("No usable moments in this range. Choose a longer section.")
 
-        # Merge: dedupe overlapping, boost moments detected by BOTH
-        # sources (text+density AND content).
-        moments = _merge_text_and_audio_moments(text_moments, content_moments)
-        moments = _pad_with_temporal_candidates(moments, info["duration_s"], target_count=3)
+        moments = _score_transcript_moments(
+            working_transcript, info["duration_s"], log,
+            window=window, retry_low_threshold=True,
+        )
         log(f"  Built {len(moments)} merged candidate moments")
-        # If still too few, try harder with lower content-signal threshold
-        if len([m for m in moments if m.signal_type != "temporal"]) < 3:
-            more_content = _content_signal_moments(
-                transcript, info["duration_s"], min_score=0.15,
-            )
-            if more_content:
-                moments = _merge_text_and_audio_moments(moments, more_content)
-                log(f"  Added {len(more_content)} more low-threshold content moments → {len(moments)} total")
-
-        # Re-index
-        for i, m in enumerate(moments[:20], 1):
-            m.index = i
         return moments, info
 
     # --- PATH 2: Whisper transcript fallback ---
@@ -835,18 +875,17 @@ def detect_moments(
     # The full audio remains available for absolute-time rendering. Whisper
     # only needs the selected samples, with timestamps restored afterwards.
     window = source_window
+    duration = 0.0
+    extract_duration = 0.0
     try:
         if max_source_duration_s or window or source_percent:
             from .ingestion import get_video_duration
-            from .source_window import resolve_percent
             duration = get_video_duration(str(audio_path))
-            if source_percent:
-                window = resolve_percent(source_percent, duration)
-            if window and not 0 <= window[0] < min(window[1], duration):
-                raise ValueError("Selected timestamps exceed the video duration.")
-            selected = window[1] - window[0] if window else duration
-            if max_source_duration_s and selected > max_source_duration_s:
-                raise RuntimeError(f"SOURCE_TOO_LONG: Select up to {max_source_duration_s // 60} minutes.")
+            window = _validate_window_limit(
+                duration, source_window, source_percent, max_source_duration_s
+            )
+            if window:
+                extract_duration = min(window[1], duration) - window[0]
     except Exception:
         if not precomputed_audio_path:
             Path(audio_path).unlink(missing_ok=True)
@@ -862,7 +901,7 @@ def detect_moments(
                 excerpt = str(Path(tmp) / "selection.wav")
                 subprocess.run([
                     FFMPEG_PATH, "-nostdin", "-v", "error", "-ss", str(window[0]),
-                    "-i", str(audio_path), "-t", str(selected), "-vn",
+                    "-i", str(audio_path), "-t", str(extract_duration), "-vn",
                     "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", excerpt,
                 ], check=True, capture_output=True, timeout=180)
                 relative = _try_whisper_transcript(excerpt, task_id, log)
@@ -892,11 +931,6 @@ def detect_moments(
         log("  Whisper did not produce a transcript — returning empty moments")
         return [], info
 
-    text_moments = _caption_moments_from_transcript(transcript, info["duration_s"])
-    content_moments = _content_signal_moments(transcript, info["duration_s"])
-    moments = _merge_text_and_audio_moments(text_moments, content_moments)
-    moments = _pad_with_temporal_candidates(moments, info["duration_s"], target_count=3)
-    for i, moment in enumerate(moments[:20], 1):
-        moment.index = i
+    moments = _score_transcript_moments(transcript, info["duration_s"], log, window=window)
     log(f"  Built {len(moments)} candidate moments from Whisper transcript")
     return moments, info

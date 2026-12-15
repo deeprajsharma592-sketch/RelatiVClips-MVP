@@ -30,6 +30,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   const pristine = !duration && start === 0 && !times[1];
   const valid = validRange(start, end, duration);
   const full = pristine || (start === 0 && end === duration);
+  const awaitingEnd = preview === undefined && !times[1].trim() && Number.isSafeInteger(start) && start >= 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -103,9 +104,9 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
           onChange={e => change(i, e.target.value)}
           onBlur={() => { const n = readTime(times[i]); if (Number.isFinite(n)) change(i, formatTime(n)); }}
           onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />)}
-        <span>{valid ? formatSelection(end - start) : full ? "Full video" : "Check times"}</span>
+        <span>{valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
       </div>
-      {!full && !valid && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
+      {!full && !valid && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
       <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
         <button type="button" aria-label="Destination folder" aria-expanded={open}
           className={styles.folder} onClick={() => setOpen(!open)}>
