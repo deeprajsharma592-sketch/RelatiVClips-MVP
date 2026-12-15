@@ -1,299 +1,120 @@
-"use client";
-
+import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
-import { motion } from "framer-motion";
-import {
-  Sparkles,
-  ArrowRight,
-  Shield,
-  Layers,
-  Clock,
-  Lock,
-  Cpu,
-  Video,
-  Eye,
-} from "lucide-react";
-import { getAppDashboardUrl } from "@/lib/domain";
+import { ArrowUpRight } from "lucide-react";
+import { getDemoSource } from "@/lib/demo-clips";
+import styles from "../editorial.module.css";
+
+const title = "About RelatiV | AI Video Clipping for Creators";
+const description = "RelatiV turns podcasts, streams and long videos into vertical clips. See how creator preferences guide AI selection, review sample edits and explore publishing options.";
+const url = "https://relativclips.com/about";
+const demo = getDemoSource("4IOAbfXuv9s");
+const images = [demo?.thumb ?? "/og-image.png"];
+
+export const metadata: Metadata = {
+  title, description,
+  alternates: { canonical: "/about" },
+  openGraph: { title, description, url, type: "website", images },
+  twitter: { card: "summary_large_image", title, description, images },
+};
+
+const questions = [
+  {
+    question: "Does RelatiV learn my editing style?",
+    answer: <>Your taste profile describes the audience you want to reach and the moments you prefer. RelatiV uses those preferences to guide clip selection. For instance, a teacher might favor a complete explanation over a surprising one-liner. <Link href="/features/creator-taste">See how creator taste works.</Link></>,
+  },
+  {
+    question: "Does it use my channel analytics?",
+    answer: <>When you connect a supported account, you can review available performance data in Analytics. Metrics depend on the platform and permissions. You describe your intended audience yourself. A connected account doesn’t automatically change your taste profile.</>,
+  },
+  {
+    question: "How many clips can I make?",
+    answer: <>Go includes up to 100 base clips per month, Pro Studio up to 300 and Max up to 1,000. Optional AI polish and remakes use extra credits. Source length limits apply. <Link href="/plans">Compare current plans.</Link></>,
+  },
+  {
+    question: "Can I earn money from clipping?",
+    answer: <>The <Link href="/campaigns">campaign marketplace</Link> connects brands with clippers. Each brief sets its own requirements and payment terms. Check eligibility, permitted footage and how views qualify before you edit.</>,
+  },
+];
 
 export default function AboutPage() {
-  const dashboardUrl = getAppDashboardUrl();
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "AboutPage",
+    name: "About RelatiV",
+    url, description,
+    mainEntity: { "@id": "https://relativclips.com/#organization" },
+    about: {
+      "@type": "SoftwareApplication",
+      name: "RelatiV",
+      applicationCategory: "MultimediaApplication",
+      operatingSystem: "Web",
+      url: "https://relativclips.com/",
+      description,
+      featureList: ["Personalized clip selection", "Automatic captions", "Vertical reframing", "Post scheduling"],
+    },
+  };
 
   return (
-    <div className="relative w-full bg-[#F6F3EC] text-[#141519] selection:bg-[#2546D8] selection:text-white overflow-hidden transition-colors">
-      {/* ── Subtle Atmospheric Grid & Ambient Lighting ── */}
-      <div
-        className="absolute inset-0 pointer-events-none opacity-20"
-        style={{
-          backgroundImage:
-            "radial-gradient(rgba(0, 0, 0, 0.08) 1px, transparent 1px)",
-          backgroundSize: "32px 32px",
-        }}
-      />
-      <div
-        className="absolute top-20 left-1/2 -translate-x-1/2 w-[900px] h-[500px] pointer-events-none blur-[140px] opacity-25"
-        style={{
-          background:
-            "radial-gradient(ellipse at center, rgba(56, 189, 248, 0.3) 0%, rgba(139, 92, 246, 0.25) 45%, transparent 70%)",
-        }}
-      />
-
-      <div className="relative max-w-[1140px] mx-auto px-5 sm:px-8 py-16 sm:py-24 space-y-28 sm:space-y-36">
-        {/* ══════════════════════════════════════════════════════════
-            SECTION 1 — CINEMATIC ABOUT HERO
-            ══════════════════════════════════════════════════════════ */}
-        <motion.section
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-          className="text-center max-w-4xl mx-auto space-y-6 pt-4 sm:pt-8"
-        >
-          {/* Large Editorial Headline */}
-          <h1 className="font-display font-bold text-4xl sm:text-6xl lg:text-7xl tracking-tight text-zinc-900 dark:text-white leading-[1.08]">
-            Great moments deserve <br className="hidden sm:inline" />
-            to be <span className="text-zinc-900 dark:text-white drop-shadow-sm dark:drop-shadow-[0_0_35px_rgba(255,255,255,0.4)]">seen.</span>
-          </h1>
-
-          {/* Supporting Paragraph */}
-          <p className="text-base sm:text-xl text-zinc-600 dark:text-zinc-400 max-w-2xl mx-auto font-sans leading-relaxed">
-            RelatiV turns long-form footage into short-form stories, helping creators spend less time searching and more time creating.
-          </p>
-
-          {/* Restrained Process Connection Tags */}
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-zinc-500">
-            <span className="px-3 py-1 rounded-full bg-black/[0.03] dark:bg-white/[0.03] border border-black/10 dark:border-white/10 text-cyan-700 dark:text-cyan-300">
-              16:9 Long-Form
-            </span>
-            <span className="text-zinc-400 dark:text-zinc-600">→</span>
-            <span className="px-3 py-1 rounded-full bg-black/[0.03] dark:bg-white/[0.03] border border-black/10 dark:border-white/10 text-violet-700 dark:text-violet-300">
-              AI Hook & Narrative Analysis
-            </span>
-            <span className="text-zinc-400 dark:text-zinc-600">→</span>
-            <span className="px-3 py-1 rounded-full bg-black/[0.03] dark:bg-white/[0.03] border border-black/10 dark:border-white/10 text-amber-700 dark:text-amber-300">
-              Vertical clips
-            </span>
+    <div className={styles.page}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema).replace(/</g, "\\u003c") }} />
+      <div className={styles.wrap}>
+        <header className={styles.about}>
+          <div>
+            <div className={styles.tag}>About RelatiV</div>
+            <h1>One video. <br />Many ways <br />to <span>cut it.</span></h1>
+            <p>RelatiV is an AI video clipper that turns podcasts, streams and interviews into captioned vertical videos. Your creative preferences help it choose which moments to suggest.</p>
+            <Link className={styles.action} href="/dashboard">Start clipping <ArrowUpRight size={18} /></Link>
           </div>
-        </motion.section>
-
-        {/* ══════════════════════════════════════════════════════════
-            SECTION 3 — BEHIND THE INTELLIGENCE
-            ══════════════════════════════════════════════════════════ */}
-        <section className="space-y-12">
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-violet-500/20 bg-violet-500/10 text-xs font-mono text-violet-600 dark:text-violet-300">
-              <Cpu className="w-3.5 h-3.5" />
-              <span>PIPELINE ARCHITECTURE</span>
-            </div>
-            <h2 className="font-display font-bold text-3xl sm:text-4xl text-zinc-900 dark:text-white tracking-tight">
-              A smarter way to find the moments that matter.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
-              Engineered from the ground up around actual audio, visual, and narrative signals.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Block 1: Audio & Speech Analysis */}
-            <div className="rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/90 p-7 sm:p-8 space-y-4 shadow-sm dark:shadow-xl backdrop-blur-xl relative overflow-hidden group hover:border-black/20 dark:hover:border-white/20 transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
-                <Layers className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <span className="text-[11px] font-mono text-cyan-600 dark:text-cyan-400 font-semibold block">
-                  STAGE 01 · INTAKE & PARSING
-                </span>
-                <h3 className="font-display font-bold text-xl text-zinc-900 dark:text-white">
-                  Understand the Footage
-                </h3>
-              </div>
-              <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                RelatiV uses the transcript and speech timing to find where a thought begins and ends.
-              </p>
-              <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
-                <span>SPECTRUM ENERGY ANALYSIS</span>
-                <span className="text-cyan-600 dark:text-cyan-400 font-semibold">VERIFIED</span>
-              </div>
-            </div>
-
-            {/* Block 2: Moment Detection & Virality Scoring */}
-            <div className="rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/90 p-7 sm:p-8 space-y-4 shadow-sm dark:shadow-xl backdrop-blur-xl relative overflow-hidden group hover:border-black/20 dark:hover:border-white/20 transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-600 dark:text-violet-400">
-                <Sparkles className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <span className="text-[11px] font-mono text-violet-600 dark:text-violet-400 font-semibold block">
-                  STAGE 02 · SEMANTIC HOOKS
-                </span>
-                <h3 className="font-display font-bold text-xl text-zinc-900 dark:text-white">
-                  Find the Moments
-                </h3>
-              </div>
-              <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                The model looks for an opening line, enough context to follow the story and a natural ending.
-              </p>
-              <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
-                <span>NARRATIVE ARC SCORING</span>
-                <span className="text-violet-600 dark:text-violet-400 font-semibold">VERIFIED</span>
-              </div>
-            </div>
-
-            {/* Block 3: Reframing & Rendering */}
-            <div className="rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/90 p-7 sm:p-8 space-y-4 shadow-sm dark:shadow-xl backdrop-blur-xl relative overflow-hidden group hover:border-black/20 dark:hover:border-white/20 transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-600/25 flex items-center justify-center text-amber-700">
-                <Video className="w-6 h-6" />
-              </div>
-              <div className="space-y-1">
-                <span className="text-[11px] font-mono text-amber-700 font-semibold block">
-                  STAGE 03 · OUTPUT GENERATION
-                </span>
-                <h3 className="font-display font-bold text-xl text-zinc-900 dark:text-white">
-                  Prepare the Output
-                </h3>
-              </div>
-              <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                Speaker tracking helps keep faces in frame. You can choose a caption style and review the result in Studio.
-              </p>
-              <div className="pt-3 border-t border-black/[0.08] dark:border-white/[0.08] flex items-center justify-between text-[11px] font-mono text-zinc-500">
-                <span>1080P FFmpeg RENDERER</span>
-                <span className="text-amber-700 font-semibold">VERIFIED</span>
-              </div>
-            </div>
+          {demo && (
+            <figure>
+              <Link href={"/demos/" + demo.id} className={styles.reel}>
+                <div className={styles.strip}>
+                  {demo.clips.slice(0, 3).map(clip => (
+                    <div key={clip.id}>
+                      <Image src={clip.thumb} alt={clip.title} fill priority sizes="(max-width: 800px) 29vw, 190px" />
+                      <span>{clip.durationLabel}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className={styles.timeline} aria-hidden="true" />
+                <strong>Watch the cuts <ArrowUpRight size={18} /></strong>
+              </Link>
+              <figcaption>From a {demo.durationLabel} tour of The Futur HQ with Chris Do. <a href={demo.url}>Original video</a></figcaption>
+            </figure>
+          )}
+        </header>
+        <section className={styles.split}>
+          <h2>Why we built RelatiV</h2>
+          <div className={styles.copy}>
+            <p>Ask two editors to clip the same interview. One keeps the guest’s funniest story. The other spots a quiet explanation that answers a question their subscribers ask every week.</p>
+            <p>We built RelatiV to make that choice easier to express. Tell it who you’re making videos for and what makes a moment worth keeping. It can search the transcript and prepare cuts while you decide which ones sound like you.</p>
+            <Link href="/blog/build-a-creative-taste-brief">Write a brief for your next edit</Link>
           </div>
         </section>
-
-        {/* ══════════════════════════════════════════════════════════
-            SECTION 4 — OUR MISSION
-            ══════════════════════════════════════════════════════════ */}
-        <section className="relative rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/70 p-8 sm:p-14 backdrop-blur-xl overflow-hidden shadow-sm dark:shadow-xl">
-          <div
-            className="absolute -top-32 -right-32 w-80 h-80 rounded-full pointer-events-none blur-[100px] opacity-25"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(245, 158, 11, 0.4) 0%, transparent 70%)",
-            }}
-          />
-
-          <div className="max-w-3xl space-y-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-amber-600/25 bg-amber-500/10 text-xs font-mono text-amber-800">
-              <Clock className="w-3.5 h-3.5" />
-              <span>THE MISSION</span>
-            </div>
-
-            <h2 className="font-display font-bold text-3xl sm:text-5xl text-zinc-900 dark:text-white tracking-tight leading-tight">
-              Less time editing. <br />
-              More time creating.
-            </h2>
-
-            <p className="text-base sm:text-lg text-zinc-700 dark:text-zinc-300 font-sans leading-relaxed">
-              Finding a single answer in an hour-long interview can mean watching the entire recording again.
-            </p>
-
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
-              RelatiV suggests moments and prepares captions and framing. You choose which clips tell the story and what to change before publishing.
-            </p>
-
-            <div className="pt-4 flex items-center gap-4 text-xs font-mono text-zinc-500">
-              <span>EST. BENGALURU, INDIA</span>
-              <span>·</span>
-              <span>BUILT FOR STORYTELLERS GLOBALLY</span>
-            </div>
+        <section className={styles.split}>
+          <h2>From recording to short</h2>
+          <ol className={styles.steps}>
+            <li><h3>Find a complete thought</h3><p>Paste a YouTube link or upload a recording you have rights to use. RelatiV transcribes it and suggests moments with a beginning and an ending.</p></li>
+            <li><h3>Check the vertical cut</h3><p>Review the 9:16 framing and captions in Studio. Check names, speaker changes and any setup a new viewer needs to understand the payoff.</p></li>
+            <li><h3>Publish and review</h3><p>Download from Clip Vault or schedule to a connected account. Use <Link href="/blog/audience-feedback-without-losing-your-voice">audience feedback</Link> to decide what you want to change next time.</p></li>
+          </ol>
+        </section>
+        <section className={styles.split}>
+          <h2>Creator questions</h2>
+          <div className={styles.answers}>
+            {questions.map(item => (
+              <details key={item.question}>
+                <summary>{item.question}</summary>
+                <p>{item.answer}</p>
+              </details>
+            ))}
           </div>
         </section>
-
-        {/* ══════════════════════════════════════════════════════════
-            SECTION 5 — TECHNOLOGY AND PRIVACY
-            ══════════════════════════════════════════════════════════ */}
-        <section className="space-y-8">
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-emerald-500/20 bg-emerald-500/10 text-xs font-mono text-emerald-600 dark:text-emerald-300">
-              <Shield className="w-3.5 h-3.5" />
-              <span>TRUST & DATA ARCHITECTURE</span>
-            </div>
-            <h2 className="font-display font-bold text-3xl sm:text-4xl text-zinc-900 dark:text-white tracking-tight">
-              Built for creators who value their content.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
-              Transparent processing, ephemeral storage, and zero compromise on creator ownership.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/80 p-6 space-y-3 backdrop-blur-md shadow-sm dark:shadow-none">
-              <div className="w-10 h-10 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <Clock className="w-5 h-5" />
-              </div>
-              <h3 className="font-display font-bold text-base text-zinc-900 dark:text-white">
-                Ephemeral 4-Day Vault
-              </h3>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                Uploaded source videos and rendered clips exist solely in a temporary 4-day storage vault for quick download, after which they are automatically and permanently purged.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/80 p-6 space-y-3 backdrop-blur-md shadow-sm dark:shadow-none">
-              <div className="w-10 h-10 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
-                <Lock className="w-5 h-5" />
-              </div>
-              <h3 className="font-display font-bold text-base text-zinc-900 dark:text-white">
-                Zero Public AI Training
-              </h3>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                Your footage, podcasts, and personal intellectual property are never ingested to train public foundation models or shared with third-party advertising brokers.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#090b11]/80 p-6 space-y-3 backdrop-blur-md shadow-sm dark:shadow-none">
-              <div className="w-10 h-10 rounded-xl bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/10 flex items-center justify-center text-violet-600 dark:text-violet-400">
-                <Shield className="w-5 h-5" />
-              </div>
-              <h3 className="font-display font-bold text-base text-zinc-900 dark:text-white">
-                Isolated Edge Pipelines
-              </h3>
-              <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed font-sans">
-                All data transfers are encrypted in transit via HTTPS and routed through authenticated edge proxies with strict session verification and automated rate-limiting.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* ══════════════════════════════════════════════════════════
-            SECTION 6 — FINAL PRODUCT CTA
-            ══════════════════════════════════════════════════════════ */}
-        <section className="rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-gradient-to-b dark:from-[#090b11] dark:to-black p-10 sm:p-16 text-center space-y-6 shadow-lg dark:shadow-2xl relative overflow-hidden">
-          <div
-            className="absolute inset-x-0 -top-px h-px pointer-events-none"
-            style={{
-              background:
-                "linear-gradient(90deg, transparent 0%, rgba(56, 189, 248, 0.4) 30%, rgba(245, 158, 11, 0.4) 70%, transparent 100%)",
-            }}
-          />
-
-          <div className="max-w-xl mx-auto space-y-3">
-            <h2 className="font-display font-bold text-3xl sm:text-5xl text-zinc-900 dark:text-white tracking-tight">
-              Your next great clip starts with one video.
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 font-sans leading-relaxed">
-              Paste a YouTube link or upload a recording to get started.
-            </p>
-          </div>
-
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-            <Link
-              href={dashboardUrl}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-[#141519] text-[#FAF8F3] hover:bg-[#2546D8] font-semibold text-sm shadow-md transition-all active:scale-[0.98]"
-            >
-              <span>Start creating</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-
-            <a
-              href="#processing-showcase"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-black/[0.04] hover:bg-black/[0.08] text-zinc-800 dark:bg-white/[0.05] dark:hover:bg-white/[0.1] dark:text-zinc-300 dark:hover:text-white font-medium text-sm border border-black/10 dark:border-white/10 transition-all"
-            >
-              <Eye className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
-              <span>Watch demonstration</span>
-            </a>
-          </div>
-        </section>
+        <div className={styles.end}>
+          <div><h2>Talk to the team</h2><p>RelatiV is operated by 80 Galaxy Media. <Link href="/privacy">How we handle your data</Link></p></div>
+          <Link className={styles.action} href="/contact">Contact us <ArrowUpRight size={18} /></Link>
+        </div>
       </div>
     </div>
   );

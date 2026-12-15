@@ -144,6 +144,9 @@ Notes:
   link targets `/dashboard` and the footer targets the hero input `#clip-source`.
   The motto, “Clip Now” and “Thanks for scrolling” use Geist alongside animated ink.
   Keep reduced motion support.
+- **Editorial:** The Blog, article routes and sitemap use `frontend-next/src/app/blog/data.tsx`.
+  Keep published covers, modification dates and `public/llms.txt` in sync. About uses
+  the public demo catalog. Distinguish creator-supplied audience preferences from analytics.
 - **Footer:** Public navigation lives in `frontend-next/src/components/Footer.tsx`.
   The clipping guide uses `/learning-center`. Keep policy links and contact in the lower row.
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,

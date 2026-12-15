@@ -18,13 +18,15 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     title: `${post.title} — RelatiV Blog`,
     description: post.dek,
     alternates: { canonical: `/blog/${post.slug}` },
-    twitter: { card: "summary_large_image", title: post.title, description: post.dek },
+    twitter: { card: "summary_large_image", title: post.title, description: post.dek, images: [post.cover] },
     openGraph: {
       title: post.title,
       description: post.dek,
       type: "article",
       url: `https://relativclips.com/blog/${post.slug}`,
       publishedTime: post.date,
+      modifiedTime: post.modified ?? post.date,
+      images: [post.cover],
       authors: [post.author.name],
     },
   };
@@ -40,6 +42,10 @@ export default async function BlogPostPage({ params }: { params: Params }) {
     <article className="relative pt-28 md:pt-32 pb-24 px-4 md:px-6">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
         "@context": "https://schema.org", "@type": "BlogPosting",
+        "@id": `https://relativclips.com/blog/${post.slug}#article`,
+        isPartOf: { "@id": "https://relativclips.com/blog#blog" },
+        image: `https://relativclips.com${post.cover}`,
+        dateModified: post.modified ?? post.date,
         headline: post.title, description: post.dek,
         datePublished: post.date,
         mainEntityOfPage: `https://relativclips.com/blog/${post.slug}`,
@@ -58,6 +64,7 @@ export default async function BlogPostPage({ params }: { params: Params }) {
 
         <div className="flex items-baseline gap-3 mb-3 flex-wrap text-xs font-mono text-muted-foreground">
           <time dateTime={post.date}>{post.date}</time>
+          {post.modified && <time dateTime={post.modified}>Updated {post.modified}</time>}
           <span>·</span>
           <span>{post.readTime}</span>
           <span>·</span>
@@ -104,6 +111,8 @@ export default async function BlogPostPage({ params }: { params: Params }) {
         .prose-relativ em { font-style: italic; }
         .prose-relativ code { font-family: var(--font-mono); font-size: 0.875em; padding: 0.15em 0.4em; background: rgba(20,21,25,0.07); border-radius: 0.25em; }
         .prose-relativ ul, .prose-relativ ol { margin: 1em 0 1.25em 1.25em; }
+        .prose-relativ ul { list-style: disc; }
+        .prose-relativ ol { list-style: decimal; }
         .prose-relativ li { margin-bottom: 0.4em; line-height: 1.7; }
         .prose-relativ a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
       `}</style>

@@ -10,6 +10,9 @@
 - RelatiV does not guarantee views or virality.
 
 ## Editorial guides
+- [RelatiV clipping blog](https://relativclips.com/blog): Editing walkthroughs, audience research and campaign guidance.
+- [Podcast to YouTube Shorts](https://relativclips.com/blog/podcast-to-youtube-shorts): A worked transcript edit and publishing checklist.
+- [Vertical framing and captions](https://relativclips.com/blog/vertical-video-framing-and-captions): Crop math and composition for 9:16.
 - [Why personalization matters](https://relativclips.com/personalization): Creative taste, audience context and distinctive AI-assisted content.
 - [Taste in AI content](https://relativclips.com/blog/why-personalization-matters-in-ai-content)
 - [Build a creative taste brief](https://relativclips.com/blog/build-a-creative-taste-brief)

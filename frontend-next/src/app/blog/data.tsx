@@ -1,189 +1,132 @@
+import Link from "next/link";
 import { personalizationPosts, personalizationBodies } from "./personalization-posts";
 
 export type BlogPost = {
   slug: string;
-  date: string; // YYYY-MM-DD
+  date: string;
+  modified?: string;
   readTime: string;
   tag: string;
   title: string;
-  dek: string; // subtitle
+  dek: string;
+  cover: string;
   author: { name: string; handle: string };
 };
 
+const team = { name: "RelatiV team", handle: "@relativclips" };
+
 export const posts: BlogPost[] = [
-  ...personalizationPosts,
   {
-    slug: "why-three-sided",
-    date: "2026-06-12",
-    readTime: "7 min",
-    tag: "Founder notes",
-    title: "Why we built a 3-sided marketplace when 2-sided worked",
-    dek: "Every creator-economy tool I tried either left the clippers invisible, or left the brands guessing. RelatiV puts the people who actually cut the video in the middle of the money. Here's why that matters and how we priced it.",
-    author: { name: "Deepraj", handle: "@deepraj" },
+    slug: "podcast-to-youtube-shorts",
+    date: "2026-12-15",
+    readTime: "2 min",
+    tag: "Podcast editing",
+    title: "How to turn a podcast into YouTube Shorts",
+    dek: "Find a self-contained answer, cut the setup without losing context, and frame both speakers for a phone screen.",
+    cover: "/feature-demos/podcast.webp",
+    author: team,
   },
+  {
+    slug: "vertical-video-framing-and-captions",
+    date: "2026-12-15",
+    readTime: "2 min",
+    tag: "Editing guide",
+    title: "How to crop a wide video to 9:16 without losing the story",
+    dek: "When to follow a face, when to keep a wide shot, and where to place captions for Shorts, Reels and TikTok.",
+    cover: "/hero-wheel/orange-ring-4x5.jpg",
+    author: team,
+  },
+  ...personalizationPosts,
   {
     slug: "taste-not-length",
     date: "2026-06-10",
-    readTime: "5 min",
-    tag: "Product teardown",
-    title: "Taste, not length — why our AI picks clips differently",
-    dek: "Most clip tools run silence detection and call it 'AI.' We score on lexical signal, hook density, and energy peaks. The result: our clips retain 38% more viewers in the first 3 seconds than naive trims. Here's the rubric, and the failure cases.",
+    modified: "2026-12-15",
+    readTime: "1 min",
+    tag: "Clip selection",
+    title: "How does an AI clipper choose which moments to keep?",
+    dek: "A complete idea can beat a punchy opening. Here’s how to review AI picks for interviews, debates and slow reveals.",
+    cover: "/hero-wheel/gold-visor-4x5.jpg",
+    author: { name: "Deepraj", handle: "@deepraj" },
+  },
+  {
+    slug: "why-three-sided",
+    date: "2026-06-12",
+    modified: "2026-12-15",
+    readTime: "1 min",
+    tag: "Founder notes",
+    title: "Why creators, clippers and brands share a marketplace",
+    dek: "Who owns the footage, who chooses the cut and who pays? A practical look at the three roles in a clipping campaign.",
+    cover: "/landing/source-a.jpg",
     author: { name: "Deepraj", handle: "@deepraj" },
   },
 ];
 
-// ─── Post bodies (raw JSX, keyed by slug) ────────────────────────────────
-// Inlined to keep the build hermetic — these can move to MDX once we
-// exceed ~6 posts.
 export const postBodies: Record<string, React.ReactNode> = {
   ...personalizationBodies,
-  "why-three-sided": (
+  "podcast-to-youtube-shorts": (
     <>
-      <p>
-        Most creator tools treat the editor as a feature. The brand hires an
-        agency, the agency has a contractor, the contractor gets paid per
-        deliverable — and the <em>person actually doing the work</em> never
-        appears in the dashboard. We thought that was the bug.
-      </p>
-
-      <h2>The math of invisibility</h2>
-      <p>
-        Today, a brand pays an agency $4,000 per month for short-form clips.
-        The agency keeps $2,000, pays an editor $1,200, and the rest goes to
-        software + overhead. The editor — the person who decided which 8
-        seconds of a 2-hour podcast would make a 14-year-old stop scrolling —
-        is paid less than a barista in San Francisco.
-      </p>
-      <p>
-        Worse: that editor has no leverage. They can&apos;t see which clips
-        performed. They can&apos;t negotiate CPMs. They don&apos;t know if the brand
-        renewed because of <em>their</em> work or because of someone else&apos;s.
-      </p>
-
-      <h2>Three-sided is the only honest answer</h2>
-      <p>
-        RelatiV puts three players on the same screen with the same data:
-      </p>
+      <p>To turn a podcast into a YouTube Short, choose one exchange that makes sense to a new viewer. Start at the first sentence that names the problem, keep the answer and its evidence, then cut before the host changes topics. Reframe vertically and check the captions on a phone.</p>
+      <h2>Which part of the episode should you clip?</h2>
+      <p>Look for an answer that changes what the listener understands. A guest describing a mistake, explaining a decision or demonstrating a technique gives you a natural ending. Mark the ending first. Work backward until a stranger would know what the guest is talking about.</p>
+      <h2>Example: cutting a 40-second exchange</h2>
+      <p>Imagine a bakery owner talking about unsold bread. Here’s an illustrative transcript and the edit we’d make:</p>
       <ul>
-        <li>
-          <strong>Creator</strong> — pastes a URL, gets 10 clips, sees
-          performance. Free to use, optional Pro.
-        </li>
-        <li>
-          <strong>Brand</strong> — posts a campaign (budget, CPM, brief),
-          watches clips accrue in real time, pays only for verified views.
-        </li>
-        <li>
-          <strong>Clipper</strong> — claims a slot, cuts the clip, gets paid
-          CPM based on real (verified) views. Direct relationship to the
-          brand. No agency in the middle.
-        </li>
+        <li><strong>12:04, host:</strong> “So, going back to what we said before, was that the turning point?” Cut this. A new viewer has no idea what “that” means.</li>
+        <li><strong>12:12, guest:</strong> “We were throwing out twenty loaves every night.” Start here. The cost is concrete.</li>
+        <li><strong>12:19, guest:</strong> “We moved our last bake to lunchtime and took preorders for the evening.” Keep the change that explains the result.</li>
+        <li><strong>12:36, guest:</strong> “By Friday we had two loaves left.” End after the sentence, before the host’s next question at 12:44.</li>
       </ul>
-      <p>
-        The same dashboard tile that shows a brand &quot;your $400 campaign earned
-        38K views&quot; shows a clipper &quot;your clip earned $228.&quot; Same number. Same
-        source. That transparency is the product.
-      </p>
-
-      <h2>Why CPM, not flat fees</h2>
-      <p>
-        Flat fees per clip favor the best-connected editors and leave
-        new clippers bidding each other down to nothing. CPM does the
-        opposite: a $1/1K-view clipper on a 1M-view podcast earns $1,000 — the
-        same as a $5/1K clipper on a 200K-view TikTok. The market prices
-        itself.
-      </p>
-      <blockquote>
-        The point of the marketplace isn&apos;t to clip a video. It&apos;s to make
-        clipping a <em>job</em>.
-      </blockquote>
-
-      <h2>What this means in practice</h2>
-      <p>
-        We launched the marketplace two days ago. A brand posted a $400
-        campaign for a podcast, a clipper claimed a slot, cut the clip, and
-        earned $8 on day one. By day 14 the same clip earned $288. The
-        brand saw 412K views for $400. The clipper saw 412K views for $288.
-        Nobody in the middle.
-      </p>
-      <p>
-        That&apos;s the entire thesis. The rest is execution.
-      </p>
+      <p>That gives you a 32-second cut. If the guest had said “in our smallest store,” keep that qualifier. Removing it changes the claim.</p>
+      <h2>How do you edit a two-person interview?</h2>
+      <p>In <Link href="/dashboard">RelatiV Studio</Link>, paste a YouTube link or upload footage you have permission to use. Review the suggested moments against the original. For this example, keep the camera on the guest through the answer. A reaction shot earns its place only if it helps explain the exchange.</p>
+      <p>Use a <Link href="/blog/vertical-video-framing-and-captions">9:16 crop and readable captions</Link>. Listen once with the screen turned away, then watch once on mute. Check names, numbers and any words that reverse the meaning, especially “not.”</p>
+      <h2>Before you publish</h2>
+      <p>Give the Short a title that answers the same question as the clip, such as “How one bakery cut its nightly waste.” Check <a href="https://support.google.com/youtube/answer/15424877">YouTube’s current Shorts requirements</a> and your rights to any music. After posting, review <Link href="/blog/audience-feedback-without-losing-your-voice">where viewers drop off</Link> before changing your next edit.</p>
+    </>
+  ),
+  "vertical-video-framing-and-captions": (
+    <>
+      <p>To turn a wide video into a vertical clip, set the canvas to 9:16 and identify what a viewer needs to see in each shot. Crop around the speaker for dialogue. If the point depends on a chart, a gesture or a second person, preserve that information even if the face becomes smaller.</p>
+      <h2>How much does a vertical crop remove?</h2>
+      <p>Take a 1920 × 1080 recording. A full-height 9:16 crop uses roughly 608 of the original 1920 horizontal pixels. That leaves less than a third of the width. Exporting at 1080 × 1920 won’t bring the missing parts back.</p>
+      <h2>Choose the layout by what happens on screen</h2>
+      <ul>
+        <li><strong>Solo interview:</strong> follow the speaker, leaving a little space in the direction they look. Check the end of the shot for movement.</li>
+        <li><strong>Two speakers:</strong> cut between speakers for a question and answer. Use a stacked view if a simultaneous reaction explains the joke.</li>
+        <li><strong>Screen recording:</strong> hold the wide shot for orientation, then zoom into the exact menu or control. If its label is unreadable at phone size, the shot still needs work.</li>
+      </ul>
+      <h2>Where should captions go?</h2>
+      <p>Start below the face and above the bottom controls. Leave room on the right for platform buttons. Preview inside each destination app because interface elements change with the device, description and platform.</p>
+      <p>Break lines at a phrase boundary. In “we didn’t raise prices / we changed the portion size,” keep “didn’t” with its verb. Check that captions don’t cover the product or the hands demonstrating it.</p>
+      <p>Compare <Link href="/demos">source videos and vertical cuts</Link>, or follow the <Link href="/blog/podcast-to-youtube-shorts">podcast editing walkthrough</Link> to practice on a conversation.</p>
     </>
   ),
   "taste-not-length": (
     <>
-      <p>
-        Most &quot;AI clip&quot; tools do the same thing: run silence detection,
-        split the audio at long pauses, and call each segment a &quot;clip.&quot;
-        Then they score by duration — shorter is better, they think, because
-        short-form audiences have no attention. <em>Wrong on both counts.</em>
-      </p>
-
-      <h2>What we actually score</h2>
-      <p>
-        Every transcript segment gets four signals. The model picks the top
-        10 by combined score, not by length.
-      </p>
+      <p>An AI clipper uses a transcript and timing information to find passages that could stand alone. RelatiV can also use your creative preferences and intended audience to guide which passages it suggests. A suggestion is a starting point for an edit, not a prediction of views.</p>
+      <h2>Which answer would you keep?</h2>
+      <p>Imagine an interview with a designer. “I lost the client” is a strong opening for a story about a failed pitch. “I stopped sending three concepts” may be more useful to a freelancer who wants a better review process. Both belong to the same interview. Your audience changes the choice.</p>
+      <h2>What should you check yourself?</h2>
       <ul>
-        <li>
-          <strong>Lexical hook density</strong> — words like &quot;the secret,&quot;
-          &quot;here&apos;s why,&quot; &quot;the problem,&quot; &quot;no one tells you.&quot; These are
-          attention spikes. We weight them.
-        </li>
-        <li>
-          <strong>Energy peak</strong> — the audio energy curve from
-          ffmpeg&apos;s RMS, normalized per-episode, peaks vs. rolling mean.
-          A 2σ spike is almost always a punchline.
-        </li>
-        <li>
-          <strong>Question/statement alternation</strong> — does the speaker
-          pose a question and answer it inside the 10-second window? High
-          signal: complete thought = shareable.
-        </li>
-        <li>
-          <strong>Topic boundary</strong> — does this segment open a new
-          thread? Opening lines are more shareable than closing ones.
-        </li>
+        <li>For a debate, keep the question or objection that gives the response its meaning.</li>
+        <li>For a joke, replay the setup. The punchline may depend on one earlier detail.</li>
+        <li>For a personal story, keep enough of the decision to explain why the outcome mattered.</li>
       </ul>
-
-      <h2>The failure cases we still ship</h2>
-      <p>
-        No model is right 100% of the time. The clips we still get wrong:
-      </p>
-      <ol>
-        <li>
-          <strong>Multi-speaker shows</strong> — the audio energy model
-          assumes one voice. A heated debate reads as flat energy. We
-          detect this and fall back to lexical-only, but it&apos;s worse.
-        </li>
-        <li>
-          <strong>Long-form jokes</strong> — a 30-second setup with a
-          5-second punchline scores low on hook density but is the
-          funniest bit in the episode. We don&apos;t pick these.
-        </li>
-        <li>
-          <strong>Personal anecdotes</strong> — &quot;when I was 17&quot; hooks
-          the listener for 10 more minutes, but doesn&apos;t score well
-          on lexical density. We miss these.
-        </li>
-      </ol>
-
-      <h2>What this looks like in the product</h2>
-      <p>
-        When a brand posts a campaign with a brief, our clipper-facing
-        dashboard shows the AI&apos;s score next to each candidate clip. The
-        clipper can override — sometimes a &quot;low-score&quot; clip is the right
-        call for the brief. The override feeds back into the model. That&apos;s
-        the loop. The model gets better by watching humans override it
-        with intent.
-      </p>
-
-      <p>
-        We don&apos;t claim to be smarter than Opus 4. We claim to be
-        <em> listening</em>. The day we stop being wrong is the day we
-        stop shipping.
-      </p>
+      <p>Write down why you chose one version over the other. Use those notes to <Link href="/blog/build-a-creative-taste-brief">brief your AI editor</Link> before the next episode.</p>
+    </>
+  ),
+  "why-three-sided": (
+    <>
+      <p>We built the <Link href="/campaigns">RelatiV marketplace</Link> around three roles because choosing a moment is editorial work. The person making that choice needs to know what the creator permits and what the brand will accept before starting an edit.</p>
+      <h2>Who does what in a clipping campaign?</h2>
+      <ul>
+        <li>The <Link href="/creators">creator</Link> supplies footage and defines how their work can be used.</li>
+        <li>The <Link href="/clippers">clipper</Link> selects a moment, edits it for the destination and follows the submission rules.</li>
+        <li>The <Link href="/brands">brand</Link> sets the brief, budget and criteria for qualifying views.</li>
+      </ul>
+      <h2>What should a clipper check before editing?</h2>
+      <p>Read the campaign terms for approved sources, platforms, deadlines, disclosure requirements and payout limits. A public view counter alone doesn’t tell you how many views qualify.</p>
+      <p>For example, a brief might ask for a product demonstration. A funny reaction to the product could make a great standalone clip but still miss the brief if the viewer never sees how the product works. Agree on that distinction before spending an afternoon editing.</p>
     </>
   ),
 };
