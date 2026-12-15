@@ -1,6 +1,19 @@
 # Azure candidate deployment
 
-Status: configuration prepared, not provisioned or verified on Azure.
+Current production API and premium worker run on Azure. The provisioning notes below
+describe initial setup. See the root AGENTS.md for the current network and worker roles.
+
+## Verify a YouTube range release
+
+From the reviewed release checkout in `/srv/relativ/app`, with the same Compose
+environment as the deployment, run `bash scripts/check-range-deployment.sh`.
+This checks the running API and premium worker files against the local release
+without submitting a job. A mismatch means the service differs from the checkout
+or could not be inspected. Check the image tag and the individual files before
+releasing. A healthy API alone does not establish which worker code is running.
+The free worker runs separately on LOQ and needs the same range changes.
+
+## Initial provisioning
 Budget: $10 initial provisioning/tests, $75/month operating target, credits
 only. RunPod tests: $3 maximum, no paid top-ups. No automatic DNS cutover.
 

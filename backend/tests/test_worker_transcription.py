@@ -268,7 +268,11 @@ def test_small_whisper_tail_overrun_is_clamped(tmp_path, transport):
 
 
 @pytest.mark.asyncio
-async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypatch, tmp_path):
+@pytest.mark.parametrize("duration,start,end", [(4744, 1670, 3364), (4816, 2390, 3913)])
+async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypatch, tmp_path, duration, start, end):
+    from unittest.mock import AsyncMock
+    from backend import worker
+    from backend.services import dispatch
     import shutil
     from pathlib import Path
     from backend.routers import youtube_router
@@ -276,43 +280,66 @@ async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypa
 
     if not shutil.which(FFMPEG_PATH):
         pytest.skip("Requires FFmpeg")
-    # Sparse 1:19:04 recording with a marker at the selected start, 27:50.
+    # Sparse recording with a marker at the selected start.
     path = make_wav(tmp_path, frames=1)
     with path.open("r+b") as audio:
-        size = 4744 * 32000
+        size = duration * 32000
         audio.truncate(44 + size)
         audio.seek(4)
         audio.write((size + 36).to_bytes(4, "little"))
         audio.seek(40)
         audio.write(size.to_bytes(4, "little"))
-        audio.seek(44 + 1670 * 32000)
+        audio.seek(44 + start * 32000)
         audio.write(bytes([1, 2]))
 
     captured = []
     def transcribe(filename, task_id, log):
         with wave.open(filename, "rb") as excerpt:
             captured.append((Path(filename), excerpt.getnframes(), excerpt.readframes(1)))
-        return {"duration_s": 1694, "segments": [
+        return {"duration_s": end - start, "segments": [
             {"start": 2, "end": 10, "text": "hello", "words": [
                 {"start": 2, "end": 3, "word": "hello"}]},
         ]}
 
     monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
     monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", transcribe)
-    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: 4744)
+    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: duration)
     monkeypatch.setattr(youtube_router.task_store, "update_task", Mock())
-    monkeypatch.setattr(youtube_router, "_run_moment_pipeline", lambda **kwargs: kwargs)
-    result = await youtube_router.run_youtube_orchestrator(
-        "test", "https://youtu.be/abcdefghijk", Mock(), max_source_duration_s=3600,
-        creative_options={"source_window": [1670, 3364]}, requested_clip_count=2,
+    # Exercise real admission and JSON transport without external services.
+    monkeypatch.setenv("PIPELINE_ROLE", "api")
+    user = SimpleNamespace(id="owner", email="owner@example.invalid", is_admin=False,
+                           plan_tier="go", polar_subscription_status="active", polar_cancel_at_period_end=False)
+    session = Mock()
+    session.execute = AsyncMock(side_effect=[Mock(scalar_one=lambda: user),
+                                             Mock(scalar_one_or_none=lambda: None), Mock()])
+    session.scalar = AsyncMock(return_value=0)
+    session.commit = AsyncMock()
+    reservation = dispatch.CreditReservation("owner", "test", 400, 2, False, 1000)
+    monkeypatch.setattr(dispatch, "reserve_for_job", AsyncMock(return_value=reservation))
+    await youtube_router.process_youtube_url(
+        {"url": "https://www.youtube.com/watch?v=9PbHCVmw7nE&t=1136s", "clip_count": 2,
+         "start_sec": start, "end_sec": end, "aspect_ratio": "9:16"}, user=user, session=session,
     )
+    row = session.add.call_args.args[0]
+    payload = json.loads(json.dumps(row.job_payload))
+    assert payload["options"]["creative_options"]["source_window"] == [start, end]
+    assert payload["duration_s"] == end - start
+    assert payload["options"]["max_source_duration_s"] == 3600
+    assert row.worker_pool == "premium"
+    monkeypatch.setenv("PIPELINE_ROLE", row.worker_pool)
+    pipeline = Mock(return_value={"clips": [{"clip_id": "one"}, {"clip_id": "two"}]})
+    monkeypatch.setattr(youtube_router, "_run_moment_pipeline", pipeline)
+    monkeypatch.setattr(worker.worker_media, "stage_clips", lambda *args: [{}, {}])
+    claim = dispatch.Claim(row.task_id, "token", row.job_kind, row.url, payload, 1)
+    await worker.render(claim, Mock())
+    result = pipeline.call_args.kwargs
     [(filename, frames, marker)] = captured
-    assert frames == 1694 * 16000 and marker == bytes([1, 2])
+    assert frames == (end - start) * 16000 and marker == bytes([1, 2])
     assert not filename.exists()
     segment = result["info"]["transcript"]["segments"][0]
-    assert segment["start"] == 1672 and segment["words"][0]["end"] == 1673
-    assert result["video_duration_s"] == 4744
-    assert all(1670 <= m.start < m.end <= 3364 for m in result["moments"])
+    assert segment["start"] == start + 2 and segment["words"][0]["end"] == start + 3
+    assert result["video_duration_s"] == duration
+    assert result["moments"] and all(start <= m.start < m.end <= end for m in result["moments"])
 
 
 def test_whisper_rejects_long_selection_before_transcribing(monkeypatch, tmp_path):
