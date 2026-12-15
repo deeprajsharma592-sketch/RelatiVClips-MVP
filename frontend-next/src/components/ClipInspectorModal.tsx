@@ -8,15 +8,13 @@ import {
   Download,
   Heart,
   ThumbsDown,
-  Copy as DuplicateIcon,
-  ChevronRight,
   Check,
   Pencil,
   Copy,
 } from "lucide-react";
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
-import { cleanClipTitle, clipSearchHashtags, formatPostDescription } from "@/lib/clipPostCopy";
+import { cleanClipTitle, clipPostCopy, clipSearchHashtags, formatPostDescription } from "@/lib/clipPostCopy";
 import { createScheduledPost } from "@/lib/socials";
 import { useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
@@ -101,13 +99,10 @@ export default function ClipInspectorModal({
   onClaimSaved,
   onOpenEditor,
 }: ClipInspectorModalProps) {
-  const [transcriptOnly, setTranscriptOnly] = useState(false);
   const [liked, setLiked] = useState<"heart" | "dislike" | null>(null);
   const [showDislikePopup, setShowDislikePopup] = useState(false);
   const [showScheduler, setShowScheduler] = useState(false);
   const [copiedCaption, setCopiedCaption] = useState(false);
-  const [xmlExported, setXmlExported] = useState(false);
-  const [duplicated, setDuplicated] = useState(false);
 
   // Playback state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -140,7 +135,6 @@ export default function ClipInspectorModal({
       setScheduleError(null);
       setSchedulePrivacy("private");
       setShowScheduler(false);
-      setTranscriptOnly(false);
       setCurrentTime(0);
       setDuration(clip.duration_s || 60);
       setLiked(null);
@@ -189,16 +183,8 @@ export default function ClipInspectorModal({
   const totalDurationStr = formatTime(duration);
   const currentTimeStr = formatTime(currentTime);
 
-  // Generate realistic Opus Clip style scene analysis narrative if not already provided
   const displayTitle = cleanClipTitle(clip, index);
-
-  const sceneAnalysisText = clip.scene_analysis || (
-    clip.description
-      ? clip.description
-      : clip.caption
-        ? `${clip.caption}. Dynamic visual pacing locks viewer interest within the opening 2.5 seconds.`
-        : `Two speakers engage in high-energy dialogue with dynamic physical reactions. Whiteboard illustrations and dynamic b-roll cuts sustain viewer intrigue through the midpoint hook payoff.`
-  );
+  const clipDescriptionText = clipPostCopy(clip).description || `${displayTitle}.`;
 
   const handleCopyCaption = () => {
     const text = `${displayTitle}\n\n${formatPostDescription(clip)}`;
@@ -206,45 +192,6 @@ export default function ClipInspectorModal({
       setCopiedCaption(true);
       setTimeout(() => setCopiedCaption(false), 1800);
     });
-  };
-
-  const handleExportXml = () => {
-    const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE fcpxml>
-<fcpxml version="1.9">
-  <resources>
-    <format id="r1" name="FFVideoFormat1080x1920p60" frameDuration="1/60s" width="1080" height="1920"/>
-  </resources>
-  <library>
-    <event name="RelatiVClips Export">
-      <project name="${displayTitle}">
-        <sequence format="r1" duration="${Math.round(duration)}s">
-          <spine>
-            <clip name="${clip.clip_id}" offset="0s" duration="${Math.round(duration)}s" start="0s"/>
-          </spine>
-        </sequence>
-      </project>
-    </event>
-  </library>
-</fcpxml>`;
-
-    const blob = new Blob([xmlContent], { type: "application/xml" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${displayTitle.replace(/[^a-z0-9]/gi, "_").toLowerCase() || "clip"}_timeline.xml`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-
-    setXmlExported(true);
-    setTimeout(() => setXmlExported(false), 2000);
-  };
-
-  const handleDuplicate = () => {
-    setDuplicated(true);
-    setTimeout(() => setDuplicated(false), 2000);
   };
 
   const handleScheduleSubmit = async (e: React.FormEvent) => {
@@ -462,7 +409,7 @@ export default function ClipInspectorModal({
               </div>
             </div>
 
-            {/* ── CENTER: Scene Analysis & Transcript (4 cols) ── */}
+            {/* ── CENTER: Clip Title, Description & Hashtags (4 cols) ── */}
             <div className="lg:col-span-4 space-y-4">
               {/* Title */}
               <h2 className="text-base sm:text-lg font-bold text-[#141519] leading-snug line-clamp-2 pr-6">
@@ -473,107 +420,65 @@ export default function ClipInspectorModal({
                 <CopyrightReview key={clip.clip_id} clipId={clip.clip_id} report={clip.copyright_check} onSaved={onClaimSaved} />
               )}
 
-              {/* Sub-bar with Scene Analysis & Transcript only checkbox */}
+              {/* Sub-bar with Description label */}
               <div className="flex items-center justify-between text-xs border-b border-[#141519]/10 pb-2.5">
-                <span className="font-semibold text-[#141519]">Scene analysis</span>
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-[#666E7D] hover:text-[#141519] select-none">
-                  <input
-                    type="checkbox"
-                    checked={transcriptOnly}
-                    onChange={(e) => setTranscriptOnly(e.target.checked)}
-                    className="rounded bg-white border-[#141519]/20 text-emerald-600 focus:ring-0 cursor-pointer w-3.5 h-3.5"
-                  />
-                  <span>Transcript only</span>
-                </label>
+                <span className="font-semibold text-[#141519]">Description</span>
               </div>
 
-              {/* Timestamp Range & Content */}
+              {/* Timestamp Range & Description + Hashtags */}
               <div className="space-y-2">
                 <div className="font-mono text-xs text-[#8A919E] font-semibold">
                   [00:00 - {totalDurationStr}]
                 </div>
 
-                {transcriptOnly ? (
-                  <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-2 font-mono">
-                    <p>{clip.caption || "Full verbatim speech transcript synchronized with word-by-word karaoke timing."}</p>
-                    {clip.hashtags && (
-                      <p className="text-emerald-700 pt-2 font-sans">{clip.hashtags}</p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
-                    <p className="text-[#323741] leading-relaxed">
-                      {sceneAnalysisText}
-                    </p>
-                    <p className="text-emerald-700 font-medium">
-                      {clipSearchHashtags(clip)}
-                    </p>
-                  </div>
-                )}
+                <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
+                  <p className="text-[#323741] leading-relaxed">
+                    {clipDescriptionText}
+                  </p>
+                  <p className="text-emerald-700 font-medium">
+                    {clipSearchHashtags(clip)}
+                  </p>
+                </div>
 
                 <button
                   onClick={handleCopyCaption}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] transition cursor-pointer mt-2"
                 >
                   {copiedCaption ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedCaption ? "Copied to Clipboard" : "Copy Title & Caption"}</span>
+                  <span>{copiedCaption ? "Copied to Clipboard" : "Copy Title & Description"}</span>
                 </button>
               </div>
             </div>
 
             {/* ── RIGHT: Action Column / YouTube Scheduler (3 cols) ── */}
-            <div className="lg:col-span-3 space-y-2.5">
+            <div className="lg:col-span-3 lg:pt-7 space-y-2">
               {!showScheduler ? (
                 <>
-                  {/* Button 1: Publish on Social (with calendar icon) */}
+                  {/* Primary: Publish on Social */}
                   <button
                     onClick={() => setShowScheduler(true)}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-[#141519] hover:bg-[#2546D8] text-[#FAF8F3] text-xs font-semibold transition-colors cursor-pointer text-left"
                   >
-                    <span className="text-base leading-none">📅</span>
+                    <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Publish on Social</span>
                   </button>
 
-                  {/* Button 2: Export XML */}
-                  <button
-                    onClick={handleExportXml}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer text-left"
-                  >
-                    <span className="flex items-center gap-1 font-mono text-[11px] font-bold">
-                      <span className="text-purple-400">Pr</span>
-                      <span className="text-sky-400">Resolve</span>
-                    </span>
-                    <span>{xmlExported ? "XML Downloaded!" : "Export XML"}</span>
-                  </button>
-
-                  {/* Button 3: Download > */}
+                  {/* Secondary: Download */}
                   <button
                     onClick={handleDownloadClick}
-                    className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-white hover:bg-[#FAF8F3] border border-[#141519]/12 text-[#141519] text-xs font-semibold transition-colors cursor-pointer text-left"
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="text-amber-600 text-base leading-none">📥</span>
-                      <span>Download</span>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-[#666E7D]" />
+                    <Download className="w-4 h-4 shrink-0 text-[#4B5260]" aria-hidden="true" />
+                    <span>Download MP4</span>
                   </button>
 
-                  {/* Button 4: Duplicate */}
-                  <button
-                    onClick={handleDuplicate}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] text-xs font-semibold transition cursor-pointer text-left"
-                  >
-                    <DuplicateIcon className="w-4 h-4 text-[#666E7D]" />
-                    <span>{duplicated ? "Clip Duplicated" : "Duplicate"}</span>
-                  </button>
-
-                  {/* Button 5: Open in Studio Editor */}
+                  {/* Secondary: Open in Studio Editor */}
                   {onOpenEditor && (
                     <button
                       onClick={() => onOpenEditor(clip)}
-                      className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] hover:bg-white text-[#4B5260] hover:text-[#141519] text-xs font-medium transition cursor-pointer mt-2"
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-white hover:bg-[#FAF8F3] border border-[#141519]/12 text-[#141519] text-xs font-semibold transition-colors cursor-pointer text-left"
                     >
-                      <Pencil className="w-3.5 h-3.5 text-[#0F766E]" />
+                      <Pencil className="w-4 h-4 shrink-0 text-[#4B5260]" aria-hidden="true" />
                       <span>Open in Studio Editor</span>
                     </button>
                   )}

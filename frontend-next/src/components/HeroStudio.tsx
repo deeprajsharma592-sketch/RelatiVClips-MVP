@@ -165,7 +165,7 @@ export default function HeroStudio() {
               </span>
             </p>
             <p className="mt-5 max-w-[22rem] text-[13px] leading-relaxed text-[#4B5260] sm:mt-6 sm:max-w-2xl sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
-              Paste a link or drop a raw take. Give RelatiV your creative preferences and intended audience to guide personalized clip selection, captions and vertical framing.
+              Shape clip selection, captions, and vertical framing around your style and audience.
             </p>
           </div>
           <div className="mt-9 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">
