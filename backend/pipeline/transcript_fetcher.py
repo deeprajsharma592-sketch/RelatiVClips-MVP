@@ -407,12 +407,18 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
     return None
 
 
+class _PremiumYouTubeAudio(str):
+    """Carry download provenance through detect_moments without trusting filenames."""
+
+
 def _try_whisper_transcript(audio_path: str, task_id: str, log: Callable) -> Optional[dict]:
     """Use the same worker policy for whole sources, edits and segments."""
     from ..services.transcription import transcribe
 
     try:
-        return transcribe(audio_path, task_id, progress=log, local_transcriber=_transcribe_local_source)
+        options = {"youtube_source": True} if isinstance(audio_path, _PremiumYouTubeAudio) else {}
+        return transcribe(audio_path, task_id, progress=log,
+                          local_transcriber=_transcribe_local_source, **options)
     except Exception as exc:
         log(f"  Whisper failed: {type(exc).__name__}")
         return None
