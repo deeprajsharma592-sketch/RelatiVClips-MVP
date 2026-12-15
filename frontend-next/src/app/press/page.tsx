@@ -27,8 +27,10 @@ const COLORS = [
   { name: "Cream", hex: "#FAF8F3", role: "Background" },
   { name: "Ink", hex: "#141519", role: "Text" },
   { name: "Blue", hex: "#2546D8", role: "Studio controls" },
-  { name: "Periwinkle", hex: "#8FB4FF", role: "Left pane" },
-  { name: "Cobalt", hex: "#2F6BFF", role: "Right pane" },
+  { name: "Periwinkle", hex: "#90B4FF", role: "Left pane" },
+  { name: "Cobalt", hex: "#446EFF", role: "Right pane outline" },
+  { name: "Navy", hex: "#1B2A52", role: "Right pane" },
+  { name: "Emerald", hex: "#49BE96", role: "Play triangle" },
 ];
 
 const FONTS = [

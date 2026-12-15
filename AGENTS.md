@@ -132,7 +132,7 @@ Notes:
 
 ## Current product facts
 
-- **Brand:** The approved blue Split Frame mark lives in
+- **Brand:** The approved blue Split Frame mark with an emerald play triangle lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.

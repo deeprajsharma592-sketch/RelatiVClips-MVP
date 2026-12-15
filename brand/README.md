@@ -1,6 +1,6 @@
 # RelatiV Split Frame
 
-The approved symbol pairs a periwinkle pane (#8FB4FF) with an outlined cobalt pane (#2F6BFF) on ink (#141519). The diagonal gap represents the cut. Small favicons use a solid second pane for clarity.
+The approved mark places an emerald play triangle (#49BE96) across the cut between the periwinkle (#90B4FF) and navy (#1B2A52) panes. The navy pane has a cobalt outline (#446EFF). Keep the ink tile (#141519) and triangle border on both light and dark surfaces.
 
 - Use `relativ-logo-light.svg` on light surfaces and `relativ-logo-dark.svg` on dark surfaces.
 - `lettering.svg` contains the outlined RelatiV lettering. Both combined logos use a 438 × 120 viewBox.

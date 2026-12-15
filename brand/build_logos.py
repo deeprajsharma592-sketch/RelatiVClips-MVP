@@ -6,21 +6,28 @@ ROOT = OUT.parent
 PUBLIC = ROOT / "frontend-next/public"
 EDITOR = ROOT / "editor-studio/apps/web/public"
 INK, CREAM = "#141519", "#FAF8F3"
-LEFT = "M26 38C26 32.477 30.477 28 36 28H69L44 92H36C30.477 92 26 87.523 26 82V38Z"
-RIGHT = "M77.5 28H84C89.523 28 94 32.477 94 38V82C94 87.523 89.523 92 84 92H52.5L77.5 28Z"
+LEFT = "M42 29H73L48 99H42Q27 99 27 84V44Q27 29 42 29Z"
+RIGHT = "M82 29H86Q101 29 101 44V84Q101 99 86 99H57Z"
+PLAY = "M51 47Q51 41 57 44L86 61Q91 64 86 67L57 84Q51 87 51 81Z"
 
 
-def mark(dark=False, small=False):
-    background = "#1D2230" if dark else INK
-    right = 'fill="#2F6BFF"' if small else (
-        f'fill="#2546D8" fill-opacity="{0.35 if dark else 0.32}" '
-        f'stroke="#2F6BFF" stroke-width="{5.5 if dark else 4.5}" stroke-linejoin="round"'
-    )
-    return (
-        f'<rect width="120" height="120" rx="28" fill="{background}"/>\n'
-        f'<path d="{LEFT}" fill="#8FB4FF"/>\n'
-        f'<path d="{RIGHT}" {right}/>'
-    )
+def mark(mono=None):
+    # Fit the approved 128-unit icon into the lockup's 120-unit slot.
+    if mono:
+        body = (
+            f'<mask id="cut"><path fill="white" d="{LEFT} {RIGHT}"/>'
+            f'<path d="{PLAY}" fill="black" stroke="black" stroke-width="9"/></mask>'
+            f'<g fill="{mono}"><rect width="128" height="128" mask="url(#cut)"/>'
+            f'<path d="{PLAY}"/></g>'
+        )
+    else:
+        body = (
+            f'<rect width="128" height="128" rx="29" fill="{INK}"/>'
+            f'<path fill="#90B4FF" d="{LEFT}"/>'
+            f'<path d="{RIGHT}" fill="#1B2A52" stroke="#446EFF" stroke-width="4"/>'
+            f'<path fill="#49BE96" stroke="{INK}" stroke-width="5" d="{PLAY}"/>'
+        )
+    return f'<g transform="scale(.9375)" stroke-linejoin="round">{body}</g>'
 
 
 def write(paths, body, width=120):
@@ -34,16 +41,16 @@ def main():
     lettering = (OUT / "lettering.svg").read_text().split(">", 1)[1].split("</svg>")[0]
     write([OUT / "relativ-mark.svg", PUBLIC / "brand/relativ-mark.svg",
            PUBLIC / "relativ-mark.svg"], mark())
-    write([PUBLIC / "icon.svg", PUBLIC / "relativ-favicon.svg"], mark(small=True))
+    write([PUBLIC / "icon.svg", PUBLIC / "relativ-favicon.svg"], mark())
     for editor in (EDITOR, PUBLIC / "studio-editor"):
-        write([editor / "icons/editor-reel.svg"], mark(dark=True))
-        write([editor / "favicon.svg"], mark(small=True))
+        write([editor / "icons/editor-reel.svg"], mark())
+        write([editor / "favicon.svg"], mark())
     for theme, color, alias, mono in [
         ("dark", CREAM, "chalk", "mono-inverse"), ("light", INK, "ink", "mono")
     ]:
         dark = theme == "dark"
-        symbol = mark(dark)
-        single = f'<path fill="{color}" d="{LEFT} {RIGHT}"/>'
+        symbol = mark()
+        single = mark(mono=color)
         word = f'<g fill="{color}">{lettering}</g>'
         write([OUT / f"relativ-mark-{theme}.svg"], symbol)
         write([OUT / f"relativ-mark-{alias}.svg"], single)
@@ -54,7 +61,7 @@ def main():
                 paths.append(PUBLIC / f"brand/relativ-logo-{name}.svg")
             write(paths, artwork + f'\n<g transform="translate(160 0)">{word}</g>', 438)
         suffix = "" if dark else "-light"
-        write([OUT / f"relativ-favicon{suffix}.svg"], mark(dark, small=True))
+        write([OUT / f"relativ-favicon{suffix}.svg"], mark())
         write([OUT / f"relativ-app-icon{suffix}.svg"], symbol)
 
 
