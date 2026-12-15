@@ -3,6 +3,8 @@ Deduplication, Near-Adjacent Merging, and Final Composite Ranking.
 - Drops overlapping clips (>30% overlap), keeping the higher final score.
 - Merges near-adjacent candidates (gap < 5s, compatible arc) if merged duration <= 150s and standalone.
 - Scores candidates: 0.30·standalone + 0.25·completeness + 0.25·hook_strength + 0.20·heat_score.
+  A director rating (``llm_score`` 0-100) replaces the three editorial sub-scores,
+  so the model's ranking leads and heat only breaks ties.
 """
 from typing import List, Dict, Any, Tuple, Optional
 from ..utils.config import (
@@ -24,10 +26,27 @@ def compute_composite_score(
     completeness_score (0-10) -> * 10
     hook_strength (0-10) -> * 10
     heat_score (0.0 - 1.0) -> * 100
+
+    When the director already rated the window (``llm_score``, 0-100), that
+    rating fills all three editorial sub-scores. The V3 prompt only returns
+    ``score``, so without this the sub-scores silently defaulted to 5 and the
+    final order was decided by replay heat alone. Heat stays as a 20%
+    tiebreaker; the calibrator's rating decides the ranking.
     """
-    standalone = float(candidate.get("standalone_score", 5)) * 10.0
-    completeness = float(candidate.get("completeness_score", 5)) * 10.0
-    hook = float(candidate.get("hook_strength", 5)) * 10.0
+    llm_score = candidate.get("llm_score")
+    rated: Optional[float] = None
+    if llm_score not in (None, ""):
+        try:
+            rated = max(0.0, min(100.0, float(llm_score)))
+        except (TypeError, ValueError):
+            rated = None
+
+    if rated is not None:
+        standalone = completeness = hook = rated
+    else:
+        standalone = float(candidate.get("standalone_score", 5)) * 10.0
+        completeness = float(candidate.get("completeness_score", 5)) * 10.0
+        hook = float(candidate.get("hook_strength", 5)) * 10.0
     heat = float(candidate.get("heat_score", heat_score)) * 100.0
 
     score = (

@@ -1109,8 +1109,14 @@ def _run_moment_pipeline(
         except (TypeError, ValueError, IndexError):
             pass
 
+    # The director should rate a wide field, not a fixed dozen. Scale the
+    # shortlist with the requested count (6 candidates per clip, floor 12,
+    # cap 24) so a 4-clip request can rank four strong moments out of more of
+    # the video instead of choosing from whatever the top 12 happened to hold.
+    director_candidate_limit = max(12, min(24, target_clip_count * 6))
+
     filtered_candidates = prefilter_candidates(
-        moment_dicts, words=prefilter_words, top_k=12
+        moment_dicts, words=prefilter_words, top_k=director_candidate_limit
     )
     if moment_dicts and not filtered_candidates:
         # Older transcripts without word timings can trip the 6-words-in-3s
@@ -1119,7 +1125,7 @@ def _run_moment_pipeline(
         filtered_candidates = prefilter_candidates(
             moment_dicts,
             words=prefilter_words,
-            top_k=12,
+            top_k=director_candidate_limit,
             min_words_first_3s=1,
             max_silence_ratio=1.0,
         )
@@ -1222,6 +1228,23 @@ def _run_moment_pipeline(
                 c_start = float(p.get("start", 0))
                 idx = min(len(fusion_res.heat_scores) - 1, max(0, int(c_start // 5.0)))
                 p["heat_score"] = float(fusion_res.heat_scores[idx]) if len(fusion_res.heat_scores) > 0 else 0.5
+                # The director's calibrated 0-100 rating is the ranking signal;
+                # heat only breaks near-ties. Without this the composite scored
+                # every pick as 5/10 editorial and ranked by replay heat alone.
+                raw_director_score = p.get("score")
+                if raw_director_score in (None, ""):
+                    # Recovered/legacy picks may only carry confidence (0-1).
+                    raw_director_score = p.get("confidence")
+                    if raw_director_score not in (None, ""):
+                        try:
+                            raw_director_score = float(raw_director_score) * 100.0
+                        except (TypeError, ValueError):
+                            raw_director_score = None
+                if raw_director_score not in (None, ""):
+                    try:
+                        p["llm_score"] = max(0.0, min(100.0, float(raw_director_score)))
+                    except (TypeError, ValueError):
+                        pass
 
                 refined, rej_reason = refine_clip_candidate(p, narrative_units)
                 if not refined:

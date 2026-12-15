@@ -484,3 +484,35 @@ def test_ensure_payoff_included_auto_extends_to_answer():
     assert refined["end"] >= 88.0
     assert refined["duration_s"] > 80.0
 
+
+
+def test_director_rating_outranks_heat_and_heat_stays_a_tiebreak():
+    from backend.segmentation.dedup_rank import compute_composite_score
+
+    # A window the director rates 90 must beat a hotter window it rates 40.
+    cold_but_better = compute_composite_score({"llm_score": 90, "heat_score": 0.0})
+    hot_but_weaker = compute_composite_score({"llm_score": 40, "heat_score": 1.0})
+    assert cold_but_better > hot_but_weaker
+
+    # Equal ratings fall back to heat as the tiebreaker.
+    assert compute_composite_score({"llm_score": 72, "heat_score": 0.9}) > \
+        compute_composite_score({"llm_score": 72, "heat_score": 0.1})
+
+    # Candidates without a director rating keep the legacy composite formula.
+    assert compute_composite_score({
+        "standalone_score": 8, "completeness_score": 8, "hook_strength": 8, "heat_score": 0.5,
+    }) == 74.0
+
+
+def test_selection_prompt_requires_a_score_for_every_candidate():
+    from backend.taste.icl import build_selection_prompt_v3
+
+    prompt = build_selection_prompt_v3(
+        [{"start": 0, "end": 30, "snippet": "one"}, {"start": 40, "end": 70, "snippet": "two"}],
+        {"title": "demo", "duration_s": 300},
+        max_picks=2,
+    )
+    assert '"score"' in prompt
+    assert '"chosen"' in prompt
+    assert "one pick object per candidate" in prompt
+    assert "The cut is the top MAX_CLIPS by score" in prompt

@@ -83,7 +83,7 @@ def scout_candidates(
 
         prompt = "\n".join([
             SCOUT_PROMPT_MARKER,
-            f"Find up to {max(8, requested_count * 3)} genuinely strong, distinct candidate stories in this window.",
+            f"Find up to {max(12, requested_count * 6)} genuinely strong, distinct candidate stories in this window.",
             "These are candidates for a final director, not quota-filling winners. Reject weak or incomplete material.",
             "Use one continuous source span per candidate. Preserve the minimum setup needed, the development, the real payoff, and a clean closer.",
             "The hook must work for a cold viewer without misleading them. Prefer human stakes, tension, reversal, specificity, insight, or earned emotion.",

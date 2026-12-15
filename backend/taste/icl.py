@@ -664,7 +664,8 @@ def build_selection_prompt_v3(
         f"TITLE: {title}",
         f"DURATION_SECONDS: {duration:.2f}",
         f"MAX_CLIPS: {max_picks}",
-        "You are the final story director. Select the requested count when enough strong stories exist; otherwise explain fewer through your picks. Assess every candidate before responding; do not stop after finding the single strongest story. Check hook, context, development and payoff for each. Include rejected candidates with chosen=false and a concrete rejection reason so omitted stories are distinguishable from rejected ones.",
+        "You are the final story director. Rate EVERY candidate from 0-100 on viral potential, then mark the best as chosen. The pipeline cuts the top MAX_CLIPS by descending score, so your score is the decision, not decoration: score honestly, and never inflate a weak window to fill the quota.",
+        "Select the requested count when enough strong stories exist; otherwise explain fewer through your picks. Assess every candidate before responding; do not stop after finding the single strongest story. Check hook, context, development and payoff for each. Include rejected candidates with chosen=false and a concrete rejection reason so omitted stories are distinguishable from rejected ones.",
         "Apply RelatiVSauce sauce-0.3: hook 30, reach 25, completeness 20, payoff 10, delivery 10, risk penalty up to 20. Score 80+ rarely. Reject misleading cuts and unresolved setups. Source dialogue must stay verbatim.",
     ]
     if creator_profile:
@@ -703,6 +704,8 @@ def build_selection_prompt_v3(
             "Return strict JSON only:",
             "{\"status\": \"ok\", \"prompt_version\": \"selection-v3\", \"picks\": [",
             "  {\"moment_index\": <int, 1-based from CANDIDATES>,",
+            "   \"score\": <int 0-100, calibrated viral rating for THIS window; 80+ is rare>,",
+            "   \"chosen\": <true for the best MAX_CLIPS stories, false for every other assessed candidate>,",
             "   \"start\": <float, a word-boundary time from that candidate>,",
             "   \"end\": <float, a word-boundary time from that candidate>,",
             "   \"hook_quote\": \"<exact words from the transcript, first 1.5 s>\",",
@@ -721,6 +724,8 @@ def build_selection_prompt_v3(
             "",
             "Rules for the response:",
             "- Add chosen=true to selected stories and chosen=false to rejected candidates. Target MAX_CLIPS distinct complete stories, not alternate cuts of the best one.",
+            "- Assess the WHOLE field: return exactly one pick object per candidate index, each with its own score. Never skip a candidate and never invent one. The cut is the top MAX_CLIPS by score.",
+            "- Rejected picks stay compact: moment_index, chosen=false, score and reason are enough. story_plan/edit_context are required only for chosen=true.",
             "- EVERY pick (whether chosen=true or chosen=false) MUST include its own unique, crisp \"description\" (1-2 sentences grounded in that specific clip) and 3-5 topic-specific \"hashtags\". Never omit them or reuse the same description across picks.",
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
