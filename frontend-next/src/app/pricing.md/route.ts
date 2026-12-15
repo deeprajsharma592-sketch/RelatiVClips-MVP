@@ -1,13 +1,14 @@
-import { MONTHLY_USD_PRICES, PLAN_FAQS } from "@/lib/product-facts";
+import { PLAN_FAQS } from "@/lib/product-facts";
+import { creatorPlans, quote } from "@/lib/creator-pricing";
 
 export const dynamic = "force-static";
 
 export function GET() {
-  const pricing = `# RelatiV monthly plans (USD)
+  const pricing = `# RelatiV regular prices (USD)
 
-- RelatiV Go: ${MONTHLY_USD_PRICES.creator_go}
-- Pro Studio: ${MONTHLY_USD_PRICES.creator_pro}
-- RelatiV Max: ${MONTHLY_USD_PRICES.creator_max}
+- RelatiV Go: ${quote("creator_go", false).base} ${creatorPlans.creator_go.monthly ? "monthly" : "one-time"}
+- Pro Studio: ${quote("creator_pro", false).base} ${creatorPlans.creator_pro.monthly ? "monthly" : "one-time"}
+- RelatiV Max: ${quote("creator_max", false).base} ${creatorPlans.creator_max.monthly ? "monthly" : "one-time"}
 
 ${PLAN_FAQS.map(({ q, a }) => `## ${q}\n\n${a}`).join("\n\n")}
 

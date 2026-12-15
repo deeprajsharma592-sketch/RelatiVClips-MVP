@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { PLAN_FAQS } from "@/lib/product-facts";
 
 export const metadata: Metadata = {
-  title: "RelatiV Pricing — 100, 300 or 1,000 Clips per Month",
-  description: "Compare RelatiV Go, Pro Studio and Max. Choose up to 100, 300 or 1,000 base clips per month, with clear explanations of optional polish and remakes.",
+  title: "RelatiV Pricing — 100, 300 or 1,000 Base Clips",
+  description: "Compare RelatiV Go, Pro Studio and Max. Choose up to 100, 300 or 1,000 base clips, with clear explanations of optional polish and remakes.",
   alternates: { canonical: "/plans" },
-  openGraph: { title: "RelatiV clip plans", description: "100, 300 or 1,000 base clips per month. See allowances and optional charges.", url: "/plans" },
+  openGraph: { title: "RelatiV clip plans", description: "100, 300 or 1,000 base clips. See allowances and optional charges.", url: "/plans" },
 };
 
 /**
@@ -54,7 +54,7 @@ export default function PlansPage() {
             </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/10 border border-emerald-700/20 text-emerald-800 text-xs font-mono font-bold uppercase tracking-wider">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-              <span>Monthly creator plans</span>
+              <span>Creator plans</span>
             </div>
           </div>
 
@@ -68,7 +68,7 @@ export default function PlansPage() {
 
           {/* Supporting Copy — Creator-Focused */}
           <p className="text-base sm:text-lg text-[#4B5260] max-w-xl mx-auto font-sans leading-relaxed pt-1">
-            Plan your output in clips per month. Each allowance covers base clip generation; optional polish and remakes use additional allowance.
+            Choose how many clips you need. Optional polish and remakes use extra allowance.
           </p>
 
         </section>
@@ -102,9 +102,9 @@ export default function PlansPage() {
         {/* ══════════════════════════════════════════════════════════
             SECTION 02: 3 INTERACTIVE CREATOR PRICING CARDS
             ══════════════════════════════════════════════════════════ */}
-        <section className="mb-14">
-          <InteractiveTierCards defaultBillingCycle="monthly" showBillingToggle={false} />
-          <p className="mt-6 text-sm leading-relaxed text-[#4B5260]">Allowances are up to the stated number of base clips each month. Optional polish uses an additional quarter of a base clip allowance per clip. A remake uses two base clip allowances plus the clips generated. Source-length limits also apply. <a href="#pricing-faq" className="font-medium text-[#2546D8] underline">See how clip allowances work.</a></p>
+        <section id="creator-plans" className="mb-14 scroll-mt-24">
+          <InteractiveTierCards />
+          <p className="mt-6 text-sm leading-relaxed text-[#4B5260]">Each plan includes up to the number of base clips shown. Optional polish uses an additional quarter of a base clip allowance per clip. A remake uses two base clip allowances plus the clips generated. Source-length limits also apply. <a href="#pricing-faq" className="font-medium text-[#2546D8] underline">See how clip allowances work.</a></p>
         </section>
 
           {/* ══════════════════════════════════════════════════════════

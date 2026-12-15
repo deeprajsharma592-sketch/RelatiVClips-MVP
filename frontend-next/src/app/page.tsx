@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   openGraph: { url: "/", title: "RelatiV — AI Clips Shaped by Your Taste", description: PRODUCT_DESCRIPTION },
 };
 
+import HomeChristmasReward from "@/components/pricing/ChristmasReward";
 import HeroStudio from "@/components/HeroStudio";
 import { CreativeNote } from "@/components/Handwriting";
 import StudioShowcase from "@/components/StudioShowcase";
@@ -34,6 +35,8 @@ export default function HomePage() {
 
       {/* ── HERO: Kinetic Long-Form In -> Short-Form Out (Client Spec) ── */}
       <HeroStudio />
+
+      <HomeChristmasReward />
 
       <StudioShowcase />
 

@@ -21,7 +21,7 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import { MONTHLY_USD_PRICES } from "@/lib/product-facts";
+import { STARTING_PRICE } from "@/lib/product-facts";
 
 type ComparisonRow = {
   feature: string;
@@ -31,7 +31,7 @@ type ComparisonRow = {
   vizard: string;
 };
 
-const RELATIV_STARTING_PRICE = `From ${MONTHLY_USD_PRICES.creator_go}/mo`;
+const RELATIV_STARTING_PRICE = `From ${STARTING_PRICE}/mo`;
 
 const ROWS: ComparisonRow[] = [
   {
@@ -105,7 +105,7 @@ const ROWS: ComparisonRow[] = [
     vizard: "Yes",
   },
   {
-    feature: "Starting price (annual)",
+    feature: "Regular monthly price",
     icon: CircleDollarSign,
     relat: RELATIV_STARTING_PRICE,
     opus: "Check current pricing",
