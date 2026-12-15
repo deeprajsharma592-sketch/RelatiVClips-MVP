@@ -17,6 +17,7 @@ import {
   startSocialOAuth,
   fetchSocialAnalytics,
 } from "@/lib/socials";
+import { SOCIAL_AUTO_REFRESH_MS, type CalendarCache } from "@/lib/calendarCache";
 import { analyticsDisplay } from "@/lib/analyticsDisplay";
 import { InstagramIcon, YoutubeIcon } from "./SocialAccountsView";
 
@@ -34,39 +35,71 @@ function formatWatchTime(minutes: number | null | undefined): string {
 }
 
 export default function AnalyseView({
+  cache,
   onConnectAccount,
 }: {
+  cache?: CalendarCache;
   onConnectAccount?: () => void;
 }) {
   const [days, setDays] = useState<7 | 28 | 90>(7);
   const [platform, setPlatform] = useState<"all" | "youtube" | "instagram">("all");
-  const [data, setData] = useState<AnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initial = cache?.analytics.read(days, platform) ?? null;
+  const [data, setData] = useState<AnalyticsResponse | null>(initial);
+  const [loading, setLoading] = useState(!initial);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(() => cache?.analytics.updatedAt(days, platform) ?? null);
   const [error, setError] = useState<string | null>(null);
 
   const [connecting, setConnecting] = useState(false);
 
-  const [refresh, setRefresh] = useState(0);
+  const [refreshTick, setRefreshTick] = useState<{ count: number; force: boolean }>({ count: 0, force: false });
   useEffect(() => {
     let current = true;
-    fetchSocialAnalytics(days, platform)
+    const cached = cache?.analytics.read(days, platform);
+    if (cached) {
+      setData(cached);
+      setLastUpdated(cache?.analytics.updatedAt(days, platform) ?? Date.now());
+      setLoading(false);
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    const req = cache
+      ? cache.analytics.refresh(days, platform, refreshTick.force)
+      : fetchSocialAnalytics(days, platform, refreshTick.force);
+    req
       .then((result) => {
-        if (current) setData(result);
+        if (!current) return;
+        setData(result);
+        setLastUpdated(Date.now());
+        setError(null);
       })
       .catch((err) => {
         if (current) setError(err instanceof Error ? err.message : "Failed to load analytics.");
       })
       .finally(() => {
-        if (current) setLoading(false);
+        if (current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
     return () => { current = false; };
-  }, [days, platform, refresh]);
+  }, [cache, days, platform, refreshTick]);
 
-  const loadAnalytics = () => {
-    setData(null);
-    setLoading(true);
+  // Fixed-interval background refresh (every 60s while tab is visible).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setRefreshTick((prev) => ({ count: prev.count + 1, force: false }));
+      }
+    }, SOCIAL_AUTO_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const loadAnalytics = (force = true) => {
     setError(null);
-    setRefresh((value) => value + 1);
+    setRefreshing(true);
+    setRefreshTick((prev) => ({ count: prev.count + 1, force }));
   };
 
   const connectYouTube = async () => {
@@ -82,12 +115,10 @@ export default function AnalyseView({
   };
 
   const cycleDays = () => {
-    loadAnalytics();
     setDays((prev) => (prev === 7 ? 28 : prev === 28 ? 90 : 7));
   };
 
   const cyclePlatform = () => {
-    loadAnalytics();
     setPlatform((prev) =>
       prev === "all" ? "youtube" : prev === "youtube" ? "instagram" : "all"
     );
@@ -115,6 +146,11 @@ export default function AnalyseView({
           </h1>
           <p className="mt-1.5 max-w-xl text-xs leading-5 text-[#666E7D]">
             Track views and watch time across your connected channels.
+            {lastUpdated && (
+              <span className="ml-2 text-[11px] text-[#8A919E] tabular-nums">
+                Updated {new Date(lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Auto-refreshes every 60s
+              </span>
+            )}
           </p>
         </div>
 
@@ -145,17 +181,17 @@ export default function AnalyseView({
           </button>
           <button
             type="button"
-            onClick={loadAnalytics}
-            disabled={loading}
+            onClick={() => loadAnalytics(true)}
+            disabled={loading || refreshing}
             className="grid h-9 w-9 place-items-center rounded-md border border-[#141519]/12 bg-white text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:text-[#141519] cursor-pointer"
             title="Refresh analytics"
           >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            <RefreshCw size={14} className={loading || refreshing ? "animate-spin" : ""} />
           </button>
         </div>
       </div>
 
-      <YouTubeAutoUpload onConnect={onConnectAccount} />
+      <YouTubeAutoUpload cache={cache} onConnect={onConnectAccount} />
 
       {error && (
         <div className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">

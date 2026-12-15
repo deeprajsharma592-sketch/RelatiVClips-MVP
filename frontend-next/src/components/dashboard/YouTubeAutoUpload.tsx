@@ -9,19 +9,27 @@ import {
   fetchSocialAccounts, updateSocialAccount,
   type ConnectedAccount, type YouTubeUploadMode,
 } from "@/lib/socials";
+import type { CalendarCache } from "@/lib/calendarCache";
 
 type Props = {
+  cache?: CalendarCache;
   copyrightCheck?: boolean;
   onSaving?: (saving: boolean) => void;
   onConnect?: () => void;
 };
 
 // Both Analytics and the clip setup dialog read the same channel preference.
-export default function YouTubeAutoUpload({ onSaving, onConnect, copyrightCheck }: Props) {
+export default function YouTubeAutoUpload({ cache, onSaving, onConnect, copyrightCheck }: Props) {
   const { user } = useAuth();
   const owner = user?.id;
-  const [localMode, setLocalMode] = useState<YouTubeUploadMode>("off");
-  const [channel, setChannel] = useState<ConnectedAccount | null>();
+  const cachedAccounts = cache?.accounts.read();
+  const cachedYoutube = cachedAccounts
+    ? (cachedAccounts.accounts.find((a) => a.platform === "youtube") ?? null)
+    : undefined;
+  const [localMode, setLocalMode] = useState<YouTubeUploadMode>(() =>
+    cachedYoutube && owner ? browserMode(owner, cachedYoutube) : "off"
+  );
+  const [channel, setChannel] = useState<ConnectedAccount | null | undefined>(cachedYoutube);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -30,7 +38,8 @@ export default function YouTubeAutoUpload({ onSaving, onConnect, copyrightCheck 
   useEffect(() => {
     const id = ++request.current;
     let active = true;
-    fetchSocialAccounts().then(({ accounts }) => {
+    const load = cache ? cache.accounts.refresh() : fetchSocialAccounts();
+    load.then(({ accounts }) => {
       if (!active || id !== request.current) return;
       const account = accounts.find(a => a.platform === "youtube") ?? null;
       setChannel(account);
@@ -40,7 +49,7 @@ export default function YouTubeAutoUpload({ onSaving, onConnect, copyrightCheck 
       if (active && id === request.current) setError("Couldn’t load YouTube settings.");
     });
     return () => { active = false; };
-  }, [reload, owner]);
+  }, [cache, reload, owner]);
 
   // A channel may have been connected from the setup dialog in a separate tab.
   useEffect(() => {
@@ -71,6 +80,7 @@ export default function YouTubeAutoUpload({ onSaving, onConnect, copyrightCheck 
       });
       if (account.youtube_auto_upload !== next) throw new Error("YouTube settings changed. Refresh to check the current preference.");
       setChannel(account);
+      cache?.updateAccounts((list) => list.map((item) => (item.id === account.id ? account : item)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn’t save YouTube settings.");
     } finally {

@@ -27,7 +27,7 @@ import {
   publishScheduledPostNow,
   updateScheduledPost,
 } from "@/lib/socials";
-import type { CalendarCache } from "@/lib/calendarCache";
+import { SOCIAL_AUTO_REFRESH_MS, type CalendarCache } from "@/lib/calendarCache";
 import {
   POST_STATE_META,
   canRetry,
@@ -250,9 +250,9 @@ export default function CalendarView({
       if (!active) return;
       const current = cache.schedule.read()?.posts;
       const busy = current?.some(p => isActivelyPublishing(p));
-      if (busy || current?.some(p => p.status === "scheduled" || p.status === "queued") || failed) {
-        timer = window.setTimeout(refresh, busy || failed ? 4000 : 30000);
-      }
+      const pending = current?.some(p => p.status === "scheduled" || p.status === "queued");
+      const delay = busy || failed ? 4000 : pending ? 30000 : SOCIAL_AUTO_REFRESH_MS;
+      timer = window.setTimeout(refresh, delay);
     }
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };

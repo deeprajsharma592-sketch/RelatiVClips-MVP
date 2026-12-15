@@ -987,12 +987,12 @@ function DashboardContent() {
 
           {/* TAB 3: ANALYSE */}
           {activeTab === "analyse" && (
-            <AnalyseView onConnectAccount={() => setActiveTab("socials")} />
+            <AnalyseView cache={calendar} onConnectAccount={() => setActiveTab("socials")} />
           )}
 
           {/* TAB 4: SOCIAL ACCOUNTS & CROSS-PLATFORM PUBLISHER */}
           {activeTab === "socials" && (
-            <SocialAccountsView onOpenCalendar={() => setActiveTab("calendar")} />
+            <SocialAccountsView cache={calendar} onOpenCalendar={() => setActiveTab("calendar")} />
           )}
 
           {/* TAB 5: BRAND KIT (PRO GATED) */}

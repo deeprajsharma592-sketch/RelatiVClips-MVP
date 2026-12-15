@@ -24,6 +24,7 @@ import {
   startSocialOAuth,
   updateSocialAccount,
 } from "@/lib/socials";
+import { SOCIAL_AUTO_REFRESH_MS, type CalendarCache } from "@/lib/calendarCache";
 
 export function YoutubeIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -233,13 +234,16 @@ function connectionErrorMessage(reason: string) {
 }
 
 export default function SocialAccountsView({
+  cache,
   onOpenCalendar,
 }: {
+  cache?: CalendarCache;
   onOpenCalendar?: () => void;
 }) {
   const searchParams = useSearchParams();
   const oauthError = searchParams.get("oauth_error");
-  const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
+  const initialAccounts = cache?.accounts.read();
+  const [accounts, setAccounts] = useState<ConnectedAccount[]>(initialAccounts?.accounts ?? []);
   const [oauthAvailable, setOauthAvailable] = useState<{
     youtube: boolean;
     instagram: boolean;
@@ -247,13 +251,13 @@ export default function SocialAccountsView({
     linkedin: boolean;
     facebook: boolean;
   }>({
-    youtube: false,
-    instagram: false,
-    tiktok: false,
-    linkedin: false,
-    facebook: false,
+    youtube: Boolean(initialAccounts?.oauth_available.youtube),
+    instagram: Boolean(initialAccounts?.oauth_available.instagram),
+    tiktok: Boolean(initialAccounts?.oauth_available.tiktok),
+    linkedin: Boolean(initialAccounts?.oauth_available.linkedin),
+    facebook: Boolean(initialAccounts?.oauth_available.facebook),
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialAccounts);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -266,7 +270,8 @@ export default function SocialAccountsView({
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let current = true;
-    fetchSocialAccounts()
+    const req = cache ? cache.accounts.refresh() : fetchSocialAccounts();
+    req
       .then((res) => {
         if (!current) return;
         setAccounts(res.accounts);
@@ -286,7 +291,17 @@ export default function SocialAccountsView({
         if (current) setLoading(false);
       });
     return () => { current = false; };
-  }, [reload]);
+  }, [cache, reload]);
+
+  // Fixed-interval background refresh (every 60s while visible).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setReload((value) => value + 1);
+      }
+    }, SOCIAL_AUTO_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const connect = (platform: SocialPlatform, existing?: ConnectedAccount) => {
     if (platform === "youtube") {
@@ -335,7 +350,7 @@ export default function SocialAccountsView({
         access_token: accessTokenInput.trim(),
       });
       setModalPlatform(null);
-      setLoading(true);
+      cache?.analytics.clear();
       setReload((value) => value + 1);
     } catch (err) {
       setModalError(err instanceof Error ? err.message : "Connection failed.");
@@ -349,6 +364,7 @@ export default function SocialAccountsView({
     try {
       const res = await updateSocialAccount(acc.id, { auto_publish: !acc.auto_publish });
       setAccounts((prev) => prev.map((a) => (a.id === acc.id ? res.account : a)));
+      cache?.updateAccounts((prev) => prev.map((a) => (a.id === acc.id ? res.account : a)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update account.");
     } finally {
@@ -361,6 +377,7 @@ export default function SocialAccountsView({
     try {
       const res = await refreshSocialAccount(acc.id);
       setAccounts((prev) => prev.map((a) => (a.id === acc.id ? res.account : a)));
+      cache?.updateAccounts((prev) => prev.map((a) => (a.id === acc.id ? res.account : a)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not refresh account.");
     } finally {
@@ -373,6 +390,7 @@ export default function SocialAccountsView({
     try {
       await disconnectSocialAccount(acc.id);
       setAccounts((prev) => prev.filter((a) => a.id !== acc.id));
+      cache?.updateAccounts((prev) => prev.filter((a) => a.id !== acc.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not disconnect account.");
     } finally {

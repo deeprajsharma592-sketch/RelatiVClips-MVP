@@ -6,6 +6,8 @@ scheduling/publishing, and real YouTube/Instagram analytics retrieval.
 from __future__ import annotations
 
 import asyncio
+import copy
+import time
 import uuid
 import hmac
 import hashlib
@@ -59,6 +61,16 @@ router = APIRouter(prefix="/api/v1/socials", tags=["socials"])
 OAUTH_PLATFORMS = {"youtube", "instagram"}
 TOKEN_PLATFORMS = {"tiktok", "linkedin", "facebook"}
 LIVE_PLATFORMS = OAUTH_PLATFORMS | TOKEN_PLATFORMS
+
+# Short server-side cache so switching tabs or polling avoids repeated YouTube API round-trips.
+_ANALYTICS_CACHE_TTL_S = 60.0
+_ANALYTICS_CACHE_MAX = 256
+_analytics_cache: Dict[tuple, tuple[float, Dict[str, Any]]] = {}
+
+
+def _invalidate_user_analytics(user_id: str) -> None:
+    for key in [k for k in _analytics_cache if k[0] == user_id]:
+        _analytics_cache.pop(key, None)
 
 
 def _youtube_oauth_allowed(user: UserModel) -> bool:
@@ -940,6 +952,7 @@ async def configure_youtube_analytics(
 async def get_analytics(
     days: int = Query(default=7, ge=1, le=90),
     platform: str = Query(default="all"),
+    force: bool = Query(default=False),
     user: UserModel = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Dict[str, Any]:
@@ -960,6 +973,15 @@ async def get_analytics(
         }
 
     target_plat = platform.lower().strip()
+    account_sig = tuple(
+        (a.id, a.platform, a.platform_account_id, bool(a.access_token), a.updated_at.isoformat() if a.updated_at else "")
+        for a in accounts
+    )
+    cache_key = (user.id, int(days), target_plat, account_sig)
+    if force is not True:
+        cached = _analytics_cache.get(cache_key)
+        if cached and time.monotonic() - cached[0] < _ANALYTICS_CACHE_TTL_S:
+            return copy.deepcopy(cached[1])
     filtered = [
         a for a in accounts
         if target_plat == "all" or a.platform == target_plat
@@ -1030,7 +1052,7 @@ async def get_analytics(
     all_videos.sort(key=lambda v: v.get("published_at") or "", reverse=True)
     daily_series = sorted(daily_map.values(), key=lambda x: x["date"])
 
-    return {
+    payload = {
         "connected": True,
         "accounts": [_serialize_account(a) for a in accounts],
         "summary": {
@@ -1046,6 +1068,10 @@ async def get_analytics(
         "videos": all_videos[:20],
         "notes": notes,
     }
+    if len(_analytics_cache) >= _ANALYTICS_CACHE_MAX:
+        _analytics_cache.clear()
+    _analytics_cache[cache_key] = (time.monotonic(), copy.deepcopy(payload))
+    return payload
 
 
 async def _upsert_social_account(

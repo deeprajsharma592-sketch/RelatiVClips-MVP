@@ -249,10 +249,13 @@ export async function deleteScheduledPost(postId: string): Promise<void> {
 
 export async function fetchSocialAnalytics(
   days: number = 7,
-  platform: string = "all"
+  platform: string = "all",
+  force: boolean = false
 ): Promise<AnalyticsResponse> {
   const res = await fetch(
-    apiPath(`/api/v1/socials/analytics?days=${days}&platform=${encodeURIComponent(platform)}`),
+    apiPath(
+      `/api/v1/socials/analytics?days=${days}&platform=${encodeURIComponent(platform)}${force ? "&force=1" : ""}`
+    ),
     { credentials: "include" }
   );
   return parseJsonOrThrow<AnalyticsResponse>(res);

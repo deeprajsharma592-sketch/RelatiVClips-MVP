@@ -332,24 +332,12 @@ async def fetch_youtube_channel_info(
 
 
 async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]:
-    """Fetch real YouTube Analytics API v2 + YouTube Data API v3 metrics."""
+    """Fetch real YouTube Analytics API v2 + YouTube Data API v3 metrics concurrently."""
     token = await refresh_youtube_token(account) if account.access_token else None
     api_key = account.api_key
     channel_id = account.platform_account_id
     meta = dict(account.extra_metadata or {})
     uploads_playlist_id = meta.get("uploads_playlist_id")
-
-    # Refresh channel statistics & find uploads playlist if missing
-    channel_info: Dict[str, Any] = {}
-    try:
-        channel_info = await fetch_youtube_channel_info(
-            api_key=api_key,
-            access_token=token,
-            channel_identifier=channel_id or account.account_handle,
-        )
-        uploads_playlist_id = uploads_playlist_id or channel_info.get("uploads_playlist_id")
-    except Exception as exc:
-        logger.warning(f"[Analytics] Channel refresh failed: {exc}")
 
     headers: Dict[str, str] = {}
     auth_params: Dict[str, str] = {}
@@ -358,149 +346,161 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
     elif api_key:
         auth_params["key"] = api_key
 
-    # 1. Recent videos from uploads playlist (Data API v3, paginated up to 200)
-    videos: List[Dict[str, Any]] = []
-    if uploads_playlist_id and (token or api_key):
-        try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                video_ids: List[str] = []
-                next_page_token: Optional[str] = None
-                for _ in range(4):
-                    pl_params: Dict[str, str] = {
-                        **auth_params,
-                        "part": "contentDetails,snippet",
-                        "playlistId": uploads_playlist_id,
-                        "maxResults": "50",
-                    }
-                    if next_page_token:
-                        pl_params["pageToken"] = next_page_token
-                    pl_resp = await client.get(
-                        f"{YOUTUBE_DATA_BASE}/playlistItems",
-                        params=pl_params,
-                        headers=headers,
-                    )
-                    if pl_resp.status_code != 200:
-                        break
-                    pl_payload = pl_resp.json()
-                    pl_items = pl_payload.get("items") or []
-                    for it in pl_items:
-                        vid = (it.get("contentDetails") or {}).get("videoId")
-                        if vid:
-                            video_ids.append(vid)
-                    next_page_token = pl_payload.get("nextPageToken")
-                    if not next_page_token:
-                        break
-
-                for offset in range(0, len(video_ids), 50):
-                    batch = video_ids[offset : offset + 50]
-                    v_resp = await client.get(
-                        f"{YOUTUBE_DATA_BASE}/videos",
-                        params={
-                            **auth_params,
-                            "part": "snippet,statistics,contentDetails",
-                            "id": ",".join(batch),
-                        },
-                        headers=headers,
-                    )
-                    if v_resp.status_code != 200:
-                        break
-                    for v in v_resp.json().get("items") or []:
-                        sn = v.get("snippet") or {}
-                        st = v.get("statistics") or {}
-                        thumbs = sn.get("thumbnails") or {}
-                        thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
-                        videos.append({
-                            "id": v["id"],
-                            "platform": "youtube",
-                            "title": sn.get("title") or "Untitled",
-                            "published_at": sn.get("publishedAt"),
-                            "thumbnail_url": thumb,
-                            "views": int(st.get("viewCount") or 0),
-                            "likes": int(st.get("likeCount") or 0),
-                            "comments": int(st.get("commentCount") or 0),
-                            "url": f"https://www.youtube.com/watch?v={v['id']}",
-                        })
-        except Exception as exc:
-            logger.warning(f"[Analytics] YouTube videos fetch failed: {exc}")
-
-    # 2. YouTube Analytics API v2 (OAuth only — gives daily views, watch time, retention)
-    daily: List[Dict[str, Any]] = []
-    analytics_summary: Dict[str, Any] = {}
-    api_mode = "data_v3"
-    analytics_note: Optional[str] = None
-
     # YouTube reports use inclusive Pacific calendar dates.
     pacific = ZoneInfo("America/Los_Angeles")
     end_date = datetime.now(pacific).date()
     start_date = end_date - timedelta(days=max(1, days) - 1)
-    if token:
+
+    async def _fetch_channel() -> Dict[str, Any]:
         try:
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                rep_resp = await client.get(
-                    f"{YOUTUBE_ANALYTICS_BASE}/reports",
-                    params={
-                        "ids": "channel==MINE",
-                        "startDate": start_date.isoformat(),
-                        "endDate": end_date.isoformat(),
-                        "metrics": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments",
-                        "dimensions": "day",
-                        "sort": "day",
-                    },
-                    headers=headers,
-                )
-                if rep_resp.status_code == 200:
-                    data = rep_resp.json()
-                    rows = data.get("rows") or []
-                    total_views = 0
-                    total_watch_mins = 0.0
-                    retention_sum = 0.0
-                    retention_views = 0
-                    total_likes = 0
-                    total_comments = 0
-                    for r in rows:
-                        # [day, views, estimatedMinutesWatched, avgViewDur, avgViewPct, likes, comments]
-                        v_cnt = int(r[1] or 0)
-                        w_mins = float(r[2] or 0.0)
-                        ret_pct = float(r[4] or 0.0)
-                        lk = int(r[5] or 0)
-                        cm = int(r[6] or 0)
-                        daily.append({
-                            "date": r[0],
-                            "views": v_cnt,
-                            "watch_time_minutes": round(w_mins, 1),
-                            "retention_pct": round(ret_pct, 1),
-                        })
-                        total_views += v_cnt
-                        total_watch_mins += w_mins
-                        if r[4] is not None and v_cnt:
-                            retention_sum += ret_pct * v_cnt
-                            retention_views += v_cnt
-                        total_likes += lk
-                        total_comments += cm
-                    if daily:
-                        api_mode = "analytics_v2"
-                        if daily[-1]["date"] < end_date.isoformat():
-                            analytics_note = f"YouTube reports through {daily[-1]['date']} (Pacific time). Video totals can update sooner."
-                    else:
-                        analytics_note = "YouTube has not returned a daily report for this period yet."
-                    analytics_summary = {
-                        "views": total_views,
-                        "watch_time_minutes": round(total_watch_mins, 1),
-                        "avg_retention_pct": round(retention_sum / retention_views, 1) if retention_views else None,
-                        "likes": total_likes,
-                        "comments": total_comments,
-                    }
-                else:
-                    analytics_note = (
-                        "Watch time and retention are unavailable. Check your YouTube connection."
-                    )
+            return await fetch_youtube_channel_info(
+                api_key=api_key,
+                access_token=token,
+                channel_identifier=channel_id or account.account_handle,
+            )
         except Exception as exc:
-            analytics_note = "YouTube daily reports are temporarily unavailable."
+            logger.warning(f"[Analytics] Channel refresh failed: {exc}")
+            return {}
+
+    async def _fetch_videos(client: httpx.AsyncClient, playlist_id: Optional[str]) -> List[Dict[str, Any]]:
+        if not playlist_id or not (token or api_key):
+            return []
+        try:
+            # The UI shows up to 12 recent uploads; one page of 50 avoids 4x sequential round-trips.
+            pl_resp = await client.get(
+                f"{YOUTUBE_DATA_BASE}/playlistItems",
+                params={
+                    **auth_params,
+                    "part": "contentDetails",
+                    "playlistId": playlist_id,
+                    "maxResults": "50",
+                },
+                headers=headers,
+            )
+            if pl_resp.status_code != 200:
+                return []
+            video_ids = [
+                vid
+                for it in (pl_resp.json().get("items") or [])
+                if (vid := (it.get("contentDetails") or {}).get("videoId"))
+            ]
+            if not video_ids:
+                return []
+            v_resp = await client.get(
+                f"{YOUTUBE_DATA_BASE}/videos",
+                params={
+                    **auth_params,
+                    "part": "snippet,statistics,contentDetails",
+                    "id": ",".join(video_ids[:50]),
+                },
+                headers=headers,
+            )
+            if v_resp.status_code != 200:
+                return []
+            items_out: List[Dict[str, Any]] = []
+            for v in v_resp.json().get("items") or []:
+                sn = v.get("snippet") or {}
+                st = v.get("statistics") or {}
+                thumbs = sn.get("thumbnails") or {}
+                thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
+                items_out.append({
+                    "id": v["id"],
+                    "platform": "youtube",
+                    "title": sn.get("title") or "Untitled",
+                    "published_at": sn.get("publishedAt"),
+                    "thumbnail_url": thumb,
+                    "views": int(st.get("viewCount") or 0),
+                    "likes": int(st.get("likeCount") or 0),
+                    "comments": int(st.get("commentCount") or 0),
+                    "url": f"https://www.youtube.com/watch?v={v['id']}",
+                })
+            return items_out
+        except Exception as exc:
+            logger.warning(f"[Analytics] YouTube videos fetch failed: {exc}")
+            return []
+
+    async def _fetch_report(client: httpx.AsyncClient) -> tuple[List[Dict[str, Any]], Dict[str, Any], str, Optional[str]]:
+        if not token:
+            return [], {}, "data_v3", "Reconnect YouTube through Google to see watch time and audience retention."
+        daily_out: List[Dict[str, Any]] = []
+        summary_out: Dict[str, Any] = {}
+        mode = "data_v3"
+        note: Optional[str] = None
+        try:
+            rep_resp = await client.get(
+                f"{YOUTUBE_ANALYTICS_BASE}/reports",
+                params={
+                    "ids": "channel==MINE",
+                    "startDate": start_date.isoformat(),
+                    "endDate": end_date.isoformat(),
+                    "metrics": "views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments",
+                    "dimensions": "day",
+                    "sort": "day",
+                },
+                headers=headers,
+            )
+            if rep_resp.status_code == 200:
+                data = rep_resp.json()
+                rows = data.get("rows") or []
+                total_views = 0
+                total_watch_mins = 0.0
+                retention_sum = 0.0
+                retention_views = 0
+                total_likes = 0
+                total_comments = 0
+                for r in rows:
+                    v_cnt = int(r[1] or 0)
+                    w_mins = float(r[2] or 0.0)
+                    ret_pct = float(r[4] or 0.0)
+                    lk = int(r[5] or 0)
+                    cm = int(r[6] or 0)
+                    daily_out.append({
+                        "date": r[0],
+                        "views": v_cnt,
+                        "watch_time_minutes": round(w_mins, 1),
+                        "retention_pct": round(ret_pct, 1),
+                    })
+                    total_views += v_cnt
+                    total_watch_mins += w_mins
+                    if r[4] is not None and v_cnt:
+                        retention_sum += ret_pct * v_cnt
+                        retention_views += v_cnt
+                    total_likes += lk
+                    total_comments += cm
+                if daily_out:
+                    mode = "analytics_v2"
+                    if daily_out[-1]["date"] < end_date.isoformat():
+                        note = f"YouTube reports through {daily_out[-1]['date']} (Pacific time). Video totals can update sooner."
+                else:
+                    note = "YouTube has not returned a daily report for this period yet."
+                summary_out = {
+                    "views": total_views,
+                    "watch_time_minutes": round(total_watch_mins, 1),
+                    "avg_retention_pct": round(retention_sum / retention_views, 1) if retention_views else None,
+                    "likes": total_likes,
+                    "comments": total_comments,
+                }
+            else:
+                note = "Watch time and retention are unavailable. Check your YouTube connection."
+        except Exception as exc:
+            note = "YouTube daily reports are temporarily unavailable."
             logger.warning(f"[Analytics] YouTube Analytics v2 error: {exc}")
-    else:
-        analytics_note = (
-            "Reconnect YouTube through Google to see watch time and audience retention."
-        )
+        return daily_out, summary_out, mode, note
+
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        if uploads_playlist_id:
+            channel_info, videos, (daily, analytics_summary, api_mode, analytics_note) = await asyncio.gather(
+                _fetch_channel(),
+                _fetch_videos(client, uploads_playlist_id),
+                _fetch_report(client),
+            )
+        else:
+            channel_info, (daily, analytics_summary, api_mode, analytics_note) = await asyncio.gather(
+                _fetch_channel(),
+                _fetch_report(client),
+            )
+            uploads_playlist_id = channel_info.get("uploads_playlist_id")
+            videos = await _fetch_videos(client, uploads_playlist_id)
 
     recent_videos = []
     for video in videos:

@@ -1,10 +1,11 @@
 import { expect, it, vi } from "vitest";
 import { createCalendarCache } from "./calendarCache";
-import { fetchScheduledPosts, fetchSocialAccounts } from "./socials";
+import { fetchScheduledPosts, fetchSocialAccounts, fetchSocialAnalytics } from "./socials";
 
 vi.mock("./socials", () => ({
   fetchScheduledPosts: vi.fn(),
   fetchSocialAccounts: vi.fn(),
+  fetchSocialAnalytics: vi.fn(),
 }));
 
 const empty = { success: true, posts: [] };
@@ -12,12 +13,17 @@ const empty = { success: true, posts: [] };
 it("shares pending requests and shows posts while accounts are still loading", async () => {
   vi.mocked(fetchSocialAccounts).mockReturnValueOnce(new Promise(() => {}));
   vi.mocked(fetchScheduledPosts).mockResolvedValueOnce(empty);
+  vi.mocked(fetchSocialAnalytics).mockResolvedValueOnce({
+    connected: true, accounts: [], summary: null, daily: [], videos: [], notes: [],
+  });
   const cache = createCalendarCache();
   cache.preload();
   await cache.schedule.refresh();
   expect(fetchScheduledPosts).toHaveBeenCalledTimes(1);
+  expect(fetchSocialAnalytics).toHaveBeenCalledWith(7, "all", false);
   expect(cache.schedule.read()).toBe(empty);
   expect(cache.accounts.read()).toBeUndefined();
+  expect(cache.analytics.read(7, "all")?.connected).toBe(true);
   expect(createCalendarCache().schedule.read()).toBeUndefined();
 });
 
