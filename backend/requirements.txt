@@ -8,9 +8,9 @@ sqlalchemy[asyncio]
 psycopg2-binary==2.9.9
 librosa==0.10.1
 # librosa.core.intervals imports pkg_resources at attribute-access time on
-# python:3.12-slim, which no longer ships setuptools by default. Without this,
-# the audio_energy signal provider silently degrades on every premium job.
-setuptools>=70.0
+# python:3.12-slim, which no longer ships setuptools. setuptools >=81 removed
+# the bundled pkg_resources module, so hold at the last release that ships it.
+setuptools<81
 opencv-python-headless==4.9.0.80
 ultralytics==8.3.0
 apscheduler==3.10.4
