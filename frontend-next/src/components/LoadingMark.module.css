@@ -1,0 +1,58 @@
+.mark {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mark {
+    animation: breathe 2.6s ease-in-out 1.25s infinite;
+  }
+
+  .tile {
+    transform-origin: center;
+    animation: arrive 460ms cubic-bezier(.18,.85,.26,1.22) backwards;
+  }
+
+  .left, .right {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: join 510ms cubic-bezier(.36,.24,.22,1) 60ms backwards;
+  }
+
+  .left { --side: -1; }
+  .right { --side: 1; }
+
+  .play {
+    /* The triangle's visual center sits left of its bounding box center. */
+    transform-origin: 50% 50%;
+    animation: spinIn 650ms cubic-bezier(.37,.35,.22,1) 320ms backwards;
+  }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: scale(.65); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes join {
+  0% {
+    opacity: 0;
+    transform: translate(calc(var(--side) * 56px), calc(var(--side) * -20px)) rotate(calc(var(--side) * 18deg));
+  }
+  38% { opacity: 1; }
+  72% { transform: translateX(calc(var(--side) * -2px)); }
+  100% { transform: none; }
+}
+
+@keyframes spinIn {
+  from { opacity: 0; transform: translateY(-18px) rotate(-320deg) scale(.52); }
+  15% { opacity: 1; }
+  67% { transform: translateY(1px) rotate(9deg) scale(1.15); }
+  84% { transform: rotate(-3deg) scale(.96); }
+  to { transform: none; }
+}
+
+@keyframes breathe {
+  50% { transform: scale(.965); }
+}

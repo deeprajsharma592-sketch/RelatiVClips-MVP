@@ -1,4 +1,5 @@
 """Build the Split Frame SVGs from the approved paths and outlined lettering."""
+import json
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent
@@ -38,6 +39,11 @@ def write(paths, body, width=120):
 
 
 def main():
+    # Keep the independently animated loader paths identical to the static icon.
+    paths = {"left": LEFT, "right": RIGHT, "play": PLAY}
+    (PUBLIC.parent / "src/components/brand-paths.json").write_text(
+        json.dumps(paths, indent=2) + "\n"
+    )
     lettering = (OUT / "lettering.svg").read_text().split(">", 1)[1].split("</svg>")[0]
     write([OUT / "relativ-mark.svg", PUBLIC / "brand/relativ-mark.svg",
            PUBLIC / "relativ-mark.svg"], mark())

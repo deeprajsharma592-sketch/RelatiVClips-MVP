@@ -136,6 +136,8 @@ Notes:
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
+  Dashboard and admin loaders use `LoadingMark.tsx` with generated `brand-paths.json`.
+  Keep reduced motion static and never delay navigation for the animation.
   Use `BrandLogo.tsx` for responsive website sizing. Keep fixed-size icon exports at their native dimensions.
   The combined logo uses a 438 × 120 viewBox. Regenerate with
   `python3 brand/build_logos.py` then `node brand/build_icons.cjs` (see `brand/README.md`).

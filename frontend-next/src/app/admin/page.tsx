@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
+import LoadingMark from "@/components/LoadingMark";
 import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, BriefcaseBusiness, Clock3, Command, Cpu, FileText, Film, Fingerprint, Gauge, KeyRound, Layers3, LockKeyhole, LogOut, Mail, MessageSquareQuote, RefreshCw, Send, ShieldCheck, ThumbsUp, Users, WalletCards, XCircle, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { AdminApiError, fetchAdminOverview, fetchAdminPasskeyStatus, fetchAdminRecords, loginWithAdminPasskey, registerAdminPasskey, requestAdmin2faChallenge, sendSmtpTest, startAdminRecovery, verifyAdmin2faChallenge, type AdminCollection, type AdminOverview, type AdminRecords } from "@/lib/admin";
@@ -454,7 +455,7 @@ function RecordsView({ collection }: { collection: AdminCollection }) {
     <div className={styles.recordsIntro}><div><p className={styles.eyebrow}>Platform records</p><h1>{definition?.label}</h1><p>Search and inspect records available to founder accounts.</p></div><div className={styles.recordCount}>{number(records?.total || 0)} <span>records</span></div></div>
     <div className={styles.recordsToolbar}><label className={styles.searchBox}><span className={styles.searchGlyph}>⌕</span><input aria-label={`Search ${definition?.label}`} placeholder={`Search ${definition?.label?.toLowerCase()}…`} value={query} onChange={(event) => setQuery(event.target.value)} /><kbd>⌘ K</kbd></label><span className={styles.refreshHint}><RefreshCw size={13} /> Search updates as you type</span></div>
     <div className={styles.recordsTableWrap}>
-      {busy ? <div className={styles.recordsLoading}><span className={styles.loadingMark} aria-hidden="true" />Loading records…</div> : error ? <div className={styles.recordsLoading}>{error}</div> : rows.length ? <table className={styles.recordsTable}><thead><tr>{columns.map((column) => <th key={column}>{column.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id || row.task_id || row.clip_id || `${page}-${index}`)}>{columns.map((column) => {
+      {busy ? <div className={styles.recordsLoading}><LoadingMark size={42} />Loading records…</div> : error ? <div className={styles.recordsLoading}>{error}</div> : rows.length ? <table className={styles.recordsTable}><thead><tr>{columns.map((column) => <th key={column}>{column.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id || row.task_id || row.clip_id || `${page}-${index}`)}>{columns.map((column) => {
         const value = row[column];
         const text = typeof value === "boolean" ? (value ? "Yes" : "No") : value == null || value === "" ? "—" : String(value);
         return <td key={column} title={text}>{text}</td>;
@@ -606,7 +607,7 @@ export default function AdminPage() {
     setAccessError("");
   }
 
-  if (loading) return <main className={styles.loadingShell}><span className={styles.loadingMark} aria-hidden="true" /><p>Securing the control room…</p></main>;
+  if (loading) return <main className={styles.loadingShell}><LoadingMark size={42} /><p>Securing the control room…</p></main>;
   if (!data) {
     if (signedOut) return <main className={styles.denied}><div className={styles.deniedMark}><ShieldCheck size={23} /></div><p className={styles.eyebrow}>Access restricted</p><h1>This account can’t enter the control room.</h1><p>{accessError || "Only verified authorized accounts are permitted."}</p><button className={styles.primaryButton} onClick={signOut}>Sign out and switch account <ArrowUpRight size={17} /></button></main>;
     return <SignIn statusMessage={accessError} initialNeeds2fa={needs2fa} onSignedIn={async () => { await load(true); }} />;
