@@ -30,11 +30,14 @@ import {
 import { SOCIAL_AUTO_REFRESH_MS, type CalendarCache } from "@/lib/calendarCache";
 import {
   POST_STATE_META,
+  buildHeldCalendarItems,
   canRetry,
   isActivelyPublishing,
   needsClipReview,
   postState,
   summarizeDay,
+  type ClipCopyrightCheck,
+  type HeldClipCalendarItem,
 } from "@/lib/calendarPostState";
 import { PlatformMark } from "./SocialAccountsView";
 
@@ -70,6 +73,8 @@ export interface CalendarClipOption {
   description?: string;
   hashtags?: string;
   thumb?: string;
+  createdAt?: number;
+  copyrightCheck?: ClipCopyrightCheck | null;
 }
 
 export interface PendingScheduleClip extends CalendarClipOption {
@@ -435,10 +440,50 @@ export default function CalendarView({
     return new Date(y, m - 1, d);
   }, [selectedDayKey]);
 
+  const heldByDay = useMemo(() => {
+    const map = new Map<string, HeldClipCalendarItem[]>();
+    for (const item of buildHeldCalendarItems(availableClips, posts)) {
+      const key = toLocalDateInput(new Date(item.createdAt));
+      const arr = map.get(key) || [];
+      arr.push(item);
+      map.set(key, arr);
+    }
+    return map;
+  }, [availableClips, posts]);
+
   const selectedDayPosts = useMemo(
     () => (selectedDayKey ? postsByDay.get(selectedDayKey) || EMPTY_POSTS : EMPTY_POSTS),
     [selectedDayKey, postsByDay],
   );
+
+  const selectedDayHeld = useMemo(
+    () => (selectedDayKey ? heldByDay.get(selectedDayKey) || [] : []),
+    [selectedDayKey, heldByDay],
+  );
+
+  const openManualUploadForClip = (clipId: string | null | undefined, fallback?: { title?: string; caption?: string; hashtags?: string | null }) => {
+    const clip = clipId ? availableClips.find((c) => c.id === clipId) : undefined;
+    const soon = nextSlot();
+    setScheduleDate(toLocalDateInput(soon));
+    setScheduleTime(soon.toTimeString().slice(0, 5));
+    setPrivacyStatus("private");
+    setModalError(null);
+    if (allowed.some((a) => a.platform === "youtube")) {
+      setTargetPlatforms(["youtube"]);
+    }
+    if (clip) {
+      selectClip(clip);
+    } else {
+      setSelectedClipId(clipId || "");
+      setVideoUrl("");
+      setTitle(fallback?.title || "");
+      setCaption(fallback?.caption || "");
+      setHashtags(fallback?.hashtags || "");
+    }
+    setSelectedDayKey(null);
+    setActivePost(null);
+    setIsScheduleOpen(true);
+  };
 
   const retrySinglePost = async (post: ScheduledPost) => {
     setPostError("");
@@ -669,16 +714,19 @@ export default function CalendarView({
             const isToday = day.toDateString() === today.toDateString();
             const key = toLocalDateInput(day);
             const dayPosts = postsByDay.get(key) || [];
+            const dayHeld = heldByDay.get(key) || [];
+            const totalItems = dayPosts.length + dayHeld.length;
             const isSelected = selectedDayKey === key;
-            const summary = dayPosts.length > 0 ? summarizeDay(dayPosts) : null;
+            const summary = totalItems > 0 ? summarizeDay(dayPosts, Date.now(), dayHeld.length) : null;
             const visiblePosts = dayPosts.slice(0, 2);
-            const overflowCount = dayPosts.length - visiblePosts.length;
+            const visibleHeld = visiblePosts.length < 2 ? dayHeld.slice(0, 2 - visiblePosts.length) : [];
+            const overflowCount = totalItems - visiblePosts.length - visibleHeld.length;
             return (
               <div
                 key={key}
                 role="button"
                 tabIndex={0}
-                aria-label={`${day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${dayPosts.length} ${dayPosts.length === 1 ? "upload" : "uploads"}`}
+                aria-label={`${day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${totalItems} ${totalItems === 1 ? "upload" : "uploads"}`}
                 onClick={() => {
                   if (placing) {
                     openScheduleModal(day);
@@ -722,6 +770,15 @@ export default function CalendarView({
                           {summary.failed}
                         </span>
                       )}
+                      {summary.held > 0 && (
+                        <span
+                          className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-900"
+                          title={`${summary.held} held for copyright review`}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                          {summary.held}
+                        </span>
+                      )}
                       {summary.waiting > 0 && (
                         <span
                           className="hidden @min-[700px]:inline-flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-800"
@@ -740,14 +797,14 @@ export default function CalendarView({
                           {summary.published}
                         </span>
                       )}
-                      {dayPosts.length > 0 && summary.failed === 0 && summary.waiting === 0 && summary.published === 0 && (
-                        <span className="text-[#666E7D]">{dayPosts.length}</span>
+                      {totalItems > 0 && summary.failed === 0 && summary.held === 0 && summary.waiting === 0 && summary.published === 0 && (
+                        <span className="text-[#666E7D]">{totalItems}</span>
                       )}
                     </div>
                   )}
                 </div>
 
-                {dayPosts.length > 0 && (
+                {totalItems > 0 && (
                   <div className="mt-1.5 space-y-1">
                     {visiblePosts.map((post) => {
                       const timeStr = new Date(post.scheduled_at).toLocaleTimeString([], {
@@ -767,7 +824,9 @@ export default function CalendarView({
                               ? "border-[#2546D8] ring-2 ring-[#2546D8]/40 animate-pulse"
                               : state === "failed"
                                 ? "border-rose-600/25 bg-rose-50/60"
-                                : "border-[#141519]/10"
+                                : state === "held"
+                                  ? "border-amber-600/25 bg-amber-50/70"
+                                  : "border-[#141519]/10"
                           }`}
                         >
                           <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${meta.dot}`} />
@@ -776,6 +835,17 @@ export default function CalendarView({
                         </div>
                       );
                     })}
+                    {visibleHeld.map((item) => (
+                      <div
+                        key={`held-${item.id}`}
+                        title={`${item.title} · Held for copyright review`}
+                        className="flex h-5 @min-[700px]:h-6 w-full items-center gap-1.5 rounded border border-amber-600/25 bg-amber-50/70 px-1.5 text-left text-[10px] font-medium text-[#141519]"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full shrink-0 bg-amber-500" />
+                        <span className="truncate flex-1 font-medium">{item.title}</span>
+                        <span className="hidden @min-[700px]:inline text-[9px] whitespace-nowrap text-amber-800 shrink-0">Held</span>
+                      </div>
+                    ))}
                     {overflowCount > 0 && (
                       <div className="px-1 text-[10px] font-semibold text-[#2546D8] tabular-nums">
                         +{overflowCount} more
@@ -813,9 +883,12 @@ export default function CalendarView({
                   })}
                 </h2>
                 <p className="mt-0.5 text-xs text-[#666E7D] tabular-nums">
-                  {selectedDayPosts.length === 0
+                  {selectedDayPosts.length + selectedDayHeld.length === 0
                     ? "No uploads scheduled for this date."
-                    : `${selectedDayPosts.length} ${selectedDayPosts.length === 1 ? "upload" : "uploads"}`}
+                    : [
+                        selectedDayPosts.length > 0 && `${selectedDayPosts.length} ${selectedDayPosts.length === 1 ? "upload" : "uploads"}`,
+                        selectedDayHeld.length > 0 && `${selectedDayHeld.length} held for copyright review`,
+                      ].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -860,7 +933,7 @@ export default function CalendarView({
             )}
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-              {selectedDayPosts.length === 0 ? (
+              {selectedDayPosts.length === 0 && selectedDayHeld.length === 0 ? (
                 <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#141519]/15 bg-white px-6 py-12 text-center">
                   <p className="text-sm font-medium text-[#141519]">Nothing scheduled on this day</p>
                   <p className="mt-1 text-xs text-[#666E7D]">
@@ -922,10 +995,10 @@ export default function CalendarView({
                             <h3 className="mt-2 text-sm font-semibold text-[#141519] leading-snug">
                               {post.title}
                             </h3>
-                            {post.error_message && (state === "failed" || state === "waiting" || state === "partial") && (
+                            {post.error_message && (state === "failed" || state === "waiting" || state === "partial" || state === "held") && (
                               <div
                                 className={`mt-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-relaxed ${
-                                  state === "waiting"
+                                  state === "waiting" || state === "held"
                                     ? "border-amber-600/20 bg-amber-50 text-amber-900"
                                     : "border-rose-600/20 bg-rose-50 text-rose-800"
                                 }`}
@@ -937,6 +1010,18 @@ export default function CalendarView({
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1.5">
+                            {state === "held" && (
+                              <button
+                                type="button"
+                                onClick={() => openManualUploadForClip(post.clip_id, {
+                                  title: post.title, caption: post.caption, hashtags: post.hashtags,
+                                })}
+                                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#141519] px-2.5 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
+                              >
+                                <Send size={12} />
+                                <span>Upload manually</span>
+                              </button>
+                            )}
                             {ytUrl && (
                               <a
                                 href={ytUrl}
@@ -975,6 +1060,54 @@ export default function CalendarView({
                       </div>
                     );
                   })}
+                  {selectedDayHeld.map((item) => (
+                    <div
+                      key={`held-card-${item.id}`}
+                      className="rounded-lg border border-amber-600/25 bg-white p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${POST_STATE_META.held.badge}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${POST_STATE_META.held.dot}`} />
+                              {item.reported ? "Copyright claim reported" : "Held · Copyright review"}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded border border-[#141519]/10 bg-[#FAF8F3] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5260]">
+                              <PlatformMark platform="youtube" compact />
+                              <span>YouTube</span>
+                            </span>
+                          </div>
+                          <h3 className="mt-2 text-sm font-semibold text-[#141519] leading-snug">
+                            {item.title}
+                          </h3>
+                          <div className="mt-2 flex items-start gap-2 rounded-md border border-amber-600/20 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">
+                            <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                            <div>
+                              <p className="font-semibold">Automatic YouTube upload was held:</p>
+                              <ul className="mt-0.5 list-disc pl-4 space-y-0.5">
+                                {item.reasons.map((reason) => (
+                                  <li key={reason}>{reason}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openManualUploadForClip(item.id, { title: item.title })}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#141519] px-3 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+                          >
+                            <Send size={12} />
+                            <span>Upload manually</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

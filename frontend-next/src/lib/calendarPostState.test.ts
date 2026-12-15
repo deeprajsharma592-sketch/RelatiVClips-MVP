@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScheduledPost } from "./socials";
-import { canRetry, isActivelyPublishing, needsClipReview, postState, summarizeDay } from "./calendarPostState";
+import { buildHeldCalendarItems, canRetry, isActivelyPublishing, needsClipReview, postState, summarizeDay } from "./calendarPostState";
 
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 
@@ -34,5 +34,34 @@ describe("calendar post state", () => {
       post({ status: "queued", scheduled_at: "2026-12-16T08:10:00Z" }),
     ], NOW);
     expect(counts).toMatchObject({ failed: 2, published: 1, waiting: 1, scheduled: 0 });
+  });
+});
+
+
+describe("held copyright clips on calendar", () => {
+  it("surfaces held vault clips not already on the calendar and flags held cancelled posts", () => {
+    const heldCancelled = post({
+      id: "c1", clip_id: "clip-cancelled", status: "cancelled",
+      error_message: "Automatic upload held. Review this clip in Clip Vault.",
+    });
+    expect(postState(heldCancelled, NOW)).toBe("held");
+
+    const items = buildHeldCalendarItems([
+      {
+        id: "clip-held", title: "Held Clip", createdAt: NOW,
+        copyrightCheck: { risk: "uncertain", hold: true, shortened: true, reference_count: 0, measured_seconds: 58.5, reasons: ["Music detected."] },
+      },
+      {
+        id: "clip-cancelled", title: "Already Shown", createdAt: NOW,
+        copyrightCheck: { risk: "high", hold: true, shortened: false, reference_count: 0, measured_seconds: 30, reasons: ["Claimed."] },
+      },
+      {
+        id: "clip-clean", title: "Clean Clip", createdAt: NOW,
+        copyrightCheck: { risk: "lower", hold: false, shortened: false, reference_count: 0, measured_seconds: 62, reasons: ["Owned."] },
+      },
+    ], [heldCancelled]);
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: "clip-held", reasons: ["Music detected."] });
   });
 });

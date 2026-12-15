@@ -1068,6 +1068,8 @@ function DashboardContent() {
                   title: cleanClipTitle(c, idx),
                   videoUrl: getClipCloudUrl(c) || c.download_url || "",
                   thumb: c.thumbnail_url || (c.clip_id ? apiPath(`/thumbnail/${c.clip_id}`) : ""),
+                  createdAt: p.createdAt,
+                  copyrightCheck: c.copyright_check ?? null,
                 }))
               )}
             />
