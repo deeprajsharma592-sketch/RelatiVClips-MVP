@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 import logging
+import subprocess
+import tempfile
 
 from ..taste.icl import Moment  # canonical type — defined in taste/icl.py
 from .transcript_fetcher import (
@@ -696,6 +698,8 @@ def detect_moments(
     log: Optional[Callable] = None,
     precomputed_audio_path: Optional[str] = None,
     max_source_duration_s: Optional[int] = None,
+    source_window: Optional[Tuple[int, int]] = None,
+    source_percent: Optional[Tuple[int, int]] = None,
 ) -> Tuple[List[Moment], dict]:
     """
     Detect candidate moments for the LLM. Returns (moments, info).
@@ -789,18 +793,44 @@ def detect_moments(
     info["source"] = "audio"
     info["audio_path"] = audio_path
     info.pop("auth_error", None)
-    if max_source_duration_s:
-        from .ingestion import get_video_duration
-        duration = get_video_duration(str(audio_path))
-        if duration > max_source_duration_s:
-            if not precomputed_audio_path:
-                Path(audio_path).unlink(missing_ok=True)
-            raise RuntimeError(f"SOURCE_TOO_LONG: this plan accepts up to {max_source_duration_s // 60} minutes.")
-    # Try transcribing audio with Whisper so we have words for captions and moments
+    # The full audio remains available for absolute-time rendering. Whisper
+    # only needs the selected samples, with timestamps restored afterwards.
+    window = source_window
+    try:
+        if max_source_duration_s or window or source_percent:
+            from .ingestion import get_video_duration
+            from .source_window import resolve_percent
+            duration = get_video_duration(str(audio_path))
+            if source_percent:
+                window = resolve_percent(source_percent, duration)
+            if window and not 0 <= window[0] < min(window[1], duration):
+                raise ValueError("Selected timestamps exceed the video duration.")
+            selected = window[1] - window[0] if window else duration
+            if max_source_duration_s and selected > max_source_duration_s:
+                raise RuntimeError(f"SOURCE_TOO_LONG: Select up to {max_source_duration_s // 60} minutes.")
+    except Exception:
+        if not precomputed_audio_path:
+            Path(audio_path).unlink(missing_ok=True)
+        raise
+
     whisper_tr = None
     try:
         from .transcript_fetcher import _try_whisper_transcript
-        whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
+        if window:
+            from ..utils.config import FFMPEG_PATH
+            from .source_window import restore_source_times
+            with tempfile.TemporaryDirectory(dir=Path(audio_path).parent) as tmp:
+                excerpt = str(Path(tmp) / "selection.wav")
+                subprocess.run([
+                    FFMPEG_PATH, "-nostdin", "-v", "error", "-ss", str(window[0]),
+                    "-i", str(audio_path), "-t", str(selected), "-vn",
+                    "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", excerpt,
+                ], check=True, capture_output=True, timeout=180)
+                relative = _try_whisper_transcript(excerpt, task_id, log)
+                if relative:
+                    whisper_tr = restore_source_times(relative, window[0], duration)
+        else:
+            whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
         if whisper_tr and whisper_tr.get("segments"):
             info["transcript"] = whisper_tr
             info["source"] = "whisper"

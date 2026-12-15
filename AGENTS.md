@@ -156,7 +156,8 @@ Notes:
   `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
 - **YouTube range limits:** For exact timestamps, check end minus start before
   reserving credits and again during processing. Keep absolute timestamps for
-  clip selection. Deploy API and rendering workers together for range changes.
+  clip selection. The Whisper fallback trims audio before transcription and restores
+  source timestamps on segments and words. Deploy API and rendering workers together for range changes.
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.

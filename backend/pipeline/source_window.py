@@ -34,6 +34,21 @@ def parse_window(request: dict) -> tuple[int, int] | None:
     return start, end
 
 
+def restore_source_times(transcript, offset, duration):
+    """Convert excerpt timestamps back to absolute seconds without mutating cached data."""
+    def shift(item):
+        result = {**item, "start": item["start"] + offset, "end": item["end"] + offset}
+        if isinstance(item.get("words"), list):
+            result["words"] = [shift(word) for word in item["words"]]
+        return result
+
+    restored = {**transcript, "duration_s": duration}
+    for key in ("segments", "words", "sentences"):
+        if isinstance(transcript.get(key), list):
+            restored[key] = [shift(item) for item in transcript[key]]
+    return restored
+
+
 def focus_source(moments, info, window):
     """Restrict both the shortlist and the full-transcript selection path."""
     start, end = window

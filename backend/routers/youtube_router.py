@@ -633,6 +633,8 @@ async def run_youtube_orchestrator(
             source=url,
             task_id=task_id,
             max_source_duration_s=max_source_duration_s,
+            source_window=(creative_options or {}).get("source_window"),
+            source_percent=(creative_options or {}).get("source_percent"),
             log=lambda m: callback(m, step=1, sub_progress=0.5),
         )
 

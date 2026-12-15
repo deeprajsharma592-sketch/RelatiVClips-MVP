@@ -265,3 +265,60 @@ def test_small_whisper_tail_overrun_is_clamped(tmp_path, transport):
     transcript = transcription.transcribe(str(path), "tail-task")
     assert transcript["duration_s"] == 10.0
     assert transcript["segments"][0]["end"] == 10.0
+
+
+@pytest.mark.asyncio
+async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypatch, tmp_path):
+    import shutil
+    from pathlib import Path
+    from backend.routers import youtube_router
+    from backend.utils.config import FFMPEG_PATH
+
+    if not shutil.which(FFMPEG_PATH):
+        pytest.skip("Requires FFmpeg")
+    # Sparse 1:19:04 recording with a marker at the selected start, 27:50.
+    path = make_wav(tmp_path, frames=1)
+    with path.open("r+b") as audio:
+        size = 4744 * 32000
+        audio.truncate(44 + size)
+        audio.seek(4)
+        audio.write((size + 36).to_bytes(4, "little"))
+        audio.seek(40)
+        audio.write(size.to_bytes(4, "little"))
+        audio.seek(44 + 1670 * 32000)
+        audio.write(bytes([1, 2]))
+
+    captured = []
+    def transcribe(filename, task_id, log):
+        with wave.open(filename, "rb") as excerpt:
+            captured.append((Path(filename), excerpt.getnframes(), excerpt.readframes(1)))
+        return {"duration_s": 1694, "segments": [
+            {"start": 2, "end": 10, "text": "hello", "words": [
+                {"start": 2, "end": 3, "word": "hello"}]},
+        ]}
+
+    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
+    monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", transcribe)
+    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: 4744)
+    monkeypatch.setattr(youtube_router.task_store, "update_task", Mock())
+    monkeypatch.setattr(youtube_router, "_run_moment_pipeline", lambda **kwargs: kwargs)
+    result = await youtube_router.run_youtube_orchestrator(
+        "test", "https://youtu.be/abcdefghijk", Mock(), max_source_duration_s=3600,
+        creative_options={"source_window": [1670, 3364]}, requested_clip_count=2,
+    )
+    [(filename, frames, marker)] = captured
+    assert frames == 1694 * 16000 and marker == bytes([1, 2])
+    assert not filename.exists()
+    segment = result["info"]["transcript"]["segments"][0]
+    assert segment["start"] == 1672 and segment["words"][0]["end"] == 1673
+    assert result["video_duration_s"] == 4744
+    assert all(1670 <= m.start < m.end <= 3364 for m in result["moments"])
+
+
+def test_whisper_rejects_long_selection_before_transcribing(monkeypatch, tmp_path):
+    path = make_wav(tmp_path)
+    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: 4744)
+    with pytest.raises(RuntimeError, match="SOURCE_TOO_LONG"):
+        moment_detector.detect_moments("source", "task", precomputed_audio_path=str(path),
+                                       max_source_duration_s=3600, source_window=(100, 3701))
+    assert path.exists()
