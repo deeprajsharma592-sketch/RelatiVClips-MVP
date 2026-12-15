@@ -5,17 +5,13 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowRight,
   Mail,
-  CheckCircle2,
   AlertCircle,
   Copy,
   Check,
   MapPin,
-  Loader2,
 } from "lucide-react";
 import {
   supportDraft,
-  SupportDeliveryError,
-  submitSupportMessage,
   SUPPORT_EMAIL as VERIFIED_EMAIL,
   SUPPORT_GMAIL_URL,
 } from "@/lib/supportContact";
@@ -33,9 +29,8 @@ export default function ContactPage() {
     }
   });
   const [message, setMessage] = useState("");
-  const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
-  const [showDraft, setShowDraft] = useState(false);
+  const [draftUrl, setDraftUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -50,10 +45,10 @@ export default function ContactPage() {
   }, []);
 
   const handleSubmit = useCallback(
-    async (e?: React.FormEvent) => {
+    (e?: React.FormEvent) => {
       if (e) e.preventDefault();
+      setError(null);
 
-      setShowDraft(false);
       const trimmedEmail = email.trim();
       const trimmedSubject = subject.trim();
       const trimmedMessage = message.trim();
@@ -67,32 +62,31 @@ export default function ContactPage() {
         return;
       }
 
-      setError(null);
-      setSending(true);
+      const url = supportDraft({
+        email: trimmedEmail,
+        subject: trimmedSubject,
+        message: trimmedMessage,
+      });
+      setDraftUrl(url);
+      setSent(true);
 
-      try {
-        await submitSupportMessage({
-          email: trimmedEmail,
-          subject: trimmedSubject,
-          message: trimmedMessage,
-        });
-        setSent(true);
-        setEmail("");
-        setSubject("");
-        setMessage("");
-      } catch (err) {
-        setShowDraft(err instanceof SupportDeliveryError);
-        const msg =
-          err instanceof Error
-            ? err.message
-            : `Could not send message. Please try again later or reach us directly at ${VERIFIED_EMAIL}.`;
-        setError(msg);
-      } finally {
-        setSending(false);
-      }
+      // Open Gmail synchronously inside the submit gesture so the browser
+      // allows the window. If a blocker stops it, the ready state below still
+      // offers a direct link.
+      const popup = window.open(url, "_blank");
+      if (popup) popup.opener = null;
     },
     [email, subject, message]
   );
+
+  const resetForm = () => {
+    setSent(false);
+    setDraftUrl(null);
+    setError(null);
+    setEmail("");
+    setSubject("");
+    setMessage("");
+  };
 
   return (
     <div className="relative min-h-[calc(100vh-80px)] bg-[#F6F3EC] text-[#141519] overflow-hidden selection:bg-[#2546D8]/20 selection:text-[#141519]">
@@ -207,7 +201,7 @@ export default function ContactPage() {
                     Send a message
                   </h2>
                   <p className="text-sm text-zinc-500 dark:text-[#9CA3AF] mt-1 font-sans">
-                    Fill out the fields below and our team will get back to you directly.
+                    Fill out the fields below and we’ll open a pre-written email in Gmail for you to send.
                   </p>
                 </div>
 
@@ -215,30 +209,44 @@ export default function ContactPage() {
                 <AnimatePresence mode="wait">
                   {sent ? (
                     <motion.div
-                      key="sent-state"
+                      key="draft-state"
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
                       className="py-10 text-center space-y-4"
                     >
-                      <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.15)]">
-                        <CheckCircle2 className="w-7 h-7" />
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-400/30 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(99,102,241,0.15)]">
+                        <Mail className="w-7 h-7" />
                       </div>
                       <h3 className="text-xl font-bold text-zinc-900 dark:text-white font-sans">
-                        Message received
+                        Gmail draft ready
                       </h3>
                       <p className="text-sm text-zinc-600 dark:text-[#9CA3AF] max-w-md mx-auto leading-relaxed">
-                        We received your message. We’ll reply to the email address you provided.
+                        Your message to{" "}
+                        <span className="font-medium text-zinc-900 dark:text-white">{VERIFIED_EMAIL}</span>{" "}
+                        is prefilled in Gmail. Press <strong>Send</strong> there and we’ll get back to you.
                       </p>
-                      <div className="pt-4">
+                      <div className="pt-4 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                        <a
+                          href={draftUrl ?? SUPPORT_GMAIL_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#141519] px-6 py-2.5 text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8]"
+                        >
+                          <Mail className="w-4 h-4" />
+                          Open Gmail
+                        </a>
                         <button
                           type="button"
-                          onClick={() => setSent(false)}
+                          onClick={resetForm}
                           className="px-6 py-2.5 rounded-full bg-zinc-100 dark:bg-white/[0.06] border border-black/[0.1] dark:border-white/[0.1] text-sm text-zinc-900 dark:text-white hover:bg-zinc-200 dark:hover:bg-white/[0.12] transition-colors cursor-pointer"
                         >
-                          Send another message
+                          Write another message
                         </button>
                       </div>
+                      <p className="text-xs text-zinc-500 dark:text-[#9CA3AF]">
+                        Nothing is sent until you press Send in Gmail.
+                      </p>
                     </motion.div>
                   ) : (
                     <motion.form
@@ -258,14 +266,6 @@ export default function ContactPage() {
                           <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
                           <div className="text-sm text-red-800 dark:text-red-200 leading-relaxed">
                             {error}
-                            {showDraft && (
-                              <a href={supportDraft({ email, subject, message })}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="mt-2 block font-semibold underline underline-offset-4">
-                                Open Gmail draft
-                              </a>
-                            )}
                           </div>
                         </motion.div>
                       )}
@@ -285,7 +285,6 @@ export default function ContactPage() {
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="you@example.com"
-                          disabled={sending}
                           autoComplete="email"
                           className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                         />
@@ -306,7 +305,6 @@ export default function ContactPage() {
                           value={subject}
                           onChange={(e) => setSubject(e.target.value)}
                           placeholder="What would you like to discuss?"
-                          disabled={sending}
                           className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
                         />
                       </div>
@@ -326,7 +324,6 @@ export default function ContactPage() {
                           value={message}
                           onChange={(e) => setMessage(e.target.value)}
                           placeholder="Tell us a little about your question or project..."
-                          disabled={sending}
                           className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all resize-none disabled:opacity-50"
                         />
                       </div>
@@ -335,30 +332,14 @@ export default function ContactPage() {
                       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
                         <button
                           type="submit"
-                          disabled={sending}
-                          className="w-full sm:w-auto px-8 py-3.5 bg-[#141519] text-[#FAF8F3] font-semibold rounded-full hover:bg-[#2546D8] transition-all flex items-center justify-center gap-2 text-sm shadow-md active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                          className="w-full sm:w-auto px-8 py-3.5 bg-[#141519] text-[#FAF8F3] font-semibold rounded-full hover:bg-[#2546D8] transition-all flex items-center justify-center gap-2 text-sm shadow-md active:scale-[0.98] cursor-pointer"
                         >
-                          {sending ? (
-                            <>
-                              <Loader2 className="w-4 h-4 animate-spin text-white dark:text-black" />
-                              <span>Sending message...</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>Send message</span>
-                              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-                            </>
-                          )}
+                          <span>Send message</span>
+                          <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
                         </button>
-
-                        <a
-                          href={supportDraft({ email, subject, message })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[#141519]/15 bg-white px-5 py-3 text-sm font-medium text-[#141519] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] sm:w-auto"
-                        >
-                          Send via Gmail
-                        </a>
+                        <p className="text-xs text-zinc-500 dark:text-[#9CA3AF]">
+                          Opens Gmail with your message prefilled. Nothing sends until you press Send there.
+                        </p>
                       </div>
                     </motion.form>
                   )}
