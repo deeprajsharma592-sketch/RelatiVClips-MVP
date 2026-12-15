@@ -1,0 +1,30 @@
+[Unit]
+Description=RelatiV optional LOQ overflow worker
+After=network-online.target
+ConditionPathExists=%h/.config/relativ/overflow.env
+
+[Service]
+Type=simple
+WorkingDirectory=%h/relativ server
+EnvironmentFile=%h/.config/relativ/overflow.env
+Environment=APP_ENV=production PYTHONUNBUFFERED=1
+Environment="PATH=%h/relativ server/venv/bin:%h/node22/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="LD_LIBRARY_PATH=%h/relativ server/.runtime/cuda12/nvidia/cublas/lib:%h/relativ server/.runtime/cuda12/nvidia/cudnn/lib:%h/relativ server/.runtime/cuda12/nvidia/cuda_nvrtc/lib"
+ExecStart="%h/relativ server/venv/bin/python" -m backend.overflow
+Restart=on-failure
+RestartSec=20
+KillMode=mixed
+TimeoutStopSec=infinity
+Nice=10
+CPUQuota=400%
+MemoryHigh=5G
+MemoryMax=6G
+PrivateTmp=true
+CPUWeight=20
+IOWeight=20
+UMask=0077
+NoNewPrivileges=true
+LimitCORE=0
+
+[Install]
+WantedBy=default.target
