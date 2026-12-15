@@ -7,6 +7,7 @@ export const metadata: Metadata = {
 };
 
 import HeroStudio from "@/components/HeroStudio";
+import { CreativeNote } from "@/components/Handwriting";
 import StudioShowcase from "@/components/StudioShowcase";
 import HowItHelps from "@/components/HowItHelps";
 import WhoCanUse from "@/components/WhoCanUse";
@@ -35,6 +36,8 @@ export default function HomePage() {
       <HeroStudio />
 
       <StudioShowcase />
+
+      <CreativeNote />
 
       <RelatiVInAction />
 

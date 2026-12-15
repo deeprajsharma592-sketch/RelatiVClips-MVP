@@ -138,6 +138,11 @@ Notes:
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
   The combined logo uses a 710 × 206 viewBox with the R taller than the lettering.
 
+- **Handwriting:** Homepage and footer lettering uses the SVG paths in
+  `frontend-next/public/handwriting/ink.svg` via `Handwriting.tsx`. The pre-FAQ
+  link targets `/dashboard` and the footer targets the hero input `#clip-source`.
+  The motto, “Clip Now” and “Thanks for scrolling” use Geist alongside animated ink.
+  Keep reduced motion support.
 - **Footer:** Public navigation lives in `frontend-next/src/components/Footer.tsx`.
   The clipping guide uses `/learning-center`. Keep policy links and contact in the lower row.
 - **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,

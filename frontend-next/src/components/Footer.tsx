@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import Link from "next/link";
+import { MadeInBengaluru, ScrollSignoff } from "./Handwriting";
 import { usePathname } from "next/navigation";
 import { Rewind } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
@@ -206,6 +207,7 @@ export default function Footer() {
   return (
     <footer id="site-footer" className="relative z-[1] bg-[#141519] px-5 text-sm leading-relaxed text-[#bfc2cb] sm:px-10 [&_a:hover]:text-[#ffcc00] [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:outline-offset-4 [&_button:focus-visible]:outline-white">
       <div className="mx-auto max-w-7xl pt-8 sm:pt-12">
+        {pathname === "/" && <ScrollSignoff />}
         <ClipTimeline />
         <div className="grid gap-8 py-8 lg:grid-cols-[1fr_2fr] lg:py-10">
           <div>
@@ -228,7 +230,10 @@ export default function Footer() {
           </nav>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/10 py-5 text-[13px]">
-          <p>© RelatiV by 80 Galaxy Media</p>
+          <p className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            © RelatiV by 80 Galaxy Media
+            <MadeInBengaluru />
+          </p>
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>

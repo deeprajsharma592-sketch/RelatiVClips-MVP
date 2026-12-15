@@ -1,0 +1,214 @@
+.media {
+  width: clamp(14rem, 23vw, 18rem);
+  flex-shrink: 0;
+  color: #141519;
+  transform: rotate(-4deg);
+}
+
+.signoff, .clip {
+  margin-inline: auto;
+  outline-offset: 5px;
+}
+
+.signoff { display: block; }
+
+.clip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(.75rem, 2vw, 1.75rem);
+  width: fit-content;
+  margin-top: clamp(3rem, 6vw, 5rem);
+  color: #141519;
+  border-radius: .75rem;
+}
+
+.clipTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: .32em;
+  font: 650 clamp(2.25rem, 4.8vw, 3.5rem)/1.08 var(--font-display);
+  letter-spacing: -.055em;
+  white-space: nowrap;
+}
+
+.names {
+  display: grid;
+  width: 2.8em;
+  aspect-ratio: 138 / 120;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  padding: 1rem 1.65rem;
+  border-radius: 999px;
+  background: #141519;
+  color: white;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.clip:is(:hover, :focus-visible) .button { background: #2546d8; }
+.clip:focus-visible { outline: 2px solid #2546d8; }
+
+@media (max-width: 680px) {
+  .clip { position: relative; flex-direction: column; gap: 1.25rem; }
+  .clipTitle { font-size: min(10.5vw, 2.75rem); }
+  .clip .cue {
+    position: absolute;
+    right: -8%;
+    bottom: 3.75rem;
+    width: 3rem;
+    rotate: 126deg;
+  }
+}
+
+.cue {
+  width: clamp(4rem, 7vw, 6rem);
+  fill: none;
+  stroke: #2546d8;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.clip svg, .signoff svg { overflow: visible; }
+
+.name {
+  grid-area: 1 / 1;
+  width: 100%;
+  opacity: 0;
+  background: radial-gradient(ellipse, color-mix(in srgb, currentColor 12%, transparent), transparent 70%);
+  animation: roll 12s linear infinite;
+}
+
+/* Keep the ink unfiltered while each name is readable. */
+@keyframes roll {
+  0% { opacity: 0; transform: translateY(24%); filter: blur(5px); animation-timing-function: ease-out; }
+  1.6%, 19% { opacity: 1; transform: none; filter: none; }
+  19% { animation-timing-function: ease-in; }
+  20.6%, 100% { opacity: 0; transform: translateY(-24%); filter: blur(5px); }
+}
+
+.clip:is(:hover, :focus-visible) .cue { stroke: #141519; }
+
+.note {
+  width: min(88%, 980px);
+  container-type: inline-size;
+  margin: clamp(-54px, -4vw, -24px) auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #141519;
+}
+
+.motto {
+  width: 40%;
+  padding-block: .5em;
+  font: 650 4.35cqw/1.08 var(--font-display);
+  letter-spacing: -.055em;
+  text-align: center;
+}
+
+.motto span {
+  position: relative;
+  display: block;
+  width: fit-content;
+  margin: .3em auto 0;
+  font-size: 1.16em;
+  letter-spacing: -.055em;
+  color: #2546d8;
+}
+
+.pen {
+  position: absolute;
+  width: 118%;
+  height: 163%;
+  left: -9%;
+  top: -27%;
+  pointer-events: none;
+}
+
+.pen, .connector {
+  fill: none;
+  stroke: #e32c24;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.connector { width: 12%; transform: translateY(18%); }
+.content { width: 45%; transform: rotate(2deg); }
+.highlight { stroke: #ffdb42; stroke-width: 37; }
+
+.signoff {
+  width: min(100%, 34rem);
+  text-align: center;
+  margin-block: .5rem 3rem;
+  color: #faf8f3;
+}
+
+.thanks {
+  display: block;
+  color: #faf8f3;
+  font: 650 clamp(1.625rem, 8.2vw, 3.375rem)/1.1 var(--font-display);
+  letter-spacing: -.055em;
+}
+
+.signoff svg {
+  width: 78%;
+  margin: 1rem auto 0;
+}
+.try { color: #ffcc00; }
+.try path {
+  fill: none;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  stroke-linecap: round;
+  stroke-width: 4;
+}
+
+.signoff:is(:hover, :focus-visible, :active) path { stroke-dashoffset: 0; }
+
+@media (max-width: 720px) {
+  .note { flex-direction: column; gap: 1.5rem; position: relative; }
+  .motto { width: 100%; font-size: min(9.6cqw, 42px); }
+  .connector { position: absolute; width: min(14%, 54px); top: 42%; right: max(-1%, 50% - 218px); transform: rotate(106deg); }
+  .content { width: min(100%, 410px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .note[data-revealed] path {
+    stroke-dasharray: 1;
+    animation: draw .28s ease-out .25s both;
+  }
+  .note .pen path:first-child { animation-duration: .55s; }
+  .note .pen path:last-child { animation-delay: .76s; }
+  .note .connector path { animation-delay: 1s; animation-duration: .4s; }
+  .note .highlight { animation-delay: 1.35s; }
+
+  .button { transition: background-color .2s; }
+  .cue { transition: transform .24s ease-out; }
+  .clip:is(:hover, :focus-visible) .cue { transform: translate(6px, -3px); }
+  .try path { transition: stroke-dashoffset .32s ease-out; }
+  .try use { transform-box: fill-box; transform-origin: center; }
+  .signoff:where(:hover, :focus-visible, :active) .try use {
+    animation: hop .52s cubic-bezier(.22,.8,.3,1);
+  }
+  .signoff .try use:nth-child(2) { animation-delay: 50ms; }
+  .signoff .try use:nth-child(3) { animation-delay: 105ms; }
+  .signoff .try use:nth-child(4) { animation-delay: 160ms; }
+}
+
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes hop {
+  36% { transform: translateY(-12px) rotate(-4deg) scale(1.05); filter: blur(0) drop-shadow(0 0 7px #ffcc0066); }
+  72% { transform: translateY(2px) rotate(1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .name { animation: none; }
+  .name:first-child { opacity: 1; }
+}
