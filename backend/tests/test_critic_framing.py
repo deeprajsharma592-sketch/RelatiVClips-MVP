@@ -1,0 +1,75 @@
+from backend.pipeline.critic import deterministic_qa, run_critic_loop
+from backend.pipeline.render_integrity import RenderIntegrity
+
+OK_RENDER = RenderIntegrity(True)
+
+
+def test_blurred_filler_framing_triggers_a_reframe():
+    decision = deterministic_qa({"framing_qa": {"fallback_pct": 72.0, "status": "fail"}})
+    assert decision is not None and decision.action == "reframe"
+    assert any("blurred filler" in reason for reason in decision.reasons)
+    assert decision.reframe_params["force_reframe"] is True
+
+
+def test_two_people_collapsed_into_one_panel_asks_for_stacking():
+    decision = deterministic_qa({"framing_qa": {"fallback_pct": 35.0, "faces_detected": 2}})
+    assert decision is not None
+    assert decision.reframe_params["layout_mode"] == "conversation"
+    # The secondary track must not be dropped when the fix is to stack it.
+    assert "drop_secondary_track" not in decision.reframe_params
+    assert any("collapsed into one panel" in reason for reason in decision.reasons)
+
+
+def test_faces_outside_the_crop_trigger_a_reframe():
+    qa = {"has_detected_faces": True, "faces_detected": 1, "face_inside_crop_pct": 18.0}
+    decision = deterministic_qa({"framing_qa": qa})
+    assert decision is not None
+    assert any("outside the crop" in reason for reason in decision.reasons)
+
+
+def test_clean_framing_passes_the_free_checks():
+    qa = {"status": "pass", "fallback_pct": 0.0, "faces_detected": 1,
+          "has_detected_faces": True, "face_inside_crop_pct": 97.0}
+    assert deterministic_qa({"framing_qa": qa}) is None
+
+
+def test_blurred_render_is_rerendered_even_with_paid_critic_off():
+    renders = []
+    messages = []
+
+    def render(**_kwargs):
+        renders.append(1)
+        qa = {"fallback_pct": 65.0} if len(renders) == 1 else {"fallback_pct": 0.0}
+        return {"file_path": f"r{len(renders)}.mp4", "framing_qa": qa}
+
+    result = run_critic_loop(
+        "src", {"start": 0, "end": 40}, 1, "v", "t",
+        render_fn=render,
+        progress_callback=messages.append,
+        integrity_fn=lambda _path: OK_RENDER,
+        enabled=False,
+        max_loops=2,
+    )
+
+    assert result is not None and result["file_path"] == "r2.mp4"
+    assert len(renders) == 2
+    assert any("Framing mishap" in m and "blurred filler" in m for m in messages)
+
+
+def test_render_that_stays_blurred_is_not_published():
+    messages = []
+
+    def render(**_kwargs):
+        return {"file_path": "r.mp4", "framing_qa": {"fallback_pct": 80.0}}
+
+    result = run_critic_loop(
+        "src", {"start": 0, "end": 40}, 1, "v", "t",
+        render_fn=render,
+        progress_callback=messages.append,
+        integrity_fn=lambda _path: OK_RENDER,
+        enabled=False,
+        max_loops=1,
+    )
+
+    assert result is None
+    assert any("still wrong" in m for m in messages)

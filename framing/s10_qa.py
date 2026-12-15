@@ -335,6 +335,12 @@ def generate_qa_report(
 
     qa_artifact = {
         "status": status,
+        # Face/layout facts the critic and the Vault need to judge this clip
+        # without re-detecting anything: who was on screen, for how long, and
+        # how much of the clip fell back to the shrunk-video/blurred-filler look.
+        "faces_detected": len(identities),
+        "has_detected_faces": has_detected_faces,
+        "sustained_face_s": round(longest_face_s, 2),
         "panel_similarity_ssim": max((f["panel_similarity_ssim"] for f in plan_frames if "panel_similarity_ssim" in f), default=None),
         "twin_panel_detected": any(f.get("twin_panel_detected", False) for f in plan_frames),
         "stack_collapsed_reason": sorted({f["stack_collapsed_reason"] for f in plan_frames if f.get("stack_collapsed_reason")}),

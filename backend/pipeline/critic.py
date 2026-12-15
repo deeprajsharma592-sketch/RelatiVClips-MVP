@@ -2,8 +2,10 @@
 from dataclasses import dataclass, field, asdict
 import json
 import math
+import os
 import tempfile
 from pathlib import Path
+from typing import Optional
 import engine_config
 
 ACTIONS = {"approve", "reframe", "re_edit", "re_cut", "reject"}
@@ -31,13 +33,56 @@ class CriticDecision:
         return asdict(self)
 
 
-def critique_clip(clip, rendered=None, *, client=None):
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, "") or default)
+    except ValueError:
+        return default
+
+
+def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
+    """Free framing checks that must run even when paid review is switched off.
+
+    These are the defects that are provable from the framing stage's own
+    measurements: duplicate panels, the shrunk-video/blurred-filler look, a
+    two-person conversation collapsed into one panel, and tracked faces left
+    outside the crop. Returns a reframe decision, or None when the render is
+    sound.
+    """
     context = {**clip, **(rendered or {})}
     qa = context.get("framing_qa") or {}
     metrics = {**(qa.get("metrics") or {}), **qa}
     issues = []
     if metrics.get("twin_panel_detected"):
         issues.append("Duplicate person in stacked panels")
+
+    try:
+        fallback_pct = float(metrics.get("fallback_pct") or metrics.get("M10_unnecessary_fallback_pct") or 0)
+    except (TypeError, ValueError):
+        fallback_pct = 0.0
+    try:
+        faces = int(metrics.get("faces_detected") or 0)
+    except (TypeError, ValueError):
+        faces = 0
+    has_faces = bool(metrics.get("has_detected_faces", faces > 0))
+    try:
+        raw_inside = metrics.get("face_inside_crop_pct", metrics.get("M1b_face_inside_crop_pct"))
+        inside = None if raw_inside is None else float(raw_inside)
+    except (TypeError, ValueError):
+        inside = None
+
+    blur_max_pct = _env_float("RENDER_BLUR_FALLBACK_MAX_PCT", 40.0)
+    faces_min_inside_pct = _env_float("RENDER_FACES_MIN_INSIDE_PCT", 60.0)
+
+    if str(metrics.get("status") or "").lower() == "fail":
+        issues.append("Framing QA failed")
+    if fallback_pct >= blur_max_pct:
+        issues.append(f"{fallback_pct:.0f}% of frames shrink the video into blurred filler")
+    if faces >= 2 and fallback_pct >= 20.0:
+        issues.append(f"{faces} people on screen collapsed into one panel instead of stacking")
+    if has_faces and inside is not None and inside < faces_min_inside_pct:
+        issues.append(f"Tracked faces sit outside the crop ({inside:.0f}% of frames inside)")
+
     try:
         if float(metrics.get("panel_similarity_ssim") or 0) >= .92:
             issues.append("Panels show near-identical imagery")
@@ -45,9 +90,28 @@ def critique_clip(clip, rendered=None, *, client=None):
             issues.append("Face/forehead clipping exceeds 5 percent")
     except (TypeError, ValueError):
         pass
-    if issues:
-        return CriticDecision("reframe", 25, reasons=issues, visual_issues=issues,
-                              reframe_params={"force_reframe": True, "drop_secondary_track": True, "layout_mode": "portrait"})
+
+    if not issues:
+        return None
+
+    # Dropping the secondary track fixes a duplicate panel; when two people are
+    # collapsed into one panel the opposite is needed, so only ask for it when
+    # duplication is the actual defect.
+    collapsed = faces >= 2 and fallback_pct >= 20.0 and not metrics.get("twin_panel_detected")
+    params = {
+        "force_reframe": True,
+        "layout_mode": "conversation" if collapsed else "portrait",
+    }
+    if not collapsed:
+        params["drop_secondary_track"] = True
+    return CriticDecision("reframe", 25, reasons=issues, visual_issues=issues, reframe_params=params)
+
+
+def critique_clip(clip, rendered=None, *, client=None):
+    hard = deterministic_qa(clip, rendered)
+    if hard is not None:
+        return hard
+    context = {**clip, **(rendered or {})}
     config = engine_config.llm_config("critic")
     if client is None and (not config.configured or engine_config.env_bool("EDIT_MOCK")):
         return CriticDecision(warnings=["Critic LLM unavailable; deterministic QA only"])
@@ -69,6 +133,8 @@ def critique_clip(clip, rendered=None, *, client=None):
             metadata = {key: context.get(key) for key in ("start", "end", "transcript", "story_plan", "story_notes", "content_type", "niche", "edl", "framing_qa")}
             content.insert(0, {"type": "text", "text": json.dumps(metadata, default=str)})
             instruction = ('Review visual framing and story/edit quality: twin panels, clipped faces, black/frozen frames, '
+                           'a shrunk video with blurred filler where the speaker(s) should fill the frame or be stacked, '
+                           'a two-person conversation collapsed into one panel, people missing from the crop, '
                            'subtitle/UI collisions, dead space, first 0-2s hook, clean cuts, payoff and EDL pacing. '
                            'Never infer motion/audio defects from stills alone. Return JSON with action '
                            '(approve|reframe|re_edit|re_cut|reject), score (0-100), reasons, visual_issues, narrative_issues, '
@@ -85,11 +151,15 @@ def critique_clip(clip, rendered=None, *, client=None):
 
 
 def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_callback=None,
-                    *, render_fn=None, critique_fn=None, max_loops=None, enabled=None):
+                    *, render_fn=None, critique_fn=None, max_loops=None, enabled=None,
+                    integrity_fn=None):
+    from .render_integrity import check_render
+
     if render_fn is None:
         from .renderer import render_clip
         render_fn = render_clip
     critique_fn = critique_fn or critique_clip
+    check_integrity = check_render if integrity_fn is None else integrity_fn
     enabled = engine_config.env_bool("CRITIC_ENABLED", True) if enabled is None else enabled
     loops = max(0, min(5, engine_config.env_int("CRITIC_MAX_LOOPS", 2) if max_loops is None else max_loops))
     history = []
@@ -108,6 +178,49 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         if not out:
             return None
         clip.update(out)
+
+        # Deterministic decode probe: a damaged packet, black gap or freeze is
+        # invisible to six sampled stills, so it is checked before any paid
+        # review and before a broken clip can reach the Vault.
+        try:
+            integrity = check_integrity(out.get("file_path"))
+        except Exception as exc:  # fail open, never block on the probe itself
+            integrity = None
+            if progress_callback:
+                progress_callback(f"Render check skipped ({type(exc).__name__})")
+        if integrity is not None and not integrity.ok:
+            if progress_callback:
+                progress_callback(f"Mishap: {integrity.summary()} — looking into it and re-rendering now")
+            if attempt < loops:
+                if attempt >= 1:
+                    # A second retry rebuilds the framed source so a
+                    # deterministic encoder defect is not reproduced.
+                    clip.pop("framed_video_path", None)
+                    clip["force_reframe"] = True
+                continue
+            if progress_callback:
+                progress_callback("Clip still damaged after a re-render — not publishing this clip.")
+            return None
+        integrity_report = integrity.to_dict() if integrity is not None else {}
+
+        # Free framing checks run even when the paid visual review is off: a
+        # blurred-filler or collapsed-panel render must not reach the Vault.
+        hard = deterministic_qa(clip, out)
+        if hard is not None:
+            if progress_callback:
+                progress_callback(
+                    f"Framing mishap: {hard.reasons[0]} — re-rendering with the corrected layout"
+                )
+            if attempt < loops:
+                clip.update({k: v for k, v in hard.reframe_params.items() if k in {
+                    "layout_mode", "context_position", "drop_secondary_track"}})
+                clip.pop("framed_video_path", None)
+                clip["force_reframe"] = True
+                continue
+            if progress_callback:
+                progress_callback("Framing is still wrong after a re-render — not publishing this clip.")
+            return None
+
         if not enabled:
             return out
         decision = critique_fn(clip, out)
@@ -116,9 +229,16 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         history.append(decision.to_dict())
         report = {**decision.to_dict(), "history": history, "rerenders": attempt}
         if decision.action == "reject":
+            if progress_callback:
+                reason = decision.reasons[0] if decision.reasons else "visual review failed"
+                progress_callback(f"Visual review rejected this clip ({reason}) — not publishing it.")
             return None
         if decision.action == "approve":
-            return {**clip, **out, "critic_report": report, "start": clip["start"], "end": clip["end"]}
+            return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
+                    "start": clip["start"], "end": clip["end"]}
+        if progress_callback:
+            reason = (decision.reasons or decision.visual_issues or [decision.action])[0]
+            progress_callback(f"Visual review: {reason} — fixing this clip and re-rendering")
         if attempt >= loops:
             # Never publish an unresolved safety defect or a known broken story.
             return None
