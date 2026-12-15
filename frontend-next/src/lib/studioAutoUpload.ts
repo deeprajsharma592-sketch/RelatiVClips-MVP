@@ -42,10 +42,10 @@ export function setBrowserMode(owner: string, channel: ConnectedAccount, visibil
 }
 
 // Only arm a newly submitted Studio task. Opening an old project never grants permission.
-export function armStudioUpload(owner: string, task: string) {
+export function armStudioUpload(owner: string, task: string, checkRequired = false) {
   try {
     const pref = read(owner);
-    if (pref) localStorage.setItem(key(owner) + ":pending", JSON.stringify({ task, grant: pref.grant }));
+    if (pref) localStorage.setItem(key(owner) + ":pending", JSON.stringify({ task, grant: pref.grant, checkRequired }));
   } catch { /* Storage restrictions must not block generation. */ }
 }
 
@@ -68,7 +68,17 @@ export async function finishStudioUpload(owner: string, task: string, ids: strin
     if (!clips.length) throw new Error("No saved clips");
     const { posts } = await fetchScheduledPosts();
     let sent = 0;
+    let held = 0;
     for (const clip of clips) {
+      const report = clip.copyright_check;
+      if ((job.checkRequired || report) && (
+        report?.hold !== false || report.reported || report.risk !== "lower"
+        || report.channel_id !== pref.channel || !report.measured_seconds
+        || report.measured_seconds !== clip.duration_s
+      )) {
+        held++;
+        continue;
+      }
       const id = clip.clip_id!;
       if (posts.some(p => p.clip_id === id && p.platforms.includes("youtube") && p.status !== "cancelled")) continue;
       const url = getClipCloudUrl(clip) || await getDirectMediaUrl(id);
@@ -109,7 +119,7 @@ export async function finishStudioUpload(owner: string, task: string, ids: strin
       if (!["queued", "publishing", "published"].includes(post.status)) throw new Error("Upload failed");
       sent++;
     }
-    notice(`${sent} of ${wanted.length} clips submitted to YouTube. Check Calendar for post status.`);
+    notice(`${sent} of ${wanted.length} clips submitted to YouTube. ${held ? `${held} held for rights review in Clip Vault.` : "Check Calendar for post status."}`);
   };
   try {
     if (navigator.locks) await navigator.locks.request(pending, run);

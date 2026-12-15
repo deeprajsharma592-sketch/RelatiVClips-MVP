@@ -265,3 +265,29 @@ def test_auto_upload_requires_matching_authenticated_channel(calendar):
         set_auto_upload(calendar, "private")
     assert missing.value.status_code == 400
     assert calendar.account.youtube_auto_upload is None
+
+
+@pytest.mark.parametrize("change", ["reported", "different_channel", "duration", "overlap", "held"])
+def test_auto_upload_rechecks_rights_when_media_or_history_changes(calendar, change):
+    calendar.account.platform_account_id = "UC-test"
+    set_auto_upload(calendar, "private")
+    finish_batch(calendar, "checked")
+    clip = calendar.db.query(ClipModel).filter_by(clip_id="checked").one()
+    report = dict(source_id="abcdefghijk", risk="lower", channel_id="UC-test", hold=False,
+                  measured_seconds=clip.duration_s)
+    if change == "reported":
+        report["reported"] = True
+    elif change == "different_channel":
+        report["channel_id"] = "UC-other"
+    elif change == "duration":
+        report["measured_seconds"] += 5
+    elif change == "held":
+        report["hold"] = True
+    else:
+        other = calendar.db.query(ClipModel).filter_by(clip_id="cut").one()
+        other.copyright_check = {**report, "reported": True}
+    clip.copyright_check = report
+    calendar.db.commit()
+    assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert calendar.db.query(ScheduledPostModel).one().status == "cancelled"
+    calendar.upload.assert_not_called()

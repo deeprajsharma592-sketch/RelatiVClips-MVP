@@ -88,6 +88,7 @@ class ClipModel(Base):
     caption_words: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     caption_style: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     caption_layout: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    copyright_check: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     subject_track: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 

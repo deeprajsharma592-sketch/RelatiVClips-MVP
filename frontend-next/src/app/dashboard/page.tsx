@@ -95,17 +95,17 @@ function DashboardContent() {
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
+  const copyrightCheck = searchParams.get("copyrightCheck") === "1";
   const assetParam = searchParams.get("assets");
   const folderTaskId = searchParams.get("folder") || undefined;
   const percent = searchParams.get("rangeUnit") === "percent";
   const startParam = searchParams.get("startSec");
   const endParam = searchParams.get("endSec");
-  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent, assetParam]);
+  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent, assetParam, ...(copyrightCheck ? ["copyright"] : [])]);
   const aspectRatio = parseClipRatio(searchParams.get("aspectRatio"));
   const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
   const tabParam = searchParams.get("tab") as StudioTab | "edit-studio" | null;
-
 
   useEffect(() => {
     if (!mounted || !draftUrlParam || appliedDraftUrlRef.current === draftUrlParam) return;
@@ -507,13 +507,14 @@ function DashboardContent() {
           // plan's active-task concurrency limit.
           const live = await getActiveProcessingTasks();
           if (!isMounted) return;
-          if (live.active && live.tasks.length > 0 && !aspectRatio && !parsedClipCount) {
+          if (live.active && live.tasks.length > 0 && !aspectRatio && !parsedClipCount && !copyrightCheck) {
             startPolling(live.tasks[0].task_id);
             return;
           }
           const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
           const init = await submitYouTubeUrl(urlParam, {
             clipCount: parsedClipCount,
+            copyrightCheck,
             aspectRatio,
             folderTaskId,
             assetIds: assetParam?.split(","),
@@ -529,7 +530,7 @@ function DashboardContent() {
           });
           if (!isMounted) return;
           if (init.taskId) {
-            if (owner) armStudioUpload(owner, init.taskId);
+            if (owner) armStudioUpload(owner, init.taskId, copyrightCheck);
             startPolling(init.taskId);
           } else {
             setTimeout(() => {
@@ -543,7 +544,7 @@ function DashboardContent() {
         } catch (err: unknown) {
           if (!isMounted) return;
           const msg = err instanceof Error ? err.message : "Service offline";
-          if (!aspectRatio && !parsedClipCount && msg.toLowerCase().includes("active processing task")) {
+          if (!aspectRatio && !parsedClipCount && !copyrightCheck && msg.toLowerCase().includes("active processing task")) {
             const live = await getActiveProcessingTasks();
             if (!isMounted) return;
             if (live.active && live.tasks.length > 0) {
@@ -563,7 +564,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, homeKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
+  }, [owner, homeKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 
   // Elapsed timer only — progress and the worst-case ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -741,7 +742,7 @@ function DashboardContent() {
                 }}
                 onSubmitUrl={(u, config) => {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
-                  const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
+                  const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}${config.copyrightCheck ? "&copyrightCheck=1" : ""}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
                   setGenerationTotal(config.clipCount);
                   const range = config.sourceRange;
                   const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}${range.percent ? "&rangeUnit=percent" : ""}` : "";
@@ -974,6 +975,7 @@ function DashboardContent() {
         index={inspectedClip?.index || 0}
         isOpen={!!inspectedClip}
         onClose={() => setInspectedClip(null)}
+        onClaimSaved={() => { void syncVaultProjects().then(setProjects); }}
         onRequestDownload={(c) => handleRequestDownload(c)}
         onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
       />
@@ -1114,6 +1116,12 @@ function ClipCard({
         </details>
       </div>
       <div className="mt-1 text-xs font-medium text-[#666E7D]">Clip score <span className="font-semibold text-[#B45309]">{score}</span></div>
+      {clip.copyright_check && (
+        <button type="button" onClick={onSelect}
+          className={`mt-1 text-left text-xs font-semibold underline-offset-2 hover:underline ${clip.copyright_check.hold || clip.copyright_check.reported ? "text-amber-800" : "text-[#2546D8]"}`}>
+          {clip.copyright_check.reported ? "Copyright claim reported" : clip.copyright_check.hold ? "Review rights · Auto-upload held" : "Copyright check · Lower risk"}
+        </button>
+      )}
     </article>
   );
 }

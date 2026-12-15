@@ -22,6 +22,51 @@ import { useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
 import DislikeFeedbackPopup, { type DislikeFeedbackData } from "./DislikeFeedbackPopup";
 
+function CopyrightReview({ clipId, report, onSaved }: {
+  clipId: string;
+  report: NonNullable<Clip["copyright_check"]>;
+  onSaved?: () => void;
+}) {
+  const [reported, setReported] = useState(!!report.reported);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  async function toggleReport() {
+    setSaving(true);
+    setError(false);
+    try {
+      const response = await fetch(apiPath(`/api/v1/clips/${encodeURIComponent(clipId)}/copyright-report`), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reported: !reported }),
+      });
+      if (!response.ok) throw new Error();
+      setReported(!reported);
+      onSaved?.();
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section className="space-y-2 rounded-lg border border-[#141519]/10 bg-[#FAF8F3] p-3 text-xs leading-relaxed text-[#4B5260]">
+      <h3 className="font-semibold text-[#141519]">
+        {reported ? "Copyright claim reported" : report.hold ? "Review rights before posting" : "Copyright check · Lower risk"}
+      </h3>
+      <ul className="list-disc space-y-1 pl-4">
+        {report.reasons.map(reason => <li key={reason}>{reason}</li>)}
+      </ul>
+      {report.hold && <p className="font-semibold text-amber-800">Automatic YouTube upload held.{report.shortened && " Export shortened to stay under 59 seconds."}</p>}
+      <p>{report.reference_count ? `Compared with ${report.reference_count} local references.` : "No reference footage was checked."} YouTube may still issue a claim.</p>
+      <p>{reported ? "Future checks on your account will flag overlapping footage." : "If YouTube claimed this clip, flag this section for your future checks."}</p>
+      <button type="button" disabled={saving} onClick={toggleReport} className="font-semibold text-[#2546D8] hover:underline disabled:opacity-60">
+        {saving ? "Saving…" : reported ? "Undo claim report" : "Report a claim"}
+      </button>
+      {error && <p role="alert">Couldn’t save this report. Try again from Clip Vault.</p>}
+    </section>
+  );
+}
+
 function YouTubeIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -36,6 +81,7 @@ interface ClipInspectorModalProps {
   isOpen: boolean;
   onClose: () => void;
   onRequestDownload: (clip: Clip) => void;
+  onClaimSaved?: () => void;
   onOpenEditor?: (clip: Clip) => void;
 }
 
@@ -52,6 +98,7 @@ export default function ClipInspectorModal({
   isOpen,
   onClose,
   onRequestDownload,
+  onClaimSaved,
   onOpenEditor,
 }: ClipInspectorModalProps) {
   const [transcriptOnly, setTranscriptOnly] = useState(false);
@@ -421,6 +468,10 @@ export default function ClipInspectorModal({
               <h2 className="text-base sm:text-lg font-bold text-[#141519] leading-snug line-clamp-2 pr-6">
                 #{index + 1} {displayTitle}
               </h2>
+
+              {clip.copyright_check && (
+                <CopyrightReview key={clip.clip_id} clipId={clip.clip_id} report={clip.copyright_check} onSaved={onClaimSaved} />
+              )}
 
               {/* Sub-bar with Scene Analysis & Transcript only checkbox */}
               <div className="flex items-center justify-between text-xs border-b border-[#141519]/10 pb-2.5">

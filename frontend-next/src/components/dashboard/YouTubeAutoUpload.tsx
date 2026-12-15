@@ -11,12 +11,13 @@ import {
 } from "@/lib/socials";
 
 type Props = {
+  copyrightCheck?: boolean;
   onSaving?: (saving: boolean) => void;
   onConnect?: () => void;
 };
 
 // Both Analytics and the clip setup dialog read the same channel preference.
-export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
+export default function YouTubeAutoUpload({ onSaving, onConnect, copyrightCheck }: Props) {
   const { user } = useAuth();
   const owner = user?.id;
   const [localMode, setLocalMode] = useState<YouTubeUploadMode>("off");
@@ -88,6 +89,8 @@ export default function YouTubeAutoUpload({ onSaving, onConnect }: Props) {
           <p className="mt-1 text-[11px] leading-snug text-[#666E7D]">
             {channel === undefined ? (error ? "" : "Checking your channel…") : !ready
               ? "Connect a YouTube channel with upload access to use this feature."
+              : copyrightCheck
+                ? `Only lower-risk clips ${enabled ? "will upload" : "can auto-upload"} to ${channel.handle}. Review other clips in Clip Vault.`
               : enabled
                 ? `Every new clip uploads to ${channel.handle} with an AI title, description, and searchable hashtags as soon as it’s ready.`
                 : `Upload every new clip to ${channel.handle} automatically with an AI description and hashtags. Starts private.`}

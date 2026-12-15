@@ -593,6 +593,7 @@ async def run_youtube_orchestrator(
     thumbnail_outro_seconds: float = 4.0,
     enable_editing: Optional[bool] = None,
     creative_options: Optional[dict] = None,
+    rights_context: Optional[dict] = None,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
 
@@ -619,6 +620,9 @@ async def run_youtube_orchestrator(
             callback(msg, step=step)
         except Exception:
             pass
+
+    if rights_context is not None:
+        creative_options = {**(creative_options or {}), "copyright_check": True, "rights_context": rights_context}
 
     # --- STAGE 1 + 2 (combined): caption-first signal extraction ---
     # Try captions first; if they fail, Whisper supplies a transcript.
@@ -826,7 +830,7 @@ def _public_clip(c: dict, info: dict, task_id: str, clip_index: int) -> dict:
     )
     clean = {k: v for k, v in c.items() if k not in ("face_data", "transcript")}
     if "creative_options" in clean:
-        clean["creative_options"] = {k: v for k, v in (clean["creative_options"] or {}).items() if k != "library_media"}
+        clean["creative_options"] = {k: v for k, v in (clean["creative_options"] or {}).items() if k not in {"library_media", "rights_context"}}
     if payload:
         clean["edit_engine"] = payload
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
@@ -1583,6 +1587,21 @@ def _run_moment_pipeline(
             video_id = None
     video_id = video_id or f"yt_{task_id[:12]}"
 
+    check_rights = (creative_options or {}).get("copyright_check") is True
+    metadata = {"title": info.get("title") or video_meta.get("title")}
+    if check_rights:
+        from ..pipeline.copyright_check import prepare, validate_export
+        _bridge("render", "Checking source channel and clip rights…")
+        try:
+            from ..pipeline.source_window import youtube_id
+            source_id = youtube_id(url)
+            if source_id:
+                preview = _source_preview(source_id)
+                if preview.get("video_id") == source_id:
+                    metadata.update(preview)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+            _bridge("render", "Channel unavailable. Applying conservative review.")
+
     def _process_clip(i: int, clip: dict) -> Optional[Dict]:
         """Full per-clip pipeline: download (if needed) → face → render.
         Each clip runs independently in its own thread.
@@ -1638,7 +1657,8 @@ def _run_moment_pipeline(
                 _vsrc = max(0.0, float(clip.get("source_start", clip.get("start", 0))) - SURGICAL_BUFFER_SECONDS)
                 clip["video_source_start"] = _vsrc
                 clip["video_source_end"] = float(clip.get("source_end", clip.get("end", 0))) + SURGICAL_BUFFER_SECONDS
-            seg_start = _vsrc  # video file starts at padded boundary
+            if check_rights:
+                report = prepare(clip, source_for_renderer, float(_vsrc), metadata, creative_options)
             # Contract 2.3 — build the bridge payload BEFORE render. This used to
             # run only after the render loop, so renderer.py's Hyperframes gate
             # always read an empty clip["edit_engine"] and fell through to the
@@ -1684,6 +1704,9 @@ def _run_moment_pipeline(
                 enabled=engine_config.env_bool("PAID_CLIP_CRITIC_ENABLED", False),
             )
             if out:
+                if check_rights:
+                    validate_export(out, render_clip, report)
+                    clip.update(duration_s=out["duration_s"], narrative_end=render_clip["end"])
                 for caption_key in ("caption_words", "caption_style", "caption_layout", "subject_track"):
                     if render_clip.get(caption_key) is not None:
                         out[caption_key] = render_clip[caption_key]
@@ -1900,7 +1923,7 @@ async def run_youtube_pipeline_async(
         from ..database.session import async_session, _DB_AVAILABLE
         cached = None
         cacheable_settings = not any((creative_options or {}).get(k) for k in (
-            "aspect_ratio", "library_media", "source_window", "source_percent"
+            "aspect_ratio", "library_media", "source_window", "source_percent", "copyright_check"
         )) and _cacheable_render_settings(
             caption_font,
             caption_style,
@@ -1979,7 +2002,7 @@ async def run_youtube_pipeline_async(
         # Cache must never break the pipeline — log and continue
         print(f"[CACHE] Database cache check failed (continuing): {e}")
 
-    if PIPELINE_VERSION == 2 or any(k in (creative_options or {}) for k in ("source_window", "source_percent", "library_media")):
+    if PIPELINE_VERSION == 2 or any(k in (creative_options or {}) for k in ("source_window", "source_percent", "library_media", "copyright_check")):
         # Delegate to the new orchestrator.
         try:
             result = await run_youtube_orchestrator(
@@ -2170,7 +2193,8 @@ def _source_preview(video_id: str) -> dict:
                                "x": cell % cols, "y": cell // cols})
         if frames:
             break
-    return {"duration": duration, "title": data.get("title"), "frames": frames}
+    return {"duration": duration, "title": data.get("title"), "frames": frames, "video_id": data.get("id"),
+            "channel_id": data.get("channel_id"), "channel": data.get("channel"), "license": data.get("license")}
 
 
 @router.get("/preview")
@@ -2198,6 +2222,16 @@ async def get_youtube_title_endpoint(video_id: Optional[str] = None, url: Option
     title = _get_youtube_video_title(vid)
     formatted = f'Youtube Video : "{title}"' if title else f'Youtube Video : "{vid}"'
     return {"video_id": vid, "title": title, "formatted": formatted}
+
+
+@router.post("/checked", response_model=ProcessResponse)
+async def process_checked_youtube_url(
+    request: dict,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    # Older APIs should reject this request instead of silently ignoring the switch.
+    return await process_youtube_url({**request, "copyright_check": True}, user, session)
 
 
 @router.post("", response_model=ProcessResponse)
@@ -2235,6 +2269,15 @@ async def process_youtube_url(
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="Finishing durations must be numeric") from None
     creative_options = {"niche": str(request.get("niche") or "general")[:80]}
+    if not isinstance(request.get("copyright_check", False), bool):
+        raise HTTPException(422, "copyright_check must be a boolean")
+    if request.get("copyright_check"):
+        from ..pipeline.source_window import youtube_id
+        source_id = youtube_id(url)
+        if not source_id:
+            raise HTTPException(422, "Choose a valid YouTube video for copyright checking.")
+        url = f"https://www.youtube.com/watch?v={source_id}"
+        creative_options["copyright_check"] = True
     for option in ("enable_motion_graphics", "enable_auto_sfx"):
         if isinstance(request.get(option), bool):
             creative_options[option] = request[option]
@@ -2279,6 +2322,10 @@ async def process_youtube_url(
             raise HTTPException(status_code=422, detail="clip_count must be an integer from 1 to 4, or omitted for Auto")
         if requested_clip_count < 1 or requested_clip_count > 4:
             raise HTTPException(status_code=422, detail="clip_count must be between 1 and 4")
+
+    if creative_options.get("copyright_check"):
+        from ..services.rights_review import source_context
+        creative_options["rights_context"] = await source_context(session, user.id, url)
 
     from ..services.dispatch import admit, role
     if role() == "api":

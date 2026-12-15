@@ -52,6 +52,7 @@ export interface RecipeConfig {
   includeThumbnailOutro: boolean;
   enableEditing: boolean;
   clipCount: number;
+  copyrightCheck: boolean;
   aspectRatio: ClipRatio;
   sourceRange?: SourceRange;
   folderTaskId?: string;
@@ -118,6 +119,7 @@ export default function PreGenConfigModal({
   const [sourceRange, setSourceRange] = useState<SourceRange | null>();
   const [folderTaskId, setFolderTaskId] = useState<string>();
   const [aspectRatio, setAspectRatio] = useState<ClipRatio>("9:16");
+  const [copyrightCheck, setCopyrightCheck] = useState(false);
   const [clipCount, setClipCount] = useState<number>(2);
   const [captionPreset, setCaptionPreset] = useState<CaptionStyleValue["preset"]>("impact");
   const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish" | "ur">("en");
@@ -176,6 +178,7 @@ export default function PreGenConfigModal({
       includeThumbnailOutro,
       enableEditing,
       clipCount,
+      copyrightCheck,
       aspectRatio,
       sourceRange: sourceRange ?? undefined,
       folderTaskId,
@@ -426,6 +429,26 @@ export default function PreGenConfigModal({
                   </button>
                 </div>}
 
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5">
+                  <div>
+                    <div className="text-xs font-semibold text-[#141519]">Copyright check</div>
+                    <p id="copyright-help" className="mt-1 text-xs leading-relaxed text-[#4B5260]">
+                      Clips with possible rights issues or unknown ownership are limited to 59s and held for manual review before YouTube upload. Claims are still possible.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="Copyright check"
+                    aria-describedby="copyright-help"
+                    aria-checked={copyrightCheck}
+                    onClick={() => setCopyrightCheck(value => !value)}
+                    className={`h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${copyrightCheck ? "bg-[#2546D8]" : "bg-[#D6D0C2]"}`}
+                  >
+                    <span className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${copyrightCheck ? "translate-x-5" : "translate-x-0"}`} />
+                  </button>
+                </div>
+
                 {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
                 <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
                   <div>
@@ -475,7 +498,7 @@ export default function PreGenConfigModal({
                     />
                   </button>
                 </div>
-                <YouTubeAutoUpload onSaving={setSavingUpload} />
+                <YouTubeAutoUpload copyrightCheck={copyrightCheck} onSaving={setSavingUpload} />
               </div>
             </div>
 

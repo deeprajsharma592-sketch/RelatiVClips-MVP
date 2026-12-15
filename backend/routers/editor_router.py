@@ -281,6 +281,18 @@ async def remake_clip(
         if api_mode and not (storage_key and storage_url):
             raise RuntimeError("Cloud storage upload failed for remade clip")
 
+        if getattr(clip, "copyright_check", None) is not None:
+            # A report describes one encoded file. Preserve any claim submitted
+            # while the remake rendered, and retire the previous upload grant.
+            from ..services.rights_review import cancel_pending_uploads
+            await session.refresh(clip, attribute_names=["copyright_check"], with_for_update=True)
+            prior = clip.copyright_check or {}
+            clip.copyright_check = {
+                **prior, "risk": "uncertain", "hold": True, "shortened": False,
+                "measured_seconds": None, "reference_count": 0,
+                "reasons": ["The clip was edited after its copyright check. Review the new export before posting."],
+            }
+            await cancel_pending_uploads(session, clip_id, "Clip changed after its copyright check.")
         old_start = clip.start
         clip.start = old_start + payload.start
         clip.end = clip.start + edited_duration
@@ -315,5 +327,6 @@ async def remake_clip(
             "download_url": f"/download/{clip.clip_id}?v={version}",
             "thumbnail_url": f"/thumbnail/{clip.clip_id}?v={version}",
             "caption_words": words, "caption_style": clip.caption_style, "caption_layout": clip.caption_layout,
+            "copyright_check": getattr(clip, "copyright_check", None),
         },
     }

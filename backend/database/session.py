@@ -142,6 +142,7 @@ async def init_db():
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_words JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_style JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS caption_layout JSONB"))
+        await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS copyright_check JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS subject_track JSONB"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS storage_url TEXT"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS thumb_storage_url TEXT"))

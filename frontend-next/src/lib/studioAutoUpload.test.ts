@@ -3,17 +3,19 @@ import { armStudioUpload, browserMode, finishStudioUpload, setBrowserMode } from
 import type { ConnectedAccount } from "./socials";
 
 const api = vi.hoisted(() => ({
+  reports: {} as Record<string, { hold: boolean; risk?: string; channel_id?: string; measured_seconds?: number }>,
   fetchSocialAccounts: vi.fn(), fetchScheduledPosts: vi.fn(), createScheduledPost: vi.fn(), generateClipSocialCopy: vi.fn(),
 }));
 vi.mock("./socials", () => api);
 vi.mock("./projectStorage", () => ({
-  fetchVaultProjects: async () => [{ taskId: "job", clips: [{ clip_id: "a" }, { clip_id: "b", description: "A short summary.", hashtags: "#Audio #Editing" }] }],
+  fetchVaultProjects: async () => [{ taskId: "job", clips: [{ clip_id: "a", copyright_check: api.reports.a }, { clip_id: "b", duration_s: 30, copyright_check: api.reports.b, description: "A short summary.", hashtags: "#Audio #Editing" }] }],
   getClipCloudUrl: (clip: { clip_id: string }) => "https://example.org/" + clip.clip_id,
 }));
 const account = { id: "link", platform_account_id: "UC1", platform: "youtube", can_publish: true } as ConnectedAccount;
 const finish = () => finishStudioUpload("user", "job", ["a", "b"], vi.fn());
 
 beforeEach(() => {
+  api.reports = {};
   const values = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     setItem: (k: string, v: string) => values.set(k, v),
@@ -75,3 +77,26 @@ it("skips clips already on the calendar", async () => {
   expect(api.createScheduledPost).toHaveBeenCalledTimes(1);
   expect(api.createScheduledPost).toHaveBeenCalledWith(expect.objectContaining({ clip_id: "b" }));
 });
+
+it("only auto-uploads the lower risk clip in a checked batch", async () => {
+  api.reports = { a: { hold: true }, b: { hold: false, risk: "lower", channel_id: "UC1", measured_seconds: 30 } };
+  armStudioUpload("user", "job", true);
+  await finish();
+  expect(api.createScheduledPost).toHaveBeenCalledTimes(1);
+  expect(api.createScheduledPost).toHaveBeenCalledWith(expect.objectContaining({ clip_id: "b" }));
+});
+
+it("holds checked jobs if their reports are unavailable", async () => {
+  armStudioUpload("user", "job", true);
+  await finish();
+  expect(api.createScheduledPost).not.toHaveBeenCalled();
+});
+
+it.each([{ channel_id: "other" }, { measured_seconds: 22 }, { risk: "high" }])(
+  "holds a stale or inconsistent browser upload %o", async change => {
+    api.reports = { b: { hold: false, risk: "lower", channel_id: "UC1", measured_seconds: 30, ...change } };
+    armStudioUpload("user", "job", true);
+    await finish();
+    expect(api.createScheduledPost).not.toHaveBeenCalled();
+  },
+);

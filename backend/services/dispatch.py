@@ -68,7 +68,19 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
         raise ValueError("Invalid dispatch configuration")
     if submission_key is not None and (not isinstance(submission_key, str) or not 1 <= len(submission_key) <= 128):
         raise HTTPException(422, "Invalid idempotency key")
-    fingerprint = hashlib.sha256(json.dumps([kind, source, options, clip_count], sort_keys=True).encode()).hexdigest()
+    # Evidence changes as OAuth tokens expire or creators report claims. Retry
+    # identity depends on the requested settings, never on that lookup result.
+    settings = dict(options)
+    checked = kind == "youtube" and (options.get("creative_options") or {}).get("copyright_check")
+    if checked:
+        creative = dict(options["creative_options"])
+        context = creative.pop("rights_context", {})
+        settings["creative_options"] = creative
+    fingerprint = hashlib.sha256(json.dumps([kind, source, settings, clip_count], sort_keys=True).encode()).hexdigest()
+    if checked:
+        # A separate keyword also makes pre-feature workers fail before rendering
+        # instead of treating a checked job as an ordinary upload.
+        settings["rights_context"] = context
     user = (await session.execute(select(UserModel).where(UserModel.id == user_id)
                                   .execution_options(populate_existing=True).with_for_update())).scalar_one()
     pool = pool_for(user)
@@ -93,7 +105,6 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
     active = select(func.count()).select_from(TaskModel).where(TaskModel.status.in_(ACTIVE))
     if await session.scalar(active.where(TaskModel.user_id == user_id)) >= concurrency_limit(plan):
         raise HTTPException(409, detail={"code": "ACTIVE_JOB_LIMIT", "message": "Your plan's processing slots are in use."})
-    settings = dict(options)
     if kind == "youtube":
         offset = await session.scalar(select(func.count()).select_from(ClipModel)
                                       .join(TaskModel).where(TaskModel.user_id == user_id))
@@ -173,6 +184,11 @@ async def _settle(session, row, clips, error):
         raise ValueError("Reservation owner mismatch")
     if row.user_id is None:
         clips, error = (), "Account removed"
+    options = row.job_payload.get("options") or {}
+    if (options.get("creative_options") or {}).get("copyright_check"):
+        from .rights_review import valid_delivery
+        if any(not valid_delivery(clip, options.get("rights_context") or {}) for clip in clips):
+            clips, error = (), "Copyright check unavailable. Please retry later."
     clip_rows = task_store._build_clip_rows(row.task_id, clips)
     if len(clip_rows) != len(clips) or not all(item["storage_key"] for item in clip_rows):
         raise ValueError("Missing durable clip")

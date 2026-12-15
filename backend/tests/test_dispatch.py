@@ -281,3 +281,127 @@ async def test_worker_finish_enqueues_youtube_auto_upload_and_description(postgr
         assert post_row.auto_upload_grant == "grant-1"
         assert post_row.privacy_status == "private"
         assert "Concise auto-upload description." in post_row.caption
+
+
+@pytest.mark.asyncio
+async def test_checked_worker_requires_report_before_settlement(postgres):
+    async with postgres() as session:
+        row = await dispatch.admit(
+            session, "premium", kind="youtube", source="https://youtu.be/abcdefghijk",
+            options={"creative_options": {"copyright_check": True}}, clip_count=1,
+        )
+    claim = await dispatch.claim_next("premium")
+    assert claim is not None
+    status = await dispatch.finish(claim, clips=[{
+        "clip_id": "stale", "storage_key": f"clips/{row.task_id}/stale.mp4",
+    }])
+    assert status == "failed"
+    async with postgres() as session:
+        assert await session.scalar(select(func.count()).select_from(ClipModel)) == 0
+        assert (await session.get(UserModel, "premium")).credit_balance == 1000
+
+
+@pytest.mark.asyncio
+async def test_checked_retry_ignores_volatile_lookup_but_not_switch(postgres):
+    async def submit_checked(channels, enabled=True):
+        creative = {"copyright_check": True, "rights_context": {
+            "source_id": "abcdefghijk", "channels": channels, "claims": [],
+        }} if enabled else {}
+        async with postgres() as session:
+            return await dispatch.admit(
+                session, "premium", kind="youtube", source="https://youtu.be/abcdefghijk",
+                options={"creative_options": creative}, clip_count=1, submission_key="same",
+            )
+    initial = await submit_checked(["UC1"])
+    retry = await submit_checked([])
+    assert retry.task_id == initial.task_id
+    with pytest.raises(HTTPException) as conflict:
+        await submit_checked([], False)
+    assert conflict.value.status_code == 409
+    claim = await dispatch.claim_next("premium")
+    assert claim.payload["options"]["rights_context"]["channels"] == ["UC1"]
+    async with postgres() as session:
+        assert (await session.get(UserModel, "premium")).credit_balance == 800
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("report", [
+    {"hold": False},
+    {"risk": "high", "hold": False, "source_id": "abcdefghijk"},
+    {"risk": "uncertain", "hold": True, "source_id": "abcdefghijk"},
+    {"risk": "lower", "hold": False, "source_id": "other-source"},
+])
+async def test_checked_settlement_rejects_invalid_or_overlong_delivery(postgres, report):
+    async with postgres() as session:
+        await dispatch.admit(
+            session, "premium", kind="youtube", source="https://youtu.be/abcdefghijk",
+            options={"creative_options": {"copyright_check": True, "rights_context": {
+                "source_id": "abcdefghijk", "channels": ["UC1"]}}}, clip_count=1,
+        )
+    claim = await dispatch.claim_next("premium")
+    assert await dispatch.finish(claim, clips=[{
+        "clip_id": "broken", "storage_key": "clips/broken.mp4", "start": 0., "end": 61.,
+        "duration_s": 61., "copyright_check": {
+            "measured_seconds": 61., "shortened": False, "reasons": ["test"],
+            "reference_count": 0, "channel_id": "UC1", **report,
+        },
+    }]) == "failed"
+    async with postgres() as session:
+        assert (await session.get(UserModel, "premium")).credit_balance == 1000
+        assert await session.scalar(select(func.count()).select_from(ClipModel)) == 0
+
+
+@pytest.mark.asyncio
+async def test_checked_postgres_delivery_and_remake(postgres, monkeypatch, tmp_path):
+    from backend.routers import editor_router, feedback_router, youtube_router
+    from backend.services import rights_review
+
+    source = "https://youtu.be/abcdefghijk?t=42"
+    user = SimpleNamespace(id="premium")
+    monkeypatch.setattr(rights_review, "fetch_youtube_channel_info", AsyncMock(
+        return_value={"platform_account_id": "UC1"}))
+    async with postgres.begin() as session:
+        # Existing production installs use the JSONB migration, unlike a new ORM schema.
+        await session.execute(text("ALTER TABLE clips ALTER COLUMN copyright_check TYPE JSONB USING copyright_check::jsonb"))
+        session.add(SocialAccountModel(
+            user_id=user.id, platform="youtube", platform_account_id="UC1", account_handle="@creator",
+            access_token="test", youtube_auto_upload={"visibility": "private", "channel_id": "UC1", "grant": "approval"},
+        ))
+    async with postgres() as session:
+        admission = await youtube_router.process_checked_youtube_url(
+            {"url": source, "clip_count": 2, "enable_editing": False}, user, session,
+        )
+    claim = await dispatch.claim_next("premium")
+    assert claim.payload["options"]["rights_context"]["source_id"] == "abcdefghijk"
+    assert "access_token" not in str(claim.payload)
+    results = []
+    for name, start, hold in [("review", 0, True), ("ready", 80, False)]:
+        results.append({
+            "clip_id": name, "storage_key": f"clips/{name}.mp4", "start": start, "end": start + 35,
+            "duration_s": 35, "copyright_check": {
+                "source_id": "abcdefghijk", "channel_id": "UC1", "measured_seconds": 35,
+                "hold": hold, "risk": "uncertain" if hold else "lower", "reasons": ["test"],
+                "reference_count": 0, "shortened": False,
+            },
+        })
+    assert await dispatch.finish(claim, clips=results) == "complete"
+    async with postgres() as session:
+        assert list(await session.scalars(select(ScheduledPostModel.clip_id))) == ["ready"]
+        assert (await session.get(UserModel, user.id)).credit_balance == 600
+        await feedback_router.report_claim("review", feedback_router.ClaimReport(reported=True), session, user)
+        context = await rights_review.source_context(session, user.id, "https://youtube.com/watch?v=abcdefghijk")
+        assert context["claims"] == [[0, 35]]
+        assert (await session.get(TaskModel, admission.task_id)).status == "complete"
+        monkeypatch.setattr(editor_router, "TEMP_DIR", tmp_path)
+        monkeypatch.setattr(editor_router, "_resolve_clip_source_url", lambda c: "fake")
+        monkeypatch.setattr(editor_router, "_materialize_source_clip", lambda c, p: p)
+        monkeypatch.setattr(editor_router, "_make_rough_cut", Mock())
+        monkeypatch.setattr(editor_router, "_render", lambda src, dst, *args: dst.write_bytes(b"edited"))
+        monkeypatch.setattr(editor_router, "_run", Mock())
+        monkeypatch.setattr(editor_router, "build_ass", lambda *a: {"word": "", "style": {}})
+        monkeypatch.setattr(editor_router, "_stage_remade_clip", lambda *a: ("edited.mp4", "https://example.invalid", None))
+        result = await editor_router.remake_clip("ready", editor_router.ClipRemakeRequest(
+            start=1, end=20, caption_style=editor_router.CaptionStylePayload(),
+        ), user, session)
+        assert result["clip"]["copyright_check"]["hold"] is True
+        assert await session.scalar(select(ScheduledPostModel.status)) == "cancelled"

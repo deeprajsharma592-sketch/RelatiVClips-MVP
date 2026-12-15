@@ -731,7 +731,8 @@ async def public_media_host(url: str) -> str:
 
 
 async def resolve_post_media(session: Any, user_id: str, clip_id: Optional[str],
-                             video_url: Optional[str], platforms: list[str]) -> str:
+                             video_url: Optional[str], platforms: list[str], *,
+                             auto_channel_id: Optional[str] = None) -> str:
     """Re-resolve owned media at dispatch so temporary vault links never go stale."""
     from sqlalchemy import select
     from ..database.models import ClipModel, TaskModel
@@ -744,10 +745,16 @@ async def resolve_post_media(session: Any, user_id: str, clip_id: Optional[str],
         await public_media_host(url)
         return url
     clip = (await session.execute(
-        select(ClipModel).join(TaskModel).where(ClipModel.clip_id == clip_id, TaskModel.user_id == user_id)
+        select(ClipModel).join(TaskModel).where(
+            ClipModel.clip_id == clip_id, TaskModel.user_id == user_id
+        ).execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if not clip:
         raise ValueError("This clip is unavailable in your vault. Select another clip.")
+    if auto_channel_id:
+        from .rights_review import automatic_upload_allowed
+        if not await automatic_upload_allowed(session, clip, user_id, auto_channel_id):
+            raise ValueError("Automatic upload held. Review this clip in Clip Vault.")
     # Use the rendered MP4 directly when available. Instagram fetches its own HTTPS copy.
     if "instagram" not in platforms and clip.file_path:
         rendered = _rendered_clip(clip.file_path)
@@ -793,6 +800,17 @@ async def publish_next_due(session: Any) -> bool:
             post.error_message = "Automatic upload cancelled because your YouTube settings changed."
             await session.commit()
             return True
+        from ..database.models import ClipModel, TaskModel
+        from .rights_review import automatic_upload_allowed
+
+        clip = (await session.execute(select(ClipModel).join(TaskModel).where(
+            ClipModel.clip_id == post.clip_id, TaskModel.user_id == post.user_id,
+        ))).scalar_one_or_none()
+        if not clip or not await automatic_upload_allowed(session, clip, post.user_id, channel.platform_account_id):
+            post.status = "cancelled"
+            post.error_message = "Automatic upload held. Review this clip in Clip Vault."
+            await session.commit()
+            return True
     post.status = "publishing"
     post.updated_at = utc_now_naive()
     post_id = post.id
@@ -822,7 +840,11 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
     video_cache: Optional[bytes] = None
 
     try:
-        source = await resolve_post_media(session, post.user_id, post.clip_id, post.video_url, post.platforms)
+        source = await resolve_post_media(
+            session, post.user_id, post.clip_id, post.video_url, post.platforms,
+            auto_channel_id=(post.target_accounts or {}).get("youtube")
+            if getattr(post, "auto_upload_grant", None) else None,
+        )
     except ValueError as exc:
         post.status = "failed"
         post.error_message = str(exc)

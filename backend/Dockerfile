@@ -145,6 +145,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 # Switch to non-root user before launching
 USER relativ
+ENV YAMNET_PATH=/home/relativ/.cache/relativ/yamnet.onnx
+RUN python -m backend.rights_setup --allow-offline
 
 # Single-worker uvicorn is fine for MVP (1 task at a time, MAX_CONCURRENT_TASKS=1).
 # For multi-worker, swap to: gunicorn -k uvicorn.workers.UvicornWorker -w 2 backend.main:app

@@ -3,6 +3,16 @@ export type ProcessState = "idle" | "processing" | "completed" | "error";
 export type TaskStatus = "queued" | "processing" | "complete" | "failed";
 
 export interface Clip {
+  copyright_check?: {
+    risk: "lower" | "uncertain" | "high";
+    reasons: string[];
+    hold: boolean;
+    shortened: boolean;
+    reference_count: number;
+    channel_id?: string | null;
+    measured_seconds?: number | null;
+    reported?: boolean;
+  };
   clip_id: string;
   start: number;
   end: number;

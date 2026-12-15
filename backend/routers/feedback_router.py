@@ -17,7 +17,7 @@ import logging
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -246,3 +246,29 @@ async def delete_user_feedback_by_id(
     if user and user.id != user_id and not getattr(user, "is_admin", False):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Unauthorized")
     return await delete_user_feedback(session, user_id)
+
+
+class ClaimReport(BaseModel):
+    reported: StrictBool
+
+
+@router.put("/api/v1/clips/{clip_id}/copyright-report")
+async def report_claim(
+    clip_id: str, body: ClaimReport,
+    session: AsyncSession = Depends(get_session),
+    user: UserModel = Depends(get_current_user),
+):
+    """Remember a creator's claim report for their own future source checks."""
+    from ..database.models import ClipModel, TaskModel
+    from ..services.rights_review import cancel_pending_uploads
+
+    clip = await session.scalar(select(ClipModel).join(TaskModel).where(
+        ClipModel.clip_id == clip_id, TaskModel.user_id == user.id
+    ).with_for_update())
+    if not clip or not clip.copyright_check:
+        raise HTTPException(404, "Checked clip unavailable.")
+    clip.copyright_check = {**clip.copyright_check, "reported": body.reported}
+    if body.reported:
+        await cancel_pending_uploads(session, clip_id, "You reported a copyright claim on this clip.")
+    await session.commit()
+    return {"reported": body.reported}

@@ -938,7 +938,8 @@ def render_clip(
         clip_id += f"_{width}x{height}"
     # Different runs of the same moment must never overwrite an earlier export.
     library_media = (clip.get("creative_options") or {}).get("library_media")
-    if window or ratio or library_media or (clip.get("creative_options") or {}).get("folder_task_id"):
+    options = clip.get("creative_options") or {}
+    if window or ratio or library_media or options.get("folder_task_id") or options.get("copyright_check"):
         import uuid
         clip_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id}/{clip_id}"))
     output_filename = f"{clip_id}.mp4"

@@ -138,6 +138,7 @@ async def enqueue_youtube_auto_uploads(
     new_clips: dict[str, list[ClipModel]],
 ) -> None:
     """Queue automatic YouTube uploads for newly created complete clips."""
+    from ..services.rights_review import automatic_upload_allowed
     from ..utils.social_copy import (
         _heuristic_social_copy,
         build_post_caption,
@@ -170,6 +171,8 @@ async def enqueue_youtube_auto_uploads(
                 or settings.get("visibility") not in {"private", "unlisted", "public"}):
             continue
         for clip in batch:
+            if not await automatic_upload_allowed(session, clip, account.user_id, account.platform_account_id):
+                continue
             clean_title = clean_clip_title(
                 clip.viral_title or "",
                 hook=clip.caption or "",

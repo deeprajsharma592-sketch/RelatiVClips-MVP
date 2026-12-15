@@ -13,6 +13,15 @@ describe("API client URL patterns", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).clip_count).toBe(clipCount);
   });
 
+  it.each([true, false, undefined])("uses the checked endpoint only on opt-in (%s)", async copyrightCheck => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ task_id: "job" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await submitYouTubeUrl("https://youtu.be/dQw4w9WgXcQ", { copyrightCheck });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url.endsWith("/process/youtube/checked")).toBe(!!copyrightCheck);
+    expect(JSON.parse(init.body).copyright_check).toBe(copyrightCheck || undefined);
+  });
+
   it("uses NEXT_PUBLIC_API_URL as base", () => {
     const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:9000";
     expect(base).toMatch(/^https?:\/\/.+/);

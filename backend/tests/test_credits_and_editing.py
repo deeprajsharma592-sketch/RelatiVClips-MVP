@@ -628,7 +628,17 @@ async def test_run_youtube_pipeline_async_stamps_clip_flags_and_bypasses_non_pol
 
 
 @pytest.mark.parametrize("enable_editing", [True, False])
-def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, tmp_path, enable_editing):
+@pytest.mark.parametrize("checked", [False, True])
+def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, tmp_path, enable_editing, checked):
+    from backend.pipeline import rights_media
+    from unittest.mock import Mock
+    preview = Mock(return_value={"title": "Test talk", "channel_id": "channel", "video_id": "abcdefghijk"})
+    monkeypatch.setattr(youtube_router, "_source_preview", preview)
+    monkeypatch.setattr(rights_media, "scan", lambda *args: (None, 0, False))
+    monkeypatch.setattr(rights_media, "duration", lambda path: 35.0)
+    options = {"niche": "gaming", "enable_motion_graphics": True}
+    if checked:
+        options.update(copyright_check=True, rights_context={"channels": ["channel"], "source_id": "abcdefghijk"})
     from backend.pipeline.moment_detector import Moment
     import backend.signals as signals_mod
     import backend.taste.staged_selection as staged_mod
@@ -691,7 +701,7 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
     }
 
     result = youtube_router._run_moment_pipeline(
-        url="https://youtu.be/test123",
+        url="https://youtu.be/abcdefghijk",
         task_id=f"task-flag-{enable_editing}",
         moments=moments,
         top_for_surgery=moments,
@@ -702,12 +712,18 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
         info=info,
         target_clip_count=2,
         enable_editing=enable_editing,
-        creative_options={"niche": "gaming", "enable_motion_graphics": True},
+        creative_options=options,
     )
 
     assert len(result["clips"]) == 2
     assert seen_flags == [(enable_editing, enable_editing), (enable_editing, enable_editing)]
-    assert seen_creative_options == [{"niche": "gaming", "enable_motion_graphics": True}] * 2
+    assert preview.call_count == int(checked)
+    assert seen_creative_options == [options] * 2
+    for clip in result["clips"]:
+        assert "rights_context" not in clip["creative_options"]
+        assert ("copyright_check" in clip) is checked
+        if checked:
+            assert clip["copyright_check"]["hold"] is False
     assert all(c["enable_editing"] is enable_editing for c in result["clips"])
     assert all(c["enable_hyperframes"] is enable_editing for c in result["clips"])
 

@@ -1197,6 +1197,7 @@ async def get_clip_vault(
                 "caption_style": clip.caption_style,
                 "caption_layout": clip.caption_layout,
                 "subject_track": clip.subject_track,
+                "copyright_check": getattr(clip, "copyright_check", None),
                 "created_at": clip.created_at.isoformat() if clip.created_at else None,
             })
 
