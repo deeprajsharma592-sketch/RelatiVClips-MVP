@@ -27,6 +27,7 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { getAppDashboardUrl } from "@/lib/domain";
+import { PricingHeading } from "@/components/pricing/ChristmasReward";
 import InteractiveTierCards from "@/components/pricing/InteractiveTierCards";
 
 export default function PlansPage() {
@@ -46,29 +47,11 @@ export default function PlansPage() {
             SECTION 01: PRICING INTRODUCTION (Center-aligned Hero)
             ══════════════════════════════════════════════════════════ */}
         <section className="text-center max-w-3xl mx-auto space-y-4 mb-12 sm:mb-14">
-          {/* Understated Monospace Telemetry Badge & Launch Special */}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.04] border border-black/10 dark:border-white/[0.08] text-xs font-mono text-zinc-600 dark:text-zinc-400 uppercase tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 dark:bg-cyan-400 animate-pulse" />
-              <span>[Φ-PRICING] · CREATOR PLANS</span>
-            </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/10 border border-emerald-700/20 text-emerald-800 text-xs font-mono font-bold uppercase tracking-wider">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-              <span>Creator plans</span>
-            </div>
-          </div>
-
-          {/* Editorial Headline */}
-          <h1 className="text-4xl sm:text-6xl lg:text-[64px] font-bold font-display tracking-tight text-[#141519] leading-[1.08]">
-            Choose your clips. <br />
-            <span className="text-[#141519]">
-              100, 300 or 1,000.
-            </span>
-          </h1>
+          <PricingHeading />
 
           {/* Supporting Copy — Creator-Focused */}
           <p className="text-base sm:text-lg text-[#4B5260] max-w-xl mx-auto font-sans leading-relaxed pt-1">
-            Choose how many clips you need. Optional polish and remakes use extra allowance.
+            Choose 100, 300 or 1,000 base clips. Optional polish and remakes use extra allowance.
           </p>
 
         </section>

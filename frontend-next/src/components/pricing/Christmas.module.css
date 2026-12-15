@@ -1,0 +1,66 @@
+.trim {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: url("/images/pricing/christmas-trim.svg") right top / 8rem auto
+    no-repeat;
+}
+
+.trim::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 11px 20px, #fff 1.5px, transparent 2px),
+    radial-gradient(circle at 53px 61px, #fff9 1px, transparent 2px),
+    radial-gradient(circle at 79px 32px, #fffd 1px, transparent 1.5px);
+  background-size:
+    101px 93px,
+    117px 93px,
+    159px 93px;
+  mask-image: linear-gradient(black, transparent 78%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trim::before {
+    animation: snowfall 12s linear infinite;
+  }
+  @keyframes snowfall {
+    50% {
+      background-position: 6px 46.5px;
+    }
+    100% {
+      background-position: 0 93px;
+    }
+  }
+}
+
+.heading {
+  position: relative;
+}
+
+.heading::before,
+.heading::after {
+  content: "";
+  position: absolute;
+  top: -1.5rem;
+  width: clamp(9rem, 17vw, 14rem);
+  aspect-ratio: 184 / 128;
+  background: url("/images/pricing/christmas-trim.svg") center / contain
+    no-repeat;
+  pointer-events: none;
+}
+.heading::before {
+  left: -4rem;
+  transform: scaleX(-1);
+}
+.heading::after {
+  right: -4rem;
+}
+
+@media (max-width: 960px) {
+  .heading::before,
+  .heading::after {
+    display: none;
+  }
+}
