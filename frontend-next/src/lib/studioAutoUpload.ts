@@ -74,7 +74,8 @@ export async function finishStudioUpload(owner: string, task: string, ids: strin
       if ((job.checkRequired || report) && (
         report?.hold !== false || report.reported || report.risk !== "lower"
         || report.channel_id !== pref.channel || !report.measured_seconds
-        || report.measured_seconds !== clip.duration_s
+        || typeof clip.duration_s !== "number"
+        || Math.abs(report.measured_seconds - clip.duration_s) > 0.05
       )) {
         held++;
         continue;

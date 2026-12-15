@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 import hashlib
 import json
+import logging
 import os
 import uuid
 
@@ -20,6 +21,7 @@ from ..utils.admin_access import is_admin_email
 
 
 POOLS = ("free", "premium")
+log = logging.getLogger("relativ.dispatch")
 ACTIVE = ("queued", "processing")
 LEASE = timedelta(seconds=90)
 MAX_ATTEMPTS = 2
@@ -225,8 +227,10 @@ async def publish_clip(claim, rank, clip):
             raise ValueError("Invalid clip checkpoint")
         options = row.job_payload.get("options") or {}
         if (options.get("creative_options") or {}).get("copyright_check"):
-            from .rights_review import valid_delivery
-            if not valid_delivery(clip, options.get("rights_context") or {}):
+            from .rights_review import delivery_rejection_reason
+            reason = delivery_rejection_reason(clip, options.get("rights_context") or {})
+            if reason:
+                log.warning("task=%s publish_clip copyright check rejected: %s", row.task_id, reason)
                 raise ValueError("Copyright check unavailable")
         item, = task_store._build_clip_rows(row.task_id, [clip])
         session.add(ClipModel(**{**item, "file_path": ""}))
@@ -256,18 +260,28 @@ async def _settle(session, row, clips, error):
         clip_models = [by_id[entry["id"]] for entry in entries]
         edited = sum(entry["edited"] for entry in entries)
         if (options.get("creative_options") or {}).get("copyright_check"):
-            from .rights_review import valid_delivery
-            if any(not valid_delivery({
-                "start": model.start, "end": model.end,
-                "duration_s": model.duration_s, "copyright_check": model.copyright_check,
-            }, options.get("rights_context") or {}) for model in clip_models):
+            from .rights_review import delivery_rejection_reason
+            reasons = [
+                reason for model in clip_models
+                if (reason := delivery_rejection_reason({
+                    "start": model.start, "end": model.end,
+                    "duration_s": model.duration_s, "copyright_check": model.copyright_check,
+                }, options.get("rights_context") or {}))
+            ]
+            if reasons:
+                log.warning("task=%s progressive settle copyright check rejected: %s", row.task_id, reasons)
                 for model in clip_models:
                     await session.delete(model)
                 clip_models, edited, error = [], 0, "Copyright check unavailable. Please retry later."
     else:
         if (options.get("creative_options") or {}).get("copyright_check"):
-            from .rights_review import valid_delivery
-            if any(not valid_delivery(clip, options.get("rights_context") or {}) for clip in clips):
+            from .rights_review import delivery_rejection_reason
+            reasons = [
+                reason for clip in clips
+                if (reason := delivery_rejection_reason(clip, options.get("rights_context") or {}))
+            ]
+            if reasons:
+                log.warning("task=%s settle copyright check rejected: %s", row.task_id, reasons)
                 clips, error = (), "Copyright check unavailable. Please retry later."
         clip_rows = task_store._build_clip_rows(row.task_id, clips)
         if len(clip_rows) != len(clips) or not all(item["storage_key"] for item in clip_rows):

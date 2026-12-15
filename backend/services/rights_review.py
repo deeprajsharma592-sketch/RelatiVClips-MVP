@@ -57,29 +57,48 @@ def can_auto_upload(report, channel_id):
                 and channel_id and report.get("channel_id") == channel_id)
 
 
-def valid_delivery(clip, context):
-    """Reject missing, inconsistent or stale worker results before billing."""
+def delivery_rejection_reason(clip, context):
+    """Return a short reason string when a worker result is invalid, or None when valid."""
     report = clip.get("copyright_check")
-    if not isinstance(report, dict) or not context.get("source_id"):
-        return False
-    if (report.get("source_id") != context["source_id"]
-            or not isinstance(report.get("reasons"), list) or not report["reasons"]
-            or not all(isinstance(reason, str) and reason.strip() for reason in report["reasons"])
-            or type(report.get("reference_count")) is not int or not 0 <= report["reference_count"] <= 100
-            or type(report.get("shortened")) is not bool or report.get("reported")):
-        return False
+    if not isinstance(report, dict):
+        return "missing_report"
+    if not context.get("source_id"):
+        return "missing_context_source_id"
+    if report.get("source_id") != context["source_id"]:
+        return "source_id_mismatch"
+    if (not isinstance(report.get("reasons"), list) or not report["reasons"]
+            or not all(isinstance(reason, str) and reason.strip() for reason in report["reasons"])):
+        return "invalid_reasons"
+    if type(report.get("reference_count")) is not int or not 0 <= report["reference_count"] <= 100:
+        return "invalid_reference_count"
+    if type(report.get("shortened")) is not bool or report.get("reported"):
+        return "invalid_flags"
     start, end, duration = (clip.get(k) for k in ("start", "end", "duration_s"))
     if not all(type(t) in (float, int) and math.isfinite(t) for t in (start, end, duration)):
-        return False
+        return "invalid_timing_types"
+    measured = report.get("measured_seconds")
     if (not 0 <= start < end or duration <= 0
-            or type(report.get("measured_seconds")) not in (int, float)
-            or duration != report["measured_seconds"]):
-        return False
+            or type(measured) not in (int, float)
+            or not math.isclose(float(duration), float(measured), abs_tol=0.05)):
+        return "duration_mismatch"
     if report.get("risk") in ("uncertain", "high"):
-        return report.get("hold") is True and duration <= 59
-    return (not context.get("incomplete_history")
-            and not any(start < right and end > left for left, right in context.get("claims", []))
-            and any(can_auto_upload(report, channel) for channel in context.get("channels", [])))
+        if report.get("hold") is not True:
+            return "missing_hold"
+        if float(duration) > 59.05 or float(measured) > 59.0:
+            return "over_59s"
+        return None
+    if context.get("incomplete_history"):
+        return "incomplete_history"
+    if any(start < right and end > left for left, right in context.get("claims", [])):
+        return "overlapping_claim"
+    if not any(can_auto_upload(report, channel) for channel in context.get("channels", [])):
+        return "channel_not_verified"
+    return None
+
+
+def valid_delivery(clip, context):
+    """Reject missing, inconsistent or stale worker results before billing."""
+    return delivery_rejection_reason(clip, context) is None
 
 
 async def automatic_upload_allowed(session, clip, owner, channel_id):
@@ -89,7 +108,10 @@ async def automatic_upload_allowed(session, clip, owner, channel_id):
         return False
     if report is None:
         return True
-    if not report.get("source_id") or report.get("measured_seconds") != clip.duration_s:
+    measured = report.get("measured_seconds")
+    if (not report.get("source_id") or type(measured) not in (int, float)
+            or type(clip.duration_s) not in (int, float)
+            or not math.isclose(float(measured), float(clip.duration_s), abs_tol=0.05)):
         return False
     overlap = _claims(owner, report["source_id"]).where(
         ClipModel.start < clip.end, ClipModel.end > clip.start,

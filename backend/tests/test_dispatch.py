@@ -571,12 +571,13 @@ async def test_progressive_checked_settlement_validates_persisted_clip_model(mon
     monkeypatch.setattr("backend.database.repository.enqueue_youtube_auto_uploads", AsyncMock())
 
     valid_report = {
-        "source_id": "9PbHCVmw7nE", "channel_id": "UCother", "measured_seconds": 42.5,
+        "source_id": "9PbHCVmw7nE", "channel_id": "UCother", "measured_seconds": 58.751,
         "hold": True, "risk": "uncertain", "reasons": ["Source ownership could not be linked."],
         "reference_count": 0, "shortened": False,
     }
+    # Simulate Postgres REAL (float4) round-trip precision loss on duration_s.
     persisted = ClipModel(
-        task_id="t-prog", clip_id="c1", start=10.0, end=52.5, duration_s=42.5,
+        task_id="t-prog", clip_id="c1", start=10.0, end=68.751, duration_s=58.750999450683594,
         storage_key="clips/t-prog/tok/c1.mp4", copyright_check=valid_report,
     )
     row = TaskModel(
