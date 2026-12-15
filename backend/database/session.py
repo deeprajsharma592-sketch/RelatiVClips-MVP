@@ -96,6 +96,13 @@ async def migrate_referrals(conn):
 
     await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(12)"))
     await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_eligible_until TIMESTAMP"))
+    # Older API images insert users without naming this column. A server-side
+    # default keeps those signups eligible even if they restart before the
+    # trigger below is redeployed.
+    await conn.execute(text(
+        "ALTER TABLE users ALTER COLUMN referral_eligible_until "
+        "SET DEFAULT (now() + interval '24 hours')"
+    ))
     await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_referral_code ON users (referral_code)"))
     await conn.run_sync(lambda connection: ReferralModel.__table__.create(connection, checkfirst=True))
     await conn.execute(text("ALTER TABLE referrals ENABLE ROW LEVEL SECURITY"))
