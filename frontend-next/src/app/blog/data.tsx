@@ -23,7 +23,7 @@ export const posts: BlogPost[] = [
     tag: "Podcast editing",
     title: "How to turn a podcast into YouTube Shorts",
     dek: "Find a self-contained answer, cut the setup without losing context, and frame both speakers for a phone screen.",
-    cover: "/feature-demos/podcast.webp",
+    cover: "/blog/podcast.webp",
     author: team,
   },
   {
@@ -33,7 +33,7 @@ export const posts: BlogPost[] = [
     tag: "Editing guide",
     title: "How to crop a wide video to 9:16 without losing the story",
     dek: "When to follow a face, when to keep a wide shot, and where to place captions for Shorts, Reels and TikTok.",
-    cover: "/hero-wheel/orange-ring-4x5.jpg",
+    cover: "/blog/framing.webp",
     author: team,
   },
   ...personalizationPosts,
@@ -45,7 +45,7 @@ export const posts: BlogPost[] = [
     tag: "Clip selection",
     title: "How does an AI clipper choose which moments to keep?",
     dek: "A complete idea can beat a punchy opening. Here’s how to review AI picks for interviews, debates and slow reveals.",
-    cover: "/hero-wheel/gold-visor-4x5.jpg",
+    cover: "/blog/selection.webp",
     author: { name: "Deepraj", handle: "@deepraj" },
   },
   {
@@ -56,7 +56,7 @@ export const posts: BlogPost[] = [
     tag: "Founder notes",
     title: "Why creators, clippers and brands share a marketplace",
     dek: "Who owns the footage, who chooses the cut and who pays? A practical look at the three roles in a clipping campaign.",
-    cover: "/landing/source-a.jpg",
+    cover: "/blog/marketplace.webp",
     author: { name: "Deepraj", handle: "@deepraj" },
   },
 ];

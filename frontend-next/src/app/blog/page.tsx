@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, Scissors } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import BlogListClient from "./BlogListClient";
 import { posts } from "./data";
 import styles from "../editorial.module.css";
@@ -46,9 +46,7 @@ export default function BlogIndex() {
         </header>
         <Link className={styles.feature} href={"/blog/" + featured.slug}>
           <div className={styles.podcast}>
-            <Image src={featured.cover} alt="Two podcast speakers framed side by side" fill priority sizes="(max-width: 800px) 95vw, 800px" />
-            <Image src={featured.cover} alt="" fill priority sizes="(max-width: 800px) 95vw, 800px" />
-            <span className={styles.trim} aria-hidden="true"><Scissors size={17} />Split screen</span>
+            <Image src={featured.cover} alt="A podcast microphone and waveform leading to a vertical video on a phone" fill priority sizes="(max-width: 800px) 95vw, 800px" />
           </div>
           <div className={styles.intro}>
             <div className={styles.tag}>Featured guide</div>

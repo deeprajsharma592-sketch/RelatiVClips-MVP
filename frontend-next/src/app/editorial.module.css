@@ -69,10 +69,8 @@
   background: #ede8dd;
 }
 
-.podcast { align-self: stretch; min-height: 340px; }
-.podcast img:first-child { object-position: left center; clip-path: inset(0 50% 0 0); }
-.podcast img:nth-child(2) { object-position: right center; clip-path: inset(0 0 0 50%); }
-.trim, .strip span {
+.podcast { width: 100%; aspect-ratio: 16/9; }
+.strip span {
   position: absolute;
   bottom: 14px;
   left: 14px;
@@ -118,8 +116,7 @@
 .grid a { display: block; }
 .grid a:hover h3 { color: var(--blue); }
 .grid p { margin-top: 12px; font-size: .98rem; }
-.cover { aspect-ratio: 1.75; }
-.cover img { object-position: 50% 27%; }
+.cover { aspect-ratio: 16/9; }
 .byline { font-size: .85rem; color: var(--muted); margin: 18px 0 10px; }
 .end, .split { border-top: 1px solid var(--rule); padding-top: clamp(36px, 5vw, 64px); }
 .end p { margin-top: 12px; }
@@ -184,7 +181,6 @@
   .masthead, .end { flex-direction: column; align-items: flex-start; }
   .masthead p { max-width: 50ch; }
   .feature, .about, .split { grid-template-columns: minmax(0, 1fr); }
-  .podcast { min-height: 0; aspect-ratio: 16/9; }
   .intro { padding: 0 10px 14px; }
   .about figure { width: min(100%, 530px); }
   .about h1 { font-size: clamp(3.45rem, 11vw, 5rem); }

@@ -17,6 +17,8 @@
 - [Taste in AI content](https://relativclips.com/blog/why-personalization-matters-in-ai-content)
 - [Build a creative taste brief](https://relativclips.com/blog/build-a-creative-taste-brief)
 - [Use audience feedback](https://relativclips.com/blog/audience-feedback-without-losing-your-voice)
+- [How an AI clipper chooses moments](https://relativclips.com/blog/taste-not-length)
+- [Creators, clippers and brands](https://relativclips.com/blog/why-three-sided)
 
 ## Product documentation
 - [Pricing in Markdown](https://relativclips.com/pricing.md): Monthly USD prices and clip allowance rules.
