@@ -85,11 +85,15 @@ const NICHE_OPTIONS = [
 
 const CAPTION_PRESETS = Object.values(registry.presets);
 
-const CAPTION_LANGUAGES: Array<{ value: "en" | "hi" | "hinglish" | "ur"; label: string }> = [
-  { value: "en", label: "English" },
-  { value: "hi", label: "Hindi" },
-  { value: "hinglish", label: "Hinglish" },
-  { value: "ur", label: "Urdu" },
+const CAPTION_LANGUAGE_CARDS: Array<{
+  value: "en" | "hi" | "hinglish";
+  label: string;
+  preview: string;
+  note: string;
+}> = [
+  { value: "en", label: "English", preview: "started", note: "English captions" },
+  { value: "hi", label: "Hindi", preview: "शुरू हुआ", note: "Devanagari captions" },
+  { value: "hinglish", label: "Hinglish", preview: "shuru hua", note: "Roman Hindi captions" },
 ];
 
 const POSITION_OPTIONS = [
@@ -122,7 +126,7 @@ export default function PreGenConfigModal({
   const [copyrightCheck, setCopyrightCheck] = useState(false);
   const [clipCount, setClipCount] = useState<number>(2);
   const [captionPreset, setCaptionPreset] = useState<CaptionStyleValue["preset"]>("impact");
-  const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish" | "ur">("en");
+  const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish" | "ur">("hinglish");
   const [captionPosition, setCaptionPosition] = useState<"auto" | "lower" | "middle" | "upper">("auto");
   const [colorway, setColorway] = useState<string>("yellow");
 
@@ -289,54 +293,82 @@ export default function PreGenConfigModal({
                 </div>
               </div>
 
-              {/* 2. Captions: Style Preset & Language Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1.5">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
-                    <Type size={13} className="text-cyan-600" />
-                    Caption Style
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={captionPreset}
-                      onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
-                      className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
-                    >
-                      {CAPTION_PRESETS.map((p) => (
-                        <option key={p.id} value={p.id} className="bg-white text-[#141519] py-1">
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
-                      <ChevronDown size={14} />
-                    </div>
+              {/* 2. Caption style + language cards */}
+              <div className="space-y-1.5">
+                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
+                  <Type size={13} className="text-cyan-600" />
+                  Caption Style
+                </label>
+                <div className="relative">
+                  <select
+                    value={captionPreset}
+                    onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
+                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
+                  >
+                    {CAPTION_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-white text-[#141519] py-1">
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
+                    <ChevronDown size={14} />
                   </div>
                 </div>
+              </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                    Captions Language
-                  </label>
-                  <div className="relative">
-                    <select
-                      aria-label="Captions Language"
-                      value={captionLanguage}
-                      onChange={(e) =>
-                        setCaptionLanguage(e.target.value as "en" | "hi" | "hinglish" | "ur")
-                      }
-                      className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
-                    >
-                      {CAPTION_LANGUAGES.map((lang) => (
-                        <option key={lang.value} value={lang.value} className="bg-white text-[#141519] py-1">
-                          {lang.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
-                      <ChevronDown size={14} />
-                    </div>
-                  </div>
+              <div className="space-y-2">
+                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
+                  Caption Language
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {CAPTION_LANGUAGE_CARDS.map((lang) => {
+                    const isSelected = captionLanguage === lang.value;
+                    return (
+                      <button
+                        key={lang.value}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setCaptionLanguage(lang.value)}
+                        className={`group overflow-hidden rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                          isSelected
+                            ? "border-[#2546D8] bg-white ring-2 ring-[#2546D8]/15"
+                            : "border-[#141519]/10 bg-[#FAF8F3] hover:border-[#141519]/25"
+                        }`}
+                      >
+                        <span className="flex h-14 items-center justify-center rounded-lg bg-[#17181B] px-1">
+                          <span
+                            className={`text-center font-extrabold leading-none text-white ${
+                              lang.value === "hi" ? "text-[19px]" : "text-[18px]"
+                            }`}
+                          >
+                            {lang.preview}
+                          </span>
+                        </span>
+                        <span className="mt-2 flex items-center justify-between">
+                          <span className="text-[12px] font-semibold text-[#141519]">{lang.label}</span>
+                          {isSelected && <Check size={12} className="text-[#2546D8]" />}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] leading-snug text-[#666E7D]">
+                          {lang.note}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between gap-3 text-[10px] leading-snug text-[#666E7D]">
+                  <span>Hinglish writes Hindi audio in Roman letters instead of translating it to English.</span>
+                  <button
+                    type="button"
+                    onClick={() => setCaptionLanguage("ur")}
+                    className={`shrink-0 rounded-full border px-2 py-1 font-semibold transition ${
+                      captionLanguage === "ur"
+                        ? "border-[#2546D8] text-[#2546D8]"
+                        : "border-[#141519]/15 text-[#666E7D] hover:border-[#141519]/30"
+                    }`}
+                  >
+                    Urdu
+                  </button>
                 </div>
               </div>
 

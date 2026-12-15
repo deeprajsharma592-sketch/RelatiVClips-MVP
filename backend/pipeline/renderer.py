@@ -109,14 +109,20 @@ def _thumbnail_cta_visual_filter(duration_s: float, escaped_font: str) -> str:
 
 
 def _media_profile(path: str | Path) -> Dict[str, float]:
-    """Read the output cadence/audio rate so the CTA can concatenate cleanly."""
-    profile = {"fps": 30.0, "audio_rate": 48000.0}
+    """Read cadence, audio rate, and stream durations for a safe CTA join."""
+    profile = {
+        "fps": 30.0,
+        "audio_rate": 48000.0,
+        "duration": 0.0,
+        "video_duration": 0.0,
+        "audio_duration": 0.0,
+    }
     try:
         result = subprocess.run(
             [
                 FFPROBE_PATH,
                 "-v", "error",
-                "-show_entries", "stream=codec_type,avg_frame_rate,sample_rate",
+                "-show_entries", "format=duration:stream=codec_type,avg_frame_rate,sample_rate,duration",
                 "-of", "json",
                 str(path),
             ],
@@ -126,20 +132,48 @@ def _media_profile(path: str | Path) -> Dict[str, float]:
         )
         if result.returncode != 0:
             return profile
-        streams = json.loads(result.stdout or "{}").get("streams", [])
+        data = json.loads(result.stdout or "{}")
+        streams = data.get("streams", [])
         video = next((s for s in streams if s.get("codec_type") == "video"), {})
         audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
-        rate = str(video.get("avg_frame_rate") or "30/1")
+        rate = str(video.get("r_frame_rate") or video.get("avg_frame_rate") or "30/1")
         numerator, denominator = rate.split("/", 1)
         fps = float(numerator) / max(float(denominator), 1.0)
+        if not (1 <= fps <= 120):
+            # Fall back to the measured cadence when the nominal rate is odd.
+            rate = str(video.get("avg_frame_rate") or "30/1")
+            numerator, denominator = rate.split("/", 1)
+            fps = float(numerator) / max(float(denominator), 1.0)
         if 1 <= fps <= 120:
             profile["fps"] = fps
         sample_rate = float(audio.get("sample_rate") or 48000)
         if sample_rate > 0:
             profile["audio_rate"] = sample_rate
+        profile["duration"] = float(data.get("format", {}).get("duration") or 0.0)
+        profile["video_duration"] = float(video.get("duration") or 0.0)
+        profile["audio_duration"] = float(audio.get("duration") or 0.0)
     except Exception:
         pass
     return profile
+
+
+def _cta_join_matches(path: str | Path, expected_s: float, tolerance_s: float = 0.35) -> bool:
+    """Reject a join whose video or audio stream is not the expected length.
+
+    A concat-copy can keep the source's longer stream duration even when the
+    filtergraph trimmed the frames. That leaves the player frozen on the last
+    frame until the CTA's shifted timestamp. Durations must match the clip plus
+    the CTA; otherwise the caller re-encodes the join.
+    """
+    if expected_s <= 0:
+        return False
+    profile = _media_profile(path)
+    video_s = profile.get("video_duration") or profile.get("duration") or 0.0
+    audio_s = profile.get("audio_duration") or profile.get("duration") or 0.0
+    return (
+        abs(video_s - expected_s) <= tolerance_s
+        and abs(audio_s - expected_s) <= tolerance_s
+    )
 
 
 def _append_thumbnail_cta(
@@ -163,6 +197,8 @@ def _append_thumbnail_cta(
     profile = _media_profile(output_path)
     fps = profile["fps"]
     audio_rate = int(profile["audio_rate"])
+    main_duration_s = float(profile.get("video_duration") or profile.get("duration") or 0.0)
+    expected_duration_s = main_duration_s + float(duration_s) if main_duration_s > 0 else 0.0
     cta_path = TEMP_DIR / f"cta_{task_id}_{clip_index}.mp4"
     joined_path = TEMP_DIR / f"joined_{task_id}_{clip_index}.mp4"
     concat_list = TEMP_DIR / f"concat_{task_id}_{clip_index}.txt"
@@ -226,23 +262,42 @@ def _append_thumbnail_cta(
         )
         copy_cmd = [
             FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+            "-fflags", "+genpts",
             "-f", "concat", "-safe", "0", "-i", str(concat_list),
             "-c", "copy", "-movflags", "+faststart", str(joined_path),
         ]
         joined = subprocess.run(copy_cmd, capture_output=True, text=True, timeout=45)
-        if joined.returncode != 0 or not joined_path.exists() or joined_path.stat().st_size < 1024:
-            # Rare codec/timebase mismatch: re-encode the joined streams safely.
+        needs_reencode = (
+            joined.returncode != 0
+            or not joined_path.exists()
+            or joined_path.stat().st_size < 1024
+            or (expected_duration_s > 0 and not _cta_join_matches(joined_path, expected_duration_s))
+        )
+        if needs_reencode:
+            # A concat copy can preserve the pre-trim stream duration, which
+            # shifts the CTA later and freezes the last frame in the gap.
+            # Re-encode the two segments so PTS are continuous and exact.
             fallback_cmd = [
                 FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
                 "-i", str(output_path), "-i", str(cta_path),
-                "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
-                "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "fast",
+                "-filter_complex",
+                "[0:v]setpts=PTS-STARTPTS[v0];[0:a]asetpts=PTS-STARTPTS[a0];"
+                "[1:v]setpts=PTS-STARTPTS[v1];[1:a]asetpts=PTS-STARTPTS[a1];"
+                "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
+                "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
                 "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                *(["-t", f"{expected_duration_s:.3f}"] if expected_duration_s > 0 else []),
                 "-movflags", "+faststart", str(joined_path),
             ]
             joined = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=180)
         if joined.returncode != 0 or not joined_path.exists() or joined_path.stat().st_size < 1024:
             print(f"[Renderer] CTA concatenation failed: {joined.stderr[-500:]}")
+            return False
+        if expected_duration_s > 0 and not _cta_join_matches(joined_path, expected_duration_s):
+            print(
+                f"[Renderer] CTA join duration mismatch for clip {clip_index}; "
+                "keeping the clip without the outro"
+            )
             return False
         os.replace(joined_path, output_path)
         print(f"[Renderer] Added {duration_s:.1f}s thumbnail CTA to clip {clip_index}")
@@ -438,6 +493,11 @@ def build_ffmpeg_command(
         f"trim=start={fine_seek:.3f}:duration={clip_dur:.3f}",
         "setpts=PTS-STARTPTS",
     ]
+    # Force CFR. A source segment with a PTS gap can otherwise keep its longer
+    # stream duration even after trim, so the container reports 51s for a 32s
+    # clip and players freeze on the last frame until the CTA starts.
+    if 1 <= fps <= 120:
+        filters.append(f"fps={fps:g}")
     
     if is_vertical:
         filters.append("scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2")
@@ -488,6 +548,11 @@ def build_ffmpeg_command(
             "aresample=async=1:first_pts=0,"
             f"afade=t=out:st={max(0.1, clip_dur - 0.20):.2f}:d=0.20"
         ),
+        # The filtergraph trims frames, but the muxer can retain the input's
+        # longer stream duration when the source segment has a PTS gap. That
+        # makes the later CTA concat start too late and freezes the last frame.
+        # Pin both streams to the clip length.
+        "-t", f"{clip_dur:.3f}",
     ])
 
     cmd.append(output_path)
