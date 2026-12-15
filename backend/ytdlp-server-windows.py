@@ -171,6 +171,9 @@ def _download_attempt(
     cmd = [
         YT_DLP_CMD,
         "--ignore-config", "--no-progress",
+        # googlevideo can hand back an IPv6-only route that stalls on the
+        # residential line; IPv4 is the reliable path for cold sections.
+        "--force-ipv4",
         "--socket-timeout", "15", "--retries", "1",
         "--fragment-retries", "1", "--extractor-retries", "1",
         *extra_args,
