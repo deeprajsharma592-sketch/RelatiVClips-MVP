@@ -21,17 +21,17 @@ export default function BrandLogo({
   className = "",
   onDark = false,
 }: BrandLogoProps) {
-  const height = Math.max(15, Math.round(iconWidth * 0.94));
+  const width = Math.round(iconWidth * 1.12 * (438 / 120));
   return (
-    <span className={`inline-flex items-center ${className}`}>
+    <span className={`inline-flex min-w-0 max-w-full items-center align-middle ${className}`}>
       <Image
         src={onDark ? "/brand/relativ-logo-dark.svg" : "/brand/relativ-logo-light.svg"}
         alt="RelatiV"
         width={438}
         height={120}
         unoptimized
-        style={{ height, width: "auto" }}
-        className="block"
+        style={{ width, height: "auto" }}
+        className="block max-w-full"
       />
     </span>
   );

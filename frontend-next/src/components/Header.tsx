@@ -81,9 +81,8 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50">
       <div className="flex h-16 w-full items-center justify-between max-sm:gap-3 px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
-        {/* Brand Logo (Clean, crisp white) */}
-        <div className="flex items-center gap-3">
-          <Link href="/" className="group" onClick={closeMenu} aria-label="RelatiV home">
+        <div className="flex min-w-0 items-center">
+          <Link href="/" className="flex min-w-0" onClick={closeMenu} aria-label="RelatiV home">
             <BrandLogo iconWidth={46} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" />
           </Link>
         </div>
@@ -186,7 +185,7 @@ export default function Header() {
         </nav>
 
         {/* Right Action Section */}
-        <div className="flex items-center justify-end gap-2 sm:gap-3 lg:justify-self-end">
+        <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3 lg:justify-self-end">
           {!user ? (
             <>
               <Link

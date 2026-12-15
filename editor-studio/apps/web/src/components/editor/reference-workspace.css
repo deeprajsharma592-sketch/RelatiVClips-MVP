@@ -178,15 +178,15 @@
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  font-size: 13.5px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: normal;
   padding-right: 6px;
 }
 .workspace-brand img {
-  width: 22px;
-  height: 22px;
+  width: 27px;
+  height: 27px;
 }
 .workspace-menu {
   display: flex;
