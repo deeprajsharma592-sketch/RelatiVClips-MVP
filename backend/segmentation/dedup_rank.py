@@ -126,9 +126,11 @@ def merge_near_adjacent_candidates(
 def dedup_and_rank_candidates(
     candidates: List[Dict[str, Any]],
     max_overlap_ratio: float = 0.30,
+    *,
+    merge_adjacent: bool = True,
 ) -> List[Dict[str, Any]]:
     """
-    1. Merges near-adjacent candidates (gap < 5s, same arc).
+    1. Optionally merges near-adjacent candidates (gap < 5s, same arc).
     2. Computes final composite score.
     3. Removes overlaps > 30%, keeping higher-scoring candidate.
     4. Returns sorted list by final score descending.
@@ -137,7 +139,10 @@ def dedup_and_rank_candidates(
         return []
 
     # 1. Merge near-adjacent candidates
-    merged_candidates = merge_near_adjacent_candidates(candidates)
+    merged_candidates = (
+        merge_near_adjacent_candidates(candidates) if merge_adjacent
+        else [dict(candidate) for candidate in candidates]
+    )
 
     # 2. Score all candidates
     for c in merged_candidates:

@@ -6,6 +6,13 @@ describe("API client URL patterns", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([1, 2, 3, 4])("submits a request for %i clips", async (clipCount) => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ task_id: "job" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await submitYouTubeUrl("https://youtu.be/dQw4w9WgXcQ", { clipCount });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).clip_count).toBe(clipCount);
+  });
+
   it("uses NEXT_PUBLIC_API_URL as base", () => {
     const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:9000";
     expect(base).toMatch(/^https?:\/\/.+/);

@@ -34,7 +34,7 @@ function normalizeYouTubeUrl(value: string) {
 }
 
 export interface StudioHeroHandle {
-  fillSample: (url: string) => void;
+  fillSample: (url: string, configure?: boolean) => void;
 }
 
 interface StudioHeroProps {
@@ -65,12 +65,18 @@ export default function StudioHero({
   const normalized = normalizeYouTubeUrl(inputText);
 
   useImperativeHandle(ref, () => ({
-    fillSample(url) {
-      setInputText(url);
+    fillSample(url, configure = false) {
+      const source = configure && normalizeYouTubeUrl(url);
+      setInputText(source || url);
+      if (source && !isGenerating) {
+        setIsConfigModalOpen(true);
+        setError(null);
+        return;
+      }
       setError(null);
       urlInputRef.current?.focus();
     },
-  }), []);
+  }), [isGenerating]);
 
   const handleUrlSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();

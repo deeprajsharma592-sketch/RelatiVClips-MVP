@@ -110,7 +110,7 @@ function DashboardContent() {
   useEffect(() => {
     if (!mounted || !draftUrlParam || appliedDraftUrlRef.current === draftUrlParam) return;
     appliedDraftUrlRef.current = draftUrlParam;
-    heroRef.current?.fillSample(draftUrlParam);
+    heroRef.current?.fillSample(draftUrlParam, true);
   }, [mounted, draftUrlParam]);
 
   const [calendar] = useState(createCalendarCache);
@@ -299,9 +299,12 @@ function DashboardContent() {
     } catch {
       savedJob = null;
     }
+    const parsedClipCount = clipCountParam
+      ? Math.min(4, Math.max(1, Math.trunc(Number(clipCountParam)) || 2))
+      : undefined;
     const savedFresh = Boolean(savedJob?.savedAt && Date.now() - savedJob.savedAt < 24 * 60 * 60 * 1000);
     if (!restoredTaskId && urlParam) {
-      if (savedFresh && savedJob?.taskId && savedJob.url === urlParam && savedJob.aspectRatio === aspectRatio && savedJob.selectionKey === selectionKey) {
+      if (savedFresh && savedJob?.taskId && savedJob.url === urlParam && savedJob.aspectRatio === aspectRatio && savedJob.selectionKey === selectionKey && (savedJob.clipCount ?? 2) === (parsedClipCount ?? 2)) {
         restoredTaskId = savedJob.taskId;
       }
     }
@@ -333,11 +336,8 @@ function DashboardContent() {
         ? savedJob?.sourceThumbnailUrl || getYouTubeThumbnail(savedJob?.url)
         : null) ||
       null;
-    const requestedCountForEstimate = clipCountParam
-      ? Math.min(4, Math.max(1, Number(clipCountParam) || 2))
-      : savedFresh && savedJob?.clipCount
-      ? savedJob.clipCount
-      : 2;
+    const requestedCountForEstimate = parsedClipCount ??
+      (savedFresh && restoredTaskId && savedJob?.taskId === restoredTaskId ? savedJob.clipCount : undefined) ?? 2;
     const enableEditingFlag = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
     const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag);
 
@@ -346,7 +346,7 @@ function DashboardContent() {
       updateProjectSource(newProj.id, sourceName, initialThumb);
     }
     if (initialThumb) setProcessingThumbnailUrl(initialThumb);
-    setGenerationTotal((prev) => prev ?? requestedCountForEstimate);
+    setGenerationTotal(requestedCountForEstimate);
     setEstimatedTotalSec(initialEstimate);
     setEstimatedRemainingSec(initialEstimate);
     if (initialYtId && (!existing || existing.title.includes(initialYtId))) {
@@ -433,7 +433,7 @@ function DashboardContent() {
             if (pollInterval) clearInterval(pollInterval);
             setIsGenerating(false);
             setGenerationError(null);
-            setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? (status.clips ?? []).length} requested clips ready`);
+            setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
             setGenerationProgress(100);
             if (owner) void finishStudioUpload(owner, tid, status.clips.map(c => c.clip_id || ""), setUploadNotice);
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100);
@@ -469,7 +469,7 @@ function DashboardContent() {
               updateProjectStatus(newProj.id, "processing", status.clips, progress);
               setProjects(getStoredProjects());
             }
-            setGenerationSummary(`${status.clips_ready ?? status.clips?.length ?? 0} of ${status.clips_requested ?? status.clips_total ?? (Number(clipCountParam) || 2)} requested clips ready`);
+            setGenerationSummary(`${status.clips_ready ?? status.clips?.length ?? 0} of ${status.clips_requested ?? status.clips_total ?? requestedCountForEstimate} requested clips ready`);
             if (status.step_name || status.current_step) {
               setCurrentStepName(status.step_name || status.current_step || "Analyzing video stream...");
             }
@@ -507,11 +507,10 @@ function DashboardContent() {
           // plan's active-task concurrency limit.
           const live = await getActiveProcessingTasks();
           if (!isMounted) return;
-          if (live.active && live.tasks.length > 0 && !aspectRatio) {
+          if (live.active && live.tasks.length > 0 && !aspectRatio && !parsedClipCount) {
             startPolling(live.tasks[0].task_id);
             return;
           }
-          const parsedClipCount = clipCountParam ? Math.min(4, Math.max(1, Number(clipCountParam) || 2)) : undefined;
           const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
           const init = await submitYouTubeUrl(urlParam, {
             clipCount: parsedClipCount,
@@ -544,7 +543,7 @@ function DashboardContent() {
         } catch (err: unknown) {
           if (!isMounted) return;
           const msg = err instanceof Error ? err.message : "Service offline";
-          if (!aspectRatio && msg.toLowerCase().includes("active processing task")) {
+          if (!aspectRatio && !parsedClipCount && msg.toLowerCase().includes("active processing task")) {
             const live = await getActiveProcessingTasks();
             if (!isMounted) return;
             if (live.active && live.tasks.length > 0) {

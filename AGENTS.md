@@ -155,6 +155,7 @@ Notes:
   totals for listed uploads separate from channel reports and Instagram reach.
   Missing watch time or retention displays as unavailable. See
   `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
+- **YouTube clip count:** The dashboard sends 1–4 clips. For multi-clip requests, keep adjacent stories separate during ranking. Overlap and quality checks still apply.
 - **YouTube range limits:** For exact timestamps, check end minus start before
   reserving credits and again during processing. Keep absolute timestamps for
   clip selection. The Whisper fallback trims audio before transcription and restores

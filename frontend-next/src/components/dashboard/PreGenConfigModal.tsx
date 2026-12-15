@@ -275,7 +275,7 @@ export default function PreGenConfigModal({
                         aria-pressed={isSelected}
                         className={`h-10 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                           isSelected
-                            ? "bg-blue-50 border-blue-600/50 text-blue-700 shadow-[0_1px_2px_rgba(5,150,105,0.12)]"
+                            ? "bg-[#2546D8] border-[#2546D8] text-white"
                             : "bg-white border-[#141519]/10 text-[#4B5260] hover:border-[#141519]/20 hover:text-[#141519]"
                         }`}
                       >

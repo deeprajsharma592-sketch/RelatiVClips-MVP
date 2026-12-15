@@ -1227,7 +1227,10 @@ def _run_moment_pipeline(
                 _bridge("taste", f"Refinement rejected {len(rejection_log)} candidate(s): {', '.join(rejection_log[:3])}")
 
             # Deduplication & composite ranking (0.30 standalone + 0.25 completeness + 0.25 hook + 0.20 heat)
-            ranked_cands = dedup_and_rank_candidates(refined_cands)
+            # Keep independently selected stories separate in multi-clip runs.
+            ranked_cands = dedup_and_rank_candidates(
+                refined_cands, merge_adjacent=target_clip_count == 1,
+            )
 
             # Deterministic pre-render checks; no per-candidate model requests.
             verified_cands = []

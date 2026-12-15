@@ -4,9 +4,8 @@ import { useState, useRef, useEffect, type CSSProperties, type DragEvent, type F
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Link2 } from "lucide-react";
-import { getActiveProcessingTasks, submitLocalVideo, submitYouTubeUrl, uploadVideoFile } from "@/lib/api";
+import { getActiveProcessingTasks, submitLocalVideo, uploadVideoFile } from "@/lib/api";
 import { useAuth } from "@/lib/AuthContext";
-import type { ProcessInitResponse } from "@/types";
 import ShatterPhrase from "./ShatterPhrase";
 import { animateHeroThumbnails } from "./hero-thumbnail-transfers";
 import styles from "./HeroStudio.module.css";
@@ -54,25 +53,20 @@ export default function HeroStudio() {
 
   const startJob = async (source: string | File) => {
     if (submitting.current) return;
-    if (!user) {
-      const dest =
-        typeof source === "string"
-          ? `/dashboard?${new URLSearchParams({ draftUrl: source })}`
-          : "/dashboard";
-      router.push(`/login?${new URLSearchParams({ next: dest })}`);
+    if (typeof source === "string" || !user) {
+      const dest = typeof source === "string"
+        ? `/dashboard?${new URLSearchParams({ draftUrl: source })}`
+        : "/dashboard";
+      if (user) setPending("link");
+      router.push(user ? dest : `/login?${new URLSearchParams({ next: dest })}`);
       return;
     }
     submitting.current = true;
-    setPending(typeof source === "string" ? "link" : "upload");
+    setPending("upload");
     setError(null);
     try {
-      let job: ProcessInitResponse;
-      if (typeof source === "string") {
-        job = await submitYouTubeUrl(source);
-      } else {
-        const uploaded = await uploadVideoFile(source);
-        job = await submitLocalVideo(uploaded.filePath, uploaded.fileName);
-      }
+      const uploaded = await uploadVideoFile(source);
+      const job = await submitLocalVideo(uploaded.filePath, uploaded.fileName);
       if (!job.taskId) throw new Error("The processing service did not return a clip job.");
       router.push(`/process?${new URLSearchParams({ taskId: job.taskId })}`);
     } catch (cause) {
