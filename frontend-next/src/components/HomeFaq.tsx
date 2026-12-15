@@ -1,3 +1,4 @@
+import { STARTING_PRICE } from "@/lib/product-facts";
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 
@@ -17,7 +18,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "How much does RelatiV cost?",
-    a: "Creator plans start at $7.99/month; see /plans for the current tiers and allowances.",
+    a: `Regular pricing starts at ${STARTING_PRICE}/month. See /plans for current offers and clip allowances.`,
   },
   {
     q: "How is RelatiV different from Opus Clip or Vizard?",

@@ -1,3 +1,4 @@
+import { STARTING_PRICE } from "@/lib/product-facts";
 export interface UseCaseDemo {
   /** Used by gradient placeholders. Real demos derive these from the clip. */
   title?: string;
@@ -105,7 +106,7 @@ function comparisonRows(bestFor: string): UseCaseComparisonRow[] {
     },
     {
       feature: "Starting price",
-      relat: "$7.99/mo",
+      relat: `${STARTING_PRICE}/mo`,
       opus: "Check current pricing",
       vizard: "Check current pricing",
     },

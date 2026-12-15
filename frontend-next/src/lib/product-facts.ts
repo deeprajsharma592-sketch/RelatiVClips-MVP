@@ -1,18 +1,14 @@
-/** Intended monthly USD prices, confirmed by the owner on 2026-12-10.
- * Polar checkout reconciliation remains separate from the public catalog. */
-export const MONTHLY_USD_PRICES = {
-  creator_go: "$7.99",
-  creator_pro: "$14.99",
-  creator_max: "$29.99",
-} as const;
+import { creatorPlans, usd } from "./creator-pricing";
+
+export const STARTING_PRICE = usd(creatorPlans.creator_go.cents);
 
 export const PRODUCT_DESCRIPTION =
-  "RelatiV is an AI video clipper with creator taste preferences, audience-aware clip selection, captions and vertical framing. Choose plans for up to 100, 300 or 1,000 base clips per month.";
+  "RelatiV is an AI video clipper with creator taste preferences, audience-aware clip selection, captions and vertical framing. Choose plans for up to 100, 300 or 1,000 base clips.";
 
 export const PLAN_FAQS = [
   {
-    q: "How many clips are included each month?",
-    a: "RelatiV Go includes up to 100 base clips, Pro Studio up to 300, and RelatiV Max up to 1,000 per month. Optional polish and remakes consume additional allowance, so using them reduces the number of new clips available.",
+    q: "How many clips are included?",
+    a: "RelatiV Go includes up to 100 base clips, and RelatiV Max up to 1,000 per month. Pro Studio includes up to 300 base clips. See /plans for billing details. Optional polish and remakes consume additional allowance, so using them reduces the number of new clips available.",
   },
   {
     q: "What counts as a base clip?",

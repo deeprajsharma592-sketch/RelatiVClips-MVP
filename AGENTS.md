@@ -153,6 +153,10 @@ Notes:
   latest 30 ledger entries.
 - **Plans:** `free`, `go`, `pro`, `max` (`frontend-next/src/lib/account-plan.ts`).
   Paid plans are Polar-managed; Razorpay exists for regional checkout.
+- **Polar prices and Christmas sale:** Keep USD cents in `frontend-next/src/lib/creator-pricing.ts`
+  and `backend/services/entitlements.py` aligned. Go, Pro Studio and Max list at
+  $11.99, $24.99 and $49.99 respectively. Only advertise recurring terms
+  verified at checkout. See `docs/POLAR-PRICING.md` for the XmasRelativ settings.
 - **Social platforms:** YouTube, Instagram, TikTok, LinkedIn, Facebook.
 - **Dashboard tabs:** Home, Clip Vault (`projects`), Asset library, Calendar,
   Analytics (`analyse`), Social accounts.

@@ -1,3 +1,5 @@
+import { christmas, christmasActive } from "./creator-pricing";
+
 export const POLAR_LINKS = {
   creator_go:
     process.env.NEXT_PUBLIC_POLAR_GO_URL ||
@@ -49,6 +51,7 @@ export function getPolarCheckoutUrl(
   const raw = POLAR_LINKS[key] || POLAR_LINKS.creator_pro;
   try {
     const url = new URL(raw);
+    if (christmasActive()) url.searchParams.set("discount_code", christmas.code);
     if (user?.email) {
       url.searchParams.set("customer_email", user.email);
     }

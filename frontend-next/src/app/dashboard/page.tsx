@@ -896,7 +896,7 @@ function DashboardContent() {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#141519] text-[#FAF8F3] font-semibold text-xs hover:bg-[#2546D8] transition cursor-pointer"
               >
                 <Crown className="w-3.5 h-3.5" />
-                <span>Upgrade to Pro (<span className="line-through text-[#8A919E] font-normal">$24.99</span> $14.99/mo)</span>
+                <span>See Pro Studio pricing</span>
               </button>
             </div>
           )}
