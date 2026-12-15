@@ -14,6 +14,7 @@ the server logs.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ class OutgoingEmail:
     text: str | None = None
     from_addr: str = "RelatiV <noreply@relativclips.com>"
     reply_to: str | None = None
+    delivery_key: str | None = None
 
 
 def _unquote(value: str | None) -> str:
@@ -99,6 +101,9 @@ async def send_with_status(msg: OutgoingEmail) -> tuple[bool, str, str]:
     resend_key = _unquote(os.getenv("RESEND_API_KEY"))
     if resend_key:
         ok, detail = await _send_resend_with_detail(msg, resend_key)
+        if msg.delivery_key and not ok and detail.startswith(("HTTP 5", "HTTP 429", "Transport error")):
+            await asyncio.sleep(0.5)
+            ok, detail = await _send_resend_with_detail(msg, resend_key)
         if ok:
             return True, "resend", detail
         errors.append(f"resend: {detail}")
@@ -120,7 +125,8 @@ async def send_with_status(msg: OutgoingEmail) -> tuple[bool, str, str]:
     if errors:
         return False, "multi", "; ".join(errors)
 
-    _send_console(msg, text_body)
+    if not msg.delivery_key:
+        _send_console(msg, text_body)
     return False, "console", "No email provider configured (SMTP_HOST / RESEND_API_KEY / POSTMARK_TOKEN missing)"
 
 
@@ -132,10 +138,13 @@ async def _send_resend_with_detail(msg: OutgoingEmail, api_key: str) -> tuple[bo
         log.error("RESEND_API_KEY set but httpx not installed")
         return False, "httpx not installed"
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=4 if msg.delivery_key else 15) as client:
             r = await client.post(
                 "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {api_key}"},
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    **({"Idempotency-Key": msg.delivery_key} if msg.delivery_key else {}),
+                },
                 json={
                     "from": _effective_from(msg),
                     "to": [msg.to],
@@ -150,6 +159,8 @@ async def _send_resend_with_detail(msg: OutgoingEmail, api_key: str) -> tuple[bo
                 log.error(f"Resend send failed: {r.status_code} {err_txt}")
                 return False, f"HTTP {r.status_code}: {err_txt}"
             return True, "Sent via Resend"
+    except httpx.TransportError as e:
+        return False, f"Transport error: {type(e).__name__}"
     except Exception as e:
         log.error(f"Resend send error: {e}")
         return False, str(e)
@@ -168,7 +179,7 @@ async def _send_postmark_with_detail(msg: OutgoingEmail, token: str) -> tuple[bo
         log.error("POSTMARK_TOKEN set but httpx not installed")
         return False, "httpx not installed"
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=4 if msg.delivery_key else 15) as client:
             r = await client.post(
                 "https://api.postmarkapp.com/email",
                 headers={

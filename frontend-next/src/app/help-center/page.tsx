@@ -6,20 +6,17 @@ import {
   HelpCircle,
   ArrowLeft,
   Mail,
-  Send,
-  CheckCircle2,
   AlertCircle,
   Copy,
   Check,
   ChevronDown,
-  Loader2,
   LifeBuoy,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import {
   supportDraft,
+  sendSupportOrOpenGmail,
   SupportDeliveryError,
-  submitSupportMessage,
   SUPPORT_EMAIL,
   SUPPORT_GMAIL_URL,
 } from "@/lib/supportContact";
@@ -62,7 +59,7 @@ export default function HelpCenterPage() {
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [ticketId, setTicketId] = useState<string | null>(null);
+  const [ticketId, setTicketId] = useState("");
   const [showDraft, setShowDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
@@ -78,33 +75,29 @@ export default function HelpCenterPage() {
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setShowDraft(false);
-    const trimmedEmail = email.trim();
-    const trimmedSubject = subject.trim();
-    const trimmedDesc = description.trim();
+  const inquiry = {
+    email: email.trim(),
+    subject: `[${category} · ${priority}] ${subject.trim()}`,
+    message: description.trim(),
+  };
 
-    if (!trimmedEmail || !trimmedSubject || !trimmedDesc) {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (submitting) return;
+    setShowDraft(false);
+    if (!inquiry.email || !subject.trim() || !inquiry.message) {
       setError("Please fill in your email, subject, and issue description.");
       return;
     }
-
     setError(null);
     setSubmitting(true);
-
     try {
-      const id = await submitSupportMessage({
-        email: trimmedEmail,
-        subject: `[${category} · ${priority}] ${trimmedSubject}`,
-        message: trimmedDesc,
-      });
-      setTicketId(id);
+      setTicketId(await sendSupportOrOpenGmail(inquiry));
       setSubject("");
       setDescription("");
     } catch (err) {
       setShowDraft(err instanceof SupportDeliveryError);
-      setError(err instanceof Error ? err.message : "Could not submit ticket.");
+      setError(err instanceof Error ? err.message : "Could not send your message.");
     } finally {
       setSubmitting(false);
     }
@@ -136,10 +129,7 @@ export default function HelpCenterPage() {
           <p className="mt-4 max-w-2xl text-base text-[#4B5260]">
             Send a message below or email us at{" "}
             <a
-              href={SUPPORT_GMAIL_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Compose in Gmail"
+              href={`mailto:${SUPPORT_EMAIL}`}
               className="font-medium text-[#2546D8] underline underline-offset-4"
             >
               {SUPPORT_EMAIL}
@@ -150,156 +140,139 @@ export default function HelpCenterPage() {
 
         {/* Main 2-Col Grid: Ticket Form + Email/FAQ */}
         <section className="mt-12 grid gap-10 lg:grid-cols-12">
-          {/* Left: Raise a Support Ticket */}
+          {/* Left: Email Support */}
           <div className="lg:col-span-7">
             <div className="rounded-xl border border-[#141519]/10 bg-white p-6 sm:p-8 shadow-xs">
               <div className="flex items-center gap-2.5 border-b border-[#141519]/10 pb-4">
                 <LifeBuoy size={18} className="text-[#B45309]" />
-                <h2 className="font-display text-xl font-semibold text-[#141519]">Raise a Support Ticket</h2>
+                <h2 className="font-display text-xl font-semibold text-[#141519]">Email Support</h2>
               </div>
 
-              {ticketId !== null ? (
-                <div className="mt-6 rounded-xl border border-[#15803D]/25 bg-[#15803D]/10 p-6">
-                  <div className="flex items-start gap-3">
-                    <CheckCircle2 size={20} className="mt-0.5 shrink-0 text-[#15803D]" />
-                    <div>
-                      <p className="font-semibold text-[#141519]">
-                        Ticket submitted ({ticketId})
-                      </p>
-                      <p className="mt-1.5 text-sm text-[#4B5260]">
-                        We received your ticket. We’ll reply to the email address you provided.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setTicketId(null)}
-                        className="mt-4 rounded-lg border border-[#141519]/15 bg-white px-4 py-2 text-xs font-medium text-[#141519] transition hover:bg-[#F6F3EC]"
-                      >
-                        Submit another ticket
-                      </button>
-                    </div>
-                  </div>
+              {ticketId ? (
+                <div role="status" className="mt-6 space-y-3">
+                  <p className="font-semibold">Message sent to support</p>
+                  <p className="text-sm text-[#4B5260]">Your ticket reference is {ticketId}.</p>
+                  <button type="button" className="text-sm font-medium text-[#2546D8] underline" onClick={() => setTicketId("")}>
+                    Send another message
+                  </button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-                  {error && (
-                    <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-800">
-                      <AlertCircle size={15} className="mt-0.5 shrink-0 text-rose-400" />
-                      <span role="alert">
-                        {error}
-                        {showDraft && (
-                          <a href={supportDraft({ email, subject: `[${category} · ${priority}] ${subject}`, message: description })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-2 block font-semibold underline underline-offset-4">
-                            Open Gmail draft
-                          </a>
-                        )}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
-                        Your Email
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="you@company.com"
-                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
-                        Issue Category
-                      </label>
-                      <select
-                        value={category}
-                        onChange={(e) => setCategory(e.target.value)}
-                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] focus:border-[#2546D8] focus:outline-none"
-                      >
-                        {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
-                        Subject
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={subject}
-                        onChange={(e) => setSubject(e.target.value)}
-                        placeholder="Brief summary of the issue"
-                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
-                        Priority
-                      </label>
-                      <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#141519]/15 bg-[#FAF8F3] p-1">
-                        {(["Normal", "High"] as const).map((p) => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => setPriority(p)}
-                            className={`rounded-md py-1.5 text-xs font-medium transition ${
-                              priority === p
-                                ? p === "High"
-                                  ? "bg-amber-600/15 text-amber-900"
-                                  : "bg-[#141519] text-[#FAF8F3]"
-                                : "text-[#666E7D] hover:text-[#141519]"
-                            }`}
-                          >
-                            {p}
-                          </button>
-                        ))}
+                <form onSubmit={handleSubmit} className="mt-6">
+                  <fieldset disabled={submitting} className="min-w-0 space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="support-email" className="mb-1.5 block text-xs font-medium text-[#4B5260]">
+                          Your Email
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          id="support-email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="you@company.com"
+                          className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="support-category" className="mb-1.5 block text-xs font-medium text-[#4B5260]">
+                          Issue Category
+                        </label>
+                        <select
+                          id="support-category"
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] focus:border-[#2546D8] focus:outline-none"
+                        >
+                          {CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
-                  </div>
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
-                      Issue Details
-                    </label>
-                    <textarea
-                      required
-                      rows={5}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Describe what happened, steps to reproduce, and any Task ID or YouTube URL if applicable..."
-                      className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none resize-y"
-                    />
-                  </div>
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="support-subject" className="mb-1.5 block text-xs font-medium text-[#4B5260]">
+                          Subject
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          id="support-subject"
+                          value={subject}
+                          onChange={(e) => setSubject(e.target.value)}
+                          placeholder="Brief summary of the issue"
+                          className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-medium text-[#4B5260]">
+                          Priority
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[#141519]/15 bg-[#FAF8F3] p-1">
+                          {(["Normal", "High"] as const).map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              aria-pressed={priority === p}
+                              onClick={() => setPriority(p)}
+                              className={`rounded-md py-1.5 text-xs font-medium transition ${
+                                priority === p
+                                  ? p === "High"
+                                    ? "bg-amber-600/15 text-amber-900"
+                                    : "bg-[#141519] text-[#FAF8F3]"
+                                  : "text-[#666E7D] hover:text-[#141519]"
+                              }`}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#141519] px-5 py-3 text-sm font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:opacity-60"
-                  >
-                    {submitting ? (
-                      <>
-                        <Loader2 size={16} className="animate-spin" />
-                        Submitting Ticket...
-                      </>
-                    ) : (
-                      <>
-                        <Send size={15} />
-                        Submit Support Ticket
-                      </>
+                    <div>
+                      <label htmlFor="support-description" className="mb-1.5 block text-xs font-medium text-[#4B5260]">
+                        Issue Details
+                      </label>
+                      <textarea
+                        required
+                        rows={5}
+                        id="support-description"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder="Describe what happened, steps to reproduce, and any Task ID or YouTube URL if applicable..."
+                        className="w-full rounded-lg border border-[#141519]/15 bg-[#FAF8F3] px-3.5 py-2.5 text-sm text-[#141519] placeholder:text-[#8A919E] focus:border-[#2546D8] focus:outline-none resize-y"
+                      />
+                    </div>
+
+                    {error && (
+                      <div role="alert" className="space-y-2 text-sm text-[#4B5260]">
+                        <p className="flex items-start gap-2"><AlertCircle size={16} className="mt-0.5 shrink-0" />{error}</p>
+                        {showDraft && (
+                          <>
+                            <p>Press Send in Gmail to finish. If no draft opened, use a link below.</p>
+                            <div className="flex flex-wrap gap-4 font-medium text-[#2546D8] underline underline-offset-4">
+                              <a href={supportDraft(inquiry, "mail")}>Open email app</a>
+                              <a href={supportDraft(inquiry)} target="_blank" rel="noopener noreferrer">Open Gmail draft</a>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     )}
-                  </button>
+                    {!showDraft && (
+                      <p className="text-xs text-[#4B5260]">
+                        If we can’t confirm delivery, we’ll open a Gmail draft for you to send.
+                      </p>
+                    )}
+                    <button type="submit"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#2546D8] px-4 py-3 text-sm font-semibold text-white hover:bg-[#1D38AC] disabled:opacity-60">
+                      <Mail size={16} /> {submitting ? "Sending…" : showDraft ? "Retry sending" : "Send to support"}
+                    </button>
+                  </fieldset>
                 </form>
               )}
             </div>
@@ -316,7 +289,7 @@ export default function HelpCenterPage() {
                 </h2>
               </div>
               <p className="mt-2 text-sm text-[#4B5260]">
-                Prefer to send screenshots, screen recordings, or logs directly from your inbox? Email us anytime.
+                To include screenshots or recordings, email us directly.
               </p>
 
               <div className="mt-4 flex items-center justify-between rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3.5 py-2.5">
@@ -339,7 +312,7 @@ export default function HelpCenterPage() {
                 className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#0E7490]/30 bg-[#0E7490]/10 px-4 py-2.5 text-sm font-medium text-[#0E7490] transition hover:bg-[#0E7490]/18"
               >
                 <Mail size={15} />
-                Open Gmail
+                Start a blank email in Gmail
               </a>
             </div>
 

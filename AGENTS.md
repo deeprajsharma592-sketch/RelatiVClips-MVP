@@ -268,10 +268,11 @@ Notes:
 - Transactional email is chosen in `backend/services/email_service.py` in this
   order: Resend (`RESEND_API_KEY`) → Postmark (`POSTMARK_TOKEN`) → SMTP
   (`SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASSWORD`) → console fallback.
-  Support mail also needs `SUPPORT_EMAIL` and `EMAIL_FROM`; startup logs
-  `[Email] provider=<name> from=<address>` so production can be checked without
-  exposing secrets. A `console` provider means support submissions are stored
-  but not emailed (the UI then offers a mailto draft).
+  Help Center submits to `POST /api/v1/support/contact`. Configure `SUPPORT_EMAIL`
+  (default `support@tryrelativ.com`) and a verified `EMAIL_FROM`. The API attempts
+  to persist the ticket before forwarding. Only `email_sent: true` confirms provider
+  acceptance. On delivery failure, open Gmail and retain the form with manual draft links. See
+  [support email](docs/SUPPORT-EMAIL.md).
 - Some routes are intentionally fail-closed behind `ENABLE_OPS_ROUTES=1` and
   `OPS_TOKEN`; leave them closed in production.
 - HyperFrames video folders under `videos/` and `LAUNCH-KIT/` have their own

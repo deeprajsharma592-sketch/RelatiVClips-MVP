@@ -165,7 +165,6 @@ def save_support_message(email: str, subject: str, message: str, ip: str = "") -
     }
     with _lock:
         _support_messages.append(record)
-    print(f"[Intake] Support message {record['id']} from {email} — {subject!r}")
     return record
 
 

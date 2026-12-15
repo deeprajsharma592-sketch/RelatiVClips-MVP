@@ -272,3 +272,43 @@ def test_admin_records_merges_persisted_support_messages(client):
     assert [row["id"] for row in data["records"]] == ["msg_memory_02", "msg_persisted_01"]
     assert data["records"][1]["email_sent"] is True
     assert data["records"][1]["email_provider"] == "smtp"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_support_submissions_share_delivery(monkeypatch):
+    import asyncio
+    from starlette.requests import Request
+
+    calls = []
+
+    async def persist(record):
+        calls.append(("database", record["email_sent"]))
+        return True
+
+    async def send(msg):
+        calls.append(("email", msg.delivery_key))
+        await asyncio.sleep(0)
+        return True, "resend", "accepted"
+
+    monkeypatch.setattr(intake_router, "_upsert_support_message_db", persist)
+    monkeypatch.setattr(email_service, "send_with_status", send)
+    request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1234)})
+    msg = intake_router.SupportMessage(**PAYLOAD)
+    first, second = await asyncio.gather(*(intake_router.support_contact(msg, request) for _ in range(2)))
+    assert first == second and first["recorded"]
+    assert calls == [("database", False), ("email", first["id"]), ("database", True)]
+
+
+def test_transient_resend_retry_reuses_ticket_key(client, monkeypatch):
+    import httpx
+    calls = []
+
+    async def post(self, url, *, headers, json):
+        calls.append((headers["Idempotency-Key"], json["reply_to"]))
+        return httpx.Response(503 if len(calls) == 1 else 200)
+
+    monkeypatch.setenv("RESEND_API_KEY", "test-only")
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    result = client.post("/api/v1/support/contact", json=PAYLOAD).json()
+    assert result["email_sent"]
+    assert calls == [(result["id"], PAYLOAD["email"])] * 2

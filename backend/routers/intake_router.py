@@ -9,6 +9,7 @@ Storage: in-memory via backend/store/intake.py. Swap to Postgres on
 Day 3 once the DB is online.
 """
 
+import asyncio
 import hashlib
 import html
 import logging
@@ -187,15 +188,15 @@ def _prune_support_cache(now: float) -> None:
         _support_recent.pop(key, None)
 
 
-async def _upsert_support_message_db(record: dict) -> None:
+async def _upsert_support_message_db(record: dict) -> bool:
     """Persist or update the support inquiry in Postgres when the DB pool is active."""
     from ..database import session as db_session
     from ..database.models import SupportMessageModel
 
     if not db_session._DB_AVAILABLE:
-        return
+        return False
     try:
-        async with db_session.async_session() as db:
+        async with asyncio.timeout(2), db_session.async_session() as db:
             existing = await db.get(SupportMessageModel, record["id"])
             if existing is None:
                 db.add(
@@ -214,10 +215,12 @@ async def _upsert_support_message_db(record: dict) -> None:
                 existing.email_sent = bool(record.get("email_sent", False))
                 existing.email_provider = str(record.get("email_provider", "none"))
             await db.commit()
+            return True
     except Exception as exc:
         logging.getLogger("relativ.support").warning(
-            "Failed to persist support message %s to DB: %s", record["id"], exc
+            "Support persistence failed id=%s reason=%s", record["id"], type(exc).__name__
         )
+        return False
 
 
 @router.post("/support/contact")
@@ -225,7 +228,7 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
     """
     Receive a support message from /contact or /help-center.
     Persists to intake store and Postgres (visible in /admin -> Support messages),
-    logs the full inquiry, and forwards it to support@tryrelativ.com.
+    and forwards it to support@tryrelativ.com.
     """
     ip = _client_ip(request)
     _check_rate_limit(ip, "/support/contact")
@@ -252,64 +255,65 @@ async def support_contact(msg: SupportMessage, request: Request) -> dict:
             )
             _support_recent[dedupe_key] = {"at": now, "record": record, "response": None}
 
-    logger.info(
-        "support_message id=%s ip=%s email=%s subject=%r message=%r",
-        record["id"], ip, msg.email, msg.subject, msg.message,
-    )
+        entry = _support_recent[dedupe_key]
+        delivery = entry.get("delivery")
+        if delivery is None or delivery.done():
+            delivery = asyncio.create_task(_deliver_support(record, entry))
+            entry["delivery"] = delivery
 
+    # A client disconnect must not cancel delivery or trigger a second send.
+    return await asyncio.shield(delivery)
+
+
+async def _deliver_support(record: dict, entry: dict) -> dict:
+    logger = logging.getLogger("relativ.support")
+    msg = SupportMessage.model_validate(record)
+    saved = await _upsert_support_message_db(record)
     support_to = email_service._unquote(os.getenv("SUPPORT_EMAIL")) or "support@tryrelativ.com"
     safe_email = html.escape(msg.email)
     safe_subject = html.escape(msg.subject)
     safe_message = html.escape(msg.message).replace("\n", "<br>")
     email_sent = False
     email_provider = "none"
-    email_detail = ""
     try:
-        email_sent, email_provider, email_detail = await email_service.send_with_status(
-            email_service.OutgoingEmail(
-                to=support_to,
-                subject=f"[RelatiV Support] {msg.subject}",
-                reply_to=msg.email,
-                html=(
-                    f"<h3>New support message ({html.escape(record['id'])})</h3>"
-                    f"<p><strong>From:</strong> {safe_email}</p>"
-                    f"<p><strong>Subject:</strong> {safe_subject}</p>"
-                    f"<p><strong>IP:</strong> {html.escape(ip)}</p>"
-                    f"<hr><p>{safe_message}</p>"
-                ),
-                text=(
-                    f"New support message ({record['id']})\n"
-                    f"From: {msg.email}\n"
-                    f"Subject: {msg.subject}\n"
-                    f"IP: {ip}\n\n"
-                    f"{msg.message}"
-                ),
-            )
+        outgoing = email_service.OutgoingEmail(
+            to=support_to,
+            subject=f"[RelatiV Support] {msg.subject}",
+            reply_to=msg.email,
+            delivery_key=record["id"],
+            html=(
+                f"<h3>New support message ({html.escape(record['id'])})</h3>"
+                f"<p><strong>From:</strong> {safe_email}</p>"
+                f"<p><strong>Subject:</strong> {safe_subject}</p>"
+                f"<hr><p>{safe_message}</p>"
+            ),
+            text=(
+                f"New support message ({record['id']})\n"
+                f"From: {msg.email}\n"
+                f"Subject: {msg.subject}\n"
+                "\n"
+                f"{msg.message}"
+            ),
         )
-        if not email_sent:
-            logger.error(
-                "Support message %s NOT emailed (%s): %s",
-                record["id"], email_provider, email_detail,
-            )
+        email_sent, email_provider, _ = await asyncio.wait_for(
+            email_service.send_with_status(outgoing), timeout=17
+        )
     except Exception as exc:
-        email_detail = str(exc)
-        logger.warning("Failed to forward support message %s via email: %s", record["id"], exc)
+        logger.warning("Support forwarding failed id=%s reason=%s", record["id"], type(exc).__name__)
 
+    logger.info("Support id=%s provider=%s accepted=%s", record["id"], email_provider, email_sent)
+    record.update(email_sent=email_sent, email_provider=email_provider)
     intake.update_support_message_delivery(record["id"], email_sent, email_provider)
-    await _upsert_support_message_db(record)
-
-    # Never expose provider error text (hostnames, response bodies) publicly;
-    # it is already logged above for operators.
+    saved = await _upsert_support_message_db(record) or saved
     response = {
         "ok": True,
         "id": record["id"],
+        "recorded": saved,
         "email_sent": email_sent,
         "email_provider": email_provider,
-        "message": "Message received. We'll respond within 24 hours.",
+        "message": "Sent to support." if email_sent else "Email delivery could not be confirmed.",
     }
     if email_sent:
         with _support_lock:
-            cached = _support_recent.get(dedupe_key)
-            if cached and cached["record"]["id"] == record["id"]:
-                cached["response"] = response
+            entry["response"] = response
     return response
