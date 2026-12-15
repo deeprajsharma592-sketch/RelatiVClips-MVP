@@ -1,5 +1,4 @@
 import { ClipNow, NewMedia } from "./Handwriting";
-import Link from "next/link";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -301,21 +300,6 @@ export default function HomeComparison() {
             </tbody>
           </table>
         </div>
-      </div>
-
-      <div className="mt-5 flex justify-end">
-        <Link
-          href="/signup"
-          className="group inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#2546D8] px-5 py-3 font-sans text-[13px] font-semibold text-white transition-colors hover:bg-[#1D3AC7] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2546D8]"
-        >
-          Start with 2 free clips
-          <ArrowRight
-            aria-hidden="true"
-            size={14}
-            strokeWidth={2}
-            className="transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none"
-          />
-        </Link>
       </div>
       <ClipNow />
     </section>

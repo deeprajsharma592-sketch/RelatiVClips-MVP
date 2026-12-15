@@ -1,6 +1,6 @@
 .section {
-  width: min(100% - 40px, 1040px);
-  margin: clamp(28px, 4vw, 56px) auto clamp(56px, 7vw, 96px);
+  width: min(100% - 40px, 1180px);
+  margin: clamp(32px, 4.5vw, 64px) auto clamp(64px, 8vw, 108px);
   color: #141519;
   scroll-margin-top: 84px;
 }
@@ -22,28 +22,28 @@
 .shell {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 26px;
 }
 
 .pills {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 0 16px;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 20px;
   border: 1px solid rgb(20 21 25 / 11%);
   border-radius: 999px;
   background: #ffffff;
   color: #2b303a;
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 550;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -88,10 +88,11 @@
 .panel {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.9fr);
-  gap: clamp(24px, 4vw, 56px);
+  gap: clamp(28px, 4.5vw, 64px);
   align-items: center;
-  padding: clamp(24px, 3.2vw, 38px);
-  border-radius: 20px;
+  min-height: 280px;
+  padding: clamp(32px, 4.2vw, 52px);
+  border-radius: 24px;
   border: 1px solid rgb(20 21 25 / 10%);
   background: #ffffff;
 }
@@ -100,33 +101,33 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: 15px;
 }
 
 .roleTitle {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(22px, 2.2vw, 28px);
+  font-size: clamp(28px, 2.8vw, 36px);
   font-weight: 650;
   letter-spacing: -0.03em;
-  line-height: 1.12;
+  line-height: 1.1;
   color: #141519;
 }
 
 .summary {
   margin: 0;
-  max-width: 44ch;
-  font-size: 15.5px;
+  max-width: 46ch;
+  font-size: 17.5px;
   line-height: 1.6;
   color: #4b5260;
 }
 
 .link {
-  margin-top: 4px;
+  margin-top: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 14px;
+  gap: 6px;
+  font-size: 15.5px;
   font-weight: 600;
   color: #2546d8;
   text-decoration: none;
@@ -149,20 +150,20 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 16px;
-  padding: 13px 0;
+  gap: 18px;
+  padding: 17px 0;
   border-bottom: 1px solid rgb(20 21 25 / 10%);
 }
 
 .metaRow dt {
-  font-size: 13px;
+  font-size: 14.5px;
   color: #666e7d;
   flex-shrink: 0;
 }
 
 .metaRow dd {
   margin: 0;
-  font-size: 14px;
+  font-size: 15.5px;
   font-weight: 600;
   color: #141519;
   text-align: right;

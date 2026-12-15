@@ -209,7 +209,7 @@ export default function WhoCanUse() {
                 onClick={() => setActiveId(role.id)}
                 className={`${styles.pill} ${isActive ? styles.pillActive : ""}`}
               >
-                <Icon size={15} strokeWidth={2} aria-hidden="true" />
+                <Icon size={17} strokeWidth={2} aria-hidden="true" />
                 <span>{role.label}</span>
               </button>
             );

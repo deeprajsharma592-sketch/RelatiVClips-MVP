@@ -414,13 +414,6 @@ export default function HowItHelps() {
       aria-labelledby="helps-title"
     >
       <SectionHeading id="helps-title" lead="How it" accent="helps" />
-      <p className="mx-auto mt-4 flex max-w-xl flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[13px] font-medium text-[#4B5260]">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600/10 px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-          Free to try
-        </span>
-        <span>your first 2 clips are on us — no card needed.</span>
-      </p>
       <div className={s.layout}>
         <nav className={s.rail} aria-label="How it helps">
           {steps.map(({ icon: Icon, head, end }, i) => (
