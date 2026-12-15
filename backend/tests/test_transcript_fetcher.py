@@ -298,3 +298,54 @@ class TestYouTubeAudioFallback:
         assert res["source"] == "ytagent_vtt"
         assert res["language"] == "en"
         assert res["segments"][0]["text"] == "Hello from ytagent"
+
+
+def test_segments_are_sorted_deduped_and_repaired():
+    from backend.pipeline.transcript_fetcher import normalize_transcript_segments
+
+    segments = [
+        {"start": 10.0, "end": 12.0, "text": "second"},
+        {"start": 0.0, "end": 2.0, "text": "first"},
+        {"start": 0.0, "end": 2.0, "text": "first"},
+        {"start": 4.0, "end": 4.0, "text": "zero length"},
+        {"start": 20.0, "end": 21.0, "text": "   "},
+    ]
+    out = normalize_transcript_segments(segments)
+
+    assert [seg["text"] for seg in out] == ["first", "zero length", "second"]
+    assert [seg["start"] for seg in out] == sorted(seg["start"] for seg in out)
+    assert out[1]["end"] > out[1]["start"]
+
+
+def test_direct_ytdlp_transcript_is_off_by_default(monkeypatch):
+    from backend.pipeline.transcript_fetcher import _direct_ytdlp_transcript_allowed
+
+    monkeypatch.delenv("TRANSCRIPT_ALLOW_DIRECT_YTDLP", raising=False)
+    assert _direct_ytdlp_transcript_allowed() is False
+
+    monkeypatch.setenv("TRANSCRIPT_ALLOW_DIRECT_YTDLP", "1")
+    assert _direct_ytdlp_transcript_allowed() is True
+
+
+def test_ytagent_captions_run_even_when_browser_cookies_exist(monkeypatch, tmp_path):
+    from backend.pipeline import transcript_fetcher as fetcher
+    from backend.utils import ytagent_downloader
+
+    calls = []
+
+    def fake_extract(url, dest_dir, task_id, log=None):
+        calls.append(url)
+        vtt = tmp_path / "clip.en.vtt"
+        vtt.write_text("WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nhello world\n")
+        return {"files": [vtt], "method": "ytdlp_jsless"}
+
+    monkeypatch.setattr(ytagent_downloader, "extract_captions", fake_extract)
+    monkeypatch.setattr(fetcher, "get_cookie_args", lambda: ["--cookies-from-browser", "chrome"])
+    monkeypatch.setattr(fetcher, "TEMP_DIR", tmp_path)
+    monkeypatch.delenv("TRANSCRIPT_SKIP_YTAGENT", raising=False)
+
+    result = fetcher._try_caption_transcript("https://youtu.be/abc", "task1", lambda _m: None)
+
+    assert calls == ["https://youtu.be/abc"]
+    assert result is not None and result["segments"][0]["text"] == "hello world"
+    assert result["source"] == "ytagent_vtt"

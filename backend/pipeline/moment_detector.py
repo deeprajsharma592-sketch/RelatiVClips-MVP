@@ -32,6 +32,7 @@ from ..taste.icl import Moment  # canonical type — defined in taste/icl.py
 from .transcript_fetcher import (
     _try_ytdlp_transcript,
     _try_monid_transcript,
+    normalize_transcript_segments,
     _download_audio,
 )
 
@@ -822,6 +823,7 @@ def detect_moments(
         log(f"  Using precomputed transcript ({len(transcript.get('segments', []))} segments)")
 
     if transcript and transcript.get("segments"):
+        transcript = {**transcript, "segments": normalize_transcript_segments(transcript["segments"])}
         info["source"] = "captions"
         info["transcript"] = transcript
         # Prefer explicit source duration when present; fallback to last caption end.
@@ -933,6 +935,7 @@ def detect_moments(
         else:
             whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
         if whisper_tr and whisper_tr.get("segments"):
+            whisper_tr = {**whisper_tr, "segments": normalize_transcript_segments(whisper_tr["segments"])}
             info["transcript"] = whisper_tr
             info["source"] = "whisper"
             info["transcript_source"] = whisper_tr.get("source") or "whisper"

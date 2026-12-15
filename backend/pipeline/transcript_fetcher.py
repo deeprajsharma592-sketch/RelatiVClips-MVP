@@ -196,12 +196,58 @@ def _try_innertube_transcript(url: str, log: Callable) -> Optional[dict]:
     return None
 
 
-def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dict]:
+def _direct_ytdlp_transcript_allowed() -> bool:
+    """Direct server-side yt-dlp subtitle fetches are opt-in.
+
+    Transcript requests should go through ytagent / InnerTube / the residential
+    agent. Set TRANSCRIPT_ALLOW_DIRECT_YTDLP=1 to restore the old direct
+    yt-dlp subtitle fallback.
+    """
+    return os.getenv("TRANSCRIPT_ALLOW_DIRECT_YTDLP", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def normalize_transcript_segments(segments) -> list:
+    """Sort cues by start time and drop unusable or duplicate lines.
+
+    VTT/SRT files and rolling-caption merges are usually chronological but not
+    guaranteed. Every later stage (scout windows, prefilter, narrative units,
+    caption sync) assumes monotonic timings, so the order is enforced once here.
+    """
+    clean = []
+    for seg in segments or []:
+        try:
+            start = float(seg.get("start") or 0)
+            end = float(seg.get("end") or 0)
+        except (TypeError, ValueError):
+            continue
+        text = str(seg.get("text") or "").strip()
+        if not text or start < 0:
+            continue
+        if end <= start:
+            end = start + 0.05
+        clean.append({**seg, "start": round(start, 3), "end": round(end, 3), "text": text})
+
+    clean.sort(key=lambda s: (s["start"], s["end"]))
+    deduped = []
+    seen = set()
+    for seg in clean:
+        key = (seg["start"], seg["end"], seg["text"].lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(seg)
+    return deduped
+
+
+def _try_caption_transcript(url: str, task_id: str, log: Callable) -> Optional[dict]:
     """
     Try to get transcript via ytagent (with BGutil PO-token), InnerTube API,
-    laptop residential proxy, or direct yt-dlp auto-generated subtitles.
+    or the laptop residential agent.
 
-    Returns segments dict or None if unavailable.
+    Direct yt-dlp subtitle downloads are disabled unless
+    TRANSCRIPT_ALLOW_DIRECT_YTDLP=1. Returns segments dict or None.
     """
     from ..utils.residential_downloader import pipeline_role
 
@@ -211,8 +257,10 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
         return None
     cookie_args = get_cookie_args()
 
-    # --- Step 0: Try ytagent caption extraction first (with BGutil PO-token + multi-client) ---
-    if not cookie_args:
+    # --- Step 0: ytagent caption extraction, always first ---
+    # Browser cookies only matter to the fallback downloaders below, so the
+    # ytagent path must not be skipped when cookies are configured.
+    if os.getenv("TRANSCRIPT_SKIP_YTAGENT", "").strip().lower() not in {"1", "true", "yes", "on"}:
         try:
             from ..utils.ytagent_downloader import extract_captions as ytagent_extract_captions
             yt_res = ytagent_extract_captions(url, TEMP_DIR, task_id, log=lambda m: log(f"  {m}"))
@@ -282,6 +330,10 @@ def _try_ytdlp_transcript(url: str, task_id: str, log: Callable) -> Optional[dic
             log("  Laptop proxy unreachable — trying direct download")
         except Exception as e:
             log(f"  Laptop proxy error: {e}")
+
+    if not _direct_ytdlp_transcript_allowed():
+        log("  Direct yt-dlp subtitles disabled (TRANSCRIPT_ALLOW_DIRECT_YTDLP=0); falling back to transcription")
+        return None
 
     # --- Step 2: Fall back to direct server download ---
     subs_base = TEMP_DIR / f"{task_id}_subs"
@@ -684,27 +736,37 @@ def fetch_transcript(
     Fetch transcript for a video URL with automatic fallback.
 
     Priority:
-    1. yt-dlp auto-generated subtitles via laptop residential IP (fast)
-    2. yt-dlp direct server download (fallback)
-    3. Worker-selected Whisper provider on downloaded audio
+    1. ytagent captions (BGutil PO-token + multi-client)
+    2. InnerTube transcript API
+    3. Laptop residential agent `/subtitles`
+    4. Monid transcript (free, English)
+    5. Worker-selected Whisper provider on downloaded audio
+
+    Direct server-side yt-dlp subtitles only run when
+    TRANSCRIPT_ALLOW_DIRECT_YTDLP=1. Every result is sorted by start time.
 
     Returns dict with keys: segments, language, source
     """
     if log is None:
         log = lambda m: None
 
+    def _finish(payload):
+        if payload and payload.get("segments"):
+            return {**payload, "segments": normalize_transcript_segments(payload["segments"])}
+        return payload
+
     transcript = _try_ytdlp_transcript(url, task_id, log)
 
     if transcript and transcript.get("segments"):
-        return transcript
+        return _finish(transcript)
 
     # Free network fallback before paying GPU time on Whisper.
     from ..utils.residential_downloader import pipeline_role
     monid_transcript = None if pipeline_role() == "premium" else _try_monid_transcript(url, log)
     if monid_transcript and str(monid_transcript.get("language", "en")).startswith("en"):
-        return monid_transcript
+        return _finish(monid_transcript)
 
-    log("  yt-dlp captions unavailable, falling back to audio transcription...")
+    log("  Captions unavailable, falling back to audio transcription...")
     audio_path = _download_audio(url, task_id, log)
 
     if not audio_path:
@@ -719,11 +781,11 @@ def fetch_transcript(
             log("  Could not remove temporary transcription audio")
 
     if transcript:
-        return transcript
+        return _finish(transcript)
 
     # Whisper unavailable/failed — a non-English Monid transcript beats nothing.
     if monid_transcript:
-        return monid_transcript
+        return _finish(monid_transcript)
 
     return {"segments": [], "language": "en", "source": None}
 
@@ -751,3 +813,8 @@ def _run_with_retry(cmd, log_fn, label: str = "yt-dlp", max_attempts: int = 4, t
         if attempt < max_attempts:
             time.sleep(3 * attempt)
     return None
+
+
+# Backward-compatible alias: caption fetch now prefers ytagent/InnerTube and
+# only falls back to direct yt-dlp when TRANSCRIPT_ALLOW_DIRECT_YTDLP=1.
+_try_ytdlp_transcript = _try_caption_transcript
