@@ -13,10 +13,11 @@ import cv2
 import numpy as np
 import subprocess
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .config import get_binary_paths
 from .debug_overlay import draw_debug_overlay
+from .inset_detector import horizontal_overlap_ratio
 
 
 _BEST_H264_ENCODER = None
@@ -70,7 +71,28 @@ def _get_h264_encoder_args(ffmpeg_bin: str, crf: int = 18, preset: str = "medium
         return ["-c:v", "libx264", "-crf", str(crf), "-preset", preset, "-pix_fmt", "yuv420p"]
 
 
-def render_fit_blur_frame(frame: np.ndarray, target_w: int = 1080, target_h: int = 1920, blur_sigma: int = 30) -> np.ndarray:
+def _crop_subframe(frame: np.ndarray, content_box: Optional[Sequence[float]]) -> np.ndarray:
+    """Slice ``frame`` to pixel ``[x, y, w, h]`` when tighter than full canvas."""
+    if not content_box or len(content_box) < 4:
+        return frame
+    src_h, src_w = frame.shape[:2]
+    bx, by, bw, bh = (float(v) for v in content_box[:4])
+    x1 = max(0, min(src_w - 2, int(round(bx))))
+    y1 = max(0, min(src_h - 2, int(round(by))))
+    x2 = max(x1 + 2, min(src_w, int(round(bx + bw))))
+    y2 = max(y1 + 2, min(src_h, int(round(by + bh))))
+    if x1 == 0 and y1 == 0 and x2 == src_w and y2 == src_h:
+        return frame
+    return frame[y1:y2, x1:x2]
+
+
+def render_fit_blur_frame(
+    frame: np.ndarray,
+    target_w: int = 1080,
+    target_h: int = 1920,
+    blur_sigma: int = 30,
+    content_box: Optional[Sequence[float]] = None,
+) -> np.ndarray:
     """Render scaled-to-fit video over a blurred, scaled-to-fill copy of itself (fallback style)."""
     src_h, src_w = frame.shape[:2]
 
@@ -91,11 +113,14 @@ def render_fit_blur_frame(frame: np.ndarray, target_w: int = 1080, target_h: int
     blurred_small = cv2.GaussianBlur(bg_cropped, (ksize, ksize), small_sigma)
     blurred_bg = cv2.resize(blurred_small, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
 
-    # Foreground: scale to fit inside 1080x1920
-    scale_fit = min(target_w / src_w, target_h / src_h)
-    fg_w = int(round(src_w * scale_fit))
-    fg_h = int(round(src_h * scale_fit))
-    fg_resized = cv2.resize(frame, (fg_w, fg_h), interpolation=cv2.INTER_AREA if scale_fit < 1.0 else cv2.INTER_LINEAR)
+    # Foreground: crop tighter onto interior content box when present so 4-corner
+    # reaction shots / inset videos don't shrink tiny inside 16:9 blur_fit.
+    fg_src = _crop_subframe(frame, content_box)
+    fg_src_h, fg_src_w = fg_src.shape[:2]
+    scale_fit = min(target_w / max(1, fg_src_w), target_h / max(1, fg_src_h))
+    fg_w = int(round(fg_src_w * scale_fit))
+    fg_h = int(round(fg_src_h * scale_fit))
+    fg_resized = cv2.resize(fg_src, (fg_w, fg_h), interpolation=cv2.INTER_AREA if scale_fit < 1.0 else cv2.INTER_LINEAR)
 
     # Composite foreground centered on blurred background
     fg_x = (target_w - fg_w) // 2
@@ -119,14 +144,16 @@ def render_scene_panel(
     target_w: int,
     target_h: int,
     anchor: str = "center",
+    content_box: Optional[Sequence[float]] = None,
 ) -> np.ndarray:
-    """Fit the complete source canvas into a panel without stretching or cropping."""
-    src_h, src_w = frame.shape[:2]
+    """Fit the source (or tighter content box) into a scene panel without stretching."""
+    src_frame = _crop_subframe(frame, content_box)
+    src_h, src_w = src_frame.shape[:2]
     scale = min(target_w / max(1, src_w), target_h / max(1, src_h))
     width = max(1, int(round(src_w * scale)))
     height = max(1, int(round(src_h * scale)))
     fitted = cv2.resize(
-        frame,
+        src_frame,
         (width, height),
         interpolation=cv2.INTER_AREA if scale < 1.0 else cv2.INTER_LINEAR,
     )
@@ -188,6 +215,31 @@ def warp_crop_affine(
 
 class _EncoderFailure(RuntimeError):
     pass
+
+
+def render_grid(frame, plan, width, height, config):
+    from .grid import panel_rects
+
+    panels = plan["panels"]
+    scene_h = plan.get("scene_height", 0)
+    position = plan.get("context_position", "top")
+    canvas = np.empty((height, width, 3), dtype=np.uint8)
+    if scene_h:
+        y = 0 if position == "top" else height - scene_h
+        canvas[y:y + scene_h] = render_scene_panel(frame, width, scene_h)
+    rects = panel_rects(len(panels), width, height, scene_h, position)
+    speaker = plan.get("speaker")
+    labels = [panel.get("label", f"P{i+1}") for i, panel in enumerate(panels)]
+    emphasize = speaker and speaker in labels and config.get("stack", {}).get("emphasis") == "dim_inactive"
+    for panel, label, (x, y, w, h) in zip(panels, labels, rects):
+        c = panel["crop"]
+        box = ((c["x1"], c["y1"], c["w"], c["h"]) if isinstance(c, dict)
+               else (c[0], c[1], c[2] - c[0], c[3] - c[1]))
+        tile = warp_crop_affine(frame, *box, w, h)
+        if emphasize and label != speaker:
+            tile = cv2.convertScaleAbs(tile, alpha=0.85)
+        canvas[y:y+h, x:x+w] = tile
+    return canvas
 
 
 def render_video(
@@ -281,13 +333,18 @@ def _render_video_attempt(
         "-map", "1:a?",
     ]
 
+    from .impact import opening_filters
+    filters = opening_filters(config.get("render", {}).get("opening_impact", True))
     # Subtitle burn-in filter if provided (animated kinetic captions)
     if subtitle_path and Path(subtitle_path).exists() and Path(subtitle_path).stat().st_size > 50:
         escaped_sub = str(Path(subtitle_path).as_posix()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
         font_dir = Path(__file__).resolve().parents[1] / "backend" / "assets" / "fonts"
         escaped_fonts = str(font_dir.as_posix()).replace(":", "\\:").replace("'", "\\'")
-        ffmpeg_cmd.extend(["-vf", f"ass='{escaped_sub}':fontsdir='{escaped_fonts}'"])
+        filters.append(f"ass='{escaped_sub}':fontsdir='{escaped_fonts}'")
         print(f"[Framing Render] Burning viral subtitles from {subtitle_path}")
+
+    if filters:
+        ffmpeg_cmd.extend(["-vf", ",".join(filters)])
 
     encoder_args = (
         ["-c:v", "libx264", "-crf", str(crf), "-preset", preset, "-pix_fmt", "yuv420p"]
@@ -360,11 +417,17 @@ def _render_video_attempt(
             # Render frame layout
             # Never execute a crop already marked unsafe by the planner, or
             # keep cropping an absent subject during a tracking gap.
-            if plan and (plan.get("is_unsafe") or (state == "SINGLE" and not plan.get("faces"))):
+            if plan and (
+                plan.get("is_unsafe")
+                or (state == "SINGLE" and not plan.get("faces") and not plan.get("is_content_crop"))
+            ):
                 state = "FIT_BLUR"
             fallback_style = config.get("fallback", {}).get("style", "blur_fit")
             if state == "FIT_BLUR":
-                final_frame = render_fit_blur_frame(frame_for_render, target_w, target_h)
+                final_frame = render_fit_blur_frame(
+                    frame_for_render, target_w, target_h,
+                    content_box=plan.get("content_box") if plan else None,
+                )
             elif state == "SINGLE":
                 c = plan["crop"]
                 if isinstance(c, dict):
@@ -376,6 +439,8 @@ def _render_video_attempt(
                     cx1, cy1, cw, ch,
                     target_w, target_h
                 )
+            elif state == "STACK" and plan.get("layout_type") == "stack_n":
+                final_frame = render_grid(frame_for_render, plan, target_w, target_h, config)
             elif state == "STACK":
                 panels = plan.get("panels", [])
                 p1_c = panels[0]["crop"] if len(panels) > 0 else {"x1": 0, "y1": 0, "w": src_w, "h": src_h / 2}
@@ -426,34 +491,34 @@ def _render_video_attempt(
                 plan["panel_face_iou"] = round(face_iou, 4)
                 plan["panel_similarity_ssim"] = similarity
                 plan["crop_iou"] = crop_iou
-                duplicate_panel = (face_iou >= 0.60 and crop_iou >= 0.85) or (face_iou >= 0.60 and similarity >= 0.92)
-                if duplicate_panel:
+                h_overlap = horizontal_overlap_ratio(b1, b2)
+                plan["crop_horizontal_overlap"] = round(h_overlap, 4)
+                max_h_overlap = float((config.get("layout") or {}).get("stack_max_horizontal_overlap", 0.15))
+                max_iou = float((config.get("layout") or {}).get("stack_max_iou", 0.15))
+                overlap_blocked = h_overlap > max_h_overlap or crop_iou > max_iou
+                duplicate_panel = (face_iou >= 0.60 and crop_iou >= 0.85) or (face_iou >= 0.60 and similarity >= 0.92) or overlap_blocked
+                if overlap_blocked and face_iou < 0.60:
+                    # Two different people briefly moved together. Preserve both.
+                    plan["state"] = "FIT_BLUR"
+                    plan["stack_collapsed_reason"] = "overlapping_pair"
+                    final_frame = render_fit_blur_frame(frame_for_render, target_w, target_h)
+                elif duplicate_panel:
                     plan["twin_panel_detected"] = True
-                    plan["stack_collapsed_reason"] = "same_face_same_window"
+                    plan["stack_collapsed_reason"] = (
+                        "crop_overlap_exceeded" if overlap_blocked and not (face_iou >= 0.60) else "same_face_same_window"
+                    )
                     plan["state"] = "SINGLE"
                     # keep the legacy list format [x1, y1, x2, y2] for downstream
                     plan["crop"] = [b1[0], b1[1], b1[0] + b1[2], b1[1] + b1[3]]
                     plan["faces"] = [panels[0]["face_box"]] if panels and panels[0].get("face_box") else []
-                    # Collapse to single panel (portrait) to avoid duplicate person!
+                    # Collapse to single panel (portrait) to avoid duplicate person or overlapping center crop!
                     final_frame = warp_crop_affine(
                         frame_for_render,
                         b1[0], b1[1], b1[2], b1[3],
                         target_w, target_h
                     )
                 else:
-                    panel_h = target_h // 2  # 960
-                    top_panel = warp_crop_affine(frame_for_render, *b1, target_w, panel_h)
-                    bot_panel = warp_crop_affine(frame_for_render, *b2, target_w, panel_h)
-
-                    # Active speaker emphasis (AB8)
-                    stack_emphasis = config.get("stack", {}).get("emphasis", "none")
-                    if stack_emphasis == "dim_inactive":
-                        if active_speaker == "P1":
-                            bot_panel = (bot_panel.astype(np.float32) * 0.85).astype(np.uint8)
-                        elif active_speaker == "P2":
-                            top_panel = (top_panel.astype(np.float32) * 0.85).astype(np.uint8)
-
-                    final_frame = np.vstack([top_panel, bot_panel])
+                    final_frame = render_grid(frame_for_render, plan, target_w, target_h, config)
             elif state == "CONTEXT_STACK":
                 c = plan.get("crop", [0, 0, src_w, src_h])
                 if isinstance(c, dict):
@@ -461,41 +526,30 @@ def _render_video_attempt(
                 else:
                     cx1, cy1, cw, ch = c[0], c[1], c[2] - c[0], c[3] - c[1]
 
-                # Guard: a PROMINENT tracked face would appear twice (once in the
-                # tracked panel, once inside the scene panel) - fall back to
-                # portrait. A small facecam overlay (< 5% of the frame) is a
-                # normal stream layout and keeps the context stack.
-                faces = plan.get("faces", [])
-                face_prominent = False
-                for fb in faces or []:
-                    try:
-                        fx, fy, fw, fh = fb
-                        if fw * fh >= 0.05 * float(src_w) * float(src_h):
-                            face_prominent = True
-                            break
-                    except (TypeError, ValueError):
-                        continue
-                if face_prominent:
-                    final_frame = warp_crop_affine(
-                        frame_for_render, cx1, cy1, cw, ch, target_w, target_h
-                    )
+                scene_crop = plan.get("scene_crop")
+                eff_w = int(round(scene_crop[2])) if scene_crop else src_w
+                eff_h = int(round(scene_crop[3])) if scene_crop else src_h
+                scene_h = context_scene_panel_height(max(1, eff_w), max(1, eff_h), target_w, target_h)
+                tracked_h = target_h - scene_h
+                position = plan.get("context_position", "top")
+                scene_panel = render_scene_panel(
+                    frame_for_render, target_w, scene_h, content_box=scene_crop
+                )
+                tracked_panel = warp_crop_affine(
+                    frame_for_render, cx1, cy1, cw, ch, target_w, tracked_h
+                )
+                if position == "bottom":
+                    final_frame = np.vstack([tracked_panel, scene_panel])
                 else:
-                    scene_h = context_scene_panel_height(src_w, src_h, target_w, target_h)
-                    tracked_h = target_h - scene_h
-                    position = plan.get("context_position", "top")
-                    scene_panel = render_scene_panel(frame_for_render, target_w, scene_h)
-                    tracked_panel = warp_crop_affine(
-                        frame_for_render, cx1, cy1, cw, ch, target_w, tracked_h
-                    )
-                    if position == "bottom":
-                        final_frame = np.vstack([tracked_panel, scene_panel])
-                    else:
-                        final_frame = np.vstack([scene_panel, tracked_panel])
+                    final_frame = np.vstack([scene_panel, tracked_panel])
             else:
                 if fallback_style == "center_crop":
                     final_frame = render_center_crop_frame(frame_for_render, target_w, target_h)
                 else:
-                    final_frame = render_fit_blur_frame(frame_for_render, target_w, target_h)
+                    final_frame = render_fit_blur_frame(
+                        frame_for_render, target_w, target_h,
+                        content_box=plan.get("content_box") if plan else None,
+                    )
 
             proc.stdin.write(final_frame.tobytes())
             frame_idx += 1

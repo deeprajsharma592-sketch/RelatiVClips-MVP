@@ -28,9 +28,17 @@ def _trim(source: str, start: float, duration: float, workdir: Path) -> Path:
     return Path(_trim_window(Path(source), float(start), float(duration), workdir))
 
 
+def full_frame_layout(duration):
+    return [{"t0": 0, "t1": duration, "type": "single_face",
+             "crops": [{"track_id": 0, "keyframes": [{"t": 0, "x": 0, "y": 0, "w": 1, "h": 1}]}]}]
+
+
 def framing_layout_provider(clip: Any, transcript: Mapping[str, Any], progress: Any) -> dict[str, Any]:
     """Return ``{"layout_segments": [...], "detections": [...]}`` for one clip."""
+    if (getattr(clip, "clip_context", None) or {}).get("preframed"):
+        return {"layout_segments": full_frame_layout(clip.duration), "provenance": "preframed"}
     from framing.config import load_config
+    from framing.layout_policy import shot_context
     from framing.layout_engine import build_edit_segments, edit_json_segments
     from framing.s2_shots import detect_shots
     from framing.vision import detect_and_track
@@ -65,6 +73,7 @@ def framing_layout_provider(clip: Any, transcript: Mapping[str, Any], progress: 
             fps=fps,
             config=config,
             speech_frames=(),
+            content_hints=shot_context(window, shots, tracks, hint=(getattr(clip, "clip_context", None) or {}).get("niche")),
         )
         planned = plan_result.get("planned") or []
         segments = edit_json_segments(planned)

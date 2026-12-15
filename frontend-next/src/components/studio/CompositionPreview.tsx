@@ -100,6 +100,8 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
     const stageRef = useRef<HTMLDivElement>(null);
     const zoomRef = useRef<HTMLDivElement>(null);
     const shakeRef = useRef<HTMLDivElement>(null);
+    const slotCount = doc.layout_segments.reduce((max, segment) =>
+      segment.type === "stack_n" ? Math.max(max, Math.min(9, segment.crops.length) + Number(!!segment.scene)) : max, 3);
     const videoRefs = useRef<Array<HTMLVideoElement | null>>([null, null, null]);
     const captionRefs = useRef<Array<HTMLDivElement | null>>([]);
     const heroRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -144,6 +146,12 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
             const video = videoRefs.current[panel.spec.slot];
             if (!video) return;
             used.add(panel.spec.slot);
+            const { x, y, width, height, mode } = panel.spec;
+            const style = panel.style;
+            // The scaled source may extend well beyond its own cell.
+            video.style.clipPath = mode === "crop"
+              ? `inset(${y - style.top}px ${style.left + style.width - x - width}px ${style.top + style.height - y - height}px ${x - style.left}px)`
+              : "none";
             if (panel.spec.mode === "cover-blur") {
               styleElement(video, panel.style, 0, "scale(1.08)");
             } else {
@@ -156,6 +164,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
           const video = videoRefs.current[0];
           if (video) {
             used.add(0);
+            video.style.clipPath = "none";
             styleElement(
               video,
               { left: 0, top: 0, width: STAGE_W, height: STAGE_H, objectFit: "contain" },
@@ -164,7 +173,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
           }
         }
 
-        for (let slot = 0; slot < 3; slot += 1) {
+        for (let slot = 0; slot < videoRefs.current.length; slot += 1) {
           if (!used.has(slot) && videoRefs.current[slot]) {
             videoRefs.current[slot]!.style.display = "none";
           }
@@ -548,7 +557,7 @@ const CompositionPreview = forwardRef<CompositionHandle, CompositionPreviewProps
             >
               <div ref={zoomRef} style={{ position: "absolute", inset: 0 }}>
                 <div ref={shakeRef} style={{ position: "absolute", inset: 0 }}>
-                  {[0, 1, 2].map((slot) => (
+                  {Array.from({ length: slotCount }, (_, slot) => (
                     <video
                       key={slot}
                       ref={(element) => {

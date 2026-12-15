@@ -776,7 +776,8 @@ def run_edit_stages(
         source_sha=sha,
         start=clip.start,
         end=clip.end,
-        params={"policy": "edit-v1", "style": style},
+        params={"policy": "grid-v1", "style": style, "preframed": bool((clip.clip_context or {}).get("preframed")),
+                "niche": (clip.clip_context or {}).get("niche")},
         deps={"transcript": transcript_key},
         pipeline_version=pipeline_version,
     )

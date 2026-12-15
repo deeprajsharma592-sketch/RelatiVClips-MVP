@@ -29,6 +29,17 @@ def base_config():
     return load_config(config_path)
 
 
+def _plan_hash(path: Path, workdir: Path) -> str:
+    """Hash the plan content with this run's absolute workdir normalized.
+
+    ``plan.json`` records its own ``edit_json_path`` (and may add other
+    per-run output paths). Those legitimately differ between two workdirs;
+    everything else must stay byte-identical.
+    """
+    content = path.read_text(encoding="utf-8").replace(str(workdir), "<workdir>")
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
 def test_i02_determinism(tmp_path, base_config):
     """I02 Determinism: same input and config produce byte-identical plan.json (compare hashes)."""
     fixture_video = Path(__file__).resolve().parents[1] / "fixtures" / "F01.mp4"
@@ -40,10 +51,8 @@ def test_i02_determinism(tmp_path, base_config):
     qa_1 = run_pipeline(clip_path=fixture_video, output_path=workdir_1 / "out1.mp4", workdir=workdir_1)
     qa_2 = run_pipeline(clip_path=fixture_video, output_path=workdir_2 / "out2.mp4", workdir=workdir_2)
 
-    with open(workdir_1 / "plan.json", "rb") as f:
-        hash_1 = hashlib.sha256(f.read()).hexdigest()
-    with open(workdir_2 / "plan.json", "rb") as f:
-        hash_2 = hashlib.sha256(f.read()).hexdigest()
+    hash_1 = _plan_hash(workdir_1 / "plan.json", workdir_1)
+    hash_2 = _plan_hash(workdir_2 / "plan.json", workdir_2)
 
     assert hash_1 == hash_2, f"Determinism violated: run1={hash_1} != run2={hash_2}"
 

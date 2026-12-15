@@ -146,7 +146,7 @@ def _load_silero_vad():
                 onnx=False,
                 trust_repo=True,
             )
-            get_speech_timestamps, _, _, _, _ = utils
+            get_speech_timestamps = utils[0]
             _SILERO_CACHE = (model, get_speech_timestamps)
             return _SILERO_CACHE
         raise RuntimeError("Neither silero_vad nor torch is available")
@@ -229,6 +229,7 @@ def attribute_speech_pipeline(
     fps: float,
     workdir: Path,
     config: Dict[str, Any],
+    speaker_turns=(),
 ) -> Dict[str, Any]:
     """
     Full S4 pipeline executing VAD, mouth activity normalization, lag compensation,
@@ -264,11 +265,10 @@ def attribute_speech_pipeline(
 
     for trk in tracks_data:
         label = trk.get("panel_label", f"P{trk.get('track_id', 0) + 1}")
-        samples = trk.get("samples", [])
+        samples = [s for s in trk.get("samples", []) if not s.get("bridge")]
         if not samples:
             continue
 
-        raw_mar = np.zeros(total_frames, dtype=np.float64)
         sample_times = np.array([s["t"] for s in samples])
         sample_mars = np.array([s["mar"] for s in samples])
 
@@ -285,7 +285,9 @@ def attribute_speech_pipeline(
         baseline = max(0.015, baseline)
         norm_activity = np.where(activity >= noise_floor, activity / baseline, 0.0)
 
-        track_normalized_acts[label] = norm_activity
+        outside = (t_grid < sample_times[0]) | (t_grid > sample_times[-1])
+        activity[outside] = norm_activity[outside] = 0.0
+        track_normalized_acts[label] = np.maximum(track_normalized_acts.get(label, 0), norm_activity)
         total_mouth += activity
 
     # 3. Audio/Video Offset Estimation
@@ -368,6 +370,10 @@ def attribute_speech_pipeline(
             "confidence": round(conf, 3),
         })
 
+    from .diarization import apply_turns
+    matched = apply_turns(frame_labels, tracks_data, speaker_turns, track_normalized_acts,
+                          fps, lag_frames, activity_floor, switch_margin)
+
     # Compress into intervals
     intervals = []
     if frame_labels:
@@ -397,6 +403,7 @@ def attribute_speech_pipeline(
             "versions": get_library_versions(),
         },
         "av_offset_ms": detected_lag_ms,
+        "diarized_frames": matched,
         "intervals": intervals,
         "frames": frame_labels,
     }

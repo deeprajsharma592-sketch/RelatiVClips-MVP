@@ -53,6 +53,34 @@
           ],
           "default": null,
           "title": "Style"
+        },
+        "y_pct": {
+          "anyOf": [
+            {
+              "maximum": 95,
+              "minimum": 5,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional vertical centre override (% of canvas height) to clear baked-in subtitles.",
+          "title": "Y Pct"
+        },
+        "pill_bg": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional high-contrast dark pill background override when relocated over complex video.",
+          "title": "Pill Bg"
         }
       },
       "required": [
@@ -317,6 +345,7 @@
             "single_face",
             "blur_fit",
             "stack_2",
+            "stack_n",
             "facecam_stack"
           ],
           "title": "Type",
@@ -714,6 +743,20 @@
       "additionalProperties": false,
       "description": "Optional scene placement for ``facecam_stack`` (additive, §0.1).\n\nAgent 1's layout engine emits one tracked facecrop plus this scene panel.\nAbsent means the scene sits on top; the tracked facecam sits below.",
       "properties": {
+        "height_frac": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height Frac"
+        },
         "panel": {
           "const": "fit",
           "default": "fit",
@@ -728,6 +771,18 @@
           ],
           "title": "Position",
           "type": "string"
+        },
+        "crop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Keyframe"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional tighter normalised crop around scene content."
         }
       },
       "title": "ScenePanel",

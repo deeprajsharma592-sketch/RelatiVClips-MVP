@@ -22,6 +22,7 @@ from .s3_faces import detect_and_track_faces
 from .s4_speech import attribute_speech_pipeline
 from .s5_turns import compute_turns
 from .layout_engine import build_edit_document, build_edit_segments
+from .layout_policy import shot_context
 from .crop_planner import box_inside
 from .layout_policy import analyze_visual_context, choose_layout
 from .s8_zoom import (
@@ -101,8 +102,16 @@ def _build_subject_track(plan_frames, fps, out_w, out_h, scene_h):
             elif item.get("state") == "SINGLE":
                 box = _face_to_output(faces[0], item.get("crop"), out_w, out_h)
             elif item.get("state") == "STACK" and item.get("panels"):
-                panel = item["panels"][0]
-                box = _face_to_output(panel.get("face_box"), panel.get("crop"), out_w, out_h / 2, 0)
+                from .grid import panel_rects
+                panels = item["panels"]
+                rects = panel_rects(len(panels), out_w, out_h, item.get("scene_height", 0),
+                                    item.get("context_position", "top"))
+                for panel, (x, y, w, h) in zip(panels, rects):
+                    face = _face_to_output(panel.get("face_box"), panel.get("crop"), w, h, y)
+                    if face:
+                        face[0] += x
+                        face[2] += x
+                        track.append({"t": round(float(item["t"]), 3), "face_box": face, "person_box": None})
         if box:
             track.append({"t": round(float(item.get("t", 0)), 3), "face_box": box, "person_box": None})
     return track
@@ -187,6 +196,7 @@ def run_pipeline(
     context_position: str = "top",
     content_hint: str | None = None,
     drop_secondary_track: bool = False,
+    speaker_turns=(),
 ) -> Dict[str, Any]:
     """Execute the framing pipeline end-to-end writing artifacts to workdir."""
     config = load_config(config_path)
@@ -227,6 +237,7 @@ def run_pipeline(
     speech_data = attribute_speech_pipeline(
         wav_path=audio_path,
         tracks_data=tracks,
+        speaker_turns=speaker_turns,
         total_frames=total_frames,
         fps=fps,
         workdir=workdir,
@@ -243,8 +254,9 @@ def run_pipeline(
     # ── Stage 6: Layout Planner (single source of truth)
     # Profile: choose_layout is only a coarse content hint now (captions/QA use
     # it); the actual layout is decided per shot by layout_engine with real
-    # co-occurring identities and a 1.5 s dwell.
+    # co-occurring identities and the configured within-shot dwell.
     context_signals = analyze_visual_context(norm_video, tracks)
+    embedded_hints = shot_context(norm_video, shots, tracks, layout_mode, content_hint)
     layout_decision = choose_layout(
         requested_mode=layout_mode,
         context_position=context_position,
@@ -261,6 +273,7 @@ def run_pipeline(
         config=config,
         speech_frames=speech_data.get("frames", []),
         scene_position=layout_decision.context_position,
+        content_hints=embedded_hints,
     )
     planned = plan_result.get("planned", [])
     layout_segments = plan_result.get("legacy", [])
@@ -365,6 +378,7 @@ def run_pipeline(
                     return frames[j]["face_box"]
         return None
 
+    labels = {tr["track_id"]: tr.get("panel_label") for tr in tracks}
     plan_frames: List[Dict[str, Any]] = []
     all_norm_crops: List[Dict[str, Any]] = []
     for f_idx in range(total_frames):
@@ -415,24 +429,27 @@ def run_pipeline(
                 "contains_face_margin": bool(pf.get("contains_margin", True)),
                 "face_valid": bool(pf.get("face_fully_visible", True)),
                 "face_present": bool(pf.get("face_present", bool(face_box))),
+                "is_content_crop": bool(pf.get("is_content_crop", item.get("is_content_crop", False))),
                 "faces": [face_box] if face_box else [],
                 "track_id": panel.get("track_id"),
                 "zoom_scale": round(zoom_scale, 4),
             })
 
-        elif layout_type == "stack_2" and len(item.get("panels") or []) >= 2:
+        elif layout_type in {"stack_2", "stack_n"} and len(item.get("panels") or []) >= 2:
             panels_out = []
             faces_out = []
             contains = True
             margin_ok = True
             any_present = False
             all_visible = True
-            for panel, name in zip(item["panels"][:2], ("top", "bottom")):
+            for index, panel in enumerate(item["panels"]):
+                name = ("top", "bottom")[index] if layout_type == "stack_2" else f"cell_{index}"
                 pf = _panel_frame(panel, local_idx) or {}
                 face_box = _last_face_box(panel, local_idx)
                 crop = pf.get("crop") or [0, 0, src_w, src_h]
                 panels_out.append({
                     "panel": name,
+                    "label": labels.get(panel["track_id"]),
                     "track": f"T{panel.get('track_id')}",
                     "track_id": panel.get("track_id"),
                     "crop": {
@@ -454,7 +471,9 @@ def run_pipeline(
                 "frame_idx": f_idx,
                 "t": round(t, 6),
                 "state": "STACK",
-                "layout_type": "stack_2",
+                "layout_type": layout_type,
+                "scene_height": item.get("scene_height", 0),
+                "context_position": seg.scene_position,
                 "panels": panels_out,
                 "speaker": active_speaker,
                 "is_unsafe": False,
@@ -486,6 +505,7 @@ def run_pipeline(
                 "face_valid": bool(pf.get("face_fully_visible", True)),
                 "face_present": bool(pf.get("face_present", bool(face_box))),
                 "faces": [face_box] if face_box else [],
+                "scene_crop": item.get("scene_crop"),
                 "track_id": panel.get("track_id"),
                 "zoom_scale": 1.0,
             })
@@ -496,6 +516,7 @@ def run_pipeline(
                 "t": round(t, 6),
                 "state": "FIT_BLUR",
                 "layout_type": "blur_fit",
+                "content_box": item.get("content_box"),
                 "speaker": active_speaker,
                 "faces": [],
                 "is_unsafe": False,
@@ -539,7 +560,7 @@ def run_pipeline(
     audited = [
         f for f in plan_frames
         if f.get("faces") and f.get("face_present", True)
-        and f.get("layout_type") in {"single_face", "stack_2", "facecam_stack"}
+        and f.get("layout_type") in {"single_face", "stack_2", "stack_n", "facecam_stack"}
     ]
     source_cut = [f for f in audited if f.get("face_valid", True) is False]
     contained = [f for f in audited if f.get("contains_face")]
@@ -574,8 +595,8 @@ def run_pipeline(
     subject_track = _build_subject_track(plan_frames, fps, output_w, output_h, scene_h)
     subject_safe_subtitles, caption_layout = _subject_safe_subtitle(subtitles_path, workdir, subject_track)
     # The effective layout mode now comes from the planned frames, not from the
-    # coarse hint: facecam_stack is the only context composition this planner emits.
-    has_context_stack = any(f.get("state") == "CONTEXT_STACK" for f in plan_frames)
+    # coarse hint. Both facecam_stack and a host grid may contain the scene.
+    has_context_stack = any(f.get("state") == "CONTEXT_STACK" or f.get("scene_height") for f in plan_frames)
     effective_layout_mode = "context" if has_context_stack else "portrait"
 
     seam_y = scene_h if layout_decision.context_position == "top" else output_h - scene_h
@@ -617,7 +638,16 @@ def run_pipeline(
         config=config,
     )
 
-    qa_artifact["layout_decision"] = asdict(layout_decision)
+    actual = effective_layout_mode
+    if not has_context_stack and any(f["state"] == "STACK" for f in plan_frames):
+        actual = "conversation"
+    elif all(f["state"] == "FIT_BLUR" for f in plan_frames):
+        actual = "fit"
+    qa_artifact["layout_decision"] = {
+        **asdict(layout_decision), "mode": actual,
+        "reason": ", ".join(sorted({s["reason"] for s in layout_segments})),
+    }
+    qa_artifact["diarized_frames"] = speech_data.get("diarized_frames", 0)
     qa_artifact["subject_track"] = subject_track
     qa_artifact["caption_layout"] = caption_layout
     qa_artifact["edit_document"] = edit_document

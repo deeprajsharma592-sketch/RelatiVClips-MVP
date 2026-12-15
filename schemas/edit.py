@@ -36,7 +36,7 @@ EDIT_SCHEMA_VERSION = "1.0.0"
 PRODUCT_SIZE: tuple[int, int] = (1080, 1920)
 DEFAULT_FPS = 30
 
-LayoutType = Literal["single_face", "blur_fit", "stack_2", "facecam_stack"]
+LayoutType = Literal["single_face", "blur_fit", "stack_2", "stack_n", "facecam_stack"]
 CaptionAnim = Literal[
     "swipe_up",
     "swipe_down",
@@ -61,6 +61,7 @@ LAYOUT_TYPES: tuple[str, ...] = (
     "single_face",
     "blur_fit",
     "stack_2",
+    "stack_n",
     "facecam_stack",
 )
 CAPTION_ANIMS: tuple[str, ...] = (
@@ -131,8 +132,12 @@ class ScenePanel(EditModel):
     Absent means the scene sits on top; the tracked facecam sits below.
     """
 
+    height_frac: Optional[float] = Field(default=None, gt=0, lt=1)
     panel: Literal["fit"] = Field(default="fit")
     position: Literal["top", "bottom"] = Field(default="top")
+    crop: Optional[Keyframe] = Field(
+        default=None, description="Optional tighter normalised crop around scene content."
+    )
 
 
 class LayoutSegment(EditModel):
@@ -160,6 +165,16 @@ class Caption(EditModel):
     emphasis: List[int] = Field(default_factory=list, description="0-based word indexes.")
     anim: CaptionAnim
     style: Optional[str] = None
+    y_pct: Optional[float] = Field(
+        default=None,
+        ge=5,
+        le=95,
+        description="Optional vertical centre override (% of canvas height) to clear baked-in subtitles.",
+    )
+    pill_bg: Optional[bool] = Field(
+        default=None,
+        description="Optional high-contrast dark pill background override when relocated over complex video.",
+    )
 
 
 class MatteQC(EditModel):
@@ -667,6 +682,10 @@ def _crop_errors(segment: Mapping[str, Any], index: int, errors: list[str]) -> N
     if not isinstance(crops, list):
         return
     expected = {"single_face": 1, "stack_2": 2}.get(str(kind))
+    if kind == "stack_n":
+        minimum = 2 if segment.get("scene") else 3
+        if not minimum <= len(crops) <= 9:
+            errors.append(f"{base}.crops: stack_n needs {minimum} to 9 panels")
     if kind == "facecam_stack":
         # Agent 1 emits one tracked facecrop plus `scene`; legacy documents
         # emitted two crops (scene + corner overlay). Both are valid.

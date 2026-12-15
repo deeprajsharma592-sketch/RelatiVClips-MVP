@@ -356,6 +356,8 @@ class RunPodWhisperProvider(TranscriptionProvider):
 
             segment: dict = {"start": start, "end": end, "text": text}
 
+            if raw.get("speaker"):
+                segment["speaker"] = raw["speaker"]
             words = raw.get("words")
             if words is not None:
                 if not isinstance(words, list):
@@ -378,6 +380,8 @@ class RunPodWhisperProvider(TranscriptionProvider):
                     if float(word_start) < start - 0.05 or float(word_end) > end + 0.05:
                         raise ValueError("RunPod word timing is outside its segment")
                     clean_words.append(dict(word))
+                    if segment.get("speaker") and not word.get("speaker"):
+                        clean_words[-1]["speaker"] = segment["speaker"]
                 segment["words"] = clean_words
 
             segments.append(segment)
@@ -496,7 +500,7 @@ class RunPodWhisperXProvider(RunPodWhisperProvider):
             "audio_file": audio_url or audio_b64,
             "batch_size": 8,
             "align_output": True,
-            "diarization": False,
+            "diarization": os.getenv("RUNPOD_WHISPERX_DIARIZATION", "true").lower() not in {"0", "false", "off", "no"},
         }}
 
     def _result_to_transcript(self, runpod_result: dict, task_id: str) -> dict:

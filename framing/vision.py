@@ -42,7 +42,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-DETECTOR_VERSION = "yunet-2023mar-track-v2"
+DETECTOR_VERSION = "yunet-2023mar-track-v3"
 DEFAULT_MODEL = "face_detection_yunet_2023mar.onnx"
 
 
@@ -523,7 +523,7 @@ def detect_and_track(
 
 
 def _track_mean_box(track: Dict[str, Any]) -> List[float]:
-    valid = [s["box"] for s in track["samples"] if not s["bridge"]]
+    valid = [s["box"] for s in track["samples"] if not s.get("bridge")]
     if not valid:
         valid = [s["box"] for s in track["samples"]]
     arr = np.asarray(valid, dtype=np.float64)
@@ -588,37 +588,17 @@ def _assign_identities(tracks: List[Dict[str, Any]], sim_threshold: float, src_w
         trk["identity_id"] = clusters.index(best) + 1
 
 def _assign_panels(tracks: List[Dict[str, Any]]) -> None:
-    """Label co-occurring left/right faces as P1/P2; everything else P1."""
-    for trk in tracks:
-        trk["panel_label"] = "P1"
-
-    by_shot: Dict[int, List[Dict[str, Any]]] = {}
-    for trk in tracks:
-        by_shot.setdefault(int(trk["shot_id"]), []).append(trk)
-
-    for shot_tracks in by_shot.values():
-        pairs: List[Tuple[float, Dict[str, Any], Dict[str, Any]]] = []
-        for i in range(len(shot_tracks)):
-            for j in range(i + 1, len(shot_tracks)):
-                a, b = shot_tracks[i], shot_tracks[j]
-                overlap = min(a["end_s"], b["end_s"]) - max(a["start_s"], b["start_s"])
-                if overlap < 0.4:
-                    continue
-                ma, mb = _track_mean_box(a), _track_mean_box(b)
-                if iou(ma, mb) > 0.2:
-                    continue
-                pairs.append((overlap, a, b))
-        pairs.sort(key=lambda p: -p[0])
-        used = set()
-        for overlap, a, b in pairs:
-            if id(a) in used or id(b) in used:
-                continue
-            ma, mb = _track_mean_box(a), _track_mean_box(b)
-            left, right = (a, b) if ma[0] <= mb[0] else (b, a)
-            left["panel_label"] = "P1"
-            right["panel_label"] = "P2"
-            used.add(id(a))
-            used.add(id(b))
+    """Give simultaneous tracks distinct, stable, left-to-right slots."""
+    by_shot = {}
+    for track in tracks:
+        by_shot.setdefault(track["shot_id"], []).append(track)
+    for group in by_shot.values():
+        assigned = []
+        for track in sorted(group, key=lambda tr: _track_mean_box(tr)[0]):
+            used = {other["panel_label"] for other in assigned
+                    if other["start_s"] <= track["end_s"] and track["start_s"] <= other["end_s"]}
+            track["panel_label"] = next(f"P{i}" for i in range(1, len(used) + 2) if f"P{i}" not in used)
+            assigned.append(track)
 
 
 def current_tracks(tracks: Iterable[Dict[str, Any]], t: float, tolerance_s: float) -> List[Dict[str, Any]]:

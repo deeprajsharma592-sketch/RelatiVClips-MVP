@@ -67,6 +67,17 @@ describe("crop keyframes", () => {
     expect(foreground.width).toBe(1080);
   });
 
+  it("keeps each host and the entire screen in separate grid slots", () => {
+    const panels = panelsForSegment({
+      t0: 0, t1: 3, type: "stack_n",
+      crops: [1, 2, 3, 4].map(track_id => ({ track_id, keyframes: [] })),
+      scene: { panel: "fit", position: "bottom", height_frac: 0.32 },
+    });
+    expect(panels.map(panel => panel.slot)).toEqual([0, 1, 2, 3, 4]);
+    expect(panels[4]).toMatchObject({ y: 1306, height: 614, mode: "contain" });
+    expect(panels[3]).toMatchObject({ x: 540, y: 653, height: 653 });
+  });
+
   it("stacks a one-crop facecam with its scene panel", () => {
     const panels = panelsForSegment({
       t0: 0,
@@ -189,7 +200,7 @@ describe("flagship p1/p2/p3 styles and legacy aliases", () => {
     const base: EditDocument = {
       ...DEMO_SINGLE_FACE,
       style: "p3",
-      captions: DEMO_SINGLE_FACE.captions.map(({ style: _unused, ...rest }) => rest),
+      captions: DEMO_SINGLE_FACE.captions.map(caption => ({ ...caption, style: undefined })),
     };
     const aiScene = buildCompositionScene(base, 1.3);
     expect(aiScene.captions[0].style.id).toBe("p3");

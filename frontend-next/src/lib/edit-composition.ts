@@ -37,8 +37,8 @@ export interface CropRect {
 }
 
 export interface PanelSpec {
-  /** Video element slot. Slot 0 is the audible master; slots 1-2 are muted. */
-  slot: 0 | 1 | 2;
+  /** Video element slot. Slot 0 is the audible master; the other slots are muted. */
+  slot: number;
   x: number;
   y: number;
   width: number;
@@ -429,6 +429,27 @@ export function activeSegment(doc: EditDocument, t: number): EditLayoutSegment |
 export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[] {
   if (!segment) return [{ slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "contain" }];
   const type: LayoutType = segment.type;
+  if (type === "stack_n") {
+    // Match framing/grid.py, including the shorter first row for odd counts.
+    const count = Math.min(9, segment.crops.length);
+    const columns = count <= 6 ? 2 : 3;
+    const rows = Math.ceil(count / columns);
+    const sceneH = segment.scene ? Math.round(STAGE_H * (segment.scene.height_frac ?? 0.3164)) : 0;
+    const offset = segment.scene?.position === "bottom" ? 0 : sceneH;
+    const panels: PanelSpec[] = [];
+    for (let row = 0; row < rows; row++) {
+      const cols = Math.min(columns, count - (rows - row - 1) * columns);
+      const y = offset + Math.floor((STAGE_H - sceneH) * row / rows);
+      const bottom = offset + Math.floor((STAGE_H - sceneH) * (row + 1) / rows);
+      for (let col = 0; col < cols; col++) {
+        panels.push({ slot: panels.length, x: col * STAGE_W / cols, y, width: STAGE_W / cols,
+          height: bottom - y, cropTrack: panels.length, mode: "crop" });
+      }
+    }
+    if (sceneH) panels.push({ slot: count, x: 0, y: offset ? 0 : STAGE_H - sceneH,
+      width: STAGE_W, height: sceneH, cropTrack: 0, mode: "contain", fullFrame: true });
+    return panels;
+  }
   if (type === "stack_2") {
     return [
       { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
@@ -445,9 +466,10 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
     // Agent 1 emits one tracked facecrop + `scene`; draw the scene as the
     // other half. Default: scene on top, facecam below.
     const facecamTop = segment.scene?.position === "bottom";
+    const sceneH = Math.round(STAGE_H * (segment.scene?.height_frac ?? 0.5));
     return [
-      { slot: 0, x: 0, y: facecamTop ? STAGE_H / 2 : 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "contain", fullFrame: true },
-      { slot: 1, x: 0, y: facecamTop ? 0 : STAGE_H / 2, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
+      { slot: 0, x: 0, y: facecamTop ? STAGE_H - sceneH : 0, width: STAGE_W, height: sceneH, cropTrack: 0, mode: "contain", fullFrame: true },
+      { slot: 1, x: 0, y: facecamTop ? 0 : sceneH, width: STAGE_W, height: STAGE_H - sceneH, cropTrack: 0, mode: "crop" },
     ];
   }
   if (type === "blur_fit") {

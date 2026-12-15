@@ -930,6 +930,7 @@ def _stitch_transcripts(segments: List[Dict]) -> Dict:
                 "start": round(float(s["start"]) + offset, 3),
                 "end": round(float(s["end"]) + offset, 3),
                 "text": s.get("text", ""),
+                **({"speaker": s["speaker"]} if s.get("speaker") else {}),
                 "words": words,
             })
     all_segments.sort(key=lambda item: item["start"])

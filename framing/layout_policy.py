@@ -157,12 +157,8 @@ def choose_layout(
 ) -> LayoutDecision:
     """Coarse content hint.
 
-    Since Agent 1's layout engine landed, this no longer drives rendering: the
-    actual layout is decided per shot from tracked, temporally-gated faces
-    (framing/layout_engine.py). ``context`` mode in particular is retired from
-    the product path because it stacked the full scene plus a panel containing
-    the *same* person (the duplicate-panel bug); the only scene composition the
-    planner emits now is ``facecam_stack`` for a small stable corner face.
+    The per-shot planner combines host geometry and screen evidence. The
+    clip-wide recommendation supplies placement and diagnostic context.
     """
     requested = str(requested_mode or "auto").strip().lower()
     if requested in {"single", "single_subject", "single-subject"}:
@@ -217,3 +213,21 @@ def choose_layout(
 
     return LayoutDecision("portrait", position, f"single-subject portrait crop (face_count={signals.face_count}, coverage={signals.face_coverage})", signal_dict)
 
+
+
+def shot_context(video_path, shots, tracks, mode="auto", hint=None):
+    """Sample each cut independently so a brief screen share survives a host close-up."""
+    from .inset_detector import analyze_embedded_layout
+
+    explicit = mode == "context" or (mode == "auto" and any(
+        token in _normalise_hint(hint) for token in ("gaming", "gameplay", "reaction", "screen", "esports", "reacts", "tutorial")
+    ))
+    by_shot = {}
+    for shot in shots:
+        sid = shot.get("shot_id", 0)
+        group = [tr for tr in tracks if tr.get("shot_id") == sid]
+        data = analyze_embedded_layout(video_path, tracks=group, t0=shot["start_s"],
+                                       t1=shot["end_s"], max_samples=4) if group else {}
+        data.update(mode=mode, context=explicit, analyze_hosts=True)
+        by_shot[sid] = data
+    return {"by_shot": by_shot}

@@ -421,6 +421,7 @@ def _build_still_audio_command(
     The still loops for the audio duration; the result is a real MP4 with
     H.264 video + AAC audio.
     """
+    from framing.impact import opening_filters
     cmd = [
         FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
         "-loop", "1", "-framerate", "30", "-t", str(duration_s),
@@ -429,7 +430,7 @@ def _build_still_audio_command(
         "-vf", (
             f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
             f"crop={target_w}:{target_h},"
-            f"gblur=sigma=0.6"
+            + ",".join(["gblur=sigma=0.6", *opening_filters()])
         ),
         "-c:v", "libx264",
         "-preset", FFMPEG_PRESET if FFMPEG_PRESET in ("ultrafast","superfast","veryfast","faster","fast","medium","slow","slower","veryslow") else "veryfast",
@@ -512,6 +513,8 @@ def build_ffmpeg_command(
             "[blurred][foreground]overlay=(W-w)/2:(H-h)/2,setsar=1"
         )
 
+    from framing.impact import opening_filters
+    filters.extend(opening_filters())
     # Add subtitle if available
     subtitle_to_use = None
     if subtitle_path and Path(subtitle_path).exists():
@@ -698,6 +701,8 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
 
         style_arg = str(clip.get("style_name") or (clip.get("style") or {}).get("motion_style") or "auto").strip() or "auto"
         clip_context = _build_clip_context(clip)
+        preframed = str(src) == str(clip.get("framed_video_path"))
+        clip_context["preframed"] = preframed
         res = run_edit_stages(
             ClipWindow(
                 clip_id=clip_id,
@@ -724,6 +729,9 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
                 print(f"[Renderer] LLM2_Creative_Director ready: {receipt['steps']} turns, skills={receipt['skills']}")
             else:
                 clip["director_skills"] = list(res.director_skills or [])
+            if preframed:
+                from .framing_layout import full_frame_layout
+                document["layout_segments"] = full_frame_layout(duration)
             clip["edit_document"] = document
             clip["style_name"] = document.get("style") or style_arg
             clip["_edit_document_video_src"] = str(src.resolve())
@@ -1099,14 +1107,8 @@ def render_clip(
     context_position = str(
         clip.get("context_position") or batch_context_position(clip_index, task_id)
     ).lower()
-    content_hint = next(
-        (
-            str(clip.get(key))
-            for key in ("content_type", "archetype", "niche", "category")
-            if clip.get(key)
-        ),
-        None,
-    )
+    content_hint = " ".join(str(clip[key]) for key in ("content_type", "archetype", "niche", "category")
+                            if clip.get(key)) or None
     valid_video_file = (
         video_path
         and isinstance(video_path, (str, Path))
@@ -1187,6 +1189,9 @@ def render_clip(
                     debug_overlay=False, layout_mode=layout_mode,
                     context_position=context_position, content_hint=content_hint,
                 )
+                if "speaker_turns" in inspect.signature(run_pipeline).parameters:
+                    from framing.diarization import speaker_turns
+                    kwargs["speaker_turns"] = speaker_turns(clip.get("transcript"), start, duration)
                 if "drop_secondary_track" in inspect.signature(run_pipeline).parameters:
                     kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
                 framing_result = run_pipeline(**kwargs) or {}
@@ -1207,7 +1212,7 @@ def render_clip(
                         clip,
                         clip_id,
                         duration,
-                        pretrim_path if (not reuse_frame and "used_pretrim" in locals() and used_pretrim) else framed_path,
+                        framed_path,
                     )
                     _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
                                               TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")

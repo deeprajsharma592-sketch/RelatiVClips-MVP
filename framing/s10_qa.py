@@ -77,7 +77,7 @@ def compute_m1_face_margin(
     for f in plan_frames:
         state = f.get("state")
         faces = f.get("faces", [])
-        if f.get("layout_type") in {"single_face", "stack_2", "facecam_stack"}:
+        if f.get("layout_type") in {"single_face", "stack_2", "stack_n", "facecam_stack"}:
             if f.get("face_present") is False:
                 continue  # nothing detected in this frame; nothing to audit
             if f.get("face_valid", True) is False:
@@ -145,7 +145,7 @@ def compute_crop_containment(plan_frames: List[Dict[str, Any]]) -> Dict[str, Any
     source_cut = 0
     violations: List[Dict[str, Any]] = []
     for f in plan_frames:
-        if f.get("layout_type") not in {"single_face", "stack_2", "facecam_stack"}:
+        if f.get("layout_type") not in {"single_face", "stack_2", "stack_n", "facecam_stack"}:
             continue
         if f.get("face_present") is False:
             continue
@@ -240,11 +240,12 @@ def generate_qa_report(
     # Metric M5: States shorter than min hold (excluding shot boundaries/trailing)
     min_hold_s = float(config.get("layout", {}).get("min_hold_s", 1.5))
     short_states = sum(
-        1 for s in layout_segments[:-1]
-        if (s["t_end"] - s["t_start"]) < (min_hold_s - 1e-3)
+        1 for s, following in zip(layout_segments, layout_segments[1:])
+        if s.get("shot_id") == following.get("shot_id")
+        and (s["t_end"] - s["t_start"]) < (min_hold_s - 1e-3)
     )
     # The trailing segment may legitimately be shorter than the dwell (the clip
-    # ends). Every *internal* segment must honour it.
+    # ends). A cut can also end a layout before the within-shot dwell.
     internal_lengths = [
         float(s["t_end"]) - float(s["t_start"]) for s in layout_segments[:-1]
     ]

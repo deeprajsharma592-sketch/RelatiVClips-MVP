@@ -60,7 +60,7 @@ export interface EditStyleOverrides {
   };
 }
 
-export type LayoutType = "single_face" | "blur_fit" | "stack_2" | "facecam_stack";
+export type LayoutType = "single_face" | "blur_fit" | "stack_2" | "stack_n" | "facecam_stack";
 export type FxType = "shake" | "punch_zoom";
 export type CaptionAnim =
   | "swipe_up"
@@ -100,7 +100,7 @@ export interface EditLayoutSegment {
   type: LayoutType;
   crops: EditCrop[];
   /** Additive: facecam_stack scene placement (Agent 1). Default top. */
-  scene?: { panel: "fit"; position: "top" | "bottom" };
+  scene?: { panel: "fit"; position: "top" | "bottom"; height_frac?: number };
 }
 
 export interface EditWord {
@@ -206,7 +206,7 @@ export interface EditDocument {
 
 export type EditLayer = "layout" | "captions" | "hero" | "fx" | "sfx";
 
-export const LAYOUT_TYPES: LayoutType[] = ["single_face", "blur_fit", "stack_2", "facecam_stack"];
+export const LAYOUT_TYPES: LayoutType[] = ["single_face", "blur_fit", "stack_2", "stack_n", "facecam_stack"];
 export const CAPTION_ANIMS: CaptionAnim[] = [
   "swipe_up",
   "swipe_down",
@@ -307,8 +307,8 @@ export function normalizeKeyframe(raw: unknown, warnings: string[]): EditKeyfram
     warnings.push("layout: dropped a crop keyframe with non-numeric coordinates");
     return null;
   }
-  let nx = clamp(x, 0, 1);
-  let ny = clamp(y, 0, 1);
+  const nx = clamp(x, 0, 1);
+  const ny = clamp(y, 0, 1);
   let nw = clamp(w, 0, 1);
   let nh = clamp(h, 0, 1);
   if (nw <= 0 || nh <= 0) {
@@ -350,7 +350,12 @@ export function normalizeSegment(raw: unknown, warnings: string[]): EditLayoutSe
     ? raw.crops.map((crop) => normalizeCrop(crop, warnings)).filter((crop): crop is EditCrop => crop !== null)
     : [];
   const scene = isRecord(raw.scene)
-    ? { panel: "fit" as const, position: raw.scene.position === "bottom" ? ("bottom" as const) : ("top" as const) }
+    ? {
+        panel: "fit" as const,
+        position: raw.scene.position === "bottom" ? ("bottom" as const) : ("top" as const),
+        ...(typeof raw.scene.height_frac === "number" && raw.scene.height_frac > 0 && raw.scene.height_frac < 1
+          ? { height_frac: raw.scene.height_frac } : {}),
+      }
     : undefined;
   return { t0: round(t0), t1: round(t1), type, crops, ...(scene ? { scene } : {}) };
 }

@@ -101,7 +101,7 @@ export function idempotencyKeyFor(clipId: string, doc: EditDocument): string {
 
 function renderLayoutFor(doc: EditDocument): ClipRemakePayload["layout"] {
   const type = doc.layout_segments[0]?.type;
-  if (type === "stack_2") return "split_stack";
+  if (type === "stack_2" || type === "stack_n") return "split_stack";
   if (type === "blur_fit") return "blur_fit";
   return "auto_face";
 }
