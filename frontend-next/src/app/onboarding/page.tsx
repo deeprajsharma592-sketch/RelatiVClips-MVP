@@ -18,6 +18,7 @@ import {
   Film,
   Video,
 } from "lucide-react";
+import BrandLogo from "@/components/BrandLogo";
 import Link from "next/link";
 import { YoutubeIcon, TiktokIcon, InstagramIcon } from "@/components/dashboard/SocialAccountsView";
 
@@ -111,10 +112,7 @@ export default function OnboardingPage() {
       {/* Top Bar */}
       <header className="h-16 border-b border-[#141519]/10 bg-[#FAF8F3]/90 px-6 sm:px-12 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-purple-600 flex items-center justify-center text-black font-black text-sm">
-            R
-          </span>
-          <span className="font-bold text-[#141519] tracking-tight">RelatiV</span>
+          <BrandLogo iconWidth={32} />
         </Link>
 
         {/* Step Indicator */}

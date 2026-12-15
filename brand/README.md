@@ -1,12 +1,9 @@
-# RelatiV — The Keep
+# RelatiV Split Frame
 
-![Dark and light lockups with 32px favicon proofs](keep-sheet.png)
+The approved symbol pairs a periwinkle pane (#8FB4FF) with an outlined cobalt pane (#2F6BFF) on ink (#141519). The diagonal gap represents the cut. Small favicons use a solid second pane for clarity.
 
-Four brackets frame a play triangle on a 48-unit grid. The 5-unit strokes have round ends and square outer corners. Use emerald `#49be96`, ivory `#F4F1E8` and ink `#07080B`.
+- Use `relativ-logo-light.svg` on light surfaces and `relativ-logo-dark.svg` on dark surfaces.
+- `lettering.svg` contains the outlined RelatiV lettering. Both combined logos use a 438 × 120 viewBox.
+- Use the mono and mono-inverse variants for single-color printing.
 
-- `relativ-mark.svg` is emerald. `relativ-mark-dark.svg` and `relativ-mark-light.svg` are for dark and light backgrounds respectively.
-- `relativ-logo-dark.svg` and `relativ-logo-light.svg` pair the vector mark with the supplied 615×142 transparent PNG embedded verbatim. Use `relativ-logo-mono.svg` or `relativ-logo-mono-inverse.svg` for single-colour applications.
-- `relativ-favicon.svg` and `relativ-favicon-light.svg` are 32px icons. `relativ-favicon-32.png` is the native-size dark proof.
-- `relativ-app-icon.svg` and `relativ-app-icon-light.svg` use the same inset as the favicon.
-
-Run `python3 brand/build_logos.py` from the repository root to rebuild the SVGs from `brand/video-assets/relativ-wordmark-{ivory,black}.png`. Do not retype the wordmark. The earlier `brand-sheet.png` and concept sheets document previous explorations.
+From the repository root, run `python3 brand/build_logos.py` followed by `node brand/build_icons.cjs` with frontend dependencies installed. These generate the shared SVGs, Studio and browser icons, press exports, video assets and social cards. Earlier concept sheets are historical references.

@@ -145,7 +145,7 @@ function SignIn({
   return (
     <main className={styles.loginShell}>
       <section className={styles.loginCard} aria-labelledby="admin-login-heading">
-        <div className={styles.loginBrand}><span className={styles.logoMark}>R</span><span>RelatiV <i>Control room</i></span></div>
+        <div className={styles.loginBrand}><span className={styles.logoMark} aria-hidden="true" /><span>RelatiV <i>Control room</i></span></div>
         <div className={styles.lockBadge}>{mode !== "passkey" ? <KeyRound size={19} /> : hasPasskey ? <Fingerprint size={20} /> : <LockKeyhole size={18} />}</div>
         <p className={styles.eyebrow}>{eyebrow}</p>
         <h1 id="admin-login-heading">{heading}</h1>
@@ -454,7 +454,7 @@ function RecordsView({ collection }: { collection: AdminCollection }) {
     <div className={styles.recordsIntro}><div><p className={styles.eyebrow}>Platform records</p><h1>{definition?.label}</h1><p>Search and inspect records available to founder accounts.</p></div><div className={styles.recordCount}>{number(records?.total || 0)} <span>records</span></div></div>
     <div className={styles.recordsToolbar}><label className={styles.searchBox}><span className={styles.searchGlyph}>⌕</span><input aria-label={`Search ${definition?.label}`} placeholder={`Search ${definition?.label?.toLowerCase()}…`} value={query} onChange={(event) => setQuery(event.target.value)} /><kbd>⌘ K</kbd></label><span className={styles.refreshHint}><RefreshCw size={13} /> Search updates as you type</span></div>
     <div className={styles.recordsTableWrap}>
-      {busy ? <div className={styles.recordsLoading}><span className={styles.loadingMark}>R</span>Loading records…</div> : error ? <div className={styles.recordsLoading}>{error}</div> : rows.length ? <table className={styles.recordsTable}><thead><tr>{columns.map((column) => <th key={column}>{column.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id || row.task_id || row.clip_id || `${page}-${index}`)}>{columns.map((column) => {
+      {busy ? <div className={styles.recordsLoading}><span className={styles.loadingMark} aria-hidden="true" />Loading records…</div> : error ? <div className={styles.recordsLoading}>{error}</div> : rows.length ? <table className={styles.recordsTable}><thead><tr>{columns.map((column) => <th key={column}>{column.replaceAll("_", " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id || row.task_id || row.clip_id || `${page}-${index}`)}>{columns.map((column) => {
         const value = row[column];
         const text = typeof value === "boolean" ? (value ? "Yes" : "No") : value == null || value === "" ? "—" : String(value);
         return <td key={column} title={text}>{text}</td>;
@@ -477,7 +477,7 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
   const activeLabel = NAV_SECTIONS.flatMap((section) => section.items).find((item) => item.id === activeView)?.label || "Overview";
   return <div className={styles.appShell}>
     <aside className={styles.sidebar}>
-      <div className={styles.sideBrand}><span className={styles.logoMark}>R</span><span>RelatiV<small>CONTROL ROOM</small></span></div>
+      <div className={styles.sideBrand}><span className={styles.logoMark} aria-hidden="true" /><span>RelatiV<small>CONTROL ROOM</small></span></div>
       {NAV_SECTIONS.map((section) => <div key={section.label}>
         <div className={styles.sideSection}>{section.label}</div>
         <nav className={styles.sideNav} aria-label={section.label === "GROWTH" ? "Growth sections" : "Admin sections"}>{section.items.map(({ id, label, icon: Icon }) => <button key={id} className={`${styles.navItem} ${activeView === id ? styles.navActive : ""}`} onClick={() => onView(id)}><Icon size={17} />{label}{id === "jobs" && data.jobs.active_now > 0 && <span className={styles.navCount}>{data.jobs.active_now}</span>}</button>)}</nav>
@@ -606,7 +606,7 @@ export default function AdminPage() {
     setAccessError("");
   }
 
-  if (loading) return <main className={styles.loadingShell}><span className={styles.loadingMark}>R</span><p>Securing the control room…</p></main>;
+  if (loading) return <main className={styles.loadingShell}><span className={styles.loadingMark} aria-hidden="true" /><p>Securing the control room…</p></main>;
   if (!data) {
     if (signedOut) return <main className={styles.denied}><div className={styles.deniedMark}><ShieldCheck size={23} /></div><p className={styles.eyebrow}>Access restricted</p><h1>This account can’t enter the control room.</h1><p>{accessError || "Only verified authorized accounts are permitted."}</p><button className={styles.primaryButton} onClick={signOut}>Sign out and switch account <ArrowUpRight size={17} /></button></main>;
     return <SignIn statusMessage={accessError} initialNeeds2fa={needs2fa} onSignedIn={async () => { await load(true); }} />;

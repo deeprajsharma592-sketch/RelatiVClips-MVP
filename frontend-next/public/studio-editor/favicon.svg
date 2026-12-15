@@ -1,6 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="4096" height="4096" viewBox="90 90 844 844">
-<title>RelatiV play mark</title>
-<g stroke="#241C1D" stroke-width="27" stroke-linejoin="round">
-<path fill="#fff" d="M151 785V260C151 182 213 121 291 121H580C746 121 873 245 873 411C873 517 826 591 747 646Q724 662 738 686L867 894H641C593 894 562 870 532 824C511 791 482 775 447 775C406 775 376 795 351 836C325 880 296 903 251 903C190 903 151 858 151 785Z"/>
-<path fill="#BA3935" d="M387 385C387 352 418 336 447 352L593 435C623 452 623 487 593 504L447 587C418 603 387 587 387 554Z"/>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+<rect width="120" height="120" rx="28" fill="#141519"/>
+<path d="M26 38C26 32.477 30.477 28 36 28H69L44 92H36C30.477 92 26 87.523 26 82V38Z" fill="#8FB4FF"/>
+<path d="M77.5 28H84C89.523 28 94 32.477 94 38V82C94 87.523 89.523 92 84 92H52.5L77.5 28Z" fill="#2F6BFF"/>
+</svg>

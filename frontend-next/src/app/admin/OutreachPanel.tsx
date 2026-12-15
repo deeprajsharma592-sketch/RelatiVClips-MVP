@@ -316,7 +316,7 @@ export default function OutreachPanel({ section }: { section: "outreach" | "feed
     });
   }
 
-  if (loading) return <div className={styles.recordsLoading}><span className={styles.loadingMark}>R</span>Loading outreach workspace…</div>;
+  if (loading) return <div className={styles.recordsLoading}><span className={styles.loadingMark} aria-hidden="true" />Loading outreach workspace…</div>;
 
   if (section === "feedback") {
     return <div className={styles.outreachShell}>

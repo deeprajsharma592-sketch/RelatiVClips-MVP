@@ -11,24 +11,24 @@ interface BrandLogoProps {
 }
 
 /**
- * RelatiV's outlined R mark paired with the supplied geometric wordmark.
+ * RelatiV's Split Frame mark paired with the supplied geometric wordmark.
  *
  * The lockup is rendered as a self-contained SVG so the wordmark keeps its
  * exact letterforms instead of being retyped in a fallback font.
  */
 export default function BrandLogo({
   iconWidth = 42,
-  className = "drop-shadow-[0_1px_1px_rgba(20,21,25,0.18)]",
+  className = "",
   onDark = false,
 }: BrandLogoProps) {
-  const height = Math.max(15, Math.round(iconWidth * 1.04));
+  const height = Math.max(15, Math.round(iconWidth * 0.94));
   return (
     <span className={`inline-flex items-center ${className}`}>
       <Image
         src={onDark ? "/brand/relativ-logo-dark.svg" : "/brand/relativ-logo-light.svg"}
         alt="RelatiV"
-        width={710}
-        height={206}
+        width={438}
+        height={120}
         unoptimized
         style={{ height, width: "auto" }}
         className="block"

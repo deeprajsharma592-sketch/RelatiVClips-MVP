@@ -41,7 +41,7 @@ export default function AdminSetupPage() {
 
   return <main className={styles.loginShell}>
     <section className={styles.loginCard} aria-labelledby="setup-heading">
-      <div className={styles.loginBrand}><span className={styles.logoMark}>R</span><span>RelatiV <i>Founder setup</i></span></div>
+      <div className={styles.loginBrand}><span className={styles.logoMark} aria-hidden="true" /><span>RelatiV <i>Founder setup</i></span></div>
       {created ? <>
         <div className={styles.lockBadge}><CheckCircle2 size={19} /></div>
         <p className={styles.eyebrow}>One more step</p>

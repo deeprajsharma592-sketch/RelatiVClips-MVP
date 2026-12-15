@@ -87,7 +87,7 @@ export default function FeedbackPage() {
   return (
     <main className={styles.shell}>
       <div className={styles.card}>
-        <div className={styles.brand}><span className={styles.logo}>R</span>RelatiV <em>product feedback</em></div>
+        <div className={styles.brand}><span className={styles.logo} aria-hidden="true" />RelatiV <em>product feedback</em></div>
 
         {status === "loading" && <p className={styles.muted}>Loading your feedback form…</p>}
 

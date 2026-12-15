@@ -27,7 +27,8 @@ const COLORS = [
   { name: "Cream", hex: "#FAF8F3", role: "Background" },
   { name: "Ink", hex: "#141519", role: "Text" },
   { name: "Blue", hex: "#2546D8", role: "Studio controls" },
-  { name: "Red", hex: "#BA3935", role: "Play button" },
+  { name: "Periwinkle", hex: "#8FB4FF", role: "Left pane" },
+  { name: "Cobalt", hex: "#2F6BFF", role: "Right pane" },
 ];
 
 const FONTS = [
@@ -93,7 +94,7 @@ export default function PressPage() {
           <div className="grid md:grid-cols-3 gap-5">
             {(["light", "dark"] as const).map(mode => (
               <div key={mode} className={`flex min-h-[220px] flex-col items-center justify-center rounded-[var(--radius-xl)] p-8 ${mode === "dark" ? "bg-[#1A1814] text-white" : "bg-white text-[#141519]"}`}>
-                <Image src={`/brand/relativ-logo-${mode}.svg`} width={227} height={66} alt="RelatiV" unoptimized />
+                <Image src={`/brand/relativ-logo-${mode}.svg`} width={226} height={62} alt="RelatiV" unoptimized />
                 <a href={`/brand/relativ-logo-${mode}.svg`} download className="mt-5 text-xs underline underline-offset-4">
                   Download SVG for {mode} backgrounds
                 </a>

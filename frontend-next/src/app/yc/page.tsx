@@ -18,6 +18,7 @@
  *  09 · Next step      — apply, demo, contact
  */
 
+import BrandLogo from "@/components/BrandLogo";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowRight, Sparkles, TrendingUp, Video, Mic, Building2, Mail } from "lucide-react";
@@ -98,15 +99,7 @@ export default function YCPage() {
           </div>
 
           <div className="flex items-center justify-center gap-3 mb-6">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center"
-              style={{ background: "var(--gradient-sunset)", boxShadow: "0 4px 12px rgba(217, 70, 239, 0.30)" }}
-            >
-              <span className="font-display text-lg font-bold text-text-primary">R</span>
-            </div>
-            <span className="font-display font-semibold text-xl tracking-tight" style={{ color: "var(--color-text-primary)" }}>
-              Relati<span className="text-gradient-sunset">V</span>
-            </span>
+            <BrandLogo iconWidth={42} />
           </div>
 
           <h1

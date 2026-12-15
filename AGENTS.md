@@ -132,11 +132,12 @@ Notes:
 
 ## Current product facts
 
-- **Brand:** The approved static R with a dark outline and red play button lives in
+- **Brand:** The approved blue Split Frame mark lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
-  The combined logo uses a 710 × 206 viewBox with the R taller than the lettering.
+  The combined logo uses a 438 × 120 viewBox. Regenerate with
+  `python3 brand/build_logos.py` then `node brand/build_icons.cjs` (see `brand/README.md`).
 
 - **Footer:** Public navigation lives in `frontend-next/src/components/Footer.tsx`.
   The clipping guide uses `/learning-center`. Keep policy links and contact in the lower row.
