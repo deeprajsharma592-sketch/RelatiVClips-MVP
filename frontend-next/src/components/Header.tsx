@@ -82,7 +82,7 @@ export default function Header() {
     <header className="sticky top-0 z-50">
       <div className="flex h-16 w-full items-center justify-between max-sm:gap-3 px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
         <div className="flex min-w-0 items-center">
-          <Link href="/" className="flex min-w-0" onClick={closeMenu} aria-label="RelatiV home">
+          <Link href={user ? "/dashboard" : "/"} className="flex min-w-0" onClick={closeMenu} aria-label={user ? "RelatiV Studio" : "RelatiV home"}>
             <BrandLogo iconWidth={46} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" />
           </Link>
         </div>
@@ -90,11 +90,11 @@ export default function Header() {
         {/* Center Desktop Navigation */}
         <nav className="relative hidden items-center gap-0.5 rounded-full border border-[#141519]/12 bg-white/80 p-1 backdrop-blur-xl backdrop-saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_24px_rgba(20,21,25,0.08)] lg:flex">
           <Link
-            href="/"
-            aria-current={pathname === "/" ? "page" : undefined}
-            className={navPillClass(pathname === "/")}
+            href={user ? "/dashboard" : "/"}
+            aria-current={pathname === (user ? "/dashboard" : "/") ? "page" : undefined}
+            className={navPillClass(pathname === (user ? "/dashboard" : "/"))}
           >
-            Home
+            {user ? "Studio" : "Home"}
           </Link>
 
           {/* Solutions dropdown */}

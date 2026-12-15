@@ -177,6 +177,13 @@ export async function middleware(req: NextRequest) {
 
   // Let the workspace request a fresh login when its session check fails.
   const needsFreshSession = req.nextUrl.searchParams.has("auth_error");
+  if (isAuthed && !needsFreshSession && (pathname === "/" || pathname === "/landing")) {
+    const target = req.nextUrl.clone();
+    target.pathname = "/dashboard";
+    const response = withRefreshedCookies(NextResponse.redirect(target));
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
   if (isAuthed && !needsFreshSession && AUTH_PAGES.some((p) => pathname === p || pathname.startsWith(p + "/"))) {
     const next = safeAuthDestination(req.nextUrl.searchParams.get("next"));
     return withRefreshedCookies(NextResponse.redirect(new URL(next || "/dashboard", req.url)));

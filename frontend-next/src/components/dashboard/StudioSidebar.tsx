@@ -48,7 +48,16 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
     <>
     <aside className={`sticky top-0 z-30 hidden h-screen shrink-0 select-none flex-col border-r border-[#141519]/[0.09] bg-[#FAF8F3]/95 backdrop-blur-xl lg:flex ${collapsed ? "w-16" : "w-[244px]"}`}>
       <div className={`flex h-16 shrink-0 items-center px-4 ${collapsed ? "justify-center" : "justify-between"}`}>
-        {!collapsed && <Link href="/" aria-label="RelatiV home"><BrandLogo iconWidth={30} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" /></Link>}
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={() => onSelectTab("home")}
+            aria-label="RelatiV Studio home"
+            className="cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] rounded-md"
+          >
+            <BrandLogo iconWidth={30} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" />
+          </button>
+        )}
         <button
           type="button"
           aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
