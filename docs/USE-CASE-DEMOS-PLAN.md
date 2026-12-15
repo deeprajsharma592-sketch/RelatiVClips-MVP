@@ -1,7 +1,9 @@
 # Use-case demo pages — real clip rollout
 
-Status: **media & entertainment implemented** on 2026-12-14. Other use-case pages
-still use the safe gradient placeholder path until a real clip is attached.
+Status: **all ten use-case pages wired** as of 2026-12-14 evening. 29 of 30
+demo slots render a real clip and thumbnail; podcasters keeps one honest
+"coming soon" slot until a solo episode is sourced. Every page falls back to
+the gradient card if a reference stops resolving.
 
 ## Why this exists
 
@@ -232,6 +234,13 @@ HTML and Chromium CDP runs against the live pages confirm:
 - Escape closes the dialog and restores scroll and focus to the card.
 - `/use-cases`, the other seven placeholder pages, `/demos` and the demo detail
   pages all return 200.
+
+### Re-check — 2026-12-15
+
+All 29 referenced cards still resolve: local thumbnails exist and every
+`https://media.relativclips.com/demo/<sourceId>/<clipId>.preview.mp4` returns
+HTTP 200. The only placeholder copy left on any use-case page is the
+podcasters solo slot.
 
 ### Azure candidate
 
