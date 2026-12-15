@@ -129,8 +129,8 @@ function DashboardContent() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip, setPendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
-  const [publishPickerProject, setPublishPickerProject] = useState<StoredProject | null>(null);
-  const [publishPickerClipId, setPublishPickerClipId] = useState<string>("");
+  const [publishSelectProjectId, setPublishSelectProjectId] = useState<string | null>(null);
+  const [publishSelectedClipId, setPublishSelectedClipId] = useState<string>("");
   const [schedulingClip, setSchedulingClip] = useState<{
     id: string;
     title: string;
@@ -651,18 +651,50 @@ function DashboardContent() {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            disabled={!firstPublishable}
-            onClick={() => {
-              if (!firstPublishable) return;
-              setPublishPickerProject(project);
-              setPublishPickerClipId(firstPublishable.clip_id || "");
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] cursor-pointer"
-          >
-            <Share2 className="w-3.5 h-3.5" />
-            <span>Publish to Socials</span>
-          </button>
+          {publishSelectProjectId === project.id ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setPublishSelectProjectId(null);
+                  setPublishSelectedClipId("");
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#4B5260] hover:text-[#141519] transition cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+              <button
+                type="button"
+                disabled={!publishSelectedClipId}
+                onClick={() => {
+                  const chosen = (project.clips || []).find((c) => c.clip_id === publishSelectedClipId);
+                  if (!chosen) return;
+                  setPublishSelectProjectId(null);
+                  setPublishSelectedClipId("");
+                  startScheduling(chosen, true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#2546D8] text-white shadow-[0_1px_2px_rgba(37,70,216,0.25)] transition hover:bg-[#1E3BB8] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Select</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={!firstPublishable}
+              onClick={() => {
+                if (!firstPublishable) return;
+                setPublishSelectProjectId(project.id);
+                setPublishSelectedClipId("");
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Publish to Socials</span>
+            </button>
+          )}
 
           <button
             onClick={() => {
@@ -676,19 +708,42 @@ function DashboardContent() {
         </div>
       </div>
 
+      {publishSelectProjectId === project.id && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[#2546D8]/25 bg-[#EEF1FD] px-3.5 py-2 text-xs text-[#2546D8]">
+          <span className="font-medium">
+            {publishSelectedClipId
+              ? "1 clip selected — click Select to set title, description & publish."
+              : "Tap a clip from this folder to choose which video to upload."}
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,132px),176px))] justify-start gap-x-3 gap-y-4 py-2 sm:gap-x-4">
-        {(project.clips || []).map((clip, index) => (
-          <ClipCard
-            key={clip.clip_id || index}
-            clip={clip}
-            index={index}
-            onSelect={() => setInspectedClip({ clip, index })}
-            onRequestDownload={() => handleRequestDownload(clip)}
-            onSchedule={() => startScheduling(clip)}
-            onEdit={showEditAction ? () => router.push(`/editor/${encodeURIComponent(clip.clip_id)}`) : undefined}
-            onCopyFormat={() => setCopyFormatTarget({ clip, runId: clip.task_id || project.taskId })}
-          />
-        ))}
+        {(project.clips || []).map((clip, index) => {
+          const inSelectionMode = publishSelectProjectId === project.id;
+          const isPicked = inSelectionMode && Boolean(clip.clip_id) && publishSelectedClipId === clip.clip_id;
+          return (
+            <ClipCard
+              key={clip.clip_id || index}
+              clip={clip}
+              index={index}
+              selectionMode={inSelectionMode}
+              isSelected={isPicked}
+              onSelect={() => {
+                if (inSelectionMode) {
+                  if (!clip.clip_id) return;
+                  setPublishSelectedClipId((prev) => (prev === clip.clip_id ? "" : clip.clip_id));
+                } else {
+                  setInspectedClip({ clip, index });
+                }
+              }}
+              onRequestDownload={() => handleRequestDownload(clip)}
+              onSchedule={() => startScheduling(clip)}
+              onEdit={showEditAction ? () => router.push(`/editor/${encodeURIComponent(clip.clip_id)}`) : undefined}
+              onCopyFormat={() => setCopyFormatTarget({ clip, runId: clip.task_id || project.taskId })}
+            />
+          );
+        })}
         {Array.from({ length: placeholderCount }).map((_, offset) => (
           <ClipPlaceholder
             key={`placeholder-${readyCount + offset}`}
@@ -970,130 +1025,6 @@ function DashboardContent() {
         }}
       />
 
-      {/* ── Folder Clip Picker Modal (Publish to Socials) ── */}
-      {publishPickerProject && (() => {
-        const folderClips = (publishPickerProject.clips || []).filter((c) => Boolean(c.clip_id));
-        const selectedClip = folderClips.find((c) => c.clip_id === publishPickerClipId) || folderClips[0] || null;
-        return (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
-            onClick={() => setPublishPickerProject(null)}
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Choose a clip to publish"
-              onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#141519]/12 bg-[#FAF8F3] shadow-[0_24px_64px_rgba(20,21,25,0.24)]"
-            >
-              <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 bg-white px-5 py-4">
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-[#141519]">
-                    Choose a clip to publish
-                  </h3>
-                  <p className="mt-0.5 truncate text-xs text-[#666E7D]">
-                    {publishPickerProject.title && publishPickerProject.title !== "My Clips Project"
-                      ? formatProjectTitle(publishPickerProject.title)
-                      : "This folder"}{" "}
-                    · {folderClips.length} {folderClips.length === 1 ? "clip" : "clips"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPublishPickerProject(null)}
-                  aria-label="Close clip selector"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#666E7D] hover:bg-[#F3EFE6] hover:text-[#141519] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                  {folderClips.map((clip, idx) => {
-                    const cid = clip.clip_id!;
-                    const isChosen = selectedClip?.clip_id === cid;
-                    const thumb = clip.thumbnail_url || apiPath(`/thumbnail/${cid}`);
-                    const clipTitle = cleanClipTitle(clip, idx);
-                    const duration = typeof clip.duration_s === "number" && clip.duration_s > 0
-                      ? `${Math.floor(clip.duration_s / 60)}:${String(Math.round(clip.duration_s % 60)).padStart(2, "0")}`
-                      : null;
-                    return (
-                      <button
-                        key={cid}
-                        type="button"
-                        aria-pressed={isChosen}
-                        onClick={() => setPublishPickerClipId(cid)}
-                        onDoubleClick={() => {
-                          setPublishPickerProject(null);
-                          startScheduling(clip, true);
-                        }}
-                        className={`group flex flex-col overflow-hidden rounded-lg border text-left transition cursor-pointer ${
-                          isChosen
-                            ? "border-[#2546D8] bg-[#F5F7FF] ring-2 ring-[#2546D8]/25"
-                            : "border-[#141519]/10 bg-white hover:border-[#141519]/25"
-                        }`}
-                      >
-                        <div className="relative aspect-[9/14] w-full overflow-hidden bg-[#141519]">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={thumb} alt="" className="h-full w-full object-cover" />
-                          {duration && (
-                            <span className="absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
-                              {duration}
-                            </span>
-                          )}
-                          <span
-                            className={`absolute top-2 right-2 grid h-5 w-5 place-items-center rounded-full border text-[10px] font-bold ${
-                              isChosen
-                                ? "border-[#2546D8] bg-[#2546D8] text-white"
-                                : "border-white/70 bg-black/40 text-transparent"
-                            }`}
-                          >
-                            ✓
-                          </span>
-                        </div>
-                        <div className="p-2.5">
-                          <p className="line-clamp-2 text-xs font-semibold text-[#141519] leading-snug">
-                            {clipTitle}
-                          </p>
-                          {typeof clip.engagement_score === "number" && (
-                            <p className="mt-1 text-[10px] text-[#666E7D] tabular-nums">
-                              Clip score {Math.round(clip.engagement_score)}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 border-t border-[#141519]/10 bg-white px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={() => setPublishPickerProject(null)}
-                  className="h-9 rounded-md border border-[#141519]/12 bg-white px-3.5 text-xs font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!selectedClip}
-                  onClick={() => {
-                    if (!selectedClip) return;
-                    setPublishPickerProject(null);
-                    startScheduling(selectedClip, true);
-                  }}
-                  className="h-9 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 transition cursor-pointer"
-                >
-                  Continue to publish
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
       <AuthExportModal
         isOpen={exportModalOpen}
         onClose={() => setExportModalOpen(false)}
@@ -1133,6 +1064,8 @@ function ClipCard({
   onSchedule,
   onEdit,
   onCopyFormat,
+  selectionMode = false,
+  isSelected = false,
 }: {
   clip: Clip;
   index: number;
@@ -1141,6 +1074,8 @@ function ClipCard({
   onSchedule: () => void;
   onEdit?: () => void;
   onCopyFormat?: () => void;
+  selectionMode?: boolean;
+  isSelected?: boolean;
 }) {
   const score =
     typeof clip.hook_score === "number" && clip.hook_score > 0
@@ -1170,13 +1105,20 @@ function ClipCard({
   return (
     <article
       data-clip-card={clip.clip_id || `clip-${index}`}
-      className="relative min-w-0 rounded-2xl border border-transparent p-2 transition-colors hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70 sm:p-3"
+      className={`relative min-w-0 rounded-2xl border p-2 transition-colors sm:p-3 ${
+        isSelected
+          ? "border-[#2546D8] bg-[#F5F7FF]"
+          : "border-transparent hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70"
+      }`}
     >
       <button
         type="button"
         onClick={onSelect}
-        aria-label={`Preview ${title}`}
-        className="group relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-xl bg-[#EDE8DD] text-[#8A919E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8]"
+        aria-pressed={selectionMode ? isSelected : undefined}
+        aria-label={selectionMode ? `${isSelected ? "Deselect" : "Select"} ${title}` : `Preview ${title}`}
+        className={`group relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-xl bg-[#EDE8DD] text-[#8A919E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${
+          isSelected ? "ring-2 ring-[#2546D8] ring-offset-2 ring-offset-[#F5F7FF]" : ""
+        }`}
       >
         <div className="absolute inset-0 flex items-center justify-center">
           <Video className="h-8 w-8" aria-hidden="true" />
@@ -1186,11 +1128,24 @@ function ClipCard({
           alt=""
           className="relative h-full w-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.03]"
         />
-        <span className="absolute inset-0 grid place-items-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true">
-          <span className="grid h-11 w-11 place-items-center rounded-full bg-white text-black">
-            <Play className="ml-0.5 h-4 w-4 fill-current" />
+        {selectionMode ? (
+          <span
+            aria-hidden="true"
+            className={`absolute top-2.5 right-2.5 grid h-6 w-6 place-items-center rounded-full border-2 text-xs font-bold shadow-sm transition ${
+              isSelected
+                ? "border-[#2546D8] bg-[#2546D8] text-white"
+                : "border-white bg-black/35 text-transparent"
+            }`}
+          >
+            ✓
           </span>
-        </span>
+        ) : (
+          <span className="absolute inset-0 grid place-items-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-white text-black">
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            </span>
+          </span>
+        )}
         <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] text-white">
           {mins}:{secs}
         </span>
