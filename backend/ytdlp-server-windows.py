@@ -166,6 +166,7 @@ def _download_attempt(
     extra_args: list[str],
     use_cookies: bool,
     audio_only: bool,
+    fast_encode: bool = False,
 ) -> Optional[Path]:
     out_tmpl = str(attempt_path.parent / f"{attempt_path.stem}.%(ext)s")
     cmd = [
@@ -189,7 +190,12 @@ def _download_attempt(
         stop = f"{end:.3f}" if end is not None else "inf"
         cmd.extend(["--download-sections", f"*{start or 0:.3f}-{stop}"])
         if not audio_only:
+            # Keep frame-accurate seeking. Limit CPU contention when several
+            # clips encode concurrently, and avoid slow default VP9 encoding.
             cmd.append("--force-keyframes-at-cuts")
+            if fast_encode:
+                cmd.extend(["--downloader-args",
+                            "ffmpeg_o:-f mp4 -c:v libx264 -preset veryfast -crf 21 -threads:v 2 -c:a aac"])
     cmd.extend(["--", url])
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
     if result.returncode:
@@ -229,6 +235,7 @@ def download_video(
             extra_args=extra_args,
             use_cookies=use_cookies,
             audio_only=audio_only,
+            fast_encode=idx == 0 and not format_spec,
         )
         if candidate is not None:
             return candidate

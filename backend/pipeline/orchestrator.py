@@ -610,6 +610,7 @@ def run_new_pipeline(
     task_id: Optional[str] = None,
     precomputed_transcript: Optional[Dict] = None,
     on_clip=None,
+    source_window=None,
 ) -> Dict:
     """Run the 9-stage pipeline. Returns a result dict.
 
@@ -670,7 +671,23 @@ def run_new_pipeline(
         if not audio_path:
             log.warning("Stage 2 needs audio_path; skipping")
         else:
-            peaks = _run_stage_2_energy(audio_path, progress)
+            if source_window:
+                import subprocess
+                import tempfile
+                from ..utils.config import FFMPEG_PATH
+                start, end = source_window
+                with tempfile.TemporaryDirectory(dir=TEMP_DIR) as directory:
+                    excerpt = str(Path(directory) / "selection.wav")
+                    subprocess.run([
+                        FFMPEG_PATH, "-nostdin", "-v", "error", "-ss", str(start),
+                        "-i", audio_path, "-t", str(end - start), "-vn",
+                        "-ac", "1", "-ar", "16000", excerpt,
+                    ], check=True, timeout=300)
+                    peaks = _run_stage_2_energy(excerpt, progress)
+                # The original video remains the render source. Keep absolute bounds.
+                video_duration_s = video_meta["duration_s"] = float(end)
+            else:
+                peaks = _run_stage_2_energy(audio_path, progress)
             result["stages_run"].append(2)
             if video_duration_s == 0 and peaks.get("duration"):
                 video_duration_s = peaks["duration"]
@@ -709,6 +726,11 @@ def run_new_pipeline(
                     top_n=6,
                 )
                 hook_candidates = hook_result["candidates"]
+            if source_window:
+                from .source_window import local_candidates
+                hook_candidates = local_candidates(hook_candidates, source_window, relative=True)
+                for peak in peaks["peaks"]:
+                    peak["timestamp"] += source_window[0]
             result["hooks"] = hook_candidates
             result["stages_run"].append(3)
 
@@ -760,6 +782,11 @@ def run_new_pipeline(
             creator_id, video_meta, progress, llm_callable=llm_callable,
             audio_features=peaks,  # NEW 2026-06-15: pass stage 2 peaks
         )
+        if source_window:
+            from .source_window import local_candidates
+            final_clips = local_candidates(final_clips, source_window)
+            for clip in final_clips:
+                clip["creative_options"] = {**(clip.get("creative_options") or {}), "source_window": source_window}
         # Enrich each taste pick with the audio_path from the matching
         # surgical segment. The taste selector doesn't know about the
         # local audio files; stage 8's renderer needs them.

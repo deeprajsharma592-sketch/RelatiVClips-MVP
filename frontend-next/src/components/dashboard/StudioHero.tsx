@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
 import { uploadVideoFile, submitLocalVideo } from "@/lib/api";
+import { formatSelection, formatTime, readTime, validRange } from "@/lib/sourceRange";
 import styles from "@/app/dashboard/dashboard.module.css";
 
 function normalizeYouTubeUrl(value: string) {
@@ -60,6 +61,15 @@ export default function StudioHero({
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [duration, setDuration] = useState<number>();
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const start = readTime(from || "0");
+  const end = readTime(to);
+  const hasRange = !!(from || to);
+  const valid = !hasRange || validRange(start, end, duration);
+  const selectedFile = useRef<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const normalized = normalizeYouTubeUrl(inputText);
@@ -97,12 +107,13 @@ export default function StudioHero({
     setIsConfigModalOpen(true);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isGenerating) {
       setError("A video is currently being clipped. Please wait for it to finish.");
       return;
     }
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     if (!file.type.startsWith("video/") && !file.name.match(/\.(mp4|mov|avi|mkv|webm)$/i)) {
@@ -111,13 +122,34 @@ export default function StudioHero({
     }
 
     setError(null);
+    setFrom("");
+    setTo("");
+    setDuration(undefined);
+    setUploadFile(file);
+    selectedFile.current = file;
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    const url = URL.createObjectURL(file);
+    video.onloadedmetadata = () => {
+      if (selectedFile.current === file && Number.isFinite(video.duration) && video.duration > 0) setDuration(video.duration);
+      URL.revokeObjectURL(url);
+    };
+    video.onerror = () => URL.revokeObjectURL(url);
+    video.src = url;
+  };
+
+  const startUpload = async () => {
+    if (!uploadFile || !valid || uploadStatus || isGenerating) return;
+    setError(null);
     onSourceSelected?.();
     setUploadStatus("Uploading footage to Studio...");
 
     try {
-      const { filePath, fileName } = await uploadVideoFile(file);
+      const { filePath, fileName } = await uploadVideoFile(uploadFile);
       setUploadStatus("Starting AI virality pipeline...");
-      const init = await submitLocalVideo(filePath, fileName);
+      const init = await submitLocalVideo(filePath, fileName, hasRange ? { start, end } : undefined);
+      selectedFile.current = null;
+      setUploadFile(null);
       if (onStartProcess) {
         onStartProcess(init.taskId, "podcast");
       }
@@ -157,6 +189,36 @@ export default function StudioHero({
             </button>
           </div>
           {/* Input Bar */}
+          {uploadFile ? (
+            <form className="space-y-3 text-sm" onSubmit={(event) => { event.preventDefault(); void startUpload(); }}>
+              <div className="flex items-center justify-between gap-3">
+                <strong className="truncate">{uploadFile.name}</strong>
+                {duration && <span className="tabular-nums">{formatTime(Math.floor(duration))}</span>}
+                <button type="button" className={styles.chip} disabled={!!uploadStatus}
+                  onClick={() => { selectedFile.current = null; setUploadFile(null); setError(null); }}>Cancel</button>
+              </div>
+              <p className="text-xs text-text-secondary">Leave both times blank for the full video. The full file uploads, then we analyze only your selection.</p>
+              <div className="flex flex-wrap items-end gap-3">
+                <label>Start
+                  <input className="mt-1 block w-28 rounded border border-black/15 p-2 tabular-nums"
+                    value={from} onChange={e => setFrom(e.target.value)} placeholder="0:00:00" disabled={!!uploadStatus} />
+                </label>
+                <label>End
+                  <input className="mt-1 block w-28 rounded border border-black/15 p-2 tabular-nums"
+                    value={to} onChange={e => setTo(e.target.value)} placeholder="h:mm:ss" disabled={!!uploadStatus} />
+                </label>
+                <button className="rounded bg-accent px-5 py-2 font-semibold text-white disabled:opacity-50"
+                  disabled={!valid || !!uploadStatus || isGenerating}>Get clips</button>
+              </div>
+              {hasRange && <p aria-live="polite" className="text-xs tabular-nums">
+                {valid ? formatSelection(end - start) : duration && end > duration
+                  ? "Choose an end time within this video."
+                  : "Enter an end time after the start in h:mm:ss format."}
+              </p>}
+              {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+            </form>
+          ) : (
+          <>
           <form onSubmit={handleUrlSubmit} className="space-y-3">
             <div className="flex flex-col gap-2 rounded-[24px] border border-[#83899A] bg-bg-deep p-2 shadow-[0_2px_6px_rgba(20,21,25,0.06)] transition-[border-color,background-color,box-shadow] duration-200 focus-within:border-accent focus-within:bg-white focus-within:ring-[3px] focus-within:ring-accent/15 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-center px-1.5">
@@ -264,6 +326,8 @@ export default function StudioHero({
             </button>
           </div>
 
+          </>
+          )}
           {uploadStatus && (
             <p role="status" className="text-xs font-medium text-accent animate-pulse">{uploadStatus}</p>
           )}

@@ -294,11 +294,11 @@ export async function uploadVideoFile(
   });
 }
 
-export async function submitLocalVideo(filePath: string, fileName?: string): Promise<ProcessInitResponse> {
+export async function submitLocalVideo(filePath: string, fileName?: string, range?: { start: number; end: number }): Promise<ProcessInitResponse> {
   const res = await fetch(apiPath("/api/v1/process/local"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file_path: filePath, file_name: fileName }),
+    body: JSON.stringify({ file_path: filePath, file_name: fileName, start_sec: range?.start, end_sec: range?.end }),
   });
 
   if (!res.ok) {

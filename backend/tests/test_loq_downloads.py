@@ -62,6 +62,9 @@ def fake_ffmpeg(command, **kwargs):
 
 @pytest.mark.parametrize("failure", [None, "timeout", "missing_url", "missing_token", "busy"])
 def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
+    if failure == "busy":
+        # Exercise all bounded retries without spending nine seconds sleeping.
+        monkeypatch.setattr(loq.time, "sleep", lambda _: None)
     http = MagicMock(return_value=media_response(429 if failure == "busy" else 200))
     monkeypatch.setattr(requests, "get", http)
     if failure == "timeout":
@@ -90,11 +93,16 @@ def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
             assert Path(result[key]).is_file()
             assert result["source_start"] == 0
             assert result["source_end"] == 20 + surgical.SURGICAL_BUFFER_SECONDS
-    assert http.call_count == (0 if failure in {"missing_url", "missing_token"} else 3)
-    for index, call in enumerate(http.call_args_list):
+    attempts = 3 if failure == "busy" else 1
+    assert http.call_count == (0 if failure in {"missing_url", "missing_token"} else 3 * attempts)
+    for request_index, call in enumerate(http.call_args_list):
+        index = request_index // attempts
         assert call.args == ("https://loq.invalid/residential/download",)
         assert call.kwargs["headers"]["X-RelatiV-Proxy-Token"] == "test-token"
-        assert call.kwargs["timeout"] == (5, 45)
+        connect, read = call.kwargs["timeout"]
+        assert connect == 5 and 0 < read <= 45
+        if request_index % attempts == 0:
+            assert read == 45
         assert not call.kwargs["allow_redirects"]
         params = call.kwargs["params"]
         assert params["url"] == URL
@@ -308,3 +316,21 @@ def test_service_busy_health_and_timeout_recovery(server, monkeypatch, tmp_path)
         assert pending.result(timeout=3).status_code == 504
         assert client.post("/segment", params=params).status_code == 504
     assert not list(tmp_path.iterdir())
+
+
+def test_section_video_uses_fast_accurate_cut_with_default_fallback(server, monkeypatch, tmp_path):
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        if len(commands) == 1:
+            return subprocess.CompletedProcess(command, 1)
+        Path(command[command.index("-o") + 1].replace("%(ext)s", "mp4")).write_bytes(b"video")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert server.download_video(URL, tmp_path / "out.mp4", 3000, 3030).read_bytes() == b"video"
+    first, retry = commands
+    assert all("--force-keyframes-at-cuts" in cmd and "*3000.000-3030.000" in cmd for cmd in commands)
+    assert "-preset veryfast" in first[first.index("--downloader-args") + 1]
+    assert "--downloader-args" not in retry

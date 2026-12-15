@@ -263,6 +263,11 @@ class TaskStore:
                 "total_steps": 9 if getattr(task, "worker_pool", None) else 6,
                 "is_local": getattr(task, "job_kind", None) == "local",
                 "source_duration_s": payload.get("duration_s") or 0,
+                "delivered_count": len(payload.get("delivered") or {}),
+                "queue_seconds": sum(
+                    span.get("duration_ms", 0) for span in (getattr(task, "step_times", None) or [])
+                    if span.get("stage") in ("queue", "recovery_wait")
+                ) / 1000,
             }, elapsed_seconds)
 
             yt_match = re.search(
@@ -304,7 +309,7 @@ class TaskStore:
                 "time_elapsed_seconds": elapsed_seconds,
                 "time_estimate_seconds": time_estimate,
                 "time_estimate_total_seconds": time_estimate_total,
-                "time_estimate_is_upper_bound": True,
+                "time_estimate_is_upper_bound": False,
                 "error": public_task_error(task.error),
                 "started_at": task.created_at.isoformat(),
                 "clips": serialized_clips,
@@ -561,7 +566,7 @@ class TaskStore:
             "time_estimate_seconds": time_estimate,
             "time_estimate_total_seconds": time_estimate_total,
             "llm_estimated_seconds": task.get("llm_estimated_seconds"),
-            "time_estimate_is_upper_bound": True,
+            "time_estimate_is_upper_bound": False,
             "clips": (
                 task.get("clips", [])
                 if task["status"] == TaskStatus.COMPLETE

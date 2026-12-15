@@ -66,7 +66,10 @@ async def _orchestrate(claim, progress, on_clip):
         with pipeline_metrics.timed("download"):
             source = await asyncio.to_thread(worker_media.hydrate_source, claim.task_id, claim.payload["source_key"])
         try:
-            result = await run_local_orchestrator(execution_id, source, progress, on_clip=on_clip)
+            result = await run_local_orchestrator(
+                execution_id, source, progress, on_clip=on_clip,
+                **(claim.payload.get("options") or {}),
+            )
         finally:
             Path(source).unlink(missing_ok=True)
     else:

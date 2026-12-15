@@ -106,3 +106,11 @@ def test_first_in_queue_counts_no_jobs_ahead():
     remaining, total = compute_buffered_time_estimate(task, 0)
     assert 300 <= remaining <= 700  # own worst-case budget, not an extra job
     assert total >= remaining
+
+
+def test_slow_worker_adjusts_for_actual_processing_and_delivered_clips():
+    task = _task(total_steps=9, progress=80, step_number=8)
+    slow, _ = compute_buffered_time_estimate(dict(task), 1000)
+    queued, _ = compute_buffered_time_estimate({**task, "queue_seconds": 800}, 1000)
+    partial, _ = compute_buffered_time_estimate({**task, "delivered_count": 1}, 1000)
+    assert slow > queued and slow > partial

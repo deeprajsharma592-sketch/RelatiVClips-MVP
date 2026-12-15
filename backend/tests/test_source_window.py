@@ -207,6 +207,7 @@ def test_premium_whisper_fallback_downloads_only_selected_window_and_restores_ti
     from backend.pipeline import ingestion, moment_detector, transcript_fetcher
     from backend.utils import residential_downloader
 
+    monkeypatch.setattr("backend.pipeline.cache.CACHE_DIR", tmp_path)
     excerpt_file = tmp_path / "excerpt.wav"
     excerpt_file.write_bytes(b"RIFF" + b"\x00" * 2048)
 
@@ -261,3 +262,86 @@ def test_premium_whisper_fallback_downloads_only_selected_window_and_restores_ti
             source_window=(0, 4200),
         )
     assert download_calls == []
+
+
+@pytest.mark.parametrize("role", ["free", "premium"])
+def test_range_cache_and_percent_resolution(monkeypatch, tmp_path, role):
+    from backend.pipeline import moment_detector as detector, transcript_fetcher
+    from backend.utils import residential_downloader
+    monkeypatch.setattr("backend.pipeline.cache.CACHE_DIR", tmp_path)
+    monkeypatch.setattr(residential_downloader, "pipeline_role", lambda: role)
+    monkeypatch.setattr(detector, "_try_ytdlp_transcript", lambda *a: None)
+    monkeypatch.setattr(detector, "_try_monid_transcript", lambda *a: None)
+    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda path: 600)
+    downloads = []
+
+    def download(url, task_id, log, *, start, end):
+        downloads.append((start, end))
+        return str(tmp_path / "audio.wav")
+
+    monkeypatch.setattr(detector, "_download_audio", download)
+    monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", lambda *a: {
+        "segments": [{"start": 10, "end": 40, "text": "This is the selected moment."}]})
+    for pct in [(50, 60), (50, 60), (60, 70)]:
+        _, info = detector.detect_moments("url", "task", source_percent=pct, duration_lookup=lambda: 6000)
+        assert info["duration_s"] == 6000
+        assert info["transcript"]["segments"][0]["start"] == 60 * pct[0] + 10
+    assert downloads == [(3000, 3600), (3600, 4200)]
+
+
+@pytest.mark.asyncio
+async def test_local_range_admission(monkeypatch, tmp_path):
+    from backend.routers import local_router as local
+    from backend.services import dispatch, worker_media
+    monkeypatch.setattr(local, "TEMP_DIR", tmp_path)
+    path = tmp_path / "uploads" / "owner_video.mp4"
+    path.parent.mkdir()
+    path.touch()
+    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: 7200)
+    monkeypatch.setattr(local, "source_limit_seconds", lambda *a, **kw: 1800)
+    monkeypatch.setattr(local, "effective_plan_tier", lambda _: "free")
+    monkeypatch.setattr(local, "_create_source_thumbnail", lambda *a: None)
+    monkeypatch.setattr(dispatch, "role", lambda: "api")
+    monkeypatch.setattr(worker_media, "stage_source", lambda *a: "key")
+    admit = AsyncMock(side_effect=lambda *a, **kw: SimpleNamespace(task_id=kw["task_id"]))
+    monkeypatch.setattr(dispatch, "admit", admit)
+    user = SimpleNamespace(id="owner", is_admin=False, email="owner@example.invalid")
+    for end in (2999, 7201, 5000, 4200):
+        request = local.LocalProcessRequest(file_path=str(path), start_sec=3000, end_sec=end)
+        if end != 4200:
+            with pytest.raises(HTTPException):
+                await local.process_local_video(request, user, AsyncMock())
+            admit.assert_not_awaited()
+        else:
+            await local.process_local_video(request, user, AsyncMock())
+    assert admit.await_args.kwargs["duration_s"] == 1200
+    assert admit.await_args.kwargs["options"]["source_window"] == (3000, 4200)
+
+
+def test_local_energy_and_render_use_selected_audio_and_absolute_bounds(monkeypatch, tmp_path):
+    import wave
+    import shutil
+    from backend.pipeline import orchestrator as orch
+    from backend.utils.config import FFMPEG_PATH
+    if not shutil.which(FFMPEG_PATH):
+        pytest.skip("Requires FFmpeg")
+    source = tmp_path / "source.wav"
+    with wave.open(str(source), "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", ""))
+        audio.writeframes(b"\x00\x00" * 32000 + b"\x01\x02" * 48000 + b"\x00\x00" * 16000)
+
+    def analyze(path, progress):
+        with wave.open(path) as audio:
+            assert audio.getnframes() == 48000
+            assert audio.readframes(1) == b"\x01\x02"
+        return {"peaks": [{"timestamp": 1}]}
+
+    monkeypatch.setattr(orch.rag_store, "init_rag_store", lambda: None)
+    monkeypatch.setattr(orch, "_run_stage_2_energy", analyze)
+    monkeypatch.setattr(orch, "_run_stage_3_hooks", lambda *a, **kw: {"candidates": [{"start": 0, "end": 2}]})
+    monkeypatch.setattr(orch, "_run_stage_6_taste_select", lambda *a, **kw: [{"start": 0, "end": 8}])
+    monkeypatch.setattr(orch, "_run_stage_8_render", lambda clips, *a, **kw: clips)
+    result = orch.run_new_pipeline(str(source), audio_path=str(source), stages=[2, 3, 6, 8], source_window=(2, 5))
+    assert result["hooks"][0]["start"] == 2 and result["hooks"][0]["end"] == 4
+    assert result["clips"][0]["start"] == 2 and result["clips"][0]["end"] == 5
+    assert result["clips"][0]["creative_options"]["source_window"] == (2, 5)

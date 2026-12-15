@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { Clock, Video } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
-import { formatEstimatedDuration, formatWorstCaseDuration } from "@/lib/timeEstimate";
+import { formatEstimatedDuration } from "@/lib/timeEstimate";
 
 interface VideoProcessingViewProps {
   thumbnailUrl?: string | null;
@@ -12,8 +12,6 @@ interface VideoProcessingViewProps {
   videoTitle?: string | null;
   estimatedRemainingSeconds?: number | null;
   estimatedTotalSeconds?: number | null;
-  /** Backend says the estimate is an upper bound → word it as "≤". */
-  isUpperBound?: boolean;
   elapsedSeconds?: number;
   clipsRequested?: number | null;
   clipsReady?: number;
@@ -37,7 +35,6 @@ export default function VideoProcessingView({
   videoTitle,
   estimatedRemainingSeconds,
   estimatedTotalSeconds,
-  isUpperBound = true,
   elapsedSeconds = 0,
   clipsRequested,
   clipsReady = 0,
@@ -90,9 +87,7 @@ export default function VideoProcessingView({
           <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
             <Clock className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
             <span>
-              {isUpperBound
-                ? `Worst case ≤ ${formatWorstCaseDuration(estimate)}`
-                : `Est. ~${formatEstimatedDuration(estimate)}`}
+              Est. {formatEstimatedDuration(estimate)}
               {hasRemaining && " left"}
             </span>
           </span>

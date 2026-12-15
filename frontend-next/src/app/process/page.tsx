@@ -107,7 +107,6 @@ function ProcessInner() {
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(() => getYouTubeThumbnail(initialUrl));
   const [estimatedRemainingSec, setEstimatedRemainingSec] = useState<number | null>(null);
   const [estimatedTotalSec, setEstimatedTotalSec] = useState<number | null>(null);
-  const [estimateIsUpperBound, setEstimateIsUpperBound] = useState(true);
 
   const [state, setState] = useState<ProcessState>(initialUrl || initialTaskId ? "processing" : "idle");
   const [clips, setClips] = useState<Clip[]>([]);
@@ -228,7 +227,6 @@ function ProcessInner() {
           if (typeof status.time_estimate_total_seconds === "number" && status.time_estimate_total_seconds > 0) {
             setEstimatedTotalSec(status.time_estimate_total_seconds);
           }
-          setEstimateIsUpperBound(status.time_estimate_is_upper_bound !== false);
           if (typeof status.clips_total === "number") setClipsTotal(status.clips_total);
           if (typeof status.clips_requested === "number") setClipsTotal(status.clips_requested);
           if (status.clips?.length) {
@@ -453,7 +451,6 @@ function ProcessInner() {
                   progress={progress}
                   estimatedRemainingSeconds={estimatedRemainingSec}
                   estimatedTotalSeconds={estimatedTotalSec}
-                  isUpperBound={estimateIsUpperBound}
                   elapsedSeconds={elapsedSec}
                   clipsRequested={clipsTotal}
                   clipsReady={clips.length}

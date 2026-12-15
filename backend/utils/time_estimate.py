@@ -37,7 +37,7 @@ def estimate_initial_task_seconds(
     pipeline_base = 35 if is_local else 45
     duration_factor = 0
     if isinstance(video_duration_s, (int, float)) and video_duration_s > 0:
-        duration_factor = min(90, int(video_duration_s * 0.04))
+        duration_factor = int(video_duration_s * 0.04)
     per_clip = 45 if enable_editing else 25
     raw_total = pipeline_base + duration_factor + (count * per_clip)
     padded = math.ceil(raw_total * WORST_CASE_MULTIPLIER + WORST_CASE_OVERHEAD_SECONDS)
@@ -244,6 +244,8 @@ def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[in
         for s in range(1, last_step + 1)
     )
     frac = step_progress_fraction(step, progress, total_steps)
+    if step == render_step:
+        frac = max(frac, min(1.0, int(task.get("delivered_count") or 0) / max(1, requested)))
     stage_remaining = sum(
         stage_budget_seconds(s, duration_min=duration_min, clips=requested,
                              total_steps=total_steps, is_local=is_local)
@@ -253,6 +255,16 @@ def compute_buffered_time_estimate(task: dict, elapsed_seconds: int) -> tuple[in
         step, duration_min=duration_min, clips=requested,
         total_steps=total_steps, is_local=is_local,
     ) * (1.0 - frac)
+
+    # Worker heartbeats report stage boundaries. If completed stages took
+    # longer than budgeted, carry that pace forward, excluding queue time.
+    if total_steps == 9 and status == "processing" and 1 < step <= render_step:
+        active = max(0.0, elapsed - float(task.get("queue_seconds") or 0))
+        through_current = stage_total - stage_remaining + stage_budget_seconds(
+            step, duration_min=duration_min, clips=requested,
+            total_steps=total_steps, is_local=is_local,
+        ) * (1 - frac)
+        stage_remaining *= max(1.0, min(2.0, active / max(1, through_current)))
 
     # Renders run in parallel. During the render stage, scale the per-clip
     # budget by how much of the stage is left instead of pinning the ETA to

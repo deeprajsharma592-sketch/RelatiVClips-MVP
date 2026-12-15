@@ -41,7 +41,6 @@ export default function ProcessingPipeline({
   const [currentLog, setCurrentLog] = useState("Queued for processing...");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [estimateSeconds, setEstimateSeconds] = useState(60);
-  const [isUpperBound, setIsUpperBound] = useState(true);
 
   const formatEta = useCallback((secs: number) => {
     if (secs <= 0) return "finishing…";
@@ -71,7 +70,6 @@ export default function ProcessingPipeline({
                 // deadband so the number never twitches between polls.
                 return Math.abs(next - prev) >= 15 ? next : prev;
               });
-              setIsUpperBound(response.time_estimate_is_upper_bound !== false);
             }
 
             const stepIndex = stepName
@@ -160,9 +158,9 @@ export default function ProcessingPipeline({
               { label: "Progress", symbol: "η", value: `${progress}%` },
               { label: "Elapsed", symbol: "Δt", value: `${elapsedSeconds}s` },
               {
-                label: isUpperBound ? "Worst case left" : "Est. remaining",
+                label: "Est. remaining",
                 symbol: "ε",
-                value: isUpperBound ? `≤ ${formatEta(estimateSeconds)}` : formatEta(estimateSeconds),
+                value: formatEta(estimateSeconds),
               },
               { label: "Active Step", symbol: "φ", value: steps.find(s => s.status === "active")?.label || "—" },
             ].map((metric) => (

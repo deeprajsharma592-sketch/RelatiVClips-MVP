@@ -787,6 +787,7 @@ def detect_moments(
     max_source_duration_s: Optional[int] = None,
     source_window: Optional[Tuple[int, int]] = None,
     source_percent: Optional[Tuple[int, int]] = None,
+    duration_lookup: Optional[Callable] = None,
 ) -> Tuple[List[Moment], dict]:
     """
     Detect candidate moments for the LLM. Returns (moments, info).
@@ -864,11 +865,29 @@ def detect_moments(
 
     # --- PATH 2: Whisper transcript fallback ---
     log("  Captions unavailable — preparing audio for Whisper transcription")
-    from ..utils.residential_downloader import pipeline_role
     window = source_window
-    windowed_download = bool(window and not precomputed_audio_path and pipeline_role() == "premium")
+    source_seconds = 0
+    if source_percent and not precomputed_audio_path and duration_lookup:
+        source_seconds = duration_lookup()
+        if source_seconds:
+            window = _validate_window_limit(source_seconds, None, source_percent, max_source_duration_s)
+    windowed_download = bool(window and not precomputed_audio_path)
     if windowed_download and max_source_duration_s and (window[1] - window[0]) > max_source_duration_s:
         raise RuntimeError(f"SOURCE_TOO_LONG: Select up to {max_source_duration_s // 60} minutes.")
+
+    if windowed_download:
+        from .cache import range_transcript_path, read_range_transcript, write_range_transcript
+        from ..utils.residential_downloader import pipeline_role
+        cache_path = range_transcript_path(source, window, pipeline_role())
+        cached = read_range_transcript(cache_path)
+        if cached:
+            log("  Reusing selected YouTube transcript")
+            duration = source_seconds or cached["duration_s"]
+            cached["duration_s"] = duration
+            info.update(source="whisper", transcript=cached, duration_s=duration,
+                        transcript_source=cached.get("source") or "whisper")
+            info.pop("auth_error", None)
+            return _score_transcript_moments(cached, duration, log, window=window), info
 
     with timed("download"):
         if windowed_download:
@@ -885,7 +904,7 @@ def detect_moments(
         info["audio_path"] = audio_path
     info.pop("auth_error", None)
     # The full audio remains available for absolute-time rendering. When a
-    # trimmed window was downloaded directly from LOQ, it already contains only
+    # trimmed window was downloaded directly, it already contains only
     # [window[0], window[1]] and its timestamps are restored back to source time.
     duration = 0.0
     extract_duration = 0.0
@@ -895,7 +914,7 @@ def detect_moments(
             extract_duration = get_video_duration(str(audio_path))
             if extract_duration <= 0:
                 raise ValueError("Selected timestamps exceed the video duration.")
-            duration = max(float(window[1]), float(window[0]) + extract_duration)
+            duration = source_seconds or max(float(window[1]), float(window[0]) + extract_duration)
         elif max_source_duration_s or window or source_percent:
             from .ingestion import get_video_duration
             duration = get_video_duration(str(audio_path))
@@ -963,6 +982,8 @@ def detect_moments(
         log("  Whisper did not produce a transcript — returning empty moments")
         return [], info
 
+    if windowed_download:
+        write_range_transcript(cache_path, transcript)
     moments = _score_transcript_moments(transcript, info["duration_s"], log, window=window)
     log(f"  Built {len(moments)} candidate moments from Whisper transcript")
     return moments, info

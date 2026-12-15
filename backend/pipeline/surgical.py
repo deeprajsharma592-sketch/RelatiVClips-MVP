@@ -427,6 +427,7 @@ def _download_one_video_segment(
     total: int,
     log_lock: threading.Lock,
     on_segment_done: Optional[Callable[[int, int, bool], None]] = None,
+    prefer_section: bool = False,
 ) -> Dict:
     """Download a single VIDEO segment (with audio) — used AFTER the LLM
     picks the winning moments. The renderer needs real video frames to
@@ -463,7 +464,10 @@ def _download_one_video_segment(
     # implementation checked `_cached_source` first, which meant ytagent could
     # never populate an empty cache.
     try:
-        from ..utils.ytagent_downloader import download_segment as ytagent_segment
+        from ..utils.ytagent_downloader import download_segment as ytagent_segment, get_cached_source
+        if prefer_section and not get_cached_source(url):
+            # Avoid populating a multi-hour source cache for a short selection.
+            raise FileNotFoundError("No cached source for selected range")
         ytagent_result = ytagent_segment(
             str(url),
             video_path,
@@ -506,6 +510,9 @@ def _download_one_video_segment(
                 use_cookies=use_cookies,
                 extractor_client=client_name,
             )
+            if prefer_section:
+                # Stream copies can snap to a preceding keyframe, shifting captions.
+                cmd.insert(cmd.index("--"), "--force-keyframes-at-cuts")
             try:
                 result = subprocess.run(
                     cmd, capture_output=True, timeout=120
@@ -646,6 +653,7 @@ def surgical_download_video_youtube(
     task_id: str,
     log_fn: Optional[Callable] = None,
     on_segment_done: Optional[Callable[[int, int, bool], None]] = None,
+    prefer_section: bool = False,
 ) -> List[Dict]:
     """Download VIDEO segments (mp4 with both streams) for the LLM-picked
     moments. Runs in parallel like the audio version.
@@ -675,7 +683,7 @@ def surgical_download_video_youtube(
             fut = pool.submit(
                 _download_one_video_segment,
                 url, start, end, video_path, log_fn, i, len(candidates), log_lock,
-                on_segment_done,
+                on_segment_done, prefer_section,
             )
             futures.append((i, fut))
 

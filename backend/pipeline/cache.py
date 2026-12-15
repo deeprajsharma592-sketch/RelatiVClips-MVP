@@ -270,6 +270,36 @@ def save_segment_cache(url: str, start: float, end: float, segment_path: Path) -
 # Cleanup
 # ─────────────────────────────────────────────────────────────────────────────
 
+def range_transcript_path(url, window, role):
+    key = segment_hash(f"whisper-v1|{role}|{url}", *window)
+    return CACHE_DIR / "range_transcripts" / f"{key}.json"
+
+
+def read_range_transcript(path):
+    """Reuse only source speech, never prior selections, rights reports or renders."""
+    try:
+        if time.time() - path.stat().st_mtime >= min(FILE_RETENTION_HOURS, 1) * 3600:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("segments") and data.get("duration_s"):
+            return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def write_range_transcript(path, transcript):
+    import tempfile
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+            temp = Path(directory) / path.name
+            temp.write_text(json.dumps(transcript, allow_nan=False), encoding="utf-8")
+            temp.replace(path)
+    except (OSError, TypeError, ValueError):
+        log.warning("Could not cache range transcript")
+
+
 def cleanup_cache_files(max_age_hours: int = FILE_RETENTION_HOURS) -> dict:
     """
     Clean up stale cache files. Called by the cleanup scheduler.
@@ -282,15 +312,16 @@ def cleanup_cache_files(max_age_hours: int = FILE_RETENTION_HOURS) -> dict:
     deleted_bytes = 0
     errors = []
 
-    for sub in ("youtube_results", "segments"):
+    for sub in ("youtube_results", "segments", "range_transcripts"):
         sub_dir = CACHE_DIR / sub
         if not sub_dir.exists():
             continue
+        expires_before = max(cutoff, time.time() - 3600) if sub == "range_transcripts" else cutoff
         for fp in sub_dir.glob("*"):
             if not fp.is_file():
                 continue
             try:
-                if fp.stat().st_mtime < cutoff:
+                if fp.stat().st_mtime < expires_before:
                     size = fp.stat().st_size
                     fp.unlink()
                     deleted += 1

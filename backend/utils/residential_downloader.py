@@ -171,7 +171,7 @@ def download_audio(
     with tempfile.TemporaryDirectory(dir=output_path.parent) as directory:
         source = Path(directory) / "source.mp4"
         converted = Path(directory) / output_path.name
-        if pipeline_role() == "premium":
+        if pipeline_role() == "premium" or (start is not None and end is not None):
             download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT)
         else:
             download_video(url, str(source))

@@ -348,7 +348,9 @@ function DashboardContent() {
     const requestedCountForEstimate = parsedClipCount ??
       (savedFresh && restoredTaskId && savedJob?.taskId === restoredTaskId ? savedJob.clipCount : undefined) ?? 2;
     const enableEditingFlag = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
-    const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag);
+    const selectedSeconds = !percent && startParam !== null && endParam !== null
+      ? Number(endParam) - Number(startParam) : 0;
+    const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag, selectedSeconds);
 
     const newProj = existing || createNewProject(sourceName, restoredTaskId, folderTaskId);
     if ((initialThumb && !existing?.sourceThumbnailUrl) || (initialYtId && !existing?.sourceVideoId)) {
@@ -581,7 +583,7 @@ function DashboardContent() {
     };
   }, [owner, homeKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 
-  // Elapsed timer only — progress and the worst-case ETA come from the
+  // Elapsed timer only — progress and the ETA come from the
   // backend so the UI never races ahead of the real pipeline.
   useEffect(() => {
     if (!isGenerating) return;

@@ -1,4 +1,4 @@
-"""Absolute YouTube source times. Never rebase timestamps used by surgical downloads."""
+"""Absolute source times. Never rebase timestamps used by surgical downloads."""
 from dataclasses import replace
 import re
 
@@ -108,3 +108,17 @@ def constrain_pick(start, end, window):
     if window:
         start, end = max(start, window[0]), min(end, window[1])
     return (start, end) if end > start else None
+
+
+def local_candidates(candidates, window, *, relative=False):
+    """Energy hooks use excerpt time. Taste picks already use original file time."""
+    offset = window[0] if relative else 0
+    result = []
+    for item in candidates:
+        bounds = constrain_pick(item["start"] + offset, item["end"] + offset, window)
+        if bounds:
+            start, end = bounds
+            result.append({**item, "start": start, "end": end, "duration_s": end - start})
+    if not result:
+        raise ValueError("No usable moments in this range. Choose a longer section.")
+    return result

@@ -286,6 +286,7 @@ async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypa
 
     if not shutil.which(FFMPEG_PATH):
         pytest.skip("Requires FFmpeg")
+    monkeypatch.setattr("backend.pipeline.cache.CACHE_DIR", tmp_path)
     # Sparse recording with a marker at the selected start.
     path = make_wav(tmp_path, frames=1)
     with path.open("r+b") as audio:

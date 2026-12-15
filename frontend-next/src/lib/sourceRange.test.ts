@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { formatSelection, formatTime, readTime, validRange } from "./sourceRange";
 import { groupFolders, mergeVaultProjects, type StoredProject } from "./projectStorage";
-import { submitYouTubeUrl } from "./api";
+import { submitLocalVideo, submitYouTubeUrl } from "./api";
 import type { Clip } from "@/types";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -81,4 +81,13 @@ it("accepts the exact 25m 23s selection inside 1:20:16 and forwards timestamps",
     start_sec: 2390,
     end_sec: 3913,
   });
+});
+
+it("submits absolute upload bounds and leaves full uploads unchanged", async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ task_id: "local" })));
+  vi.stubGlobal("fetch", fetch);
+  await submitLocalVideo("input", "show.mp4", { start: 3000, end: 4200 });
+  await submitLocalVideo("input", "show.mp4");
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ start_sec: 3000, end_sec: 4200 });
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ file_path: "input", file_name: "show.mp4" });
 });

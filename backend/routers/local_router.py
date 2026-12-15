@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictInt
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +53,8 @@ def _release_user_task(user_id: str, task_id: str) -> None:
 class LocalProcessRequest(BaseModel):
     file_path: str
     file_name: str | None = None
+    start_sec: StrictInt | None = None
+    end_sec: StrictInt | None = None
     idempotency_key: str | None = None
 
 
@@ -95,7 +97,7 @@ def create_progress_callback(task_id: str):
     return callback
 
 
-async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None):
+async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None, source_window=None):
     """New 9-stage pipeline path (PIPELINE_VERSION=2) for local uploads.
 
     The orchestrator handles URL analysis (stage 1 detects local file),
@@ -119,7 +121,8 @@ async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip
         None,
         lambda: run_new_pipeline(
             source=file_path,  # orchestrator stage 1 detects "local" automatically
-            audio_path=file_path,  # full file is available for local
+            audio_path=file_path,
+            source_window=source_window,
             progress=_bridge,
             task_id=task_id,
             on_clip=on_clip,
@@ -132,6 +135,7 @@ async def run_local_pipeline(
     file_path: str,
     reservation: CreditReservation | None = None,
     user_id: str | None = None,
+    source_window=None,
 ):
     callback = create_progress_callback(task_id)
 
@@ -142,9 +146,9 @@ async def run_local_pipeline(
         async with async_session() as credit_session:
             await settle_job(credit_session, reservation, output_clips=output_clips, failed=failed)
 
-    if PIPELINE_VERSION == 2:
+    if PIPELINE_VERSION == 2 or source_window:
         try:
-            result = await run_local_orchestrator(task_id, file_path, callback)
+            result = await run_local_orchestrator(task_id, file_path, callback, source_window=source_window)
             clips = result.get("clips", [])
             task_store.update_task(
                 task_id,
@@ -423,6 +427,15 @@ async def process_local_video(
 
     from ..pipeline.ingestion import get_video_duration
     duration_s = await asyncio.to_thread(get_video_duration, str(resolved_path))
+    from ..pipeline.source_window import parse_window
+    try:
+        window = parse_window(request.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if window:
+        if not duration_s or window[1] > duration_s:
+            raise HTTPException(422, "Select timestamps within the uploaded video.")
+        duration_s = window[1] - window[0]
     limit_s = source_limit_seconds(
         effective_plan_tier(user),
         is_admin=user.is_admin or is_admin_email(user.email),
@@ -442,7 +455,8 @@ async def process_local_video(
             raise HTTPException(503, "Upload storage is unavailable. Please retry.") from exc
         try:
             response = await admit(
-                session, user_id, kind="local", source=f"Local: {resolved_path.name}", options={},
+                session, user_id, kind="local", source=f"Local: {resolved_path.name}",
+                options={"source_window": window} if window else {},
                 clip_count=2, task_id=task_id, source_key=key, duration_s=duration_s,
                 submission_key=request.idempotency_key,
             )
@@ -496,7 +510,7 @@ async def process_local_video(
     await fcfs_queue.enqueue(
         task["task_id"],
         task["created_at"],
-        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id),
+        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id, window),
     )
 
     return ProcessResponse(

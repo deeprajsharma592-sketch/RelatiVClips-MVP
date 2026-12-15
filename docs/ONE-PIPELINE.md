@@ -121,3 +121,25 @@ make backup        # backups/relativ-db-<UTC>.sql.gz
 
 Keep the last N on another machine — a laptop/VPS disk failure otherwise takes
 accounts, campaigns, outreach drafts, and feedback with it.
+
+## Range processing
+
+Deploy the free and premium workers before the API and dashboard. Older workers can
+ignore upload ranges. Update the LOQ residential downloader for faster video cuts.
+Keep both standalone downloader scripts identical.
+
+- Dashboard file uploads transfer and stage the original file. Optional integer
+  `start_sec` and `end_sec` bound audio analysis and final selection. Reject invalid
+  bounds or an over-limit selection before reserving credits. The worker seeks to
+  the selected start, extracts mono audio for peak detection, then maps candidate
+  times back to the original file for segment transcription and rendering.
+- For YouTube, prefer captions or request the selected audio section. If percentage
+  selection cannot resolve duration from metadata, the audio fallback can still
+  fetch the full track. A failed video section download can require a full-source
+  fallback on a free worker. Accurate cuts preserve audio and caption alignment.
+- Workers reuse Whisper transcripts for the same URL, role and exact range for up
+  to one hour under `cache/range_transcripts`. Selection, rendering and rights checks
+  still run for every request. The cache is local to each worker filesystem.
+- Processing times are estimates. The worker estimate uses the selected duration
+  when available, completed uploads to storage and observed pace excluding queue time.
+  Compare the same source, range, clip count and settings when measuring performance.

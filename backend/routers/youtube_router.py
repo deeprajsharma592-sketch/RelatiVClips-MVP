@@ -635,8 +635,17 @@ async def run_youtube_orchestrator(
         # are synchronous and must never block FastAPI's status/health loop.
         from ..pipeline.moment_detector import detect_moments
 
+        def duration_lookup():
+            from ..pipeline.source_window import youtube_id
+            video_id = youtube_id(url)
+            try:
+                return _source_preview(video_id)["duration"] if video_id else 0
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return 0  # Resolve percentages against the audio if metadata is unavailable.
+
         return detect_moments(
             source=url,
+            duration_lookup=duration_lookup,
             task_id=task_id,
             max_source_duration_s=max_source_duration_s,
             source_window=(creative_options or {}).get("source_window"),
@@ -645,7 +654,6 @@ async def run_youtube_orchestrator(
         )
 
     moments, info = await asyncio.to_thread(_detect_source_moments)
-    task_store.update_task(task_id, source_duration_s=float(info.get("duration_s") or 0))
     info["creative_options"] = creative_options or {}
     if (creative_options or {}).get("niche"):
         info["niche"] = creative_options["niche"]
@@ -657,6 +665,7 @@ async def run_youtube_orchestrator(
         creative_options["source_window"] = window
     # Keep absolute source timestamps for downloads, but budget only the selection.
     selected_duration = window[1] - window[0] if window else source_duration
+    task_store.update_task(task_id, source_duration_s=selected_duration)
     if max_source_duration_s and selected_duration > max_source_duration_s:
         subject = "Selected range" if window else "Video"
         raise RuntimeError(
@@ -925,8 +934,11 @@ def _run_moment_pipeline(
         so the progress bar advances within the step's range.
         """
         try:
-            if step is None and msg is not None and stage_or_msg == "render" and os.getenv("PIPELINE_ROLE") in {"free", "premium"}:
-                step = 8
+            if msg is not None and os.getenv("PIPELINE_ROLE") in {"free", "premium"}:
+                if stage_or_msg in {"render", "video_dl"}:
+                    step = 8
+                elif step == 4:
+                    step = 6
             if msg is None:
                 callback(stage_or_msg, step=step, sub_progress=sub_progress)
             else:
@@ -994,6 +1006,7 @@ def _run_moment_pipeline(
     from ..taste.prefilter import extract_words, prefilter_candidates
     from ..utils.config import LONG_VIDEO_THRESHOLD_S
 
+    active_window = (creative_options or {}).get("source_window")
     dur_s = float(video_duration_s or 0)
     if dur_s > 0:
         from ..utils.task_store import task_store as _ts
@@ -1003,7 +1016,7 @@ def _run_moment_pipeline(
             base_estimate_seconds=_est_init(
                 target_clip_count,
                 enable_editing=bool(enable_editing if enable_editing is not None else True),
-                video_duration_s=dur_s,
+                video_duration_s=active_window[1] - active_window[0] if active_window else dur_s,
             ),
         )
     orig_transcript = info.get("transcript") or {}
@@ -1017,7 +1030,6 @@ def _run_moment_pipeline(
     }
     # Download audio once when captions supplied no local audio. Skip downloading
     # the entire source when the user trimmed a specific window on a long video.
-    active_window = (creative_options or {}).get("source_window")
     if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and not info.get("audio_path") and not active_window:
         try:
             with timed("download"):
@@ -1652,7 +1664,7 @@ def _run_moment_pipeline(
                     dl_result = surgical_stage.surgical_download_video_youtube(
                         url, [cand], task_id,
                         log_fn=_bridge,
-                        on_segment_done=_on_vid_done,
+                        on_segment_done=_on_vid_done, prefer_section=bool(window),
                     )
                 if dl_result and dl_result[0].get("video_path"):
                     clip["video_path"] = dl_result[0]["video_path"]
@@ -2423,6 +2435,7 @@ async def process_youtube_url(
     initial_estimate_s = estimate_initial_task_seconds(
         requested_clip_count,
         enable_editing=enable_editing,
+        video_duration_s=window[1] - window[0] if window else None,
     )
     task_store.update_task(
         task["task_id"],

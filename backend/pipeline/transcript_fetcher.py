@@ -581,15 +581,17 @@ def _download_audio(
 
     from ..utils.residential_downloader import pipeline_role
 
+    section = start is not None and end is not None
+    bounds = dict(start=start, end=end) if section else {}
     if pipeline_role() == "premium":
-        return _residential_audio_fallback(url, audio_path, log, start=start, end=end)
+        return _residential_audio_fallback(url, audio_path, log, **bounds)
 
     cookie_args = get_cookie_args()
 
     try:
         from ..utils.ytagent_downloader import download_high_quality_source, get_cached_source
 
-        if cookie_args:
+        if cookie_args or section:
             source_path = get_cached_source(url)
             method = "cache"
         else:
@@ -603,7 +605,9 @@ def _download_audio(
                 "-y",
                 "-hide_banner",
                 "-loglevel", "error",
+                *(["-ss", str(start)] if section else []),
                 "-i", str(source_path),
+                *(["-t", str(end - start)] if section else []),
                 "-map", "0:a:0",
                 "-vn",
                 "-ac", "1",
@@ -644,6 +648,8 @@ def _download_audio(
     if FFMPEG_PATH:
         cmd.extend(["--ffmpeg-location", str(FFMPEG_PATH)])
 
+    if section:
+        cmd.extend(["--download-sections", f"*{start}-{end}"])
     cmd.extend(cookie_args)
     _proxy = get_proxy()
     if _proxy:
@@ -657,17 +663,17 @@ def _download_audio(
         result = _run_with_retry(cmd, log, label="audio download", max_attempts=4, timeout=600)
         if result is None or result.returncode != 0:
             log("  Audio download failed after retries")
-            return _residential_audio_fallback(url, audio_path, log)
+            return _residential_audio_fallback(url, audio_path, log, **bounds)
 
         if audio_path.exists() and audio_path.stat().st_size > 0:
             log(f"  Audio downloaded ({audio_path.stat().st_size / 1024 / 1024:.1f}MB)")
             return str(audio_path)
 
         log("  Audio file not created")
-        return _residential_audio_fallback(url, audio_path, log)
+        return _residential_audio_fallback(url, audio_path, log, **bounds)
     except subprocess.TimeoutExpired:
         log("  Audio download timed out")
-        return _residential_audio_fallback(url, audio_path, log)
+        return _residential_audio_fallback(url, audio_path, log, **bounds)
     except Exception as e:
         log(f"  Audio download error: {str(e)[:100]}")
 
