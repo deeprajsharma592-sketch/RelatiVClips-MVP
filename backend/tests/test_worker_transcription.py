@@ -119,7 +119,7 @@ def test_free_source_failure_never_uses_cloud(monkeypatch, tmp_path):
     cloud = Mock(side_effect=AssertionError)
     monkeypatch.setattr(transcription.RunPodWhisperProvider, "transcribe", cloud)
     path = make_wav(tmp_path)
-    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
+    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args, **kwargs: str(path))
     _, info = moment_detector.detect_moments("source", "task")
     assert info["failure_stage"] == "transcription"
     assert not path.exists()
@@ -137,7 +137,7 @@ def test_premium_source_failure_never_retries_locally(monkeypatch, tmp_path):
     assert path.exists()
     monkeypatch.setattr(transcript_fetcher, "_try_ytdlp_transcript", lambda *args: None)
     monkeypatch.setattr(transcript_fetcher, "_try_monid_transcript", lambda *args: None)
-    monkeypatch.setattr(transcript_fetcher, "_download_audio", lambda *args: str(path))
+    monkeypatch.setattr(transcript_fetcher, "_download_audio", lambda *args, **kwargs: str(path))
     assert not transcript_fetcher.fetch_transcript("source", "task", messages.append)["segments"]
     assert not path.exists()
     assert "mock-api-key" not in str(messages)
@@ -307,9 +307,25 @@ async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypa
                 {"start": 2, "end": 3, "word": "hello"}]},
         ]}
 
-    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
+    def download(source, task_id, log, *, start=None, end=None):
+        if start is None or end is None:
+            return str(path)
+        selected = tmp_path / "selected.wav"
+        with wave.open(str(path), "rb") as src:
+            params = src.getparams()
+            src.setpos(int(start * 16000))
+            frames = src.readframes(int((end - start) * 16000))
+        with wave.open(str(selected), "wb") as dst:
+            dst.setparams(params)
+            dst.writeframes(frames)
+        return str(selected)
+
+    monkeypatch.setattr(moment_detector, "_download_audio", download)
     monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", transcribe)
-    monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: duration)
+    monkeypatch.setattr(
+        "backend.pipeline.ingestion.get_video_duration",
+        lambda audio: (end - start) if Path(audio).name == "selected.wav" else duration,
+    )
     monkeypatch.setattr(youtube_router.task_store, "update_task", Mock())
     # Exercise real admission and JSON transport without external services.
     monkeypatch.setenv("PIPELINE_ROLE", "api")
@@ -344,7 +360,7 @@ async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypa
     assert not filename.exists()
     segment = result["info"]["transcript"]["segments"][0]
     assert segment["start"] == start + 2 and segment["words"][0]["end"] == start + 3
-    assert result["video_duration_s"] == duration
+    assert result["video_duration_s"] == end
     assert result["moments"] and all(start <= m.start < m.end <= end for m in result["moments"])
 
 
@@ -371,7 +387,7 @@ async def test_rejects_over_limit_selection_and_full_source(monkeypatch, tmp_pat
 
     path = make_wav(tmp_path)
     whisper_called = Mock(side_effect=AssertionError("Whisper should not run for over-limit input"))
-    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args: str(path))
+    monkeypatch.setattr(moment_detector, "_download_audio", lambda *args, **kwargs: str(path))
     monkeypatch.setattr(transcript_fetcher, "_try_whisper_transcript", whisper_called)
     monkeypatch.setattr("backend.pipeline.ingestion.get_video_duration", lambda _: duration)
 
