@@ -72,7 +72,9 @@ import {
   getClipCloudThumbnailUrl,
   type StoredProject,
 } from "@/lib/projectStorage";
-import { getYouTubeThumbnail } from "@/lib/youtube";
+import VaultSourceLink from "@/components/dashboard/VaultSourceLink";
+import { clipSourceLinks } from "@/lib/vaultSource";
+import { extractYouTubeVideoId, getYouTubeThumbnail } from "@/lib/youtube";
 import type { Clip } from "@/types";
 import styles from "./dashboard.module.css";
 
@@ -327,8 +329,9 @@ function DashboardContent() {
 
     clearHome();
     setActiveTab("home");
-    const videoIdMatch = urlParam ? urlParam.match(/(?:watch\?v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/i) : null;
-    const initialYtId = videoIdMatch ? videoIdMatch[1] : null;
+    const initialYtId = extractYouTubeVideoId(urlParam) ??
+      (savedFresh && restoredTaskId && savedJob?.taskId === restoredTaskId
+        ? extractYouTubeVideoId(savedJob.url) : null);
     const sourceName = urlParam
       ? (initialYtId ? `Youtube Video : "${initialYtId}"` : "Youtube Video")
       : "Uploaded Video";
@@ -345,8 +348,8 @@ function DashboardContent() {
     const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag);
 
     const newProj = existing || createNewProject(sourceName, restoredTaskId, folderTaskId);
-    if (initialThumb && !existing?.sourceThumbnailUrl) {
-      updateProjectSource(newProj.id, sourceName, initialThumb);
+    if ((initialThumb && !existing?.sourceThumbnailUrl) || (initialYtId && !existing?.sourceVideoId)) {
+      updateProjectSource(newProj.id, existing?.title || sourceName, initialThumb, initialYtId);
     }
     if (initialThumb) setProcessingThumbnailUrl(initialThumb);
     setGenerationTotal(requestedCountForEstimate);
@@ -588,6 +591,7 @@ function DashboardContent() {
   // Active genuine project
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
 
+  const sourceLinks = React.useMemo(() => clipSourceLinks(projects), [projects]);
   const folders = React.useMemo(() => groupFolders(projects), [projects]);
   const vaultProject = folders.find((project) => project.id === vaultProjectId);
 
@@ -732,6 +736,7 @@ function DashboardContent() {
             <ClipCard
               key={clip.clip_id || index}
               clip={clip}
+              sourceHref={sourceLinks.get(clip.clip_id)}
               index={index}
               selectionMode={inSelectionMode}
               isSelected={isPicked}
@@ -917,6 +922,7 @@ function DashboardContent() {
             ) : <>
               <ProjectsView
                 projects={folders}
+                sourceLinks={sourceLinks}
                 onSelectProject={setVaultProjectId}
                 onRefresh={refreshProjects}
                 onNewClip={() => {
@@ -1064,6 +1070,7 @@ function DashboardContent() {
  */
 function ClipCard({
   clip,
+  sourceHref,
   index,
   onSelect,
   onRequestDownload,
@@ -1074,6 +1081,7 @@ function ClipCard({
   isSelected = false,
 }: {
   clip: Clip;
+  sourceHref?: string;
   index: number;
   onSelect: () => void;
   onRequestDownload: () => void;
@@ -1208,6 +1216,7 @@ function ClipCard({
         </details>
       </div>
       <div className="mt-1 text-xs font-medium text-[#666E7D]">Clip score <span className="font-semibold text-[#B45309]">{score}</span></div>
+      <VaultSourceLink href={sourceHref} />
       {clip.copyright_check && (
         <button type="button" onClick={onSelect}
           className={`mt-1 text-left text-xs font-semibold underline-offset-2 hover:underline ${clip.copyright_check.hold || clip.copyright_check.reported ? "text-amber-800" : "text-[#2546D8]"}`}>

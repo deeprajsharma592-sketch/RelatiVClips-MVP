@@ -173,6 +173,8 @@ Notes:
 - **Social platforms:** YouTube, Instagram, TikTok, LinkedIn, Facebook.
 - **Dashboard tabs:** Home, Clip Vault (`projects`), Asset library, Calendar,
   Analytics (`analyse`), Social accounts.
+- **Clip Vault:** Link rendered YouTube clips to their original video at the clip start.
+  Resolve each clip before grouping folders. Local uploads have no public source link.
 - **Analytics:** YouTube daily reports use inclusive Pacific dates. Keep lifetime
   totals for listed uploads separate from channel reports and Instagram reach.
   Missing watch time or retention displays as unavailable. See
