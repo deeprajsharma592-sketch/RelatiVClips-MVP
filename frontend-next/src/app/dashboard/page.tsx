@@ -25,6 +25,7 @@ import {
   Pencil,
   ArrowLeft,
   EllipsisVertical,
+  X,
 } from "lucide-react";
 import StudioSidebar, { StudioTab } from "@/components/dashboard/StudioSidebar";
 import DashboardLoading from "@/components/dashboard/DashboardLoading";
@@ -128,6 +129,8 @@ function DashboardContent() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip, setPendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
+  const [publishPickerProject, setPublishPickerProject] = useState<StoredProject | null>(null);
+  const [publishPickerClipId, setPublishPickerClipId] = useState<string>("");
   const [schedulingClip, setSchedulingClip] = useState<{
     id: string;
     title: string;
@@ -650,7 +653,11 @@ function DashboardContent() {
         <div className="flex items-center gap-2.5">
           <button
             disabled={!firstPublishable}
-            onClick={() => firstPublishable && startScheduling(firstPublishable, true)}
+            onClick={() => {
+              if (!firstPublishable) return;
+              setPublishPickerProject(project);
+              setPublishPickerClipId(firstPublishable.clip_id || "");
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5" />
@@ -962,6 +969,130 @@ function DashboardContent() {
           window.location.href = checkoutUrl;
         }}
       />
+
+      {/* ── Folder Clip Picker Modal (Publish to Socials) ── */}
+      {publishPickerProject && (() => {
+        const folderClips = (publishPickerProject.clips || []).filter((c) => Boolean(c.clip_id));
+        const selectedClip = folderClips.find((c) => c.clip_id === publishPickerClipId) || folderClips[0] || null;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]"
+            onClick={() => setPublishPickerProject(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Choose a clip to publish"
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#141519]/12 bg-[#FAF8F3] shadow-[0_24px_64px_rgba(20,21,25,0.24)]"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 bg-white px-5 py-4">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-[#141519]">
+                    Choose a clip to publish
+                  </h3>
+                  <p className="mt-0.5 truncate text-xs text-[#666E7D]">
+                    {publishPickerProject.title && publishPickerProject.title !== "My Clips Project"
+                      ? formatProjectTitle(publishPickerProject.title)
+                      : "This folder"}{" "}
+                    · {folderClips.length} {folderClips.length === 1 ? "clip" : "clips"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPublishPickerProject(null)}
+                  aria-label="Close clip selector"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-[#666E7D] hover:bg-[#F3EFE6] hover:text-[#141519] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {folderClips.map((clip, idx) => {
+                    const cid = clip.clip_id!;
+                    const isChosen = selectedClip?.clip_id === cid;
+                    const thumb = clip.thumbnail_url || apiPath(`/thumbnail/${cid}`);
+                    const clipTitle = cleanClipTitle(clip, idx);
+                    const duration = typeof clip.duration_s === "number" && clip.duration_s > 0
+                      ? `${Math.floor(clip.duration_s / 60)}:${String(Math.round(clip.duration_s % 60)).padStart(2, "0")}`
+                      : null;
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        aria-pressed={isChosen}
+                        onClick={() => setPublishPickerClipId(cid)}
+                        onDoubleClick={() => {
+                          setPublishPickerProject(null);
+                          startScheduling(clip, true);
+                        }}
+                        className={`group flex flex-col overflow-hidden rounded-lg border text-left transition cursor-pointer ${
+                          isChosen
+                            ? "border-[#2546D8] bg-[#F5F7FF] ring-2 ring-[#2546D8]/25"
+                            : "border-[#141519]/10 bg-white hover:border-[#141519]/25"
+                        }`}
+                      >
+                        <div className="relative aspect-[9/14] w-full overflow-hidden bg-[#141519]">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={thumb} alt="" className="h-full w-full object-cover" />
+                          {duration && (
+                            <span className="absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+                              {duration}
+                            </span>
+                          )}
+                          <span
+                            className={`absolute top-2 right-2 grid h-5 w-5 place-items-center rounded-full border text-[10px] font-bold ${
+                              isChosen
+                                ? "border-[#2546D8] bg-[#2546D8] text-white"
+                                : "border-white/70 bg-black/40 text-transparent"
+                            }`}
+                          >
+                            ✓
+                          </span>
+                        </div>
+                        <div className="p-2.5">
+                          <p className="line-clamp-2 text-xs font-semibold text-[#141519] leading-snug">
+                            {clipTitle}
+                          </p>
+                          {typeof clip.engagement_score === "number" && (
+                            <p className="mt-1 text-[10px] text-[#666E7D] tabular-nums">
+                              Clip score {Math.round(clip.engagement_score)}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t border-[#141519]/10 bg-white px-5 py-3.5">
+                <button
+                  type="button"
+                  onClick={() => setPublishPickerProject(null)}
+                  className="h-9 rounded-md border border-[#141519]/12 bg-white px-3.5 text-xs font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedClip}
+                  onClick={() => {
+                    if (!selectedClip) return;
+                    setPublishPickerProject(null);
+                    startScheduling(selectedClip, true);
+                  }}
+                  className="h-9 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 transition cursor-pointer"
+                >
+                  Continue to publish
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <AuthExportModal
         isOpen={exportModalOpen}

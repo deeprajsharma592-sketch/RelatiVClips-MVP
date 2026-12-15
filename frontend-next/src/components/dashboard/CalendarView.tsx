@@ -1090,8 +1090,40 @@ export default function CalendarView({
                 </div>
               )}
 
-              {/* Clip selector or URL */}
-              {availableClips.length > 0 && (
+              {/* Selected clip preview (when publishing a chosen clip) or clip selector */}
+              {placing && selectedClipId ? (() => {
+                const chosen = availableClips.find((c) => c.id === selectedClipId)
+                  || (pendingClip?.id === selectedClipId ? pendingClip : undefined);
+                return chosen ? (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                      Selected clip
+                    </label>
+                    <div className="flex items-center gap-3 rounded-lg border border-[#141519]/10 bg-[#FAF8F3] p-2.5">
+                      {chosen.thumb ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={chosen.thumb}
+                          alt=""
+                          className="h-12 w-7 shrink-0 rounded object-cover"
+                        />
+                      ) : (
+                        <span className="grid h-12 w-7 shrink-0 place-items-center rounded bg-[#141519]/8 text-[#4B5260]">
+                          <Film size={14} />
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-[#141519]">
+                          {chosen.title}
+                        </p>
+                        <p className="text-[10px] text-[#666E7D]">
+                          Ready to publish or schedule
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : null;
+              })() : availableClips.length > 0 && (
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
                     Select generated clip
