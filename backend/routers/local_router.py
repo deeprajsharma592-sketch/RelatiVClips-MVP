@@ -95,7 +95,7 @@ def create_progress_callback(task_id: str):
     return callback
 
 
-async def run_local_orchestrator(task_id: str, file_path: str, callback):
+async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None):
     """New 9-stage pipeline path (PIPELINE_VERSION=2) for local uploads.
 
     The orchestrator handles URL analysis (stage 1 detects local file),
@@ -122,6 +122,7 @@ async def run_local_orchestrator(task_id: str, file_path: str, callback):
             audio_path=file_path,  # full file is available for local
             progress=_bridge,
             task_id=task_id,
+            on_clip=on_clip,
         ),
     )
 

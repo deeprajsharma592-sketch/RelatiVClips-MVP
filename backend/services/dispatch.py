@@ -146,19 +146,32 @@ def _owned(claim):
                 TaskModel.claim_token == claim.token, TaskModel.lease_until > _now())
 
 
-async def claim_next(pool):
+async def claim_next(pool, *, minimum_age=0, portable_only=False):
     if pool not in POOLS:
         raise ValueError("Worker must select exactly one pool")
     async with db.async_session() as session, session.begin():
         eligible = or_(and_(TaskModel.status == "queued", or_(TaskModel.available_at.is_(None), TaskModel.available_at <= _now())),
                        and_(TaskModel.status == "processing", TaskModel.lease_until <= _now()))
+        if portable_only:
+            assets = TaskModel.job_payload["options"]["creative_options"]["library_media"]
+            eligible = and_(eligible, assets.as_string().is_(None))
         row = await session.scalar(select(TaskModel).where(TaskModel.worker_pool == pool, eligible,
+                                                          TaskModel.created_at <= _now() - timedelta(seconds=minimum_age),
                                                           TaskModel.created_at > _queue_cutoff(),
                                                           TaskModel.attempts < MAX_ATTEMPTS)
                                    .order_by(TaskModel.created_at, TaskModel.task_id)
                                    .limit(1).with_for_update(skip_locked=True))
         if not row:
             return None
+        if row.job_payload.get("delivered"):
+            await _settle(session, row, (), None)
+            return None
+        now = await session.scalar(select(_now()))
+        queued_since = row.created_at if not row.attempts else row.updated_at
+        wait_ms = max(0, round((now - queued_since).total_seconds() * 1000))
+        row.step_times = [*(row.step_times or []), {
+            "stage": "queue" if not row.attempts else "recovery_wait", "duration_ms": wait_ms,
+        }]
         row.attempts += 1
         row.status = "processing"
         row.claim_token = str(uuid.uuid4())
@@ -178,6 +191,51 @@ async def heartbeat(claim, *, step, progress, label):
         return result.scalar_one_or_none() is not None
 
 
+async def runpod_checkpoint(claim, fingerprint, job_id=None):
+    """Reserve one submission per audio/settings digest, then bind its remote ID."""
+    async with db.async_session() as session, session.begin():
+        row = await session.scalar(select(TaskModel).where(_owned(claim)).with_for_update())
+        if not row or not row.user_id or row.worker_pool != "premium":
+            raise RuntimeError("RunPod submission requires a current premium lease")
+        jobs = dict(row.job_payload.get("runpod_jobs", {}))
+        if job_id is None:
+            if fingerprint in jobs:
+                if not jobs[fingerprint]:
+                    raise RuntimeError("RunPod submission outcome unknown; refusing duplicate")
+                return jobs[fingerprint]
+        elif fingerprint not in jobs or jobs[fingerprint] not in (None, job_id):
+            raise RuntimeError("Unexpected RunPod job ID")
+        jobs[fingerprint] = job_id
+        row.job_payload = {**row.job_payload, "runpod_jobs": jobs}
+        row.updated_at = _now()
+        return job_id
+
+
+async def publish_clip(claim, rank, clip):
+    """Publish verified media under the lease. Billing waits for final settlement."""
+    async with db.async_session() as session, session.begin():
+        row = await session.scalar(select(TaskModel).where(_owned(claim)).with_for_update())
+        if not row or row.user_id is None:
+            return False
+        delivered = dict(row.job_payload.get("delivered", {}))
+        slot = str(rank)
+        if slot in delivered:
+            return delivered[slot]["id"] == clip.get("clip_id")
+        if not 0 <= rank < row.clips_requested or not clip.get("storage_key") or not clip.get("clip_id"):
+            raise ValueError("Invalid clip checkpoint")
+        item, = task_store._build_clip_rows(row.task_id, [clip])
+        session.add(ClipModel(**{**item, "file_path": ""}))
+        if not delivered:
+            now = await session.scalar(select(_now()))
+            elapsed = max(0, round((now - row.created_at).total_seconds() * 1000))
+            row.step_times = [*(row.step_times or []), {"stage": "first_clip", "duration_ms": elapsed}]
+        delivered[slot] = {"id": item["clip_id"], "edited": clip.get("hyperframes_rendered") is True}
+        row.job_payload = {**row.job_payload, "delivered": delivered}
+        row.clips_selected = len(delivered)
+        row.updated_at = _now()
+        return True
+
+
 async def _settle(session, row, clips, error):
     reservation = CreditReservation(**row.job_payload["reservation"])
     if reservation.task_id != row.task_id or (row.user_id is not None and reservation.user_id != row.user_id):
@@ -185,20 +243,39 @@ async def _settle(session, row, clips, error):
     if row.user_id is None:
         clips, error = (), "Account removed"
     options = row.job_payload.get("options") or {}
-    if (options.get("creative_options") or {}).get("copyright_check"):
-        from .rights_review import valid_delivery
-        if any(not valid_delivery(clip, options.get("rights_context") or {}) for clip in clips):
-            clips, error = (), "Copyright check unavailable. Please retry later."
-    clip_rows = task_store._build_clip_rows(row.task_id, clips)
-    if len(clip_rows) != len(clips) or not all(item["storage_key"] for item in clip_rows):
-        raise ValueError("Missing durable clip")
-    clip_models = [ClipModel(**{**item, "file_path": ""}) for item in clip_rows]
-    session.add_all(clip_models)
-    row.status = "complete" if clips else "failed"
-    row.current_step = row.step_name = "Complete" if clips else "Failed"
-    row.progress = 100 if clips else 0
-    row.error = error
-    row.clips_selected = len(clips)
+    delivered = row.job_payload.get("delivered") if row.user_id else None
+    if delivered:
+        published = await session.scalars(select(ClipModel).where(ClipModel.task_id == row.task_id))
+        by_id = {item.clip_id: item for item in published if item.storage_key}
+        entries = [delivered[slot] for slot in sorted(delivered, key=int) if delivered[slot]["id"] in by_id]
+        clip_models = [by_id[entry["id"]] for entry in entries]
+        edited = sum(entry["edited"] for entry in entries)
+        if (options.get("creative_options") or {}).get("copyright_check"):
+            from .rights_review import valid_delivery
+            if any(not valid_delivery({"clip_id": entry["id"]}, options.get("rights_context") or {})
+                   for entry in entries):
+                clip_models, edited, error = [], 0, "Copyright check unavailable. Please retry later."
+    else:
+        if (options.get("creative_options") or {}).get("copyright_check"):
+            from .rights_review import valid_delivery
+            if any(not valid_delivery(clip, options.get("rights_context") or {}) for clip in clips):
+                clips, error = (), "Copyright check unavailable. Please retry later."
+        clip_rows = task_store._build_clip_rows(row.task_id, clips)
+        if len(clip_rows) != len(clips) or not all(item["storage_key"] for item in clip_rows):
+            raise ValueError("Missing durable clip")
+        clip_models = [ClipModel(**{**item, "file_path": ""}) for item in clip_rows]
+        session.add_all(clip_models)
+        edited = sum(clip.get("hyperframes_rendered") is True for clip in clips)
+    row.status = "complete" if clip_models else "failed"
+    row.current_step = row.step_name = "Complete" if clip_models else "Failed"
+    row.progress = 100 if clip_models else 0
+    row.error = None if clip_models else error or "No playable clips available."
+    row.clips_selected = len(clip_models)
+    if clip_models and not delivered:
+        now = await session.scalar(select(_now()))
+        elapsed = max(0, round((now - row.created_at).total_seconds() * 1000))
+        row.step_times = [*(row.step_times or []), {"stage": "first_clip", "duration_ms": elapsed}]
+    row.job_payload = {key: value for key, value in row.job_payload.items() if key != "runpod_jobs"}
     row.updated_at = _now()
     row.claim_token = row.lease_until = row.position = None
     if row.user_id is None:
@@ -207,17 +284,18 @@ async def _settle(session, row, clips, error):
         from ..database.repository import enqueue_youtube_auto_uploads
 
         await enqueue_youtube_auto_uploads(session, {row.task_id: clip_models})
-    await settle_job(session, reservation, output_clips=len(clips), failed=not clips,
-                     edited_clips=sum(clip.get("hyperframes_rendered") is True for clip in clips), commit=False)
+    await settle_job(session, reservation, output_clips=len(clip_models), failed=not clip_models,
+                     edited_clips=edited, commit=False)
 
 
-async def finish(claim, *, clips=(), error=None, retry=False):
+async def finish(claim, *, clips=(), error=None, retry=False, timings=()):
     """Only the unexpired owner may publish clips and settle the reservation."""
     async with db.async_session() as session, session.begin():
         row = await session.scalar(select(TaskModel).where(_owned(claim)).with_for_update())
         if not row:
             return "lost"
-        if retry and not clips and row.attempts < MAX_ATTEMPTS:
+        row.step_times = [*(row.step_times or []), *timings]
+        if retry and not clips and not row.job_payload.get("delivered") and row.attempts < MAX_ATTEMPTS:
             row.status = "queued"
             row.current_step = row.step_name = "Waiting to retry"
             row.available_at = _now() + timedelta(seconds=30)
@@ -233,7 +311,8 @@ async def expire_one():
     cutoff = _queue_cutoff()
     async with db.async_session() as session, session.begin():
         expired = or_(and_(TaskModel.status == "processing", TaskModel.lease_until <= _now(),
-                           or_(TaskModel.attempts >= MAX_ATTEMPTS, TaskModel.created_at <= cutoff)),
+                           or_(TaskModel.attempts >= MAX_ATTEMPTS, TaskModel.created_at <= cutoff,
+                               TaskModel.clips_selected > 0)),
                       and_(TaskModel.status == "queued", TaskModel.created_at <= cutoff))
         row = await session.scalar(select(TaskModel).where(TaskModel.worker_pool.in_(POOLS), expired)
                                    .limit(1).with_for_update(skip_locked=True))

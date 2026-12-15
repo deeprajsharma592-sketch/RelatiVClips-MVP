@@ -194,6 +194,146 @@ async def test_delayed_retry_and_invalid_delivery(postgres):
 
 
 @pytest.mark.asyncio
+async def test_twenty_users_poll_while_three_consumers_drain(postgres, monkeypatch):
+    from backend import main
+    from backend.routers import auth_router
+
+    users = [f"fixture-{index}" for index in range(20)]
+    async with postgres.begin() as session:
+        for index, user in enumerate(users):
+            session.add(UserModel(id=user, email=f"{user}@example.invalid", role="creator",
+                                  credit_balance=1000, plan_tier="free" if index < 10 else "creator_pro"))
+    for pool in dispatch.POOLS:
+        monkeypatch.setenv(f"PIPELINE_{pool.upper()}_MAX_DEPTH", "10")
+    monkeypatch.setattr(db, "_DB_AVAILABLE", True)
+    monkeypatch.setenv("R2_ENDPOINT", "https://r2.invalid")
+    monkeypatch.setenv("R2_PUBLIC_URL", "")
+    for field in ("BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"):
+        monkeypatch.setenv(f"R2_{field}", "test")
+
+    async def identity(request, session):
+        return SimpleNamespace(id=request.headers["x-fixture-id"])
+
+    monkeypatch.setattr(auth_router, "get_current_user", identity)
+    admissions = await asyncio.gather(*(submit(user) for user in users))
+    requests = {row.task_id: user for row, user in zip(admissions, users)}
+    assert len(requests) == 20
+    assert await dispatch.claim_next("premium", minimum_age=60) is None
+    claimed = set()
+
+    async def consume(pool):
+        while claim := await dispatch.claim_next(pool):
+            assert claim.task_id not in claimed
+            claimed.add(claim.task_id)
+            expected = "free" if users.index(requests[claim.task_id]) < 10 else "premium"
+            assert pool == expected
+            assert await dispatch.heartbeat(claim, step=4, progress=40, label="Rendering")
+            clip = {"clip_id": uuid.uuid4().hex, "storage_key": f"clips/{claim.task_id}/fixture.mp4"}
+            assert await dispatch.publish_clip(claim, 0, clip)
+            assert await dispatch.finish(claim) == "complete"
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://test") as client:
+        async def poll(task_id, user):
+            result = await client.get("/api/v1/status/" + task_id, headers={"x-fixture-id": user})
+            assert result.status_code == 200 and result.json()["task_id"] == task_id
+            return result.json()["status"]
+
+        await asyncio.gather(consume("free"), consume("premium"), consume("premium"),
+                             *(poll(task, user) for task, user in requests.items()))
+        assert claimed == set(requests)
+        final = await asyncio.gather(*(poll(task, user) for task, user in requests.items()))
+        assert final == ["complete"] * 20
+    async with postgres() as session:
+        assert await session.scalar(select(func.count()).select_from(ClipModel)) == 20
+        assert await session.scalar(select(func.count()).select_from(CreditTransactionModel)) == 40
+        assert list(await session.scalars(select(UserModel.credit_balance).where(UserModel.id.in_(users)))) == [800] * 20
+
+
+@pytest.mark.asyncio
+async def test_runpod_checkpoint_fenced_across_worker_restart(postgres):
+    await submit("premium")
+    owner = await dispatch.claim_next("premium")
+    assert await dispatch.runpod_checkpoint(owner, "audio") is None
+    with pytest.raises(RuntimeError, match="unknown"):
+        await dispatch.runpod_checkpoint(owner, "audio")
+    await dispatch.runpod_checkpoint(owner, "audio", "original-job")
+    async with postgres.begin() as session:
+        await session.execute(update(TaskModel).values(lease_until=datetime.utcnow() - timedelta(minutes=1)))
+    replacement = await dispatch.claim_next("premium")
+    with pytest.raises(RuntimeError, match="lease"):
+        await dispatch.runpod_checkpoint(owner, "audio")
+    assert await dispatch.runpod_checkpoint(replacement, "audio") == "original-job"
+    assert await dispatch.finish(replacement, error="stopped") == "failed"
+    async with postgres() as session:
+        assert "runpod_jobs" not in (await session.get(TaskModel, owner.task_id)).job_payload
+
+
+@pytest.mark.asyncio
+async def test_progressive_worker_delivers_before_batch_and_preserves_rank(postgres, monkeypatch):
+    from backend.routers import youtube_router
+    monkeypatch.setenv("PIPELINE_PROGRESSIVE_CLIPS", "1")
+    admission = await submit("premium")
+    claim = await dispatch.claim_next("premium")
+    ready = asyncio.Event()
+    original_publish = dispatch.publish_clip
+
+    async def publish(*args):
+        accepted = await original_publish(*args)
+        ready.set()
+        return accepted
+
+    async def orchestrate(*args, on_clip, **kwargs):
+        await asyncio.to_thread(on_clip, 1, {"clip_id": "second", "start": 10})
+        await asyncio.wait_for(ready.wait(), 3)
+        status = await dispatch.task_store.get_persisted_status(admission.task_id, user_id="premium")
+        assert status["status"] == "processing" and status["clips_ready"] == 1
+        assert status["clips"][0]["clip_id"] == "second"
+        assert await dispatch.task_store.get_persisted_status(admission.task_id, user_id="free") is None
+        await asyncio.to_thread(on_clip, 0, {"clip_id": "first", "start": 30, "hyperframes_rendered": True})
+        return {"clips": []}
+
+    monkeypatch.setattr(dispatch, "publish_clip", publish)
+    monkeypatch.setattr(youtube_router, "run_youtube_orchestrator", orchestrate)
+    monkeypatch.setattr(worker_media, "stage_clips", lambda task, token, clips: [
+        {**clips[0], "storage_key": "clips/" + clips[0]["clip_id"] + ".mp4"}])
+    rows = await worker.render(claim, Mock())
+    assert await dispatch.finish(claim, clips=rows) == "complete"
+    status = await dispatch.task_store.get_persisted_status(admission.task_id, user_id="premium")
+    assert [clip["clip_id"] for clip in status["clips"]] == ["first", "second"]
+    async with postgres() as session:
+        assert (await session.get(UserModel, "premium")).credit_balance == 550
+        task = await session.get(TaskModel, claim.task_id)
+        assert sum(span["stage"] == "first_clip" for span in task.step_times) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("crash", ["timeout", "lease", "sweep"])
+async def test_preserve_delivered_clips_on_crash(postgres, crash):
+    await submit("free")
+    claim = await dispatch.claim_next("free")
+    clip = {"clip_id": "ready", "storage_key": "clips/ready.mp4"}
+    assert await dispatch.publish_clip(claim, 0, clip)
+    assert await dispatch.publish_clip(claim, 0, clip)
+    assert not await dispatch.publish_clip(claim, 0, {**clip, "clip_id": "duplicate"})
+    if crash == "timeout":
+        assert await dispatch.finish(claim, retry=True, error="timeout") == "complete"
+    else:
+        async with postgres.begin() as session:
+            await session.execute(update(TaskModel).values(lease_until=datetime.utcnow() - timedelta(minutes=1)))
+        assert not await dispatch.publish_clip(claim, 1, {**clip, "clip_id": "late"})
+        if crash == "lease":
+            assert await dispatch.claim_next("free") is None
+        else:
+            assert await dispatch.expire_one()
+    assert await dispatch.finish(claim, error="late") == "lost"
+    async with postgres() as session:
+        assert (await session.get(UserModel, "free")).credit_balance == 800
+        assert (await session.get(TaskModel, claim.task_id)).status == "complete"
+        assert await session.scalar(select(func.count()).select_from(ClipModel)) == 1
+        assert await session.scalar(select(func.count()).select_from(CreditTransactionModel)) == 2
+
+
+@pytest.mark.asyncio
 async def test_api_to_worker_to_private_delivery(postgres, monkeypatch):
     from backend import main
     from backend.routers import auth_router, youtube_router
@@ -229,6 +369,10 @@ async def test_api_to_worker_to_private_delivery(postgres, monkeypatch):
         assert (await client.get(status_url)).json()["status"] == "queued"
         assert not await dispatch.claim_next("free")
         await worker.execute(await dispatch.claim_next("premium"))
+        async with postgres() as session:
+            task = await session.get(TaskModel, response.json()["task_id"])
+            assert [entry["stage"] for entry in task.step_times] == ["queue", "processing", "first_clip"]
+            assert all(entry["duration_ms"] >= 0 for entry in task.step_times)
         assert "worker_pool" not in orchestrator.await_args.kwargs
         result = (await client.get(status_url)).json()
         assert result["status"] == "complete"
@@ -238,6 +382,17 @@ async def test_api_to_worker_to_private_delivery(postgres, monkeypatch):
         viewer.id = "another"
         for path in (status_url, "/download/staged", "/api/v1/download-ticket/staged", "/thumbnail/staged"):
             assert (await client.get(path)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_overflow_skips_host_local_library_media(postgres):
+    async with postgres() as session:
+        await dispatch.admit(session, "premium", kind="youtube", source="fixture", clip_count=1,
+                             options={"creative_options": {"library_media": ["local.video"]}})
+    assert not await dispatch.claim_next("premium", portable_only=True)
+    assert await dispatch.claim_next("premium")
+    await submit("free")
+    assert await dispatch.claim_next("free", portable_only=True)
 
 
 @pytest.mark.asyncio

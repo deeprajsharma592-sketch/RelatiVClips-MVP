@@ -15,6 +15,12 @@ class TaskStatus(str, Enum):
     FAILED = "failed"
 
 
+def ranked_clips(task, clips):
+    slots = (getattr(task, "job_payload", None) or {}).get("delivered", {})
+    ranks = {entry["id"]: int(slot) for slot, entry in slots.items()}
+    return sorted(clips, key=lambda clip: ranks.get(clip.clip_id, len(ranks) + 4)) if ranks else clips
+
+
 def public_task_error(error: Optional[str]) -> Optional[str]:
     """Strip the source line appended to errors by older YouTube workers."""
     if error and error.endswith("raise RuntimeError("):
@@ -213,11 +219,13 @@ class TaskStore:
                     tuple_(TaskModel.created_at, TaskModel.task_id) <= tuple_(task.created_at, task.task_id),
                 ))
             serialized_clips = []
-            if task.status == TaskStatus.COMPLETE:
+            if task.status == TaskStatus.COMPLETE or (
+                task.status == TaskStatus.PROCESSING and (getattr(task, "job_payload", None) or {}).get("delivered")
+            ):
                 from ..services.clip_storage import resolve_clip_urls
 
                 clips = await ClipRepository.get_by_task(session, task_id)
-                for clip in clips:
+                for clip in ranked_clips(task, clips):
                     c_dict = {
                         column.name: getattr(clip, column.name)
                         for column in clip.__table__.columns

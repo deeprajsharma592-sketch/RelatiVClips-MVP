@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import time
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
@@ -17,6 +18,8 @@ from .config import (
 
 BASE_URL = RESIDENTIAL_DOWNLOAD_URL.strip().rstrip("/")
 AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
+_MAX_ATTEMPTS = 3
+_TRANSIENT_STATUSES = {408, 429, 502, 503, 504}
 
 
 def pipeline_role() -> str:
@@ -61,6 +64,56 @@ def is_reachable() -> bool:
         return False
 
 
+def _retry_delay(value: str, attempt: int) -> float:
+    value = value.strip()
+    if value.isascii() and value.isdecimal():
+        return float(value)
+    try:
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is not None:
+            return max(0, date.timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return 2 ** attempt
+
+
+def _missing_server_token(response, deadline: float) -> bool:
+    prefix = bytearray()
+    for chunk in response.iter_content(chunk_size=1024):
+        prefix.extend(chunk)
+        if b"Residential downloader token not configured" in prefix:
+            return True
+        if len(prefix) >= 1024 or time.monotonic() >= deadline:
+            break
+    return False
+
+
+def _open_download(params: dict, timeout: int, deadline: float):
+    import requests
+
+    remaining = timeout
+    for attempt in range(_MAX_ATTEMPTS):
+        response = requests.get(
+            f"{BASE_URL}/download", params=params, headers=_headers(), stream=True,
+            timeout=(min(5, remaining), remaining), allow_redirects=False,
+        )
+        if response.status_code == 200:
+            return response
+        with response:
+            status = response.status_code
+            if status not in _TRANSIENT_STATUSES or attempt == _MAX_ATTEMPTS - 1:
+                raise RuntimeError(f"LOQ download failed: HTTP {status}")
+            if status == 503 and _missing_server_token(response, deadline):
+                raise RuntimeError("LOQ download failed: HTTP 503")
+            delay = _retry_delay(response.headers.get("Retry-After", ""), attempt)
+        if delay >= deadline - time.monotonic():
+            raise RuntimeError(f"LOQ download failed: HTTP {status}")
+        time.sleep(delay)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(f"LOQ download timed out ({timeout}s)")
+
+
 def download_video(
     url: str,
     output_path: str,
@@ -68,7 +121,7 @@ def download_video(
     end: Optional[float] = None,
     format_spec: Optional[str] = None,
 ) -> str:
-    """Fetch once from LOQ, publishing only a complete, nonempty media file."""
+    """Retry temporary LOQ statuses within one deadline and publish only complete media."""
     if not is_configured():
         raise RuntimeError("LOQ requires RESIDENTIAL_DOWNLOAD_URL and RESIDENTIAL_DOWNLOAD_TOKEN")
 
@@ -82,12 +135,7 @@ def download_video(
     deadline = time.monotonic() + timeout
     target = Path(output_path)
     try:
-        with requests.get(
-            f"{BASE_URL}/download", params=params, headers=_headers(), stream=True,
-            timeout=(min(5, timeout), timeout), allow_redirects=False,
-        ) as response:
-            if response.status_code != 200:
-                raise RuntimeError(f"LOQ download failed: HTTP {response.status_code}")
+        with _open_download(params, timeout, deadline) as response:
             content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             if content_type not in {"", "application/octet-stream"} and not content_type.startswith(("video/", "audio/")):
                 raise RuntimeError("LOQ returned a non-media response")
@@ -102,6 +150,8 @@ def download_video(
                 expected = response.headers.get("Content-Length")
                 if not size or (expected and not response.headers.get("Content-Encoding") and str(size) != expected):
                     raise RuntimeError("LOQ returned empty or incomplete media")
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"LOQ download timed out ({timeout}s)")
                 partial.replace(target)
         return output_path
     except requests.exceptions.Timeout as exc:

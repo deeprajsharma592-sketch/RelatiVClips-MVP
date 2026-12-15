@@ -9,13 +9,14 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+from time import monotonic
 import uuid
 
 from sqlalchemy import select
 
 from .database import session as db
 from .database.models import TaskModel
-from .services import dispatch, worker_media
+from .services import dispatch, pipeline_metrics, worker_media
 from .services.transcription import select_transcription_provider
 from .utils import residential_downloader
 
@@ -34,9 +35,14 @@ def failure(exc):
         return dict(error="Couldn't download YouTube audio. Please retry or upload the video.", retry=True)
     for prefix, detail in (
         ("SOURCE_TOO_LONG", "This video exceeds the duration limit for your plan."),
+        ("Selected timestamps exceed", "Select timestamps within the source video."),
         ("YOUTUBE_AUTH_EXPIRED", "YouTube requested sign-in. Please try uploading the video."),
         ("No usable speech", "No usable speech or clip moments found. Try a different video."),
         ("NO_COMPLETE_STORIES", "No complete stories found. Try a different video."),
+        ("STORY_SELECTION_FAILED", "Story selection failed. Please retry later."),
+        ("Rendering produced zero", "Video rendering failed. Please retry or upload the source."),
+        ("No rendered clips", "No playable clips were rendered. Try a different source."),
+        ("All clip render tasks timed out", "Clip rendering timed out. Try fewer clips."),
         ("We couldn't transcribe", "Transcription unavailable. Please retry later."),
         ("Transcription failed", "Transcription unavailable. Please retry later."),
         ("R2", "Media storage unavailable. Please retry later."),
@@ -46,33 +52,84 @@ def failure(exc):
     return dict(error=FAILED)
 
 
-async def render(claim, progress):
+async def _orchestrate(claim, progress, on_clip):
     execution_id = str(uuid.uuid4())
     if claim.kind == "youtube":
         from .routers.youtube_router import run_youtube_orchestrator
-        result = await run_youtube_orchestrator(execution_id, claim.source, progress, **claim.payload["options"])
+        result = await run_youtube_orchestrator(execution_id, claim.source, progress, on_clip=on_clip,
+                                                **claim.payload["options"])
     elif claim.kind == "local":
         from .routers.local_router import run_local_orchestrator
-        source = await asyncio.to_thread(worker_media.hydrate_source, claim.task_id, claim.payload["source_key"])
+        with pipeline_metrics.timed("download"):
+            source = await asyncio.to_thread(worker_media.hydrate_source, claim.task_id, claim.payload["source_key"])
         try:
-            result = await run_local_orchestrator(execution_id, source, progress)
+            result = await run_local_orchestrator(execution_id, source, progress, on_clip=on_clip)
         finally:
             Path(source).unlink(missing_ok=True)
     else:
         raise ValueError("Unknown job kind")
-    clips = result["clips"][:claim.payload["reservation"]["requested_clips"]]
-    if not clips:
-        raise RuntimeError("No rendered clips")
-    progress("", step=9)
-    rows = await asyncio.to_thread(worker_media.stage_clips, claim.task_id, claim.token, clips)
+    return result["clips"][:claim.payload["reservation"]["requested_clips"]]
+
+
+async def _stage(claim, clips):
+    with pipeline_metrics.timed("storage"):
+        rows = await asyncio.to_thread(worker_media.stage_clips, claim.task_id, claim.token, clips)
     for row, clip in zip(rows, clips, strict=True):
         row["hyperframes_rendered"] = clip.get("hyperframes_rendered") is True
     return rows
 
 
+async def render(claim, progress):
+    progressive = os.getenv("PIPELINE_PROGRESSIVE_CLIPS") == "1"
+    loop = asyncio.get_running_loop()
+    transfers = {}
+    upload_lock = asyncio.Lock()
+
+    async def deliver(rank, clip):
+        async with upload_lock:
+            row, = await _stage(claim, [clip])
+            return await dispatch.publish_clip(claim, rank, row)
+
+    def on_clip(rank, clip):
+        if rank not in transfers and 0 <= rank < claim.payload["reservation"]["requested_clips"]:
+            transfers[rank] = asyncio.run_coroutine_threadsafe(deliver(rank, dict(clip)), loop)
+
+    try:
+        clips = await _orchestrate(claim, progress, on_clip if progressive else None)
+        progress("", step=9)
+    finally:
+        if transfers:
+            results = await asyncio.gather(*(asyncio.wrap_future(item) for item in transfers.values()),
+                                           return_exceptions=True)
+            for rank, result in zip(transfers, results):
+                if isinstance(result, BaseException):
+                    log.warning("task=%s rank=%s upload failed: %s", claim.task_id, rank, type(result).__name__)
+    if transfers:
+        if not any(result is True for result in results):
+            raise RuntimeError("R2 publication failed")
+        return []
+    if not clips:
+        raise RuntimeError("No rendered clips")
+    return await _stage(claim, clips)
+
+
 async def child():
     directory = Path(os.environ["RELATIV_JOB_DIR"])
     claim = dispatch.Claim(**json.load(sys.stdin))
+    pipeline_metrics.start()
+    if dispatch.role() == "premium":
+        import threading
+        from .services import transcription
+        loop_thread = threading.get_ident()
+        loop = asyncio.get_running_loop()
+
+        def checkpoint(fingerprint, job_id=None):
+            if threading.get_ident() == loop_thread:
+                raise RuntimeError("RunPod submission must run off the event loop")
+            future = asyncio.run_coroutine_threadsafe(dispatch.runpod_checkpoint(claim, fingerprint, job_id), loop)
+            return future.result(timeout=30)
+
+        transcription._checkpoint = checkpoint
 
     def progress(message, step=None, **kwargs):
         if isinstance(step, int) and 0 < step < len(STAGES):
@@ -83,6 +140,10 @@ async def child():
     except Exception as exc:
         log.error("task=%s render failed: %s", claim.task_id, type(exc).__name__)
         outcome = failure(exc)
+    timings = pipeline_metrics.snapshot()
+    log.info("task=%s resources=%s", claim.task_id, pipeline_metrics.resources())
+    if timings:
+        outcome["timings"] = timings
     (directory / "result.json").write_text(json.dumps(outcome, allow_nan=False))
 
 
@@ -120,6 +181,7 @@ async def supervise(claim, directory):
 
 
 async def execute(claim):
+    started = monotonic()
     log.info("task=%s kind=%s attempt=%s", claim.task_id, claim.kind, claim.attempt)
     with tempfile.TemporaryDirectory(prefix="relativ-job-") as directory:
         timeout = max(60, int(os.getenv("PIPELINE_JOB_TIMEOUT_SECONDS", "3600")))
@@ -130,7 +192,10 @@ async def execute(claim):
     if outcome is None:
         log.warning("task=%s lease lost", claim.task_id)
         return
+    timings = outcome.setdefault("timings", [])
+    timings.append({"stage": "processing", "duration_ms": round((monotonic() - started) * 1000)})
     status = await dispatch.finish(claim, **outcome)
+    log.info("task=%s timings=%s", claim.task_id, timings)
     log.info("task=%s status=%s", claim.task_id, status)
     if claim.kind == "local" and status in {"complete", "failed"}:
         try:

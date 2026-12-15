@@ -38,6 +38,7 @@ from .auth_router import get_current_user
 from ..services.credits import CreditReservation, reserve_for_job, settle_job
 from ..services.entitlements import concurrency_limit, effective_plan_tier, source_limit_seconds
 from ..utils.admin_access import is_admin_email
+from ..services.pipeline_metrics import timed
 
 progress_logs = {}
 _active_tasks = {}
@@ -594,6 +595,7 @@ async def run_youtube_orchestrator(
     enable_editing: Optional[bool] = None,
     creative_options: Optional[dict] = None,
     rights_context: Optional[dict] = None,
+    on_clip=None,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
 
@@ -813,6 +815,7 @@ async def run_youtube_orchestrator(
             hyperframes_offset=hyperframes_offset,
             enable_editing=enable_editing,
             creative_options=creative_options,
+            on_clip=on_clip,
         ),
     )
     return final_clips
@@ -876,6 +879,7 @@ def _run_moment_pipeline(
     hyperframes_offset: int = 0,
     enable_editing: Optional[bool] = None,
     creative_options: Optional[dict] = None,
+    on_clip=None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -892,7 +896,8 @@ def _run_moment_pipeline(
         apply_finishing_window, style_caption, limit_hashtags,
     )
     from datetime import datetime
-    from ..taste.staged_selection import director_generate as call_with_fallback
+    from ..taste.staged_selection import director_generate
+    call_with_fallback = timed("llm")(director_generate)
     from ..taste.selector import story_metadata
     from ..taste.staged_selection import scout_candidates
     import engine_config
@@ -1014,7 +1019,8 @@ def _run_moment_pipeline(
     # is local; DeepSeek receives numeric cues, never unsupported raw audio.
     if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and not info.get("audio_path"):
         try:
-            audio = _download_audio(url, task_id, lambda message: _bridge("audio", message))
+            with timed("download"):
+                audio = _download_audio(url, task_id, lambda message: _bridge("audio", message))
             if audio:
                 info["audio_path"] = str(audio)
         except Exception as exc:
@@ -1039,7 +1045,7 @@ def _run_moment_pipeline(
     # Start accounting before scouting, so both selection stages are included.
     from ..llm.cost_control import cost_status
     selection_cost_before = float(cost_status().get("spent_today_usd", 0.0))
-    scouts = scout_candidates(
+    scouts = timed("selection")(scout_candidates)(
         all_orig_segs, raw_signals.get("audio_energy") or [],
         requested_count=target_clip_count,
         video_meta=video_meta,
@@ -1149,7 +1155,8 @@ def _run_moment_pipeline(
         pass
 
     try:
-        text, provider_used = call_with_fallback(prompt, provider_override=llm_provider_preference)
+        with timed("selection"):
+            text, provider_used = call_with_fallback(prompt, provider_override=llm_provider_preference)
         if provider_used:
             _bridge(
                 "taste",
@@ -1611,11 +1618,12 @@ def _run_moment_pipeline(
             if clip.get("_needs_video_download") or not clip.get("video_path"):
                 cand = {"start": clip.get("start", clip.get("source_start")),
                         "end": clip.get("end", clip.get("source_end"))}
-                dl_result = surgical_stage.surgical_download_video_youtube(
-                    url, [cand], task_id,
-                    log_fn=_bridge,
-                    on_segment_done=_on_vid_done,
-                )
+                with timed("download"):
+                    dl_result = surgical_stage.surgical_download_video_youtube(
+                        url, [cand], task_id,
+                        log_fn=_bridge,
+                        on_segment_done=_on_vid_done,
+                    )
                 if dl_result and dl_result[0].get("video_path"):
                     clip["video_path"] = dl_result[0]["video_path"]
                     clip["video_source_start"] = dl_result[0].get("source_start")
@@ -1692,7 +1700,7 @@ def _run_moment_pipeline(
             if source_lang and not render_clip.get("language"):
                 render_clip["language"] = source_lang
             from ..pipeline.critic import run_critic_loop
-            out = run_critic_loop(
+            out = timed("render")(run_critic_loop)(
                 video_path=source_for_renderer,
                 clip=render_clip,
                 clip_index=i + 1,
@@ -1731,7 +1739,11 @@ def _run_moment_pipeline(
             "Selection rejected every candidate segment — try a different video, "
             "or check the download/transcript steps above for the root cause."
         )
-    pool = ThreadPoolExecutor(max_workers=min(3, len(final_clips)), thread_name_prefix="stream")
+    try:
+        parallel = max(1, min(3, int(os.getenv("PIPELINE_CLIP_PARALLELISM", "3"))))
+    except ValueError:
+        parallel = 3
+    pool = ThreadPoolExecutor(max_workers=min(parallel, len(final_clips)), thread_name_prefix="stream")
     from ..utils.task_store import task_store
     from ..utils.time_estimate import build_padded_clip_estimates
     # Progressive delivery: tell the UI how many clips are coming before the
@@ -1771,6 +1783,8 @@ def _run_moment_pipeline(
                     out = fut.result()
                     if out:
                         rendered_by_rank[i] = out
+                        if on_clip is not None:
+                            on_clip(i, _public_clip(out, info or {}, task_id, i))
                         ordered = [rendered_by_rank[k] for k in sorted(rendered_by_rank)]
                         task_store.set_partial_clips(
                             task_id,
