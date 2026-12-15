@@ -358,55 +358,68 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
     elif api_key:
         auth_params["key"] = api_key
 
-    # 1. Recent videos from uploads playlist (Data API v3)
+    # 1. Recent videos from uploads playlist (Data API v3, paginated up to 200)
     videos: List[Dict[str, Any]] = []
     if uploads_playlist_id and (token or api_key):
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
-                pl_resp = await client.get(
-                    f"{YOUTUBE_DATA_BASE}/playlistItems",
-                    params={
+                video_ids: List[str] = []
+                next_page_token: Optional[str] = None
+                for _ in range(4):
+                    pl_params: Dict[str, str] = {
                         **auth_params,
                         "part": "contentDetails,snippet",
                         "playlistId": uploads_playlist_id,
-                        "maxResults": "15",
-                    },
-                    headers=headers,
-                )
-                if pl_resp.status_code == 200:
-                    pl_items = pl_resp.json().get("items") or []
-                    video_ids = [
-                        it["contentDetails"]["videoId"]
-                        for it in pl_items
-                        if it.get("contentDetails", {}).get("videoId")
-                    ]
-                    if video_ids:
-                        v_resp = await client.get(
-                            f"{YOUTUBE_DATA_BASE}/videos",
-                            params={
-                                **auth_params,
-                                "part": "snippet,statistics,contentDetails",
-                                "id": ",".join(video_ids),
-                            },
-                            headers=headers,
-                        )
-                        if v_resp.status_code == 200:
-                            for v in v_resp.json().get("items") or []:
-                                sn = v.get("snippet") or {}
-                                st = v.get("statistics") or {}
-                                thumbs = sn.get("thumbnails") or {}
-                                thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
-                                videos.append({
-                                    "id": v["id"],
-                                    "platform": "youtube",
-                                    "title": sn.get("title") or "Untitled",
-                                    "published_at": sn.get("publishedAt"),
-                                    "thumbnail_url": thumb,
-                                    "views": int(st.get("viewCount") or 0),
-                                    "likes": int(st.get("likeCount") or 0),
-                                    "comments": int(st.get("commentCount") or 0),
-                                    "url": f"https://www.youtube.com/watch?v={v['id']}",
-                                })
+                        "maxResults": "50",
+                    }
+                    if next_page_token:
+                        pl_params["pageToken"] = next_page_token
+                    pl_resp = await client.get(
+                        f"{YOUTUBE_DATA_BASE}/playlistItems",
+                        params=pl_params,
+                        headers=headers,
+                    )
+                    if pl_resp.status_code != 200:
+                        break
+                    pl_payload = pl_resp.json()
+                    pl_items = pl_payload.get("items") or []
+                    for it in pl_items:
+                        vid = (it.get("contentDetails") or {}).get("videoId")
+                        if vid:
+                            video_ids.append(vid)
+                    next_page_token = pl_payload.get("nextPageToken")
+                    if not next_page_token:
+                        break
+
+                for offset in range(0, len(video_ids), 50):
+                    batch = video_ids[offset : offset + 50]
+                    v_resp = await client.get(
+                        f"{YOUTUBE_DATA_BASE}/videos",
+                        params={
+                            **auth_params,
+                            "part": "snippet,statistics,contentDetails",
+                            "id": ",".join(batch),
+                        },
+                        headers=headers,
+                    )
+                    if v_resp.status_code != 200:
+                        break
+                    for v in v_resp.json().get("items") or []:
+                        sn = v.get("snippet") or {}
+                        st = v.get("statistics") or {}
+                        thumbs = sn.get("thumbnails") or {}
+                        thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
+                        videos.append({
+                            "id": v["id"],
+                            "platform": "youtube",
+                            "title": sn.get("title") or "Untitled",
+                            "published_at": sn.get("publishedAt"),
+                            "thumbnail_url": thumb,
+                            "views": int(st.get("viewCount") or 0),
+                            "likes": int(st.get("likeCount") or 0),
+                            "comments": int(st.get("commentCount") or 0),
+                            "url": f"https://www.youtube.com/watch?v={v['id']}",
+                        })
         except Exception as exc:
             logger.warning(f"[Analytics] YouTube videos fetch failed: {exc}")
 
