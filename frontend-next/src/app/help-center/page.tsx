@@ -16,7 +16,13 @@ import {
   LifeBuoy,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
-import { supportDraft, SupportDeliveryError, submitSupportMessage, SUPPORT_EMAIL } from "@/lib/supportContact";
+import {
+  supportDraft,
+  SupportDeliveryError,
+  submitSupportMessage,
+  SUPPORT_EMAIL,
+  SUPPORT_GMAIL_URL,
+} from "@/lib/supportContact";
 
 const CATEGORIES = [
   "Video Processing / Stuck Job",
@@ -129,7 +135,13 @@ export default function HelpCenterPage() {
           </h1>
           <p className="mt-4 max-w-2xl text-base text-[#4B5260]">
             Send a message below or email us at{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-[#2546D8] underline underline-offset-4">
+            <a
+              href={SUPPORT_GMAIL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Compose in Gmail"
+              className="font-medium text-[#2546D8] underline underline-offset-4"
+            >
               {SUPPORT_EMAIL}
             </a>
             .
@@ -176,8 +188,10 @@ export default function HelpCenterPage() {
                         {error}
                         {showDraft && (
                           <a href={supportDraft({ email, subject: `[${category} · ${priority}] ${subject}`, message: description })}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="mt-2 block font-semibold underline underline-offset-4">
-                            Open email draft
+                            Open Gmail draft
                           </a>
                         )}
                       </span>
@@ -318,11 +332,14 @@ export default function HelpCenterPage() {
               </div>
 
               <a
-                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("RelatiV Support Request")}`}
+                href={SUPPORT_GMAIL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Compose in Gmail"
                 className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#0E7490]/30 bg-[#0E7490]/10 px-4 py-2.5 text-sm font-medium text-[#0E7490] transition hover:bg-[#0E7490]/18"
               >
                 <Mail size={15} />
-                Open Mail Client
+                Open Gmail
               </a>
             </div>
 

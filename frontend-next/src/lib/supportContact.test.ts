@@ -1,5 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { submitSupportMessage, supportDraft, SupportDeliveryError } from "./supportContact";
+import {
+  gmailComposeUrl,
+  submitSupportMessage,
+  supportDraft,
+  SupportDeliveryError,
+  SUPPORT_EMAIL,
+} from "./supportContact";
 
 const inquiry = { email: "visitor@example.test", subject: "Clip Credits Request", message: "How do I request credits?" };
 
@@ -25,11 +31,22 @@ it("rejects a missing confirmation and explains rate limits", async () => {
   await expect(submitSupportMessage(inquiry)).rejects.toThrow("Too many");
 });
 
-it("offers an email draft for the legacy production acknowledgment", async () => {
+it("offers a Gmail draft for the legacy production acknowledgment", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ok: true, message: "Message received." })));
   await expect(submitSupportMessage(inquiry)).rejects.toBeInstanceOf(SupportDeliveryError);
   const draft = new URL(supportDraft({ ...inquiry, message: "One & two\n#3 + 4?" }));
-  expect(draft.pathname).toBe("support@tryrelativ.com");
-  expect(draft.searchParams.get("subject")).toBe(inquiry.subject);
+  expect(draft.origin).toBe("https://mail.google.com");
+  expect(draft.searchParams.get("view")).toBe("cm");
+  expect(draft.searchParams.get("to")).toBe(SUPPORT_EMAIL);
+  expect(draft.searchParams.get("su")).toBe(inquiry.subject);
   expect(draft.searchParams.get("body")).toContain("One & two\n#3 + 4?");
+  expect(draft.searchParams.get("body")).toContain("visitor@example.test");
+});
+
+it("builds a plain Gmail compose link with no draft body", () => {
+  const url = new URL(gmailComposeUrl());
+  expect(url.origin).toBe("https://mail.google.com");
+  expect(url.searchParams.get("to")).toBe(SUPPORT_EMAIL);
+  expect(url.searchParams.get("su")).toBeNull();
+  expect(url.searchParams.get("body")).toBeNull();
 });

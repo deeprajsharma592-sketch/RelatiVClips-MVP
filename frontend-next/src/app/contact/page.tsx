@@ -12,7 +12,13 @@ import {
   MapPin,
   Loader2,
 } from "lucide-react";
-import { supportDraft, SupportDeliveryError, submitSupportMessage, SUPPORT_EMAIL as VERIFIED_EMAIL } from "@/lib/supportContact";
+import {
+  supportDraft,
+  SupportDeliveryError,
+  submitSupportMessage,
+  SUPPORT_EMAIL as VERIFIED_EMAIL,
+  SUPPORT_GMAIL_URL,
+} from "@/lib/supportContact";
 
 export default function ContactPage() {
   const [email, setEmail] = useState("");
@@ -133,7 +139,10 @@ export default function ContactPage() {
                         Support email
                       </span>
                       <a
-                        href={`mailto:${VERIFIED_EMAIL}`}
+                        href={SUPPORT_GMAIL_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Compose in Gmail"
                         className="text-sm sm:text-base font-medium text-zinc-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors font-sans"
                       >
                         {VERIFIED_EMAIL}
@@ -251,8 +260,10 @@ export default function ContactPage() {
                             {error}
                             {showDraft && (
                               <a href={supportDraft({ email, subject, message })}
+                                target="_blank"
+                                rel="noopener noreferrer"
                                 className="mt-2 block font-semibold underline underline-offset-4">
-                                Open email draft
+                                Open Gmail draft
                               </a>
                             )}
                           </div>
@@ -340,6 +351,14 @@ export default function ContactPage() {
                           )}
                         </button>
 
+                        <a
+                          href={supportDraft({ email, subject, message })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[#141519]/15 bg-white px-5 py-3 text-sm font-medium text-[#141519] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] sm:w-auto"
+                        >
+                          Send via Gmail
+                        </a>
                       </div>
                     </motion.form>
                   )}
