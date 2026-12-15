@@ -109,12 +109,13 @@ COPY --chown=relativ:relativ blocks/ ./blocks/
 # Runtime Python packages imported from the repo root. Omitting any of these
 # crashes uvicorn at import time (schemas/framing) or at lifespan
 # (shared/caption_styles.json), or breaks renders later (templates,
-# director_skills, director_tools, judge, editor).
+# director_skills, director_tools, director_playground, judge, editor).
 COPY --chown=relativ:relativ shared/ ./shared/
 COPY --chown=relativ:relativ schemas/ ./schemas/
 COPY --chown=relativ:relativ framing/ ./framing/
 COPY --chown=relativ:relativ director_skills/ ./director_skills/
 COPY --chown=relativ:relativ director_tools/ ./director_tools/
+COPY --chown=relativ:relativ director_playground/ ./director_playground/
 COPY --chown=relativ:relativ judge/ ./judge/
 COPY --chown=relativ:relativ editor/ ./editor/
 COPY --chown=relativ:relativ templates/ ./templates/
