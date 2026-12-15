@@ -36,7 +36,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth_utils import get_session_cookie  # noqa: F401  (re-exported via auth_router)
@@ -277,6 +277,20 @@ async def _grant_polar_plan(
     )).scalar_one_or_none()
     if prior:
         return
+    # A support reconciliation may have granted the order before the webhook
+    # arrived (for example while API traffic was cut over). Match on the Polar
+    # order id so a replay cannot grant the same month twice.
+    order_id = str(data.get("id")) if event_type == "order.created" and data.get("id") else None
+    if order_id:
+        prior_order = (await session.execute(
+            select(CreditTransactionModel).where(
+                CreditTransactionModel.user_id == user.id,
+                CreditTransactionModel.kind == "polar_subscription_credit_grant",
+                func.json_extract_path_text(CreditTransactionModel.details, "polar_order_id") == order_id,
+            )
+        )).scalar_one_or_none()
+        if prior_order:
+            return
     credits = int(PLAN_CATALOG[plan_key]["credits"])
     user.credit_balance += credits
     session.add(CreditTransactionModel(
