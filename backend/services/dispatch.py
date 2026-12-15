@@ -223,6 +223,11 @@ async def publish_clip(claim, rank, clip):
             return delivered[slot]["id"] == clip.get("clip_id")
         if not 0 <= rank < row.clips_requested or not clip.get("storage_key") or not clip.get("clip_id"):
             raise ValueError("Invalid clip checkpoint")
+        options = row.job_payload.get("options") or {}
+        if (options.get("creative_options") or {}).get("copyright_check"):
+            from .rights_review import valid_delivery
+            if not valid_delivery(clip, options.get("rights_context") or {}):
+                raise ValueError("Copyright check unavailable")
         item, = task_store._build_clip_rows(row.task_id, [clip])
         session.add(ClipModel(**{**item, "file_path": ""}))
         if not delivered:
@@ -252,8 +257,12 @@ async def _settle(session, row, clips, error):
         edited = sum(entry["edited"] for entry in entries)
         if (options.get("creative_options") or {}).get("copyright_check"):
             from .rights_review import valid_delivery
-            if any(not valid_delivery({"clip_id": entry["id"]}, options.get("rights_context") or {})
-                   for entry in entries):
+            if any(not valid_delivery({
+                "start": model.start, "end": model.end,
+                "duration_s": model.duration_s, "copyright_check": model.copyright_check,
+            }, options.get("rights_context") or {}) for model in clip_models):
+                for model in clip_models:
+                    await session.delete(model)
                 clip_models, edited, error = [], 0, "Copyright check unavailable. Please retry later."
     else:
         if (options.get("creative_options") or {}).get("copyright_check"):

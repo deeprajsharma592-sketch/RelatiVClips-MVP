@@ -560,3 +560,58 @@ async def test_checked_postgres_delivery_and_remake(postgres, monkeypatch, tmp_p
         ), user, session)
         assert result["clip"]["copyright_check"]["hold"] is True
         assert await session.scalar(select(ScheduledPostModel.status)) == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_progressive_checked_settlement_validates_persisted_clip_model(monkeypatch):
+    """Progressive delivery must validate the persisted ClipModel, not a bare clip_id dict."""
+    settled = []
+    monkeypatch.setattr(dispatch, "settle_job", AsyncMock(side_effect=lambda *a, **kw: settled.append(kw)))
+    monkeypatch.setattr("backend.database.repository.enqueue_youtube_auto_uploads", AsyncMock())
+
+    valid_report = {
+        "source_id": "9PbHCVmw7nE", "channel_id": "UCother", "measured_seconds": 42.5,
+        "hold": True, "risk": "uncertain", "reasons": ["Source ownership could not be linked."],
+        "reference_count": 0, "shortened": False,
+    }
+    persisted = ClipModel(
+        task_id="t-prog", clip_id="c1", start=10.0, end=52.5, duration_s=42.5,
+        storage_key="clips/t-prog/tok/c1.mp4", copyright_check=valid_report,
+    )
+    row = TaskModel(
+        task_id="t-prog", user_id="u1", url="https://www.youtube.com/watch?v=9PbHCVmw7nE",
+        status="processing", clips_requested=1,
+        job_payload={
+            "reservation": {"task_id": "t-prog", "user_id": "u1", "reserved": 200, "requested_clips": 1,
+                            "is_remake": False, "balance_after": 800, "enable_editing": False},
+            "options": {"creative_options": {"copyright_check": True},
+                        "rights_context": {"source_id": "9PbHCVmw7nE", "channels": [], "claims": []}},
+            "delivered": {"0": {"id": "c1", "edited": False}},
+        },
+    )
+    deleted = []
+    session = SimpleNamespace(
+        scalars=AsyncMock(return_value=[persisted]),
+        delete=AsyncMock(side_effect=deleted.append),
+        add_all=Mock(),
+    )
+    await dispatch._settle(session, row, (), None)
+    assert row.status == "complete"
+    assert row.error is None
+    assert row.clips_selected == 1
+    assert deleted == []
+    assert settled[-1]["output_clips"] == 1 and settled[-1]["failed"] is False
+
+    # And an invalid persisted clip must still fail closed and be removed.
+    bad_clip = ClipModel(
+        task_id="t-prog", clip_id="c2", start=0.0, end=65.0, duration_s=65.0,
+        storage_key="clips/t-prog/tok/c2.mp4",
+        copyright_check={**valid_report, "measured_seconds": 65.0},
+    )
+    row.job_payload = {**row.job_payload, "delivered": {"0": {"id": "c2", "edited": False}}}
+    session.scalars = AsyncMock(return_value=[bad_clip])
+    await dispatch._settle(session, row, (), None)
+    assert row.status == "failed"
+    assert row.error == "Copyright check unavailable. Please retry later."
+    assert deleted == [bad_clip]
+    assert settled[-1]["output_clips"] == 0 and settled[-1]["failed"] is True
