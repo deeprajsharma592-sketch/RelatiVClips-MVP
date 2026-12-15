@@ -206,7 +206,15 @@ def test_quote_optional_video_url(client):
 # ─── Debug helper ─────────────────────────────────────────────────────────
 
 def test_intake_counts_shape(client):
-    r = client.get("/api/v1/intake/counts")
+    unauth = client.get("/api/v1/intake/counts")
+    assert unauth.status_code in (401, 403)
+
+    from backend.routers.admin_router import require_admin
+    app.dependency_overrides[require_admin] = lambda: object()
+    try:
+        r = client.get("/api/v1/intake/counts")
+    finally:
+        app.dependency_overrides.pop(require_admin, None)
     assert r.status_code == 200
     data = r.json()
     assert set(data.keys()) == {

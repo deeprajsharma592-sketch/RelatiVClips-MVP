@@ -236,7 +236,7 @@ export default function PrivacyPage() {
           date here and, for material changes, provide an additional notice. For
           privacy questions, contact{" "}
           <a href="mailto:legal@relativclips.com">legal@relativclips.com</a> or{" "}
-          <a href="mailto:support@relativclips.com">support@relativclips.com</a>.
+          <a href="mailto:support@tryrelativ.com">support@tryrelativ.com</a>.
         </p>
       </section>
     </LegalPage>

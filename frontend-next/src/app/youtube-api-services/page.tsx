@@ -270,7 +270,7 @@ export default function YouTubeApiServicesPage() {
         <p>
           Questions about this page or our use of YouTube API Services:{" "}
           <a href="mailto:legal@relativclips.com">legal@relativclips.com</a> or{" "}
-          <a href="mailto:support@relativclips.com">support@relativclips.com</a>.
+          <a href="mailto:support@tryrelativ.com">support@tryrelativ.com</a>.
           Operator: <strong>80 Galaxy Media</strong>, Bengaluru, India.
         </p>
       </section>

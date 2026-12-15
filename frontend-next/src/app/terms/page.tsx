@@ -197,7 +197,7 @@ export default function TermsPage() {
           date here and provide additional notice for material changes. Continued
           use after an update means you accept the revised Terms. Questions:{" "}
           <a href="mailto:legal@relativclips.com">legal@relativclips.com</a> or{" "}
-          <a href="mailto:support@relativclips.com">support@relativclips.com</a>.
+          <a href="mailto:support@tryrelativ.com">support@tryrelativ.com</a>.
         </p>
       </section>
     </LegalPage>

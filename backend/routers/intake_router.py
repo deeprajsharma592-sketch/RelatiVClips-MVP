@@ -17,8 +17,11 @@ import time
 from collections import defaultdict
 from threading import Lock
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, EmailStr
+
+from ..database.models import UserModel
+from .admin_router import require_admin
 
 from ..models import (
     BrandContact,
@@ -119,11 +122,10 @@ async def campaign_quote(req: CampaignQuoteRequest, request: Request) -> Campaig
 
 
 @router.get("/intake/counts")
-async def intake_counts() -> dict:
+async def intake_counts(_admin: UserModel = Depends(require_admin)) -> dict:
     """
-    Debug helper: how many clipper apps / brand contacts / quotes have
-    come in. Used by ops dashboards. Not auth-gated yet — add an admin
-    token before exposing publicly.
+    Admin helper: how many clipper apps / brand contacts / quotes have
+    come in. Used by ops dashboards.
     """
     return intake.intake_counts()
 
