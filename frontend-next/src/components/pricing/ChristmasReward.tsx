@@ -40,44 +40,44 @@ export function ChristmasReward() {
   return (
     <aside
       aria-label="Christmas sale"
-      className="relative mx-auto mb-6 flex max-w-6xl flex-col overflow-hidden rounded-2xl bg-[#103F35] text-[#FFF8E9] md:flex-row"
+      className="relative mx-auto mb-4 sm:mb-6 flex max-w-6xl flex-col overflow-hidden rounded-2xl bg-[#103F35] text-[#FFF8E9] md:flex-row"
     >
-      <div className="relative flex flex-1 items-center gap-5 px-6 py-5">
+      <div className="relative flex flex-1 items-center gap-5 px-4 py-4 sm:px-6 sm:py-5">
         <div
           aria-hidden
-          className="absolute inset-y-0 left-7 hidden w-12 border-x-4 border-double border-[#FFCC98] bg-[#B92839] sm:block"
+          className="absolute inset-y-0 left-7 w-12 border-x-4 border-double border-[#FFCC98] bg-[#B92839] max-sm:left-3 max-sm:w-6 max-sm:border-x-2"
         />
         <Gift
           aria-hidden
-          className="relative ml-2 hidden size-8 shrink-0 sm:block"
+          className="absolute left-[15px] size-[18px] sm:relative sm:left-auto sm:ml-2 sm:size-8 shrink-0"
         />
-        <div className="relative sm:pl-2">
-          <p className="flex items-center gap-2 text-sm font-medium text-[#FFDBA0]">
+        <div className="relative pl-8 sm:pl-2">
+          <p className="hidden sm:flex items-center gap-2 text-sm font-medium text-[#FFDBA0]">
             <Snowflake size={16} aria-hidden /> A Christmas gift for your next
             cut
           </p>
-          <h2 className="mt-1 font-display text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
+          <h2 className="sm:mt-1 font-display text-xl text-balance font-semibold leading-tight tracking-tight sm:text-3xl">
             {christmas.percent}% off your {period}
           </h2>
-          <p className="mt-1 text-sm">
+          <p className="mt-1 text-[13px] sm:text-sm">
             {creatorPlans.creator_pro.monthly
               ? "On all monthly plans."
-              : `On Go and Max. Save ${christmas.percent}% on a one-time Pro Studio purchase too.`}
+              : `Go and Max renew monthly. Pro Studio gets ${christmas.percent}% off once.`}
           </p>
         </div>
       </div>
-      <div className="flex flex-col items-center justify-center border-t-2 border-dashed border-[#103F35]/40 bg-[#FFF3DB] px-6 py-4 text-[#103F35] md:border-t-0 md:border-l-2">
+      <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:flex-col border-t-2 border-dashed border-[#103F35]/40 bg-[#FFF3DB] px-3 py-2.5 sm:px-6 sm:py-4 text-[#103F35] md:border-t-0 md:border-l-2">
         <button
           type="button"
           onClick={copy}
           aria-label={`Copy discount code ${christmas.code}`}
-          className="flex min-h-11 items-center gap-3 rounded-lg border border-[#B92839]/40 bg-white px-4 font-mono text-lg font-bold text-[#A21C30] hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-4"
+          className="flex min-h-11 items-center gap-2 rounded-lg border border-[#B92839]/40 bg-white px-3 font-mono text-base sm:text-lg font-bold text-[#A21C30] hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           <span className="select-all">{christmas.code}</span>
           {status === "Copied" ? <Check size={18} /> : <Copy size={18} />}
         </button>
-        <p role="status" className="mt-2 text-xs font-medium">
-          {status || "Copy code · Prefilled at checkout"}
+        <p role="status" className="text-xs font-medium min-[360px]:max-w-28 sm:mt-1 sm:max-w-none">
+          {status || "Code prefilled at checkout"}
         </p>
       </div>
     </aside>
@@ -142,7 +142,7 @@ export function PricingHeading() {
   return (
     <div className={sale ? styles.heading : undefined}>
       {sale && (
-        <p className="mb-4 flex items-center justify-center gap-2 font-semibold text-[#a21c30]">
+        <p className="mb-4 flex items-center justify-center gap-1.5 text-sm sm:text-base font-semibold text-[#a21c30]">
           <Holly /> Christmas sale
         </p>
       )}

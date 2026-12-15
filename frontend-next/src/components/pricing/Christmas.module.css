@@ -61,6 +61,25 @@
 @media (max-width: 960px) {
   .heading::before,
   .heading::after {
-    display: none;
+    top: -1rem;
+    width: min(22vw, 8rem);
+  }
+  .heading::before {
+    left: -1rem;
+  }
+  .heading::after {
+    right: -1rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .heading::before,
+  .heading::after {
+    top: -0.75rem;
+    width: min(24vw, 6.5rem);
+  }
+  .heading h1 {
+    font-size: clamp(2rem, 9.6vw, 3rem);
+    letter-spacing: -0.045em;
   }
 }

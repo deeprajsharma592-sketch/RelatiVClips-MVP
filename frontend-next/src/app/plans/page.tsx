@@ -42,41 +42,41 @@ export default function PlansPage() {
       <div className="pointer-events-none absolute top-10 left-1/2 -translate-x-1/2 w-[900px] h-[450px] bg-gradient-to-b from-indigo-500/10 via-purple-500/05 to-transparent blur-[140px]" />
 
       {/* ── Main Content Grid (1160px Max Width) ── */}
-      <div className="relative z-10 max-w-6xl mx-auto px-6 py-14 sm:py-20">
+      <div className="relative z-10 max-w-6xl mx-auto px-4 pt-14 pb-12 sm:px-6 sm:py-20">
         {/* ══════════════════════════════════════════════════════════
             SECTION 01: PRICING INTRODUCTION (Center-aligned Hero)
             ══════════════════════════════════════════════════════════ */}
-        <section className="text-center max-w-3xl mx-auto space-y-4 mb-12 sm:mb-14">
+        <section className="text-center max-w-3xl mx-auto space-y-2 mb-5 sm:space-y-4 sm:mb-14">
           <PricingHeading />
 
           {/* Supporting Copy — Creator-Focused */}
-          <p className="text-base sm:text-lg text-[#4B5260] max-w-xl mx-auto font-sans leading-relaxed pt-1">
-            Choose 100, 300 or 1,000 base clips. Optional polish and remakes use extra allowance.
+          <p className="text-sm sm:text-lg text-[#4B5260] max-w-xl mx-auto font-sans leading-relaxed pt-1">
+            Choose 100, 300 or 1,000 base clips.<span className="hidden sm:inline"> Optional polish and remakes use extra allowance.</span>
           </p>
 
         </section>
 
         {/* ── Free tier: try before paying ── */}
-        <section className="mb-6" aria-label="Free trial">
-          <div className="flex flex-col gap-5 rounded-[22px] border border-emerald-700/25 bg-emerald-50/70 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
-            <div className="flex items-start gap-4">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-600/15 font-mono text-[13px] font-bold text-emerald-800">
+        <section className="mb-4 sm:mb-6" aria-label="Free trial">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-700/20 bg-emerald-50/70 p-3 sm:gap-5 sm:rounded-[22px] sm:p-6">
+            <div className="flex items-center gap-4">
+              <span className="hidden size-11 shrink-0 place-items-center rounded-xl bg-emerald-600/15 font-mono text-sm font-bold text-emerald-800 sm:grid">
                 $0
               </span>
               <div>
-                <h2 className="font-display text-xl font-semibold tracking-[-0.02em] text-[#141519]">
-                  Try it free first — 2 clips, no card.
+                <h2 className="font-display text-base font-semibold tracking-tight sm:text-xl">
+                  Try 2 clips free
                 </h2>
-                <p className="mt-1 max-w-xl text-sm leading-relaxed text-[#4B5260]">
-                  Sign up and generate your first two clips at no cost, including captions and vertical framing. Keep the exports. Upgrade only when you want more volume.
+                <p className="text-xs text-[#4B5260] sm:mt-1 sm:text-sm">
+                  No card required.<span className="hidden sm:inline"> Captions and vertical framing included. Keep both exports.</span>
                 </p>
               </div>
             </div>
             <Link
               href={getAppDashboardUrl()}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#141519] px-6 text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8]"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[#141519] px-4 text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8] sm:px-6"
             >
-              Start free — 2 clips
+              Start free
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

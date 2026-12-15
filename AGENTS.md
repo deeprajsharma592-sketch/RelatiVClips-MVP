@@ -157,7 +157,8 @@ Notes:
   and `backend/services/entitlements.py` aligned. Go, Pro Studio and Max list at
   $11.99, $24.99 and $49.99 respectively. Only advertise recurring terms
   verified at checkout. Keep the hero sale link compact and show the copyable
-  coupon only on pricing cards and in the upgrade dialog. See `docs/POLAR-PRICING.md` for the XmasRelativ settings.
+  coupon only on pricing cards and in the upgrade dialog. Scale the pricing
+  ornaments for phones and tablets. See `docs/POLAR-PRICING.md` for the XmasRelativ settings.
 - **Social platforms:** YouTube, Instagram, TikTok, LinkedIn, Facebook.
 - **Dashboard tabs:** Home, Clip Vault (`projects`), Asset library, Calendar,
   Analytics (`analyse`), Social accounts.
