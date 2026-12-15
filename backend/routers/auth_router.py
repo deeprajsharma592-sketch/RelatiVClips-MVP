@@ -31,8 +31,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..services.credits import remove_polar_plan_credits
-from ..services.entitlements import ONBOARDING_CREDITS, effective_plan_tier
+from ..services.entitlements import ONBOARDING_CREDITS, effective_plan_tier, subscription_ended
 from ..utils.audit import record_audit_event
 from ..auth_utils import (
     clear_session_cookie,
@@ -138,8 +137,8 @@ def _user_to_response(user: UserModel, profile_row) -> UserResponse:
         credit_balance=user.credit_balance,
         plan_tier=effective_plan_tier(user),
         subscription_notice=(
-            "Your subscription was canceled. Your account is now on the Free plan."
-            if user.polar_subscription_status in {"canceled", "revoked"} or user.polar_cancel_at_period_end
+            "Your subscription has ended. Your account is now on the Free plan."
+            if subscription_ended(user)
             else None
         ),
         is_admin=user.is_admin or is_admin_email(user.email),
@@ -526,21 +525,6 @@ async def me(
     if not get_session_cookie(request) and not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Not authenticated")
     user = await get_current_user(request, session)
-    if user.polar_subscription_id and (
-        user.polar_subscription_status in {"canceled", "revoked"} or user.polar_cancel_at_period_end
-    ):
-        user = (await session.execute(
-            select(UserModel).where(UserModel.id == user.id)
-            .with_for_update().execution_options(populate_existing=True)
-        )).scalar_one()
-        if user.polar_subscription_status in {"canceled", "revoked"} or user.polar_cancel_at_period_end:
-            user.plan_tier = "free"
-            await remove_polar_plan_credits(user, session)
-        await session.flush()
-        profile = await _get_profile_for_role(session, user.id, user.role)
-        response = AuthResponse(user=_user_to_response(user, profile))
-        await session.commit()
-        return response
     profile = await _get_profile_for_role(session, user.id, user.role)
     return AuthResponse(user=_user_to_response(user, profile))
 

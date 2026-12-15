@@ -180,6 +180,12 @@ def _verify_polar_signature(payload: bytes, request: Request) -> None:
         raise HTTPException(status_code=400, detail="Invalid Polar webhook signature")
 
 
+def _removes_plan_credits(user) -> bool:
+    """Only an immediate revocation removes already-granted plan credits."""
+    status = str(getattr(user, "polar_subscription_status", "") or "").strip().lower()
+    return status == "revoked"
+
+
 def _parse_polar_datetime(value: Any) -> Optional[datetime]:
     if not value:
         return None
@@ -351,7 +357,9 @@ async def polar_webhook(request: Request, session: AsyncSession = Depends(get_se
         user.polar_cancel_at_period_end = True
 
     user.plan_tier = effective_plan_tier(user)
-    if user.polar_subscription_status in {"canceled", "revoked"} or user.polar_cancel_at_period_end:
+    # Cancel-at-period-end keeps the paid period's access and credits.
+    # Only an immediate revocation (refund, chargeback, abuse) removes them.
+    if _removes_plan_credits(user):
         await remove_polar_plan_credits(user, session)
     await session.commit()
     return {"status": "ok"}

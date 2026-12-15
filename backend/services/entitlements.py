@@ -5,6 +5,7 @@ Keep billing, the API, and the UI backed by the same server-side values.
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 
 REFERRAL_REWARD_CREDITS = int(os.getenv("REFERRAL_REWARD_CREDITS", "200"))
 if REFERRAL_REWARD_CREDITS <= 0:
@@ -86,7 +87,30 @@ def normalize_plan_key(value: str | None) -> str | None:
     return aliases.get((value or "").strip().lower())
 
 
+def subscription_ended(user) -> bool:
+    """True when the paid subscription no longer grants benefits.
+
+    ``cancel_at_period_end`` alone is not an ending: the customer paid for the
+    current period and keeps access until ``polar_current_period_end``.
+    """
+    status = str(getattr(user, "polar_subscription_status", "") or "").strip().lower()
+    if status in {"canceled", "revoked", "ended", "incomplete_expired", "unpaid"}:
+        return True
+    period_end = getattr(user, "polar_current_period_end", None)
+    if period_end is not None:
+        if period_end.tzinfo is None:
+            period_end = period_end.replace(tzinfo=timezone.utc)
+        return period_end <= datetime.now(timezone.utc)
+    return False
+
+
 def effective_plan_tier(user) -> str:
-    if user.polar_subscription_status in {"canceled", "revoked"} or user.polar_cancel_at_period_end:
+    """Return the plan the user should actually receive right now.
+
+    Polar keeps a cancel-at-period-end subscription *active with benefits*
+    until ``current_period_end``. Only a subscription that has actually ended
+    (or a period that has elapsed) drops the account to Free.
+    """
+    if subscription_ended(user):
         return "free"
     return user.plan_tier

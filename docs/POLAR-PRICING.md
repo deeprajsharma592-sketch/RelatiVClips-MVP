@@ -30,3 +30,16 @@ dates in Polar. The website cannot stop someone entering a code manually.
 
 See [Polar discounts](https://polar.sh/docs/features/discounts) and
 [checkout link parameters](https://polar.sh/docs/features/checkout/links).
+
+## Cancellation and credits
+
+Polar keeps a cancel-at-period-end subscription **active with benefits** until
+`current_period_end`. Do not downgrade the plan, strip credits, or route the
+user to the free pool when `cancel_at_period_end` is true. Only a subscription
+that has actually ended (`canceled`/`revoked` or an elapsed
+`polar_current_period_end`) loses paid entitlements.
+
+`subscription.revoked` is the immediate end (refund, chargeback, abuse) and is
+the only webhook path that calls `remove_polar_plan_credits`. The shared logic
+lives in `subscription_ended()` / `effective_plan_tier()` in
+`backend/services/entitlements.py`.

@@ -37,3 +37,13 @@ def test_standard_webhook_signature_is_verified(monkeypatch):
         "webhook-signature": f"v1,{signature}",
     })
     billing_router._verify_polar_signature(payload, request)
+
+
+def test_cancel_at_period_end_keeps_plan_credits():
+    user = SimpleNamespace(polar_subscription_status="paid", polar_cancel_at_period_end=True)
+    assert billing_router._removes_plan_credits(user) is False
+
+
+def test_revoked_subscription_removes_plan_credits():
+    user = SimpleNamespace(polar_subscription_status="revoked", polar_cancel_at_period_end=False)
+    assert billing_router._removes_plan_credits(user) is True
