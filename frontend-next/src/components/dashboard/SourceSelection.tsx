@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, FolderOpen, Trash2 } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
-import { fetchVaultProjects, groupFolders, type StoredProject } from "@/lib/projectStorage";
+import {
+  formatProjectTitle,
+  getStoredProjects,
+  groupFolders,
+  resolveYouTubeVideoTitles,
+  syncVaultProjects,
+  type StoredProject,
+} from "@/lib/projectStorage";
 import { extractYouTubeVideoId } from "@/lib/youtube";
 import { formatSelection, formatTime, readTime, validRange, type SourceRange } from "@/lib/sourceRange";
 import ClipThumbnail from "./ClipThumbnail";
@@ -35,13 +42,27 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void fetchVaultProjects().then((projects) => {
+    const readyFolders = (list: StoredProject[]) =>
+      groupFolders(list).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
+
+    const local = getStoredProjects();
+    if (id && local.length > 0) {
+      setFolders(readyFolders(local));
+    }
+
+    void syncVaultProjects().then(async (projects) => {
       if (signal.aborted) return;
-      if (!projects || !id) setFolders(null);
-      else {
-        setFolders(groupFolders(projects).filter(p => p.status === "ready" && p.taskId &&
-          !p.folderTaskId));
+      if (!projects || !id) {
+        setFolders(null);
+        return;
       }
+      setFolders(readyFolders(projects));
+      const updated = await resolveYouTubeVideoTitles();
+      if (!signal.aborted && updated) {
+        setFolders(readyFolders(getStoredProjects()));
+      }
+    }).catch(() => {
+      if (!signal.aborted && local.length === 0) setFolders(null);
     });
     void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
       .then(async response => {
@@ -121,7 +142,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         <button type="button" aria-label="Destination folder" aria-expanded={open}
           className={styles.folder} onClick={() => setOpen(!open)}>
           <FolderThumb project={selected} />
-          <span className="flex-1 truncate">{selected?.title || (folders === undefined ? "Loading folders…" : "New folder for this video")}</span>
+          <span className="flex-1 truncate">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : "New folder for this video")}</span>
           <ChevronDown size={16} />
         </button>
         {open && <div className="mt-1 max-h-48 space-y-1 overflow-y-auto overscroll-contain">
@@ -131,7 +152,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
           {folders?.map(p => <button key={p.id} type="button" className={styles.folder}
             aria-pressed={folder === p.taskId} onClick={() => { onFolder(p.taskId); setOpen(false); }}>
             <FolderThumb project={p} />
-            <span className="min-w-0 flex-1 break-words">{p.title}</span>
+            <span className="min-w-0 flex-1 break-words">{formatProjectTitle(p.title)}</span>
             <span className="shrink-0 text-gray-500">{p.clips.length} clips</span>
           </button>)}
           {folders?.length === 0 && <p className="p-2">No completed folders in Clip Vault yet.</p>}

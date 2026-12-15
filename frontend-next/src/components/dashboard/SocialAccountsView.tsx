@@ -258,6 +258,7 @@ export default function SocialAccountsView({
     facebook: Boolean(initialAccounts?.oauth_available.facebook),
   });
   const [loading, setLoading] = useState(!initialAccounts);
+  const [hasLoaded, setHasLoaded] = useState(Boolean(initialAccounts));
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -282,6 +283,7 @@ export default function SocialAccountsView({
           linkedin: Boolean(res.oauth_available.linkedin),
           facebook: Boolean(res.oauth_available.facebook),
         });
+        setHasLoaded(true);
         setError(null);
       })
       .catch((err) => {
@@ -293,15 +295,16 @@ export default function SocialAccountsView({
     return () => { current = false; };
   }, [cache, reload]);
 
-  // Fixed-interval background refresh (every 60s while visible).
+  // Fixed-interval background refresh (every 60s while visible; retry in 5s after a transient outage).
   useEffect(() => {
+    const delay = error && !hasLoaded ? 5000 : SOCIAL_AUTO_REFRESH_MS;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         setReload((value) => value + 1);
       }
-    }, SOCIAL_AUTO_REFRESH_MS);
+    }, delay);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [error, hasLoaded]);
 
   const connect = (platform: SocialPlatform, existing?: ConnectedAccount) => {
     if (platform === "youtube") {
@@ -434,13 +437,20 @@ export default function SocialAccountsView({
         </p>
       )}
       {error && (
-        <div className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
-          {error}
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+          <span>{error}{!hasLoaded ? " — Reconnecting automatically…" : ""}</span>
+          <button
+            type="button"
+            onClick={() => { setError(null); setLoading(!hasLoaded); setReload((v) => v + 1); }}
+            className="shrink-0 rounded-md border border-rose-600/25 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer"
+          >
+            Retry now
+          </button>
         </div>
       )}
 
       {/* Platform Connection Cards */}
-      {loading ? (
+      {loading || (!hasLoaded && Boolean(error)) ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
             <div
