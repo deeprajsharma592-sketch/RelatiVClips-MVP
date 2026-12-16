@@ -93,6 +93,7 @@ def select_clips_with_claude(
                 json={
                     "model": CLAUDE_MODEL,
                     "max_tokens": 2048,
+                    **({"thinking": {"type": "disabled"}} if CLAUDE_MODEL.startswith("claude-haiku-5-5") else {}),
                     "messages": [
                         {"role": "user", "content": prompt}
                     ]

@@ -126,3 +126,37 @@ def test_critic_config_falls_back_to_edit_judge_and_recut_clears_stale_plan(monk
     assert 'story_plan' not in calls[1]
     assert 'caption_words_relative' not in calls[1]
     assert calls[1]['story_notes'] == {'payoff': 'Punchline'}
+
+
+def test_advisory_vision_reframe_after_integrity_and_qa_is_not_dropped():
+    renders = []
+
+    def render(**_kwargs):
+        renders.append(1)
+        return {'file_path': f'r{len(renders)}.mp4', 'framing_qa': {'status': 'pass', 'fallback_pct': 0.0}}
+
+    res = run_critic_loop(
+        'src', {'start': 0, 'end': 20}, 1, 'v', 't',
+        render_fn=render,
+        integrity_fn=lambda _: __import__('backend.pipeline.render_integrity', fromlist=['RenderIntegrity']).RenderIntegrity(True),
+        critique_fn=lambda *_: CriticDecision('re_edit', score=65, reasons=['tighten captions']),
+        enabled=True,
+        max_loops=1,
+    )
+    assert res is not None and res['file_path'] == 'r2.mp4'
+    assert len(renders) == 2
+
+    # Identical layout suggestion skips redundant re-render
+    renders.clear()
+    res2 = run_critic_loop(
+        'src', {'start': 0, 'end': 20}, 1, 'v', 't',
+        render_fn=lambda **_: renders.append(1) or {
+            'file_path': 'r1.mp4',
+            'framing_qa': {'status': 'pass', 'fallback_pct': 0.0, 'layout_decision': {'mode': 'conversation'}},
+        },
+        integrity_fn=lambda _: __import__('backend.pipeline.render_integrity', fromlist=['RenderIntegrity']).RenderIntegrity(True),
+        critique_fn=lambda *_: CriticDecision('reframe', score=70, reframe_params={'layout_mode': 'conversation'}),
+        enabled=True,
+        max_loops=2,
+    )
+    assert res2 is not None and len(renders) == 1

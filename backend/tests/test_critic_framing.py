@@ -136,3 +136,17 @@ def test_unnecessary_face_fallback_in_review_still_triggers_reframe():
     }
     decision = deterministic_qa({"framing_qa": qa})
     assert decision is not None and decision.reframe_params["layout_mode"] == "conversation"
+
+
+def test_conversation_mode_necessary_group_or_no_face_blur_passes_deterministic_qa():
+    qa = {
+        "status": "review",
+        "fallback_pct": 51.92,
+        "faces_detected": 18,
+        "has_detected_faces": True,
+        "face_inside_crop_pct": 100.0,
+        "twin_panel_detected": False,
+        "face_clipped_pct": 0.58,
+        "layout_decision": {"mode": "conversation", "reason": "group, no_face, overlapping_pair"},
+    }
+    assert deterministic_qa({"framing_qa": qa}) is None

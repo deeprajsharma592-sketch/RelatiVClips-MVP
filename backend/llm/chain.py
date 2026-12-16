@@ -191,6 +191,10 @@ def _build_claude_callable() -> Optional[Callable[[str], str]]:
                         "system": system_payload,
                         "messages": [{"role": "user", "content": prompt}],
                     }
+                    # Claude Haiku 5.5 defaults to extended thinking, which can consume
+                    # all max_tokens before emitting JSON. Disable thinking at source.
+                    if current_model.startswith("claude-haiku-5-5"):
+                        payload["thinking"] = {"type": "disabled"}
                     r = client.post(
                         "https://api.anthropic.com/v1/messages",
                         headers={

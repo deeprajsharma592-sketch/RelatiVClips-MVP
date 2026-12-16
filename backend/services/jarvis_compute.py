@@ -29,24 +29,39 @@ class LaunchBudget:
         self.account = account
         self.next_check = 0
         self.allowed = False
+        self.unavailable_reason = None
 
     def check(self, now, *, starting=False):
         if now >= EXPIRES:
+            self.unavailable_reason = "budget"
             return False
         if now >= self.next_check or (starting and self.allowed):
             self.allowed = False
+            self.unavailable_reason = None
             self.next_check = now + 30
             try:
                 if starting:
                     if self.account.currency() != "INR":
+                        self.unavailable_reason = "budget"
                         return False
-                    offers = self.account.gpu_availability()
-                    if not any(g.gpu_type == "L4" and g.region == "india-noida-01"
-                               and g.workload_type == "vm"
-                               and 0 < Decimal(str(g.price_per_hour)) <= MAX_RATE for g in offers):
+                    offers = list(self.account.gpu_availability() or [])
+                    matching = [
+                        g for g in offers
+                        if g.gpu_type == "L4" and g.region == "india-noida-01"
+                        and g.workload_type == "vm"
+                        and 0 < Decimal(str(g.price_per_hour)) <= MAX_RATE
+                    ]
+                    if not matching:
+                        self.unavailable_reason = "budget"
+                        return False
+                    if not any(int(getattr(g, "num_free_devices", 1) or 0) > 0 for g in matching):
+                        self.unavailable_reason = "capacity"
                         return False
                 self.allowed = self.account.balance().grants > GRANT_FLOOR
+                if not self.allowed:
+                    self.unavailable_reason = "budget"
             except Exception as exc:
+                self.unavailable_reason = "capacity"
                 log.error("Grant verification unavailable: %s", type(exc).__name__)
         return self.allowed
 
@@ -63,9 +78,12 @@ class Controller:
         if limit <= 0 or machine_id <= 0:
             raise ValueError("A positive instance ID and runtime allowance are required")
         self.idle = None
+        self._resume_backoff_until = 0.0
         self.ledger = root / "runtime.json"
         self.ready = root / "ready"
         self.ready.unlink(missing_ok=True)
+        self.unavailable = root / "unavailable"
+        self.unavailable.unlink(missing_ok=True)
         self.state = json.loads(self.ledger.read_text()) if self.ledger.exists() else {
             "machine": machine_id, "spent": 0, "started": None,
         }
@@ -106,7 +124,23 @@ class Controller:
                 elif exhausted.exists():
                     stop = not self.budget.check(now)
             if stop:
+                capacity_only = (
+                    self.budget is not None
+                    and getattr(self.budget, "unavailable_reason", None) == "capacity"
+                    and started is None
+                    and not (
+                        spent >= self.limit
+                        or now >= int(os.getenv("JL_PILOT_END", str(int(EXPIRES))))
+                        or now >= EXPIRES
+                    )
+                )
+                if capacity_only:
+                    self.unavailable.touch()
+                    exhausted.unlink(missing_ok=True)
+                    self.ready.unlink(missing_ok=True)
+                    return
                 exhausted.touch()
+                self.unavailable.unlink(missing_ok=True)
                 if self.budget:
                     self.ready.unlink(missing_ok=True)
                     if started is None:
@@ -118,7 +152,13 @@ class Controller:
                     return
             else:
                 exhausted.unlink(missing_ok=True)
+                if not busy or now >= self._resume_backoff_until:
+                    self.unavailable.unlink(missing_ok=True)
             if started is None and (not busy or spent >= self.limit):
+                return
+            if started is None and busy and now < self._resume_backoff_until:
+                self.unavailable.touch()
+                self.ready.unlink(missing_ok=True)
                 return
             if started is not None and (busy or now - self.idle < 45) and self.ready.exists():
                 return
@@ -162,14 +202,19 @@ class Controller:
                 self.save()
                 try:
                     resumed = self.instances.resume(self.machine_id)
-                except Exception:
+                except Exception as exc:
                     # Only clear `started` when we can confirm the VM is still
                     # Paused; otherwise keep it set so budget accountability
                     # and replaced-ID recovery remain strict.
                     if _confirm_paused(self):
                         self.state["started"] = None
                         self.save()
+                        self.unavailable.touch()
+                        if self.budget is not None:
+                            self._resume_backoff_until = now + 45
                     raise
+                self._resume_backoff_until = 0.0
+                self.unavailable.unlink(missing_ok=True)
                 self.machine_id = resumed.machine_id
                 self.state["current"] = self.machine_id
                 self.save()

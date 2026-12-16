@@ -8,8 +8,52 @@ import urllib.request
 import hashlib
 from pathlib import Path
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 from ..services.pipeline_metrics import timed
+
+
+def _h264_encoder_args(
+    crf: int = 18,
+    preset: str = "veryfast",
+    *,
+    force_software: bool = False,
+) -> list[str]:
+    """Use NVIDIA NVENC (or explicitly forced hw encoder) when usable, else libx264."""
+    valid = ("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow")
+    safe_preset = preset if preset in valid else "veryfast"
+    if not force_software:
+        try:
+            from framing import s9_render
+            forced = (os.getenv("FFMPEG_ENCODER") or "").strip().lower()
+            args = list(s9_render._get_h264_encoder_args(FFMPEG_PATH, crf=crf, preset=safe_preset))
+            if len(args) > 1 and (args[1] == "h264_nvenc" or forced in {"videotoolbox", "h264_videotoolbox"}):
+                return args
+        except Exception:
+            pass
+    return ["-c:v", "libx264", "-crf", str(crf), "-preset", safe_preset, "-pix_fmt", "yuv420p"]
+
+
+def _run_encoded_ffmpeg(
+    build_cmd: Callable[[list[str]], list[str]],
+    *,
+    crf: int = 18,
+    preset: str = "veryfast",
+    timeout: int = 240,
+) -> subprocess.CompletedProcess:
+    cmd = build_cmd(_h264_encoder_args(crf=crf, preset=preset))
+    res = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    if res.returncode != 0 and "h264_nvenc" in cmd:
+        try:
+            from framing import s9_render
+            s9_render._BEST_H264_ENCODER = "libx264"
+        except Exception:
+            pass
+        res = subprocess.run(
+            build_cmd(_h264_encoder_args(crf=crf, preset=preset, force_software=True)),
+            capture_output=True,
+            timeout=timeout,
+        )
+    return res
 from ..utils.config import (
     OUTPUTS_DIR,
     TEMP_DIR,
@@ -244,8 +288,8 @@ def _append_thumbnail_cta(
         *audio_input,
         "-filter_complex", f"{visual_filter};{audio_filter}",
         "-map", "[v]", "-map", "[a]",
-        "-r", str(fps), "-c:v", "libx264", "-preset", "fast", "-crf", "18",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", str(audio_rate),
+        "-r", str(fps), *_h264_encoder_args(crf=18, preset="fast"),
+        "-c:a", "aac", "-b:a", "160k", "-ar", str(audio_rate),
         "-t", str(duration_s), "-movflags", "+faststart", str(cta_path),
     ]
     try:
@@ -285,8 +329,8 @@ def _append_thumbnail_cta(
                 "[0:v]setpts=PTS-STARTPTS[v0];[0:a]asetpts=PTS-STARTPTS[a0];"
                 "[1:v]setpts=PTS-STARTPTS[v1];[1:a]asetpts=PTS-STARTPTS[a1];"
                 "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
-                "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
-                "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                "-map", "[v]", "-map", "[a]", *_h264_encoder_args(crf=18, preset="veryfast"),
+                "-c:a", "aac", "-b:a", "160k",
                 *(["-t", f"{expected_duration_s:.3f}"] if expected_duration_s > 0 else []),
                 "-movflags", "+faststart", str(joined_path),
             ]
@@ -433,10 +477,7 @@ def _build_still_audio_command(
             f"crop={target_w}:{target_h},"
             + ",".join(["gblur=sigma=0.6", *opening_filters()])
         ),
-        "-c:v", "libx264",
-        "-preset", FFMPEG_PRESET if FFMPEG_PRESET in ("ultrafast","superfast","veryfast","faster","fast","medium","slow","slower","veryslow") else "veryfast",
-        "-crf", str(FFMPEG_CQ),
-        "-pix_fmt", "yuv420p",
+        *_h264_encoder_args(crf=int(FFMPEG_CQ), preset=FFMPEG_PRESET),
         "-tune", "stillimage",
         "-c:a", "aac",
         "-b:a", FFMPEG_AUDIO_BITRATE,
@@ -531,16 +572,12 @@ def build_ffmpeg_command(
 
     cmd.extend(["-vf", ",".join(filters)])
 
-    cmd.extend([
-        "-movflags", "+faststart",
-        "-c:v", "libx264",
-        "-preset", FFMPEG_PRESET if FFMPEG_PRESET in ("ultrafast","superfast","veryfast","faster","fast","medium","slow","slower","veryslow") else "veryfast",
-        "-crf", str(FFMPEG_CQ),
-        "-b:v", "8M",
-        "-maxrate", "12M",
-        "-bufsize", "16M",
-        "-pix_fmt", "yuv420p",
-    ])
+    enc_args = _h264_encoder_args(crf=int(FFMPEG_CQ), preset=FFMPEG_PRESET)
+    cmd.extend(["-movflags", "+faststart", *enc_args])
+    if "-b:v" not in enc_args:
+        cmd.extend(["-b:v", "8M", "-maxrate", "12M", "-bufsize", "16M"])
+    if "-pix_fmt" not in enc_args:
+        cmd.extend(["-pix_fmt", "yuv420p"])
 
     cmd.extend([
         "-c:a", "aac",
@@ -1174,9 +1211,13 @@ def render_clip(
                     "-vf", f"trim=start={pre_fine:.3f}:duration={duration:.3f},setpts=PTS-STARTPTS",
                     "-af", f"atrim=start={pre_fine:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0",
                     "-avoid_negative_ts", "make_zero",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac", str(pretrim_path)
                 ]
-                trimmed = subprocess.run(trim_cmd, capture_output=True, timeout=120)
+                trimmed = _run_encoded_ffmpeg(
+                    lambda enc: [*trim_cmd, *enc, "-c:a", "aac", str(pretrim_path)],
+                    crf=18,
+                    preset="ultrafast",
+                    timeout=120,
+                )
                 used_pretrim = trimmed.returncode == 0 and pretrim_path.exists() and pretrim_path.stat().st_size > 1024
                 input_for_framing = str(pretrim_path) if used_pretrim else str(video_path)
                 subtitle_path = _build_synced_subtitles(
@@ -1247,12 +1288,16 @@ def render_clip(
                 # Newly framed disabled-path footage already has its ASS captions.
                 if subtitle_path and not clip.get("framed_has_subtitles"):
                     escaped = str(subtitle_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-                    burned = subprocess.run([
-                        FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
-                        "-i", str(framed_path), "-vf", f"ass='{escaped}'",
-                        "-c:v", "libx264", "-preset", "fast", "-crf", str(FFMPEG_CQ),
-                        "-c:a", "copy", str(output_path),
-                    ], capture_output=True, timeout=240)
+                    burned = _run_encoded_ffmpeg(
+                        lambda enc: [
+                            FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+                            "-i", str(framed_path), "-vf", f"ass='{escaped}'",
+                            *enc, "-c:a", "copy", str(output_path),
+                        ],
+                        crf=int(FFMPEG_CQ),
+                        preset="fast",
+                        timeout=240,
+                    )
                     if burned.returncode != 0:
                         shutil.copyfile(framed_path, output_path)
                 else:

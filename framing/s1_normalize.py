@@ -168,30 +168,37 @@ def normalize_media(
     ]
 
     preset = os.getenv("FRAMING_FFMPEG_PRESET", os.getenv("FFMPEG_PRESET", "veryfast")).strip() or "veryfast"
-    ffmpeg_cmd = [
+    from framing import s9_render
+    encoder_args = list(s9_render._get_h264_encoder_args(bins["ffmpeg"], crf=18, preset=preset))
+    software_args = ["-c:v", "libx264", "-preset", preset, "-crf", "18", "-pix_fmt", "yuv420p"]
+    base_cmd = [
         bins["ffmpeg"], "-y",
         "-i", str(clip_path),
         "-vf", ",".join(vf_filters),
         "-r", target_fps_str,
         "-fps_mode", "cfr",
-        "-c:v", "libx264",
-        "-preset", preset,
-        "-crf", "18",
-        "-pix_fmt", "yuv420p",
     ]
+    tail_args: list[str] = []
 
     if has_audio:
-        ffmpeg_cmd.extend(["-af", "aresample=async=1:first_pts=0", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"])
+        tail_args.extend(["-af", "aresample=async=1:first_pts=0", "-c:a", "aac", "-b:a", "160k", "-ar", "48000"])
     else:
-        ffmpeg_cmd.extend(["-an"])
+        tail_args.extend(["-an"])
 
-    ffmpeg_cmd.extend(["-movflags", "+faststart", str(norm_video_path)])
+    tail_args.extend(["-movflags", "+faststart", str(norm_video_path)])
 
+    ffmpeg_cmd = [*base_cmd, *encoder_args, *tail_args]
     res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
     if res_norm.returncode and "Unrecognized option 'fps_mode'" in res_norm.stderr:
         # Ubuntu 22.04 GPU VMs ship FFmpeg 4.4.
         ffmpeg_cmd[ffmpeg_cmd.index("-fps_mode")] = "-vsync"
         res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
+    if res_norm.returncode and encoder_args != software_args:
+        s9_render._BEST_H264_ENCODER = "libx264"
+        sw_cmd = [*base_cmd, *software_args, *tail_args]
+        if "-vsync" in ffmpeg_cmd and "-fps_mode" in sw_cmd:
+            sw_cmd[sw_cmd.index("-fps_mode")] = "-vsync"
+        res_norm = subprocess.run(sw_cmd, capture_output=True, text=True, timeout=360)
     if res_norm.returncode != 0:
         raise RuntimeError(f"FFmpeg normalization failed: {res_norm.stderr}")
 

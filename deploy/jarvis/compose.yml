@@ -4,6 +4,7 @@ services:
     environment:
       JL_RENDER_ENABLED: "1"
       JL_CONTROL_DIR: /control
+      JL_FALLBACK_RENDER_HOST: "${JL_FALLBACK_RENDER_HOST:-relativ-gpu-fallback}"
     volumes:
       - /srv/relativ/jarvis/control:/control
       - /srv/relativ/jarvis/ssh:/home/relativ/.ssh:ro

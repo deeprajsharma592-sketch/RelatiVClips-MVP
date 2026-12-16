@@ -514,6 +514,8 @@ class DirectorModelGateway:
         # and Anthropic models that still accept it.
         if not (config.provider == "anthropic" and config.model.startswith("claude-haiku-5-5")):
             payload["temperature"] = float(config.temperature if temperature is None else temperature)
+        elif config.provider == "anthropic":
+            payload["thinking"] = {"type": "disabled"}
 
         if config.provider == "anthropic":
             system_text, rendered = _anthropic_messages(messages, system)

@@ -34,7 +34,13 @@ def role():
     return value
 
 
+def _is_admin(user) -> bool:
+    return bool(getattr(user, "is_admin", False) or is_admin_email(getattr(user, "email", "") or ""))
+
+
 def pool_for(user):
+    if _is_admin(user):
+        return "premium"
     if (user.polar_subscription_status or "").lower() in {"ended", "revoked", "canceled", "expired"}:
         return "free"
     return "premium" if normalize_plan_key(effective_plan_tier(user)) else "free"

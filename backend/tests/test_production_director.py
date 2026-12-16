@@ -137,3 +137,39 @@ def test_to_v2_base_snaps_off_grid_duration_and_layout_tail():
     assert promoted["layout_segments"][0]["t1"] == 47.5
     parsed = parse_edit_document(promoted)
     assert parsed.duration == 47.5
+
+
+def test_anthropic_haiku_disables_default_thinking_in_chain_and_director(monkeypatch):
+    from backend.llm import chain
+    from backend.pipeline.creative_director import DirectorModelConfig, DirectorModelGateway
+
+    gw = DirectorModelGateway(DirectorModelConfig(provider="anthropic", model="claude-haiku-5-5", api_key="k"))
+    payload = gw.build_payload([{"role": "user", "content": "hi"}])
+    assert payload.get("thinking") == {"type": "disabled"}
+    assert "temperature" not in payload
+
+    captured = []
+    class _Resp:
+        status_code = 200
+        text = ""
+        def json(self):
+            return {
+                "content": [{"type": "text", "text": '{"clips": []}'}],
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            }
+    class _Client:
+        def __init__(self, **kw): pass
+        def __enter__(self): return self
+        def __exit__(self, *_): return False
+        def post(self, url, json, headers):
+            captured.append(json)
+            return _Resp()
+
+    monkeypatch.setattr("backend.utils.config.ANTHROPIC_API_KEY", "test-key", raising=False)
+    monkeypatch.setattr("backend.llm.chain._httpx_client", lambda **kw: _Client(), raising=False)
+    import httpx
+    monkeypatch.setattr(httpx, "Client", _Client)
+    fn = chain._build_claude_callable()
+    if fn is not None:
+        assert fn("hello") == '{"clips": []}'
+        assert captured and captured[0].get("thinking") == {"type": "disabled"}

@@ -624,3 +624,12 @@ async def test_progressive_checked_settlement_validates_persisted_clip_model(mon
     assert row.error == "Copyright check unavailable. Please retry later."
     assert deleted == [bad_clip]
     assert settled[-1]["output_clips"] == 0 and settled[-1]["failed"] is True
+
+
+@pytest.mark.parametrize("user", [
+    SimpleNamespace(plan_tier="free", polar_subscription_status="none", is_admin=True, email="founder@example.com"),
+    SimpleNamespace(plan_tier="free", polar_subscription_status="ended", is_admin=False, email="deeprajsharma@relativclips.com"),
+    SimpleNamespace(plan_tier="free", polar_subscription_status="none", is_admin=False, email="deeprajsharma592@gmail.com"),
+])
+def test_admin_routes_to_premium_even_on_free_plan(user):
+    assert dispatch.pool_for(user) == "premium"

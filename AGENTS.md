@@ -214,7 +214,10 @@ Notes:
   (default); `1` is legacy.
 - **JarvisLabs Economy:** The Azure premium YouTube pilot runs until 19 December
   2026 at 08:00 UTC or earlier budget exhaustion. Use the Jarvis overlay for
-  worker updates and preserve the retirement timer. See `docs/JARVIS-RENDER.md`
+  worker updates and preserve the retirement timer. When JarvisLabs L4 has no
+  capacity or is exhausted and `JL_FALLBACK_RENDER_HOST` is set, Azure
+  premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
+  to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
   for the ₹250 pilot, 45-second pause, fallback and rollback instructions.
 - **Workers:** `backend/worker.py` claims one leased job at a time and keeps
   rendering in a killable process group. Premium/free worker hosts are split in

@@ -14,6 +14,16 @@ import time
 log = logging.getLogger(__name__)
 
 
+def _unavailable_or_stale(root: Path) -> bool:
+    if (root / "exhausted").exists() or (root / "unavailable").exists():
+        return True
+    hb = root / "heartbeat"
+    stale_after = int(os.getenv("JL_HEARTBEAT_STALE_SECONDS", "60"))
+    if hb.exists() and time.time() - hb.stat().st_mtime > stale_after:
+        return True
+    return False
+
+
 def acquire():
     """Opt in only on a worker sharing the controller's local filesystem."""
     if os.getenv("JL_RENDER_ENABLED") != "1":
@@ -22,7 +32,7 @@ def acquire():
         import fcntl
         root = Path(os.environ["JL_CONTROL_DIR"])
         stale_after = int(os.getenv("JL_HEARTBEAT_STALE_SECONDS", "60"))
-        if time.time() - (root / "heartbeat").stat().st_mtime > stale_after or (root / "exhausted").exists():
+        if time.time() - (root / "heartbeat").stat().st_mtime > stale_after or _unavailable_or_stale(root):
             return None
         lease = (root / "jobs").open("a")
         fcntl.flock(lease, fcntl.LOCK_SH)
@@ -76,10 +86,27 @@ def _slot(root, timeout=None):
                     slot = None
                 if slot is not None:
                     break
-            if time.monotonic() >= deadline or (root / "exhausted").exists():
+            if time.monotonic() >= deadline or _unavailable_or_stale(root):
                 raise TimeoutError("GPU unavailable")
             time.sleep(0.25)
     with slot, timed("gpu_transfer_render"):
+        yield
+
+
+def _fallback_host() -> str:
+    return os.getenv("JL_FALLBACK_RENDER_HOST", "").strip()
+
+
+@contextmanager
+def _fallback_slot():
+    import fcntl
+    from .pipeline_metrics import timed
+    from ..utils.config import TEMP_DIR
+
+    root = Path(os.getenv("JL_CONTROL_DIR") or TEMP_DIR)
+    lock_path = root / "fallback-gpu.lock"
+    with lock_path.open("a") as lock, timed("gpu_transfer_render"):
+        fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
 
@@ -88,10 +115,16 @@ def _remote(lease, **kwargs):
         return _transfer(**kwargs)
 
 
-def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback=None):
+def _fallback_remote(ssh_host: str, **kwargs):
+    with _fallback_slot():
+        return _transfer(ssh_host=ssh_host, **kwargs)
+
+
+def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback=None, ssh_host: str = "relativ-gpu"):
     from ..utils.config import OUTPUTS_DIR
+    is_fallback = ssh_host != "relativ-gpu"
     if progress_callback:
-        progress_callback("Rendering on JarvisLabs")
+        progress_callback("Rendering on LOQ GPU" if is_fallback else "Rendering on JarvisLabs")
     payload = dict(clip=clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
     with tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as response:
         request.write(json.dumps(payload, allow_nan=False).encode() + b"\n")
@@ -99,7 +132,7 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
             shutil.copyfileobj(src, request)
         request.seek(0)
         command = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
-                   "-oConnectTimeout=5", "relativ-gpu", "render"]
+                   "-oConnectTimeout=5", ssh_host, "render"]
         attempts = 6
         for attempt in range(attempts):
             request.seek(0)
@@ -113,7 +146,8 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
         response.seek(0)
         header = json.loads(response.readline(8 * 1024 * 1024))
         if "render_ms" in header:
-            log.info("JarvisLabs task=%s clip=%s render_ms=%s", task_id, clip_index, header["render_ms"])
+            label = "LOQ GPU fallback" if is_fallback else "JarvisLabs"
+            log.info("%s task=%s clip=%s render_ms=%s", label, task_id, clip_index, header["render_ms"])
         out = header["result"]
         ident = out["clip_id"]
         if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
@@ -135,19 +169,31 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
 
 
 def renderer_for(lease, local):
-    if lease is None:
+    fallback_host = _fallback_host()
+    if lease is None and not fallback_host:
         return local
 
     def render(**kwargs):
         if eligible(kwargs["clip"]):
-            try:
-                return _remote(lease, **kwargs)
-            except Exception as exc:
-                log.warning(
-                    "GPU render unavailable (%s: %s), retrying locally",
-                    type(exc).__name__,
-                    str(exc)[:200],
-                )
+            if lease is not None:
+                try:
+                    return _remote(lease, **kwargs)
+                except Exception as exc:
+                    log.warning(
+                        "JarvisLabs GPU render unavailable (%s: %s), falling back",
+                        type(exc).__name__,
+                        str(exc)[:200],
+                    )
+            if fallback_host:
+                try:
+                    return _fallback_remote(fallback_host, **kwargs)
+                except Exception as exc:
+                    log.warning(
+                        "Fallback GPU render unavailable (%s: %s), retrying locally",
+                        type(exc).__name__,
+                        str(exc)[:200],
+                    )
+        return local(**kwargs)
         return local(**kwargs)
     return render
 

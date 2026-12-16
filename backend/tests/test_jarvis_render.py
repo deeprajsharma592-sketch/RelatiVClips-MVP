@@ -404,3 +404,125 @@ def test_acquire_tolerates_longer_resume_heartbeat_window(monkeypatch, tmp_path)
 
     os.utime(hb, (now - 90, now - 90))
     assert gpu.acquire() is None
+
+
+def test_zero_free_devices_marks_unavailable_without_resume_or_spent(tmp_path):
+    from types import SimpleNamespace
+    class ZeroCapacityAPI:
+        def __init__(self):
+            self.events = []
+            self.status = "Paused"
+            self.machine_id = 42
+            self.name = "pilot"
+            self.template = "vm"
+            self.gpu_type = "L4"
+            self.num_gpus = 1
+            self.region = "india-noida-01"
+
+        def currency(self):
+            return "INR"
+
+        def balance(self):
+            return SimpleNamespace(grants=10040)
+
+        def gpu_availability(self):
+            return [SimpleNamespace(gpu_type="L4", region="india-noida-01", workload_type="vm", price_per_hour=41.31, num_free_devices=0)]
+
+        def get(self, _):
+            return self
+
+        def resume(self, _):
+            self.events.append("resume")
+            raise AssertionError("resume should not be called with 0 free devices")
+
+    api = ZeroCapacityAPI()
+    (tmp_path / "jobs").touch()
+    import fcntl
+    from backend.services.jarvis_compute import LaunchBudget
+    lease = (tmp_path / "jobs").open("a")
+    fcntl.flock(lease, fcntl.LOCK_SH)
+    try:
+        controller = Controller(tmp_path, api, 42, 500, budget=LaunchBudget(api))
+        controller.tick(1)
+        assert not (tmp_path / "exhausted").exists()
+        assert (tmp_path / "unavailable").exists()
+        assert controller.state["spent"] == 0
+        assert controller.state["started"] is None
+    finally:
+        lease.close()
+
+
+def test_failed_resume_while_paused_with_budget_does_not_burn_spent_and_backs_off(tmp_path):
+    from types import SimpleNamespace
+    class CapacityErrorAPI:
+        def __init__(self):
+            self.resume_calls = 0
+            self.status = "Paused"
+            self.machine_id = 42
+            self.name = "pilot"
+            self.template = "vm"
+            self.gpu_type = "L4"
+            self.num_gpus = 1
+            self.region = "india-noida-01"
+
+        def currency(self):
+            return "INR"
+
+        def balance(self):
+            return SimpleNamespace(grants=10040)
+
+        def gpu_availability(self):
+            return [SimpleNamespace(gpu_type="L4", region="india-noida-01", workload_type="vm", price_per_hour=41.31, num_free_devices=1)]
+
+        def get(self, _):
+            return self
+
+        def list(self):
+            return [self]
+
+        def resume(self, _):
+            self.resume_calls += 1
+            raise RuntimeError("APIError: insufficient capacity")
+
+    api = CapacityErrorAPI()
+    (tmp_path / "jobs").touch()
+    import fcntl
+    from backend.services.jarvis_compute import LaunchBudget
+    lease = (tmp_path / "jobs").open("a")
+    fcntl.flock(lease, fcntl.LOCK_SH)
+    try:
+        controller = Controller(tmp_path, api, 42, 500, budget=LaunchBudget(api))
+        with pytest.raises(RuntimeError, match="APIError"):
+            controller.tick(10)
+        assert api.resume_calls == 1
+        assert controller.state["started"] is None
+        assert controller.state["spent"] == 0
+        assert (tmp_path / "unavailable").exists()
+        controller.tick(25)  # within 45s backoff -> should not retry resume
+        assert api.resume_calls == 1
+        assert controller.state["spent"] == 0
+    finally:
+        lease.close()
+
+
+def test_unavailable_fails_slot_immediately_and_routes_to_loq_fallback(monkeypatch, tmp_path):
+    (tmp_path / "heartbeat").touch()
+    (tmp_path / "unavailable").touch()
+    monkeypatch.setenv("JL_RENDER_ENABLED", "1")
+    monkeypatch.setenv("JL_CONTROL_DIR", str(tmp_path))
+    monkeypatch.setenv("JL_FALLBACK_RENDER_HOST", "relativ-gpu-fallback")
+    assert gpu.acquire() is None
+
+    calls = []
+    monkeypatch.setattr(gpu, "_transfer", lambda **kw: calls.append(kw.get("ssh_host")) or {"clip_id": "fb"})
+    render = gpu.renderer_for(None, lambda **kw: {"local": True})
+    result = render(video_path="in.mp4", clip={"start": 0, "end": 10}, clip_index=1, video_id="v", task_id="t")
+    assert result == {"clip_id": "fb"}
+    assert calls == ["relativ-gpu-fallback"]
+
+    # Also fail fast inside _slot without sleeping 60s when unavailable marker appears.
+    started = gpu.time.monotonic()
+    with pytest.raises(TimeoutError):
+        with gpu._slot(tmp_path, timeout=60):
+            pass
+    assert gpu.time.monotonic() - started < 1.0

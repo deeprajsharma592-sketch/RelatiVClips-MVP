@@ -78,7 +78,6 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
 
     blur_max_pct = _env_float("RENDER_BLUR_FALLBACK_MAX_PCT", 40.0)
     faces_min_inside_pct = _env_float("RENDER_FACES_MIN_INSIDE_PCT", 60.0)
-
     status = str(metrics.get("status") or "").lower()
     layout_decision = qa.get("layout_decision") if isinstance(qa.get("layout_decision"), dict) else {}
     layout_mode = str(layout_decision.get("mode") or "").lower()
@@ -89,13 +88,19 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
     except (TypeError, ValueError):
         m10_pct = None
 
-    # Legitimate full-frame fit/blur layouts (face-free footage, crowd scenes, or
-    # clips whose blur frames are only un-faced B-roll per M10 & status=pass)
-    # must not be falsely flagged as collapsed framing or discarded on retry.
+    # Legitimate full-frame fit/blur layouts (face-free footage, crowd scenes,
+    # conversation fallbacks for group/no_face/overlapping_pair, or clips whose
+    # blur frames are only un-faced B-roll per M10 & status=pass) must not be
+    # falsely flagged as collapsed framing or discarded on retry.
     explicit_fit = (
         layout_mode == "fit"
         and status in {"pass", "review"}
         and ((not has_faces and faces == 0) or (faces >= 3 and "crowd" in layout_reason))
+    )
+    necessary_blur = (
+        layout_mode == "conversation"
+        and status != "fail"
+        and any(tok in layout_reason for tok in ("no_face", "overlapping_pair", "crowd", "corner_reaction_center", "group"))
     )
     justified_broll = (
         status == "pass"
@@ -103,7 +108,7 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
         and m10_pct < blur_max_pct
         and (faces < 2 or m10_pct < 20.0)
     )
-    fallback_for_check = 0.0 if explicit_fit else (m10_pct if justified_broll else fallback_pct)
+    fallback_for_check = 0.0 if (explicit_fit or necessary_blur) else (m10_pct if justified_broll else fallback_pct)
 
     if status == "fail":
         issues.append("Framing QA failed")
@@ -223,6 +228,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
             if progress_callback:
                 progress_callback(f"Render check skipped ({type(exc).__name__})")
         if integrity is not None and not integrity.ok:
+            log.warning("Critic task=%s clip=%s attempt=%s integrity failed: %s", task_id, clip_index, attempt, integrity.summary())
             previous_reframe = None
             log.warning(
                 "task=%s clip=%s integrity check failed (attempt %s/%s): %s",
@@ -265,7 +271,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
             # Reject the unresolved defect without encoding the same layout again.
             correction = (clip.get("start"), clip.get("end"), hard.reframe_params, hard.reasons)
             if correction == previous_reframe:
-                log.warning("task=%s clip=%s dropped after identical failed reframe", task_id, clip_index)
+                log.warning("task=%s clip=%s dropped after identical failed reframe: %s", task_id, clip_index, hard.reasons)
                 if progress_callback:
                     progress_callback("Framing is still wrong after the same correction — not publishing this clip.")
                 return None
@@ -294,18 +300,40 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         history.append(decision.to_dict())
         report = {**decision.to_dict(), "history": history, "rerenders": attempt}
         if decision.action == "reject":
+            reason = decision.reasons[0] if decision.reasons else "visual review failed"
+            log.warning("Critic task=%s clip=%s rejected by vision review: %s", task_id, clip_index, reason)
             if progress_callback:
-                reason = decision.reasons[0] if decision.reasons else "visual review failed"
                 progress_callback(f"Visual review rejected this clip ({reason}) — not publishing it.")
             return None
         if decision.action == "approve":
             return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
                     "start": clip["start"], "end": clip["end"]}
+        if decision.action == "reframe":
+            reframe_updates = {
+                k: v for k, v in decision.reframe_params.items()
+                if k in {"layout_mode", "context_position", "drop_secondary_track"}
+            }
+            current_mode = (out.get("framing_qa") or {}).get("layout_decision", {}).get("mode") or clip.get("layout_mode")
+            is_noop_reframe = bool(reframe_updates) and all(
+                (current_mode if k == "layout_mode" else clip.get(k)) == v
+                for k, v in reframe_updates.items()
+            )
+            if is_noop_reframe:
+                log.info("Critic task=%s clip=%s attempt=%s vision reframe unchanged (%s); keeping verified render", task_id, clip_index, attempt, reframe_updates)
+                return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
+                        "start": clip["start"], "end": clip["end"]}
+        reason = (decision.reasons or decision.visual_issues or [decision.action])[0]
+        log.warning("Critic task=%s clip=%s attempt=%s vision action=%s: %s", task_id, clip_index, attempt, decision.action, reason)
         if progress_callback:
-            reason = (decision.reasons or decision.visual_issues or [decision.action])[0]
             progress_callback(f"Visual review: {reason} — fixing this clip and re-rendering")
         if attempt >= loops:
-            # Never publish an unresolved safety defect or a known broken story.
+            # Hard defects (integrity / deterministic_qa / reject / invalid re_cut)
+            # are already blocked above; publish verified render on advisory polish exhausted.
+            if decision.action in {"reframe", "re_edit"} and decision.score >= 30:
+                log.warning("Critic task=%s clip=%s exhausted loops (%s) after verified integrity+QA; keeping clip", task_id, clip_index, loops)
+                return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
+                        "start": clip["start"], "end": clip["end"]}
+            log.warning("Critic task=%s clip=%s exhausted loops (%s) with action=%s; dropping clip", task_id, clip_index, loops, decision.action)
             return None
         if decision.action == "reframe":
             clip.update({k: v for k, v in decision.reframe_params.items() if k in {

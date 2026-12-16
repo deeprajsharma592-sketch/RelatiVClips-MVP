@@ -42,6 +42,43 @@ def _remux_portrait(path: Path, target: Path, ffmpeg: str) -> bool:
         return False
 
 
+def _encoder_args(ffmpeg: str, *, force_software: bool = False) -> list[str]:
+    if not force_software:
+        try:
+            from framing import s9_render
+            args = list(s9_render._get_h264_encoder_args(ffmpeg, crf=17, preset="veryfast"))
+            if args and len(args) > 1 and args[1] == "libx264":
+                return [*args[:2], "-threads", "3", *args[2:]]
+            return args
+        except Exception:
+            pass
+    return ["-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p"]
+
+
+def _run_sized_encode(ffmpeg: str, path: Path, graph: str, target: Path) -> subprocess.CompletedProcess:
+    cmd = [
+        ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+        "-filter_complex", graph, "-map", "[out]", "-map", "0:a?",
+        *_encoder_args(ffmpeg),
+        "-c:a", "copy", "-movflags", "+faststart", str(target),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if result.returncode and "h264_nvenc" in cmd:
+        try:
+            from framing import s9_render
+            s9_render._BEST_H264_ENCODER = "libx264"
+        except Exception:
+            pass
+        fallback = [
+            ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+            "-filter_complex", graph, "-map", "[out]", "-map", "0:a?",
+            *_encoder_args(ffmpeg, force_software=True),
+            "-c:a", "copy", "-movflags", "+faststart", str(target),
+        ]
+        result = subprocess.run(fallback, capture_output=True, text=True, timeout=600)
+    return result
+
+
 def fit_output(path: Path, ratio: str, ffmpeg: str) -> None:
     width, height = OUTPUT_SIZES[ratio]
     if ratio == "9:16":
@@ -64,13 +101,7 @@ def fit_output(path: Path, ratio: str, ffmpeg: str) -> None:
                 remux.replace(path)
                 return
         target = Path(tmp) / "sized.mp4"
-        result = subprocess.run(
-            [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
-             "-filter_complex", graph, "-map", "[out]", "-map", "0:a?",
-             "-c:v", "libx264", "-threads", "3", "-preset", "veryfast", "-crf", "17",
-             "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(target)],
-            capture_output=True, text=True, timeout=600,
-        )
+        result = _run_sized_encode(ffmpeg, path, graph, target)
         if result.returncode or not target.exists() or not target.stat().st_size:
             raise RuntimeError(f"Could not export {ratio}: {result.stderr[-500:]}")
         target.replace(path)
