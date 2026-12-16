@@ -23,7 +23,8 @@ from .s4_speech import attribute_speech_pipeline
 from .s5_turns import compute_turns
 from .layout_engine import build_edit_document, build_edit_segments
 from .layout_policy import shot_context
-from .crop_planner import box_inside
+from .crop_planner import box_inside, clip_to_frame
+from . import vision as _vision
 from .layout_policy import analyze_visual_context, choose_layout
 from .s8_zoom import (
     validate_impact_words,
@@ -399,9 +400,11 @@ def run_pipeline(
             _cx, _cy, _cw, _ch = (float(v) for v in (pf.get("crop") or [0, 0, src_w, src_h]))
             # plan_frames/s9_render use the legacy [x1, y1, x2, y2] crop format.
             crop = [_cx, _cy, _cx + _cw, _cy + _ch]
+            contains_face = bool(pf.get("contains_face", True))
+            contains_margin = bool(pf.get("contains_margin", True))
             zoom_scale = compute_frame_zoom_scale(t, zoom_events)
             if zoom_scale > 1.0001 and face_box:
-                zoomed, _zoom_unsafe = apply_zoom_to_crop(
+                zoomed, zoom_unsafe = apply_zoom_to_crop(
                     crop=crop,
                     zoom_scale=zoom_scale,
                     face_box=face_box,
@@ -411,12 +414,16 @@ def run_pipeline(
                     min_source_height_frac=min_source_h_frac,
                 )
                 # Only keep the punch-in when it still contains the full face and
-                # stays 9:16 (the edit document is the geometry source of truth).
+                # does not violate safe margin when the base crop satisfied it.
                 zoomed_xywh = [zoomed[0], zoomed[1], zoomed[2] - zoomed[0], zoomed[3] - zoomed[1]]
-                if not box_inside(zoomed_xywh, face_box):
+                vis_face = clip_to_frame(face_box, src_w, src_h)
+                zoom_margin_ok = box_inside(zoomed_xywh, vis_face, safe_margin_frac)
+                if zoom_unsafe or not box_inside(zoomed_xywh, vis_face, 0.0) or (contains_margin and not zoom_margin_ok):
                     zoom_scale = 1.0
                 else:
                     crop = zoomed
+                    contains_face = True
+                    contains_margin = zoom_margin_ok
             plan_frames.append({
                 "frame_idx": f_idx,
                 "t": round(t, 6),
@@ -425,8 +432,8 @@ def run_pipeline(
                 "crop": [round(float(v), 3) for v in crop],
                 "speaker": active_speaker,
                 "is_unsafe": False,
-                "contains_face": bool(pf.get("contains_face", True)),
-                "contains_face_margin": bool(pf.get("contains_margin", True)),
+                "contains_face": contains_face,
+                "contains_face_margin": contains_margin,
                 "face_valid": bool(pf.get("face_fully_visible", True)),
                 "face_present": bool(pf.get("face_present", bool(face_box))),
                 "is_content_crop": bool(pf.get("is_content_crop", item.get("is_content_crop", False))),
@@ -511,18 +518,32 @@ def run_pipeline(
             })
 
         else:
+            fit_faces = []
+            for trk in tracks:
+                box = _vision.track_box_at(trk, t)
+                if box is not None:
+                    fit_faces.append([round(float(v), 2) for v in box[:4]])
+            content_box = item.get("content_box")
+            fit_contains = True
+            if content_box and fit_faces:
+                fit_contains = all(
+                    box_inside(content_box, clip_to_frame(fb, src_w, src_h), 0.0)
+                    for fb in fit_faces
+                )
             plan_frames.append({
                 "frame_idx": f_idx,
                 "t": round(t, 6),
                 "state": "FIT_BLUR",
                 "layout_type": "blur_fit",
-                "content_box": item.get("content_box"),
+                "fit_reason": seg.reason if seg else "blur_fit",
+                "content_box": content_box,
                 "speaker": active_speaker,
-                "faces": [],
+                "faces": fit_faces,
                 "is_unsafe": False,
-                "contains_face": True,
-                "contains_face_margin": True,
+                "contains_face": fit_contains,
+                "contains_face_margin": fit_contains,
                 "face_valid": True,
+                "face_present": bool(fit_faces),
                 "zoom_scale": 1.0,
             })
 
@@ -645,6 +666,7 @@ def run_pipeline(
         actual = "fit"
     qa_artifact["layout_decision"] = {
         **asdict(layout_decision), "mode": actual,
+        "requested_mode": layout_mode,
         "reason": ", ".join(sorted({s["reason"] for s in layout_segments})),
     }
     qa_artifact["diarized_frames"] = speech_data.get("diarized_frames", 0)

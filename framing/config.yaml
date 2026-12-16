@@ -60,6 +60,8 @@ layout:
   tight_blur_crop_enabled: true # crop tighter around active center box in blur_fit fallbacks
   facecam_stack_enabled: true
   max_grid_faces: 9
+  group_fit_min_faces: 5 # 5+ face grids degrade to full-frame fit if forehead/safe margin cannot hold
+  group_max_margin_violation_pct: 5.0
   facecam_max_area_frac: 0.08 # corner facecam panel threshold (132px inset in 640x360 ~= 3.2%)
   facecam_max_speed_frac: 0.05 # a facecam overlay is static: <= 5% of frame width per second
 

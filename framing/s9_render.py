@@ -422,6 +422,10 @@ def _render_video_attempt(
                 or (state == "SINGLE" and not plan.get("faces") and not plan.get("is_content_crop"))
             ):
                 state = "FIT_BLUR"
+                plan["state"] = "FIT_BLUR"
+                plan["layout_type"] = "blur_fit"
+                plan["contains_face"] = True
+                plan["contains_face_margin"] = True
             fallback_style = config.get("fallback", {}).get("style", "blur_fit")
             if state == "FIT_BLUR":
                 final_frame = render_fit_blur_frame(
@@ -500,6 +504,10 @@ def _render_video_attempt(
                 if overlap_blocked and face_iou < 0.60:
                     # Two different people briefly moved together. Preserve both.
                     plan["state"] = "FIT_BLUR"
+                    plan["layout_type"] = "blur_fit"
+                    plan["fit_reason"] = "overlapping_pair"
+                    plan["contains_face"] = True
+                    plan["contains_face_margin"] = True
                     plan["stack_collapsed_reason"] = "overlapping_pair"
                     final_frame = render_fit_blur_frame(frame_for_render, target_w, target_h)
                 elif duplicate_panel:
@@ -508,13 +516,31 @@ def _render_video_attempt(
                         "crop_overlap_exceeded" if overlap_blocked and not (face_iou >= 0.60) else "same_face_same_window"
                     )
                     plan["state"] = "SINGLE"
+                    plan["layout_type"] = "single_face"
+                    # Re-project b1 (9:8 stack panel) to a valid 9:16 portrait crop
+                    # centered on the subject so collapsing never stretches the image.
+                    target_aspect = target_w / float(max(1, target_h))
+                    sc_h = min(float(src_h), max(float(b1[3]), float(b1[2]) / target_aspect))
+                    sc_w = sc_h * target_aspect
+                    if sc_w > src_w:
+                        sc_w = float(src_w)
+                        sc_h = sc_w / target_aspect
+                    cx = max(sc_w / 2.0, min(float(src_w) - sc_w / 2.0, float(b1[0]) + float(b1[2]) / 2.0))
+                    cy = max(sc_h / 2.0, min(float(src_h) - sc_h / 2.0, float(b1[1]) + float(b1[3]) / 2.0))
+                    sx1, sy1 = cx - sc_w / 2.0, cy - sc_h / 2.0
                     # keep the legacy list format [x1, y1, x2, y2] for downstream
-                    plan["crop"] = [b1[0], b1[1], b1[0] + b1[2], b1[1] + b1[3]]
+                    plan["crop"] = [sx1, sy1, sx1 + sc_w, sy1 + sc_h]
                     plan["faces"] = [panels[0]["face_box"]] if panels and panels[0].get("face_box") else []
+                    if plan["faces"]:
+                        from .crop_planner import box_inside, clip_to_frame
+                        vis = clip_to_frame(plan["faces"][0], src_w, src_h)
+                        safe_m = float((config.get("camera") or {}).get("safe_margin_frac", 0.05))
+                        plan["contains_face"] = bool(box_inside([sx1, sy1, sc_w, sc_h], vis, 0.0))
+                        plan["contains_face_margin"] = bool(box_inside([sx1, sy1, sc_w, sc_h], vis, safe_m))
                     # Collapse to single panel (portrait) to avoid duplicate person or overlapping center crop!
                     final_frame = warp_crop_affine(
                         frame_for_render,
-                        b1[0], b1[1], b1[2], b1[3],
+                        sx1, sy1, sc_w, sc_h,
                         target_w, target_h
                     )
                 else:

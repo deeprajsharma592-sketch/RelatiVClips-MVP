@@ -57,6 +57,17 @@ def compute_crop_jitter_m6(plan_frames: List[Dict[str, Any]], fps: float) -> flo
     return float(np.percentile(acc_mags, 90))
 
 
+INTENTIONAL_FIT_REASONS = {
+    "explicit_fit",
+    "group_fit",
+    "crowd",
+    "unsafe_grid",
+    "overlapping_pair",
+    "corner_reaction_center",
+    "no_face",
+}
+
+
 def compute_m1_face_margin(
     plan_frames: List[Dict[str, Any]],
     safe_margin_frac: float = 0.05
@@ -64,10 +75,11 @@ def compute_m1_face_margin(
     """
     Computes Metric M1: Active speaker face fully inside panel with margin.
 
-    Uses the planner's own frame-accurate audit flags (``contains_face_margin``)
-    when present, so a frame that the renderer later replaced with blur_fit can
-    no longer "disappear" from the metric. Falls back to the geometric check for
-    older plans.
+    When ``safe_margin_frac <= 0`` this measures hard face containment
+    (``contains_face`` — actual clipping). When ``safe_margin_frac > 0`` it
+    measures margin containment (``contains_face_margin``).
+    Full-frame ``FIT_BLUR`` frames without a tighter ``content_box`` show the
+    entire source canvas intact and do not clip faces.
 
     Target >= 97% of frames where a face exists and is fully visible.
     """
@@ -77,13 +89,30 @@ def compute_m1_face_margin(
     for f in plan_frames:
         state = f.get("state")
         faces = f.get("faces", [])
+        if state == "FIT_BLUR":
+            cb = f.get("content_box")
+            if not cb:
+                # Full-frame fit shows the entire landscape frame with blurred
+                # vertical padding — zero face clipping by construction.
+                if faces and f.get("face_present", True) and f.get("face_valid", True):
+                    valid_frames += 1
+                    in_margin_frames += 1
+                continue
+            if not faces or f.get("face_present") is False or f.get("face_valid", True) is False:
+                continue
+            valid_frames += 1
+            flag = f.get("contains_face", True) if safe_margin_frac <= 0.0 else f.get("contains_face_margin", True)
+            if flag:
+                in_margin_frames += 1
+            continue
         if f.get("layout_type") in {"single_face", "stack_2", "stack_n", "facecam_stack"}:
             if f.get("face_present") is False:
                 continue  # nothing detected in this frame; nothing to audit
             if f.get("face_valid", True) is False:
                 continue
             valid_frames += 1
-            if f.get("contains_face_margin", True):
+            flag = f.get("contains_face", True) if safe_margin_frac <= 0.0 else f.get("contains_face_margin", True)
+            if flag:
                 in_margin_frames += 1
             continue
         if not faces:
@@ -133,25 +162,106 @@ def compute_m1_face_margin(
     return (in_margin_frames / valid_frames) * 100.0
 
 
+def compute_forehead_clipped_pct(plan_frames: List[Dict[str, Any]]) -> float:
+    """Percentage of valid face frames where any tracked face top edge sits above its crop."""
+    valid_frames = 0
+    clipped_frames = 0
+    eps = 1e-3
+
+    for f in plan_frames:
+        state = f.get("state")
+        if f.get("face_present") is False or f.get("face_valid", True) is False:
+            continue
+        if state == "FIT_BLUR":
+            cb = f.get("content_box")
+            faces = f.get("faces") or []
+            if not faces:
+                continue
+            valid_frames += 1
+            if cb and len(cb) >= 4:
+                cy1 = float(cb[1])
+                if any(float(face[1]) < cy1 - eps for face in faces if face and len(face) >= 4):
+                    clipped_frames += 1
+            continue
+        if state in {"SINGLE", "CONTEXT_STACK"} and f.get("crop") and f.get("faces"):
+            c = f["crop"]
+            cy1 = float(c["y1"]) if isinstance(c, dict) else float(c[1])
+            face = f["faces"][0]
+            if face and len(face) >= 4:
+                valid_frames += 1
+                if float(face[1]) < cy1 - eps:
+                    clipped_frames += 1
+        elif state == "STACK" and f.get("panels"):
+            panel_pairs = []
+            for p in f["panels"]:
+                c = p.get("crop")
+                pf = p.get("face_box")
+                if c and pf and len(pf) >= 4:
+                    cy1 = float(c["y1"]) if isinstance(c, dict) else float(c[1])
+                    panel_pairs.append((cy1, float(pf[1])))
+            if panel_pairs:
+                valid_frames += 1
+                if any(fy1 < cy1 - eps for cy1, fy1 in panel_pairs):
+                    clipped_frames += 1
+
+    if valid_frames == 0:
+        return 0.0
+    return (clipped_frames / valid_frames) * 100.0
+
+
+def compute_simultaneous_face_stats(
+    tracks: List[Dict[str, Any]],
+    fps: float,
+    total_frames: int,
+) -> Dict[str, Any]:
+    """Count simultaneous distinct faces across sampled timestamps."""
+    if not tracks or total_frames <= 0:
+        return {"max_simultaneous_faces": 0, "avg_simultaneous_faces": 0.0, "group_frame_pct": 0.0}
+    step = max(1, int(round(max(1.0, fps) / 4.0)))
+    tol = 0.5 / max(1.0, min(8.0, fps)) + 0.05
+    counts: List[int] = []
+    for f_idx in range(0, total_frames, step):
+        t = f_idx / max(1.0, fps)
+        present_ids = set()
+        for trk in tracks:
+            if float(trk.get("start_s", 0.0)) - tol <= t <= float(trk.get("end_s", 0.0)) + tol:
+                samples = trk.get("samples") or []
+                if any(not s.get("bridge") and abs(float(s.get("t", 0.0)) - t) <= tol for s in samples):
+                    present_ids.add(trk.get("identity_id", trk.get("track_id")))
+        counts.append(len(present_ids))
+    if not counts:
+        return {"max_simultaneous_faces": 0, "avg_simultaneous_faces": 0.0, "group_frame_pct": 0.0}
+    faced = [c for c in counts if c > 0]
+    group_frames = sum(1 for c in counts if c >= 3)
+    return {
+        "max_simultaneous_faces": max(counts),
+        "avg_simultaneous_faces": round(sum(faced) / len(faced), 2) if faced else 0.0,
+        "group_frame_pct": round((group_frames / len(counts)) * 100.0, 2),
+    }
+
+
 def compute_crop_containment(plan_frames: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Frame-accurate audit: is the full face box inside the planned crop?
 
-    Counts every frame the planner put a face in a cropped layout, including
-    frames a renderer might later blur. Frames where the face is partly outside
-    the *source* (``face_valid`` False) are excluded: no crop can fix that.
+    Counts every frame the planner put a face in a cropped layout, excluding
+    frames rendered as full-frame ``FIT_BLUR``. Frames where the face is partly
+    outside the *source* (``face_valid`` False) are excluded: no crop can fix that.
     """
     audited = 0
     contained = 0
     source_cut = 0
     violations: List[Dict[str, Any]] = []
     for f in plan_frames:
+        if f.get("state") == "FIT_BLUR":
+            continue
         if f.get("layout_type") not in {"single_face", "stack_2", "stack_n", "facecam_stack"}:
             continue
         if f.get("face_present") is False:
             continue
-        audited += 1
         if f.get("face_valid", True) is False:
             source_cut += 1
+            continue
+        audited += 1
         ok = bool(f.get("contains_face", True))
         if ok:
             contained += 1
@@ -168,19 +278,37 @@ def compute_crop_containment(plan_frames: List[Dict[str, Any]]) -> Dict[str, Any
 def compute_m10_unnecessary_fallback(
     plan_frames: List[Dict[str, Any]],
     tracks: List[Dict[str, Any]],
-    fps: float
+    fps: float,
+    layout_segments: Optional[List[Dict[str, Any]]] = None,
 ) -> float:
     """
     Computes Metric M10: Fallback frames where faces actually exist at most 3%.
+    Intentional/group-safe fit segments (``explicit_fit``, ``group_fit``,
+    ``crowd``, ``unsafe_grid``, ``overlapping_pair``, ``corner_reaction_center``)
+    are excluded so deliberate full-frame fit is not flagged as unnecessary.
     """
     fallback_frames = [f for f in plan_frames if f.get("state") == "FIT_BLUR"]
     if not fallback_frames:
         return 0.0
 
+    def _is_intentional(frame: Dict[str, Any]) -> bool:
+        reason = str(frame.get("fit_reason") or "").strip().lower()
+        if reason in INTENTIONAL_FIT_REASONS:
+            return True
+        if layout_segments:
+            t = float(frame.get("t", 0.0))
+            for seg in layout_segments:
+                if float(seg.get("t_start", 0.0)) - 1e-4 <= t <= float(seg.get("t_end", 0.0)) + 1e-4:
+                    if str(seg.get("reason") or "").strip().lower() in INTENTIONAL_FIT_REASONS:
+                        return True
+        return False
+
     total_fallback = len(fallback_frames)
     fallback_with_faces = 0
 
     for f in fallback_frames:
+        if _is_intentional(f):
+            continue
         t = f.get("t", 0.0)
         # Check if any track had an active face at time t
         has_active_face = False
@@ -302,11 +430,28 @@ def generate_qa_report(
     metric_m9_pass = (zoom_switch_violations == 0 and zoom_spacing_violations == 0)
 
     # Metric M10: Unnecessary fallback frames (< 3%)
-    m10_pct = compute_m10_unnecessary_fallback(plan_frames, tracks, fps)
+    m10_pct = compute_m10_unnecessary_fallback(plan_frames, tracks, fps, layout_segments=layout_segments)
+    sim_face_stats = compute_simultaneous_face_stats(tracks, fps, len(plan_frames))
+    forehead_clipped_pct = compute_forehead_clipped_pct(plan_frames)
+    face_clipped_pct = max(100.0 - compute_m1_face_margin(plan_frames, 0.0), forehead_clipped_pct)
+    layout_counts: Dict[str, int] = {}
+    for p in plan_frames:
+        st = str(p.get("state") or "UNKNOWN")
+        layout_counts[st] = layout_counts.get(st, 0) + 1
+    layout_distribution = {
+        k: round((v / total_frames) * 100.0, 2) for k, v in sorted(layout_counts.items())
+    }
+    fit_reasons = {
+        str(s.get("reason") or "").strip().lower()
+        for s in layout_segments
+        if s.get("state") == "FIT_BLUR" or s.get("layout_type") == "blur_fit"
+    }
+    intentional_fit_only = bool(fit_reasons) and fit_reasons.issubset(INTENTIONAL_FIT_REASONS)
 
     # Overall Status:
     # fail: sync broken, crash, or a clip *with faces* falls back over 40% of the
-    #       time (a genuinely face-free clip is blur_fit by design, not a failure)
+    #       time unnecessarily (a genuinely face-free clip or explicit/group-safe
+    #       fit is blur_fit by design, not a failure)
     # review: switches per min over cap (>14), short states, unexplained render
     #         flips, or M9 failed
     # pass: otherwise
@@ -319,9 +464,9 @@ def generate_qa_report(
     # turn a legitimately face-free clip into a "failure".
     sustained_face = longest_face_s >= max(1.5, min_hold_s)
     single_subject = has_detected_faces and sustained_face and len(identities) <= 1
-    # A single known subject blurred for >40% of a clip is a real failure.
-    # A crowd (3+ faces, no clear speaker) legitimately uses blur_fit.
-    if (not m7_pass) or (single_subject and fallback_pct > 40.0):
+    # A single known subject blurred unnecessarily for >40% of a clip is a real
+    # failure. A crowd or explicit/group-safe fit legitimately uses blur_fit.
+    if (not m7_pass) or (single_subject and fallback_pct > 40.0 and not intentional_fit_only):
         status = "fail"
     elif (
         (switches_per_min > 14.0)
@@ -340,12 +485,18 @@ def generate_qa_report(
         # without re-detecting anything: who was on screen, for how long, and
         # how much of the clip fell back to the shrunk-video/blurred-filler look.
         "faces_detected": len(identities),
+        "max_simultaneous_faces": sim_face_stats["max_simultaneous_faces"],
+        "avg_simultaneous_faces": sim_face_stats["avg_simultaneous_faces"],
+        "group_frame_pct": sim_face_stats["group_frame_pct"],
         "has_detected_faces": has_detected_faces,
         "sustained_face_s": round(longest_face_s, 2),
         "panel_similarity_ssim": max((f["panel_similarity_ssim"] for f in plan_frames if "panel_similarity_ssim" in f), default=None),
         "twin_panel_detected": any(f.get("twin_panel_detected", False) for f in plan_frames),
         "stack_collapsed_reason": sorted({f["stack_collapsed_reason"] for f in plan_frames if f.get("stack_collapsed_reason")}),
-        "face_clipped_pct": round(100.0 - compute_m1_face_margin(plan_frames, 0.0), 2),
+        "face_clipped_pct": round(face_clipped_pct, 2),
+        "forehead_clipped_pct": round(forehead_clipped_pct, 2),
+        "face_margin_miss_pct": round(100.0 - m1_pct, 2),
+        "layout_distribution": layout_distribution,
         "clip_duration_s": round(duration_s, 3),
         "total_source_frames": total_source_frames,
         "frames_rendered": frames_rendered,
