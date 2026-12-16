@@ -42,6 +42,12 @@ import { createCalendarCache } from "@/lib/calendarCache";
 import CalendarView from "@/components/dashboard/CalendarView";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import AuthExportModal from "@/components/AuthExportModal";
+import YouTubePublishDialog from "@/components/dashboard/YouTubePublishDialog";
+import {
+  armStudioUpload,
+  finishStudioUpload,
+  type StudioYouTubeUploadCandidate,
+} from "@/lib/studioAutoUpload";
 import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
@@ -217,6 +223,8 @@ function DashboardContent() {
   }, [homeBatch]);
 
   const [jobNotice, setJobNotice] = useState<string | null>(null);
+  const [uploadNotice, setUploadNotice] = useState("");
+  const [pendingYouTubeConfirms, setPendingYouTubeConfirms] = useState<StudioYouTubeUploadCandidate[]>([]);
   const [isCancelling, setIsCancelling] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(taskIdParam || null);
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
@@ -489,6 +497,15 @@ function DashboardContent() {
             setGenerationError(null);
             setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
             setGenerationProgress(100);
+            if (owner) {
+              void finishStudioUpload(
+                owner,
+                tid,
+                status.clips.map((c) => c.clip_id || ""),
+                setUploadNotice,
+                (items) => setPendingYouTubeConfirms((prev) => [...prev, ...items]),
+              );
+            }
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100, owner);
             const batch = { taskId: tid, expiresAt: Date.now() + HOME_DURATION };
             setHomeBatch(batch);
@@ -607,6 +624,7 @@ function DashboardContent() {
           });
           if (!isMounted) return;
           if (init.taskId) {
+            if (owner) armStudioUpload(owner, init.taskId, copyrightCheck);
             startPolling(init.taskId);
           } else {
             setTimeout(() => {
@@ -909,6 +927,11 @@ function DashboardContent() {
               <div><span className="font-semibold">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
             </div>
           )}
+          {uploadNotice && (
+            <p role="status" className="mx-auto max-w-[1120px] rounded-lg border border-black/10 bg-white px-4 py-3 text-sm">
+              {uploadNotice}
+            </p>
+          )}
           {jobNotice && (
             <div role="status" className="mx-auto flex max-w-[1120px] items-center justify-between gap-3 rounded-xl border border-[#2546D8]/20 bg-[#EEF1FD]/70 px-4 py-3 text-xs font-medium text-[#141519]">
               <span>{jobNotice}</span>
@@ -938,6 +961,7 @@ function DashboardContent() {
                 activeJobUrl={activeJobUrl}
                 onUpdateActiveConfig={(config) => void handleUpdateActiveConfig(config)}
                 onStartProcess={(tid) => {
+                  if (owner) armStudioUpload(owner, tid);
                   router.push(`/dashboard?taskId=${tid}`);
                 }}
                 onSubmitUrl={(u, config) => {
@@ -1260,6 +1284,26 @@ function DashboardContent() {
         onRequestDownload={(c) => handleRequestDownload(c)}
         onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
       />
+
+      {pendingYouTubeConfirms[0] && (
+        <YouTubePublishDialog
+          key={pendingYouTubeConfirms[0].clipId}
+          clip={{
+            id: pendingYouTubeConfirms[0].clipId,
+            title: pendingYouTubeConfirms[0].title,
+            videoUrl: pendingYouTubeConfirms[0].videoUrl,
+            description: pendingYouTubeConfirms[0].description,
+            hashtags: pendingYouTubeConfirms[0].hashtags,
+            thumb: pendingYouTubeConfirms[0].thumb,
+          }}
+          channel={pendingYouTubeConfirms[0].channel}
+          initialVisibility={pendingYouTubeConfirms[0].visibility}
+          onClose={() => setPendingYouTubeConfirms((prev) => prev.slice(1))}
+          onQueued={(post) => {
+            calendar.updatePosts((posts) => [post, ...posts.filter((item) => item.id !== post.id)]);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -7,6 +7,7 @@ const ACTIVE_JOB_PREFIX = "relativ:active-job:";
 const EDIT_EXPORT_PREFIX = "relativ:edit-export:";
 const COPIED_FORMAT_PREFIX = "relativ:copied-format:";
 const PUBLISH_CLIP_PREFIX = "relativ:publish-clip:";
+const YOUTUBE_UPLOAD_PREFIX = "relativ:youtube-upload:";
 
 function removeKeysWithPrefix(store: Storage | undefined, prefix: string): void {
   if (!store) return;
@@ -59,6 +60,8 @@ export function clearUserClientStorage(options?: { onlyUserId?: string | null })
     clearAllStoredProjects(onlyUserId);
     try {
       window.localStorage.removeItem(`${ACTIVE_JOB_PREFIX}${onlyUserId}`);
+      window.localStorage.removeItem(`${YOUTUBE_UPLOAD_PREFIX}${onlyUserId}`);
+      window.localStorage.removeItem(`${YOUTUBE_UPLOAD_PREFIX}${onlyUserId}:pending`);
     } catch {}
     try {
       window.sessionStorage.removeItem(`${PUBLISH_CLIP_PREFIX}${onlyUserId}`);
@@ -68,6 +71,7 @@ export function clearUserClientStorage(options?: { onlyUserId?: string | null })
 
   clearAllStoredProjects();
   removeKeysWithPrefix(window.localStorage, ACTIVE_JOB_PREFIX);
+  removeKeysWithPrefix(window.localStorage, YOUTUBE_UPLOAD_PREFIX);
   removeKeysWithPrefix(window.sessionStorage, PUBLISH_CLIP_PREFIX);
   try {
     window.localStorage.removeItem(LAST_USER_KEY);

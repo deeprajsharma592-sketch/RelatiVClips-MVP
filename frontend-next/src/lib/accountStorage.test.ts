@@ -118,6 +118,7 @@ describe("cross-account client storage isolation", () => {
     localStore.setItem(activeJobStorageKey("user-a")!, JSON.stringify({ taskId: "task-a-1" }));
     localStore.setItem("relativ:active-job", JSON.stringify({ taskId: "legacy-job" }));
     localStore.setItem("relativ:edit-export:clip-a-1", JSON.stringify({ status: "done" }));
+    localStore.setItem("relativ:youtube-upload:user-a", JSON.stringify({ visibility: "private" }));
     sessionStore.setItem("relativ:copied-format:clip-a-1", JSON.stringify({ ok: true }));
     sessionStore.setItem("relativ:publish-clip:user-a", "clip-a-1");
     enqueuePreference({ clip_id: "clip-a-1", kind: "layer_toggle", target: "captions", enabled: true });
@@ -129,6 +130,7 @@ describe("cross-account client storage isolation", () => {
     expect(localStore.getItem(activeJobStorageKey("user-a")!)).toBeNull();
     expect(localStore.getItem("relativ:active-job")).toBeNull();
     expect(localStore.getItem("relativ:edit-export:clip-a-1")).toBeNull();
+    expect(localStore.getItem("relativ:youtube-upload:user-a")).toBeNull();
     expect(sessionStore.getItem("relativ:copied-format:clip-a-1")).toBeNull();
     expect(sessionStore.getItem("relativ:publish-clip:user-a")).toBeNull();
     expect(readPreferenceQueue()).toEqual([]);

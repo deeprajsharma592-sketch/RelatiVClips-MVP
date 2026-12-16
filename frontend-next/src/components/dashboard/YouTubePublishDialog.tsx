@@ -38,19 +38,21 @@ const VISIBILITY_COPY: Record<YouTubeVisibility, string> = {
 export default function YouTubePublishDialog({
   clip,
   channel,
+  initialVisibility = "private",
   onClose,
   onQueued,
   onCopyUpdated,
 }: {
   clip: YouTubePublishClip;
   channel: ConnectedAccount;
+  initialVisibility?: YouTubeVisibility;
   onClose: () => void;
   onQueued: (post: ScheduledPost) => void;
   onCopyUpdated?: (clipId: string, copy: { description: string; hashtags: string }) => void;
 }) {
   const [title, setTitle] = useState(clip.title || "");
   const [description, setDescription] = useState(clip.description || "");
-  const [visibility, setVisibility] = useState<YouTubeVisibility>("private");
+  const [visibility, setVisibility] = useState<YouTubeVisibility>(initialVisibility);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [queued, setQueued] = useState<ScheduledPost | null>(null);
