@@ -1324,13 +1324,18 @@ def _run_moment_pipeline(
     }
 
     final_clips: List[Dict] = []
+    # Spare moments held back for the renderer. If a selected clip is dropped
+    # (segment download, integrity check or critic), the render loop replaces it
+    # with the next-best reserve so the requested count is still delivered.
+    reserve_clips: List[Dict] = []
+    backfill_reserves = max(0, min(3, engine_config.env_int("RENDER_BACKFILL_RESERVES", 2)))
     used_reserve = False
     if picks:
         for p in picks:
             idx = int(p.get("moment_index", 0)) - 1
             if 0 <= idx < len(filtered_candidates):
                 p = {**story_metadata(filtered_candidates[idx]), **p}
-            if len(final_clips) >= target_clip_count:
+            if len(final_clips) >= target_clip_count and len(reserve_clips) >= backfill_reserves:
                 break
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
@@ -1368,9 +1373,9 @@ def _run_moment_pipeline(
             computed_score = int(round(raw_score * 100)) if raw_score <= 1.0 else int(round(raw_score))
             computed_score = min(100, max(0, computed_score))
 
-            if is_reserve:
+            if is_reserve and len(final_clips) < target_clip_count:
                 used_reserve = True
-            final_clips.append({
+            clip_dict = {
                 "start": round(clip_start, 2),
                 "end": round(clip_end, 2),
                 "duration_s": clip_dur,
@@ -1403,7 +1408,90 @@ def _run_moment_pipeline(
                 "callbacks": p.get("callbacks", []),
                 "heat_score": p.get("heat_score", 0.5),
                 "rubric_ver": p.get("rubric_ver", "sauce-v2"),
+            }
+            if len(final_clips) < target_clip_count:
+                final_clips.append(clip_dict)
+            elif len(reserve_clips) < backfill_reserves:
+                clip_dict["backfill_reserve"] = True
+                reserve_clips.append(clip_dict)
+    # The director usually returns exactly `target` stories, so top up the
+    # render reserves from the next-best checked candidates. A reserve is only
+    # rendered if a chosen clip is dropped, never delivered alongside a full set.
+    if len(reserve_clips) < backfill_reserves and filtered_candidates:
+        from ..utils.social_copy import clean_clip_title as _clean_reserve_title
+        _reserve_segs = (info.get("transcript") or {}).get("segments") or []
+        covered = [
+            (float(c.get("start", 0)), float(c.get("end", 0)))
+            for c in (final_clips + reserve_clips)
+        ]
+        for cand in sorted(
+            filtered_candidates,
+            key=lambda c: float(c.get("score", 0) or 0),
+            reverse=True,
+        ):
+            if len(reserve_clips) >= backfill_reserves:
+                break
+            cs = float(cand.get("start", 0) or 0)
+            ce = float(cand.get("end", 0) or 0)
+            if ce - cs < 10.0 or ce - cs > 180.0:
+                continue
+            if any(
+                (min(ce, e) - max(cs, st)) > 0.20 * min(ce - cs, e - st)
+                for st, e in covered
+                if e > st
+            ):
+                continue
+            matching_seg = max(
+                (
+                    seg for seg in segments
+                    if min(ce, float(seg.get("source_end", -1)))
+                    > max(cs, float(seg.get("source_start", -1)))
+                ),
+                key=lambda seg: min(ce, float(seg.get("source_end", ce)))
+                - max(cs, float(seg.get("source_start", cs))),
+                default=None,
+            )
+            snippet = str(cand.get("snippet") or cand.get("text") or "").strip()
+            raw = float(cand.get("score", 0) or 0)
+            reserve_clips.append({
+                "start": round(cs, 2),
+                "end": round(ce, 2),
+                "duration_s": round(ce - cs, 2),
+                "fits_shorts": bool(ce - cs <= 180.0),
+                "fits_reels_ideal": bool(ce - cs <= 90.0),
+                "source_start": matching_seg.get("source_start") if matching_seg else round(cs, 2),
+                "source_end": matching_seg.get("source_end") if matching_seg else round(ce, 2),
+                "audio_path": matching_seg.get("audio_path") if matching_seg else None,
+                "transcript": {"segments": [seg for seg in _reserve_segs
+                                            if float(seg.get("end", 0)) >= cs
+                                            and float(seg.get("start", 0)) <= ce]} or None,
+                "viral_title": _clean_reserve_title(
+                    "", hook=snippet, description="", reason="", fallback=snippet,
+                ),
+                "caption": snippet[:140],
+                "description": snippet[:280],
+                "hashtags": "",
+                "reason": "Reserve moment for render backfill",
+                "signal_type": str(cand.get("signal_type") or "narrative"),
+                "llm_provider": provider_used or "fallback",
+                "confidence": 0.0,
+                "score": min(100, max(0, int(round(raw * 100 if raw <= 1.0 else raw)))),
+                "hook_score": 0,
+                "story_score": 0,
+                "verified": False,
+                "is_experiment": False,
+                "best_effort": True,
+                "backfill_reserve": True,
+                "hook_type": "none",
+                "broad_angle": "none",
+                "arc_type": "story",
+                "hook_text": "",
+                "payoff_text": "",
+                "callbacks": [],
+                "heat_score": 0.5,
+                "rubric_ver": "sauce-v2",
             })
+            covered.append((cs, ce))
     if used_reserve:
         _bridge(
             "taste",
@@ -1629,9 +1717,10 @@ def _run_moment_pipeline(
                 if seg_path.exists():
                     save_segment_cache(url, cand["start"], cand["end"], seg_path)
 
-    def _process_clip(i: int, clip: dict) -> Optional[Dict]:
+    def _process_clip(i: int, clip: dict, *, fetch: bool = True) -> Optional[Dict]:
         try:
-            if downloads:
+            # Backfill reserves have no prefetch future; download them inline.
+            if fetch and downloads and i < len(downloads):
                 downloads[i].result()
             else:
                 _download_clip(clip)
@@ -1846,6 +1935,44 @@ def _run_moment_pipeline(
             _bridge("render", f"Render deadline reached — keeping {len(rendered_by_rank)} completed clip(s)")
             if not rendered_by_rank:
                 raise RuntimeError("All clip render tasks timed out")
+
+        # Backfill: replace a dropped clip with the next-best reserve moment so
+        # the requested count is still delivered. Bounded so a bad source never
+        # extends a job indefinitely.
+        if (
+            engine_config.env_bool("RENDER_BACKFILL_ENABLED", True)
+            and len(rendered_by_rank) < target_clip_count
+            and reserve_clips
+        ):
+            failed_ranks = [r for r in range(target_clip_count) if r not in rendered_by_rank]
+            deadline = time.monotonic() + float(os.getenv("RENDER_BACKFILL_TIMEOUT_SECONDS", "300"))
+            for rank, reserve in zip(failed_ranks, reserve_clips):
+                if time.monotonic() > deadline:
+                    _bridge("render", "Backfill deadline reached — keeping completed clips.")
+                    break
+                _bridge("render", f"Clip {rank + 1} was dropped — trying the next best moment...", step=6)
+                try:
+                    out = _process_clip(rank, reserve, fetch=False)
+                except Exception as e:
+                    _bridge("render", f"  backfill clip {rank+1} crashed: {e}")
+                    continue
+                if not out:
+                    _bridge("render", f"  backfill clip {rank+1} could not be rendered")
+                    continue
+                rendered_by_rank[rank] = out
+                if on_clip is not None:
+                    on_clip(rank, _public_clip(out, info or {}, task_id, rank))
+                ordered = [rendered_by_rank[k] for k in sorted(rendered_by_rank)]
+                task_store.set_partial_clips(
+                    task_id,
+                    [_public_clip(c, info or {}, task_id, idx) for idx, c in enumerate(ordered)],
+                    target_clip_count,
+                )
+                _bridge(
+                    "render",
+                    f"Backfilled clip {rank + 1} — {len(rendered_by_rank)} of {target_clip_count} requested ready",
+                    step=6,
+                )
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
         if prefetch:
