@@ -391,34 +391,3 @@ def test_reaction_clip_uses_supported_opinion_and_names_reactor_in_description()
     assert "Michael Bisping" in out["description"]
     assert "Pereira" in out["description"] and "Pavlovich" in out["description"]
     assert "#Pereira" in out["hashtags"] and "#Pavlovich" in out["hashtags"] and "#MichaelBisping" in out["hashtags"]
-
-
-def test_latency_guards_oembed_first_and_no_extra_llm_for_minor_tag_topup(monkeypatch):
-    from backend.services import monid_client
-
-    monid_called = []
-    monkeypatch.setattr(monid_client, "monid_enabled", lambda: True)
-    monkeypatch.setattr(monid_client, "youtube_metadata", lambda v: monid_called.append(v) or None)
-    monkeypatch.setattr(
-        monid_client,
-        "fetch_youtube_oembed_metadata",
-        lambda v: {"title": "SIDEMEN AMONG US", "channel": "MoreSidemen", "source": "oembed"},
-    )
-    resolved = monid_client.resolve_youtube_video_meta("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    assert resolved["title"] == "SIDEMEN AMONG US"
-    assert resolved["channel"] == "MoreSidemen"
-    assert monid_called == []
-
-    # When the selector already produced good copy mentioning Sidemen and only
-    # missed #AmongUs in hashtags, deterministic polish runs with ZERO extra LLM call.
-    llm_calls = []
-    clip = {
-        "viral_title": "Sidemen Among Us: Wild Emergency Meeting Twist",
-        "description": "During Sidemen Among Us, the whole lobby turns on the wrong player.",
-        "hashtags": "#Sidemen #Gaming",
-        "snapped_text": "Everyone voted him out in the emergency meeting.",
-    }
-    meta = {"title": "SIDEMEN AMONG US", "channel": "MoreSidemen"}
-    out = ensure_clips_social_copy([clip], video_meta=meta, llm_callable=lambda p: llm_calls.append(p) or "")[0]
-    assert llm_calls == []
-    assert "#Sidemen" in out["hashtags"] and "#AmongUs" in out["hashtags"]

@@ -186,7 +186,7 @@ def fetch_youtube_oembed_metadata(video: str) -> Optional[dict]:
         resp = httpx.get(
             "https://www.youtube.com/oembed",
             params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
-            timeout=2.5,
+            timeout=4.0,
             follow_redirects=True,
         )
         if resp.status_code != 200:
@@ -207,29 +207,17 @@ def fetch_youtube_oembed_metadata(video: str) -> Optional[dict]:
         return None
 
 
-def resolve_youtube_video_meta(video: str, *, need_duration: bool = False) -> dict:
-    """Best-effort title/channel/duration lookup, preferring fast YouTube oEmbed first.
-
-    Only hits Monid when duration is needed or oEmbed could not supply both title
-    and channel, avoiding Monid's 30s timeout/retry path on routine jobs.
-    """
+def resolve_youtube_video_meta(video: str) -> dict:
+    """Best-effort title/channel/duration/description lookup (Monid -> YouTube oEmbed)."""
     meta: dict[str, Any] = {}
-    if not need_duration:
-        oembed = fetch_youtube_oembed_metadata(video)
-        if isinstance(oembed, dict):
-            meta.update({k: v for k, v in oembed.items() if v})
-        if meta.get("title") and meta.get("channel"):
-            return meta
     if monid_enabled():
         try:
             monid = youtube_metadata(video)
             if isinstance(monid, dict):
-                for k, v in monid.items():
-                    if v and not meta.get(k):
-                        meta[k] = v
+                meta.update({k: v for k, v in monid.items() if v})
         except Exception:
             pass
-    if need_duration and (not meta.get("title") or not meta.get("channel")):
+    if not meta.get("title") or not meta.get("channel"):
         oembed = fetch_youtube_oembed_metadata(video)
         if isinstance(oembed, dict):
             if not meta.get("title") and oembed.get("title"):
