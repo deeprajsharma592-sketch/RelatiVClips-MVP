@@ -683,3 +683,25 @@ def test_darkened_vignetted_fit_blur_and_ffmpeg_fast_path_gate(tmp_path):
         fake_mp4, pure_fit, cfg, debug_overlay=True, progress_cb=None, total_frames=30, target_w=1080, target_h=1920
     ) is False
 
+
+def test_four_person_call_grid_does_not_duplicate_faces_in_scene_panel():
+    """2x2 webcam call (4 corner-quadrant speakers, no reaction inset) -> clean stack_n group, no scene panel."""
+    tracks = [
+        _group_track(1, 360, 120, 130, 150, duration_s=3.0),   # top-left
+        _group_track(2, 1380, 120, 130, 150, duration_s=3.0),  # top-right
+        _group_track(3, 360, 680, 130, 150, duration_s=3.0),   # bottom-left
+        _group_track(4, 1380, 680, 130, 150, duration_s=3.0),  # bottom-right
+    ]
+    shots = [{"shot_id": 0, "start_s": 0.0, "end_s": 3.0}]
+    plan = build_edit_segments(
+        tracks, shots, 1920, 1080, 30.0, load_config(),
+        content_hints={"by_shot": {0: {"mode": "auto", "analyze_hosts": True}}},
+    )
+    seg = edit_json_segments(plan["planned"])[0]
+    assert seg["type"] == "stack_n"
+    assert len(seg["crops"]) == 4
+    # Must NOT attach a duplicate full-frame scene panel on top of the 4-person grid
+    assert "scene" not in seg
+    assert plan["planned"][0]["segment"].reason == "group"
+
+

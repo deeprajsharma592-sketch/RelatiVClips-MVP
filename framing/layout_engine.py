@@ -275,6 +275,19 @@ def _classify(
             if _median_area(distinct[0]) < 0.10 * src_w * src_h or hint.get("mode") == "context":
                 hosts = [int(distinct[0]["track_id"])]
         if hosts and len(hosts) <= limit:
+            # If every face in a 3+ person shot was classified as a corner host
+            # and there is no explicit context/reaction hint or central inset,
+            # this is a multi-person webcam call (e.g. 2x2 Discord/Zoom grid) —
+            # render the grid directly instead of duplicating all faces in a
+            # scene panel on top of the same grid.
+            if (
+                len(hosts) >= 3
+                and len(hosts) == len(distinct)
+                and not hint.get("context")
+                and not has_embedded_portrait
+                and not has_center_box
+            ):
+                return "stack_n", hosts, "group"
             return ("facecam_stack" if len(hosts) == 1 else "stack_n"), hosts, "screen_and_hosts"
         if hint.get("context") and len(distinct) >= 2:
             if len(distinct) <= limit:
