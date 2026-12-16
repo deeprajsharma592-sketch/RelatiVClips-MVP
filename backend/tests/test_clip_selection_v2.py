@@ -305,3 +305,47 @@ def test_recovery_failure_keeps_original_and_never_retries():
     picks = [{'moment_index': 1}]
     assert recover_omitted_candidates(picks, [{}, {}], 2, fail, lambda _: [], '') == picks
     assert len(calls) == 1
+
+
+def test_recover_complete_setup_and_payoff_without_filler():
+    from backend.segmentation.recovery import recover_story_boundaries
+    from backend.segmentation.units import NarrativeUnit
+    from backend.segmentation.refinement import refine_clip_candidate
+
+    units = [
+        NarrativeUnit(0, 0, 6, "The school hired a new coach last year."),
+        NarrativeUnit(1, 6, 38, "He was determined to improve the whole team's results because"),
+        NarrativeUnit(2, 38, 45, "winning the district finals meant keeping their funding."),
+        NarrativeUnit(3, 45, 50, "A different story follows."),
+    ]
+    pick = dict(start=6, end=38, chosen=False, confidence=.2, moment_index=1)
+    assert refine_clip_candidate(pick, units)[0] is None
+    result = recover_story_boundaries([pick, pick], units, duration=50)
+    assert len(result) == 1
+    assert (result[0]["start"], result[0]["end"]) == (0, 45)
+    assert result[0]["check_pass"]["verdict"] == "pass"
+    assert result[0]["chosen"] is False
+    assert pick["start"] == 6
+    assert not recover_story_boundaries([pick], units, window=(6, 50))
+    assert not recover_story_boundaries([pick], units, duration=38)
+    assert not recover_story_boundaries([pick], units, max_duration=40)
+    assert not recover_story_boundaries([dict(pick, chosen=True)], units)
+    assert not recover_story_boundaries([], units)
+    assert not recover_story_boundaries([pick], [])
+    units[0].end = 2
+    assert not recover_story_boundaries([pick], units)
+
+
+def test_recovery_keeps_exact_payoff_and_checks_word_density():
+    from backend.segmentation.recovery import recover_story_boundaries
+    from backend.segmentation.units import NarrativeUnit
+    units = [
+        NarrativeUnit(0, 3000, 3009, "The race started at dawn on the edge of the city."),
+        NarrativeUnit(1, 3009, 3033, "A local runner broke the world record."),
+        NarrativeUnit(2, 3033, 3041, "Next we turn to a different race."),
+    ]
+    pick = dict(start=3009, end=3033, payoff_text="broke the world record", confidence=.9)
+    result = recover_story_boundaries([pick], units, window=(3000, 3041))
+    assert [(p["start"], p["end"]) for p in result] == [(3000, 3033)]
+    units[0].text = "Okay."
+    assert not recover_story_boundaries([pick], units)

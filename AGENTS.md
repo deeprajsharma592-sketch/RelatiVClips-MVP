@@ -183,6 +183,9 @@ Notes:
   `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
 - **Copyright check:** Off by default for YouTube jobs. When enabled, review uncertain clips, cap their measured exports at 59 seconds and hold automatic uploads. Lower risk never guarantees clearance. Deploy the schema and all workers before enabling the API. Docker attempts to install YAMNet and holds checked clips for review if the model is unavailable. Other workers use `backend/.venv/bin/python -m backend.rights_setup`. See [setup and reference library](docs/COPYRIGHT-CHECK.md) for `YAMNET_PATH` and `RIGHTS_REFERENCE_FILE`.
 - **YouTube clip count:** The dashboard sends 1–4 clips. For multi-clip requests, keep adjacent stories separate during ranking. Overlap and quality checks still apply.
+  If no assessed story survives, try nearby transcript boundaries once without
+  another model call. Keep recovered clips inside the source window and copyright
+  budget, then run the usual checks. Deploy this change to rendering workers.
 - **LOQ downloads:** The free worker uses the isolated yt-dlp and EJS pair in
   `.runtime/ytdlp-20261212` with Node 22. See `docs/AZURE-CANDIDATE-E2E-STATUS.md`.
   Refresh dashboard credits on terminal status to show refunds and partial settlements.

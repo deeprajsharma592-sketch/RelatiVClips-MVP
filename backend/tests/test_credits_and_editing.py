@@ -628,8 +628,8 @@ async def test_run_youtube_pipeline_async_stamps_clip_flags_and_bypasses_non_pol
 
 
 @pytest.mark.parametrize("enable_editing", [True, False])
-@pytest.mark.parametrize("checked", [False, True])
-def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, tmp_path, enable_editing, checked):
+@pytest.mark.parametrize("checked,repair", [(False, False), (True, False), (True, True)])
+def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, tmp_path, enable_editing, checked, repair):
     from backend.pipeline import rights_media
     from unittest.mock import Mock
     preview = Mock(return_value={"title": "Test talk", "channel_id": "channel", "video_id": "abcdefghijk"})
@@ -663,8 +663,20 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
             "anthropic_direct_haiku_5_5",
         ),
     )
-    monkeypatch.setattr(seg_mod, "refine_clip_candidate", lambda p, _nu: (p, None))
-    monkeypatch.setattr(seg_mod, "run_clip_check_pass", lambda cand, _nu, llm_callable=None: (True, cand))
+    if repair:
+        from backend.segmentation.units import NarrativeUnit
+        units = []
+        for i, start in enumerate((10, 60)):
+            units.extend([
+                NarrativeUnit(2*i, start - 4, start, "A new coach joined the team."),
+                NarrativeUnit(2*i+1, start, start + 35,
+                              "He was ready to help the players improve their passing and win the league."),
+            ])
+        monkeypatch.setattr(seg_mod, "build_narrative_units", lambda _: units)
+        monkeypatch.setattr(rights_media, "duration", lambda path: 39.0)
+    else:
+        monkeypatch.setattr(seg_mod, "refine_clip_candidate", lambda p, _nu: (p, None))
+        monkeypatch.setattr(seg_mod, "run_clip_check_pass", lambda cand, _nu, llm_callable=None: (True, cand))
     monkeypatch.setattr(cache_mod, "get_cached_segment", lambda *_a, **_kw: fake_video)
 
     seen_flags = []
@@ -700,6 +712,10 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
         },
     }
 
+    if repair:
+        info["transcript"]["segments"] = [
+            {"start": u.start, "end": u.end, "text": u.text} for u in units
+        ]
     result = youtube_router._run_moment_pipeline(
         url="https://youtu.be/abcdefghijk",
         task_id=f"task-flag-{enable_editing}",
@@ -715,6 +731,8 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
         creative_options=options,
     )
 
+    if repair:
+        assert sorted(c["start"] for c in result["clips"]) == [6, 56]
     assert len(result["clips"]) == 2
     assert seen_flags == [(enable_editing, enable_editing), (enable_editing, enable_editing)]
     assert preview.call_count == int(checked)

@@ -143,3 +143,13 @@ Keep both standalone downloader scripts identical.
 - Processing times are estimates. The worker estimate uses the selected duration
   when available, completed uploads to storage and observed pace excluding queue time.
   Compare the same source, range, clip count and settings when measuring performance.
+
+## YouTube story recovery
+
+When all assessed stories fail selection, the worker tries nearby transcript
+boundaries once before returning NO_COMPLETE_STORIES. It considers up to three
+extra units within 15 seconds on either side, prioritizes the shortest valid
+repair, and reruns duration, content and overlap checks without a model request.
+Copyright-enabled repairs must fit the export budget and still undergo rights
+review. Look for "Boundary recovery" in selection progress. No assessment or
+no usable transcript means no inferred clip. Roll out to all rendering workers.

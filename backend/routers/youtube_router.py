@@ -1293,6 +1293,21 @@ def _run_moment_pipeline(
                     issues = checked.get("check_pass", {}).get("issues", [])
                     _bridge("taste", f"Check pass dropped candidate: issues={issues}")
 
+            if ordered_picks and not any(
+                (c.get("chosen") is False or c.get("verified") or float(c.get("confidence", 0)) >= 0.35)
+                and constrain_pick(c["start"], c["end"], active_window)
+                for c in verified_cands
+            ):
+                from ..segmentation.recovery import recover_story_boundaries
+                budget = None
+                if (creative_options or {}).get("copyright_check") is True:
+                    from ..pipeline.copyright_check import BUDGET
+                    budget = BUDGET
+                verified_cands = recover_story_boundaries(
+                    ordered_picks, narrative_units, window=active_window,
+                    duration=dur_s, max_duration=budget,
+                )
+                _bridge("taste", f"Boundary recovery: {len(verified_cands)} stories passed recheck")
             picks = verified_cands
     except Exception as e:
         _bridge("taste", f"Story selection failed: {type(e).__name__}; no automatic paid retry",
