@@ -86,17 +86,52 @@ def _crop_subframe(frame: np.ndarray, content_box: Optional[Sequence[float]]) ->
     return frame[y1:y2, x1:x2]
 
 
+_VIGNETTE_CACHE: Dict[Tuple[int, int, float, float], np.ndarray] = {}
+
+
+def _backdrop_shade_mask(w: int, h: int, darken_alpha: float = 0.56, vignette_strength: float = 0.35) -> np.ndarray:
+    """Cached 1/4-res darkening + radial vignette multiplier for blur_fit backdrops."""
+    key = (int(w), int(h), round(float(darken_alpha), 3), round(float(vignette_strength), 3))
+    cached = _VIGNETTE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    xs = np.linspace(-1.0, 1.0, max(1, w), dtype=np.float32)
+    ys = np.linspace(-1.0, 1.0, max(1, h), dtype=np.float32)
+    xx, yy = np.meshgrid(xs, ys)
+    radial = np.sqrt(xx * xx + yy * yy) / np.float32(np.sqrt(2.0))
+    vig = np.clip(1.0 - radial * np.float32(vignette_strength), 0.25, 1.0)
+    mask = (vig * np.float32(darken_alpha))[:, :, None]
+    _VIGNETTE_CACHE[key] = mask
+    return mask
+
+
 def render_fit_blur_frame(
     frame: np.ndarray,
     target_w: int = 1080,
     target_h: int = 1920,
     blur_sigma: int = 30,
     content_box: Optional[Sequence[float]] = None,
+    darken_alpha: float = 0.56,
+    vignette_strength: float = 0.35,
+    fg_shadow_px: int = 10,
 ) -> np.ndarray:
-    """Render scaled-to-fit video over a blurred, scaled-to-fill copy of itself (fallback style)."""
+    """Render scaled-to-fit video over a darkened, vignetted blurred backdrop."""
     src_h, src_w = frame.shape[:2]
 
-    # Background: scale to 1/4 output resolution, crop, blur, and upscale for ~16x faster CPU blur.
+    # Foreground: crop tighter onto interior content box when present so 4-corner
+    # reaction shots / inset videos don't shrink tiny inside 16:9 blur_fit.
+    fg_src = _crop_subframe(frame, content_box)
+    fg_src_h, fg_src_w = fg_src.shape[:2]
+    scale_fit = min(target_w / max(1, fg_src_w), target_h / max(1, fg_src_h))
+    fg_w = int(round(fg_src_w * scale_fit))
+    fg_h = int(round(fg_src_h * scale_fit))
+    if fg_w == target_w and fg_h == target_h:
+        if fg_src_w == target_w and fg_src_h == target_h:
+            return fg_src.copy()
+        return cv2.resize(fg_src, (target_w, target_h), interpolation=cv2.INTER_AREA if scale_fit < 1.0 else cv2.INTER_LINEAR)
+
+    # Background: scale to 1/4 output resolution, crop, blur, darken + vignette,
+    # and upscale for ~16x faster CPU blur while keeping captions legible.
     small_w = max(64, target_w // 4)
     small_h = max(64, target_h // 4)
     scale_fill = max(small_w / src_w, small_h / src_h)
@@ -111,20 +146,24 @@ def render_fit_blur_frame(
     small_sigma = max(1.5, blur_sigma / 4.0)
     ksize = max(3, int(round(small_sigma * 2)) | 1)
     blurred_small = cv2.GaussianBlur(bg_cropped, (ksize, ksize), small_sigma)
+    if darken_alpha < 0.999 or vignette_strength > 0.0:
+        mask = _backdrop_shade_mask(small_w, small_h, darken_alpha=darken_alpha, vignette_strength=vignette_strength)
+        blurred_small = np.clip(blurred_small.astype(np.float32) * mask, 0, 255).astype(np.uint8)
     blurred_bg = cv2.resize(blurred_small, (target_w, target_h), interpolation=cv2.INTER_LINEAR)
 
-    # Foreground: crop tighter onto interior content box when present so 4-corner
-    # reaction shots / inset videos don't shrink tiny inside 16:9 blur_fit.
-    fg_src = _crop_subframe(frame, content_box)
-    fg_src_h, fg_src_w = fg_src.shape[:2]
-    scale_fit = min(target_w / max(1, fg_src_w), target_h / max(1, fg_src_h))
-    fg_w = int(round(fg_src_w * scale_fit))
-    fg_h = int(round(fg_src_h * scale_fit))
     fg_resized = cv2.resize(fg_src, (fg_w, fg_h), interpolation=cv2.INTER_AREA if scale_fit < 1.0 else cv2.INTER_LINEAR)
 
-    # Composite foreground centered on blurred background
+    # Composite foreground centered on darkened blurred background with subtle
+    # top/bottom edge shadow so the sharp video separates cleanly from bright bars.
     fg_x = (target_w - fg_w) // 2
     fg_y = (target_h - fg_h) // 2
+    shadow = max(0, min(int(fg_shadow_px), fg_y, target_h - (fg_y + fg_h)))
+    if shadow >= 2 and fg_w == target_w:
+        grad = np.linspace(1.0, 0.55, shadow, dtype=np.float32)[:, None, None]
+        blurred_bg[fg_y - shadow:fg_y] = (blurred_bg[fg_y - shadow:fg_y].astype(np.float32) * grad).astype(np.uint8)
+        blurred_bg[fg_y + fg_h:fg_y + fg_h + shadow] = (
+            blurred_bg[fg_y + fg_h:fg_y + fg_h + shadow].astype(np.float32) * grad[::-1]
+        ).astype(np.uint8)
     blurred_bg[fg_y:fg_y + fg_h, fg_x:fg_x + fg_w] = fg_resized
 
     return blurred_bg
@@ -268,6 +307,115 @@ def render_video(
         )
 
 
+def _can_use_fit_blur_ffmpeg_fast_path(
+    norm_video_path: Path,
+    plan_frames: List[Dict[str, Any]],
+    config: Dict[str, Any],
+    *,
+    debug_overlay: bool,
+    progress_cb: Optional[Callable[[float], None]],
+    total_frames: int,
+    target_w: int,
+    target_h: int,
+) -> bool:
+    fb_cfg = config.get("fallback") or {}
+    if not bool(fb_cfg.get("ffmpeg_fast_path", True)):
+        return False
+    if debug_overlay or progress_cb is not None:
+        return False
+    if str(fb_cfg.get("style", "blur_fit")).lower() != "blur_fit":
+        return False
+    if not norm_video_path.is_file() or total_frames < 10 or target_w < 64 or target_h < 64:
+        return False
+    if not plan_frames:
+        return False
+    return all(
+        f.get("state") == "FIT_BLUR" and not f.get("content_box")
+        for f in plan_frames
+    )
+
+
+def _render_fit_blur_ffmpeg_fast(
+    norm_video_path: Path,
+    output_path: Path,
+    config: Dict[str, Any],
+    *,
+    ffmpeg_bin: str,
+    target_w: int,
+    target_h: int,
+    total_frames: int,
+    crf: int,
+    preset: str,
+    subtitle_path: Optional[str | Path],
+    force_software: bool,
+) -> Dict[str, Any]:
+    """Native FFmpeg filter_complex fast path for pure full-frame FIT_BLUR clips.
+
+    Eliminates Python per-frame decode, OpenCV resize/blur, and multi-GB raw BGR
+    stdin piping while producing the darkened, vignetted blur backdrop + sharp
+    centered foreground + opening impact / ASS subtitles in one FFmpeg graph.
+    """
+    from .impact import opening_filters
+
+    fb_cfg = config.get("fallback") or {}
+    blur_sigma = max(1.5, float(fb_cfg.get("blur_sigma", 30)) / 4.0)
+    darken_alpha = float(fb_cfg.get("bg_darken_alpha", 0.56))
+    # Map darken_alpha (0.56) into FFmpeg eq brightness/contrast approximation
+    eq_brightness = round(max(-0.35, min(0.0, (darken_alpha - 1.0) * 0.40)), 3)
+    small_w = max(64, (target_w // 4) & ~1)
+    small_h = max(64, (target_h // 4) & ~1)
+
+    post_filters = opening_filters(config.get("render", {}).get("opening_impact", True))
+    if subtitle_path and Path(subtitle_path).exists() and Path(subtitle_path).stat().st_size > 50:
+        escaped_sub = str(Path(subtitle_path).as_posix()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        font_dir = Path(__file__).resolve().parents[1] / "backend" / "assets" / "fonts"
+        escaped_fonts = str(font_dir.as_posix()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        post_filters.append(f"ass='{escaped_sub}':fontsdir='{escaped_fonts}'")
+
+    tail_chain = ("," + ",".join(post_filters)) if post_filters else ""
+    filter_complex = (
+        f"[0:v]split=2[bg_in][fg_in];"
+        f"[bg_in]scale={small_w}:{small_h}:force_original_aspect_ratio=increase,"
+        f"crop={small_w}:{small_h},gblur=sigma={blur_sigma:.2f},"
+        f"eq=brightness={eq_brightness}:contrast=0.92,vignette=PI/3.5,"
+        f"scale={target_w}:{target_h}:flags=bilinear[bg];"
+        f"[fg_in]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease:flags=area[fg];"
+        f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1{tail_chain}[vout]"
+    )
+
+    encoder_args = (
+        ["-c:v", "libx264", "-crf", str(crf), "-preset", preset, "-pix_fmt", "yuv420p"]
+        if force_software else _get_h264_encoder_args(ffmpeg_bin, crf=crf, preset=preset)
+    )
+    ffmpeg_cmd = [
+        ffmpeg_bin, "-y",
+        "-hide_banner", "-loglevel", "error",
+        "-i", str(norm_video_path),
+        "-filter_complex", filter_complex,
+        "-map", "[vout]",
+        "-map", "0:a?",
+        *encoder_args,
+        "-c:a", "aac",
+        "-b:a", "160k",
+        "-shortest",
+        "-movflags", "+faststart",
+        str(output_path),
+    ]
+    t0 = time.time()
+    res = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=300)
+    if res.returncode != 0:
+        error_type = _EncoderFailure if encoder_args[1] != "libx264" else RuntimeError
+        raise error_type(f"FFmpeg fast blur_fit failed (rc={res.returncode}): {(res.stderr or '')[-1000:]}")
+    render_time_s = time.time() - t0
+    return {
+        "output_path": str(output_path),
+        "frames_rendered": total_frames,
+        "total_source_frames": total_frames,
+        "render_time_s": render_time_s,
+        "fast_path": "ffmpeg_fit_blur",
+    }
+
+
 def _render_video_attempt(
     norm_video_path: str | Path,
     plan_frames: List[Dict[str, Any]],
@@ -281,6 +429,7 @@ def _render_video_attempt(
 ) -> Dict[str, Any]:
     """
     Stream source video frame-by-frame, transform per plan_frames, and pipe BGR to FFmpeg.
+    Pure full-frame FIT_BLUR clips bypass the Python frame loop via FFmpeg filter_complex.
     """
     norm_video_path = Path(norm_video_path)
     output_path = Path(output_path)
@@ -297,6 +446,41 @@ def _render_video_attempt(
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
 
+    out_cfg = config.get("output", {})
+    target_w = int(out_cfg.get("width", 1080))
+    target_h = int(out_cfg.get("height", 1920))
+    crf = int(out_cfg.get("crf", 18))
+    preset = (
+        os.getenv("FRAMING_FFMPEG_PRESET")
+        or os.getenv("FFMPEG_PRESET")
+        or str(out_cfg.get("preset", "medium"))
+    ).strip() or "veryfast"
+
+    if _can_use_fit_blur_ffmpeg_fast_path(
+        norm_video_path,
+        plan_frames,
+        config,
+        debug_overlay=debug_overlay,
+        progress_cb=progress_cb,
+        total_frames=total_frames,
+        target_w=target_w,
+        target_h=target_h,
+    ):
+        cap.release()
+        return _render_fit_blur_ffmpeg_fast(
+            norm_video_path,
+            output_path,
+            config,
+            ffmpeg_bin=bins["ffmpeg"],
+            target_w=target_w,
+            target_h=target_h,
+            total_frames=total_frames,
+            crf=crf,
+            preset=preset,
+            subtitle_path=subtitle_path,
+            force_software=force_software,
+        )
+
     # Prefer exact rational fps_str from norm.json if present beside norm_video_path
     fps_arg = f"{fps:.6f}"
     norm_json_path = norm_video_path.parent / "norm.json"
@@ -308,16 +492,6 @@ def _render_video_attempt(
                 fps_arg = str(norm_meta["fps_str"])
         except Exception:
             pass
-
-    out_cfg = config.get("output", {})
-    target_w = int(out_cfg.get("width", 1080))
-    target_h = int(out_cfg.get("height", 1920))
-    crf = int(out_cfg.get("crf", 18))
-    preset = (
-        os.getenv("FRAMING_FFMPEG_PRESET")
-        or os.getenv("FFMPEG_PRESET")
-        or str(out_cfg.get("preset", "medium"))
-    ).strip() or "veryfast"
 
     # Spawn FFmpeg receiver process reading rawvideo from stdin pipe
     ffmpeg_cmd = [
@@ -426,11 +600,20 @@ def _render_video_attempt(
                 plan["layout_type"] = "blur_fit"
                 plan["contains_face"] = True
                 plan["contains_face_margin"] = True
-            fallback_style = config.get("fallback", {}).get("style", "blur_fit")
+            fb_cfg = config.get("fallback", {})
+            fallback_style = fb_cfg.get("style", "blur_fit")
+            fb_sigma = int(fb_cfg.get("blur_sigma", 30))
+            fb_darken = float(fb_cfg.get("bg_darken_alpha", 0.56))
+            fb_vignette = float(fb_cfg.get("bg_vignette_strength", 0.35))
+            fb_shadow = int(fb_cfg.get("fg_shadow_px", 10))
             if state == "FIT_BLUR":
                 final_frame = render_fit_blur_frame(
                     frame_for_render, target_w, target_h,
+                    blur_sigma=fb_sigma,
                     content_box=plan.get("content_box") if plan else None,
+                    darken_alpha=fb_darken,
+                    vignette_strength=fb_vignette,
+                    fg_shadow_px=fb_shadow,
                 )
             elif state == "SINGLE":
                 c = plan["crop"]
@@ -574,7 +757,11 @@ def _render_video_attempt(
                 else:
                     final_frame = render_fit_blur_frame(
                         frame_for_render, target_w, target_h,
+                        blur_sigma=fb_sigma,
                         content_box=plan.get("content_box") if plan else None,
+                        darken_alpha=fb_darken,
+                        vignette_strength=fb_vignette,
+                        fg_shadow_px=fb_shadow,
                     )
 
             proc.stdin.write(final_frame.tobytes())

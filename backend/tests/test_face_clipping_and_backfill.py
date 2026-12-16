@@ -630,3 +630,56 @@ async def test_credit_settlement_after_backfill_vs_exhausted_reserves():
     assert bal_partial == 800
     assert sess_partial.ledger[0].details["charged"] == 200
     assert sess_partial.ledger[0].details["refunded"] == 200
+
+
+def test_autoflip_stationary_tripod_lock_eliminates_micro_jitter():
+    from framing.crop_planner import ASPECT_SINGLE, plan_segment_crop_path, simplify_keyframes
+    from framing.s10_qa import compute_crop_jitter_m6
+
+    cfg = load_config()
+    times = [i / 30.0 for i in range(90)]
+    # Seated speaker fidgets +/- 12px horizontally (well inside 8% of ~607px crop width)
+    boxes = [[860.0 + 12.0 * np.sin(i * 0.3), 300.0 + 5.0 * np.cos(i * 0.2), 180.0, 210.0] for i in range(90)]
+    plan = plan_segment_crop_path(
+        boxes, times, 1920, 1080, ASPECT_SINGLE, cfg,
+        face_height_frac=0.30, min_height_frac=0.90, safe_margin_frac=0.05, fps=30.0,
+    )
+    assert plan["feasible"]
+    kfs = simplify_keyframes(plan["frames"], 1920, 1080)
+    # Tripod lock emits only start + end keyframes (zero mid-shot camera drift)
+    assert len(kfs) == 2
+    assert all(f["contains_face"] and f["contains_margin"] for f in plan["frames"])
+    qa_frames = [
+        {"state": "SINGLE", "crop": [f["crop"][0], f["crop"][1], f["crop"][0] + f["crop"][2], f["crop"][1] + f["crop"][3]]}
+        for f in plan["frames"]
+    ]
+    assert compute_crop_jitter_m6(qa_frames, 30.0) == 0.0
+
+
+def test_darkened_vignetted_fit_blur_and_ffmpeg_fast_path_gate(tmp_path):
+    from framing.s9_render import _can_use_fit_blur_ffmpeg_fast_path
+
+    # Bright studio window background (240 luminance) gets darkened in bars while foreground stays crisp
+    src = np.full((1080, 1920, 3), 240, dtype=np.uint8)
+    out = render_fit_blur_frame(src, 1080, 1920)
+    assert out.shape == (1920, 1080, 3)
+    top_bar_mean = float(out[:200, :, :].mean())
+    fg_mean = float(out[760:1160, :, :].mean())
+    assert fg_mean > 235.0
+    assert 40.0 < top_bar_mean < 145.0  # visibly darkened backdrop, never pure black
+
+    fake_mp4 = tmp_path / "norm.mp4"
+    fake_mp4.write_bytes(b"0" * 1024)
+    pure_fit = [{"state": "FIT_BLUR", "content_box": None} for _ in range(30)]
+    mixed = [{"state": "SINGLE"}] + pure_fit[1:]
+    cfg = load_config()
+    assert _can_use_fit_blur_ffmpeg_fast_path(
+        fake_mp4, pure_fit, cfg, debug_overlay=False, progress_cb=None, total_frames=30, target_w=1080, target_h=1920
+    ) is True
+    assert _can_use_fit_blur_ffmpeg_fast_path(
+        fake_mp4, mixed, cfg, debug_overlay=False, progress_cb=None, total_frames=30, target_w=1080, target_h=1920
+    ) is False
+    assert _can_use_fit_blur_ffmpeg_fast_path(
+        fake_mp4, pure_fit, cfg, debug_overlay=True, progress_cb=None, total_frames=30, target_w=1080, target_h=1920
+    ) is False
+

@@ -298,9 +298,34 @@ def plan_segment_crop_path(
         raw_cx[i] = raw_cx[nearest]
         raw_cy[i] = raw_cy[nearest]
 
-    # --- 3. Smooth ----------------------------------------------------------
-    smooth_cx = smooth_center_path(raw_cx, cw, fps, dead_zone, tau, max_speed)
-    smooth_cy = smooth_center_path(raw_cy, ch, fps, dead_zone, tau, max_speed)
+    # --- 3. Smooth (with AutoFlip-style stationary tripod lock) -------------
+    # If subject motion is modest and a single stationary median crop keeps
+    # 100% of valid face frames contained with safe margin, lock the camera
+    # like a tripod (zero micro-panning jitter, M6 = 0).
+    stationary_frac = float(cam.get("stationary_lock_frac", 0.08))
+    used_stationary = False
+    if stationary_frac > 0.0 and len(valid) >= 2:
+        valid_cxs = raw_cx[idx]
+        valid_cys = raw_cy[idx]
+        span_x = float(np.max(valid_cxs) - np.min(valid_cxs))
+        span_y = float(np.max(valid_cys) - np.min(valid_cys))
+        if span_x <= stationary_frac * cw and span_y <= stationary_frac * ch:
+            med_cx, med_cy = clamp_center(
+                float(np.median(valid_cxs)),
+                float(np.median(valid_cys)),
+                cw, ch, float(src_w), float(src_h),
+            )
+            static_crop = [med_cx - cw / 2.0, med_cy - ch / 2.0, cw, ch]
+            if all(
+                box_inside(static_crop, clip_to_frame(box, src_w, src_h), safe_margin_frac)
+                for _, box in valid
+            ):
+                smooth_cx = np.full(n, med_cx, dtype=np.float64)
+                smooth_cy = np.full(n, med_cy, dtype=np.float64)
+                used_stationary = True
+    if not used_stationary:
+        smooth_cx = smooth_center_path(raw_cx, cw, fps, dead_zone, tau, max_speed)
+        smooth_cy = smooth_center_path(raw_cy, ch, fps, dead_zone, tau, max_speed)
 
     # --- 4. Containment repair + clamping ----------------------------------
     frames: List[Dict[str, Any]] = []
