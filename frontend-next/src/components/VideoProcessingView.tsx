@@ -79,11 +79,11 @@ export default function VideoProcessingView({
 
   return (
     <div className="w-full pb-6 sm:pb-9 font-sans select-none">
-      <p role="status" className="mb-2 text-sm font-medium text-[#141519]">
-        {clipsReady > 0
-          ? clipsReady === 1 ? "First clip ready to preview" : `${clipsReady} clips ready to preview`
-          : "Estimated processing time · Free 2–4 min · Premium 5–12 min. Longer videos can take more time."}
-      </p>
+      {clipsReady > 0 && (
+        <p role="status" className="mb-2 text-sm font-medium text-[#141519]">
+          {clipsReady === 1 ? "First clip ready to preview" : `${clipsReady} clips ready to preview`}
+        </p>
+      )}
       {typeof estimate === "number" && estimate > 0 && (
         <div
           data-testid="processing-time-estimate"
