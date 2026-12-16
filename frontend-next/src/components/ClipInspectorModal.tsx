@@ -15,7 +15,12 @@ import {
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
 import { cleanClipTitle, clipPostCopy, clipSearchHashtags, formatPostDescription } from "@/lib/clipPostCopy";
-import { createScheduledPost } from "@/lib/socials";
+import {
+  createYouTubeApproval,
+  fetchSocialAccounts,
+  publishYouTubeClip,
+  type ConnectedAccount,
+} from "@/lib/socials";
 import { getDirectMediaUrl, invalidateDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
 import DislikeFeedbackPopup, { type DislikeFeedbackData } from "./DislikeFeedbackPopup";
@@ -113,19 +118,15 @@ export default function ClipInspectorModal({
   const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
   const retriedTicketRef = useRef(false);
 
-  // YouTube Scheduler state
-  const [scheduleDate, setScheduleDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    d.setHours(18, 0, 0, 0);
-    return d.toISOString().slice(0, 16);
-  });
+  // YouTube upload state. Every upload needs its own confirmation; nothing
+  // here can schedule, repeat, or auto-publish a post.
   const [scheduleTitle, setScheduleTitle] = useState("");
   const [scheduleCaption, setScheduleCaption] = useState("");
   const [schedulePrivacy, setSchedulePrivacy] = useState<"public" | "unlisted" | "private">("private");
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleSuccess, setScheduleSuccess] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [youtubeChannel, setYoutubeChannel] = useState<ConnectedAccount | null | undefined>(undefined);
 
   // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
   // Skip fetching a ticket when the clip already carries a direct HTTPS URL.
@@ -231,25 +232,40 @@ export default function ClipInspectorModal({
     });
   };
 
+  const openYouTubePanel = async () => {
+    setShowScheduler(true);
+    setScheduleError(null);
+    setScheduleSuccess(false);
+    if (youtubeChannel !== undefined) return;
+    try {
+      const { accounts } = await fetchSocialAccounts();
+      setYoutubeChannel(accounts.find(a => a.platform === "youtube" && a.can_publish) ?? null);
+    } catch {
+      setYoutubeChannel(null);
+    }
+  };
+
   const handleScheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!clip) return;
     setScheduleError(null);
+    if (!youtubeChannel) {
+      setScheduleError("Connect a YouTube channel with upload access first.");
+      return;
+    }
     setIsScheduling(true);
     try {
-      await createScheduledPost({
+      // Record exactly what is shown here, then queue that one upload.
+      const approval = await createYouTubeApproval({
         clip_id: clip.clip_id,
-        video_url: videoUrl,
         title: scheduleTitle.trim() || displayTitle,
-        caption: scheduleCaption,
-        hashtags: clipSearchHashtags(clip),
-        platforms: ["youtube"],
-        scheduled_at: new Date(scheduleDate).toISOString(),
-        timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        description: scheduleCaption,
         privacy_status: schedulePrivacy,
       });
+      await publishYouTubeClip(approval.approval_token);
       setScheduleSuccess(true);
     } catch (err) {
-      setScheduleError(err instanceof Error ? err.message : "Scheduling failed. Try again.");
+      setScheduleError(err instanceof Error ? err.message : "Upload failed. Try again.");
     } finally {
       setIsScheduling(false);
     }
@@ -514,17 +530,17 @@ export default function ClipInspectorModal({
               </div>
             </div>
 
-            {/* ── RIGHT: Action Column / YouTube Scheduler (3 cols) ── */}
+            {/* ── RIGHT: Action Column / YouTube upload (3 cols) ── */}
             <div className="lg:col-span-3 lg:pt-7 space-y-2">
               {!showScheduler ? (
                 <>
-                  {/* Primary: Publish on Social */}
+                  {/* Primary: publish one confirmed clip to YouTube */}
                   <button
-                    onClick={() => setShowScheduler(true)}
+                    onClick={() => void openYouTubePanel()}
                     className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-[#141519] hover:bg-[#2546D8] text-[#FAF8F3] text-xs font-semibold transition-colors cursor-pointer text-left"
                   >
-                    <Calendar className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Publish on Social</span>
+                    <YouTubeIcon className="w-4 h-4 shrink-0 text-red-500" aria-hidden="true" />
+                    <span>Publish to YouTube</span>
                   </button>
 
                   {/* Secondary: Download */}
@@ -548,7 +564,7 @@ export default function ClipInspectorModal({
                   )}
                 </>
               ) : (
-                /* YouTube Scheduling Drawer */
+                /* YouTube upload panel: one clip, one visible confirmation. */
                 <form
                   onSubmit={handleScheduleSubmit}
                   className="p-4 rounded-xl bg-[#FAF8F3] border border-rose-600/25 space-y-3.5"
@@ -556,36 +572,48 @@ export default function ClipInspectorModal({
                   <div className="flex items-center justify-between pb-2 border-b border-[#141519]/10">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700">
                       <YouTubeIcon className="w-4 h-4 text-red-500" />
-                      <span>YouTube Shorts API</span>
+                      <span>Publish to YouTube</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowScheduler(false)}
-                      className="text-[11px] text-[#666E7D] hover:text-[#141519]"
+                      className="text-[11px] text-[#666E7D] hover:text-[#141519] cursor-pointer"
                     >
                       Cancel
                     </button>
                   </div>
 
                   {scheduleSuccess ? (
-                    <div className="py-6 text-center space-y-2">
+                    <div className="py-5 text-center space-y-2">
                       <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                         <Check className="w-5 h-5" />
                       </div>
-                      <div className="text-xs font-bold text-[#141519]">Scheduled to YouTube!</div>
+                      <div className="text-xs font-bold text-[#141519]">Upload submitted to YouTube</div>
                       <p className="text-[11px] text-[#666E7D] leading-relaxed">
-                        Your short will automatically publish at your specified time.
+                        This clip is being uploaded to {youtubeChannel?.handle || "your channel"} as you
+                        confirmed it. Check the calendar for status.
                       </p>
                       <button
                         type="button"
                         onClick={() => setShowScheduler(false)}
-                        className="mt-2 text-xs font-medium text-emerald-700 hover:underline"
+                        className="mt-2 text-xs font-medium text-emerald-700 hover:underline cursor-pointer"
                       >
                         Back to clip details
                       </button>
                     </div>
                   ) : (
                     <>
+                      <div className="rounded-lg border border-[#141519]/10 bg-white px-2.5 py-2 text-[11px]">
+                        <p className="text-[10px] font-mono uppercase text-[#666E7D]">Channel</p>
+                        <p className="font-semibold text-[#141519]">
+                          {youtubeChannel === undefined
+                            ? "Checking connection…"
+                            : youtubeChannel
+                              ? youtubeChannel.handle || youtubeChannel.name
+                              : "No YouTube channel connected"}
+                        </p>
+                      </div>
+
                       <div className="space-y-1">
                         <label className="text-[10px] font-mono text-[#666E7D] uppercase">
                           Short Title
@@ -594,21 +622,9 @@ export default function ClipInspectorModal({
                           type="text"
                           value={scheduleTitle}
                           onChange={(e) => setScheduleTitle(e.target.value)}
+                          maxLength={100}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
                           placeholder="Viral Hook Title #Shorts"
-                          required
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
-                          Schedule Date & Time
-                        </label>
-                        <input
-                          type="datetime-local"
-                          value={scheduleDate}
-                          onChange={(e) => setScheduleDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
                           required
                         />
                       </div>
@@ -635,15 +651,23 @@ export default function ClipInspectorModal({
 
                       <div className="space-y-1">
                         <label className="text-[10px] font-mono text-[#666E7D] uppercase">
-                          Caption & Hashtags
+                          Description & Hashtags
                         </label>
                         <textarea
                           rows={3}
                           value={scheduleCaption}
                           onChange={(e) => setScheduleCaption(e.target.value)}
+                          maxLength={5000}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15 resize-none font-sans"
                         />
                       </div>
+
+                      <p className="rounded-lg border border-rose-600/20 bg-rose-50 px-2.5 py-2 text-[10px] leading-relaxed text-rose-900">
+                        Confirming uploads this one clip to{" "}
+                        <strong>{youtubeChannel?.handle || "your channel"}</strong> with the title,
+                        description and visibility above. RelatiV will not post anything else and does
+                        not publish on a schedule.
+                      </p>
 
                       {scheduleError && (
                         <p className="rounded-lg border border-rose-600/25 bg-rose-50 px-2.5 py-2 text-[11px] font-medium text-rose-800">
@@ -653,11 +677,11 @@ export default function ClipInspectorModal({
 
                       <button
                         type="submit"
-                        disabled={isScheduling}
+                        disabled={isScheduling || !youtubeChannel}
                         className="w-full py-2.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-red-600/30 transition cursor-pointer disabled:opacity-50"
                       >
                         <Calendar className="w-3.5 h-3.5" />
-                        <span>{isScheduling ? "Publishing Schedule..." : "Confirm Schedule"}</span>
+                        <span>{isScheduling ? "Submitting…" : "Confirm and publish"}</span>
                       </button>
                     </>
                   )}

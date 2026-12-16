@@ -332,7 +332,9 @@ RelatiV is a web app for creators who turn long-form videos they own or are auth
 ```text
 RelatiV (https://www.relativclips.com), operated by 80 Galaxy Media, is a browser-based clip studio. A creator pastes a link to a long video they own or are authorized to use, or uploads a file. RelatiV transcribes it, helps select short moments, reframes them vertically, adds captions, and renders short clips.
 
-The YouTube integration lets the creator connect their own channel, confirm which channel is connected, publish a clip they have reviewed as a YouTube Short, and view channel analytics inside RelatiV. We request only the three scopes needed for those features: youtube.upload to publish a user-approved Short, youtube.readonly to read the connected channel and its video metadata, and yt-analytics.readonly to show views, watch time, average view duration/retention, likes, and comments for that channel.
+The YouTube integration lets the creator connect their own channel, confirm which channel is connected, preview and confirm each upload of a reviewed clip as a YouTube Short, and view channel analytics inside RelatiV. We request only the three scopes needed for those features: youtube.upload to publish a Short the creator confirmed for that specific clip, youtube.readonly to read the connected channel and its video metadata, and yt-analytics.readonly to show views, watch time, average view duration/retention, likes, and comments for that channel.
+
+RelatiV does not upload, publish, comment, or reply on YouTube automatically or on a schedule, and it does not offer an API, MCP server, or agent connector that gives third parties access to YouTube data or actions. Every upload requires a preview and an explicit confirmation inside RelatiV's own web app; that confirmation is single use and expires in minutes.
 
 We do not request the broader youtube, youtube.force-ssl, or yt-analytics-monetary.readonly scopes. We do not sell YouTube data, serve ads, use it for creditworthiness, or use it to train general-purpose AI models. Users can disconnect the channel in RelatiV and revoke access through their Google Account at any time.
 ```
@@ -344,11 +346,11 @@ Use one block per scope if the form has separate fields. If it has one combined 
 **`youtube.upload`**
 
 ```text
-RelatiV uses https://www.googleapis.com/auth/youtube.upload only when a signed-in user explicitly clicks Publish or Schedule for a clip they have reviewed. The backend calls YouTube Data API v3 videos.insert with a resumable upload to post that one video to the user's own channel.
+RelatiV uses https://www.googleapis.com/auth/youtube.upload only when a signed-in user opens a clip, previews it, and presses the confirm button for that one YouTube upload. The backend records a single-use approval bound to that user, clip and channel, and consumes it immediately before calling YouTube Data API v3 videos.insert with a resumable upload to post that one video to the user's own channel.
 
 We need this write scope because youtube.readonly and yt-analytics.readonly cannot upload. The broader https://www.googleapis.com/auth/youtube scope would also allow managing other channel data we do not use, so we are not requesting it.
 
-Nothing is uploaded automatically. The user reviews the clip and sets the title, description, and privacy status before upload. The scope is used only for the user-initiated upload described above.
+Nothing is uploaded automatically and nothing is scheduled. The user reviews the clip and sets the title, description, and privacy status before upload. The approval expires in ten minutes, can be used once, and a failed upload is not retried without a new confirmation. The scope is used only for the user-initiated upload described above.
 ```
 
 **`youtube.readonly`**
@@ -398,7 +400,7 @@ We do not access other channels, Gmail, Drive, Contacts, or any Google data outs
 ```text
 Connection data is stored in RelatiV's PostgreSQL database, in the social_accounts table. The fields are: the RelatiV user ID, platform ("youtube"), YouTube channel ID, channel name and handle, avatar URL, subscriber count text, OAuth access token, refresh token, token expiry, and a small JSON metadata field containing the uploads playlist ID and channel statistics.
 
-Scheduled and published post records are stored in scheduled_posts: title, caption, hashtags, video URL, target platforms, scheduled time, status, YouTube video ID/URL, and error text.
+Upload records are stored in youtube_upload_approvals (user ID, clip ID, channel ID, approved title, description, visibility, confirmation time, expiry, use time) and linked to scheduled_posts, which holds the post title, caption, hashtags, video URL, target platforms, status, YouTube video ID/URL, and error text. OAuth access and refresh tokens are encrypted at rest.
 
 Tokens are stored server-side only. They are not sent to the browser, placed in URLs, or logged by the application code reviewed. Database and infrastructure access is restricted to the backend service and authorized operators.
 
@@ -412,7 +414,7 @@ RelatiV uses YouTube data only to provide the user-facing features the user requ
 
 - connect and verify the user's YouTube channel;
 - show the channel identity and basic statistics in the Socials screen;
-- upload or schedule a Short the user has reviewed and approved;
+- upload a Short only after the user previewed it and confirmed that specific upload;
 - show views, watch time, average view duration/retention, likes, comments, and recent videos in the Analyse screen;
 - troubleshoot failed uploads or analytics calls;
 - secure the service and investigate abuse.
@@ -435,7 +437,7 @@ We may disclose data if required by law, to investigate security abuse, or as pa
 ```text
 We keep the YouTube connection (tokens, channel metadata, and statistics) while the account is connected. Analytics reports are fetched on demand and are not stored as a separate historical dataset. Channel statistics and the uploads playlist ID in the connection record are refreshed when the user opens analytics or refreshes the connection.
 
-Scheduled and published post records are kept for the user's calendar/history until the user deletes them or requests deletion.
+Upload approvals and post records are kept for the user's calendar/history until the user deletes them or requests deletion.
 
 When the user disconnects YouTube or submits a verified deletion request, we delete the stored YouTube API data as soon as possible and within 7 calendar days. Backup copies expire on our backup rotation [CONFIRM: number of days] and are not restored except for disaster recovery. If backups cannot be purged per user within 7 days, do not claim full 7-day deletion; either shorten backup retention or document and legally review the exception. We re-check authorization at least every 30 days and delete data if the token can no longer be refreshed [REQUIRED FIX in §8].
 
@@ -534,7 +536,7 @@ Steps:
 4. The consent screen will show "Google hasn't verified this app" because this submission is the verification request. Continue to the consent screen.
 5. Confirm the consent screen shows RelatiV and all three scopes: manage your YouTube videos, view your YouTube account, and view YouTube Analytics reports.
 6. Approve. You should return to RelatiV with the channel card visible.
-7. Open a rendered clip -> Publish/Schedule -> choose Unlisted -> publish. Confirm the video appears in YouTube Studio.
+7. Open a rendered clip -> Publish to YouTube -> preview, choose Unlisted, confirm -> publish. Confirm the video appears in YouTube Studio.
 8. Open Analyse -> YouTube. Confirm views/watch time/retention or the available metrics.
 9. Open Socials -> YouTube -> Disconnect. Confirm the card is removed.
 10. Open https://myaccount.google.com/permissions, confirm RelatiV is listed, and remove its access.
@@ -574,7 +576,7 @@ Source: [Demo Video](https://support.google.com/cloud/answer/13804565), [Verific
 | 0:35-0:50 | Google account chooser. Choose the test Google account. | "RelatiV redirects to Google. I'll choose the test channel's Google account." |
 | 0:50-1:20 | Google consent screen. If the unverified warning appears, show it for 2 seconds. Then show the full consent screen. Expand **See details** / **View details** so all three scopes are visible. Point to app name, logo, privacy, terms. | "This warning is expected because this is the verification submission. Here is the full consent screen. RelatiV is requesting three scopes: manage your YouTube videos, for the upload; view your YouTube account, for the channel and video metadata; and view YouTube Analytics reports, for watch time and retention. We are not requesting full account management or revenue data." |
 | 1:20-1:30 | Click **Allow/Continue**. Redirect back to RelatiV. Channel card shows name, handle, avatar. | "Google returned to RelatiV. The backend verified that all three scopes were granted, and the channel card now shows the connected channel." |
-| 1:30-2:00 | Open a rendered clip. Click **Publish/Schedule**. Choose **Unlisted**. Enter/confirm title and description. Confirm publish. Show progress and success. Cut to YouTube Studio showing the uploaded Short with **Unlisted** visibility. | "I'll publish a clip I already reviewed. I choose Unlisted for this test. RelatiV uses the upload scope only for this user-initiated upload. The video is now in YouTube Studio, set to Unlisted." |
+| 1:30-2:00 | Open a rendered clip. Click **Publish to YouTube**. Show the preview, the editable title and description, and the destination channel. Choose **Unlisted**. Press **Confirm and publish**. Cut to YouTube Studio showing the uploaded Short with **Unlisted** visibility. | "I'll publish a clip I already reviewed. I choose Unlisted for this test. This confirm button covers this one clip, and it expires in ten minutes. RelatiV uses the upload scope only for this user-initiated upload. The video is now in YouTube Studio, set to Unlisted." |
 | 2:00-2:25 | Back in RelatiV. Analyse -> YouTube. Show views, watch time, average retention, likes/comments, recent videos. | "Back in RelatiV, the Analyse screen uses the Analytics scope to show views, watch time, average retention, likes, and comments for this channel. The video list uses the read-only YouTube Data API scope." |
 | 2:25-2:45 | Socials -> YouTube -> trash/Disconnect. Confirm. Card disappears. Then Google Account -> Security -> Third-party access -> RelatiV -> Remove access. Show confirmation. | "Finally, I'll disconnect. RelatiV deletes the stored tokens and channel metadata. I'll also revoke the Google grant here. RelatiV deletes stored YouTube data within seven days of a verified request." |
 | 2:45-2:55 | Closing card: RelatiV logo, privacy URL, support email. | "That's the full lifecycle. Privacy policy and support contact are on screen. Thank you." |
@@ -1051,7 +1053,7 @@ All links accessed 14 December 2026.
 | `playlistItems.list` (uploads playlist, `contentDetails,snippet`) | Recent video IDs, titles, publish dates, thumbnails | Not persisted as a separate table; returned to the UI | Recent videos in Analyse |
 | `videos.list` (`snippet,statistics,contentDetails`) | Video metadata, views, likes, comments, duration | Not persisted as a separate table; returned to the UI | Video list and stats |
 | `reports.query` (`channel==MINE`, daily metrics) | Views, estimated minutes watched, average view duration, average view percentage, likes, comments | Not persisted as a separate history; returned to the UI | Analytics charts/summary |
-| `videos.insert` (resumable) | User-approved video file + title/description/privacy | Video file in R2/upload storage; post record in `scheduled_posts`; YouTube video ID/URL in `publish_results` | Publish a Short |
+| `videos.insert` (resumable) | Claimed per-upload approval + video file + previewed title/description/privacy | Approval row in `youtube_upload_approvals`; post record in `scheduled_posts`; YouTube video ID/URL in `publish_results` | Publish a Short |
 | Google OAuth token endpoint | Access token, refresh token, expiry | `social_accounts.access_token`, `refresh_token`, `expires_at` | Authenticated API calls; refresh |
 
 ## Appendix B — Scope and API checklist

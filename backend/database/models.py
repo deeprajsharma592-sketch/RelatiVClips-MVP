@@ -5,6 +5,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional, List
 import enum
 
+from ..services.token_cipher import EncryptedText
 from .base import Base
 
 
@@ -459,11 +460,13 @@ class SocialAccountModel(Base):
     account_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     followers_text: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)
-    api_key: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    access_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    refresh_token: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    api_key: Mapped[Optional[str]] = mapped_column(EncryptedText, nullable=True)
+    access_token: Mapped[Optional[str]] = mapped_column(EncryptedText, nullable=True)
+    refresh_token: Mapped[Optional[str]] = mapped_column(EncryptedText, nullable=True)
     scopes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Retired: automatic YouTube uploads are gone. The column stays for legacy
+    # rows and is always cleared; new code must not read it as a preference.
     youtube_auto_upload: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     auto_publish: Mapped[bool] = mapped_column(Boolean, default=True)
     extra_metadata: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
@@ -484,7 +487,9 @@ class ScheduledPostModel(Base):
     caption: Mapped[str] = mapped_column(Text, default="")
     hashtags: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     platforms: Mapped[list] = mapped_column(JSON, default=list)  # ["youtube", "instagram"]
+    # Retired auto-upload marker. Kept nullable for legacy rows only.
     auto_upload_grant: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    youtube_approval_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     target_accounts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     privacy_status: Mapped[str] = mapped_column(String(20), default="private")  # youtube: public, unlisted, private
     scheduled_at: Mapped[datetime] = mapped_column(DateTime, index=True)
@@ -495,6 +500,36 @@ class ScheduledPostModel(Base):
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class YouTubeUploadApprovalModel(Base):
+    """One-time approval for a single YouTube upload.
+
+    A row exists only after the signed-in creator previewed a clip and pressed
+    the confirm button. It records exactly what will be published, is bound to
+    one user + clip + channel, expires in minutes, and is consumed atomically
+    right before ``videos.insert``. It doubles as the durable upload log
+    (user_id, clip_id, created_at, used_at).
+    """
+
+    __tablename__ = "youtube_upload_approvals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    clip_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    channel_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    post_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    privacy_status: Mapped[str] = mapped_column(String(20), default="private")
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        Index("ix_youtube_upload_approvals_user_clip", "user_id", "clip_id"),
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

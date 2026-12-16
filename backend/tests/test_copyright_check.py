@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from backend.database.models import Base, ClipModel, TaskModel, SocialAccountModel, ScheduledPostModel
-from backend.database.repository import enqueue_youtube_auto_uploads
 from backend.pipeline import copyright_check as checks, rights_media as media
 from backend.routers import youtube_router as youtube
 from backend.routers.feedback_router import ClaimReport, report_claim
@@ -141,9 +140,9 @@ async def test_vault_holds_and_private_report_history(monkeypatch):
                                               "measured_seconds": 35, "channel_id": "UC1"})]
         ])]
         session.add_all(clips)
-        await enqueue_youtube_auto_uploads(session, {"job": clips})
         await session.commit()
-        assert set(await session.scalars(select(ScheduledPostModel.clip_id))) == {"normal", "checked"}
+        # Nothing uploads automatically: finished clips wait for a per-clip confirmation.
+        assert list(await session.scalars(select(ScheduledPostModel.clip_id))) == []
         creator = SimpleNamespace(id="creator")
         with pytest.raises(HTTPException) as exc:
             await report_claim("checked", ClaimReport(reported=True), session, SimpleNamespace(id="other"))
@@ -158,8 +157,7 @@ async def test_vault_holds_and_private_report_history(monkeypatch):
         assert not (await source_context(session, "creator", SOURCE))["channels"]
         assert not (await source_context(session, "other", SOURCE))["claims"]
         assert not (await source_context(session, "creator", "https://youtu.be/zzzzzzzzzzz"))["claims"]
-        assert (await session.scalar(select(ScheduledPostModel.status).where(
-            ScheduledPostModel.clip_id == "checked"))) == "cancelled"
+        assert await session.scalar(select(ScheduledPostModel.id)) is None
         await report_claim("checked", ClaimReport(reported=False), session, creator)
         assert not (await source_context(session, "creator", SOURCE))["claims"]
     await engine.dispose()

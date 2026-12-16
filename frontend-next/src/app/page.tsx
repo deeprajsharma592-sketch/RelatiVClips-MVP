@@ -26,6 +26,7 @@ import HowItHelps from "@/components/HowItHelps";
 import WhoCanUse from "@/components/WhoCanUse";
 import HomeComparison from "@/components/HomeComparison";
 import HomeFaq from "@/components/HomeFaq";
+import HomeYoutubeNote from "@/components/HomeYoutubeNote";
 import FeatureSection from "@/components/FeatureSection";
 import RelatiVInAction from "@/components/RelatiVInAction";
 import StickyInputBar from "@/components/StickyInputBar";
@@ -61,6 +62,8 @@ export default function HomePage() {
       <WhoCanUse />
 
       <HomeComparison />
+
+      <HomeYoutubeNote />
 
       <HomeFaq />
 

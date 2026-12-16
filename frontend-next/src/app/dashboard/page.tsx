@@ -44,7 +44,6 @@ import { createCalendarCache } from "@/lib/calendarCache";
 import CalendarView from "@/components/dashboard/CalendarView";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import AuthExportModal from "@/components/AuthExportModal";
-import { armStudioUpload, finishStudioUpload } from "@/lib/studioAutoUpload";
 import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
@@ -220,7 +219,6 @@ function DashboardContent() {
     return () => window.clearTimeout(timer);
   }, [homeBatch]);
 
-  const [uploadNotice, setUploadNotice] = useState("");
   const [jobNotice, setJobNotice] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(taskIdParam || null);
@@ -494,7 +492,6 @@ function DashboardContent() {
             setGenerationError(null);
             setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
             setGenerationProgress(100);
-            if (owner) void finishStudioUpload(owner, tid, status.clips.map(c => c.clip_id || ""), setUploadNotice);
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100, owner);
             const batch = { taskId: tid, expiresAt: Date.now() + HOME_DURATION };
             setHomeBatch(batch);
@@ -613,7 +610,6 @@ function DashboardContent() {
           });
           if (!isMounted) return;
           if (init.taskId) {
-            if (owner) armStudioUpload(owner, init.taskId, copyrightCheck);
             startPolling(init.taskId);
           } else {
             setTimeout(() => {
@@ -917,7 +913,6 @@ function DashboardContent() {
               <div><span className="font-semibold">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
             </div>
           )}
-          {uploadNotice && <p role="status" className="rounded-lg border border-black/10 bg-white px-4 py-3 text-sm">{uploadNotice}</p>}
           {jobNotice && (
             <div role="status" className="mx-auto flex max-w-[1120px] items-center justify-between gap-3 rounded-xl border border-[#2546D8]/20 bg-[#EEF1FD]/70 px-4 py-3 text-xs font-medium text-[#141519]">
               <span>{jobNotice}</span>
@@ -947,7 +942,6 @@ function DashboardContent() {
                 activeJobUrl={activeJobUrl}
                 onUpdateActiveConfig={(config) => void handleUpdateActiveConfig(config)}
                 onStartProcess={(tid) => {
-                  if (owner) armStudioUpload(owner, tid);
                   router.push(`/dashboard?taskId=${tid}`);
                 }}
                 onSubmitUrl={(u, config) => {

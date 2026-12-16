@@ -20,12 +20,15 @@ describe("calendar post state", () => {
   });
 
   it("allows retries for failed and waiting posts but not ones that need the clip again", () => {
-    expect(canRetry(post({ status: "failed" }), true, NOW)).toBe(true);
-    expect(canRetry(post({ status: "queued", scheduled_at: "2026-12-16T08:10:00Z" }), true, NOW)).toBe(true);
+    expect(canRetry(post({ status: "failed", platforms: ["instagram"] }), true, NOW)).toBe(true);
+    expect(canRetry(post({ status: "queued", platforms: ["instagram"], scheduled_at: "2026-12-16T08:10:00Z" }), true, NOW)).toBe(true);
     expect(canRetry(post({ status: "published" }), true, NOW)).toBe(false);
     const missing = post({ status: "failed", clip_id: null, error_message: "youtube: A video URL or clip file is required to publish." });
     expect(needsClipReview(missing, true)).toBe(true);
     expect(canRetry(missing, true, NOW)).toBe(false);
+    // YouTube retries need a new per-upload confirmation, not the generic retry.
+    expect(canRetry(post({ status: "failed", platforms: ["youtube"] }), true, NOW)).toBe(false);
+    expect(canRetry(post({ status: "failed", platforms: ["instagram"] }), true, NOW)).toBe(true);
   });
 
   it("counts a day by what the creator needs to act on", () => {

@@ -714,8 +714,33 @@ async def publish_to_youtube(
     title: str,
     description: str,
     privacy_status: str = "public",
+    *,
+    approval: Any,
 ) -> Dict[str, Any]:
-    """Upload a vertical Short to YouTube using YouTube Data API v3 resumable upload."""
+    """Upload a vertical Short, but only for a claimed per-upload approval.
+
+    ``approval`` must be a :class:`YouTubeUploadApprovalModel` the worker just
+    consumed for this exact user, clip, and channel. There is deliberately no
+    default and no bypass: every ``videos.insert`` call in RelatiV goes through
+    this function, so an upload without an approval cannot happen.
+    """
+    from .youtube_approval import YouTubeApprovalError, utc_now_naive
+
+    if approval is None:
+        raise YouTubeApprovalError(
+            "YouTube uploads require a per-clip approval created when the creator confirms the upload."
+        )
+    # The worker sets used_at when it claims the approval, immediately before
+    # calling here. A missing claim means there is no consent for this upload.
+    if getattr(approval, "used_at", None) is None:
+        raise YouTubeApprovalError("The YouTube approval was not claimed by this upload.")
+    if getattr(approval, "expires_at", None) is None or approval.expires_at <= utc_now_naive():
+        raise YouTubeApprovalError("This YouTube approval expired. Preview the clip and confirm again.")
+    if getattr(approval, "user_id", None) != getattr(account, "user_id", None):
+        raise YouTubeApprovalError("This approval belongs to a different account.")
+    if getattr(approval, "channel_id", None) != getattr(account, "platform_account_id", None):
+        raise YouTubeApprovalError("This approval was confirmed for a different channel.")
+
     token = await refresh_youtube_token(account, strict=True)
     if not token:
         raise ValueError("YouTube OAuth access token is required to publish videos (API keys are read-only).")
@@ -928,7 +953,8 @@ async def resolve_post_media(session: Any, user_id: str, clip_id: Optional[str],
 async def publish_next_due(session: Any) -> bool:
     """Claim one post at a time. Concurrent workers skip rows already being claimed."""
     from sqlalchemy import select
-    from ..database.models import ScheduledPostModel, SocialAccountModel
+    from ..database.models import ScheduledPostModel, SocialAccountModel, YouTubeUploadApprovalModel
+    from .youtube_approval import approval_problem
 
     post = (await session.execute(
         select(ScheduledPostModel).where(
@@ -939,35 +965,35 @@ async def publish_next_due(session: Any) -> bool:
     if not post:
         return False
     automatic = post.status == "scheduled"
+    if "youtube" in (post.platforms or []):
+        # YouTube is never published automatically or on a timer. A queued
+        # upload must carry the approval the creator confirmed for this clip.
+        if automatic:
+            post.status = "cancelled"
+            post.error_message = (
+                "Scheduled YouTube uploads were removed. Preview the clip and confirm each upload."
+            )
+            await session.commit()
+            return True
+        approval = None
+        if post.youtube_approval_id:
+            approval = await session.get(YouTubeUploadApprovalModel, post.youtube_approval_id)
+        if (approval_problem(approval) or approval.user_id != post.user_id
+                or approval.clip_id != post.clip_id
+                or approval.channel_id != (post.target_accounts or {}).get("youtube")):
+            post.status = "cancelled"
+            post.error_message = (
+                approval_problem(approval)
+                or "This upload approval no longer matches the clip or channel. Confirm the upload again."
+            )
+            await session.commit()
+            return True
     accounts = (await session.execute(
         select(SocialAccountModel).where(
             SocialAccountModel.user_id == post.user_id,
             SocialAccountModel.platform.in_(post.platforms),
         )
     )).scalars().all()
-    if post.auto_upload_grant:
-        # An opt-out, channel change or visibility change invalidates waiting
-        # uploads even if the creator subsequently turns the switch back on.
-        channel = next((a for a in accounts if a.platform == "youtube"), None)
-        settings = (channel.youtube_auto_upload or {}) if channel else {}
-        if (settings.get("grant") != post.auto_upload_grant
-                or settings.get("visibility") != post.privacy_status
-                or not channel or channel.platform_account_id != (post.target_accounts or {}).get("youtube")):
-            post.status = "cancelled"
-            post.error_message = "Automatic upload cancelled because your YouTube settings changed."
-            await session.commit()
-            return True
-        from ..database.models import ClipModel, TaskModel
-        from .rights_review import automatic_upload_allowed
-
-        clip = (await session.execute(select(ClipModel).join(TaskModel).where(
-            ClipModel.clip_id == post.clip_id, TaskModel.user_id == post.user_id,
-        ))).scalar_one_or_none()
-        if not clip or not await automatic_upload_allowed(session, clip, post.user_id, channel.platform_account_id):
-            post.status = "cancelled"
-            post.error_message = "Automatic upload held. Review this clip in Clip Vault."
-            await session.commit()
-            return True
     post.status = "publishing"
     post.updated_at = utc_now_naive()
     post_id = post.id
@@ -1026,15 +1052,33 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
             if automatic and not acc.auto_publish:
                 raise ValueError("Auto-post is off. Enable it before scheduling.")
             if platform == "youtube":
+                from ..database.models import YouTubeUploadApprovalModel
+                from .youtube_approval import claim_approval
+
+                approval = None
+                if getattr(post, "youtube_approval_id", None):
+                    approval = await session.get(YouTubeUploadApprovalModel, post.youtube_approval_id)
+                if (approval is None or approval.user_id != post.user_id
+                        or approval.clip_id != (post.clip_id or "")):
+                    raise ValueError(
+                        "Preview the clip and confirm the YouTube upload before publishing."
+                    )
+                # Single use: the approval is spent before the network call.
+                if not await claim_approval(session, approval):
+                    raise ValueError(
+                        "This YouTube approval was already used. Preview the clip and confirm again."
+                    )
                 res = await publish_to_youtube(
                     acc,
                     source,
                     post.title,
                     full_caption,
                     privacy_status=getattr(post, "privacy_status", "public") or "public",
+                    approval=approval,
                 )
                 results["youtube"] = res
                 any_success = True
+                await _log_youtube_upload(session, post, status="published", result=res)
             elif platform == "instagram":
                 res = await publish_to_instagram(acc, source, full_caption)
                 results["instagram"] = res
@@ -1060,6 +1104,15 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
                 results[platform] = {"status": "failed", "error": f"Direct API publishing for {platform} not configured"}
                 errors.append(f"{platform}: unsupported")
         except PublishDeferred as exc:
+            if platform == "youtube":
+                # The per-upload approval is spent before the network call, so a
+                # retry needs a fresh preview + confirmation instead of running
+                # unattended.
+                message = f"{exc} Confirm this upload again from Clip Vault."
+                results[platform] = {"status": "failed", "error": message}
+                errors.append(f"{platform}: {message}")
+                await _log_youtube_upload(session, post, status="failed", error=message)
+                continue
             deferred[platform] = exc
             results[platform] = {"status": "failed", "error": str(exc)}
             errors.append(f"{platform}: {exc}")
@@ -1068,6 +1121,8 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
             message = str(exc) if isinstance(exc, (ValueError, SocialPlatformError)) else "Upload interrupted. Check the platform before retrying."
             results[platform] = {"status": "failed", "error": message}
             errors.append(f"{platform}: {message}")
+            if platform == "youtube":
+                await _log_youtube_upload(session, post, status="failed", error=message)
 
     if deferred and not any_success and len(deferred) == len(errors):
         # Nothing went live and every failure is safe to retry: wait instead of failing.
@@ -1104,6 +1159,29 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
     post.updated_at = utc_now_naive()
     await session.commit()
     return results
+
+
+async def _log_youtube_upload(
+    session: Any, post: Any, *, status: str, result: Optional[Dict[str, Any]] = None, error: Optional[str] = None
+) -> None:
+    """Store the upload decision in Postgres: user, clip, timestamp, outcome."""
+    from ..database.models import AuditLogModel
+
+    details = {
+        "post_id": getattr(post, "id", None),
+        "approval_id": getattr(post, "youtube_approval_id", None),
+        "privacy_status": getattr(post, "privacy_status", None),
+        "video_url": (result or {}).get("post_url"),
+        "error": error,
+    }
+    session.add(AuditLogModel(
+        actor_user_id=post.user_id,
+        action=f"youtube.upload.{status}",
+        resource_type="youtube_clip",
+        resource_id=post.clip_id,
+        status="success" if status == "published" else "failed",
+        details=json.dumps({key: value for key, value in details.items() if value}),
+    ))
 
 
 async def _load_video_bytes(video_source: str) -> bytes:

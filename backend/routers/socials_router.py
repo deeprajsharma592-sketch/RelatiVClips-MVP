@@ -52,6 +52,13 @@ from ..services.social_publishing import (
     fetch_youtube_channel_info,
     utc_now_naive,
 )
+from ..services.youtube_approval import (
+    APPROVAL_TTL_MINUTES,
+    YouTubeApprovalError,
+    approval_problem,
+    create_approval,
+    find_approval_by_token,
+)
 from .auth_router import get_current_user
 from ..utils.admin_access import is_admin_email
 
@@ -145,7 +152,6 @@ def _serialize_account(acc: SocialAccountModel) -> Dict[str, Any]:
         "avatar_url": acc.avatar_url,
         "status": "connected",
         "auto_publish": acc.auto_publish,
-        "youtube_auto_upload": (getattr(acc, "youtube_auto_upload", None) or {}).get("visibility", "off"),
         "has_oauth": bool(acc.access_token),
         "has_api_key": bool(acc.api_key),
         "can_publish": bool(acc.access_token),
@@ -229,6 +235,18 @@ class GenerateClipCopyRequest(BaseModel):
     force: bool = False
     title: Optional[str] = None
     caption: Optional[str] = None
+
+
+class YouTubeApprovalRequest(BaseModel):
+    clip_id: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = ""
+    privacy_status: Literal["private", "unlisted", "public"] = "private"
+
+
+class YouTubePublishRequest(BaseModel):
+    # Raw token from POST /youtube/approvals. Only its hash is stored.
+    approval_token: str = Field(..., min_length=16, max_length=200)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -477,22 +495,16 @@ async def update_account(
         raise HTTPException(status_code=404, detail="Account not found")
 
     if req.youtube_auto_upload is not None:
-        if acc.platform != "youtube":
-            raise HTTPException(400, "Automatic clip uploads require YouTube.")
-        if req.youtube_auto_upload == "off":
-            acc.youtube_auto_upload = None
-        else:
-            if not acc.access_token or not acc.platform_account_id:
-                raise HTTPException(400, "Reconnect YouTube to enable automatic uploads.")
-            if req.expected_channel_id != acc.platform_account_id:
-                raise HTTPException(409, "Your channel changed. Refresh and confirm the new channel.")
-            settings = acc.youtube_auto_upload or {}
-            if settings.get("visibility") != req.youtube_auto_upload:
-                acc.youtube_auto_upload = {
-                    "visibility": req.youtube_auto_upload,
-                    "channel_id": acc.platform_account_id,
-                    "grant": str(uuid.uuid4()),
-                }
+        # Automatic YouTube uploads were removed for Google policy compliance.
+        if req.youtube_auto_upload != "off":
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Automatic YouTube uploads were removed. Open a clip, preview it, "
+                    "and confirm each upload to YouTube."
+                ),
+            )
+        acc.youtube_auto_upload = None
     if req.auto_publish is not None:
         acc.auto_publish = req.auto_publish
     if req.api_key is not None:
@@ -676,6 +688,14 @@ async def create_scheduled_post(
     scheduled_naive = utc_now_naive() if req.publish_now else _future_time(req.scheduled_at)
     targets = await _check_targets(session, user.id, req.platforms, automatic=not req.publish_now)
     platforms = list(targets)
+    if "youtube" in platforms:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "YouTube uploads can't be scheduled or automated. Open the clip, preview it, "
+                "and confirm the upload to YouTube."
+            ),
+        )
     try:
         await resolve_post_media(session, user.id, req.clip_id, req.video_url, platforms)
     except ValueError as exc:
@@ -709,6 +729,145 @@ async def create_scheduled_post(
     }
 
 
+@router.post("/youtube/approvals")
+async def create_youtube_approval(
+    req: YouTubeApprovalRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Dict[str, Any]:
+    """Record what the creator previewed and approved for one YouTube upload.
+
+    The returned token is single use, bound to this user + clip + channel, and
+    expires in minutes. Nothing is uploaded until the creator sends it back to
+    ``POST /youtube/publish``.
+    """
+    from ..database.models import AuditLogModel
+
+    account = (await session.execute(
+        select(SocialAccountModel).where(
+            SocialAccountModel.user_id == user.id,
+            SocialAccountModel.platform == "youtube",
+        )
+    )).scalar_one_or_none()
+    if not account or not account.access_token or not account.platform_account_id:
+        raise HTTPException(400, "Connect a YouTube channel with upload access first.")
+
+    clip = (await session.execute(
+        select(ClipModel).join(TaskModel, ClipModel.task_id == TaskModel.task_id)
+        .where(ClipModel.clip_id == req.clip_id, TaskModel.user_id == user.id)
+    )).scalar_one_or_none()
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+
+    try:
+        await resolve_post_media(session, user.id, clip.clip_id, None, ["youtube"])
+    except ValueError as exc:
+        raise HTTPException(400, "This clip has no downloadable video yet.") from exc
+
+    try:
+        token, approval = await create_approval(
+            session,
+            user_id=user.id,
+            clip_id=clip.clip_id,
+            channel_id=account.platform_account_id,
+            title=req.title,
+            description=req.description,
+            privacy_status=req.privacy_status,
+        )
+    except YouTubeApprovalError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    # Durable record of the consent itself; the approval row is the upload log.
+    session.add(AuditLogModel(
+        actor_user_id=user.id,
+        action="youtube.upload.approved",
+        resource_type="youtube_clip",
+        resource_id=clip.clip_id,
+        details=(
+            f'{{"approval_id": "{approval.id}", "channel_id": "{account.platform_account_id}", '
+            f'"privacy_status": "{approval.privacy_status}"}}'
+        ),
+    ))
+    await session.commit()
+
+    return {
+        "success": True,
+        "approval_token": token,
+        "approval_id": approval.id,
+        "expires_in_seconds": APPROVAL_TTL_MINUTES * 60,
+        "expires_at": approval.expires_at.replace(tzinfo=timezone.utc).isoformat(),
+        "clip_id": clip.clip_id,
+        "title": approval.title,
+        "description": approval.description,
+        "privacy_status": approval.privacy_status,
+        "channel": {
+            "id": account.platform_account_id,
+            "name": account.account_name or account.account_handle,
+            "handle": account.account_handle,
+        },
+    }
+
+
+@router.post("/youtube/publish")
+async def publish_youtube_clip(
+    req: YouTubePublishRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Dict[str, Any]:
+    """Queue the single upload the creator just confirmed.
+
+    The approval must be unused and unexpired. The worker consumes it atomically
+    before ``videos.insert``; a second call with the same token is rejected.
+    """
+    approval = await find_approval_by_token(session, user.id, req.approval_token)
+    problem = approval_problem(approval)
+    if approval is None or problem:
+        raise HTTPException(status_code=409, detail=problem or "This approval can't be used.")
+
+    account = (await session.execute(
+        select(SocialAccountModel).where(
+            SocialAccountModel.user_id == user.id,
+            SocialAccountModel.platform == "youtube",
+        )
+    )).scalar_one_or_none()
+    if not account or account.platform_account_id != approval.channel_id:
+        raise HTTPException(409, "The connected YouTube channel changed. Preview the clip again.")
+    if not account.access_token:
+        raise HTTPException(400, "Reconnect YouTube to enable publishing.")
+
+    clip = (await session.execute(
+        select(ClipModel).join(TaskModel, ClipModel.task_id == TaskModel.task_id)
+        .where(ClipModel.clip_id == approval.clip_id, TaskModel.user_id == user.id)
+    )).scalar_one_or_none()
+    if not clip:
+        raise HTTPException(404, "Clip not found")
+
+    existing = (await session.execute(
+        select(ScheduledPostModel).where(ScheduledPostModel.youtube_approval_id == approval.id)
+    )).scalar_one_or_none()
+    if existing:
+        raise HTTPException(409, "This approval was already submitted. Preview the clip and confirm again.")
+
+    post = ScheduledPostModel(
+        id=str(uuid.uuid4()),
+        user_id=user.id,
+        clip_id=approval.clip_id,
+        title=approval.title,
+        caption=approval.description,
+        platforms=["youtube"],
+        target_accounts={"youtube": approval.channel_id},
+        youtube_approval_id=approval.id,
+        privacy_status=approval.privacy_status,
+        scheduled_at=utc_now_naive(),
+        status="queued",
+    )
+    session.add(post)
+    approval.post_id = post.id
+    await session.commit()
+    await session.refresh(post)
+    return {"success": True, "post": _serialize_post(post)}
+
+
 @router.patch("/schedule/{post_id}")
 async def update_scheduled_post(
     post_id: str,
@@ -738,6 +897,10 @@ async def update_scheduled_post(
     if req.hashtags is not None:
         post.hashtags = req.hashtags.strip() or None
     if req.platforms is not None or req.scheduled_at is not None or req.status == "scheduled":
+        if req.platforms is not None and "youtube" in {p.strip().lower() for p in req.platforms}:
+            raise HTTPException(
+                400, "YouTube uploads can't be scheduled. Open the clip and confirm each upload."
+            )
         targets = await _check_targets(
             session, user.id, req.platforms if req.platforms is not None else post.platforms, automatic=True
         )
@@ -785,6 +948,11 @@ async def publish_scheduled_post_now(
 
     if post.status not in {"scheduled", "failed"} and not _waiting_retry(post):
         raise HTTPException(409, "This post has already been submitted or cancelled.")
+    if "youtube" in (post.platforms or []):
+        raise HTTPException(
+            status_code=409,
+            detail="Open the clip and confirm a new YouTube upload. A used approval can't be replayed.",
+        )
     targets = await _check_targets(session, user.id, post.platforms, automatic=False)
     if post.target_accounts and targets != post.target_accounts:
         raise HTTPException(409, "The connected account has changed. Create a new post.")

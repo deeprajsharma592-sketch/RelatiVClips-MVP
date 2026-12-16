@@ -32,6 +32,8 @@ ytagent-cli==0.3.0
 # plugin into yt_dlp_plugins/; the HTTP server is a sidecar in
 # docker-compose.yml (see brainicism/bgutil-ytdlp-pot-provider).
 bgutil-ytdlp-pot-provider>=1.3.0
+# OAuth tokens for connected accounts are encrypted at rest (Fernet).
+cryptography>=42.0.0
 # Auth (Day 4 — creators, brands, paying clippers)
 bcrypt>=4.1.0
 pyjwt>=2.8.0

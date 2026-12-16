@@ -1,0 +1,30 @@
+# Decision log · December 14, 2026
+
+**NO-GO for submission.** The Google app and branding are already published; data access is not verified. Keep the backend gate closed. [CONFIRM] marks open evidence, not a failed check.
+
+## Evidence before submission
+
+| Gate / accountable person | What exists | Evidence required to close |
+| --- | --- | --- |
+| Project and consent / Cloud owner | Checked December 14: relativ-youtube-prod (714417486973), External / In production, 4 of 100 users, branding verified and shown. Both APIs enabled. Sole web client and callback match production. Two sensitive scopes and one non-sensitive scope; no restricted scopes. Public backend gate off. | [CONFIRM] contacts, full successful Google callback and reviewer workflow in a non-admin session. |
+| Domain / Cloud owner and DNS administrator | Home and policies are reachable on `www`; this is not proof of ownership. | [CONFIRM] have a current **Project Owner** open [Search Console](https://search.google.com/search-console) → Add property → **Domain** → `relativclips.com` (not URL prefix). DNS administrator adds the supplied TXT record if needed; owner clicks **Verify**. Save redacted ownership and matching project-role evidence, not the TXT value. Check all authorized domains. |
+| Review workspace / support and backend operator | [Access rules](reviewer-account.md) and code defaults only. | [CONFIRM] working dedicated login, restricted backend gate, allowlisted non-admin session, rendered authorized clip, suitable test channel, no payment or staff interaction required. Show a non-allowlisted login cannot start OAuth. |
+| Real upload / demo creator | The publish dialog creates a single-use approval, `publish_to_youtube` requires it, sends `videos.insert` and builds a link from the returned ID. This does not prove final visibility. | [CONFIRM] date, test channel, unique title, Unlisted selection, actual post result and matching video ID in Studio **Unlisted** without manual correction. If Private, stop and check project-specific restrictions, quota and upload behavior. A YouTube API audit and OAuth verification are separate. |
+| Real analytics / demo creator | `fetch_youtube_analytics` can fall back to Data API video counts. Even an empty successful report can yield zeros. | [CONFIRM] same OAuth channel, populated date range, non-empty `reports.query` daily rows with watch time and retention, matching visible Analytics cards and recent content. Capture sanitized values and dates, not HTTP headers. Use established history; views or likes alone are insufficient. |
+| Database protection / infrastructure owner | [Model](../../../backend/database/models.py) maps `social_accounts.access_token` and `refresh_token` to `Text`. The [router](../../../backend/routers/socials_router.py) writes token values. No application-level encryption is demonstrated by that path. The live disclosure names Supabase. | [CONFIRM] actual production database/provider, primary and replica at-rest encryption, access controls and backup encryption with dated provider/configuration evidence. Distinguish disk encryption from field encryption. Never use a token dump as proof. |
+| Retention and deletion / infrastructure and privacy owners | [Privacy](https://www.relativclips.com/privacy) commits to deletion within seven days subject to exceptions including encrypted backup rotation. [YouTube disclosure](https://www.relativclips.com/youtube-api-services) separately describes publishing records, plan-based media retention and on-demand analytics. | [CONFIRM] exact backup, snapshot and point-in-time recovery windows in days, expiration and restore/deletion handling. Reconcile retained post IDs/URLs and logs with the seven-day commitment. Document the owner, mailbox test, timed deletion procedure and signed-off wording. Do not invent a retention period. |
+| Disconnect and revocation / backend operator | `disconnect_account` attempts Google revocation and deletes the local connection even on an exception; it does not check the HTTP outcome. That does not establish deletion of separate publishing records. | [CONFIRM] after disconnect, refresh the UI, check the grant in Google permissions and verify local token/connection removal without reading token values. Test external revocation and the deletion request process separately. Resolve discrepancies before claiming deletion or revocation. |
+
+**Public evidence checked:** December 14, 2026, HTTP 200 for the homepage, login, privacy, terms and YouTube API Services pages. The homepage links all three disclosures; [Terms §4](https://www.relativclips.com/terms) covers connected platforms. See [URL log](README.md). Public text documents commitments; it cannot prove operational compliance.
+
+**Capture evidence:** The [video team's log](../video/evidence.md) reports an existing signed-in session with **Not linked → Connect YouTube** available. This is not a completed authorization or proof of non-admin reviewer access. Reconcile the log with the checklist before sign-off.
+
+## Before Submit for Verification
+
+- [ ] [CONFIRM] Remaining evidence checks passed; owner confirms no configuration drift and that public policies match deployed behavior.
+- [ ] [CONFIRM] fresh full grant after publishing; working reviewer handoff; [recording](demo-checklist.md) shows the same brand, client, scopes and live results. Recording URL verified signed out, distinct from the test Short.
+- [ ] [CONFIRM] operator and privacy lead approve factual answers and declarations. Record decision, owner, date and private evidence references. Only then may the project owner submit once.
+
+**Public rollout is a separate NO-GO** until Google explicitly confirms the scope decision in Verification Center and the team authorizes release. No change to public access is part of this packet.
+
+Primary guidance: [Domain verification](https://support.google.com/cloud/answer/13804266?hl=en) · [YouTube upload guide](https://developers.google.com/youtube/v3/guides/uploading_a_video) · [OAuth verification submission](https://support.google.com/cloud/answer/13461325?hl=en).

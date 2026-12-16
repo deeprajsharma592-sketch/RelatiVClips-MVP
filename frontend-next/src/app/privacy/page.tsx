@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 14, 2026">
+    <LegalPage title="Privacy Policy" updated="December 16, 2026">
       <p>
         RelatiV is operated by <strong>80 Galaxy Media</strong> (&quot;RelatiV&quot;,
         &quot;we&quot;, &quot;us&quot;), Bengaluru, India. This policy explains what
@@ -34,9 +34,11 @@ export default function PrivacyPage() {
             <strong>Connected social accounts:</strong> platform account IDs,
             handles, display names, avatars, follower counts, Page IDs, OAuth
             access and refresh tokens, and access tokens you provide for TikTok,
-            LinkedIn, or Facebook. These credentials are stored server-side and
-            used only to verify the account, read permitted data, and publish or
-            schedule the content you request.
+            LinkedIn, or Facebook. Every token is stored server-side and
+            encrypted at rest, and is used only to verify the account, read
+            permitted data, and publish the content you request. YouTube uploads
+            happen only after you preview a clip and confirm that specific
+            upload.
           </li>
           <li>
             <strong>Usage and device data:</strong> pages viewed, actions taken,
@@ -84,12 +86,46 @@ export default function PrivacyPage() {
         </ul>
         <p>
           We use this data to connect your channel, display channel information,
-          upload or schedule the clips you request, and show analytics inside
-          RelatiV. We do not sell YouTube API data. We do not use YouTube data for
+          show analytics inside RelatiV, and upload a clip you reviewed and
+          confirmed. We store the connected channel ID, handle, name, avatar,
+          recent video metadata, the approved upload records, and encrypted OAuth
+          tokens. We do not sell YouTube API data. We do not use YouTube data for
           advertising or to train a general-purpose AI model. We share it only
           with service providers that help us run RelatiV, or when required by
           law.
         </p>
+      </section>
+
+      <section>
+        <h2>YouTube uploads need your confirmation</h2>
+        <p>
+          RelatiV does not upload, post, comment, or reply on YouTube
+          automatically, and it does not publish to YouTube on a schedule. There
+          is no auto-post or auto-upload setting for YouTube.
+        </p>
+        <p>
+          Every YouTube upload follows the same flow inside RelatiV&apos;s own
+          app. You open a clip, preview it, edit the title and description, choose
+          the visibility, and press a confirm button that names the channel and
+          states what will be posted. That confirmation is tied to your account,
+          that clip, and that channel, expires in ten minutes, and can be used
+          once. A failed or expired confirmation is rejected; nothing is retried
+          on its own. We record each approved upload in our database with your
+          user ID, the clip ID, the channel ID, the approved title, description
+          and visibility, and the confirmation and upload times.
+        </p>
+        <p>
+          RelatiV does not provide an MCP server, public API, or AI-agent
+          connector that gives third parties access to your YouTube data or
+          YouTube account, and YouTube OAuth tokens are never exposed to an
+          external caller. Our clip-generation API processes a video URL or file
+          and returns clips; it has no YouTube account, token, analytics, or
+          publishing endpoint.
+        </p>
+      </section>
+
+      <section>
+        <h2>Revoking YouTube access</h2>
         <p>
           You can revoke RelatiV&apos;s access at any time through your{" "}
           <a
@@ -98,10 +134,12 @@ export default function PrivacyPage() {
             rel="noreferrer"
           >
             Google Account permissions
-          </a>
-          . You can also email us to disconnect the account and delete stored
-          YouTube data. Some data may remain in backups for a limited period and
-          in records we must keep for legal, security, or billing reasons.
+          </a>{" "}
+          page. You can also disconnect the channel under Social accounts in
+          RelatiV, which deletes the stored connection and tokens. You can email
+          us to disconnect the account and delete stored YouTube data. Some data
+          may remain in backups for a limited period and in records we must keep
+          for legal, security, or billing reasons.
         </p>
         <p>
           For a full description of the YouTube data we access, how we store and
