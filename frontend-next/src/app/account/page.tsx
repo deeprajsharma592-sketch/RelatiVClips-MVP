@@ -16,14 +16,22 @@ const ROLES: Record<UserRole, { name: string; dashboard: string }> = {
 };
 
 export default function AccountPage() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, refresh } = useAuth();
   const router = useRouter();
   const [resendState, setResendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [resendError, setResendError] = useState("");
+  const userId = user?.id;
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
   }, [loading, user, router]);
+
+  // The provider may already be mounted from a client-side navigation, so its
+  // one-time /auth/me fetch can predate a plan or credit change (for example
+  // right after a Polar checkout). Refresh when this page mounts.
+  useEffect(() => {
+    if (!loading && userId) void refresh(true);
+  }, [loading, userId, refresh]);
 
   useEffect(() => {
     if (resendState !== "sent") return;
