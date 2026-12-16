@@ -382,7 +382,7 @@ router = APIRouter(prefix="/process/local", tags=["Local Video"])
 # Download the residential download server script (for user's Windows laptop)
 @router.get("/ytdlp-server", include_in_schema=False)
 async def download_ytdlp_server():
-    """Download the yt-dlp residential download server for Windows."""
+    """Download the yt-agent residential download server for Windows."""
     script_path = Path("/app/backend/ytdlp-server-windows.py")
     if script_path.exists():
         return FileResponse(

@@ -137,12 +137,11 @@ Keep both standalone downloader scripts identical.
   selection cannot resolve duration from metadata, the audio fallback can still
   fetch the full track. A failed video section download can require a full-source
   fallback on a free worker. Accurate cuts preserve audio and caption alignment.
-- On an uncached LOQ audio request with a known end time, try bounded FFmpeg HTTP
-  requests first (4 MiB for up to four minutes, 8 MiB otherwise). Older FFmpeg
-  versions skip this attempt. Ordinary yt-dlp fallback keeps the same time window
-  and shares the download deadline. Install ffprobe to validate the audio track
-  duration within 0.5 seconds. A successful process exit alone is insufficient.
-  This path does not run when captions or cached media satisfy the request.
+- On an uncached LOQ request, yt-agent fetches and verifies the full source.
+  FFmpeg extracts the requested range from that source. Install ffprobe to
+  validate the audio track duration within 0.5 seconds. A successful process
+  exit alone is insufficient. Cache hits skip the fetch. This path does not run
+  when captions or cached media satisfy the request.
 - Workers reuse Whisper transcripts for the same URL, role and exact range for up
   to one hour under `cache/range_transcripts`. Selection, rendering and rights checks
   still run for every request. The cache is local to each worker filesystem.
@@ -168,17 +167,23 @@ Copyright-enabled repairs must fit the export budget and still undergo rights
 review. Look for "Boundary recovery" in selection progress. No assessment or
 no usable transcript means no inferred clip. Roll out to all rendering workers.
 
-## YouTube section quality
+### YouTube media on LOQ
 
-Deploy both worker pools and the LOQ downloader together. Keep ffprobe available
-on the downloader PATH or set FFPROBE_PATH. For default video sections, prefer
-HD formats up to 1080p before lower-resolution formats. If the measured section
-is below 720p, try the remaining clients for HD within the download budget.
-The free worker moves its best SD file aside so yt-dlp can retry the same range.
-If HD is unavailable, keep the best usable section. Explicit format and audio
-requests bypass the section probe.
+Free jobs and both authenticated residential listeners use yt-agent for all
+YouTube media. Premium workers request media through the LOQ bridge.
+The default format prefers HLS audio because some HTTPS audio tracks return
+HTTP 403. yt-agent installs yt-dlp internally. Metadata-only duration and
+storyboard lookups do not fetch media.
 
-Check the LOQ logs for the verified source height or an SD fallback. A missing
-probe leaves resolution unknown. The output canvas size alone cannot establish
-source quality. Check selection counts and render outcomes separately when
-investigating partial deliveries.
+On a cache miss yt-agent fetches a full source, even for a short range.
+The LOQ processes lock each video ID while populating the cache. FFprobe
+checks video quality and audio presence. FFmpeg returns only the requested
+range. Monitor cache disk usage and cold download time for long sources.
+A failed source fetch ends the request without a direct downloader fallback.
+
+Run the authenticated service from the repository with backend dependencies
+installed. The old Windows script filename remains for compatibility and
+requires the backend package. Restart each listener when idle. Verify that
+authenticated health reports downloader=ytagent and ytagent_available=true.
+Check both an audio range and a video range from the premium worker with
+ffprobe. Each new free job starts a fresh worker subprocess.

@@ -1,13 +1,13 @@
 """Safe ytagent adapter for verified, high-quality YouTube source downloads.
 
 ytagent contains public relay and free-proxy fallbacks. RelatiV deliberately
-registers only its direct yt-dlp + BGutil methods. Existing residential and
-cookie-backed downloaders remain the fallback in ``pipeline.surgical``.
+registers only its direct yt-dlp + BGutil methods. Premium traffic uses the residential bridge in ``pipeline.surgical``.
 """
 
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import os
 import subprocess
 import threading
@@ -28,10 +28,13 @@ YTAGENT_CAPTION_TIMEOUT = int(os.getenv("YTAGENT_CAPTION_TIMEOUT", "20"))
 YTAGENT_MAX_HEIGHT = int(os.getenv("YTAGENT_MAX_HEIGHT", "1080"))
 YTAGENT_MIN_HEIGHT = int(os.getenv("YTAGENT_MIN_HEIGHT", "720"))
 _DEFAULT_FORMAT = (
-        f"bestvideo[height={YTAGENT_MAX_HEIGHT}][vcodec^=avc1][ext=mp4]+"
+        # Some multi-track videos advertise HTTPS audio that returns 403.
+        f"bestvideo[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[protocol^=m3u8]/"
+        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][vcodec^=avc1][ext=mp4]+"
         "bestaudio[acodec^=mp4a]/"
-        f"bestvideo[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}]+bestaudio/"
-        f"best[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}]"
+        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
+        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}]+bestaudio/"
+        f"best[height<={YTAGENT_MAX_HEIGHT}]"
 )
 YTAGENT_FORMAT = os.getenv("YTAGENT_FORMAT", "").strip() or _DEFAULT_FORMAT
 
@@ -49,9 +52,21 @@ class YtAgentError(RuntimeError):
     pass
 
 
-def _source_lock(video_id: str) -> threading.Lock:
+@contextmanager
+def _source_lock(video_id: str):
+    """Serialize a cold fetch across worker processes and both LOQ listeners."""
     with _locks_guard:
-        return _source_locks.setdefault(video_id, threading.Lock())
+        lock = _source_locks.setdefault(video_id, threading.Lock())
+    with lock:
+        if os.name != "posix":
+            yield
+            return
+        import fcntl
+        locks = _SOURCE_DIR / ".locks"
+        locks.mkdir(parents=True, exist_ok=True)
+        with (locks / f"{video_id}.lock").open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
 
 
 def _probe_video(path: Path) -> dict:
@@ -105,7 +120,7 @@ def _probe_video(path: Path) -> dict:
 
 def _cached_source(video_id: str, *, discard_invalid: bool = True) -> Optional[Path]:
     for candidate in sorted(_SOURCE_DIR.glob(f"{video_id}.*")):
-        if candidate.is_file() and candidate.stat().st_size >= 1_000_000:
+        if candidate.suffix not in {".part", ".tmp"} and candidate.is_file() and candidate.stat().st_size >= 1_000_000:
             try:
                 _probe_video(candidate)
                 return candidate
@@ -196,6 +211,8 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
             raise YtAgentError(f"ytagent could not produce a verified video: {reasons[-500:]}")
 
         source = Path(result.final_path)
+        if source.suffix in {".part", ".tmp"}:
+            raise YtAgentError("yt-agent returned an incomplete source")
         meta = _probe_video(source)
         if log:
             log(
@@ -260,87 +277,42 @@ def download_segment(
     return {**source, **segment_meta, "path": str(destination)}
 
 
-def extract_captions(
-    url: str,
-    dest_dir: Path,
-    task_id: str,
-    log: Optional[Callable[[str], None]] = None,
-) -> dict:
-    """Extract YouTube subtitles/auto-captions using ytagent + BGutil PO-token provider.
+def download_audio(url: str, destination: Path, start: float = 0,
+                   end: Optional[float] = None, log: Optional[Callable] = None) -> None:
+    """Encode an audio track from the same verified source used for video."""
+    if start < 0 or (end is not None and end <= start):
+        raise ValueError("Invalid audio range")
+    source = download_high_quality_source(url, log=log)
+    command = [FFMPEG_PATH, "-nostdin", "-y", "-loglevel", "error",
+               "-ss", str(start), "-i", str(source["path"])]
+    if end is not None:
+        command.extend(["-t", str(end - start)])
+    command.extend(["-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "128k", str(destination)])
+    try:
+        subprocess.run(command, capture_output=True, timeout=900, check=True)
+        if destination.stat().st_size <= 1024:
+            raise YtAgentError("Empty audio segment")
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
 
-    Runs before direct yt-dlp or audio/video downloads so caption extraction
-    benefits from BGutil PO-tokens and ytagent's multi-client strategy.
-    Returns {"files": [Path, ...], "method": str}.
-    """
+
+def extract_captions(url: str, dest_dir: Path, task_id: str, log=None) -> dict:
+    """Fetch caption text through yt-agent's HTTP client without invoking a CLI."""
     if not YTAGENT_ENABLED:
         raise YtAgentError("ytagent is disabled")
-
-    try:
-        from ytagent.bootstrap import ensure_bgutil_ready
-        from ytagent.utils.ids import to_video_id
-    except ImportError as exc:
-        raise YtAgentError("ytagent-cli is not installed; run pip install -r backend/requirements.txt") from exc
-
-    from .config import BGUTIL_POT_BASE_URL, YTDLP_PATH, ytdlp_supports_js_runtimes
+    from ytagent.utils.ids import to_video_id
+    from ytagent.utils.net import make_session
+    from youtube_transcript_api import YouTubeTranscriptApi
+    from youtube_transcript_api.formatters import WebVTTFormatter
 
     video_id = to_video_id(url)
+    with make_session(retries=1, backoff=1.0) as session:
+        transcript = YouTubeTranscriptApi(http_client=session).fetch(video_id)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    subs_base = dest_dir / f"{task_id}_ytagent_subs"
-    for existing in dest_dir.glob(f"{task_id}_ytagent_subs*"):
-        existing.unlink(missing_ok=True)
-
-    bgutil_ready = ensure_bgutil_ready(auto_install=False, auto_start=True)
-    if log:
-        log(f"ytagent: extracting captions for {video_id} (bgutil_ready={bgutil_ready})")
-
-    # Try ytagent's safe client strategies in order: default (with JS/PO-token), jsless (android_vr), ios
-    client_strategies = [
-        ("ytdlp_default", []),
-        ("ytdlp_jsless", ["--extractor-args", "youtube:player_client=android_vr,mweb"]),
-        ("ytdlp_ios", ["--extractor-args", "youtube:player_client=ios"]),
-    ]
-    if YTAGENT_SINGLE_ATTEMPT:
-        client_strategies = client_strategies[:1]
-
-    reasons = []
-    for method_name, extra_args in client_strategies:
-        cmd = [
-            YTDLP_PATH,
-            "--write-subs",
-            "--write-auto-subs",
-            "--sub-langs", "en.*,en,en-orig,en-US,en-GB",
-            "--sub-format", "vtt/srt/best",
-            "--skip-download",
-            "-o", f"{subs_base}.%(ext)s",
-            "--no-warnings",
-            "--no-check-certificates",
-            *extra_args,
-        ]
-        if method_name == "ytdlp_default" and ytdlp_supports_js_runtimes():
-            cmd.extend(["--js-runtimes", "node"])
-        pot_url = BGUTIL_POT_BASE_URL or ("http://127.0.0.1:4416" if bgutil_ready else "")
-        if pot_url:
-            cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={pot_url}"])
-        if YT_PROXY:
-            cmd.extend(["--proxy", YT_PROXY])
-        cmd.extend(["--", url])
-
-        try:
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=YTAGENT_CAPTION_TIMEOUT)
-            files = [
-                p for p in dest_dir.glob(f"{task_id}_ytagent_subs*")
-                if p.suffix.lower() in {".vtt", ".srt"} and p.stat().st_size > 50
-            ]
-            if files:
-                if log:
-                    log(f"ytagent: captions extracted via {method_name} ({len(files)} file(s))")
-                return {"files": files, "method": method_name, "video_id": video_id}
-            err = (res.stderr or "").strip()[:140].replace("\n", " ")
-            reasons.append(f"{method_name}: {err or 'no subtitle file produced'}")
-        except Exception as exc:
-            reasons.append(f"{method_name}: {str(exc)[:120]}")
-
-    raise YtAgentError(f"ytagent could not extract captions: {'; '.join(reasons[-3:])}")
+    path = dest_dir / f"{task_id}_ytagent_subs.en.vtt"
+    path.write_text(WebVTTFormatter().format_transcript(transcript), encoding="utf-8")
+    return {"files": [path], "method": "transcript_api", "video_id": video_id}
 
 
 def status() -> dict:

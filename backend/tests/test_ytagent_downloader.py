@@ -79,26 +79,26 @@ def test_cache_only_lookup_skips_invalid_media_without_removing_it(monkeypatch, 
     assert cached.exists()
 
 
-def test_single_attempt_extract_captions_tries_only_once(monkeypatch, tmp_path):
-    from types import SimpleNamespace
-    import sys
+def test_audio_range_uses_verified_source(monkeypatch, tmp_path):
+    monkeypatch.setattr(adapter, "download_high_quality_source", lambda *a, **k: {"path": "verified.mp4"})
+    audio = tmp_path / "test.m4a"
 
-    calls = []
+    def run(cmd, **kwargs):
+        assert cmd[0] == adapter.FFMPEG_PATH
+        assert cmd[cmd.index("-i") + 1] == "verified.mp4"
+        assert cmd[cmd.index("-ss") + 1] == "3"
+        assert cmd[cmd.index("-t") + 1] == "7"
+        audio.write_bytes(b"x" * 2048)
 
-    def fake_run(cmd, **kwargs):
-        if "--help" in cmd:
-            return SimpleNamespace(returncode=0, stdout="--js-runtimes", stderr="")
-        calls.append((cmd, kwargs.get("timeout")))
-        return SimpleNamespace(returncode=1, stdout="", stderr="no subs")
+    monkeypatch.setattr(adapter.subprocess, "run", run)
+    adapter.download_audio("url", audio, 3, 10)
+    assert audio.exists()
 
-    monkeypatch.setattr(adapter, "YTAGENT_SINGLE_ATTEMPT", True)
-    monkeypatch.setattr(adapter, "YTAGENT_CAPTION_TIMEOUT", 20)
-    monkeypatch.setattr(adapter.subprocess, "run", fake_run)
-    monkeypatch.setitem(sys.modules, "ytagent.bootstrap", SimpleNamespace(ensure_bgutil_ready=lambda **kw: True))
-    monkeypatch.setitem(sys.modules, "ytagent.utils.ids", SimpleNamespace(to_video_id=lambda u: "abc123"))
 
-    with pytest.raises(adapter.YtAgentError, match="could not extract captions"):
-        adapter.extract_captions("https://youtu.be/abc123", tmp_path, "t1")
-
-    assert len(calls) == 1
-    assert calls[0][1] == 20
+@pytest.mark.parametrize("suffix", [".part", ".tmp"])
+def test_partial_source_is_never_served(monkeypatch, tmp_path, suffix):
+    partial = tmp_path / ("abcdefghijk" + suffix)
+    partial.write_bytes(b"0" * 1_000_000)
+    monkeypatch.setattr(adapter, "_SOURCE_DIR", tmp_path)
+    monkeypatch.setattr(adapter, "_probe_video", lambda _: pytest.fail("partial file was probed"))
+    assert adapter._cached_source("abcdefghijk") is None

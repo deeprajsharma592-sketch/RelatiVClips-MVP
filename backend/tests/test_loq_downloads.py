@@ -36,10 +36,7 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(ytagent_downloader, "download_segment", forbidden)
     monkeypatch.setattr(ytagent_downloader, "download_high_quality_source", forbidden)
     monkeypatch.setattr(ytagent_downloader, "get_cached_source", forbidden)
-    monkeypatch.setattr(transcript_fetcher, "get_cookie_args", forbidden)
     monkeypatch.setattr(transcript_fetcher, "_try_innertube_transcript", forbidden)
-    monkeypatch.setattr(surgical, "_ytdlp_section_url", forbidden)
-    monkeypatch.setattr(surgical, "_ytdlp_video_section_url", forbidden)
 
 
 def media_response(status=200):
@@ -62,10 +59,9 @@ def fake_ffmpeg(command, **kwargs):
 
 @pytest.mark.parametrize("failure", [None, "timeout", "missing_url", "missing_token", "busy"])
 def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
-    if failure == "busy":
-        # Exercise all bounded retries without spending nine seconds sleeping.
-        monkeypatch.setattr(loq.time, "sleep", lambda _: None)
     http = MagicMock(return_value=media_response(429 if failure == "busy" else 200))
+    if failure == "busy":
+        http.return_value.headers["Retry-After"] = "60"
     monkeypatch.setattr(requests, "get", http)
     if failure == "timeout":
         http.side_effect = requests.Timeout()
@@ -93,16 +89,11 @@ def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
             assert Path(result[key]).is_file()
             assert result["source_start"] == 0
             assert result["source_end"] == 20 + surgical.SURGICAL_BUFFER_SECONDS
-    attempts = 3 if failure == "busy" else 1
-    assert http.call_count == (0 if failure in {"missing_url", "missing_token"} else 3 * attempts)
-    for request_index, call in enumerate(http.call_args_list):
-        index = request_index // attempts
+    assert http.call_count == (0 if failure in {"missing_url", "missing_token"} else 3)
+    for index, call in enumerate(http.call_args_list):
         assert call.args == ("https://loq.invalid/residential/download",)
         assert call.kwargs["headers"]["X-RelatiV-Proxy-Token"] == "test-token"
-        connect, read = call.kwargs["timeout"]
-        assert connect == 5 and 0 < read <= 45
-        if request_index % attempts == 0:
-            assert read == 45
+        assert call.kwargs["timeout"] == (5, 45)
         assert not call.kwargs["allow_redirects"]
         params = call.kwargs["params"]
         assert params["url"] == URL
@@ -111,6 +102,76 @@ def test_premium_only_uses_loq(monkeypatch, tmp_path, failure):
             assert float(params["start"]) == 0
             assert float(params["end"]) == 20 + surgical.SURGICAL_BUFFER_SECONDS
     assert len(list(tmp_path.iterdir())) == (0 if failure else 3)
+
+
+@pytest.mark.parametrize("status", [408, 429, 502, 503, 504])
+def test_transient_status_retries_with_remaining_budget(monkeypatch, tmp_path, status):
+    temporary = media_response(status)
+    temporary.headers["Retry-After"] = "5"
+    http = MagicMock(side_effect=[temporary, media_response()])
+    monkeypatch.setattr(requests, "get", http)
+    clock = MagicMock()
+    clock.monotonic.side_effect = [0, 2, 2, 7, 8, 9] if status == 503 else [0, 2, 7, 8, 9]
+    clock.sleep.side_effect = lambda delay: temporary.__exit__.assert_called_once()
+    monkeypatch.setattr(loq, "time", clock)
+    target = tmp_path / "media.mp4"
+    assert loq.download_video(URL, str(target), 1, 3, loq.AUDIO_FORMAT) == str(target)
+    clock.sleep.assert_called_once_with(5)
+    first, second = http.call_args_list
+    assert second.kwargs == {**first.kwargs, "timeout": (5, 38)}
+    assert not second.kwargs["allow_redirects"]
+    assert target.read_bytes() == b"video"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_retries_are_bounded_and_honor_http_date(monkeypatch, tmp_path):
+    busy = media_response(429)
+    busy.headers["Retry-After"] = "Thu, 01 Jan 1970 00:01:05 GMT"
+    unavailable = media_response(502)
+    unavailable.headers["Retry-After"] = "invalid"
+    http = MagicMock(side_effect=[busy, unavailable, media_response(504)])
+    monkeypatch.setattr(requests, "get", http)
+    clock = MagicMock()
+    clock.time.return_value = 60
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr(loq, "time", clock)
+    with pytest.raises(RuntimeError, match="HTTP 504"):
+        loq.download_video(URL, str(tmp_path / "media.mp4"))
+    assert [call.args for call in clock.sleep.call_args_list] == [(5,), (2,)]
+    assert http.call_count == 3
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("status", [301, 307, 400, 401, 403, 404, 422, 503])
+def test_permanent_failures_do_not_retry(monkeypatch, tmp_path, status):
+    response = media_response(status)
+    response.headers["Retry-After"] = "1"
+    response.iter_content.return_value = [b'{"detail":"Residential downloader ', b'token not configured"}']
+    http = MagicMock(return_value=response)
+    monkeypatch.setattr(requests, "get", http)
+    monkeypatch.setattr(loq, "time", MagicMock(monotonic=lambda: 0, sleep=forbidden))
+    with pytest.raises(RuntimeError, match=f"HTTP {status}"):
+        loq.download_video(URL, str(tmp_path / "media.mp4"))
+    http.assert_called_once()
+    assert not http.call_args.kwargs["allow_redirects"]
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("times", [[0, 43, 45], [0, 42, 43, 44, 45]])
+def test_retry_cannot_outlive_original_deadline(monkeypatch, tmp_path, times):
+    http = MagicMock(side_effect=[media_response(429), media_response()])
+    monkeypatch.setattr(requests, "get", http)
+    clock = MagicMock()
+    clock.monotonic.side_effect = times
+    monkeypatch.setattr(loq, "time", clock)
+    target = tmp_path / "old.mp4"
+    target.write_bytes(b"old")
+    with pytest.raises(RuntimeError, match="timed out"):
+        loq.download_video(URL, str(target))
+    clock.sleep.assert_called_once_with(1)
+    assert http.call_count == (1 if len(times) == 3 else 2)
+    assert target.read_bytes() == b"old"
+    assert list(tmp_path.iterdir()) == [target]
 
 
 @pytest.mark.parametrize("failure", ["empty", "short", "html", "interrupt", "redirect"])
@@ -149,16 +210,31 @@ def test_stream_deadline_and_configuration_cap(monkeypatch, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("method", ["cache", "ytdlp_jsless"])
+def test_free_audio_prefers_ytagent_with_cookies(monkeypatch, tmp_path, method):
+    monkeypatch.setenv("PIPELINE_ROLE", "free")
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"video")
+    fetch = MagicMock(return_value={"path": str(source), "method": method})
+    monkeypatch.setattr(ytagent_downloader, "download_high_quality_source", fetch)
+
+    def extract(command, **kwargs):
+        assert command[0] == transcript_fetcher.FFMPEG_PATH
+        assert command[command.index("-i") + 1] == str(source)
+        Path(command[-1]).write_bytes(b"a" * 2048)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", extract)
+    assert transcript_fetcher._download_audio(URL, "task", print) == str(tmp_path / "task_audio.wav")
+    fetch.assert_called_once()
+
+
 def test_free_stays_local_even_with_residential_config(monkeypatch):
     monkeypatch.setenv("PIPELINE_ROLE", "free")
     monkeypatch.setattr(loq, "download_video", forbidden)
     monkeypatch.setattr(loq, "download_audio", forbidden)
-    monkeypatch.setattr(transcript_fetcher, "get_cookie_args", lambda: [])
     monkeypatch.setattr(ytagent_downloader, "download_high_quality_source", MagicMock(side_effect=RuntimeError()))
-    direct = MagicMock(return_value=None)
-    monkeypatch.setattr(transcript_fetcher, "_run_with_retry", direct)
     assert transcript_fetcher._download_audio(URL, "task", lambda message: None) is None
-    direct.assert_called_once()
     assert not loq.is_configured()
 
     def local_segment(url, path, **kwargs):
@@ -221,38 +297,36 @@ def test_rejects_invalid_downloads_before_fetch(server, params):
         assert client.post("/segment", params=query).status_code in {400, 422}
 
 
-def test_service_download_section_cli_and_cleanup(server, monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "_supports_bounded_http", lambda: False)
+@pytest.mark.parametrize("audio", [True, False])
+def test_cold_request_fetches_verified_source_then_slices(server, monkeypatch, tmp_path, audio):
+    source = tmp_path / "verified.mp4"
+    source.write_bytes(b"original")
+    fetch = MagicMock(return_value={"path": str(source)})
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda _: None, raising=False)
+    monkeypatch.setattr(server, "download_high_quality_source", fetch, raising=False)
+
     def run(command, **kwargs):
-        if "-show_entries" in command:
-            return subprocess.CompletedProcess(command, 0, stdout="23.50")
-        assert "--downloader-args" not in command
-        assert command[-2:] == ["--", CANONICAL]
-        assert command[command.index("--download-sections") + 1] == "*0.000-23.500"
-        assert command[command.index("-f") + 1] == loq.AUDIO_FORMAT
-        assert 0 < kwargs["timeout"] <= server.DOWNLOAD_TIMEOUT
-        Path(command[command.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"audio")
+        assert command[0] == server.FFMPEG_CMD
+        assert command[command.index("-i") + 1] == str(source)
+        assert float(command[command.index("-t") + 1]) == 23.5
+        Path(command[-1]).write_bytes(b"a" * 2048)
         return subprocess.CompletedProcess(command, 0)
+
     monkeypatch.setattr(subprocess, "run", run)
+    params = {"url": URL, "start": 0, "end": 23.5}
+    if audio:
+        params["format_spec"] = loq.AUDIO_FORMAT
     with TestClient(server.app, headers=HEADERS) as client:
-        response = client.get("/download", params={"url": URL, "start": 0, "end": 23.5, "format_spec": loq.AUDIO_FORMAT})
-        assert response.status_code == 200 and response.content == b"audio"
-        assert response.headers["content-type"] == "audio/mp4"
-    assert not list(tmp_path.iterdir())
+        response = client.get("/download", params=params)
+        assert response.status_code == 200 and len(response.content) == 2048
+    fetch.assert_called_once_with(CANONICAL)
+    assert list(tmp_path.iterdir()) == [source]
 
 
-def test_service_discards_partial_subprocess_outputs(server, monkeypatch, tmp_path):
-    def failed(command, **kwargs):
-        output = Path(command[command.index("-o") + 1].replace("%(ext)s", "mp4"))
-        output.write_bytes(b"partial output")
-        output.with_suffix(".part").write_bytes(b"fragment")
-        return subprocess.CompletedProcess(command, 1, stderr="sensitive error")
-
-    monkeypatch.setattr(subprocess, "run", failed)
+def test_service_fails_closed_without_ytagent(server, tmp_path):
     with TestClient(server.app, headers=HEADERS) as client:
-        response = client.get("/download", params={"url": CANONICAL})
-        assert response.status_code == 502
-        assert "sensitive error" not in response.text
+        assert client.get("/download", params={"url": URL}).status_code == 502
     assert not list(tmp_path.iterdir())
 
 
@@ -299,6 +373,8 @@ def test_cached_video_section_uses_local_slice_without_deleting_source(server, m
 
 
 def test_service_busy_health_and_timeout_recovery(server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda _: tmp_path / "source.mp4", raising=False)
     started = threading.Event()
     finish = threading.Event()
 
@@ -322,199 +398,14 @@ def test_service_busy_health_and_timeout_recovery(server, monkeypatch, tmp_path)
     assert not list(tmp_path.iterdir())
 
 
-def test_section_video_uses_fast_accurate_cut_with_default_fallback(server, monkeypatch, tmp_path):
-    commands = []
-    monkeypatch.setattr(server, "_supports_bounded_http", lambda: False)
-    monkeypatch.setattr(server, "_video_height", lambda path: 1080)
-
-    def run(command, **kwargs):
-        commands.append(command)
-        if len(commands) == 1:
-            return subprocess.CompletedProcess(command, 1)
-        Path(command[command.index("-o") + 1].replace("%(ext)s", "mp4")).write_bytes(b"video")
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    assert server.download_video(URL, tmp_path / "out.mp4", 3000, 3030).read_bytes() == b"video"
-    first, retry = commands
-    assert all("--force-keyframes-at-cuts" in cmd and "*3000.000-3030.000" in cmd for cmd in commands)
-    assert "-preset veryfast" in first[first.index("--downloader-args") + 1]
-    assert "--downloader-args" not in retry
-
-
-def test_format_prefers_hd_over_lower_resolution_avc(server):
-    yt_dlp = pytest.importorskip("yt_dlp")
-    formats = [
-        dict(format_id="audio", ext="m4a", vcodec="none", acodec="mp4a.40.2"),
-        dict(format_id="sd", height=360, ext="mp4", vcodec="avc1", acodec="none"),
-        dict(format_id="hd", height=1080, ext="webm", vcodec="vp9", acodec="none"),
-    ]
-    for item in formats:
-        item["url"] = "https://example.invalid/" + item["format_id"]
-    with yt_dlp.YoutubeDL({"quiet": True}) as client:
-        for spec in (server._HIGH_RES_FORMAT, ytagent_downloader._DEFAULT_FORMAT):
-            choose = client.build_format_selector(spec)
-            selected, = choose(dict(formats=formats, has_merged_format=False, incomplete_formats=False))
-            assert selected["format_id"] == "hd+audio"
-
-
-@pytest.mark.parametrize("retry_height, expected", [(1080, 1080), (240, 360), (None, 360)])
-def test_section_retries_low_resolution_and_keeps_best_available(server, monkeypatch, tmp_path,
-                                                                  retry_height, expected):
-    monkeypatch.setattr(server, "COOKIES_PATH", None)
-    attempts = []
-
-    def download(url, path, fmt, start, end, **options):
-        assert (start, end) == (40, 75)
-        height = retry_height if attempts else 360
-        attempts.append(path)
-        if height is None:
-            raise subprocess.TimeoutExpired("download", 1)
-        path.write_text(str(height))
-        return path
-
-    def probe(command, **kwargs):
-        return subprocess.CompletedProcess(command, 0, stdout=Path(command[-1]).read_text())
-
-    monkeypatch.setattr(server, "_download_attempt", download)
-    monkeypatch.setattr(subprocess, "run", probe)
-    path = server.download_video(URL, tmp_path / "test.mp4", 40, 75)
-    assert path.read_text() == str(expected)
-    assert len(attempts) == 2
-
-
-@pytest.mark.parametrize("heights, expected", [([360, 1080], 1080), ([360, 480, 240, 360], 480)])
-def test_free_worker_retry_does_not_reuse_first_sd_file(monkeypatch, tmp_path, heights, expected):
-    cv2 = pytest.importorskip("cv2")
-    monkeypatch.setenv("PIPELINE_ROLE", "free")
-    monkeypatch.setattr(ytagent_downloader, "download_segment", MagicMock(side_effect=RuntimeError()))
-    monkeypatch.setattr(surgical, "_ytdlp_video_section_url", lambda *a, **kw: ["yt-dlp"])
-    monkeypatch.setattr(surgical.time, "sleep", lambda seconds: None)
-    output = tmp_path / "section.mp4"
-    pending = iter(heights)
-
-    def run(command, **kwargs):
-        # yt-dlp treats an existing output as a completed download.
-        if not output.exists():
-            output.write_text(str(next(pending)).ljust(2048))
-        return subprocess.CompletedProcess(command, 0, stderr=b"")
-
-    def capture(path):
-        height = int(Path(path).read_text())
-        cap = MagicMock()
-        cap.get.side_effect = lambda prop: height if prop == cv2.CAP_PROP_FRAME_HEIGHT else 1
-        return cap
-
-    monkeypatch.setattr(cv2, "VideoCapture", capture)
-    monkeypatch.setattr(subprocess, "run", run)
-    result = surgical._download_one_video_segment(
-        URL, 10, 45, output, lambda msg: None, 0, 1, threading.Lock(),
-    )
-    assert int(Path(result["video_path"]).read_text()) == expected
-    assert not output.with_suffix(".fallback.mp4").exists()
-
-
-@pytest.mark.parametrize("duration,chunk", [(180, 4194304), (1800, 8388608)])
-def test_audio_sections_use_bounded_requests(server, monkeypatch, tmp_path, duration, chunk):
-    def run(cmd, **kwargs):
-        if "protocol=http" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, stdout=(
-                "-initial_request_size -request_size -short_seek_size -multiple_requests"))
-        if "-show_entries" in cmd:
-            assert "a:0" in cmd
-            return subprocess.CompletedProcess(cmd, 0, stdout=str(duration + 0.02))
-        assert f"*4200.000-{4200 + duration}.000" in cmd
-        options = cmd[cmd.index("--downloader-args") + 1]
-        assert f"-request_size {chunk}" in options and f"-short_seek_size {chunk}" in options
-        assert "--force-keyframes-at-cuts" not in cmd
-        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"section")
-        return subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(server, "_run_bounded_download", lambda cmd, timeout: run(cmd, timeout=timeout).returncode)
-    result = server.download_video(URL, tmp_path / "out.mp4", 4200, 4200 + duration, loq.AUDIO_FORMAT)
-    assert result.read_bytes() == b"section"
-
-
-@pytest.mark.parametrize("bad", ["0", "", "NaN", "45", "300", "timeout", "failed"])
-def test_audio_fallback_keeps_window_and_rejects_false_success(server, monkeypatch, tmp_path, bad):
-    monkeypatch.setattr(server, "_supports_bounded_http", lambda: True)
-    attempts = []
-
-    def run(cmd, **kwargs):
-        if "-show_entries" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, stdout=bad if len(attempts) == 1 else "180.01")
-        attempts.append(cmd)
-        assert "*4200.000-4380.000" in cmd
-        if len(attempts) == 1:
-            assert "--downloader-args" in cmd
-            if bad == "timeout":
-                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-            if bad == "failed":
-                return subprocess.CompletedProcess(cmd, 1)
-        else:
-            assert "--downloader-args" not in cmd
-        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"media")
-        return subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(server, "_run_bounded_download", lambda cmd, timeout: run(cmd, timeout=timeout).returncode)
-    result = server.download_video(URL, tmp_path / "out.mp4", 4200, 4380, loq.AUDIO_FORMAT)
-    assert len(attempts) == 2 and list(tmp_path.iterdir()) == [result]
-
-def test_bounded_timeout_stops_ffmpeg_before_retry(server, monkeypatch):
-    proc = MagicMock(pid=1234)
-    proc.wait.side_effect = subprocess.TimeoutExpired("yt-dlp", 5)
-    popen = MagicMock()
-    popen.return_value.__enter__.return_value = proc
-    monkeypatch.setattr(subprocess, "Popen", popen)
-    kill_group = MagicMock()
-    monkeypatch.setattr(server.os, "killpg", kill_group, raising=False)
-    taskkill = MagicMock()
-    monkeypatch.setattr(subprocess, "run", taskkill)
-    with pytest.raises(subprocess.TimeoutExpired):
-        server._run_bounded_download(["yt-dlp"], 5)
-    if server.os.name == "posix":
-        assert popen.call_args.kwargs["start_new_session"]
-        kill_group.assert_called_once_with(1234, server.signal.SIGKILL)
-    else:
-        assert "/T" in taskkill.call_args.args[0]
-
-
-def test_full_audio_uses_8mb_http_chunk_size(server, monkeypatch, tmp_path):
-    commands = []
-
-    def run(cmd, **kwargs):
-        commands.append(cmd)
-        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"audio")
-        return subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    result = server.download_video(URL, tmp_path / "out.mp4", None, None, loq.AUDIO_FORMAT)
-    assert result.read_bytes() == b"audio"
-    assert len(commands) == 1
-    idx = commands[0].index("--http-chunk-size")
-    assert commands[0][idx + 1] == "8388608"
-
-
-def test_video_section_uses_bounded_8mb_requests_with_fallback(server, monkeypatch, tmp_path):
-    monkeypatch.setattr(server, "_supports_bounded_http", lambda: True)
-    monkeypatch.setattr(server, "_video_height", lambda path: 1080)
-    commands = []
-
-    def run(cmd, **kwargs):
-        commands.append(cmd)
-        if len(commands) == 1:
-            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
-        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "mp4")).write_bytes(b"video")
-        return subprocess.CompletedProcess(cmd, 0)
-
-    monkeypatch.setattr(subprocess, "run", run)
-    monkeypatch.setattr(server, "_run_bounded_download", lambda cmd, timeout: run(cmd, timeout=timeout).returncode)
-    result = server.download_video(URL, tmp_path / "out.mp4", 4211, 4257)
-    assert result.read_bytes() == b"video"
-    first, retry = commands
-    assert "-request_size 8388608" in first[first.index("--downloader-args") + 1]
-    assert "--force-keyframes-at-cuts" in first
-    assert "--force-keyframes-at-cuts" in retry
-    assert "-request_size" not in " ".join(retry)
+def test_agent_failure_never_invokes_cli(server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda _: None, raising=False)
+    fetch = MagicMock(side_effect=RuntimeError("private source details"))
+    monkeypatch.setattr(server, "download_high_quality_source", fetch, raising=False)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.post("/segment", params={"url": URL, "start": 1, "end": 2})
+        assert response.status_code == 502
+        assert "private source details" not in response.text
+    fetch.assert_called_once_with(CANONICAL)
+    assert not list(tmp_path.iterdir())

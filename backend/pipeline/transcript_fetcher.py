@@ -1,13 +1,15 @@
 import json
+import logging
 import os
 import re
 import subprocess
 import time
 from pathlib import Path
 from typing import Optional, Callable
+from urllib.parse import urlsplit
 
 from ..services.pipeline_metrics import timed
-from ..utils.config import TEMP_DIR, YTDLP_PATH, FFMPEG_PATH, COOKIES_PATH, get_proxy, get_cookie_args, BGUTIL_POT_BASE_URL
+from ..utils.config import TEMP_DIR, FFMPEG_PATH
 
 
 _YOUTUBE_AUTH_MARKERS = (
@@ -193,20 +195,8 @@ def _try_innertube_transcript(url: str, log: Callable) -> Optional[dict]:
             log(f"  InnerTube captions: {len(segments)} segments fetched in <1s")
             return {"segments": segments, "language": "en", "source": "innertube_api"}
     except Exception as e:
-        log(f"  InnerTube captions not available ({e}); trying yt-dlp fallback...")
+        log(f"  InnerTube captions not available ({e})...")
     return None
-
-
-def _direct_ytdlp_transcript_allowed() -> bool:
-    """Direct server-side yt-dlp subtitle fetches are opt-in.
-
-    Transcript requests should go through ytagent / InnerTube / the residential
-    agent. Set TRANSCRIPT_ALLOW_DIRECT_YTDLP=1 to restore the old direct
-    yt-dlp subtitle fallback.
-    """
-    return os.getenv("TRANSCRIPT_ALLOW_DIRECT_YTDLP", "").strip().lower() in {
-        "1", "true", "yes", "on",
-    }
 
 
 def normalize_transcript_segments(segments) -> list:
@@ -247,8 +237,7 @@ def _try_caption_transcript(url: str, task_id: str, log: Callable) -> Optional[d
     Try to get transcript via ytagent (with BGutil PO-token), InnerTube API,
     or the laptop residential agent.
 
-    Direct yt-dlp subtitle downloads are disabled unless
-    TRANSCRIPT_ALLOW_DIRECT_YTDLP=1. Returns segments dict or None.
+    Returns segments or None.
     """
     from ..utils.residential_downloader import pipeline_role
 
@@ -256,8 +245,6 @@ def _try_caption_transcript(url: str, task_id: str, log: Callable) -> Optional[d
     if role == "premium":
         log("  Skipping direct YouTube captions on premium; using transcript fallback or LOQ audio")
         return None
-    cookie_args = get_cookie_args()
-
     # --- Step 0: ytagent caption extraction, always first ---
     # Browser cookies only matter to the fallback downloaders below, so the
     # ytagent path must not be skipped when cookies are configured.
@@ -288,7 +275,7 @@ def _try_caption_transcript(url: str, task_id: str, log: Callable) -> Optional[d
                 log(f"  ytagent captions: {len(segments)} segments ({lang}, via {yt_res.get('method')})")
                 return {"segments": segments, "language": lang, "source": source_tag}
         except Exception as exc:
-            log(f"  ytagent captions unavailable ({str(exc)[:160]}); trying InnerTube/yt-dlp fallback...")
+            log(f"  ytagent captions unavailable ({str(exc)[:160]}); trying InnerTube...")
 
     # --- Step 1: Try InnerTube transcript API (fastest, ~1s, immune to yt-dlp 429) ---
     innertube_res = _try_innertube_transcript(url, log)
@@ -300,7 +287,6 @@ def _try_caption_transcript(url: str, task_id: str, log: Callable) -> Optional[d
         RESIDENTIAL_DOWNLOAD_URL,
         RESIDENTIAL_DOWNLOAD_TIMEOUT,
         RESIDENTIAL_DOWNLOAD_TOKEN,
-        ytdlp_supports_js_runtimes,
     )
 
     # --- Step 1: Try laptop proxy only if configured and valid ---
@@ -332,131 +318,6 @@ def _try_caption_transcript(url: str, task_id: str, log: Callable) -> Optional[d
         except Exception as e:
             log(f"  Laptop proxy error: {e}")
 
-    if not _direct_ytdlp_transcript_allowed():
-        log("  Direct yt-dlp subtitles disabled (TRANSCRIPT_ALLOW_DIRECT_YTDLP=0); falling back to transcription")
-        return None
-
-    # --- Step 2: Fall back to direct server download ---
-    subs_base = TEMP_DIR / f"{task_id}_subs"
-    subs_vtt = subs_base.with_suffix(".en.vtt")
-    subs_srt = subs_base.with_suffix(".en.srt")
-
-    for p in [subs_vtt, subs_srt]:
-        if p.exists():
-            try:
-                p.unlink()
-            except Exception:
-                pass
-
-    cookie_args = get_cookie_args()
-    cmd = [
-        YTDLP_PATH,
-        "--write-subs",
-        "--write-auto-subs",
-        "--sub-langs", "en.*,en,en-orig,en-US,en-GB",
-        "--sub-format", "vtt/srt/best",
-        "--skip-download",
-        "-o", str(subs_base) + ".%(ext)s",
-        "--no-warnings",
-        "--no-check-certificates",
-        "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-    ]
-    # Authenticated browser cookies work best with yt-dlp's default client
-    # selection. Forcing embedded/mobile clients can turn a valid session into
-    # a misleading "video unavailable" response.
-    if not cookie_args:
-        cmd.extend(["--extractor-args", "youtube:player_client=tv_embedded,web_creator,mweb,web,android"])
-    if BGUTIL_POT_BASE_URL:
-        cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={BGUTIL_POT_BASE_URL}"])
-    if FFMPEG_PATH:
-        cmd.extend(["--ffmpeg-location", str(FFMPEG_PATH)])
-    import shutil
-    if shutil.which("node") and ytdlp_supports_js_runtimes():
-        cmd.extend(["--js-runtimes", "node", "--remote-components", "ejs:github"])
-
-    cmd.extend(cookie_args)
-    _proxy = get_proxy()
-    if _proxy:
-        cmd.extend(["--proxy", _proxy])
-
-    cmd.extend(["--", url])
-
-    last_stderr = ""
-    success = False
-    max_attempts = 4
-    timeout = 180
-    for attempt in range(1, max_attempts + 1):
-        try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-            last_stderr = result.stderr or ""
-            if result.returncode == 0:
-                success = True
-                break
-            err_snippet = last_stderr[:150].replace("\n", " ")
-            log(f"  [subtitle direct] attempt {attempt}/{max_attempts} failed (rc={result.returncode}): {err_snippet}")
-            if _is_non_retryable_youtube_error(last_stderr):
-                log("  YouTube auth/rate-limit response is non-transient; skipping identical subtitle retries")
-                break
-        except subprocess.TimeoutExpired:
-            log(f"  [subtitle direct] attempt {attempt}/{max_attempts} timed out after {timeout}s")
-        except Exception as e:
-            log(f"  [subtitle direct] attempt {attempt}/{max_attempts} crashed: {e}")
-        if attempt < max_attempts:
-            time.sleep(3 * attempt)
-
-    if not success:
-        combined = last_stderr.lower()
-        if _is_youtube_auth_error(combined) or "cookies" in combined:
-            log("  Auth/cookie error — returning auth_error flag")
-            return {"segments": [], "auth_error": True}
-        log("  yt-dlp subtitle download failed after retries")
-        return None
-
-    segments = []
-    source = None
-    sub_file = None
-
-    vtt_candidates = list(TEMP_DIR.glob(f"{task_id}_subs*.vtt"))
-    srt_candidates = list(TEMP_DIR.glob(f"{task_id}_subs*.srt"))
-
-    # Strictly prioritize English subtitles (.en.vtt or .en.srt)
-    en_vtts = sorted([p for p in vtt_candidates if ".en" in p.name and p.stat().st_size > 50], key=lambda p: p.stat().st_size, reverse=True)
-    en_srts = sorted([p for p in srt_candidates if ".en" in p.name and p.stat().st_size > 50], key=lambda p: p.stat().st_size, reverse=True)
-
-    other_vtts = sorted([p for p in vtt_candidates if p.stat().st_size > 50], key=lambda p: p.stat().st_size, reverse=True)
-    other_srts = sorted([p for p in srt_candidates if p.stat().st_size > 50], key=lambda p: p.stat().st_size, reverse=True)
-
-    if en_vtts:
-        sub_file = en_vtts[0]
-        log(f"  English VTT subtitles found: {sub_file.name} ({sub_file.stat().st_size} bytes)")
-        segments = _parse_vtt(str(sub_file))
-        source = "ytdlp_vtt"
-    elif en_srts:
-        sub_file = en_srts[0]
-        log(f"  English SRT subtitles found: {sub_file.name} ({sub_file.stat().st_size} bytes)")
-        segments = _parse_srt(str(sub_file))
-        source = "ytdlp_srt"
-    elif other_vtts:
-        sub_file = other_vtts[0]
-        log(f"  VTT subtitles found (non-English): {sub_file.name} ({sub_file.stat().st_size} bytes)")
-        segments = _parse_vtt(str(sub_file))
-        source = "ytdlp_vtt"
-    elif other_srts:
-        sub_file = other_srts[0]
-        log(f"  SRT subtitles found (non-English): {sub_file.name} ({sub_file.stat().st_size} bytes)")
-        segments = _parse_srt(str(sub_file))
-        source = "ytdlp_srt"
-
-    if segments:
-        lang = "en"
-        if sub_file:
-            parts = sub_file.name.split(".")
-            if len(parts) >= 3:
-                lang = parts[-2]
-        log(f"  Parsed {len(segments)} subtitle segments ({lang})")
-        return {"segments": segments, "language": lang, "source": source}
-
-    log("  Subtitles file empty or unparseable")
     return None
 
 
@@ -569,6 +430,10 @@ def _download_audio(
 ) -> Optional[str]:
     """Build transcription audio, preferring ytagent's verified cached source.
 
+    This is deliberately the same source cache used later by surgical clip
+    downloads. One successful YouTube download therefore feeds Whisper and all
+    rendered clips instead of hitting YouTube independently for each stage.
+
     When `start` and `end` are supplied for a trimmed source range, premium
     workers fetch only that window from LOQ so >60 min videos never download
     the entire source just to transcribe a selected chapter.
@@ -588,19 +453,14 @@ def _download_audio(
     if pipeline_role() == "premium":
         return _residential_audio_fallback(url, audio_path, log, **bounds)
 
-    cookie_args = get_cookie_args()
-
     try:
-        from ..utils.ytagent_downloader import download_high_quality_source, get_cached_source
+        from ..utils.ytagent_downloader import download_high_quality_source
 
-        if cookie_args or section:
-            source_path = get_cached_source(url)
-            method = "cache"
-        else:
-            log("  Fetching a verified source through ytagent for transcription...")
-            source = download_high_quality_source(url, log=lambda message: log(f"  {message}"))
-            source_path = source["path"]
-            method = source["method"]
+        # The adapter checks the verified cache under its source lock.
+        log("  Fetching a verified source through ytagent for transcription...")
+        source = download_high_quality_source(url, log=lambda message: log(f"  {message}"))
+        source_path = source["path"]
+        method = source["method"]
         if source_path:
             extract_cmd = [
                 FFMPEG_PATH,
@@ -626,60 +486,17 @@ def _download_audio(
                 return str(audio_path)
             audio_path.unlink(missing_ok=True)
             error = (extracted.stderr or "FFmpeg did not create audio")[:180].replace("\n", " ")
+            logging.getLogger(__name__).warning(
+                "task=%s ytagent audio extraction failed rc=%s", task_id, extracted.returncode
+            )
             log(f"  ytagent source audio extraction failed: {error}")
     except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "task=%s ytagent source unavailable error=%s", task_id, type(exc).__name__
+        )
         log(f"  ytagent audio source unavailable: {str(exc)[:220]}")
-    if cookie_args:
-        log("  Authenticated YouTube cookies found; using direct audio download")
 
-    cmd = [
-        YTDLP_PATH,
-        "-f", "ba/b/bestaudio/best",
-        "--extract-audio",
-        "--audio-format", "wav",
-        "--audio-quality", "0",
-        "-o", str(audio_path),
-        "--no-warnings",
-        "--no-check-certificates",
-        "--user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-    ]
-    if not cookie_args:
-        cmd.extend(["--extractor-args", "youtube:player_client=tv_embedded,web_creator,mweb,web,android"])
-    if BGUTIL_POT_BASE_URL:
-        cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={BGUTIL_POT_BASE_URL}"])
-    if FFMPEG_PATH:
-        cmd.extend(["--ffmpeg-location", str(FFMPEG_PATH)])
-
-    if section:
-        cmd.extend(["--download-sections", f"*{start}-{end}"])
-    cmd.extend(cookie_args)
-    _proxy = get_proxy()
-    if _proxy:
-        cmd.extend(["--proxy", _proxy])
-
-    cmd.extend(["--", url])
-
-    try:
-        log("  Downloading audio...")
-        log("  Falling back to direct yt-dlp audio...")
-        result = _run_with_retry(cmd, log, label="audio download", max_attempts=4, timeout=600)
-        if result is None or result.returncode != 0:
-            log("  Audio download failed after retries")
-            return _residential_audio_fallback(url, audio_path, log, **bounds)
-
-        if audio_path.exists() and audio_path.stat().st_size > 0:
-            log(f"  Audio downloaded ({audio_path.stat().st_size / 1024 / 1024:.1f}MB)")
-            return str(audio_path)
-
-        log("  Audio file not created")
-        return _residential_audio_fallback(url, audio_path, log, **bounds)
-    except subprocess.TimeoutExpired:
-        log("  Audio download timed out")
-        return _residential_audio_fallback(url, audio_path, log, **bounds)
-    except Exception as e:
-        log(f"  Audio download error: {str(e)[:100]}")
-
-    return None
+    return _residential_audio_fallback(url, audio_path, log, **bounds)
 
 
 def _residential_audio_fallback(
@@ -750,8 +567,7 @@ def fetch_transcript(
     4. Monid transcript (free, English)
     5. Worker-selected Whisper provider on downloaded audio
 
-    Direct server-side yt-dlp subtitles only run when
-    TRANSCRIPT_ALLOW_DIRECT_YTDLP=1. Every result is sorted by start time.
+    Every result is sorted by start time.
 
     Returns dict with keys: segments, language, source
     """
@@ -798,31 +614,4 @@ def fetch_transcript(
     return {"segments": [], "language": "en", "source": None}
 
 
-def _run_with_retry(cmd, log_fn, label: str = "yt-dlp", max_attempts: int = 4, timeout: int = 120):
-    """Run a yt-dlp command with retries on transient failures."""
-    for attempt in range(1, max_attempts + 1):
-        try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-            if result.returncode == 0:
-                return result
-            err_snippet = (result.stderr or "")[:150].replace("\n", " ")
-            if log_fn:
-                log_fn(f"  [{label}] attempt {attempt}/{max_attempts} failed (rc={result.returncode}): {err_snippet}")
-            if _is_non_retryable_youtube_error(result.stderr or ""):
-                if log_fn:
-                    log_fn(f"  [{label}] YouTube auth/rate-limit response is not transient; stopping retries")
-                return result
-        except subprocess.TimeoutExpired:
-            if log_fn:
-                log_fn(f"  [{label}] attempt {attempt}/{max_attempts} timed out after {timeout}s")
-        except Exception as e:
-            if log_fn:
-                log_fn(f"  [{label}] attempt {attempt}/{max_attempts} crashed: {e}")
-        if attempt < max_attempts:
-            time.sleep(3 * attempt)
-    return None
-
-
-# Backward-compatible alias: caption fetch now prefers ytagent/InnerTube and
-# only falls back to direct yt-dlp when TRANSCRIPT_ALLOW_DIRECT_YTDLP=1.
 _try_ytdlp_transcript = _try_caption_transcript

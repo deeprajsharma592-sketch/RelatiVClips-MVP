@@ -189,40 +189,22 @@ async def _save_upload(upload: StarletteUploadFile, task_id: str) -> Path:
     return destination
 
 
-def _first_minute(*_args: Any) -> list[dict[str, float]]:
-    return [{"start_time": 0.0, "end_time": MAX_SCAN_S}]
-
-
 def _download_reference_clip(url: str, task_id: str) -> Path:
-    """yt-dlp only the first 60 s of a remote (YouTube) reference."""
-    try:
-        from yt_dlp import YoutubeDL
-    except ImportError as error:  # pragma: no cover - deployment always has yt-dlp
-        raise MediaError("yt-dlp is not installed; pass a local source_path or upload a file") from error
+    """Return only the first minute of a verified yt-agent source."""
+    from ..utils import residential_downloader, ytagent_downloader
 
-    stem = _upload_dir() / task_id
-    options = {
-        "format": "best[height<=720][ext=mp4]/best[height<=720]/best",
-        "outtmpl": f"{stem}.%(ext)s",
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "download_ranges": _first_minute,
-        "force_keyframes_at_cuts": True,
-        "merge_output_format": "mp4",
-        "overwrites": True,
-        "socket_timeout": 30,
-    }
+    path = _upload_dir() / f"{task_id}.mp4"
     try:
-        with YoutubeDL(options) as downloader:
-            downloader.download([url])
+        if residential_downloader.pipeline_role() in {"api", "premium"}:
+            residential_downloader.download_video(url, str(path), start=0, end=MAX_SCAN_S)
+        else:
+            ytagent_downloader.download_segment(url, path, 0, MAX_SCAN_S)
+        if not path.is_file() or not path.stat().st_size:
+            raise MediaError("Reference download produced no video")
+        return path
     except Exception as error:
-        raise MediaError(f"reference download failed: {error}") from error
-
-    candidates = sorted(p for p in _upload_dir().glob(f"{task_id}.*") if p.is_file())
-    if not candidates:
-        raise MediaError("reference download produced no file")
-    return candidates[0]
+        path.unlink(missing_ok=True)
+        raise MediaError("Could not retrieve the reference video") from error
 
 
 # --------------------------------------------------------------------------- #

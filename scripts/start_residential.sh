@@ -13,7 +13,11 @@ if [[ ! -s "$TOKEN_FILE" ]]; then
 fi
 export RESIDENTIAL_DOWNLOAD_TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
 
-export YT_DLP_CMD="${YT_DLP_CMD:-$ROOT/venv/bin/yt-dlp}"
+# Prefer the installed FFmpeg build for local range extraction.
+if [[ -z "${FFMPEG_CMD:-}" && -x "$HOME/ffmpeg-bounded/bin/ffmpeg" ]]; then
+  export FFMPEG_CMD="$HOME/ffmpeg-bounded/bin/ffmpeg"
+  export FFPROBE_PATH="$HOME/ffmpeg-bounded/bin/ffprobe"
+fi
 if [[ -s "$ROOT/cookies.txt" ]]; then
   export COOKIES_PATH="$ROOT/cookies.txt"
 else
@@ -21,6 +25,7 @@ else
 fi
 export HOST="${HOST:-127.0.0.1}"
 export PORT="${PORT:-8765}"
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 export PATH="$ROOT/venv/bin:/home/deeprajsharma/node22/bin:/usr/local/bin:/usr/bin:/bin"
 
 exec "$ROOT/venv/bin/python" "$ROOT/backend/ytdlp-server.py"

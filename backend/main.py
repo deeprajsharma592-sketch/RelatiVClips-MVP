@@ -339,7 +339,7 @@ APP_BUILT_AT = "2026-06-15"
 # Download the residential download server script (for user's Windows laptop)
 @app.get("/ytdlp-server.py", include_in_schema=False)
 async def download_ytdlp_server():
-    """Download the yt-dlp residential server script."""
+    """Download the yt-agent residential server script."""
     from pathlib import Path
     script_path = Path("/app/backend/ytdlp-server-windows.py")
     return FileResponse(script_path, filename="ytdlp-server.py", media_type="text/plain")
@@ -797,41 +797,6 @@ async def debug_read_captions(task_id: str = "0ebe5d51-cad2-4ea9-9fe9-97f5874a72
             "first_10": events[:10],
             "last_10": events[-10:],
         }
-async def debug_formats(url: str):
-    import subprocess
-    from .utils.config import YTDLP_PATH, get_cookie_args
-    cmd = [YTDLP_PATH, "-F", url] + get_cookie_args()
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-    return {"stdout": res.stdout, "stderr": res.stderr}
-
-
-@app.get("/debug/ytdlp-version")
-async def debug_ytdlp_version():
-    import subprocess
-    from .utils.config import YTDLP_PATH
-    res = subprocess.run([YTDLP_PATH, "--version"], capture_output=True, text=True, timeout=10)
-    return {"version": res.stdout.strip(), "stderr": res.stderr}
-
-
-@app.post("/admin/upgrade-ytdlp")
-async def admin_upgrade_ytdlp():
-    import subprocess, sys
-    # Upgrade active venv
-    res1 = subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"], capture_output=True, text=True, timeout=180)
-    # Also upgrade global if exists
-    global_py = r"C:\Users\Deepraj sharma\AppData\Local\Programs\Python\Python312\python.exe"
-    import os
-    if os.path.exists(global_py):
-        subprocess.run([global_py, "-m", "pip", "install", "--upgrade", "yt-dlp"], capture_output=True, text=True, timeout=180)
-    from .utils.config import YTDLP_PATH
-    res_ver = subprocess.run([YTDLP_PATH, "--version"], capture_output=True, text=True, timeout=10)
-    return {
-        "ok": res1.returncode == 0,
-        "ytdlp_path": YTDLP_PATH,
-        "new_version": res_ver.stdout.strip(),
-        "stdout": res1.stdout,
-        "stderr": res1.stderr,
-    }
 
 
 @app.post("/admin/install-deps")
@@ -848,34 +813,6 @@ async def admin_install_deps(packages: Optional[str] = "scenedetect[opencv]"):
         "stdout": res.stdout,
         "stderr": res.stderr,
     }
-
-
-@app.get("/debug/test-clip")
-async def debug_test_clip(url: str, client: str = "web_embedded", use_cookies: bool = True, use_sections: bool = True):
-    import subprocess
-    from .utils.config import YTDLP_PATH, FFMPEG_PATH, TEMP_DIR, COOKIES_PATH
-    out = str(TEMP_DIR / "debug_clip.%(ext)s")
-    cmd = [
-        YTDLP_PATH,
-        "-f", "137+140/136+140/bv*[height>=720]+ba/best",
-        "--js-runtimes", "node",
-        "-o", out,
-        "--verbose",
-        "--force-overwrites",
-    ]
-    if use_sections:
-        cmd.extend(["--download-sections", "*00:00:10-00:00:20"])
-    else:
-        cmd.extend(["--max-filesize", "15M"])
-    if use_cookies and COOKIES_PATH.exists():
-        cmd.extend(["--cookies", str(COOKIES_PATH)])
-    if client:
-        cmd.extend(["--extractor-args", f"youtube:player_client={client}"])
-    if FFMPEG_PATH:
-        cmd.extend(["--ffmpeg-location", str(FFMPEG_PATH)])
-    cmd.extend(["--", url])
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    return {"returncode": res.returncode, "stdout": res.stdout, "stderr": res.stderr}
 
 
 SAFE_CLIP_ID_REGEX = re.compile(r'^[A-Za-z0-9_-]+$')
