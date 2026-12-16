@@ -14,6 +14,8 @@ import { formatSelection, formatTime, readTime, validRange, type SourceRange } f
 import ClipThumbnail from "./ClipThumbnail";
 import styles from "./SourceSelection.module.css";
 
+const MAX_SELECTION_SECONDS = 3600;
+
 type Frame = { url: string; rows: number; cols: number; x: number; y: number };
 type Preview = { duration: number; title?: string; frames: Frame[] };
 type Props = {
@@ -38,6 +40,11 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   const valid = validRange(start, end, duration);
   const full = pristine || (start === 0 && end === duration);
   const awaitingEnd = preview === undefined && !times[1].trim() && Number.isSafeInteger(start) && start >= 0;
+  const selectedSeconds = valid ? end - start : 0;
+  const overLimit = valid
+    ? selectedSeconds > MAX_SELECTION_SECONDS
+    : Boolean(duration && duration > MAX_SELECTION_SECONDS && full);
+  const ready = !overLimit && !awaitingEnd && (full ? Boolean(duration && duration <= MAX_SELECTION_SECONDS) : valid);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,8 +84,8 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   }, [id]);
 
   useEffect(() => {
-    onRange(full ? undefined : valid ? { start, end } : null);
-  }, [full, valid, start, end, onRange]);
+    onRange(ready ? (full ? undefined : { start, end }) : null);
+  }, [ready, full, start, end, onRange]);
 
   function change(index: number, value: string) {
     setTimes(([a, b]) => index === 0 ? [value, b] : [a, value]);
@@ -128,12 +135,12 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         <span>{valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
       </div>
       {!full && !valid && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
-      {duration && duration > 3600 && full && (
-        <p className="mt-1.5 text-[11px] font-medium text-amber-800">
-          Video is over 60 min ({formatTime(duration)}). Drag the playheads or enter start &amp; end times to pick the section you want clipped.
+      {overLimit && (
+        <p role="alert" className="mt-1.5 text-[11px] font-medium text-red-600">
+          Selection is over 60 min ({formatTime(valid ? selectedSeconds : duration ?? 0)}). Drag the playheads or enter start &amp; end times under 60 min to continue.
         </p>
       )}
-      {!full && valid && (
+      {!overLimit && !full && valid && (
         <p className="mt-1.5 text-[11px] text-[#2546D8]">
           Clips will only be generated from {formatTime(start)} to {formatTime(end)}.
         </p>

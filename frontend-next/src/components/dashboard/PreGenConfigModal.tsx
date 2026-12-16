@@ -561,17 +561,24 @@ export default function PreGenConfigModal({
                 </div>
               </details>
               {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
-              <button
-                type="button"
-                aria-live="polite"
-                disabled={!!uploading || sourceRange === null}
-                onClick={handleStart}
-                className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:opacity-60"
-              >
-                {uploading || (isEditingActiveJob
-                  ? "Apply changes to this run"
-                  : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
-              </button>
+              {sourceRange === null && !assetError && (
+                <p role="alert" className="text-xs text-amber-200">
+                  Select a valid range under 60 min to generate clips.
+                </p>
+              )}
+              {!assetError && sourceRange !== null && (
+                <button
+                  type="button"
+                  aria-live="polite"
+                  disabled={!!uploading || !template || !clipCount || !aspectRatio}
+                  onClick={handleStart}
+                  className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {uploading || (isEditingActiveJob
+                    ? "Apply changes to this run"
+                    : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
+                </button>
+              )}
             </ClipSizePreview>
           </div>
         </motion.div>
