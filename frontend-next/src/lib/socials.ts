@@ -78,6 +78,7 @@ export interface AnalyticsResponse {
     watch_time_minutes?: number | null;
     avg_retention_pct?: number | null;
     published_count: number;
+    youtube_channel_views?: number | null;
     subscribers: number;
     likes: number;
     comments: number;
@@ -88,6 +89,7 @@ export interface AnalyticsResponse {
     watch_time_minutes?: number;
   }>;
   videos: AnalyticsVideoItem[];
+  youtube_pages?: Record<string, string>;
   notes: string[];
 }
 
@@ -245,6 +247,14 @@ export async function deleteScheduledPost(postId: string): Promise<void> {
     credentials: "include",
   });
   await parseJsonOrThrow(res);
+}
+
+export async function fetchOlderYoutubeUploads(accountId: string, pageToken: string) {
+  const query = new URLSearchParams({ account_id: accountId, page_token: pageToken });
+  const res = await fetch(apiPath(`/api/v1/socials/analytics/youtube/uploads?${query}`), {
+    credentials: "include",
+  });
+  return parseJsonOrThrow<{ videos: AnalyticsVideoItem[]; next_page: string | null }>(res);
 }
 
 export async function fetchSocialAnalytics(

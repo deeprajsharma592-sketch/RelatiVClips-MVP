@@ -31,3 +31,19 @@ it("distinguishes missing data from a reported zero", () => {
   expect(analyticsDisplay(null, 7, "all", now).value).toBeNull();
   expect(analyticsDisplay({...data, videos: []}, 7, "all", now).value).toBe(0);
 });
+
+it("lists older YouTube uploads without adding their lifetime views to the period", () => {
+  const display = analyticsDisplay(data, 7, "youtube", now);
+  expect(display.listed).toHaveLength(4);
+  expect(display.items).toHaveLength(3);
+  expect(display.value).toBe(323);
+});
+
+it("includes uploads after the twentieth in the recent upload fallback", () => {
+  const videos = Array.from({ length: 23 }, (_, i) => ({
+    ...data.videos[0], id: String(i), views: i < 20 ? 1 : 1000,
+  }));
+  const display = analyticsDisplay({ ...data, videos }, 7, "all", now);
+  expect(display.items).toHaveLength(23);
+  expect(display.value).toBe(3020);
+});

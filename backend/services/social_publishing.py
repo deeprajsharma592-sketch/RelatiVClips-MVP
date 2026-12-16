@@ -296,7 +296,7 @@ async def fetch_youtube_channel_info(
                                 "avatar_url": None,
                                 "followers_text": "Direct Upload Ready",
                                 "subscriber_count": 0,
-                                "view_count": 0,
+                                "view_count": None,
                                 "video_count": 0,
                                 "uploads_playlist_id": None,
                             }
@@ -325,10 +325,69 @@ async def fetch_youtube_channel_info(
         "avatar_url": avatar,
         "followers_text": format_compact_count(subs, " subscribers"),
         "subscriber_count": subs,
-        "view_count": int(stats.get("viewCount") or 0),
+        "view_count": int(stats["viewCount"]) if stats.get("viewCount") is not None else None,
         "video_count": int(stats.get("videoCount") or 0),
         "uploads_playlist_id": (content.get("relatedPlaylists") or {}).get("uploads"),
     }
+
+
+async def fetch_youtube_upload_page(
+    client: httpx.AsyncClient, playlist_id: str, token: Optional[str],
+    api_key: Optional[str], page_token: Optional[str] = None,
+) -> tuple[List[Dict[str, Any]], Optional[str]]:
+    """One uploads page per request, including videos older than the daily report."""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    auth_params = {"key": api_key} if api_key and not token else {}
+    pl_resp = await client.get(
+        f"{YOUTUBE_DATA_BASE}/playlistItems",
+        params={
+            **auth_params,
+            "part": "contentDetails",
+            "playlistId": playlist_id,
+            "maxResults": "50",
+            **({"pageToken": page_token} if page_token else {}),
+        },
+        headers=headers,
+    )
+    if pl_resp.status_code != 200:
+        raise ValueError("YouTube uploads unavailable")
+    video_ids = [
+        vid
+        for it in (pl_resp.json().get("items") or [])
+        if (vid := (it.get("contentDetails") or {}).get("videoId"))
+    ]
+    next_page = pl_resp.json().get("nextPageToken")
+    if not video_ids:
+        return [], next_page
+    v_resp = await client.get(
+        f"{YOUTUBE_DATA_BASE}/videos",
+        params={
+            **auth_params,
+            "part": "snippet,statistics,contentDetails",
+            "id": ",".join(video_ids[:50]),
+        },
+        headers=headers,
+    )
+    if v_resp.status_code != 200:
+        raise ValueError("YouTube uploads unavailable")
+    items_out: List[Dict[str, Any]] = []
+    for v in v_resp.json().get("items") or []:
+        sn = v.get("snippet") or {}
+        st = v.get("statistics") or {}
+        thumbs = sn.get("thumbnails") or {}
+        thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
+        items_out.append({
+            "id": v["id"],
+            "platform": "youtube",
+            "title": sn.get("title") or "Untitled",
+            "published_at": sn.get("publishedAt"),
+            "thumbnail_url": thumb,
+            "views": int(st["viewCount"]) if st.get("viewCount") is not None else None,
+            "likes": int(st.get("likeCount") or 0),
+            "comments": int(st.get("commentCount") or 0),
+            "url": f"https://www.youtube.com/watch?v={v['id']}",
+        })
+    return items_out, next_page
 
 
 async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]:
@@ -340,11 +399,8 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
     uploads_playlist_id = meta.get("uploads_playlist_id")
 
     headers: Dict[str, str] = {}
-    auth_params: Dict[str, str] = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    elif api_key:
-        auth_params["key"] = api_key
 
     # YouTube reports use inclusive Pacific calendar dates.
     pacific = ZoneInfo("America/Los_Angeles")
@@ -362,61 +418,20 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
             logger.warning(f"[Analytics] Channel refresh failed: {exc}")
             return {}
 
+    next_page = None
+    upload_error = False
+
     async def _fetch_videos(client: httpx.AsyncClient, playlist_id: Optional[str]) -> List[Dict[str, Any]]:
+        nonlocal next_page, upload_error
         if not playlist_id or not (token or api_key):
+            upload_error = True
             return []
         try:
-            # The UI shows up to 12 recent uploads; one page of 50 avoids 4x sequential round-trips.
-            pl_resp = await client.get(
-                f"{YOUTUBE_DATA_BASE}/playlistItems",
-                params={
-                    **auth_params,
-                    "part": "contentDetails",
-                    "playlistId": playlist_id,
-                    "maxResults": "50",
-                },
-                headers=headers,
-            )
-            if pl_resp.status_code != 200:
-                return []
-            video_ids = [
-                vid
-                for it in (pl_resp.json().get("items") or [])
-                if (vid := (it.get("contentDetails") or {}).get("videoId"))
-            ]
-            if not video_ids:
-                return []
-            v_resp = await client.get(
-                f"{YOUTUBE_DATA_BASE}/videos",
-                params={
-                    **auth_params,
-                    "part": "snippet,statistics,contentDetails",
-                    "id": ",".join(video_ids[:50]),
-                },
-                headers=headers,
-            )
-            if v_resp.status_code != 200:
-                return []
-            items_out: List[Dict[str, Any]] = []
-            for v in v_resp.json().get("items") or []:
-                sn = v.get("snippet") or {}
-                st = v.get("statistics") or {}
-                thumbs = sn.get("thumbnails") or {}
-                thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
-                items_out.append({
-                    "id": v["id"],
-                    "platform": "youtube",
-                    "title": sn.get("title") or "Untitled",
-                    "published_at": sn.get("publishedAt"),
-                    "thumbnail_url": thumb,
-                    "views": int(st.get("viewCount") or 0),
-                    "likes": int(st.get("likeCount") or 0),
-                    "comments": int(st.get("commentCount") or 0),
-                    "url": f"https://www.youtube.com/watch?v={v['id']}",
-                })
-            return items_out
-        except Exception as exc:
-            logger.warning(f"[Analytics] YouTube videos fetch failed: {exc}")
+            items, next_page = await fetch_youtube_upload_page(client, playlist_id, token, api_key)
+            return items
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("[Analytics] YouTube uploads unavailable (%s)", type(exc).__name__)
+            upload_error = True
             return []
 
     async def _fetch_report(client: httpx.AsyncClient) -> tuple[List[Dict[str, Any]], Dict[str, Any], str, Optional[str]]:
@@ -502,14 +517,8 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
             uploads_playlist_id = channel_info.get("uploads_playlist_id")
             videos = await _fetch_videos(client, uploads_playlist_id)
 
-    recent_videos = []
-    for video in videos:
-        try:
-            published = datetime.fromisoformat(video["published_at"].replace("Z", "+00:00"))
-        except (AttributeError, ValueError):
-            continue
-        if start_date <= published.astimezone(pacific).date() <= end_date:
-            recent_videos.append(video)
+    if upload_error:
+        analytics_note = " ".join(filter(None, [analytics_note, "YouTube uploads could not be loaded. Try refreshing."]))
 
     return {
         "platform": "youtube",
@@ -519,7 +528,7 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
         "note": analytics_note,
         "summary": {
             "views": analytics_summary.get("views") if daily else None,
-            "channel_total_views": channel_info.get("view_count", 0),
+            "channel_total_views": channel_info.get("view_count"),
             "subscribers": channel_info.get("subscriber_count", 0),
             "published_count": channel_info.get("video_count", len(videos)),
             "watch_time_minutes": analytics_summary.get("watch_time_minutes") if daily else None,
@@ -528,7 +537,8 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
             "comments": analytics_summary.get("comments") if daily else None,
         },
         "daily": daily,
-        "videos": recent_videos,
+        "videos": videos,
+        "next_page": next_page,
     }
 
 

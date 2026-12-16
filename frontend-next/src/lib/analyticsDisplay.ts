@@ -9,7 +9,8 @@ export function analyticsDisplay(data: AnalyticsResponse | null, days: number, p
   const start = new Date(today);
   start.setUTCDate(start.getUTCDate() - days + 1);
   const since = start.toISOString().slice(0, 10);
-  const videos = (data?.videos ?? []).filter(video => {
+  const available = (data?.videos ?? []).filter(v => platform === "all" || v.platform === platform);
+  const videos = available.filter(video => {
     if (!video.published_at || !Number.isFinite(Date.parse(video.published_at))) return false;
     const date = calendar.format(new Date(video.published_at));
     return date >= since && date <= today;
@@ -23,7 +24,8 @@ export function analyticsDisplay(data: AnalyticsResponse | null, days: number, p
   const items = useUploads
     ? uploads.map(v => ({ label: v.title, value: v.views ?? 0 }))
     : daily.map(d => ({ label: d.date.slice(5), value: d.views }));
-  return { videos, reach, youtubeOnly, metric, items, useUploads, reported,
+  const listed = [...available.filter(v => v.platform === "youtube"), ...videos.filter(v => v.platform !== "youtube")];
+  return { videos, listed, reach, youtubeOnly, metric, items, useUploads, reported,
     value: useUploads ? uploadViews : daily.length ? reported : null,
     through: daily.at(-1)?.date, today };
 }

@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import {
   AnalyticsResponse,
+  AnalyticsVideoItem,
+  fetchOlderYoutubeUploads,
   startSocialOAuth,
   fetchSocialAnalytics,
 } from "@/lib/socials";
@@ -55,15 +57,6 @@ export default function AnalyseView({
   const [refreshTick, setRefreshTick] = useState<{ count: number; force: boolean }>({ count: 0, force: false });
   useEffect(() => {
     let current = true;
-    const cached = cache?.analytics.read(days, platform);
-    if (cached) {
-      setData(cached);
-      setLastUpdated(cache?.analytics.updatedAt(days, platform) ?? Date.now());
-      setLoading(false);
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
     const req = cache
       ? cache.analytics.refresh(days, platform, refreshTick.force)
       : fetchSocialAnalytics(days, platform, refreshTick.force);
@@ -90,6 +83,7 @@ export default function AnalyseView({
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
+        setRefreshing(true);
         setRefreshTick((prev) => ({ count: prev.count + 1, force: false }));
       }
     }, SOCIAL_AUTO_REFRESH_MS);
@@ -114,15 +108,21 @@ export default function AnalyseView({
     }
   };
 
-  const cycleDays = () => {
-    setDays((prev) => (prev === 7 ? 28 : prev === 28 ? 90 : 7));
-  };
+  function changeFilters(nextDays: typeof days, nextPlatform: typeof platform) {
+    const cached = cache?.analytics.read(nextDays, nextPlatform);
+    setDays(nextDays);
+    setPlatform(nextPlatform);
+    setData(cached ?? null);
+    setLastUpdated(cache?.analytics.updatedAt(nextDays, nextPlatform) ?? null);
+    setLoading(!cached);
+    setRefreshing(!!cached);
+    setError(null);
+  }
 
-  const cyclePlatform = () => {
-    setPlatform((prev) =>
-      prev === "all" ? "youtube" : prev === "youtube" ? "instagram" : "all"
-    );
-  };
+  const cycleDays = () => changeFilters(days === 7 ? 28 : days === 28 ? 90 : 7, platform);
+  const cyclePlatform = () => changeFilters(
+    days, platform === "all" ? "youtube" : platform === "youtube" ? "instagram" : "all"
+  );
 
   const summary = data?.summary;
   const display = analyticsDisplay(data, days, platform);
@@ -133,7 +133,11 @@ export default function AnalyseView({
   if (through && through < today && !reach && !notes.some(note => note.includes(through))) {
     notes.push(`YouTube reports through ${through}. Video totals can update sooner.`);
   }
-  if (useUploads) notes.push("Showing lifetime views on the YouTube uploads listed below while channel reports catch up.");
+  if (useUploads) notes.push("The chart shows lifetime views for recent YouTube uploads published in the selected period while daily reports catch up.");
+  const hasYoutube = data?.accounts.some(a => a.platform === "youtube") && platform !== "instagram";
+  if (useUploads && Object.keys(data?.youtube_pages ?? {}).length) {
+    notes.push("The recent upload chart covers the latest 50 uploads per channel. Load older videos below.");
+  }
   const maxChartVal = Math.max(1, ...chartItems.map((c) => c.value));
 
   return (
@@ -258,7 +262,15 @@ export default function AnalyseView({
           )}
 
           {/* KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className={`grid grid-cols-2 gap-3 ${hasYoutube ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-4"}`}>
+            {hasYoutube && (
+              <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+                <p className="text-[11px] font-medium text-[#666E7D]">YouTube views · All time</p>
+                <p className="mt-2 text-2xl font-semibold text-[#141519]">
+                  {loading ? "—" : summary?.youtube_channel_views?.toLocaleString() ?? "—"}
+                </p>
+              </div>
+            )}
             <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
               <p className="text-[11px] font-medium text-[#666E7D]">{useUploads ? "Recent upload views" : reach ? "Sum of daily reach" : "Reported views"}</p>
               <p className="mt-2 text-2xl font-semibold text-[#141519]">
@@ -284,7 +296,7 @@ export default function AnalyseView({
               </p>
             </div>
             <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">{display.youtubeOnly ? "Channel videos · All time" : "Recent uploads shown"}</p>
+              <p className="text-[11px] font-medium text-[#666E7D]">{display.youtubeOnly ? "Channel videos · All time" : "Uploads in period"}</p>
               <p className="mt-2 text-2xl font-semibold text-[#141519]">
                 {loading ? "—" : formatNumber(display.youtubeOnly ? summary?.published_count : videos.length)}
               </p>
@@ -335,79 +347,130 @@ export default function AnalyseView({
             )}
           </div>
 
-          {/* Video Breakdown Table */}
-          <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-            <div className="border-b border-[#141519]/[0.08] px-5 py-3.5">
-              <h2 className="text-xs font-semibold text-[#141519]">Recent published content · Lifetime totals</h2>
-            </div>
+          <UploadList
+            key={JSON.stringify([platform, days, data?.accounts.map(a => a.id), data?.youtube_pages, data?.videos.map(v => v.id)])}
+            initial={display.listed}
+            pages={data?.youtube_pages ?? {}}
+            hasYoutube={!!hasYoutube}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
-            {videos.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[#666E7D]">
-                No recent uploads found in this period.
-              </div>
-            ) : (
-              <div className="divide-y divide-[#141519]/[0.07]">
-                {videos.map((v) => (
-                  <div
-                    key={v.id}
-                    className="flex items-center justify-between gap-4 px-5 py-3 transition hover:bg-[#FAF8F3]"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      {v.thumbnail_url ? (
-                        <img
-                          src={v.thumbnail_url}
-                          alt={v.title}
-                          className="h-10 w-16 rounded object-cover border border-[#141519]/10 shrink-0"
-                        />
-                      ) : (
-                        <div className="h-10 w-16 rounded bg-[#EDE8DD] shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          {v.platform === "youtube" ? (
-                            <YoutubeIcon className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                          ) : (
-                            <InstagramIcon className="w-3.5 h-3.5 text-pink-400 shrink-0" />
-                          )}
-                          <p className="truncate text-xs font-semibold text-[#141519]">{v.title}</p>
-                        </div>
-                        <p className="mt-0.5 text-[11px] font-medium text-[#666E7D]">
-                          {v.published_at
-                            ? new Date(v.published_at).toLocaleDateString()
-                            : "Published"}
-                        </p>
-                      </div>
-                    </div>
+function UploadList({ initial, pages, hasYoutube }: {
+  initial: AnalyticsVideoItem[];
+  pages: Record<string, string>;
+  hasYoutube: boolean;
+}) {
+  const [older, setOlder] = useState<AnalyticsVideoItem[]>([]);
+  const [remaining, setRemaining] = useState(pages);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const next = Object.entries(remaining)[0];
+  const videos = [...new Map([...older, ...initial].map(v => [v.platform + v.id, v])).values()]
+    .sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
 
-                    <div className="flex items-center gap-5 shrink-0 text-right text-xs">
-                      <div>
-                        <div className="font-medium text-[#141519]">{formatNumber(v.platform === "instagram" ? null : v.views)}</div>
-                        <div className="text-[10px] text-[#666E7D]">Views</div>
-                      </div>
-                      <div className="hidden sm:block">
-                        <div className="font-medium text-[#141519]">{formatNumber(v.likes)}</div>
-                        <div className="text-[10px] text-[#666E7D]">Likes</div>
-                      </div>
-                      <div className="hidden sm:block">
-                        <div className="font-medium text-[#141519]">{formatNumber(v.comments)}</div>
-                        <div className="text-[10px] text-[#666E7D]">Comments</div>
-                      </div>
-                      {v.url && (
-                        <a
-                          href={v.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded p-1.5 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519]"
-                        >
-                          <ExternalLink size={13} />
-                        </a>
-                      )}
-                    </div>
+  async function loadMore() {
+    if (!next || busy) return;
+    const [account, token] = next;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const page = await fetchOlderYoutubeUploads(account, token);
+      setOlder(prev => [...prev, ...page.videos]);
+      const cursors = { ...remaining };
+      if (page.next_page && page.next_page !== token) cursors[account] = page.next_page;
+      else delete cursors[account];
+      setRemaining(cursors);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+      <div className="border-b border-[#141519]/[0.08] px-5 py-3.5">
+        <h2 className="text-xs font-semibold text-[#141519]">Published content · Lifetime totals ({videos.length})</h2>
+        {hasYoutube && <p className="mt-1 text-[11px] text-[#666E7D]">YouTube uploads include all dates. Other platforms follow the selected period.</p>}
+      </div>
+
+      {videos.length === 0 ? (
+        <div className="p-8 text-center text-xs text-[#666E7D]">
+          No uploads available.
+        </div>
+      ) : (
+        <div className="divide-y divide-[#141519]/[0.07]">
+          {videos.map((v) => (
+            <div
+              key={v.platform + v.id}
+              className="flex items-center justify-between gap-4 px-5 py-3 transition hover:bg-[#FAF8F3]"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                {v.thumbnail_url ? (
+                  <img
+                    loading="lazy"
+                    src={v.thumbnail_url}
+                    alt={v.title}
+                    className="h-10 w-16 rounded object-cover border border-[#141519]/10 shrink-0"
+                  />
+                ) : (
+                  <div className="h-10 w-16 rounded bg-[#EDE8DD] shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    {v.platform === "youtube" ? (
+                      <YoutubeIcon className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                    ) : (
+                      <InstagramIcon className="w-3.5 h-3.5 text-pink-400 shrink-0" />
+                    )}
+                    <p className="truncate text-xs font-semibold text-[#141519]">{v.title}</p>
                   </div>
-                ))}
+                  <p className="mt-0.5 text-[11px] font-medium text-[#666E7D]">
+                    {v.published_at
+                      ? new Date(v.published_at).toLocaleDateString()
+                      : "Published"}
+                  </p>
+                </div>
               </div>
-            )}
-          </div>
+
+              <div className="flex items-center gap-5 shrink-0 text-right text-xs">
+                <div>
+                  <div className="font-medium text-[#141519]">{formatNumber(v.platform === "instagram" ? null : v.views)}</div>
+                  <div className="text-[10px] text-[#666E7D]">Views</div>
+                </div>
+                <div className="hidden sm:block">
+                  <div className="font-medium text-[#141519]">{formatNumber(v.likes)}</div>
+                  <div className="text-[10px] text-[#666E7D]">Likes</div>
+                </div>
+                <div className="hidden sm:block">
+                  <div className="font-medium text-[#141519]">{formatNumber(v.comments)}</div>
+                  <div className="text-[10px] text-[#666E7D]">Comments</div>
+                </div>
+                {v.url && (
+                  <a
+                    href={v.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded p-1.5 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519]"
+                  >
+                    <ExternalLink size={13} />
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {next && (
+        <div className="border-t border-[#141519]/10 p-3 text-center text-xs">
+          {failed && <p role="alert">Could not load older uploads. Please try again.</p>}
+          <button type="button" disabled={busy} onClick={loadMore} className="p-2 font-semibold text-[#2546D8] disabled:opacity-50">
+            {busy ? "Loading…" : "Load older YouTube uploads"}
+          </button>
         </div>
       )}
     </div>

@@ -177,6 +177,8 @@ Notes:
   Resolve each clip before grouping folders. Local uploads have no public source link.
 - **Analytics:** YouTube daily reports use inclusive Pacific dates. Keep lifetime
   totals for listed uploads separate from channel reports and Instagram reach.
+  Show YouTube channel lifetime views separately. The upload list spans all
+  YouTube dates with older pages fetched on demand via /api/v1/socials/analytics/youtube/uploads.
   Missing watch time or retention displays as unavailable. See
   `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
 - **Copyright check:** Off by default for YouTube jobs. When enabled, review uncertain clips, cap their measured exports at 59 seconds and hold automatic uploads. Lower risk never guarantees clearance. Deploy the schema and all workers before enabling the API. Docker attempts to install YAMNet and holds checked clips for review if the model is unavailable. Other workers use `backend/.venv/bin/python -m backend.rights_setup`. See [setup and reference library](docs/COPYRIGHT-CHECK.md) for `YAMNET_PATH` and `RIGHTS_REFERENCE_FILE`.

@@ -48,6 +48,7 @@ from ..services.social_publishing import (
     fetch_instagram_account_info,
     fetch_instagram_analytics,
     fetch_youtube_analytics,
+    fetch_youtube_upload_page,
     fetch_youtube_channel_info,
     utc_now_naive,
 )
@@ -948,6 +949,43 @@ async def configure_youtube_analytics(
     }
 
 
+@router.get("/analytics/youtube/uploads")
+async def get_more_youtube_uploads(
+    account_id: str,
+    page_token: str = Query(min_length=1, max_length=2048),
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Dict[str, Any]:
+    account = (await session.execute(select(SocialAccountModel).where(
+        SocialAccountModel.user_id == user.id,
+        SocialAccountModel.id == account_id,
+        SocialAccountModel.platform == "youtube",
+    ))).scalar_one_or_none()
+    if not account:
+        raise HTTPException(404, "YouTube account not found.")
+    try:
+        previous = (account.access_token, account.expires_at)
+        token = await refresh_youtube_token(account) if account.access_token else None
+        if previous != (account.access_token, account.expires_at):
+            await session.commit()
+        playlist = (account.extra_metadata or {}).get("uploads_playlist_id")
+        if not playlist:
+            info = await fetch_youtube_channel_info(
+                api_key=account.api_key, access_token=token,
+                channel_identifier=account.platform_account_id or account.account_handle,
+            )
+            playlist = info.get("uploads_playlist_id")
+        if not playlist:
+            raise ValueError("Missing playlist")
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            videos, next_page = await fetch_youtube_upload_page(
+                client, playlist, token, account.api_key, page_token,
+            )
+        return {"videos": videos, "next_page": next_page}
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(502, "Could not load older YouTube uploads. Try refreshing.") from exc
+
+
 @router.get("/analytics")
 async def get_analytics(
     days: int = Query(default=7, ge=1, le=90),
@@ -996,6 +1034,8 @@ async def get_analytics(
     retention_sum = 0.0
     retention_views = 0
     has_youtube = any(a.platform == "youtube" for a in filtered)
+    channel_views: Optional[int] = 0 if has_youtube else None
+    upload_pages: Dict[str, str] = {}
     all_videos: List[Dict[str, Any]] = []
     daily_map: Dict[str, Dict[str, Any]] = {}
     notes: List[str] = []
@@ -1019,6 +1059,10 @@ async def get_analytics(
                 retention_views += int(s.get("views") or 0)
             if yt_data.get("note"):
                 notes.append(yt_data["note"])
+            if yt_data.get("next_page"):
+                upload_pages[str(acc.id)] = yt_data["next_page"]
+            if channel_views is not None:
+                channel_views = channel_views + int(s["channel_total_views"]) if s.get("channel_total_views") is not None else None
             all_videos.extend(yt_data.get("videos") or [])
             for d in yt_data.get("daily") or []:
                 dt = d["date"]
@@ -1060,12 +1104,14 @@ async def get_analytics(
             "watch_time_minutes": watch_time_minutes,
             "avg_retention_pct": round(retention_sum / retention_views, 1) if retention_views else None,
             "published_count": total_published,
+            "youtube_channel_views": channel_views,
             "subscribers": total_subscribers,
             "likes": total_likes,
             "comments": total_comments,
         },
         "daily": daily_series,
-        "videos": all_videos[:20],
+        "videos": all_videos,
+        "youtube_pages": upload_pages,
         "notes": notes,
     }
     if len(_analytics_cache) >= _ANALYTICS_CACHE_MAX:
