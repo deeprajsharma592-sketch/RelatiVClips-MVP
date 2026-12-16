@@ -3,7 +3,7 @@
 import ClipAssetPicker from "./ClipAssetPicker";
 import type { Asset } from "@/lib/assetLibrary";
 import { uploadClipAssets } from "@/lib/api";
-import SourceSelection from "./SourceSelection";
+import SourceSelection, { type SourcePreview } from "./SourceSelection";
 import type { SourceRange } from "@/lib/sourceRange";
 import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
@@ -71,6 +71,7 @@ interface PreGenConfigModalProps {
   onConfirm: (config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
   isEditingActiveJob?: boolean;
+  initialPreview?: SourcePreview;
 }
 
 const NICHE_OPTIONS = [
@@ -119,6 +120,7 @@ export default function PreGenConfigModal({
   videoUrl,
   onConfirm,
   isEditingActiveJob = false,
+  initialPreview,
 }: PreGenConfigModalProps) {
   const [template, setTemplate] = useState<RecipeConfig["template"]>("podcast");
   const [sourceRange, setSourceRange] = useState<SourceRange | null>();
@@ -236,7 +238,7 @@ export default function PreGenConfigModal({
           <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
             <div inert={!!uploading} className="min-w-0 space-y-4">
               <SourceSelection url={videoUrl} remove={onRemove} onRange={setSourceRange}
-                folder={folderTaskId} onFolder={setFolderTaskId} />
+                folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
               <ClipAssetPicker selected={assets} onChange={items => { setAssets(items); setAssetError(""); }} />
               {/* 1. Niche Dropdown (No Emojis) */}
               <div className="space-y-1.5">

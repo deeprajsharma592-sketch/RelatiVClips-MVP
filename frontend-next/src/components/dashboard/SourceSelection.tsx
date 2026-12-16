@@ -16,21 +16,25 @@ import styles from "./SourceSelection.module.css";
 
 const MAX_SELECTION_SECONDS = 3600;
 
-type Frame = { url: string; rows: number; cols: number; x: number; y: number };
-type Preview = { duration: number; title?: string; frames: Frame[] };
+export type SourcePreviewFrame = { url: string; rows: number; cols: number; x: number; y: number };
+export type SourcePreview = { duration: number; title?: string; frames: SourcePreviewFrame[] };
 type Props = {
   url: string;
   remove: () => void;
   onRange: (range: SourceRange | null | undefined) => void;
   folder?: string;
   onFolder: (id?: string) => void;
+  initialPreview?: SourcePreview;
 };
 
-export default function SourceSelection({ url, remove, onRange, folder, onFolder }: Props) {
+export default function SourceSelection({ url, remove, onRange, folder, onFolder, initialPreview }: Props) {
   const id = extractYouTubeVideoId(url);
-  const [preview, setPreview] = useState<Preview | null>();
+  const [preview, setPreview] = useState<SourcePreview | null | undefined>(initialPreview);
   const [folders, setFolders] = useState<StoredProject[] | null>();
-  const [times, setTimes] = useState<[string, string]>(["0:00:00", ""]);
+  const [times, setTimes] = useState<[string, string]>(() => [
+    "0:00:00",
+    initialPreview?.duration ? formatTime(initialPreview.duration) : "",
+  ]);
   const [open, setOpen] = useState(false);
   const selected = folders?.find(p => p.taskId === folder);
   const duration = preview?.duration;
@@ -71,17 +75,19 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
     }).catch(() => {
       if (!signal.aborted && local.length === 0) setFolders(null);
     });
-    void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
-      .then(async response => {
-        if (!response.ok) throw new Error();
-        const data: Preview = await response.json();
-        if (signal.aborted) return;
-        if (!Number.isSafeInteger(data.duration) || data.duration <= 0) throw new Error();
-        setPreview(data);
-        setTimes(([a, b]) => [a, b || formatTime(data.duration)]);
-      }).catch(() => { if (!signal.aborted) setPreview(null); });
+    if (!initialPreview) {
+      void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
+        .then(async response => {
+          if (!response.ok) throw new Error();
+          const data: SourcePreview = await response.json();
+          if (signal.aborted) return;
+          if (!Number.isSafeInteger(data.duration) || data.duration <= 0) throw new Error();
+          setPreview(data);
+          setTimes(([a, b]) => [a, b || formatTime(data.duration)]);
+        }).catch(() => { if (!signal.aborted) setPreview(null); });
+    }
     return () => controller.abort();
-  }, [id]);
+  }, [id, initialPreview]);
 
   useEffect(() => {
     onRange(ready ? (full ? undefined : { start, end }) : null);

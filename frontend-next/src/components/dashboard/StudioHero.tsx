@@ -11,7 +11,10 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
+import { type SourcePreview } from "./SourceSelection";
+import { apiPath } from "@/lib/apiBase";
 import { uploadVideoFile, submitLocalVideo } from "@/lib/api";
+import { extractYouTubeVideoId } from "@/lib/youtube";
 import { formatSelection, formatTime, readTime, validRange } from "@/lib/sourceRange";
 import styles from "@/app/dashboard/dashboard.module.css";
 
@@ -65,6 +68,8 @@ export default function StudioHero({
   const [activeTab, setActiveTab] = useState<"clip" | "auto-edit">("clip");
   const [inputText, setInputText] = useState("");
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [checkingPreview, setCheckingPreview] = useState(false);
+  const [prefetchedPreview, setPrefetchedPreview] = useState<{ url: string; preview: SourcePreview } | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,10 +104,12 @@ export default function StudioHero({
     },
   }), [isGenerating]);
 
-  const handleUrlSubmit = (e?: React.FormEvent) => {
+  const handleUrlSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (isGenerating) {
-      setError("A video is currently being clipped. Please wait for it to finish.");
+    if (isGenerating || checkingPreview) {
+      if (isGenerating) {
+        setError("A video is currently being clipped. Please wait for it to finish.");
+      }
       return;
     }
     if (!inputText.trim()) return;
@@ -112,10 +119,33 @@ export default function StudioHero({
       return;
     }
 
+    const ytId = extractYouTubeVideoId(normalized);
+    if (!ytId) {
+      setError("Please paste a valid YouTube video link (e.g. youtube.com/watch?v=...)");
+      return;
+    }
+
     onSourceSelected?.();
     setInputText(normalized);
     setError(null);
-    setIsConfigModalOpen(true);
+    setCheckingPreview(true);
+    try {
+      const response = await fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${ytId}`), {
+        credentials: "include",
+      });
+      if (!response.ok) throw new Error("Could not load video details. Check the YouTube link and try again.");
+      const data: SourcePreview = await response.json();
+      if (!Number.isSafeInteger(data.duration) || data.duration <= 0) {
+        throw new Error("Could not read this video's duration. Please try another link.");
+      }
+      setPrefetchedPreview({ url: normalized, preview: data });
+      setIsConfigModalOpen(true);
+    } catch (err) {
+      setPrefetchedPreview(null);
+      setError(err instanceof Error ? err.message : "Could not load video duration. Please try again.");
+    } finally {
+      setCheckingPreview(false);
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -271,13 +301,18 @@ export default function StudioHero({
               {!error && (
                 <button
                   type="submit"
-                  disabled={!normalized || isGenerating}
+                  disabled={!normalized || isGenerating || checkingPreview}
                   className="flex min-h-12 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px]! bg-accent px-6 text-sm font-semibold text-white enabled:bg-(image:--dashboard-primary) enabled:shadow-sm enabled:hover:bg-accent-hover enabled:hover:bg-none enabled:hover:shadow-md disabled:cursor-not-allowed disabled:bg-[#DCE3F5] disabled:text-[#334365] disabled:opacity-85 sm:w-auto"
                 >
                   {isGenerating ? (
                     <>
                       <Loader2 size={15} className="animate-spin" aria-hidden="true" />
                       <span>Processing...</span>
+                    </>
+                  ) : checkingPreview ? (
+                    <>
+                      <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                      <span>Checking video...</span>
                     </>
                   ) : (
                     "Get clips"
@@ -369,6 +404,7 @@ export default function StudioHero({
         isOpen={isConfigModalOpen}
         onClose={() => setIsConfigModalOpen(false)}
         videoUrl={isGenerating && activeJobUrl ? activeJobUrl : inputText}
+        initialPreview={!isGenerating && prefetchedPreview?.url === inputText ? prefetchedPreview.preview : undefined}
         isEditingActiveJob={isGenerating && canEditActiveJob}
         onConfirm={(config: RecipeConfig) => {
           setIsConfigModalOpen(false);
