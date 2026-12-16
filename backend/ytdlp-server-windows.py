@@ -12,11 +12,13 @@ Use verified ytagent sources when available. Cold sections and audio-only
 requests use bounded yt-dlp downloads instead of fetching the full video.
 """
 
+from functools import lru_cache
 import math
 import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -162,6 +164,59 @@ def _ytagent_source(url: str, section: bool) -> Optional[Path]:
     return None
 
 
+@lru_cache(maxsize=1)
+def _supports_bounded_http() -> bool:
+    """Older FFmpeg builds reject these options. Probe once per process."""
+    try:
+        result = subprocess.run(
+            [FFMPEG_CMD, "-hide_banner", "-h", "protocol=http"],
+            capture_output=True, text=True, timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and all(
+        option in result.stdout for option in
+        ("-initial_request_size", "-request_size", "-multiple_requests", "-short_seek_size")
+    )
+
+
+def _valid_audio_window(path: Path, expected: float) -> bool:
+    """A failed HTTP seek can leave a successful exit and an empty MP4."""
+    try:
+        result = subprocess.run(
+            [os.getenv("FFPROBE_PATH") or "ffprobe", "-v", "error", "-select_streams", "a:0",
+             "-show_entries", "stream=duration", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        actual = float(result.stdout.strip())
+        return result.returncode == 0 and actual > 0 and abs(actual - expected) <= 0.5
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def _run_bounded_download(cmd: list[str], timeout: float) -> int:
+    """Stop the FFmpeg child too before falling back to the old download path."""
+    with subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          start_new_session=os.name == "posix") as proc:
+        try:
+            return proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "posix":
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                # On Windows the /T option includes descendant processes.
+                try:
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                   capture_output=True, timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                proc.kill()
+            raise
+
+
 def _download_attempt(
     url: str,
     attempt_path: Path,
@@ -173,6 +228,7 @@ def _download_attempt(
     use_cookies: bool,
     audio_only: bool,
     fast_encode: bool = False,
+    request_size: int = 0,
     timeout: float = DOWNLOAD_TIMEOUT,
 ) -> Optional[Path]:
     out_tmpl = str(attempt_path.parent / f"{attempt_path.stem}.%(ext)s")
@@ -196,6 +252,11 @@ def _download_attempt(
     if start is not None or end is not None:
         stop = f"{end:.3f}" if end is not None else "inf"
         cmd.extend(["--download-sections", f"*{start or 0:.3f}-{stop}"])
+        if audio_only and request_size:
+            cmd.extend(["--ffmpeg-location", shutil.which(FFMPEG_CMD) or FFMPEG_CMD,
+                        "--downloader-args",
+                        f"ffmpeg_i:-request_size {request_size} -initial_request_size 524288 "
+                        f"-multiple_requests 0 -short_seek_size {request_size}"])
         if not audio_only:
             # Keep frame-accurate seeking. Limit CPU contention when several
             # clips encode concurrently, and avoid slow default VP9 encoding.
@@ -204,8 +265,11 @@ def _download_attempt(
                 cmd.extend(["--downloader-args",
                             "ffmpeg_o:-f mp4 -c:v libx264 -preset veryfast -crf 21 -threads:v 2 -c:a aac"])
     cmd.extend(["--", url])
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    if result.returncode:
+    if request_size:
+        returncode = _run_bounded_download(cmd, timeout)
+    else:
+        returncode = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).returncode
+    if returncode:
         return None
     for ext in (".mp4", ".mkv", ".webm", ".m4a", ".opus", ".aac", ".ogg", ".wav"):
         candidate = attempt_path.with_suffix(ext)
@@ -246,28 +310,45 @@ def download_video(
     if COOKIES_PATH and os.path.exists(COOKIES_PATH):
         attempts.append((YT_DLP_JS_ARGS, True))
 
+    audio_window = audio_only and end is not None
+    duration = end - (start or 0) if audio_window else 0
+    bounded = audio_window and _supports_bounded_http()
+    if bounded:
+        # One bounded attempt, then the existing clients with ordinary HTTP.
+        attempts.insert(0, (YT_DLP_JS_ARGS, False))
+
     print(f"[yt-dlp] Downloading: {url} (format={fmt})")
     check_section = not format_spec and (start is not None or end is not None)
     fallback = None
     fallback_height = 0
     deadline = time.monotonic() + DOWNLOAD_TIMEOUT
     for idx, (extra_args, use_cookies) in enumerate(attempts):
-        # Once SD is available, only spend the remaining budget on HD.
-        timeout = deadline - time.monotonic() if fallback else DOWNLOAD_TIMEOUT
+        # Audio retries and optional HD upgrades share the original deadline.
+        timeout = deadline - time.monotonic() if fallback or audio_window else DOWNLOAD_TIMEOUT
         if timeout <= 0:
             break
+        request_size = 0
+        if bounded and idx == 0:
+            request_size = (4 if duration <= 240 else 8) * 1024 * 1024
+            # Reserve at least 35% of the deadline for the ordinary fallback.
+            timeout = min(timeout * 0.65, max(20, duration / 8))
         try:
             candidate = _download_attempt(
                 url, output_path.with_stem(f"{output_path.stem}_{idx}"),
                 _HD_FORMAT if fallback else fmt, start, end,
                 extra_args=extra_args, use_cookies=use_cookies, audio_only=audio_only,
-                fast_encode=idx == 0 and not format_spec, timeout=timeout,
+                fast_encode=idx == 0 and not format_spec, timeout=timeout, request_size=request_size,
             )
         except subprocess.TimeoutExpired:
+            if request_size:
+                continue
             if fallback:
                 break
             raise
         if candidate is None:
+            continue
+        if audio_window and not _valid_audio_window(candidate, duration):
+            candidate.unlink(missing_ok=True)
             continue
         if not check_section:
             return candidate

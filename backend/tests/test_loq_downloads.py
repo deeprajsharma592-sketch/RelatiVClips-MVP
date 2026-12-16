@@ -222,11 +222,15 @@ def test_rejects_invalid_downloads_before_fetch(server, params):
 
 
 def test_service_download_section_cli_and_cleanup(server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_supports_bounded_http", lambda: False)
     def run(command, **kwargs):
+        if "-show_entries" in command:
+            return subprocess.CompletedProcess(command, 0, stdout="23.50")
+        assert "--downloader-args" not in command
         assert command[-2:] == ["--", CANONICAL]
         assert command[command.index("--download-sections") + 1] == "*0.000-23.500"
         assert command[command.index("-f") + 1] == loq.AUDIO_FORMAT
-        assert kwargs["timeout"] == server.DOWNLOAD_TIMEOUT
+        assert 0 < kwargs["timeout"] <= server.DOWNLOAD_TIMEOUT
         Path(command[command.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"audio")
         return subprocess.CompletedProcess(command, 0)
     monkeypatch.setattr(subprocess, "run", run)
@@ -407,3 +411,70 @@ def test_free_worker_retry_does_not_reuse_first_sd_file(monkeypatch, tmp_path, h
     )
     assert int(Path(result["video_path"]).read_text()) == expected
     assert not output.with_suffix(".fallback.mp4").exists()
+
+
+@pytest.mark.parametrize("duration,chunk", [(180, 4194304), (1800, 8388608)])
+def test_audio_sections_use_bounded_requests(server, monkeypatch, tmp_path, duration, chunk):
+    def run(cmd, **kwargs):
+        if "protocol=http" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=(
+                "-initial_request_size -request_size -short_seek_size -multiple_requests"))
+        if "-show_entries" in cmd:
+            assert "a:0" in cmd
+            return subprocess.CompletedProcess(cmd, 0, stdout=str(duration + 0.02))
+        assert f"*4200.000-{4200 + duration}.000" in cmd
+        options = cmd[cmd.index("--downloader-args") + 1]
+        assert f"-request_size {chunk}" in options and f"-short_seek_size {chunk}" in options
+        assert "--force-keyframes-at-cuts" not in cmd
+        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"section")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(server, "_run_bounded_download", lambda cmd, timeout: run(cmd, timeout=timeout).returncode)
+    result = server.download_video(URL, tmp_path / "out.mp4", 4200, 4200 + duration, loq.AUDIO_FORMAT)
+    assert result.read_bytes() == b"section"
+
+
+@pytest.mark.parametrize("bad", ["0", "", "NaN", "45", "300", "timeout", "failed"])
+def test_audio_fallback_keeps_window_and_rejects_false_success(server, monkeypatch, tmp_path, bad):
+    monkeypatch.setattr(server, "_supports_bounded_http", lambda: True)
+    attempts = []
+
+    def run(cmd, **kwargs):
+        if "-show_entries" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=bad if len(attempts) == 1 else "180.01")
+        attempts.append(cmd)
+        assert "*4200.000-4380.000" in cmd
+        if len(attempts) == 1:
+            assert "--downloader-args" in cmd
+            if bad == "timeout":
+                raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+            if bad == "failed":
+                return subprocess.CompletedProcess(cmd, 1)
+        else:
+            assert "--downloader-args" not in cmd
+        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"media")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(server, "_run_bounded_download", lambda cmd, timeout: run(cmd, timeout=timeout).returncode)
+    result = server.download_video(URL, tmp_path / "out.mp4", 4200, 4380, loq.AUDIO_FORMAT)
+    assert len(attempts) == 2 and list(tmp_path.iterdir()) == [result]
+
+def test_bounded_timeout_stops_ffmpeg_before_retry(server, monkeypatch):
+    proc = MagicMock(pid=1234)
+    proc.wait.side_effect = subprocess.TimeoutExpired("yt-dlp", 5)
+    popen = MagicMock()
+    popen.return_value.__enter__.return_value = proc
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    kill_group = MagicMock()
+    monkeypatch.setattr(server.os, "killpg", kill_group, raising=False)
+    taskkill = MagicMock()
+    monkeypatch.setattr(subprocess, "run", taskkill)
+    with pytest.raises(subprocess.TimeoutExpired):
+        server._run_bounded_download(["yt-dlp"], 5)
+    if server.os.name == "posix":
+        assert popen.call_args.kwargs["start_new_session"]
+        kill_group.assert_called_once_with(1234, server.signal.SIGKILL)
+    else:
+        assert "/T" in taskkill.call_args.args[0]

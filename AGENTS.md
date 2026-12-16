@@ -197,6 +197,8 @@ Notes:
   `.runtime/ytdlp-20261212` with Node 22. See `docs/AZURE-CANDIDATE-E2E-STATUS.md`.
   Keep both standalone downloader scripts identical. Prefer HD over codec, probe
   default video sections with ffprobe and retain the best SD fallback during retries.
+  For cold, finite audio sections, probe FFmpeg HTTP support and verify audio duration
+  with ffprobe before returning the selected window. See docs/ONE-PIPELINE.md.
   Roll out to both worker pools and the residential downloader.
   Refresh dashboard credits on terminal status to show refunds and partial settlements.
 - **Dashboard upload ranges:** Send optional integer `start_sec` and `end_sec` together to

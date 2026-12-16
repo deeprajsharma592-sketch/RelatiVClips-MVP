@@ -137,6 +137,12 @@ Keep both standalone downloader scripts identical.
   selection cannot resolve duration from metadata, the audio fallback can still
   fetch the full track. A failed video section download can require a full-source
   fallback on a free worker. Accurate cuts preserve audio and caption alignment.
+- On an uncached LOQ audio request with a known end time, try bounded FFmpeg HTTP
+  requests first (4 MiB for up to four minutes, 8 MiB otherwise). Older FFmpeg
+  versions skip this attempt. Ordinary yt-dlp fallback keeps the same time window
+  and shares the download deadline. Install ffprobe to validate the audio track
+  duration within 0.5 seconds. A successful process exit alone is insufficient.
+  This path does not run when captions or cached media satisfy the request.
 - Workers reuse Whisper transcripts for the same URL, role and exact range for up
   to one hour under `cache/range_transcripts`. Selection, rendering and rights checks
   still run for every request. The cache is local to each worker filesystem.
