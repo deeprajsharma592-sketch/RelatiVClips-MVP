@@ -54,9 +54,11 @@ def test_render_grid_and_opening(tmp_path, monkeypatch, kind):
     from schemas.edit import validate_edit_document
     from composer.edit_document import build_edit_project
 
-    monkeypatch.delenv("RELATIV_OPENING_IMPACT", raising=False)
+    # The opening flash is opt-in. This fixture exercises its animation.
+    monkeypatch.setenv("RELATIV_OPENING_IMPACT", "1")
     config = load_config()
     config["output"].update(preset="ultrafast")
+    config["render"]["opening_impact"] = True
     monkeypatch.setattr(run, "load_config", lambda _: config)
     monkeypatch.setattr(run, "detect_shots", lambda *args: [dict(shot_id=0, start_s=0, end_s=2)])
     tracks = [track(1, 50), track(2, 285), track(3, 520)] if kind == "group" else [

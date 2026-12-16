@@ -45,20 +45,21 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
-def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
+def deterministic_qa(clip, rendered=None, *, tried_modes=None) -> Optional[CriticDecision]:
     """Free framing checks that must run even when paid review is switched off.
 
     These are the defects that are provable from the framing stage's own
     measurements: duplicate panels, the shrunk-video/blurred-filler look, a
-    two-person conversation collapsed into one panel, and tracked faces left
-    outside the crop. Returns a reframe decision, or None when the render is
-    sound.
+    two-person conversation collapsed into one panel, tracked faces left
+    outside the crop, and face/forehead clipping above 5%. Returns a distinct,
+    scene-aware reframe decision, or None when the render is sound.
     """
     context = {**clip, **(rendered or {})}
     qa = context.get("framing_qa") or {}
     metrics = {**(qa.get("metrics") or {}), **qa}
     issues = []
-    if metrics.get("twin_panel_detected"):
+    twin_panel = bool(metrics.get("twin_panel_detected"))
+    if twin_panel:
         issues.append("Duplicate person in stacked panels")
 
     try:
@@ -69,18 +70,40 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
         faces = int(metrics.get("faces_detected") or 0)
     except (TypeError, ValueError):
         faces = 0
-    has_faces = bool(metrics.get("has_detected_faces", faces > 0))
+    try:
+        max_sim_faces = int(metrics.get("max_simultaneous_faces") or 0)
+    except (TypeError, ValueError):
+        max_sim_faces = 0
+    try:
+        group_frame_pct = float(metrics.get("group_frame_pct") or 0.0)
+    except (TypeError, ValueError):
+        group_frame_pct = 0.0
+    has_faces = bool(metrics.get("has_detected_faces", faces > 0 or max_sim_faces > 0))
     try:
         raw_inside = metrics.get("face_inside_crop_pct", metrics.get("M1b_face_inside_crop_pct"))
         inside = None if raw_inside is None else float(raw_inside)
     except (TypeError, ValueError):
         inside = None
+    try:
+        panel_ssim = float(metrics.get("panel_similarity_ssim") or 0.0)
+    except (TypeError, ValueError):
+        panel_ssim = 0.0
+    try:
+        face_clipped_pct = float(metrics.get("face_clipped_pct") or 0.0)
+    except (TypeError, ValueError):
+        face_clipped_pct = 0.0
+    try:
+        forehead_clipped_pct = float(metrics.get("forehead_clipped_pct") or 0.0)
+    except (TypeError, ValueError):
+        forehead_clipped_pct = 0.0
+    effective_clip_pct = max(face_clipped_pct, forehead_clipped_pct)
 
     blur_max_pct = _env_float("RENDER_BLUR_FALLBACK_MAX_PCT", 40.0)
     faces_min_inside_pct = _env_float("RENDER_FACES_MIN_INSIDE_PCT", 60.0)
     status = str(metrics.get("status") or "").lower()
     layout_decision = qa.get("layout_decision") if isinstance(qa.get("layout_decision"), dict) else {}
     layout_mode = str(layout_decision.get("mode") or "").lower()
+    requested_mode = str(layout_decision.get("requested_mode") or context.get("layout_mode") or "").lower()
     layout_reason = str(layout_decision.get("reason") or "").lower()
     try:
         raw_m10 = metrics.get("M10_unnecessary_fallback_pct")
@@ -88,19 +111,29 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
     except (TypeError, ValueError):
         m10_pct = None
 
-    # Legitimate full-frame fit/blur layouts (face-free footage, crowd scenes,
-    # conversation fallbacks for group/no_face/overlapping_pair, or clips whose
-    # blur frames are only un-faced B-roll per M10 & status=pass) must not be
-    # falsely flagged as collapsed framing or discarded on retry.
+    fit_tokens = (
+        "no_face", "overlapping_pair", "crowd", "corner_reaction_center",
+        "group", "group_fit", "preserve_scene", "explicit_fit", "unsafe_grid",
+    )
+    # Legitimate full-frame fit/blur layouts (face-free footage, crowd/group
+    # scenes, explicit fit retries, conversation fallbacks for overlapping pairs,
+    # or clips whose blur frames are only un-faced B-roll per M10 & status=pass)
+    # must not be falsely flagged as collapsed framing or discarded on retry.
     explicit_fit = (
         layout_mode == "fit"
-        and status in {"pass", "review"}
-        and ((not has_faces and faces == 0) or (faces >= 3 and "crowd" in layout_reason))
+        and status != "fail"
+        and (
+            requested_mode == "fit"
+            or (not has_faces and faces == 0)
+            or any(tok in layout_reason for tok in fit_tokens)
+            or max_sim_faces >= 3
+        )
     )
     necessary_blur = (
-        layout_mode in {"conversation", "fit"}
+        layout_mode in {"conversation", "fit", "context", "portrait"}
         and status != "fail"
-        and any(tok in layout_reason for tok in ("no_face", "overlapping_pair", "crowd", "corner_reaction_center", "group"))
+        and ((m10_pct is None and layout_mode != "portrait") or (m10_pct is not None and m10_pct < 5.0))
+        and any(tok in layout_reason for tok in fit_tokens)
     )
     justified_broll = (
         status == "pass"
@@ -118,27 +151,66 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
         issues.append(f"{faces} people on screen collapsed into one panel instead of stacking")
     if has_faces and inside is not None and inside < faces_min_inside_pct:
         issues.append(f"Tracked faces sit outside the crop ({inside:.0f}% of frames inside)")
-
-    try:
-        if float(metrics.get("panel_similarity_ssim") or 0) >= .92:
-            issues.append("Panels show near-identical imagery")
-        if float(metrics.get("face_clipped_pct") or 0) > 5:
-            issues.append("Face/forehead clipping exceeds 5 percent")
-    except (TypeError, ValueError):
-        pass
+    if panel_ssim >= .92:
+        issues.append("Panels show near-identical imagery")
+    if effective_clip_pct > 5.0:
+        issues.append("Face/forehead clipping exceeds 5 percent")
 
     if not issues:
         return None
 
-    # Dropping the secondary track fixes a duplicate panel; when two people are
-    # collapsed into one panel the opposite is needed, so only ask for it when
-    # duplication is the actual defect.
-    collapsed = faces >= 2 and fallback_pct >= 20.0 and not metrics.get("twin_panel_detected")
-    params = {
-        "force_reframe": True,
-        "layout_mode": "conversation" if collapsed else "portrait",
-    }
-    if not collapsed:
+    is_duplicate = twin_panel or panel_ssim >= .92
+    is_clipping_defect = (effective_clip_pct > 5.0) or (has_faces and inside is not None and inside < faces_min_inside_pct)
+    # Total tracks can include several cuts of the same person.
+    effective_faces = max_sim_faces or faces
+    is_group_scene = (
+        max_sim_faces >= 3
+        or group_frame_pct >= 20.0
+        or (effective_faces >= 3 and not is_duplicate and (is_clipping_defect or "group" in layout_reason or "crowd" in layout_reason))
+    )
+    collapsed = faces >= 2 and fallback_for_check >= 20.0 and not is_duplicate and not is_group_scene
+
+    tried = {str(m).lower() for m in (tried_modes or ()) if m}
+    if requested_mode in {"portrait", "conversation", "fit", "context"}:
+        tried.add(requested_mode)
+    if layout_mode in {"portrait", "conversation", "fit", "context"}:
+        tried.add(layout_mode)
+
+    params = {"force_reframe": True}
+    if is_duplicate:
+        if "portrait" not in tried:
+            params["layout_mode"] = "portrait"
+            params["drop_secondary_track"] = True
+        elif "fit" not in tried:
+            params["layout_mode"] = "fit"
+            params["drop_secondary_track"] = False
+        else:
+            params["layout_mode"] = "portrait"
+            params["drop_secondary_track"] = True
+    elif is_group_scene:
+        # Group shots (3+ simultaneous faces, e.g. 9-face panel) must use
+        # group-safe full-frame fit — never portrait + drop_secondary_track.
+        params["layout_mode"] = "fit"
+        params["drop_secondary_track"] = False
+    elif is_clipping_defect:
+        # Distinct escalation sequence so retries never repeat a failed crop:
+        # 2-person -> conversation -> fit; 1-person/unknown -> portrait -> fit.
+        if effective_faces == 2:
+            sequence = ("conversation", "fit")
+        elif tried:
+            sequence = ("portrait", "conversation", "fit") if effective_faces >= 2 else ("portrait", "fit")
+        else:
+            sequence = ("portrait", "fit")
+        chosen_mode = next((m for m in sequence if m not in tried), "fit")
+        params["layout_mode"] = chosen_mode
+        if chosen_mode == "portrait" and not tried and effective_faces < 2:
+            params["drop_secondary_track"] = True
+        else:
+            params["drop_secondary_track"] = False
+    elif collapsed:
+        params["layout_mode"] = "conversation"
+    else:
+        params["layout_mode"] = "portrait"
         params["drop_secondary_track"] = True
     return CriticDecision("reframe", 25, reasons=issues, visual_issues=issues, reframe_params=params)
 
@@ -198,11 +270,26 @@ def _is_soft_content_integrity_warning(integrity) -> bool:
 
 
 def _has_hard_safety_framing_defect(clip, rendered=None) -> bool:
-    """Severe visual corruption that should never be published if unresolved."""
+    """Severe visual corruption that should never be published if unresolved.
+
+    Blocks duplicate twin panels and unresolved face/forehead clipping above 5%
+    so broken crops are dropped and replaced by render-time backfill instead of
+    being silently published to the user's Vault.
+    """
     context = {**clip, **(rendered or {})}
     qa = context.get("framing_qa") or {}
     metrics = {**(qa.get("metrics") or {}), **qa}
-    return bool(metrics.get("twin_panel_detected"))
+    if bool(metrics.get("twin_panel_detected")):
+        return True
+    try:
+        face_clipped = float(metrics.get("face_clipped_pct") or 0.0)
+    except (TypeError, ValueError):
+        face_clipped = 0.0
+    try:
+        forehead_clipped = float(metrics.get("forehead_clipped_pct") or 0.0)
+    except (TypeError, ValueError):
+        forehead_clipped = 0.0
+    return max(face_clipped, forehead_clipped) > 5.0
 
 
 def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_callback=None,
@@ -219,6 +306,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
     loops = max(0, min(5, engine_config.env_int("CRITIC_MAX_LOOPS", 2) if max_loops is None else max_loops))
     history = []
     previous_reframe = None
+    tried_modes: list[str] = []
     # Source offsets describe the downloaded media and must not change when recutting.
     source_start = float(clip.get("video_source_start", clip.get("start", 0)))
     source_end = float(clip.get("video_source_end", clip.get("end", 0)))
@@ -280,10 +368,18 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         integrity_report = integrity.to_dict() if integrity is not None else {}
 
         # Free framing checks run even when the paid visual review is off.
-        # Retry framing defects first; if only soft QA warnings remain on an
-        # intact playable clip after retries, publish the best render instead
-        # of failing the entire job with zero clips.
-        hard = deterministic_qa(clip, out)
+        # Retry framing defects first with distinct layout escalations; hard
+        # safety defects (twin panels or >5% face/forehead clipping) are dropped
+        # if unresolved so render-time backfill can substitute a clean reserve.
+        qa_meta_pre = (out.get("framing_qa") or clip.get("framing_qa") or {})
+        for seen_mode in (
+            clip.get("layout_mode"),
+            (qa_meta_pre.get("layout_decision") or {}).get("mode"),
+        ):
+            m_norm = str(seen_mode or "").strip().lower()
+            if m_norm in {"portrait", "conversation", "fit", "context"} and m_norm not in tried_modes:
+                tried_modes.append(m_norm)
+        hard = deterministic_qa(clip, out, tried_modes=tried_modes)
         if hard is not None:
             qa_meta = (out.get("framing_qa") or clip.get("framing_qa") or {})
             qa_metrics = {**(qa_meta.get("metrics") or {}), **qa_meta}
@@ -299,7 +395,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 qa_metrics.get("face_clipped_pct"),
                 "; ".join(hard.reasons),
             )
-            correction = (clip.get("start"), clip.get("end"), hard.reframe_params, hard.reasons)
+            correction = (clip.get("start"), clip.get("end"), hard.reframe_params)
             hard_safety = _has_hard_safety_framing_defect(clip, out)
             if correction == previous_reframe:
                 if hard_safety:
@@ -327,6 +423,8 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                     progress_callback(
                         f"Framing mishap: {hard.reasons[0]} — re-rendering with the corrected layout"
                     )
+                if "drop_secondary_track" not in hard.reframe_params:
+                    clip.pop("drop_secondary_track", None)
                 clip.update({k: v for k, v in hard.reframe_params.items() if k in {
                     "layout_mode", "context_position", "drop_secondary_track"}})
                 clip.pop("framed_video_path", None)

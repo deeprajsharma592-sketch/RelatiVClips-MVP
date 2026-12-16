@@ -227,6 +227,9 @@ def shot_context(video_path, shots, tracks, mode="auto", hint=None):
     for shot in shots:
         sid = shot.get("shot_id", 0)
         data = by_shot.get(sid, {})
-        data.update(mode=mode, context=explicit, analyze_hosts=True)
+        preserve_scene = any(token in _normalise_hint(hint) for token in
+                             ("cinematic", "movie", "drama", "landscape", "product", "demonstration"))
+        data.update(mode=mode, context=explicit, analyze_hosts=True, preserve_scene=preserve_scene,
+                    product_demo=any(k in _normalise_hint(hint) for k in ("product", "demonstration")))
         by_shot[sid] = data
     return {"by_shot": by_shot}

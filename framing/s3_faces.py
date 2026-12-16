@@ -183,15 +183,11 @@ def detect_and_track_faces(
 
     face_cfg = config.get("faces", {})
     cache_params = {
-        "detector": face_cfg.get("detector", "yunet"),
-        "detect_fps": face_cfg.get("detect_fps", 8),
-        "detect_width": face_cfg.get("detect_width", 640),
-        "retry_detect_width": face_cfg.get("retry_detect_width", 960),
-        "score_threshold": face_cfg.get("score_threshold", 0.62),
-        "min_consecutive": face_cfg.get("min_consecutive", 3),
-        "max_bridge_s": face_cfg.get("max_bridge_s", 0.2),
-        "min_face_height_frac": face_cfg.get("min_face_height_frac", 0.055),
-        "shots": [[int(s.get("start_frame", 0)), int(s.get("end_frame", 0))] for s in shots],
+        # Include association gates, persistence, identity and model settings
+        # as well as detector thresholds. Any of these can change panel IDs.
+        "faces": face_cfg,
+        "shots": [[int(s.get("shot_id", 0)), int(s.get("start_frame", 0)),
+                   int(s.get("end_frame", 0))] for s in shots],
     }
     try:
         cache_key = vision.content_key(norm_video_path, cache_params)

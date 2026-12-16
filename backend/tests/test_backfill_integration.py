@@ -1,0 +1,167 @@
+"""Offline YouTube selection, render retries and progressive delivery."""
+import json
+from threading import Event, current_thread
+
+import pytest
+
+from backend.segmentation.recovery import bounded_story
+
+
+@pytest.fixture
+def render_batch(monkeypatch, tmp_path):
+    from backend import segmentation, signals
+    from backend.pipeline import cache, critic, surgical
+    from backend.routers import youtube_router
+    from backend.services import jarvis_render
+    from backend.taste import prefilter, staged_selection
+    from backend.utils import social_copy
+
+    for name, value in {
+        "PIPELINE_ROLE": "premium", "PIPELINE_CLIP_PARALLELISM": "1",
+        "RENDER_BACKFILL_ENABLED": "true", "RENDER_BACKFILL_RESERVES": "2",
+        "RENDER_MAX_BACKFILLS_PER_SLOT": "2", "RENDER_BACKFILL_TIMEOUT_SECONDS": "30",
+        "RENDER_BATCH_TIMEOUT_SECONDS": "60", "SCOUT_DOWNLOAD_AUDIO": "false",
+    }.items():
+        monkeypatch.setenv(name, value)
+    media = tmp_path / "fixture.mp4"
+    media.write_bytes(b"fixture")
+    stories = [
+        dict(start=start, end=start + 35, score=90 - 5 * i, chosen=True,
+             moment_index=i + 1, snippet=f"Story number {i} has a complete setup and a payoff.")
+        for i, start in enumerate((10, 60, 120, 180))
+    ]
+    monkeypatch.setattr(signals, "fetch_youtube_replay_signal", lambda url: None)
+    monkeypatch.setattr(staged_selection, "scout_candidates", lambda *a, **kw: stories)
+    monkeypatch.setattr(prefilter, "prefilter_candidates", lambda candidates, **kw: candidates)
+    monkeypatch.setattr(staged_selection, "director_generate",
+                        lambda *a, **kw: (json.dumps({"picks": stories}), "fixture"))
+    monkeypatch.setattr(segmentation, "refine_clip_candidate", lambda p, units: (p, None))
+    monkeypatch.setattr(segmentation, "run_clip_check_pass", lambda p, units: (True, p))
+    monkeypatch.setattr(social_copy, "ensure_clips_social_copy", lambda clips, **kw: clips)
+    monkeypatch.setattr(jarvis_render, "eligible", lambda clip: False)
+    monkeypatch.setattr(youtube_router.task_store, "update_task", lambda *a, **kw: None)
+    monkeypatch.setattr(youtube_router.task_store, "set_partial_clips", lambda *a: None)
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: media)
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", lambda *a, **kw: [])
+    monkeypatch.setattr("backend.captioning.proofread.proofread_clip_captions", lambda clip: 0)
+
+    def run(render, on_clip=None):
+        monkeypatch.setattr(critic, "run_critic_loop", render)
+        transcript = {"segments": [dict(start=p["start"], end=p["end"], text=p["snippet"]) for p in stories]}
+        return youtube_router._run_moment_pipeline(
+            "https://example.invalid", "backfill-fixture", [], [], "", {}, 240,
+            lambda *a, **kw: None, {"transcript": transcript, "audio_path": str(media)},
+            target_clip_count=2, enable_editing=False, on_clip=on_clip,
+            creative_options={"source_window": (5, 230)},
+        )
+    return run
+
+
+def test_failed_first_reserve_retries_same_rank_with_unique_paths(render_batch):
+    attempts, published = [], []
+
+    def render(clip, clip_index, **kw):
+        attempts.append((clip["start"], clip_index, clip["enable_editing"]))
+        if clip["start"] in (10, 120):
+            return None
+        return {"file_path": f"render-{clip_index}.mp4"}
+
+    result = render_batch(render, lambda i, c: published.append((i, c["start"])))
+    assert attempts == [(10, 1, False), (60, 2, False), (120, 3, False), (180, 4, False)]
+    assert published == [(1, 60), (0, 180)]
+    assert [c["file_path"] for c in result["clips"]] == ["render-4.mp4", "render-2.mp4"]
+    assert result["backfill_count"] == 2
+    assert result["clips_requested"] == result["clips_selected"] == 2
+
+
+@pytest.mark.parametrize("control,value,attempts", [
+    ("RENDER_BACKFILL_ENABLED", "false", 2),
+    ("RENDER_BACKFILL_RESERVES", "0", 2),
+    ("RENDER_BACKFILL_TIMEOUT_SECONDS", "0", 2),
+    ("RENDER_MAX_BACKFILLS_PER_SLOT", "1", 3),
+    ("RENDER_BACKFILL_RESERVES", "1", 3),
+])
+def test_controls_bound_attempts(monkeypatch, render_batch, control, value, attempts):
+    monkeypatch.setenv(control, value)
+    seen = []
+
+    def render(clip, **kw):
+        seen.append(clip["start"])
+        return {"file_path": "ok.mp4"} if clip["start"] == 10 else None
+
+    result = render_batch(render)
+    assert len(seen) == attempts
+    assert len(result["clips"]) == 1
+
+
+def test_expired_download_cannot_start_render_or_publish(monkeypatch, render_batch, tmp_path):
+    from backend.pipeline import cache, surgical
+
+    monkeypatch.setenv("RENDER_BACKFILL_TIMEOUT_SECONDS", "0.1")
+    media = tmp_path / "fixture.mp4"
+    release, started, finished = Event(), Event(), Event()
+    published, rendered, workers = [], [], []
+
+    def download(*args, **kwargs):
+        workers.append(current_thread())
+        started.set()
+        release.wait(3)
+        finished.set()
+        return [{"video_path": str(media)}]
+
+    def render(clip, **kwargs):
+        rendered.append(clip["start"])
+        return {"file_path": "ok.mp4"} if clip["start"] == 10 else None
+
+    monkeypatch.setattr(cache, "get_cached_segment", lambda url, start, end: media if start < 100 else None)
+    monkeypatch.setattr(cache, "save_segment_cache", lambda *a: None)
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", download)
+    try:
+        result = render_batch(render, lambda rank, clip: published.append(rank))
+        assert started.is_set() and not finished.is_set()
+    finally:
+        release.set()
+    workers[0].join(timeout=2)
+    assert not workers[0].is_alive()
+    assert rendered == [10, 60]
+    assert published == [0]
+    assert len(result["clips"]) == 1
+
+
+@pytest.mark.parametrize("role", ["free", "premium"])
+def test_worker_never_substitutes_audio_for_missing_video(monkeypatch, render_batch, role):
+    from backend.pipeline import cache
+
+    monkeypatch.setenv("PIPELINE_ROLE", role)
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: None)
+    with pytest.raises(RuntimeError, match="Video segment download unavailable"):
+        render_batch(lambda **kw: pytest.fail("worker rendered audio-only fallback"))
+
+
+def test_bounds_recheck_length_after_clamping():
+    assert bounded_story(dict(start=10, end=65), (40, 100), 120, None) is None
+    assert bounded_story(dict(start=10, end=85), (5, 100), 120, 59) is None
+    assert bounded_story(dict(start=80, end=115), None, 90, None) is None
+    story = bounded_story(dict(start=10, end=85), (20, 80), 70, 59)
+    assert (story["start"], story["end"], story["duration_s"]) == (20, 70, 50)
+
+
+def test_overlapping_reserve_skipped_even_when_primary_fails(monkeypatch, render_batch):
+    from backend.segmentation import recovery
+
+    def picks(*args, **kwargs):
+        return [
+            dict(start=s, end=s + 35, moment_index=i + 1, score=90 - i, chosen=True)
+            for i, s in enumerate((10, 60, 85, 180))
+        ]
+
+    monkeypatch.setattr(recovery, "select_checked_stories", picks)
+    attempted = []
+
+    def render(clip, **kw):
+        attempted.append(clip["start"])
+        return None if clip["start"] == 60 else {"file_path": "ok.mp4"}
+
+    result = render_batch(render)
+    assert attempted == [10, 60, 180]
+    assert [c["start"] for c in result["clips"]] == [10, 180]

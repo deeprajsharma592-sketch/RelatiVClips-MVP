@@ -60,6 +60,8 @@ layout:
   tight_blur_crop_enabled: true # crop tighter around active center box in blur_fit fallbacks
   facecam_stack_enabled: true
   max_grid_faces: 9
+  group_fit_min_faces: 5 # 5+ face grids degrade to full-frame fit if forehead/safe margin cannot hold
+  group_max_margin_violation_pct: 5.0
   facecam_max_area_frac: 0.08 # corner facecam panel threshold (132px inset in 640x360 ~= 3.2%)
   facecam_max_speed_frac: 0.05 # a facecam overlay is static: <= 5% of frame width per second
 
@@ -74,6 +76,7 @@ camera:
   smoothing_tau_s: 0.12 # EMA time constant for the crop planner (was gaussian 0.25 s = ~7 frame lag)
   gaussian_sigma_s: 0.25
   dead_zone_frac: 0.04
+  stationary_lock_frac: 0.08 # AutoFlip-style tripod lock when subject stays inside 8% of crop span
   max_pan_px_per_s: 900
   max_scale_rate_per_s: 0.5
   safe_margin_frac: 0.05
@@ -94,6 +97,10 @@ zoom:
 fallback:
   style: blur_fit
   blur_sigma: 30
+  bg_darken_alpha: 0.56 # darken blurred backdrop so foreground and captions pop cleanly
+  bg_vignette_strength: 0.35
+  fg_shadow_px: 10
+  ffmpeg_fast_path: true
 
 stack:
   emphasis: dim_inactive
@@ -104,3 +111,6 @@ render:
   resample_down: area
   subpixel_crop: true
   even_dims: true
+
+output_audit:
+  max_samples: 24 # 0 disables independent decoded-frame QA, capped at 48

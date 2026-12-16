@@ -222,6 +222,20 @@ def run_silero_vad(
     return vad_mask
 
 
+def _detection_runs(samples):
+    """A bridge has no measured mouth signal. Never interpolate across it."""
+    run = []
+    for sample in samples:
+        if sample.get("bridge") or sample.get("score", 1) <= 0:
+            if run:
+                yield run
+                run = []
+        else:
+            run.append(sample)
+    if run:
+        yield run
+
+
 def attribute_speech_pipeline(
     wav_path: Optional[Path],
     tracks_data: List[Dict[str, Any]],
@@ -263,32 +277,31 @@ def attribute_speech_pipeline(
     track_normalized_acts: Dict[str, np.ndarray] = {}
     total_mouth = np.zeros(total_frames, dtype=np.float64)
 
+    # Panel names are local to a shot and can be reused by unrelated faces.
+    # Keep continuous detection runs distinct for lag, holds and diarization.
+    runs = []
     for trk in tracks_data:
-        label = trk.get("panel_label", f"P{trk.get('track_id', 0) + 1}")
-        samples = [s for s in trk.get("samples", []) if not s.get("bridge")]
-        if not samples:
-            continue
-
-        sample_times = np.array([s["t"] for s in samples])
-        sample_mars = np.array([s["mar"] for s in samples])
-
-        # Smooth linear interpolation across frames to prevent flat plateau artifacts
-        t_grid = np.arange(total_frames) / fps
-        raw_mar = np.interp(t_grid, sample_times, sample_mars)
-
-        # Rolling std of MAR
-        activity = compute_rolling_activity(raw_mar, window_frames)
-        # Noise floor (0.003) reliably rejects motionless faces (std ~0.0016) while keeping speaking (std >= 0.005)
-        noise_floor = 0.003
-        speaking_vals = activity[activity >= noise_floor]
-        baseline = float(np.median(speaking_vals)) if len(speaking_vals) > 0 else 0.02
-        baseline = max(0.015, baseline)
-        norm_activity = np.where(activity >= noise_floor, activity / baseline, 0.0)
-
-        outside = (t_grid < sample_times[0]) | (t_grid > sample_times[-1])
-        activity[outside] = norm_activity[outside] = 0.0
-        track_normalized_acts[label] = np.maximum(track_normalized_acts.get(label, 0), norm_activity)
-        total_mouth += activity
+        label = trk.get("panel_label") or f"P{trk.get('track_id', 0) + 1}"
+        for samples in _detection_runs(trk.get("samples", [])):
+            times = np.array([s["t"] * fps for s in samples])
+            # S3 rounds timestamps to four decimals. Recover frame boundaries.
+            first = max(0, math.ceil(times[0] - fps * 0.00005))
+            stop = min(total_frames, math.floor(times[-1] + fps * 0.00005) + 1)
+            if stop <= first:
+                continue
+            values = [s["mar"] for s in samples]
+            # YuNet motion compares consecutive images. The initial zero is
+            # synthetic and the first difference after a gap is unreliable.
+            if "mouth" in samples[0]:
+                values[0] = values[1] if len(values) > 1 else 0.0
+            raw = np.interp(np.arange(first, stop), times, values)
+            activity = compute_rolling_activity(raw, window_frames)
+            noise_floor = 0.003
+            speaking = activity[activity >= noise_floor]
+            baseline = max(0.015, float(np.median(speaking))) if speaking.size else 0.02
+            normalized = np.where(activity >= noise_floor, activity / baseline, 0.0)
+            total_mouth[first:stop] += activity
+            runs.append((trk, label, first, stop, normalized))
 
     # 3. Audio/Video Offset Estimation
     detected_lag_ms = estimate_av_offset(
@@ -298,6 +311,23 @@ def attribute_speech_pipeline(
         max_search_ms=av_offset_search_ms,
     )
     lag_frames = int(round((detected_lag_ms / 1000.0) * fps))
+
+    visible_runs = []
+    boundaries = set()
+    for trk, label, first, stop, normalized in runs:
+        # Only align frames inside the same run, even when adjacent shots
+        # reuse P1. Missing evidence remains zero at the exposed edge.
+        a, b = max(first, first - lag_frames), min(stop, stop - lag_frames)
+        if b <= a:
+            continue
+        if label not in track_normalized_acts:
+            track_normalized_acts[label] = np.zeros(total_frames)
+        dest = track_normalized_acts[label][a:b]
+        source = normalized[a + lag_frames - first:b + lag_frames - first]
+        np.maximum(dest, source, out=dest)
+        boundaries.update(((a, label), (b, label)))
+        visible_runs.append({"panel_label": label, "shot_id": trk.get("shot_id", 0),
+                             "start_s": a / fps, "end_s": (b - 1) / fps})
 
     # 4. Attribution frame by frame
     frame_labels = []
@@ -309,14 +339,16 @@ def attribute_speech_pipeline(
     hold_counter = 0
 
     for f in range(total_frames):
-        # Align video mouth activity with audio VAD using estimated lag
-        f_aligned = min(total_frames - 1, max(0, f + lag_frames))
         vad_on = bool(vad_mask[f] > 0.5)
 
         acts = {
-            label: float(track_normalized_acts[label][f_aligned])
+            label: float(track_normalized_acts[label][f])
             for label in track_normalized_acts
         }
+
+        if (f, current_speaker) in boundaries:
+            current_speaker = "unknown"
+            hold_counter = 0
 
         if not vad_on:
             # When audio is silent, frame is silence
@@ -334,7 +366,7 @@ def attribute_speech_pipeline(
             )
 
             # Minimum hold of 0.4s after a speaker switch
-            if hold_counter > 0:
+            if hold_counter > 0 and current_speaker in acts:
                 hold_counter -= 1
                 spk_to_assign = current_speaker
             else:
@@ -371,8 +403,8 @@ def attribute_speech_pipeline(
         })
 
     from .diarization import apply_turns
-    matched = apply_turns(frame_labels, tracks_data, speaker_turns, track_normalized_acts,
-                          fps, lag_frames, activity_floor, switch_margin)
+    matched = apply_turns(frame_labels, visible_runs, speaker_turns, track_normalized_acts,
+                          fps, 0, activity_floor, switch_margin)
 
     # Compress into intervals
     intervals = []

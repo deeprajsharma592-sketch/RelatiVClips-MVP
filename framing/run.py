@@ -10,11 +10,12 @@ import argparse
 import bisect
 import hashlib
 import json
-import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from .caption_layout import place_ass
+from .output_audit import audit_output
 from .config import load_config
 from .s1_normalize import normalize_media, rebase_timestamps
 from .s2_shots import detect_shots
@@ -23,7 +24,8 @@ from .s4_speech import attribute_speech_pipeline
 from .s5_turns import compute_turns
 from .layout_engine import build_edit_document, build_edit_segments
 from .layout_policy import shot_context
-from .crop_planner import box_inside
+from .crop_planner import box_inside, clip_to_frame
+from . import vision as _vision
 from .layout_policy import analyze_visual_context, choose_layout
 from .s8_zoom import (
     validate_impact_words,
@@ -87,67 +89,64 @@ def _face_to_output(face, crop, out_w, out_h, y_offset=0):
     return [round(max(0.0, x1), 1), round(max(y_offset, y1), 1), round(min(out_w, x2), 1), round(min(y_offset + out_h, y2), 1)]
 
 
-def _build_subject_track(plan_frames, fps, out_w, out_h, scene_h):
-    """Extract a cached 5fps face track in final 1080x1920 coordinates."""
-    step = max(1, int(round(fps / 5.0)))
-    track = []
-    for item in plan_frames[::step]:
-        faces = item.get("faces") or []
-        box = None
-        if faces:
-            if item.get("state") == "CONTEXT_STACK":
-                tracked_h = out_h - scene_h
-                offset = scene_h if item.get("context_position") == "top" else 0
-                box = _face_to_output(faces[0], item.get("crop"), out_w, tracked_h, offset)
-            elif item.get("state") == "SINGLE":
-                box = _face_to_output(faces[0], item.get("crop"), out_w, out_h)
-            elif item.get("state") == "STACK" and item.get("panels"):
-                from .grid import panel_rects
-                panels = item["panels"]
-                rects = panel_rects(len(panels), out_w, out_h, item.get("scene_height", 0),
-                                    item.get("context_position", "top"))
-                for panel, (x, y, w, h) in zip(panels, rects):
-                    face = _face_to_output(panel.get("face_box"), panel.get("crop"), w, h, y)
-                    if face:
-                        face[0] += x
-                        face[2] += x
-                        track.append({"t": round(float(item["t"]), 3), "face_box": face, "person_box": None})
-        if box:
-            track.append({"t": round(float(item.get("t", 0)), 3), "face_box": box, "person_box": None})
-    return track
+def _caption_geometry(plan_frames, src_w, src_h, out_w, out_h):
+    """Project each frame using the same panel dimensions as s9_render."""
+    from .grid import panel_rects
+
+    transitions, track = {}, []
+    previous = None
+
+    def project(t, face, crop, x, y, w, h):
+        box = _face_to_output(face, crop, w, h, y)
+        if box and box[0] < box[2] and box[1] < box[3]:
+            box[0] += x
+            box[2] += x
+            track.append({"t": t, "face_box": box, "person_box": None})
+
+    for frame in plan_frames:
+        t = float(frame["t"])
+        state = frame["state"]
+        panels = frame.get("panels") or []
+        faces = frame.get("faces") or []
+        position = frame.get("context_position", "top")
+        scene = frame.get("scene_height") or 0
+        if state == "CONTEXT_STACK":
+            _, _, sw, sh = frame.get("scene_crop") or (0, 0, src_w, src_h)
+            scene = context_scene_panel_height(round(sw), round(sh), out_w, out_h)
+        seam = None
+        if scene:
+            seam = out_h - scene if position == "bottom" else scene
+        elif state == "STACK":
+            seam = out_h // 2
+        key = (state, frame.get("layout_type"), len(panels), seam)
+        if key != previous:
+            transitions[round(t * 100)] = (key, seam)
+            previous = key
+
+        if state == "STACK":
+            rects = panel_rects(len(panels), out_w, out_h, scene, position)
+            for panel, rect in zip(panels, rects):
+                project(t, panel.get("face_box"), panel.get("crop"), *rect)
+        elif state == "FIT_BLUR":
+            x, y, w, h = frame.get("content_box") or (0, 0, src_w, src_h)
+            scale = min(out_w / max(1, w), out_h / max(1, h))
+            fw, fh = round(w * scale), round(h * scale)
+            for face in faces:
+                project(t, face, [x, y, x+w, y+h], (out_w-fw)//2, (out_h-fh)//2, fw, fh)
+        else:
+            for face in faces:
+                project(t, face, frame.get("crop"), 0, scene if position == "top" else 0,
+                        out_w, out_h - scene)
+    return transitions, track
 
 
-def _subject_safe_subtitle(subtitle_path, workdir, subject_track):
-    if not subtitle_path or not Path(subtitle_path).exists() or not subject_track:
+def _subject_safe_subtitle(subtitle_path, workdir, subject_track, transitions=None,
+                           output_size=(1080, 1920)):
+    if not subtitle_path or not Path(subtitle_path).exists():
         return subtitle_path, []
-    source = Path(subtitle_path)
-    lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
-    indexed, groups, current, visible = [], [], [], None
-    def seconds(value):
-        h, m, rest = value.split(":"); s, cs = rest.split(".")
-        return int(h) * 3600 + int(m) * 60 + int(s) + int(cs) / 100
-    for index, line in enumerate(lines):
-        if not line.startswith("Dialogue:"):
-            continue
-        fields = line.split(",", 9)
-        if len(fields) != 10:
-            continue
-        plain = re.sub(r"\{[^}]*\}", "", fields[9]).replace(r"\N", " ").strip()
-        if current and plain != visible:
-            groups.append(current); current = []
-        visible = plain; current.append((index, fields, seconds(fields[1]), seconds(fields[2])))
-    if current: groups.append(current)
-    placement_groups = [{"start": g[0][2], "end": g[-1][3], "block_size": (860, 230)} for g in groups]
-    from backend.captioning.placement import choose_layout
-    layout = choose_layout(placement_groups, subject_track, "impact")
-    for group, position in zip(groups, layout):
-        for index, fields, _, _ in group:
-            fields[9] = re.sub(r"\\pos\([^)]*\)", rf"\\pos({int(position['x'])},{int(position['y'])})", fields[9])
-            lines[index] = ",".join(fields)
-    adjusted = workdir / "captions_subject_safe.ass"
-    adjusted.write_text("\n".join(lines) + "\n", encoding="utf-8")
     (workdir / "subject_track.json").write_text(json.dumps(subject_track, indent=2), encoding="utf-8")
-    return adjusted, layout
+    return place_ass(subtitle_path, workdir / "captions_subject_safe.ass",
+                     transitions or {}, subject_track, output_size)
 
 
 def _caption_safe_subtitle(
@@ -156,31 +155,21 @@ def _caption_safe_subtitle(
     layout_mode: str,
     context_position: str,
     seam_y: int | None = None,
+    context_intervals: list[tuple[float, float]] | None = None,
 ) -> str | Path | None:
-    """Pin captions to the seam between scene and tracked panels."""
-    if layout_mode != "context" or not subtitle_path or not Path(subtitle_path).exists():
+    """Compatibility path for callers supplying only context intervals."""
+    if (layout_mode != "context" or not subtitle_path or not Path(subtitle_path).exists()
+            or seam_y is None or context_intervals == []):
         return subtitle_path
-    source = Path(subtitle_path)
-    text = source.read_text(encoding="utf-8", errors="replace")
-    style_lines = []
-    for line in text.splitlines():
-        if line.startswith("Style: Default,"):
-            prefix, payload = line.split(": ", 1)
-            fields = payload.split(",")
-            if len(fields) >= 23:
-                fields[18] = "5"
-                fields[21] = "0"
-                line = f"{prefix}: {','.join(fields)}"
-        elif line.startswith("Dialogue:") and seam_y is not None:
-            prefix, payload = line.split(":", 1)
-            fields = payload.lstrip().split(",", 9)
-            if len(fields) == 10:
-                fields[9] = rf"{{\an5\pos(540,{int(seam_y)})}}" + fields[9]
-                line = f"{prefix}: {','.join(fields)}"
-        style_lines.append(line)
-    adjusted = workdir / "captions_context_safe.ass"
-    adjusted.write_text("\n".join(style_lines) + "\n", encoding="utf-8")
-    return adjusted
+    transitions = {0: (context_position, seam_y)}
+    if context_intervals is not None:
+        transitions = {}
+        for start, end in sorted(context_intervals):
+            if end > start:
+                transitions[round(start*100)] = (context_position, seam_y)
+                transitions[round(end*100)] = ("portrait", None)
+    return place_ass(subtitle_path, workdir / "captions_context_safe.ass",
+                     transitions, [], (1080, 1920), seams_only=True)[0]
 
 
 def run_pipeline(
@@ -399,9 +388,11 @@ def run_pipeline(
             _cx, _cy, _cw, _ch = (float(v) for v in (pf.get("crop") or [0, 0, src_w, src_h]))
             # plan_frames/s9_render use the legacy [x1, y1, x2, y2] crop format.
             crop = [_cx, _cy, _cx + _cw, _cy + _ch]
+            contains_face = bool(pf.get("contains_face", True))
+            contains_margin = bool(pf.get("contains_margin", True))
             zoom_scale = compute_frame_zoom_scale(t, zoom_events)
             if zoom_scale > 1.0001 and face_box:
-                zoomed, _zoom_unsafe = apply_zoom_to_crop(
+                zoomed, zoom_unsafe = apply_zoom_to_crop(
                     crop=crop,
                     zoom_scale=zoom_scale,
                     face_box=face_box,
@@ -411,22 +402,27 @@ def run_pipeline(
                     min_source_height_frac=min_source_h_frac,
                 )
                 # Only keep the punch-in when it still contains the full face and
-                # stays 9:16 (the edit document is the geometry source of truth).
+                # does not violate safe margin when the base crop satisfied it.
                 zoomed_xywh = [zoomed[0], zoomed[1], zoomed[2] - zoomed[0], zoomed[3] - zoomed[1]]
-                if not box_inside(zoomed_xywh, face_box):
+                vis_face = clip_to_frame(face_box, src_w, src_h)
+                zoom_margin_ok = box_inside(zoomed_xywh, vis_face, safe_margin_frac)
+                if zoom_unsafe or not box_inside(zoomed_xywh, vis_face, 0.0) or (contains_margin and not zoom_margin_ok):
                     zoom_scale = 1.0
                 else:
                     crop = zoomed
+                    contains_face = True
+                    contains_margin = zoom_margin_ok
             plan_frames.append({
                 "frame_idx": f_idx,
+                "shot_id": seg.shot_id if seg else None,
                 "t": round(t, 6),
                 "state": "SINGLE",
                 "layout_type": "single_face",
                 "crop": [round(float(v), 3) for v in crop],
                 "speaker": active_speaker,
                 "is_unsafe": False,
-                "contains_face": bool(pf.get("contains_face", True)),
-                "contains_face_margin": bool(pf.get("contains_margin", True)),
+                "contains_face": contains_face,
+                "contains_face_margin": contains_margin,
                 "face_valid": bool(pf.get("face_fully_visible", True)),
                 "face_present": bool(pf.get("face_present", bool(face_box))),
                 "is_content_crop": bool(pf.get("is_content_crop", item.get("is_content_crop", False))),
@@ -469,6 +465,7 @@ def run_pipeline(
                 all_visible = all_visible and bool(pf.get("face_fully_visible", True))
             plan_frames.append({
                 "frame_idx": f_idx,
+                "shot_id": seg.shot_id if seg else None,
                 "t": round(t, 6),
                 "state": "STACK",
                 "layout_type": layout_type,
@@ -493,6 +490,7 @@ def run_pipeline(
             crop = [_cx, _cy, _cx + _cw, _cy + _ch]
             plan_frames.append({
                 "frame_idx": f_idx,
+                "shot_id": seg.shot_id if seg else None,
                 "t": round(t, 6),
                 "state": "CONTEXT_STACK",
                 "layout_type": "facecam_stack",
@@ -511,18 +509,33 @@ def run_pipeline(
             })
 
         else:
+            fit_faces = []
+            for trk in tracks:
+                box = _vision.track_box_at(trk, t)
+                if box is not None:
+                    fit_faces.append([round(float(v), 2) for v in box[:4]])
+            content_box = item.get("content_box")
+            fit_contains = True
+            if content_box and fit_faces:
+                fit_contains = all(
+                    box_inside(content_box, clip_to_frame(fb, src_w, src_h), 0.0)
+                    for fb in fit_faces
+                )
             plan_frames.append({
                 "frame_idx": f_idx,
+                "shot_id": seg.shot_id if seg else None,
                 "t": round(t, 6),
                 "state": "FIT_BLUR",
                 "layout_type": "blur_fit",
-                "content_box": item.get("content_box"),
+                "fit_reason": seg.reason if seg else "blur_fit",
+                "content_box": content_box,
                 "speaker": active_speaker,
-                "faces": [],
+                "faces": fit_faces,
                 "is_unsafe": False,
-                "contains_face": True,
-                "contains_face_margin": True,
+                "contains_face": fit_contains,
+                "contains_face_margin": fit_contains,
                 "face_valid": True,
+                "face_present": bool(fit_faces),
                 "zoom_scale": 1.0,
             })
 
@@ -591,22 +604,15 @@ def run_pipeline(
         }, f, indent=2)
 
     # ── Stage 9: Render Output
-    scene_h = context_scene_panel_height(src_w, src_h, output_w, output_h)
-    subject_track = _build_subject_track(plan_frames, fps, output_w, output_h, scene_h)
-    subject_safe_subtitles, caption_layout = _subject_safe_subtitle(subtitles_path, workdir, subject_track)
+    transitions, subject_track = _caption_geometry(plan_frames, src_w, src_h, output_w, output_h)
+    render_subtitles, caption_layout = _subject_safe_subtitle(
+        subtitles_path, workdir, subject_track, transitions, (output_w, output_h),
+    )
     # The effective layout mode now comes from the planned frames, not from the
     # coarse hint. Both facecam_stack and a host grid may contain the scene.
     has_context_stack = any(f.get("state") == "CONTEXT_STACK" or f.get("scene_height") for f in plan_frames)
     effective_layout_mode = "context" if has_context_stack else "portrait"
 
-    seam_y = scene_h if layout_decision.context_position == "top" else output_h - scene_h
-    render_subtitles = _caption_safe_subtitle(
-        subject_safe_subtitles,
-        workdir,
-        effective_layout_mode,
-        layout_decision.context_position,
-        seam_y,
-    )
     render_result = render_video(
         norm_video_path=norm_video,
         plan_frames=plan_frames,
@@ -638,6 +644,15 @@ def run_pipeline(
         config=config,
     )
 
+    audit = audit_output(output_path, plan_frames, fps, config, caption_layout,
+                         context_scene_panel_height(src_w, src_h, output_w, output_h))
+    qa_artifact["output_audit"] = audit
+    if audit.get("persistent_duplicate"):
+        qa_artifact["twin_panel_detected"] = True
+        qa_artifact["status"] = "fail"
+    elif audit["status"] in {"review", "unavailable"} and qa_artifact.get("status") == "pass":
+        qa_artifact["status"] = "review"
+
     actual = effective_layout_mode
     if not has_context_stack and any(f["state"] == "STACK" for f in plan_frames):
         actual = "conversation"
@@ -645,6 +660,7 @@ def run_pipeline(
         actual = "fit"
     qa_artifact["layout_decision"] = {
         **asdict(layout_decision), "mode": actual,
+        "requested_mode": layout_mode,
         "reason": ", ".join(sorted({s["reason"] for s in layout_segments})),
     }
     qa_artifact["diarized_frames"] = speech_data.get("diarized_frames", 0)

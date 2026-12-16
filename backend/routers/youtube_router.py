@@ -1173,6 +1173,14 @@ def _run_moment_pipeline(
 
     picks = []
     ordered_picks = []
+    backfill_reserves = max(0, min(3, engine_config.env_int("RENDER_BACKFILL_RESERVES", 2)))
+    max_backfills_per_slot = max(0, engine_config.env_int("RENDER_MAX_BACKFILLS_PER_SLOT", 2))
+    backfill_timeout = engine_config.env_float("RENDER_BACKFILL_TIMEOUT_SECONDS", 300)
+    if (not engine_config.env_bool("RENDER_BACKFILL_ENABLED", True)
+            or not max_backfills_per_slot or backfill_timeout <= 0):
+        backfill_reserves = 0
+    from ..pipeline.copyright_check import BUDGET
+    budget = BUDGET if (creative_options or {}).get("copyright_check") is True else None
     provider_used = None
     _bridge("taste", "Calling LLM with narrative micro-story prompt...", step=4, sub_progress=0.85)
 
@@ -1205,11 +1213,10 @@ def _run_moment_pipeline(
             # No director assessment. Only consider prefiltered transcript spans
             # through the same boundary, length, overlap and rights checks.
             from ..segmentation.recovery import transcript_reserves
-            from ..pipeline.copyright_check import BUDGET
             picks = select_checked_stories(
                 transcript_reserves(filtered_candidates), narrative_units,
                 target=target_clip_count, window=active_window, duration=dur_s,
-                max_duration=BUDGET if (creative_options or {}).get("copyright_check") else None,
+                max_duration=budget, reserve_count=backfill_reserves,
                 report=lambda msg: _bridge("taste", msg),
             )
         else:
@@ -1276,13 +1283,10 @@ def _run_moment_pipeline(
                     except (TypeError, ValueError):
                         pass
 
-            budget = None
-            if (creative_options or {}).get("copyright_check") is True:
-                from ..pipeline.copyright_check import BUDGET
-                budget = BUDGET
             picks = select_checked_stories(
                 ordered_picks, narrative_units, target=target_clip_count, window=active_window,
                 duration=dur_s, max_duration=budget, report=lambda msg: _bridge("taste", msg),
+                reserve_count=backfill_reserves,
             )
             if not picks and filtered_candidates:
                 # The director can reject every candidate for a valid transcript
@@ -1323,20 +1327,13 @@ def _run_moment_pipeline(
         for position, candidate in enumerate(filtered_candidates, 1)
     }
 
-    final_clips: List[Dict] = []
-    # Spare moments held back for the renderer. If a selected clip is dropped
-    # (segment download, integrity check or critic), the render loop replaces it
-    # with the next-best reserve so the requested count is still delivered.
-    reserve_clips: List[Dict] = []
-    backfill_reserves = max(0, min(3, engine_config.env_int("RENDER_BACKFILL_RESERVES", 2)))
-    used_reserve = False
+    from ..segmentation.dedup_rank import calculate_overlap_ratio
+    all_checked_clips: List[Dict] = []
     if picks:
         for p in picks:
             idx = int(p.get("moment_index", 0)) - 1
             if 0 <= idx < len(filtered_candidates):
                 p = {**story_metadata(filtered_candidates[idx]), **p}
-            if len(final_clips) >= target_clip_count and len(reserve_clips) >= backfill_reserves:
-                break
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
             is_reserve = bool(p.get("chosen") is False or p.get("best_effort"))
@@ -1373,9 +1370,7 @@ def _run_moment_pipeline(
             computed_score = int(round(raw_score * 100)) if raw_score <= 1.0 else int(round(raw_score))
             computed_score = min(100, max(0, computed_score))
 
-            if is_reserve and len(final_clips) < target_clip_count:
-                used_reserve = True
-            clip_dict = {
+            all_checked_clips.append({
                 "start": round(clip_start, 2),
                 "end": round(clip_end, 2),
                 "duration_s": clip_dur,
@@ -1408,175 +1403,128 @@ def _run_moment_pipeline(
                 "callbacks": p.get("callbacks", []),
                 "heat_score": p.get("heat_score", 0.5),
                 "rubric_ver": p.get("rubric_ver", "sauce-v2"),
-            }
-            if len(final_clips) < target_clip_count:
-                final_clips.append(clip_dict)
-            elif len(reserve_clips) < backfill_reserves:
-                clip_dict["backfill_reserve"] = True
-                reserve_clips.append(clip_dict)
-    # The director usually returns exactly `target` stories, so top up the
-    # render reserves from the next-best checked candidates. A reserve is only
-    # rendered if a chosen clip is dropped, never delivered alongside a full set.
-    if len(reserve_clips) < backfill_reserves and filtered_candidates:
-        from ..utils.social_copy import clean_clip_title as _clean_reserve_title
-        _reserve_segs = (info.get("transcript") or {}).get("segments") or []
-        covered = [
-            (float(c.get("start", 0)), float(c.get("end", 0)))
-            for c in (final_clips + reserve_clips)
-        ]
-        for cand in sorted(
-            filtered_candidates,
-            key=lambda c: float(c.get("score", 0) or 0),
-            reverse=True,
-        ):
-            if len(reserve_clips) >= backfill_reserves:
-                break
-            cs = float(cand.get("start", 0) or 0)
-            ce = float(cand.get("end", 0) or 0)
-            if ce - cs < 10.0 or ce - cs > 180.0:
+            })
+
+    # Final invariant: a source range is rendered at most once, even if a
+    # future selector or fallback accidentally emits it more than once.
+    from ..segmentation import deduplicate_preserving_order
+    selected_count = len(all_checked_clips)
+    all_checked_clips = deduplicate_preserving_order(all_checked_clips, max_overlap_ratio=0.20)
+    final_clips = all_checked_clips[:target_clip_count]
+    reserve_clips = all_checked_clips[target_clip_count:target_clip_count + backfill_reserves]
+    # A director may return only the requested stories. Keep additional
+    # transcript spans behind the same length, range and overlap checks.
+    if final_clips and len(reserve_clips) < backfill_reserves:
+        from ..segmentation.recovery import transcript_reserves, bounded_story
+        from ..utils.social_copy import clean_clip_title
+        assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
+        for pick in transcript_reserves(filtered_candidates):
+            if pick["moment_index"] in assessed:
                 continue
-            if any(
-                (min(ce, e) - max(cs, st)) > 0.20 * min(ce - cs, e - st)
-                for st, e in covered
-                if e > st
+            candidate = bounded_story(pick, active_window, dur_s, budget)
+            if not candidate or any(
+                calculate_overlap_ratio(candidate, other) > 0.20
+                for other in final_clips + reserve_clips
             ):
                 continue
-            matching_seg = max(
-                (
-                    seg for seg in segments
-                    if min(ce, float(seg.get("source_end", -1)))
-                    > max(cs, float(seg.get("source_start", -1)))
-                ),
-                key=lambda seg: min(ce, float(seg.get("source_end", ce)))
-                - max(cs, float(seg.get("source_start", cs))),
-                default=None,
-            )
-            snippet = str(cand.get("snippet") or cand.get("text") or "").strip()
-            raw = float(cand.get("score", 0) or 0)
+            snippet = candidate["snapped_text"]
             reserve_clips.append({
-                "start": round(cs, 2),
-                "end": round(ce, 2),
-                "duration_s": round(ce - cs, 2),
-                "fits_shorts": bool(ce - cs <= 180.0),
-                "fits_reels_ideal": bool(ce - cs <= 90.0),
-                "source_start": matching_seg.get("source_start") if matching_seg else round(cs, 2),
-                "source_end": matching_seg.get("source_end") if matching_seg else round(ce, 2),
-                "audio_path": matching_seg.get("audio_path") if matching_seg else None,
-                "transcript": {"segments": [seg for seg in _reserve_segs
-                                            if float(seg.get("end", 0)) >= cs
-                                            and float(seg.get("start", 0)) <= ce]} or None,
-                "viral_title": _clean_reserve_title(
-                    "", hook=snippet, description="", reason="", fallback=snippet,
-                ),
-                "caption": snippet[:140],
-                "description": snippet[:280],
-                "hashtags": "",
-                "reason": "Reserve moment for render backfill",
-                "signal_type": str(cand.get("signal_type") or "narrative"),
-                "llm_provider": provider_used or "fallback",
-                "confidence": 0.0,
-                "score": min(100, max(0, int(round(raw * 100 if raw <= 1.0 else raw)))),
-                "hook_score": 0,
-                "story_score": 0,
-                "verified": False,
-                "is_experiment": False,
-                "best_effort": True,
-                "backfill_reserve": True,
-                "hook_type": "none",
-                "broad_angle": "none",
-                "arc_type": "story",
-                "hook_text": "",
-                "payoff_text": "",
-                "callbacks": [],
-                "heat_score": 0.5,
-                "rubric_ver": "sauce-v2",
+                **candidate, "verified": False, "confidence": 0.0,
+                "viral_title": clean_clip_title("", hook=snippet, fallback=snippet),
+                "caption": snippet[:140], "description": snippet[:280],
+                "hashtags": "", "llm_provider": provider_used or "fallback",
             })
-            covered.append((cs, ce))
+            if len(reserve_clips) >= backfill_reserves:
+                break
+    for reserve in reserve_clips:
+        reserve["backfill_reserve"] = True
+    used_reserve = any(c.get("best_effort") for c in final_clips)
     if used_reserve:
         _bridge(
             "taste",
-            f"Using {sum(c['best_effort'] for c in final_clips)} checked reserve candidate(s)",
+            f"Using {sum(bool(c.get('best_effort')) for c in final_clips)} checked reserve candidate(s)",
+        )
+    if reserve_clips:
+        _bridge(
+            "taste",
+            f"Retaining {len(reserve_clips)} qualified reserve candidate(s) for render-time backfill",
         )
     if not final_clips:
         raise RuntimeError("NO_COMPLETE_STORIES: No candidates passed story validation; no filler clips rendered.")
     if len(final_clips) < target_clip_count:
         _bridge("taste", f"Only {len(final_clips)} complete stories met quality checks out of {target_clip_count} requested")
-
-    # Final invariant: a source range is rendered at most once, even if a
-    # future selector or fallback accidentally emits it more than once.
-    from ..segmentation import deduplicate_preserving_order
-    selected_count = len(final_clips)
-    final_clips = deduplicate_preserving_order(final_clips)
-    final_clips = final_clips[:target_clip_count]
-    if len(final_clips) != selected_count:
+    if len(all_checked_clips) != selected_count:
         _bridge(
             "filter",
-            f"Removed {selected_count - len(final_clips)} duplicate clip range(s) before render",
+            f"Removed {selected_count - len(all_checked_clips)} duplicate clip range(s) before render",
         )
 
     # 3a. Validate format bounds & natural variable durations
     window = (creative_options or {}).get("source_window")
     try:
         all_orig_segs = info.get("transcript", {}).get("segments", []) if info.get("transcript") else []
-        adjusted = []
         min_bound = float(window[0]) if window else 0.0
         max_bound = min(float(video_duration_s), float(window[1])) if (window and video_duration_s) else (float(window[1]) if window else float(video_duration_s))
-        for clip in final_clips:
-            c_start = float(clip.get("start", 0))
-            c_end = float(clip.get("end", 0))
 
-            new_start, new_end = max(min_bound, c_start), min(max_bound, c_end)
-            if new_end <= new_start:
-                continue
-            reason = "Narrative boundaries preserved"
-            clip.update(story_metadata(clip))
-            calibrated_end = new_end
-            new_end, applied_tail = apply_finishing_window(
-                new_start,
-                calibrated_end,
-                video_duration=max_bound,
-                tail_buffer_s=0.0,
-            )
-            new_end = min(max_bound, new_end)
-            if applied_tail:
-                reason = f"{reason}; +{applied_tail:.1f}s natural tail"
-            clip["start"] = round(new_start, 2)
-            clip["end"] = round(new_end, 2)
-            clip["duration_s"] = round(new_end - new_start, 2)
-            clip["fits_shorts"] = bool(clip["duration_s"] <= 180.0)
-            clip["fits_reels_ideal"] = bool(clip["duration_s"] <= 90.0)
-            clip["source_start"] = round(new_start, 2)
-            clip["source_end"] = round(new_end, 2)
-            all_orig_segs = info.get("transcript", {}).get("segments", []) if info.get("transcript") else []
-            clip_segs = [
-                seg for seg in all_orig_segs
-                if float(seg.get("end", 0)) >= new_start
-                and float(seg.get("start", 0)) <= new_end
-            ]
-            clip["transcript"] = {"segments": clip_segs} if clip_segs else None
-            clip["_platform_adjustment"] = reason
-            clip["narrative_end"] = round(calibrated_end, 2)
-            clip["tail_buffer_seconds"] = round(applied_tail, 2)
-            clip["thumbnail_outro_seconds"] = round(max(0.0, min(4.0, thumbnail_outro_seconds)), 2)
-            clip["caption"] = style_caption(clip.get("caption", ""))
-            clip["hashtags"] = " ".join(limit_hashtags(clip.get("hashtags", "")))
-            adjusted.append(clip)
-        final_clips = adjusted
+        def _apply_format_bounds(clips_in: List[Dict]) -> List[Dict]:
+            adjusted_out = []
+            for clip in clips_in:
+                c_start = float(clip.get("start", 0))
+                c_end = float(clip.get("end", 0))
 
+                new_start, new_end = max(min_bound, c_start), min(max_bound, c_end)
+                if new_end <= new_start:
+                    continue
+                reason = "Narrative boundaries preserved"
+                clip.update(story_metadata(clip))
+                calibrated_end = new_end
+                new_end, applied_tail = apply_finishing_window(
+                    new_start,
+                    calibrated_end,
+                    video_duration=max_bound,
+                    tail_buffer_s=0.0,
+                )
+                new_end = min(max_bound, new_end)
+                if applied_tail:
+                    reason = f"{reason}; +{applied_tail:.1f}s natural tail"
+                clip["start"] = round(new_start, 2)
+                clip["end"] = round(new_end, 2)
+                clip["duration_s"] = round(new_end - new_start, 2)
+                clip["fits_shorts"] = bool(clip["duration_s"] <= 180.0)
+                clip["fits_reels_ideal"] = bool(clip["duration_s"] <= 90.0)
+                clip["source_start"] = round(new_start, 2)
+                clip["source_end"] = round(new_end, 2)
+                clip_segs = [
+                    seg for seg in all_orig_segs
+                    if float(seg.get("end", 0)) >= new_start
+                    and float(seg.get("start", 0)) <= new_end
+                ]
+                clip["transcript"] = {"segments": clip_segs} if clip_segs else None
+                clip["_platform_adjustment"] = reason
+                clip["narrative_end"] = round(calibrated_end, 2)
+                clip["tail_buffer_seconds"] = round(applied_tail, 2)
+                clip["thumbnail_outro_seconds"] = round(max(0.0, min(4.0, thumbnail_outro_seconds)), 2)
+                clip["caption"] = style_caption(clip.get("caption", ""))
+                clip["hashtags"] = " ".join(limit_hashtags(clip.get("hashtags", "")))
+                adjusted_out.append(clip)
+            return adjusted_out
+
+        combined_adjusted = _apply_format_bounds(final_clips + reserve_clips)
         # Platform-bound adjustments can make previously distinct candidates
         # converge onto the same source range. Enforce uniqueness at the last
         # possible point before any downloads or renders are scheduled.
-        from ..segmentation import deduplicate_preserving_order
-        adjusted_count = len(final_clips)
-        final_clips = deduplicate_preserving_order(final_clips)
-        if len(final_clips) != adjusted_count:
+        adjusted_count = len(combined_adjusted)
+        combined_adjusted = deduplicate_preserving_order(combined_adjusted, max_overlap_ratio=0.20)
+        final_clips = [c for c in combined_adjusted if not c.get("backfill_reserve")]
+        reserve_clips = [c for c in combined_adjusted if c.get("backfill_reserve")]
+        if len(combined_adjusted) != adjusted_count:
             _bridge(
                 "filter",
-                f"Removed {adjusted_count - len(final_clips)} duplicate range(s) after format adjustment",
+                f"Removed {adjusted_count - len(combined_adjusted)} duplicate range(s) after format adjustment",
             )
 
         final_durations = [round(c["duration_s"], 1) for c in final_clips]
-        _bridge("platform", f"Final clips approved for render: {len(final_clips)} | Durations: {final_durations}")
+        _bridge("platform", f"Final clips approved for render: {len(final_clips)} (+{len(reserve_clips)} reserve) | Durations: {final_durations}")
     except Exception as e:
         _bridge("platform", f"Format adjustment skipped: {e}")
 
@@ -1587,19 +1535,28 @@ def _run_moment_pipeline(
             video_meta=video_meta,
             llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
         )
+        if reserve_clips:
+            reserve_clips = ensure_clips_social_copy(reserve_clips, video_meta=video_meta)
     except Exception as exc:
         _bridge("taste", f"Social copy safeguard skipped: {type(exc).__name__}")
         try:
             from ..utils.social_copy import ensure_clips_social_copy
             final_clips = ensure_clips_social_copy(final_clips, video_meta=video_meta)
+            if reserve_clips:
+                reserve_clips = ensure_clips_social_copy(reserve_clips, video_meta=video_meta)
         except Exception:
             pass
 
     window = (creative_options or {}).get("source_window")
     if window:
         final_clips = [c for c in final_clips if window[0] <= c["start"] < c["end"] <= window[1]]
+        reserve_clips = [c for c in reserve_clips if window[0] <= c["start"] < c["end"] <= window[1]]
         if not final_clips:
-            raise RuntimeError("No complete clips in the selected time range.")
+            if reserve_clips:
+                final_clips = reserve_clips[:target_clip_count]
+                reserve_clips = reserve_clips[target_clip_count:]
+            else:
+                raise RuntimeError("No complete clips in the selected time range.")
 
     # 3b. Re-fetch VIDEO for the LLM-picked moments. The audio-only surgical
     # pass above is great for cheap LLM scoring, but the renderer needs
@@ -1666,7 +1623,7 @@ def _run_moment_pipeline(
             step=6, sub_progress=0.0)
     rendered_by_rank: Dict[int, Dict] = {}
 
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_futures
     from ..utils.config import SURGICAL_BUFFER_SECONDS
     video_id = (
         info.get("transcript", {}).get("video_id")
@@ -1698,7 +1655,16 @@ def _run_moment_pipeline(
 
     clip_failure_reasons: Dict[int, str] = {}
 
+    from threading import Event
+    stopped = Event()
+    retries_expired = Event()
+
+    def _cancelled(clip):
+        return stopped.is_set() or (retries_expired.is_set() and bool(clip.get("backfilled")))
+
     def _download_clip(clip):
+        if _cancelled(clip):
+            return
         if clip.get("_needs_video_download") or not clip.get("video_path"):
             cand = {"start": clip.get("start", clip.get("source_start")),
                     "end": clip.get("end", clip.get("source_end"))}
@@ -1717,13 +1683,22 @@ def _run_moment_pipeline(
                 if seg_path.exists():
                     save_segment_cache(url, cand["start"], cand["end"], seg_path)
 
-    def _process_clip(i: int, clip: dict, *, fetch: bool = True) -> Optional[Dict]:
+    def _process_clip(i: int, clip: dict, *, render_index: int) -> Optional[Dict]:
+        """Full per-clip pipeline: download (if needed) → face → render.
+        Each clip runs independently in its own thread. ``i`` is the output rank
+        slot (0..target-1); ``render_index`` uniquely names temp artifacts across
+        render-time backfill attempts.
+        """
+        clip_num = render_index + 1
         try:
             # Backfill reserves have no prefetch future; download them inline.
-            if fetch and downloads and i < len(downloads):
+            if render_index == i and downloads:
                 downloads[i].result()
             else:
                 _download_clip(clip)
+
+            if _cancelled(clip):
+                return None
 
             # The dynamic framing engine performs its own YuNet tracking. The
             # old face_stage pass duplicated that work for every selected clip
@@ -1765,7 +1740,7 @@ def _run_moment_pipeline(
             # run only after the render loop, so renderer.py's Hyperframes gate
             # always read an empty clip["edit_engine"] and fell through to the
             # legacy framing engine on every production run.
-            edit_payload = _build_edit_engine_payload(clip, info or {}, task_id, i + 1)
+            edit_payload = _build_edit_engine_payload(clip, info or {}, task_id, clip_num)
             if edit_payload:
                 clip["edit_engine"] = edit_payload
                 _bridge(
@@ -1809,10 +1784,12 @@ def _run_moment_pipeline(
             except Exception:
                 pass
             from ..pipeline.critic import run_critic_loop
+            if _cancelled(clip):
+                return None
             out = timed("render")(run_critic_loop)(
                 video_path=source_for_renderer,
                 clip=render_clip,
-                clip_index=i + 1,
+                clip_index=clip_num,
                 video_id=video_id or "local",
                 task_id=task_id,
                 progress_callback=lambda m: _bridge("render", m),
@@ -1896,21 +1873,70 @@ def _run_moment_pipeline(
         if parallel == 1 and len(final_clips) > 1:
             prefetch = ThreadPoolExecutor(max_workers=1, thread_name_prefix="segment")
             downloads = [prefetch.submit(_download_clip, clip) for clip in final_clips]
-        futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
+        active_futures = {
+            pool.submit(_process_clip, i, c, render_index=i): (i, c)
+            for i, c in enumerate(final_clips)
+        }
+        pending_reserves = list(reserve_clips)
+        slot_backfills: Dict[int, int] = {i: 0 for i in range(len(final_clips))}
+        next_render_index = len(final_clips)
+        backfill_count = 0
+        backfill_deadline = None
+
+        def _pop_next_reserve(exclude_slot: int) -> Optional[dict]:
+            in_flight_clips = [
+                clip_obj for (_, (s_idx, clip_obj)) in active_futures.items() if s_idx != exclude_slot
+            ]
+            occupied = list(rendered_by_rank.values()) + in_flight_clips
+            for idx_r, cand in enumerate(pending_reserves):
+                if any(calculate_overlap_ratio(cand, existing) > 0.20 for existing in occupied):
+                    continue
+                return pending_reserves.pop(idx_r)
+            return None
+
         completed_count = 0
+        total_submitted = len(final_clips)
+        deadline = time.monotonic() + engine_config.env_float("RENDER_BATCH_TIMEOUT_SECONDS", 1200)
         try:
-            for fut in as_completed(futures, timeout=float(os.getenv("RENDER_BATCH_TIMEOUT_SECONDS", "1200"))):
-                i = futures[fut]
-                try:
-                    out = fut.result()
+            while active_futures:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Render batch timeout reached")
+                if backfill_deadline is not None:
+                    retry_remaining = backfill_deadline - time.monotonic()
+                    if retry_remaining <= 0:
+                        retries_expired.set()
+                        pending_reserves.clear()
+                        for future, (_, candidate) in list(active_futures.items()):
+                            if candidate.get("backfilled") and not future.done():
+                                future.cancel()
+                                active_futures.pop(future)
+                        backfill_deadline = None
+                        _bridge("render", "Backfill deadline reached — keeping completed clips.")
+                        continue
+                    remaining = min(remaining, retry_remaining)
+                done, _pending = wait_futures(
+                    list(active_futures.keys()),
+                    timeout=remaining,
+                    return_when=FIRST_COMPLETED,
+                )
+                if not done:
+                    continue
+                for fut in done:
+                    i, attempted_clip = active_futures.pop(fut)
+                    out = None
+                    try:
+                        out = fut.result()
+                    except Exception as e:
+                        clip_failure_reasons[i] = f"exception:{type(e).__name__}: {str(e)[:160]}"
+                        _bridge("render", f"  clip {i+1} worker crashed: {e}")
                     if out:
                         rendered_by_rank[i] = out
                         if on_clip is not None:
                             on_clip(i, _public_clip(out, info or {}, task_id, i))
-                        ordered = [rendered_by_rank[k] for k in sorted(rendered_by_rank)]
                         task_store.set_partial_clips(
                             task_id,
-                            [_public_clip(c, info or {}, task_id, idx) for idx, c in enumerate(ordered)],
+                            [_public_clip(rendered_by_rank[k], info or {}, task_id, k) for k in sorted(rendered_by_rank)],
                             target_clip_count,
                         )
                         _bridge(
@@ -1918,7 +1944,7 @@ def _run_moment_pipeline(
                             f"Clip {i + 1} ready — {len(rendered_by_rank)} of "
                             f"{target_clip_count} requested available to preview",
                             step=6,
-                            sub_progress=len(rendered_by_rank) / max(1, len(final_clips)),
+                            sub_progress=len(rendered_by_rank) / max(1, target_clip_count),
                         )
                         try:
                             from ..pipeline.events import event_bus
@@ -1935,54 +1961,58 @@ def _run_moment_pipeline(
                             )
                         except Exception:
                             pass
-                except Exception as e:
-                    _bridge("render", f"  clip {i+1} worker crashed: {e}")
-                completed_count += 1
-                _bridge("render", f"{len(rendered_by_rank)}/{target_clip_count} requested clips ready; {completed_count}/{len(final_clips)} render attempts finished",
-                        step=6, sub_progress=completed_count / max(1, len(final_clips)))
+                    elif (
+                        len(rendered_by_rank) + len(active_futures) < target_clip_count
+                        and slot_backfills.get(i, 0) < max_backfills_per_slot
+                    ):
+                        replacement = _pop_next_reserve(i)
+                        if replacement is not None:
+                            c_start = float(replacement.get("start", replacement.get("source_start", 0)))
+                            c_end = float(replacement.get("end", replacement.get("source_end", c_start + 15)))
+                            cached = get_cached_segment(url, c_start, c_end)
+                            if cached is not None:
+                                replacement["video_path"] = str(cached)
+                                replacement["video_source_start"] = max(0.0, c_start - _PAD)
+                                replacement["video_source_end"] = c_end + _PAD
+                            else:
+                                replacement["_needs_video_download"] = True
+                            replacement["creative_options"] = dict(attempted_clip.get("creative_options") or info.get("creative_options") or {})
+                            replacement["enable_editing"] = bool(attempted_clip.get("enable_editing", editing_on))
+                            replacement["enable_hyperframes"] = bool(attempted_clip.get("enable_hyperframes", editing_on))
+                            replacement["backfilled"] = True
+                            replacement["backfill_for_slot"] = i + 1
+                            if gpu_lease is None and jarvis_render.eligible(replacement):
+                                gpu_lease = jarvis_render.acquire()
+                            if backfill_deadline is None:
+                                backfill_deadline = time.monotonic() + backfill_timeout
+                            slot_backfills[i] = slot_backfills.get(i, 0) + 1
+                            backfill_count += 1
+                            render_idx = next_render_index
+                            next_render_index += 1
+                            total_submitted += 1
+                            drop_reason = clip_failure_reasons.get(i, "render_dropped")
+                            _bridge(
+                                "render",
+                                f"Clip {i + 1} dropped ({drop_reason}) — backfilling slot {i + 1} "
+                                f"with reserve candidate [{c_start:.1f}-{c_end:.1f}]",
+                                step=6,
+                            )
+                            active_futures[pool.submit(_process_clip, i, replacement, render_index=render_idx)] = (i, replacement)
+                    completed_count += 1
+                    _bridge(
+                        "render",
+                        f"{len(rendered_by_rank)}/{target_clip_count} requested clips ready; "
+                        f"{completed_count}/{total_submitted} render attempts finished",
+                        step=6,
+                        sub_progress=min(1.0, completed_count / max(1, total_submitted)),
+                    )
         except TimeoutError:
             _bridge("render", f"Render deadline reached — keeping {len(rendered_by_rank)} completed clip(s)")
             if not rendered_by_rank:
                 raise RuntimeError("All clip render tasks timed out")
 
-        # Backfill: replace a dropped clip with the next-best reserve moment so
-        # the requested count is still delivered. Bounded so a bad source never
-        # extends a job indefinitely.
-        if (
-            engine_config.env_bool("RENDER_BACKFILL_ENABLED", True)
-            and len(rendered_by_rank) < target_clip_count
-            and reserve_clips
-        ):
-            failed_ranks = [r for r in range(target_clip_count) if r not in rendered_by_rank]
-            deadline = time.monotonic() + float(os.getenv("RENDER_BACKFILL_TIMEOUT_SECONDS", "300"))
-            for rank, reserve in zip(failed_ranks, reserve_clips):
-                if time.monotonic() > deadline:
-                    _bridge("render", "Backfill deadline reached — keeping completed clips.")
-                    break
-                _bridge("render", f"Clip {rank + 1} was dropped — trying the next best moment...", step=6)
-                try:
-                    out = _process_clip(rank, reserve, fetch=False)
-                except Exception as e:
-                    _bridge("render", f"  backfill clip {rank+1} crashed: {e}")
-                    continue
-                if not out:
-                    _bridge("render", f"  backfill clip {rank+1} could not be rendered")
-                    continue
-                rendered_by_rank[rank] = out
-                if on_clip is not None:
-                    on_clip(rank, _public_clip(out, info or {}, task_id, rank))
-                ordered = [rendered_by_rank[k] for k in sorted(rendered_by_rank)]
-                task_store.set_partial_clips(
-                    task_id,
-                    [_public_clip(c, info or {}, task_id, idx) for idx, c in enumerate(ordered)],
-                    target_clip_count,
-                )
-                _bridge(
-                    "render",
-                    f"Backfilled clip {rank + 1} — {len(rendered_by_rank)} of {target_clip_count} requested ready",
-                    step=6,
-                )
     finally:
+        stopped.set()
         pool.shutdown(wait=False, cancel_futures=True)
         if prefetch:
             prefetch.shutdown(wait=False, cancel_futures=True)
@@ -2019,6 +2049,7 @@ def _run_moment_pipeline(
         _public_clip(c, info or {}, task_id, clip_index)
         for clip_index, c in enumerate(rendered)
     ]
+    used_reserve = any(bool(c.get("best_effort")) for c in clean_rendered)
     n_clips = max(1, len(clean_rendered))  # always show per-pick cost
     return {
         "clips": clean_rendered,
@@ -2035,6 +2066,7 @@ def _run_moment_pipeline(
         "clips_verified": sum(1 for c in clean_rendered if c.get("verified")),
         "clips_unverified": sum(1 for c in clean_rendered if not c.get("verified")),
         "best_effort_count": sum(1 for c in clean_rendered if c.get("best_effort")),
+        "backfill_count": backfill_count,
         "honest_result": bool(used_reserve),
         "honest_message": (
             f"{len(clean_rendered)} of {target_clip_count} requested clips ready. "

@@ -57,15 +57,39 @@ def _snap_fallback_candidate(pick, units, *, window, duration, max_duration):
     return candidate
 
 
-def select_checked_stories(picks, units, *, target, window, duration, max_duration, report):
-    """Keep passing stories, repair missing ones locally, then fill up to target from usable candidates."""
+def bounded_story(candidate, window, duration, max_duration):
+    """Recheck duration after clipping to the source and requested range."""
+    lower, upper = window or (0.0, float("inf"))
+    bounds = constrain_pick(candidate["start"], candidate["end"],
+                            (max(0, lower), min(upper, duration or float("inf"))))
+    if not bounds:
+        return None
+    limit = min(CLIP_DURATION_HARD_MAX, max_duration or CLIP_DURATION_HARD_MAX)
+    checked, _ = apply_length_policy(
+        {**candidate, "start": bounds[0], "end": bounds[1]}, max_duration_s=limit,
+    )
+    return checked
+
+
+def select_checked_stories(
+    picks,
+    units,
+    *,
+    target,
+    window,
+    duration,
+    max_duration,
+    report,
+    reserve_count: int = 0,
+):
+    """Keep passing stories, repair missing ones locally, then fill up to target (+ optional render reserves)."""
     selected = []
+    goal = int(target) + max(0, int(reserve_count))
 
     def add_distinct(candidate):
-        bounds = constrain_pick(candidate["start"], candidate["end"], window)
-        if not bounds:
+        bounded = bounded_story(candidate, window, duration, max_duration)
+        if not bounded:
             return False
-        bounded = {**candidate, "start": bounds[0], "end": bounds[1]}
         if any(calculate_overlap_ratio(bounded, prev) > 0.20 for prev in selected):
             return False
         selected.append(bounded)
@@ -97,7 +121,7 @@ def select_checked_stories(picks, units, *, target, window, duration, max_durati
             passed, checked = segmentation.run_clip_check_pass(candidate, units)
             if passed:
                 add_distinct(checked)
-                if len(selected) == target:
+                if len(selected) >= goal:
                     return selected
             else:
                 failed.append(candidate)
@@ -110,17 +134,17 @@ def select_checked_stories(picks, units, *, target, window, duration, max_durati
             before = len(selected)
             for candidate in repaired:
                 add_distinct(candidate)
-                if len(selected) == target:
+                if len(selected) >= goal:
                     break
             report(f"Boundary recovery: {len(selected) - before} additional stories passed recheck")
-            if len(selected) == target:
+            if len(selected) >= goal:
                 return selected
 
-    # Tier 3: if we still haven't met the user's requested clip count (e.g.
-    # conversational clips tripped strict dangling-pronoun/ending heuristics),
-    # fill remaining slots from the highest-scoring distinct assessed candidates
-    # snapped cleanly to sentence boundaries, while still blocking < 40 junk.
-    if len(selected) < target:
+    # Tier 3: if we still haven't met the user's requested clip count (or
+    # render-time reserve buffer), fill remaining slots from the highest-scoring
+    # distinct assessed candidates snapped cleanly to sentence boundaries, while
+    # still blocking < 40 junk.
+    if len(selected) < goal:
         fallback_pool = [
             p for p in picks
             if _eligible(p, min_reserve_score=MIN_FALLBACK_SCORE)
@@ -133,7 +157,7 @@ def select_checked_stories(picks, units, *, target, window, duration, max_durati
         )
         added = 0
         for pick in fallback_pool:
-            if len(selected) >= target:
+            if len(selected) >= goal:
                 break
             snapped = _snap_fallback_candidate(
                 pick, units, window=window, duration=duration, max_duration=max_duration,

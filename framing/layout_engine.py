@@ -29,6 +29,7 @@ import numpy as np
 from . import vision
 from .crop_planner import (
     ASPECT_SINGLE,
+    box_inside,
     ASPECT_STACK_PANEL,
     plan_segment_crop_path,
     simplify_keyframes,
@@ -215,18 +216,51 @@ def _classify(
             continue
         distinct.append(trk)
 
-    if hint.get("mode") == "fit":
+    requested_mode = str(hint.get("mode") or "auto").strip().lower()
+    if requested_mode == "fit":
         return "blur_fit", [], "explicit_fit"
+    if requested_mode in {"portrait", "single", "single_subject", "single-subject"}:
+        if not distinct:
+            return "blur_fit", [], "no_face"
+        if len(distinct) == 1:
+            return "single_face", [int(distinct[0]["track_id"])], "explicit_portrait"
+        # Prefer active speaker; keep continuity with previous single track when tied.
+        prev_tid = previous_tracks[0] if (previous_type == "single_face" and previous_tracks) else None
+        primary = max(
+            distinct,
+            key=lambda tr: (
+                round(_mouth_score(tr, t, 0.4), 4),
+                1 if prev_tid is not None and int(tr["track_id"]) == int(prev_tid) else 0,
+                _median_area(tr),
+            ),
+        )
+        return "single_face", [int(primary["track_id"])], "explicit_portrait"
+    if requested_mode == "conversation":
+        if not distinct:
+            return "blur_fit", [], "no_face"
+        if len(distinct) == 1:
+            return "single_face", [int(distinct[0]["track_id"])], "one_face"
+        ranked = sorted(
+            distinct,
+            key=lambda tr: (_mouth_score(tr, t, 0.4), _median_area(tr)),
+            reverse=True,
+        )[:2]
+        ranked.sort(key=lambda tr: (_mean_box(tr, t, 0.12) or [0.0])[0])
+        return "stack_2", [int(ranked[0]["track_id"]), int(ranked[1]["track_id"])], "explicit_conversation"
     limit = min(9, int(_cfg(config, "layout", "max_grid_faces", 9)))
     distinct.sort(key=lambda tr: _mean_box(tr, t, 0.12)[0])
-    if (hint.get("analyze_hosts") and hint.get("mode") in {"context", "auto"}
+    if hint.get("preserve_scene") and not hint.get("context") and requested_mode == "auto":
+        # A wide establishing shot or product demonstration should not become
+        # a grid of isolated faces. Keep the source composition.
+        if len(distinct) > 1 or hint.get("product_demo"):
+            return "blur_fit", [], "preserve_scene"
+        if distinct:
+            return "single_face", [int(distinct[0]["track_id"])], "one_face"
+    if (hint.get("analyze_hosts") and requested_mode in {"context", "auto"}
             and src_w > 1.15 * src_h and _cfg(config, "layout", "facecam_stack_enabled", True)):
         # Detect the host(s) before counting faces in a meme, guest video or game.
-        boxes = [_mean_box(tr, t, 0.12) for tr in distinct]
-        # A row of 3+ people in a studio/interview (no screen context) should
-        # NOT trigger a cramped side-by-side grid that slices faces in half;
-        # fall through to pick the 2 most active/prominent speakers in full-width
-        # top/bottom stack_2 (or blur_fit for crowds).
+        # A real screen or an explicit hint takes priority over host count.
+        # Edge position alone is common in films and interviews.
         hosts = []
         for tr in distinct:
             x, y, w, h = _mean_box(tr, t, 0.12)
@@ -234,7 +268,13 @@ def _classify(
             small = w * h < 0.08 * src_w * src_h
             corner = _is_static_corner_facecam(tr, t, src_w, src_h, config)
             explicit_screen = bool(hint.get("context") or has_embedded_portrait)
-            if (corner and (explicit_screen or has_center_box)) or (explicit_screen and edge and small):
+            # Narrow side overlays on a detailed UI may lack a detected inset.
+            side_camera = (
+                len(distinct) == 1 and hint.get("screen_detail") and not hint.get("preserve_scene")
+                and abs((x + w / 2) / src_w - 0.5) >= 0.38 and w * h <= 0.025 * src_w * src_h
+                and _centre_speed(tr, t, 0.6) <= 0.05 * src_w
+            )
+            if side_camera or (corner and (explicit_screen or has_center_box)) or (explicit_screen and edge and small):
                 hosts.append(int(tr["track_id"]))
         if not hosts and hint.get("context") and len(distinct) == 1:
             if _median_area(distinct[0]) < 0.10 * src_w * src_h or hint.get("mode") == "context":
@@ -309,6 +349,22 @@ def _classify(
                 return "facecam_stack", [int(ranked[0]["track_id"])], "reaction_facecam_stack"
             return "blur_fit", [], "corner_reaction_center"
     if len(distinct) >= 3 and len(distinct) <= limit:
+        # Preserve participants in a call grid, a crowded scene, or a group
+        # with no clear leading pair. Require evidence to omit anyone.
+        boxes = [_mean_box(tr, t, 0.12) for tr in distinct]
+        centers = [(x + w/2, y + h/2) for x, y, w, h in boxes]
+        quadrants = {(x >= src_w/2, y >= src_h/2) for x, y in centers}
+        grid = (len(quadrants) == 4 and
+                max(y for _, y in centers) - min(y for _, y in centers) > 0.35 * src_h)
+        scores = sorted((_mouth_score(tr, t, 0.5) for tr in distinct), reverse=True)
+        clear_pair = scores[1] > max(0.02, 1.5 * scores[2])
+        # Tiny faces in a landscape crowd are easily confused with separate
+        # webcams. Avoid enlarging a five-person scene into isolated headshots.
+        if (hint.get("analyze_hosts") and len(distinct) >= 5 and
+                np.median([box[3] for box in boxes]) < .14 * src_h):
+            return "blur_fit", [], "group_fit"
+        if grid or len(distinct) >= 5 or not hint.get("analyze_hosts") or not clear_pair:
+            return "stack_n", [int(tr["track_id"]) for tr in distinct], "group"
         # Prefer a clean full-width top/bottom stack_2 of the two most active
         # speakers instead of a cramped side-by-side grid that slices faces.
         if previous_type == "stack_2" and previous_tracks:
@@ -634,6 +690,38 @@ def _pick_primary_track(
     return trk_a if score_a >= score_b else trk_b
 
 
+def _group_window(tracks, seg, src_w, src_h):
+    """Trim empty sides only when one stable window covers every tracked face.
+
+    Keep full height and allow a shoulder on either side of each subject.
+    Include boundary samples so interpolated positions cannot escape the box.
+    """
+    left, right, count = src_w, 0.0, 0
+    for track in tracks:
+        if track.get("shot_id", seg.shot_id) != seg.shot_id:
+            continue
+        boxes = [sample["box"] for sample in track.get("samples", [])
+                 if seg.t0 <= sample["t"] <= seg.t1 and sample.get("box")]
+        for t in (seg.t0, seg.t1):
+            box = vision.track_box_at(track, t)
+            if box is not None:
+                boxes.append(box)
+        if not boxes:
+            continue
+        count += 1
+        for x, _, w, _ in boxes:
+            pad = max(w, src_w * 0.06)
+            left, right = min(left, x - pad), max(right, x + w + pad)
+    if count < 2:
+        return None
+    left, right = max(0, left), min(src_w, right)
+    width = max(right - left, src_h * ASPECT_SINGLE)
+    if width >= 0.90 * src_w:
+        return None
+    x = max(0, min((left + right - width) / 2, src_w - width))
+    return [x / src_w, 0.0, width / src_w, 1.0]
+
+
 def _plan_single_segment(
     seg: Segment,
     tracks: Sequence[Dict[str, Any]],
@@ -664,8 +752,20 @@ def _plan_single_segment(
             panel = _plan_static_box_panel(
                 hint["embedded_box_norm"], frame_times, src_w, src_h, track_id=tid, is_content_crop=True
             )
-            seg.content_box_norm = [float(v) for v in hint["embedded_box_norm"][:4]]
-            return {"segment": seg, "panels": [panel], "feasible": True, "reason": "embedded_portrait", "is_content_crop": True}
+            # A vertical door or curtain can look like an inset. Never lock
+            # onto that rectangle when the speaker moves through its edge.
+            subject = tracks_by_id.get(tid)
+            for frame in panel["frames"]:
+                face = vision.track_box_at(subject, frame["t"]) if subject else None
+                if face is not None:
+                    if not box_inside(frame["crop"], face, safe_margin):
+                        seg.reason = "one_face"
+                        break
+                    frame.update(face_box=face, face_present=True)
+            else:
+                seg.content_box_norm = [float(v) for v in hint["embedded_box_norm"][:4]]
+                return {"segment": seg, "panels": [panel], "feasible": True,
+                        "reason": "embedded_portrait", "is_content_crop": True}
 
         trk = tracks_by_id.get(seg.track_ids[0]) if seg.track_ids else None
         if trk is None:
@@ -706,11 +806,15 @@ def _plan_single_segment(
                    if seg.reason == "screen_and_hosts" else 0)
         rects = panel_rects(len(seg.track_ids), out_w, out_h, scene_h, seg.scene_position)
         panels = []
+        headroom_frac = float(cam_cfg.get("face_headroom_frac", 0.35))
+        group_fit_min = int(_cfg(config, "layout", "group_fit_min_faces", 5))
+        max_margin_miss_frac = float(_cfg(config, "layout", "group_max_margin_violation_pct", 5.0)) / 100.0
         for tid, (_, _, width, height) in zip(seg.track_ids, rects):
             trk = tracks_by_id[tid]
             plan = _plan_covered(
                 trk, [trk], frame_times, src_w, src_h, width / height, config,
                 face_height_frac=0.58 if scene_h else 0.47, eye_line_frac=0.38,
+                headroom_frac=headroom_frac,
                 min_height_frac=0.16 if scene_h else 0.23,
                 side_margin_frac=0.10 if scene_h else 0.18,
                 safe_margin_frac=safe_margin, fps=fps,
@@ -720,11 +824,50 @@ def _plan_single_segment(
             panels.append({"track_id": tid, "identity_id": trk.get("identity_id"),
                            "keyframes": simplify_keyframes(plan["frames"], src_w, src_h),
                            "frames": plan["frames"], "window": plan["window"]})
-        if len(panels) == len(rects):
+        grid_safe = len(panels) == len(rects)
+        if grid_safe and panels:
+            # Verify that the grid does not clip faces (or violate forehead/safe
+            # margin on large group shots) across the segment. If it does, fall
+            # back to group-safe full-frame fit rather than cropping heads.
+            n_pf = max(len(p["frames"]) for p in panels)
+            valid_f = 0
+            clipped_f = 0
+            margin_miss_f = 0
+            for idx in range(n_pf):
+                any_present = False
+                all_visible = True
+                all_contained = True
+                all_margin = True
+                for p in panels:
+                    pframes = p["frames"]
+                    if not pframes:
+                        continue
+                    pf = pframes[min(idx, len(pframes) - 1)]
+                    if pf.get("face_present"):
+                        any_present = True
+                    if pf.get("face_fully_visible", True) is False:
+                        all_visible = False
+                    if not pf.get("contains_face", True):
+                        all_contained = False
+                    if not pf.get("contains_margin", True):
+                        all_margin = False
+                if not any_present or not all_visible:
+                    continue
+                valid_f += 1
+                if not all_contained:
+                    clipped_f += 1
+                if not all_margin:
+                    margin_miss_f += 1
+            if valid_f > 0:
+                if (clipped_f / valid_f) > 0.05:
+                    grid_safe = False
+                elif len(panels) >= group_fit_min and (margin_miss_f / valid_f) > max_margin_miss_frac:
+                    grid_safe = False
+        if grid_safe:
             return {"segment": seg, "panels": panels, "feasible": True,
                     "reason": seg.reason, "scene_height": scene_h, "scene_fraction": scene_h / out_h}
         diagnostics["segments_dropped_infeasible"] += 1
-        seg.type, seg.track_ids, seg.reason = "blur_fit", [], "unsafe_grid"
+        seg.type, seg.track_ids, seg.reason = "blur_fit", [], "group_fit" if len(rects) >= group_fit_min else "unsafe_grid"
 
     elif seg.type == "stack_2":
         id_a, id_b = (seg.track_ids[0], seg.track_ids[1]) if len(seg.track_ids) >= 2 else (-1, -1)
@@ -819,10 +962,19 @@ def _plan_single_segment(
             seg.type, seg.track_ids, seg.reason = "blur_fit", [], plan["reason"]
             diagnostics["segments_dropped_infeasible"] += 1
 
-    # blur_fit fallback (with tighter center content crop when detected)
-    center_box_norm = hint.get("center_content_box_norm") if tight_blur_enabled else None
+    # blur_fit fallback (with tighter center content crop when detected).
+    # A detected inset must never override a group or explicit full-frame fit.
+    preserve_full_frame = seg.reason in {
+        "explicit_fit", "group_fit", "crowd", "unsafe_grid", "overlapping_pair",
+    }
+    center_box_norm = None if preserve_full_frame else (
+        hint.get("center_content_box_norm") if tight_blur_enabled else None
+    )
     if hint.get("analyze_hosts"):
         center_box_norm = None
+    if (tight_blur_enabled and seg.reason in {"group_fit", "unsafe_grid", "overlapping_pair"}
+            and not hint.get("context") and not hint.get("preserve_scene")):
+        center_box_norm = _group_window(tracks, seg, src_w, src_h)
     if isinstance(center_box_norm, (list, tuple)) and len(center_box_norm) == 4:
         seg.content_box_norm = [float(v) for v in center_box_norm[:4]]
         panel = _plan_static_box_panel(
