@@ -349,3 +349,106 @@ def test_recovery_keeps_exact_payoff_and_checks_word_density():
     assert [(p["start"], p["end"]) for p in result] == [(3000, 3033)]
     units[0].text = "Okay."
     assert not recover_story_boundaries([pick], units)
+
+
+def test_compact_rejection_is_not_verified_or_used_as_a_headline():
+    from backend.taste.icl import parse_moment_response
+
+    reason = "Fails R2 and R3: Opens on an unresolved question"
+    pick, = parse_moment_response(json.dumps({"picks": [
+        dict(moment_index=1, score=34, chosen=False, reason=reason)
+    ]}))
+    assert pick["reason"] == reason
+    assert "Fails" not in pick["viral_title"]
+    assert not pick["verified"]
+
+
+@pytest.fixture
+def select_youtube(monkeypatch):
+    """Exercise the real director parser and checks up to the first media request."""
+    from backend import segmentation, signals
+    from backend.pipeline import cache
+    from backend.routers import youtube_router
+    from backend.taste import prefilter, staged_selection
+    from backend.utils import social_copy
+    from backend.segmentation.units import NarrativeUnit
+
+    units = [
+        NarrativeUnit(0, 0, 35, "The first runner trained for six months and took home the national title in her first race."),
+        NarrativeUnit(1, 50, 56, "The school hired a new coach last year."),
+        NarrativeUnit(2, 56, 88, "He was determined to improve the whole team's results because"),
+        NarrativeUnit(3, 88, 95, "winning the district finals meant keeping their funding."),
+    ]
+    monkeypatch.setenv("SCOUT_DOWNLOAD_AUDIO", "false")
+    monkeypatch.setattr(signals, "fetch_youtube_replay_signal", lambda url: None)
+    monkeypatch.setattr(segmentation, "build_narrative_units", lambda transcript: units)
+    monkeypatch.setattr(youtube_router.task_store, "update_task", lambda *a, **kw: None)
+    monkeypatch.setattr(prefilter, "prefilter_candidates", lambda candidates, **kw: candidates)
+    monkeypatch.setattr(staged_selection, "scout_candidates", lambda *a, **kw: [
+        dict(start=0, end=35, snippet=units[0].text),
+        dict(start=56, end=88, snippet=units[2].text),
+    ])
+
+    class StopBeforeDownload(Exception):
+        pass
+
+    def stop(*args):
+        raise StopBeforeDownload
+
+    monkeypatch.setattr(cache, "get_cached_segment", stop)
+    captured = []
+
+    def capture(clips, **kwargs):
+        captured[:] = clips
+        return clips
+
+    monkeypatch.setattr(social_copy, "ensure_clips_social_copy", capture)
+
+    def select(picks, count=2, window=(0, 95)):
+        monkeypatch.setattr(staged_selection, "director_generate",
+                            lambda *a, **kw: (json.dumps({"picks": picks}), "fixture"))
+        with pytest.raises(StopBeforeDownload):
+            youtube_router._run_moment_pipeline(
+                "https://example.invalid", "fixture", [], [], "", {}, 95, lambda *a, **kw: None,
+                {"transcript": {"segments": [dict(start=u.start, end=u.end, text=u.text) for u in units]}},
+                target_clip_count=count, creative_options={"source_window": window},
+            )
+        return list(captured)
+    return select
+
+
+def test_partial_recovery_keeps_first_pick_and_repairs_second(select_youtube):
+    picks = [dict(moment_index=1, chosen=True, score=74), dict(moment_index=2, chosen=True, score=81)]
+    clips = select_youtube(picks)
+    assert [(c["start"], c["end"]) for c in clips] == [(0, 35), (50, 95)]
+    assert [c["score"] for c in clips] == [74, 81]
+    assert len(select_youtube(picks, window=(0, 88))) == 1
+    assert len(select_youtube(picks, count=1)) == 1
+
+
+def test_weak_reserve_cannot_fill_a_request_even_after_boundary_repair(select_youtube):
+    picks = [dict(moment_index=1, chosen=False, score=34),
+             dict(moment_index=2, chosen=True, score=78)]
+    clips = select_youtube(picks)
+    assert [(c["start"], c["end"]) for c in clips] == [(50, 95)]
+    picks[1].update(chosen=False, score=34)
+    with pytest.raises(RuntimeError, match="NO_COMPLETE_STORIES"):
+        select_youtube(picks)
+
+
+def test_usable_reserve_cannot_displace_chosen_story_or_expose_reason(select_youtube):
+    picks = [dict(moment_index=1, chosen=True, score=74),
+             dict(moment_index=2, start=50, end=95, chosen=False, score=76,
+                  reason="Fails R2 and R3: Opens on a question")]
+    clips = select_youtube(picks)
+    assert [c["score"] for c in clips] == [74, 76]
+    assert clips[1]["best_effort"]
+    assert "School" in clips[1]["viral_title"]
+    assert "Fails" not in clips[1]["caption"]
+    picks[1]["score"] = 64
+    assert len(select_youtube(picks)) == 1
+    picks[1]["score"] = 65
+    assert len(select_youtube(picks)) == 2
+    picks[1].update(start=0, end=35, score=85)
+    only, = select_youtube(picks)
+    assert only["score"] == 74 and not only["best_effort"]

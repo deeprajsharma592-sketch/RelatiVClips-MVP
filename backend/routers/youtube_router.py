@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from ..pipeline.output_size import OUTPUT_SIZES
-from ..pipeline.source_window import constrain_pick, focus_source, parse_window, parse_percent, resolve_percent
+from ..pipeline.source_window import focus_source, parse_window, parse_percent, resolve_percent
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, text
@@ -992,13 +992,8 @@ def _run_moment_pipeline(
         extract_transcript_density_signal,
         fuse_signals,
     )
-    from ..segmentation import (
-        build_narrative_units,
-        refine_clip_candidate,
-        apply_length_policy,
-        dedup_and_rank_candidates,
-        run_clip_check_pass,
-    )
+    from ..segmentation import build_narrative_units
+    from ..segmentation.recovery import select_checked_stories
     from ..taste.icl import (
         build_selection_prompt_v3,
         parse_moment_response_with_retry,
@@ -1167,6 +1162,7 @@ def _run_moment_pipeline(
     )
 
     picks = []
+    ordered_picks = []
     provider_used = None
     _bridge("taste", "Calling LLM with narrative micro-story prompt...", step=4, sub_progress=0.85)
 
@@ -1210,15 +1206,12 @@ def _run_moment_pipeline(
             )
 
             # 2e. Boundary refinement + Length policy + Dedup + Check pass
-            refined_cands = []
-            rejection_log = []
-
             chosen_count = sum(1 for p in picks if p.get("chosen") is not False)
             if picks:
                 _bridge(
                     "taste",
                     f"Director picks: {len(picks)} assessed, {chosen_count} chosen; "
-                    f"{len(picks) - chosen_count} rejected candidates kept as reserve",
+                    f"{len(picks) - chosen_count} rejected candidates",
                 )
             # Chosen stories win first; rejected-but-assessed candidates are a
             # reserve when the director rejected too aggressively. Deterministic
@@ -1262,57 +1255,14 @@ def _run_moment_pipeline(
                     except (TypeError, ValueError):
                         pass
 
-                refined, rej_reason = refine_clip_candidate(p, narrative_units)
-                if not refined:
-                    rejection_log.append(f"boundary ({rej_reason})")
-                    continue
-
-                with_len, len_reason = apply_length_policy(refined)
-                if not with_len:
-                    rejection_log.append(f"length ({len_reason})")
-                    continue
-
-                refined_cands.append(with_len)
-
-            if rejection_log:
-                _bridge("taste", f"Refinement rejected {len(rejection_log)} candidate(s): {', '.join(rejection_log[:3])}")
-
-            # Deduplication & composite ranking (0.30 standalone + 0.25 completeness + 0.25 hook + 0.20 heat)
-            # Keep independently selected stories separate in multi-clip runs.
-            ranked_cands = dedup_and_rank_candidates(
-                refined_cands, merge_adjacent=target_clip_count == 1,
+            budget = None
+            if (creative_options or {}).get("copyright_check") is True:
+                from ..pipeline.copyright_check import BUDGET
+                budget = BUDGET
+            picks = select_checked_stories(
+                ordered_picks, narrative_units, target=target_clip_count, window=active_window,
+                duration=dur_s, max_duration=budget, report=lambda msg: _bridge("taste", msg),
             )
-
-            # Deterministic pre-render checks; no per-candidate model requests.
-            verified_cands = []
-            for cand in ranked_cands:
-                passed, checked = run_clip_check_pass(
-                    cand,
-                    narrative_units,
-                    llm_callable=None,  # Haiku already checks all stories in its one response.
-                )
-                if passed:
-                    verified_cands.append(checked)
-                else:
-                    issues = checked.get("check_pass", {}).get("issues", [])
-                    _bridge("taste", f"Check pass dropped candidate: issues={issues}")
-
-            if ordered_picks and not any(
-                (c.get("chosen") is False or c.get("verified") or float(c.get("confidence", 0)) >= 0.35)
-                and constrain_pick(c["start"], c["end"], active_window)
-                for c in verified_cands
-            ):
-                from ..segmentation.recovery import recover_story_boundaries
-                budget = None
-                if (creative_options or {}).get("copyright_check") is True:
-                    from ..pipeline.copyright_check import BUDGET
-                    budget = BUDGET
-                verified_cands = recover_story_boundaries(
-                    ordered_picks, narrative_units, window=active_window,
-                    duration=dur_s, max_duration=budget,
-                )
-                _bridge("taste", f"Boundary recovery: {len(verified_cands)} stories passed recheck")
-            picks = verified_cands
     except Exception as e:
         _bridge("taste", f"Story selection failed: {type(e).__name__}; no automatic paid retry",
                 step=4, sub_progress=0.95)
@@ -1329,11 +1279,6 @@ def _run_moment_pipeline(
     _bridge("taste", f"LLM cost this run: ${run_cost_usd:.4f} (provider: {provider_used or 'none'})",
             step=4, sub_progress=0.95)
 
-    picks_sorted = sorted(
-        picks,
-        key=lambda p: float(p.get("final_score", p.get("score", p.get("confidence", 0.0)))),
-        reverse=True,
-    )
     # The prompt numbers candidates 1..N; map that position back to the
     # original Moment so titles/signal types still resolve.
     from types import SimpleNamespace
@@ -1344,10 +1289,9 @@ def _run_moment_pipeline(
     }
 
     final_clips: List[Dict] = []
-    unverified_count = 0
     used_reserve = False
-    if picks_sorted:
-        for p in picks_sorted:
+    if picks:
+        for p in picks:
             idx = int(p.get("moment_index", 0)) - 1
             if 0 <= idx < len(filtered_candidates):
                 p = {**story_metadata(filtered_candidates[idx]), **p}
@@ -1356,45 +1300,7 @@ def _run_moment_pipeline(
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
             is_reserve = p.get("chosen") is False
-            if conf < 0.35 and not p.get("verified") and not is_reserve:
-                unverified_count += 1
-                _bridge(
-                    "filter",
-                    f"  skipping low-conf pick (conf={conf:.2f}): "
-                    f"{p.get('reason', '')[:50]}",
-                )
-                continue
-
-            # Support direct narrative timestamps from full-transcript prompt
-            if "start" in p and "end" in p and float(p["end"]) > float(p["start"]):
-                clip_start = float(p["start"])
-                clip_end = float(p["end"])
-            elif m:
-                trim_s = float(p.get("trim_start", 0))
-                trim_e = float(p.get("trim_end", 0))
-                clip_start = max(0, m.start + trim_s)
-                clip_end = max(clip_start + 10, m.end - trim_e)
-            else:
-                continue
-
-            bounds = constrain_pick(clip_start, clip_end, (creative_options or {}).get("source_window"))
-            if bounds is None:
-                continue
-            clip_start, clip_end = bounds
-            # Prevent duplicate / overlapping clips (IoU < 0.25)
-            is_overlapping = False
-            for prev in final_clips:
-                p_s, p_e = prev["start"], prev["end"]
-                inter = max(0.0, min(clip_end, p_e) - max(clip_start, p_s))
-                min_len = min(clip_end - clip_start, p_e - p_s)
-                # Diversity rule R7: no two picks overlap more than 20% of the
-                # shorter window, so the set covers different beats.
-                if min_len > 0 and (inter / min_len) > 0.20:
-                    is_overlapping = True
-                    break
-            if is_overlapping:
-                _bridge("filter", f"  skipping overlapping pick [{clip_start:.1f}-{clip_end:.1f}s]")
-                continue
+            clip_start, clip_end = p["start"], p["end"]
 
             # Find matching segment or use clip bounds
             matching_seg = max(
@@ -1412,8 +1318,8 @@ def _run_moment_pipeline(
                 str(p.get("title") or p.get("viral_title") or ""),
                 hook=str(p.get("hook") or p.get("hook_text") or p.get("retention_bridge") or ""),
                 description=str(p.get("description") or ""),
-                reason=str(p.get("reason") or ""),
-                fallback=m.snippet if m else "",
+                reason="" if is_reserve else str(p.get("reason") or ""),
+                fallback=p.get("snapped_text") or (m.snippet if m else ""),
             )
             caption = p.get("retention_bridge") or p.get("caption") or ""
             clip_dur = round(clip_end - clip_start, 2)
@@ -1427,7 +1333,7 @@ def _run_moment_pipeline(
             computed_score = int(round(raw_score * 100)) if raw_score <= 1.0 else int(round(raw_score))
             computed_score = min(100, max(0, computed_score))
 
-            if p.get("chosen") is False:
+            if is_reserve:
                 used_reserve = True
             final_clips.append({
                 "start": round(clip_start, 2),
@@ -1443,7 +1349,7 @@ def _run_moment_pipeline(
                 "caption": caption,
                 "description": p.get("description", ""),
                 "hashtags": p.get("hashtags", ""),
-                "reason": p.get("reason", m.snippet[:60] if m else "Story-driven narrative arc"),
+                "reason": "" if is_reserve else p.get("reason", m.snippet[:60] if m else "Story-driven narrative arc"),
                 "signal_type": m.signal_type if m else "narrative_arc",
                 "llm_provider": provider_used or "fallback",
                 "confidence": round(conf, 3),
@@ -1452,7 +1358,7 @@ def _run_moment_pipeline(
                 "story_score": int(p.get("story_score") or computed_score),
                 "verified": bool(p.get("verified", True)),
                 "is_experiment": bool(p.get("is_experiment", False)),
-                "best_effort": bool(p.get("chosen") is False),
+                "best_effort": is_reserve,
                 "hook_type": p.get("hook_type", "none"),
                 "broad_angle": p.get("broad_angle", "none"),
                 **story_metadata(p),
@@ -1463,16 +1369,10 @@ def _run_moment_pipeline(
                 "heat_score": p.get("heat_score", 0.5),
                 "rubric_ver": p.get("rubric_ver", "sauce-v2"),
             })
-    if picks_sorted and unverified_count:
-        _bridge(
-            "filter",
-            f"LLM filtered out {unverified_count} low-conf pick(s); "
-            f"keeping {len(final_clips)} high-conf pick(s)",
-        )
     if used_reserve:
         _bridge(
             "taste",
-            f"Director rejected too many stories; using {len(final_clips)} deterministic-checked reserve candidate(s)",
+            f"Using {sum(c['best_effort'] for c in final_clips)} checked reserve candidate(s)",
         )
     if not final_clips:
         raise RuntimeError("NO_COMPLETE_STORIES: No candidates passed story validation; no filler clips rendered.")
@@ -1926,7 +1826,7 @@ def _run_moment_pipeline(
         "cost_per_clip_usd": round(run_cost_usd / n_clips, 6),
         "clips_requested": target_clip_count,
         "clips_selected": len(final_clips),
-        "clips_suggested_by_llm": len(picks_sorted),
+        "clips_suggested_by_llm": len(ordered_picks),
         "clips_verified": sum(1 for c in clean_rendered if c.get("verified")),
         "clips_unverified": sum(1 for c in clean_rendered if not c.get("verified")),
         "best_effort_count": sum(1 for c in clean_rendered if c.get("best_effort")),

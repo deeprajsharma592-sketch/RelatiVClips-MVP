@@ -146,8 +146,14 @@ Keep both standalone downloader scripts identical.
 
 ## YouTube story recovery
 
-When all assessed stories fail selection, the worker tries nearby transcript
-boundaries once before returning NO_COMPLETE_STORIES. It considers up to three
+If fewer distinct stories pass than requested, keep the passing stories and
+try nearby transcript boundaries once for each failed selection. Check chosen
+stories, including repairs, before considering reserves. An explicitly scored
+reserve must meet the RelatiVSauce cutoff of 65/100. Legacy unscored reserves
+retain the existing story checks. Keep rejection notes internal and use the
+checked transcript for a missing reserve headline.
+
+The worker considers up to three
 extra units within 15 seconds on either side, prioritizes the shortest valid
 repair, and reruns duration, content and overlap checks without a model request.
 Copyright-enabled repairs must fit the export budget and still undergo rights

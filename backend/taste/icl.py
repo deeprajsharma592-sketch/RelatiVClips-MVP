@@ -1159,7 +1159,7 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
             suggested_title,
             hook=hook_text or str(c.get("hook_line") or ""),
             description=copy_fields.get("description", ""),
-            reason=reason,
+            reason=reason if chosen else "",
             fallback=payoff_text,
         )
         conf = max(0.0, min(1.0, score / 100.0))
@@ -1174,7 +1174,7 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
             "trim_end": 0.0,
             "score": score,
             "confidence": round(conf, 3),
-            "verified": chosen or (score >= 65),
+            "verified": chosen,
             "chosen": chosen,
             "is_experiment": is_experiment,
             "title": title,
@@ -1188,7 +1188,7 @@ def _parse_relativsauce_candidates(candidates: list) -> Optional[List[Dict]]:
             "hook_strength": hook_str,
             "callbacks": callbacks,
             **copy_fields,
-            "retention_bridge": reason,
+            "retention_bridge": reason if chosen else "",
             "caption": f"{title}\n\n{hook_text}\n\n{payoff_text}".strip() if hook_text else title,
             "reason": reason,
             "hook_type": hook_type,
@@ -1243,13 +1243,18 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             or p.get("caption")
             or ""
         )[:300]
+        rejected = p.get("chosen") is False
         raw_title = str(p.get("title") or p.get("viral_title") or "")
         title = clean_clip_title(
             raw_title,
             hook=str(p.get("hook_text") or p.get("hook_quote") or hook),
             description=str(p.get("description") or ""),
-            reason=str(p.get("reason") or ""),
+            reason="" if rejected else str(p.get("reason") or ""),
         )[:100]
+        # Compact rejections only carry an internal assessment. Defer the
+        # headline until we have the checked transcript for a usable reserve.
+        if rejected and title == "Key Takeaway":
+            title = ""
         reason_str = str(p.get("reason") or "")[:500]
         from .selector import story_metadata
         item_dict = {
@@ -1262,7 +1267,7 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             "trim_end": float(p.get("trim_end", 0)),
             "confidence": confidence,
             # Backward-compat: expose a "verified" boolean for old code paths
-            "verified": confidence >= 0.5,
+            "verified": not rejected and confidence >= 0.5,
             "viral_title": title,  # legacy alias
             "hook": hook,
             "retention_bridge": retention_bridge,
