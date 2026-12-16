@@ -834,6 +834,7 @@ async def generate_clip_social_copy(
         ensure_clips_social_copy,
         looks_like_internal_review,
         looks_like_raw_snippet,
+        missing_source_context,
         social_copy,
     )
     from ..utils.task_store import task_store
@@ -852,20 +853,6 @@ async def generate_clip_social_copy(
     existing_tags = social_copy({"hashtags": clip_row.hashtags}).get("hashtags", "")
     existing_desc = (clip_row.description or "").strip()
     existing_title = (clip_row.viral_title or "").strip()
-    if (
-        not force
-        and existing_desc
-        and existing_tags
-        and not looks_like_raw_snippet(existing_title)
-        and not looks_like_internal_review(existing_desc)
-    ):
-        return {
-            "success": True,
-            "clip_id": clip_id,
-            "description": existing_desc,
-            "hashtags": existing_tags,
-            "viral_title": existing_title,
-        }
 
     task_row = (
         await session.execute(select(TaskModel).where(TaskModel.task_id == clip_row.task_id))
@@ -883,7 +870,7 @@ async def generate_clip_social_copy(
     if source_url and not source_url.startswith(("http://", "https://")):
         video_meta["title"] = source_url
 
-    def _run_llm() -> None:
+    def _run_llm() -> bool:
         if source_url.startswith(("http://", "https://")):
             try:
                 from ..services.monid_client import resolve_youtube_video_meta
@@ -892,6 +879,15 @@ async def generate_clip_social_copy(
                     video_meta.update(resolved)
             except Exception:
                 pass
+        if (
+            not force
+            and existing_desc
+            and existing_tags
+            and not looks_like_raw_snippet(existing_title)
+            and not looks_like_internal_review(existing_desc)
+            and not missing_source_context(clip_payload, video_meta)
+        ):
+            return False
         from ..taste.staged_selection import director_generate
         try:
             ensure_clips_social_copy(
@@ -902,8 +898,17 @@ async def generate_clip_social_copy(
             )
         except Exception:
             ensure_clips_social_copy([clip_payload], video_meta=video_meta, force=force)
+        return True
 
-    await asyncio.to_thread(_run_llm)
+    updated = await asyncio.to_thread(_run_llm)
+    if not updated:
+        return {
+            "success": True,
+            "clip_id": clip_id,
+            "description": existing_desc,
+            "hashtags": existing_tags,
+            "viral_title": existing_title,
+        }
 
     clip_row.description = clip_payload.get("description") or existing_desc
     clip_row.hashtags = clip_payload.get("hashtags") or existing_tags

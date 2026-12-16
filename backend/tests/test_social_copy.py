@@ -278,3 +278,116 @@ def test_resolve_youtube_video_meta_falls_back_to_oembed(monkeypatch):
     resolved = monid_client.resolve_youtube_video_meta("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     assert resolved["title"] == "Lock Or Open | Ashish Chanchlani"
     assert resolved["channel"] == "ashish chanchlani vines"
+
+
+def test_sidemen_among_us_never_emits_junk_tags_and_requires_title_description_and_tags():
+    from backend.utils.social_copy import extract_source_entities, missing_source_context
+
+    meta = {
+        "title": "SIDEMEN AMONG US BUT THE IMPOSTER IS INVISIBLE",
+        "channel": "MoreSidemen",
+    }
+    entities = extract_source_entities(meta)
+    assert "Sidemen" in entities
+    assert "Among Us" in entities
+    assert all("usbut" not in e.lower().replace(" ", "") for e in entities)
+
+    # A single #Sidemen tag must NOT let a generic title + description pass
+    clip = {
+        "viral_title": "Wild Betrayal In The Final Round",
+        "description": "Everyone panics during the emergency meeting and votes out the wrong crewmate.",
+        "hashtags": "#Sidemen #Gaming",
+        "snapped_text": "KSI yells at Simon during the emergency meeting after getting caught near electrical.",
+    }
+    assert missing_source_context(clip, meta) is True
+
+    # Offline fallback must cover KSI, Sidemen, and Among Us across title, description, and hashtags
+    out = ensure_clips_social_copy([clip], video_meta=meta, llm_callable=None)[0]
+    assert "#UsBut" not in out["hashtags"]
+    assert "Sidemen" in out["viral_title"] and "Among Us" in out["viral_title"] and "KSI" in out["viral_title"]
+    assert "Sidemen" in out["description"] and "Among Us" in out["description"] and "KSI" in out["description"]
+    assert "#Sidemen" in out["hashtags"] and "#AmongUs" in out["hashtags"] and "#KSI" in out["hashtags"]
+
+
+def test_multi_guest_clips_only_credit_the_guest_in_each_window():
+    meta = {
+        "title": "Sidemen Play Among Us ft. KSI and Vikkstar123",
+        "channel": "MoreSidemen",
+    }
+    clips = [
+        {
+            "start": 10.0,
+            "end": 40.0,
+            "viral_title": "Sneaky Vent Play",
+            "description": "",
+            "hashtags": "",
+            "transcript": {
+                "segments": [
+                    {"start": 10.0, "end": 40.0, "speaker": "KSI", "text": "I vented right in front of electrical and nobody saw."},
+                    {"start": 120.0, "end": 150.0, "speaker": "Vikkstar123", "text": "Vikkstar123 solves the entire round later."},
+                ]
+            },
+        },
+        {
+            "start": 120.0,
+            "end": 150.0,
+            "viral_title": "Genius Deduction",
+            "description": "",
+            "hashtags": "",
+            "transcript": {
+                "segments": [
+                    {"start": 10.0, "end": 40.0, "speaker": "KSI", "text": "I vented right in front of electrical and nobody saw."},
+                    {"start": 120.0, "end": 150.0, "speaker": "Vikkstar123", "text": "Vikkstar123 solves the entire round with timing math."},
+                ]
+            },
+        },
+    ]
+
+    prompts = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts.append(prompt)
+        return json.dumps({
+            "clips": [
+                {
+                    "index": 0,
+                    "viral_title": "Sidemen Among Us: KSI Gets Away With Bold Vent",
+                    "description": "In Sidemen Among Us, KSI vents right beside electrical and escapes without suspicion.",
+                    "hashtags": ["#KSI", "#Sidemen", "#AmongUs", "#Gaming"],
+                },
+                {
+                    "index": 1,
+                    "viral_title": "Sidemen Among Us: Vikkstar123 Cracks The Round",
+                    "description": "In Sidemen Among Us, Vikkstar123 breaks down the round timing and catches the imposter.",
+                    "hashtags": ["#Vikkstar123", "#Sidemen", "#AmongUs", "#Gaming"],
+                },
+            ]
+        })
+
+    result = ensure_clips_social_copy(clips, video_meta=meta, llm_callable=fake_llm)
+    assert len(prompts) == 1
+    assert '"avoid_names": ["Vikkstar123"]' in prompts[0]
+    assert '"avoid_names": ["KSI"]' in prompts[0]
+    assert "Vikkstar123" not in result[0]["viral_title"] and "Vikkstar123" not in result[0]["hashtags"]
+    assert "KSI" in result[0]["viral_title"] and "#KSI" in result[0]["hashtags"]
+    assert "KSI" not in result[1]["viral_title"] and "KSI" not in result[1]["hashtags"]
+    assert "Vikkstar123" in result[1]["viral_title"] and "#Vikkstar123" in result[1]["hashtags"]
+
+
+def test_reaction_clip_uses_supported_opinion_and_names_reactor_in_description():
+    meta = {
+        "title": "Former UFC Fighter Michael Bisping Reacts to Pereira vs Pavlovich",
+        "channel": "Michael Bisping",
+    }
+    clip = {
+        "viral_title": "Bold Heavyweight Take",
+        "description": "",
+        "hashtags": "",
+        "snapped_text": "Does Pereira deserve a title shot right now? I think he is still sloppy in the pocket.",
+    }
+    out = ensure_clips_social_copy([clip], video_meta=meta, llm_callable=None)[0]
+    assert "Pereira vs Pavlovich" in out["viral_title"]
+    assert "Does Pereira deserve a title shot right now?" in out["viral_title"]
+    assert "Michael Bisping" in out["description"]
+    assert "Pereira" in out["description"] and "Pavlovich" in out["description"]
+    assert "#Pereira" in out["hashtags"] and "#Pavlovich" in out["hashtags"] and "#MichaelBisping" in out["hashtags"]

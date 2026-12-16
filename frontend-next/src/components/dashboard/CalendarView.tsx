@@ -160,7 +160,8 @@ export default function CalendarView({
   const [notice, setNotice] = useState("");
   const [postError, setPostError] = useState("");
   const [generatingCopy, setGeneratingCopy] = useState(false);
-  const [copyCache, setCopyCache] = useState<Record<string, { description: string; hashtags: string }>>({});
+  const [copyCache, setCopyCache] = useState<Record<string, { description: string; hashtags: string; viral_title?: string }>>({});
+  const userEditedTitleRef = useRef(false);
   const userEditedCaptionRef = useRef(false);
   const userEditedHashtagsRef = useRef(false);
   const copyRequestGenRef = useRef(0);
@@ -177,6 +178,9 @@ export default function CalendarView({
     requestedCopyIdsRef.current.add(clipId);
     const generation = ++copyRequestGenRef.current;
     if (force) {
+      userEditedTitleRef.current = false;
+      userEditedCaptionRef.current = false;
+      userEditedHashtagsRef.current = false;
       setGeneratingCopy(true);
     }
     try {
@@ -189,18 +193,25 @@ export default function CalendarView({
       const nextCopy = {
         description: (res.description || "").trim(),
         hashtags: (res.hashtags || "").trim(),
+        viral_title: (res.viral_title || "").trim() || undefined,
       };
       setCopyCache((prev) => ({ ...prev, [clipId]: nextCopy }));
-      if (force || !userEditedCaptionRef.current) {
-        if (nextCopy.description) setCaption(nextCopy.description);
+      if (!userEditedCaptionRef.current && nextCopy.description) {
+        setCaption(nextCopy.description);
       }
-      if (force || !userEditedHashtagsRef.current) {
-        if (nextCopy.hashtags) setHashtags(nextCopy.hashtags);
+      if (!userEditedHashtagsRef.current && nextCopy.hashtags) {
+        setHashtags(nextCopy.hashtags);
       }
-      if (res.viral_title) {
-        setTitle((cur) => (!cur.trim() || cur.length === 40 || /^[a-z]/.test(cur) ? res.viral_title || cur : cur));
+      if (!userEditedTitleRef.current && nextCopy.viral_title) {
+        setTitle((cur) => {
+          if (force) return nextCopy.viral_title || cur;
+          if (!cur.trim() || cur.length === 40 || /^[a-z]/.test(cur) || cur === (opts?.clipTitle || "")) {
+            return nextCopy.viral_title || cur;
+          }
+          return cur;
+        });
       }
-      onClipCopyUpdated?.(clipId, { ...nextCopy, viral_title: res.viral_title });
+      onClipCopyUpdated?.(clipId, nextCopy);
     } catch {
       // Leave fields editable if AI copy endpoint is temporarily unreachable.
     } finally {
@@ -316,20 +327,21 @@ export default function CalendarView({
   };
 
   const selectClip = (clip?: CalendarClipOption) => {
+    userEditedTitleRef.current = false;
     userEditedCaptionRef.current = false;
     userEditedHashtagsRef.current = false;
     const cid = clip?.id || "";
     const cached = cid ? copyCache[cid] : undefined;
     setSelectedClipId(cid);
     setVideoUrl("");
-    setTitle(clip?.title || "");
-    const initialDesc = (clip?.description || cached?.description || "").trim();
-    const initialTags = (clip?.hashtags || cached?.hashtags || "").trim();
+    setTitle(cached?.viral_title || clip?.title || "");
+    const initialDesc = (cached?.description || clip?.description || "").trim();
+    const initialTags = (cached?.hashtags || clip?.hashtags || "").trim();
     setCaption(initialDesc);
     setHashtags(initialTags);
     if (cid && (!initialDesc || !initialTags)) {
       setGeneratingCopy(true);
-      void requestClipCopy(cid, { clipTitle: clip?.title, clipCaption: initialDesc });
+      void requestClipCopy(cid, { clipTitle: cached?.viral_title || clip?.title, clipCaption: initialDesc });
     }
   };
 
@@ -1303,7 +1315,10 @@ export default function CalendarView({
                   type="text"
                   value={title}
                   maxLength={200}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    userEditedTitleRef.current = true;
+                    setTitle(e.target.value);
+                  }}
                   placeholder="Clip title for YouTube Shorts..."
                   className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
                 />
@@ -1319,8 +1334,6 @@ export default function CalendarView({
                       type="button"
                       disabled={generatingCopy}
                       onClick={() => {
-                        userEditedCaptionRef.current = false;
-                        userEditedHashtagsRef.current = false;
                         void requestClipCopy(selectedClipId, { force: true, clipTitle: title });
                       }}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2546D8] hover:underline disabled:opacity-50 cursor-pointer"
