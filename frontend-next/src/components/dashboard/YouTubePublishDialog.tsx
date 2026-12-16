@@ -10,6 +10,7 @@ import {
   type ScheduledPost,
   type YouTubeVisibility,
 } from "@/lib/socials";
+import YouTubeUploadLimitNotice, { isYouTubeUploadLimitError } from "./YouTubeUploadLimitNotice";
 
 export interface YouTubePublishClip {
   id: string;
@@ -245,6 +246,7 @@ export default function YouTubePublishDialog({
             </div>
 
             {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
+            {isYouTubeUploadLimitError(error) && <YouTubeUploadLimitNotice />}
 
             <div className="flex flex-col-reverse gap-2 border-t border-[#141519]/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-[10px] text-[#8A919E]">

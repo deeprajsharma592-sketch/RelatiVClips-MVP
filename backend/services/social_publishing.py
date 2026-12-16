@@ -81,7 +81,11 @@ def _youtube_upload_error(resp: httpx.Response, stage: str) -> ValueError:
     if reason == "uploadLimitExceeded":
         return PublishDeferred(
             "This YouTube channel reached its daily upload limit. "
-            "This post will retry automatically in a few hours.", now + timedelta(hours=6), "channel_limit")
+            "Enable Advanced features in YouTube Studio (Settings → Channel → Feature eligibility → 3. Advanced features) "
+            "to increase daily uploads. This post will retry automatically in a few hours.",
+            now + timedelta(hours=6),
+            "channel_limit",
+        )
     if resp.status_code == 429 or reason in {"rateLimitExceeded", "userRateLimitExceeded"}:
         return PublishDeferred(
             "YouTube asked RelatiV to slow down. This post will retry automatically shortly.",

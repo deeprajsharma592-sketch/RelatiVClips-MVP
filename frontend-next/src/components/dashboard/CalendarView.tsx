@@ -41,6 +41,7 @@ import {
 } from "@/lib/calendarPostState";
 import { PlatformMark } from "./SocialAccountsView";
 import YouTubePublishDialog, { type YouTubePublishClip } from "./YouTubePublishDialog";
+import YouTubeUploadLimitNotice, { isYouTubeUploadLimitError } from "./YouTubeUploadLimitNotice";
 
 const SOCIAL_PLATFORM_OPTIONS: Array<{
   id: SocialPlatform;
@@ -1510,20 +1511,25 @@ export default function CalendarView({
             {!missingMedia && activePost.publish_results && Object.keys(activePost.publish_results).length > 0 && (
               <div className="space-y-1.5 rounded-lg border border-[#141519]/[0.08] bg-[#FAF8F3] p-3 text-xs">
                 {Object.entries(activePost.publish_results).map(([plat, res]) => (
-                  <div key={plat} className="flex items-center justify-between gap-2">
-                    <span className="capitalize text-[#4B5260]">{plat}</span>
-                    {res.post_url ? (
-                      <a
-                        href={res.post_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
-                      >
-                        <span>View post</span>
-                        <ExternalLink size={11} />
-                      </a>
-                    ) : (
-                      <span className={res.error ? "text-rose-700 text-[11px]" : "text-emerald-700 text-[11px]"}>{res.error || res.status}</span>
+                  <div key={plat} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="capitalize text-[#4B5260]">{plat}</span>
+                      {res.post_url ? (
+                        <a
+                          href={res.post_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-emerald-700 hover:underline"
+                        >
+                          <span>View post</span>
+                          <ExternalLink size={11} />
+                        </a>
+                      ) : (
+                        <span className={res.error ? "text-rose-700 text-[11px]" : "text-emerald-700 text-[11px]"}>{res.error || res.status}</span>
+                      )}
+                    </div>
+                    {plat === "youtube" && isYouTubeUploadLimitError(res.error) && (
+                      <YouTubeUploadLimitNotice />
                     )}
                   </div>
                 ))}
