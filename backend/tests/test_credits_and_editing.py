@@ -270,17 +270,23 @@ async def test_reserve_and_settle_with_optional_editing():
 
 
 @pytest.mark.asyncio
-async def test_admin_editing_has_no_credit_charge():
-    user = _make_user(balance=0, is_admin=True)
+@pytest.mark.parametrize("admin", [True, False])
+async def test_admin_and_allowlisted_accounts_pay_for_jobs(admin, monkeypatch):
+    from backend.utils import admin_access
+    monkeypatch.setattr(admin_access, "ADMIN_EMAIL_OVERRIDES", {"owner@example.com"})
+    user = _make_user(balance=750, is_admin=admin,
+                      email="admin@example.com" if admin else "owner@example.com")
     session = StatefulFakeSession(users=[user])
     reservation = await reserve_for_job(
-        session, user_id=user.id, task_id="admin_edit", clip_count=3,
-        enable_editing=True,
+        session, user_id=user.id, task_id="admin_edit", clip_count=3, enable_editing=True,
     )
-    assert reservation.reserved == 0
-    assert await settle_job(session, reservation, output_clips=3) == 0
+    assert reservation.reserved == 750
     assert user.credit_balance == 0
-    assert all(tx.amount == 0 for tx in session.transactions)
+    assert session.transactions[0].amount == -750
+    with pytest.raises(HTTPException) as exc:
+        await reserve_for_job(session, user_id=user.id, task_id="more", clip_count=1)
+    assert exc.value.status_code == 402
+    assert await settle_job(session, reservation, output_clips=2, edited_clips=2) == 250
 
 
 @pytest.mark.asyncio
@@ -786,7 +792,7 @@ async def test_historical_reservation_prices_and_retry_metadata_are_preserved():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('admin,editing,remake,charge', [
-    (True, True, True, 0), (False, False, False, 200), (False, True, True, 600),
+    (True, True, True, 600), (False, False, False, 200), (False, True, True, 600),
 ])
 async def test_outcome_settlement_respects_admin_remake_and_opt_out(admin, editing, remake, charge):
     user = _make_user(balance=2000, is_admin=admin)

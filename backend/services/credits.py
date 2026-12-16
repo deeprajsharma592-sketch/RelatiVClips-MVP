@@ -18,7 +18,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database.models import CreditTransactionModel, UserModel
-from ..utils.admin_access import is_admin_email
 from .entitlements import (
     CLIP_CREDIT_COST,
     EDIT_POLISH_CREDITS,
@@ -111,18 +110,6 @@ async def reserve_for_job(
     )).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=404, detail="User account not found")
-    # Founder access must not depend on a migration having already populated
-    # ``users.is_admin``. The server-owned allowlist is authoritative too.
-    if user.is_admin or is_admin_email(user.email):
-        return CreditReservation(
-            user.id,
-            task_id,
-            0,
-            clip_count,
-            is_remake,
-            user.credit_balance,
-            enable_editing=enable_editing,
-        )
     # Keep paid credits auditable after cancellation, but do not let an ended
     # paid subscription continue consuming them. Free/onboarding users have a
     # null Polar status and are intentionally unaffected by this guard.

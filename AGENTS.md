@@ -157,7 +157,8 @@ Notes:
   new users within 24 hours of signup and before tasks or prior referrals qualify.
   `REFERRAL_REWARD_CREDITS` in the API environment overrides the 200-credit default.
   See `docs/REFERRALS.md` for rollout checks and ledger semantics.
-- **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
+- **Credits:** All accounts, including admins and allowlisted emails, use their real credit balance.
+  200 per base clip, +50 per clip for AI polish, 400 remake fee,
   400 starter credits. Pricing constants live in
   `backend/services/entitlements.py` — do not duplicate them in new UI without a
   reason. `GET /api/v1/credits` returns `balance`, lifetime `used`, rates and the
