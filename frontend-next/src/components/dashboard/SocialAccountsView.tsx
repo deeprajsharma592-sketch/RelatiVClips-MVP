@@ -542,9 +542,11 @@ export default function SocialAccountsView({
                       <span className="text-[#666E7D]">Capabilities</span>
                       <span className="text-[#4B5260]">
                         {acc.can_publish
-                          ? acc.platform === "youtube" || acc.platform === "instagram"
-                            ? "Publish + Schedule + Analytics"
-                            : "Publish + Schedule"
+                          ? acc.platform === "youtube"
+                            ? "Publish clips + Analytics"
+                            : acc.platform === "instagram"
+                              ? "Publish + Schedule + Analytics"
+                              : "Publish + Schedule"
                           : "Analytics & Schedule"}
                       </span>
                     </div>
@@ -554,17 +556,23 @@ export default function SocialAccountsView({
                 {/* Bottom actions */}
                 {acc ? (
                   <div className="flex items-center justify-between border-t border-[#141519]/[0.08] pt-3">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={acc.auto_publish}
-                        disabled={isBusy}
-                        onChange={() => handleToggleAutoPublish(acc)}
-                        className="sr-only peer"
-                      />
-                      <div className="relative h-4 w-7 rounded-full bg-[#D6D0C2] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full" />
-                      <span className="text-xs text-[#4B5260]">Auto-post scheduled clips</span>
-                    </label>
+                    {acc.platform === "youtube" ? (
+                      <span className="text-[11px] text-[#4B5260]">
+                        Each YouTube upload is confirmed separately.
+                      </span>
+                    ) : (
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={acc.auto_publish}
+                          disabled={isBusy}
+                          onChange={() => handleToggleAutoPublish(acc)}
+                          className="sr-only peer"
+                        />
+                        <div className="relative h-4 w-7 rounded-full bg-[#D6D0C2] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full" />
+                        <span className="text-xs text-[#4B5260]">Auto-post scheduled clips</span>
+                      </label>
+                    )}
 
                     <div className="flex items-center gap-1">
                       <button

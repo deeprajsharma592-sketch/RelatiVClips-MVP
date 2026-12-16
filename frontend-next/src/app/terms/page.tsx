@@ -71,6 +71,12 @@ export default function TermsPage() {
           developer policies, and content rules.
         </p>
         <p>
+          YouTube uploads are different: each one requires you to preview the
+          clip and confirm that specific upload inside RelatiV. RelatiV does not
+          publish to YouTube automatically or on a schedule, and does not post
+          comments or replies on your behalf.
+        </p>
+        <p>
           We are not affiliated with or endorsed by those platforms. A platform
           may reject, remove, limit, or change access to content or APIs at any
           time. We are not responsible for platform decisions, outages, account

@@ -40,6 +40,7 @@ import {
   type HeldClipCalendarItem,
 } from "@/lib/calendarPostState";
 import { PlatformMark } from "./SocialAccountsView";
+import YouTubePublishDialog, { type YouTubePublishClip } from "./YouTubePublishDialog";
 
 const SOCIAL_PLATFORM_OPTIONS: Array<{
   id: SocialPlatform;
@@ -47,7 +48,6 @@ const SOCIAL_PLATFORM_OPTIONS: Array<{
   shortLabel: string;
   accentClass: string;
 }> = [
-  { id: "youtube", label: "YouTube Shorts", shortLabel: "Shorts", accentClass: "bg-red-600 text-white" },
   {
     id: "instagram",
     label: "Instagram Reels",
@@ -59,6 +59,9 @@ const SOCIAL_PLATFORM_OPTIONS: Array<{
   { id: "facebook", label: "Facebook Reels", shortLabel: "Facebook", accentClass: "bg-[#1877F2] text-white" },
 ];
 
+// YouTube is deliberately absent: an upload needs a preview plus one explicit
+// confirmation per clip, so it runs through YouTubePublishDialog, never a
+// schedule or an auto-post toggle.
 const CALENDAR_PLATFORMS = new Set<SocialPlatform>(
   SOCIAL_PLATFORM_OPTIONS.map((platform) => platform.id),
 );
@@ -136,7 +139,6 @@ export default function CalendarView({
   const [title, setTitle] = useState(pendingClip?.title || "");
   const [caption, setCaption] = useState(pendingClip?.description || "");
   const [hashtags, setHashtags] = useState(pendingClip?.hashtags || "");
-  const [privacyStatus, setPrivacyStatus] = useState<"public" | "unlisted" | "private">("private");
   const [chosenPlatforms, setTargetPlatforms] = useState<SocialPlatform[] | null>(null);
   const allowed = accounts.filter(a => a.can_publish && CALENDAR_PLATFORMS.has(a.platform));
   const targetPlatforms = chosenPlatforms?.filter(p => allowed.some(a => a.platform === p))
@@ -145,6 +147,22 @@ export default function CalendarView({
   const [scheduleTime, setScheduleTime] = useState(() => nextSlot().toTimeString().slice(0, 5));
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // YouTube uploads: preview + one confirmation per clip, never a schedule.
+  const [youtubeTarget, setYoutubeTarget] = useState<YouTubePublishClip | null>(null);
+  const youtubeAccount = accounts.find(a => a.platform === "youtube" && a.can_publish);
+  const openYouTubePublish = (clip?: CalendarClipOption | null) => {
+    const target = clip ?? availableClips.find(c => c.id === selectedClipId) ?? pendingClip;
+    if (!target || !youtubeAccount) return;
+    setYoutubeTarget({
+      id: target.id,
+      title: target.title,
+      videoUrl: target.videoUrl,
+      description: target.description,
+      hashtags: target.hashtags,
+      thumb: target.thumb,
+    });
+  };
 
   // Selected date drawer / panel — clicking any date opens all uploads for that day
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
@@ -314,7 +332,6 @@ export default function CalendarView({
     const date = day || soon;
     setScheduleDate(toLocalDateInput(date));
     setScheduleTime(toLocalDateInput(date) === toLocalDateInput(soon) ? soon.toTimeString().slice(0, 5) : "18:30");
-    setPrivacyStatus("private");
     setModalError(null);
     if (pendingClip || !selectedClipId) {
       selectClip(pendingClip ?? availableClips[0]);
@@ -384,7 +401,6 @@ export default function CalendarView({
         platforms: targetPlatforms,
         scheduled_at: publishNow ? undefined : when.toISOString(),
         timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        privacy_status: targetPlatforms.includes("youtube") ? privacyStatus : undefined,
         publish_now: publishNow,
       });
       updatePosts((prev) => [...prev, res.post]);
@@ -478,10 +494,10 @@ export default function CalendarView({
     const soon = nextSlot();
     setScheduleDate(toLocalDateInput(soon));
     setScheduleTime(soon.toTimeString().slice(0, 5));
-    setPrivacyStatus("private");
     setModalError(null);
-    if (allowed.some((a) => a.platform === "youtube")) {
-      setTargetPlatforms(["youtube"]);
+    if (allowed.some((a) => a.platform === "youtube") && clip) {
+      openYouTubePublish(clip);
+      return;
     }
     if (clip) {
       selectClip(clip);
@@ -542,7 +558,6 @@ export default function CalendarView({
       setTitle(activePost.title);
       setCaption(activePost.caption);
       setHashtags(activePost.hashtags || "");
-      setPrivacyStatus(activePost.privacy_status || "private");
       setTargetPlatforms(activePost.platforms.filter(platform =>
         accounts.some(a => a.platform === platform && a.can_publish)));
       setModalError(clip ? null : "Select the clip again or enter its public HTTPS link.");
@@ -587,7 +602,8 @@ export default function CalendarView({
             Publishing calendar
           </h1>
           <p className="mt-1 text-xs text-[#666E7D]">
-            Schedule and auto-publish clips to your connected social accounts.
+            Schedule posts for Instagram, TikTok, LinkedIn and Facebook. YouTube
+            uploads are previewed and confirmed one clip at a time.
           </p>
         </div>
 
@@ -1212,26 +1228,28 @@ export default function CalendarView({
                 </div>
               </div>
 
-              {targetPlatforms.includes("youtube") && (
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
-                    YouTube visibility
-                  </label>
-                  <select
-                    aria-label="YouTube visibility"
-                    value={privacyStatus}
-                    onChange={(e) =>
-                      setPrivacyStatus(e.target.value as "public" | "unlisted" | "private")
-                    }
-                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
-                  >
-                    <option value="private">Private — only you can see it</option>
-                    <option value="unlisted">Unlisted — anyone with the link</option>
-                    <option value="public">Public — visible on YouTube</option>
-                  </select>
-                  <p className="mt-1 text-[10px] text-[#666E7D]">
-                    RelatiV does not choose YouTube visibility for you.
-                  </p>
+              {/* YouTube is not part of a schedule. Each upload is previewed
+                  and confirmed individually so the creator controls what goes live. */}
+              {youtubeAccount && (
+                <div className="rounded-lg border border-red-600/15 bg-red-50/40 p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#141519]">YouTube Shorts</p>
+                      <p className="mt-0.5 text-[10px] leading-snug text-[#666E7D]">
+                        Preview the clip, check the title and description, then confirm this one
+                        upload to {youtubeAccount.handle || youtubeAccount.name}. Nothing is posted
+                        on a schedule.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openYouTubePublish()}
+                      disabled={!selectedClipId && !pendingClip}
+                      className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-[11px] font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
+                    >
+                      Preview &amp; publish
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1564,6 +1582,19 @@ export default function CalendarView({
             </div>
           </div>
         </div>
+      )}
+
+      {youtubeTarget && youtubeAccount && (
+        <YouTubePublishDialog
+          clip={youtubeTarget}
+          channel={youtubeAccount}
+          onClose={() => setYoutubeTarget(null)}
+          onQueued={(post) => {
+            updatePosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [...prev, post]));
+            setNotice("YouTube upload confirmed. RelatiV is publishing this clip now.");
+          }}
+          onCopyUpdated={onClipCopyUpdated}
+        />
       )}
 
     </div>

@@ -92,6 +92,9 @@ export function needsClipReview(post: ScheduledPost, resolvesClipIds: boolean): 
 }
 
 export function canRetry(post: ScheduledPost, resolvesClipIds: boolean, now = Date.now()): boolean {
+  // A YouTube upload needs a fresh preview and confirmation, so the generic
+  // retry path must never re-submit one.
+  if ((post.platforms || []).includes("youtube")) return false;
   const state = postState(post, now);
   return (state === "failed" || state === "waiting") && !needsClipReview(post, resolvesClipIds);
 }

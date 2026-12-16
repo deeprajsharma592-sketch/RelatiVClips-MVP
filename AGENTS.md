@@ -170,6 +170,14 @@ Notes:
   verified at checkout. Keep the hero sale link compact and show the copyable
   coupon only on pricing cards and in the upgrade dialog. Scale the pricing
   ornaments for phones and tablets. See `docs/POLAR-PRICING.md` for the XmasRelativ settings.
+- **YouTube uploads:** YouTube scope verification requires per-upload consent. Do not add a
+  schedule, auto-post toggle, webhook, MCP tool, agent, or public API that uploads or reads
+  YouTube data. Every upload goes through `YouTubePublishDialog` →
+  `POST /api/v1/socials/youtube/approvals` → `POST /api/v1/socials/youtube/publish`, and the
+  worker consumes a single-use `youtube_upload_approvals` row immediately before
+  `videos.insert` (`backend/services/youtube_approval.py`). Retired: `youtube_auto_upload`,
+  `auto_upload_grant`, `enqueue_youtube_auto_uploads`, `studioAutoUpload`. Scopes stay
+  `youtube.upload`, `youtube.readonly`, `yt-analytics.readonly`.
 - **Social platforms:** YouTube, Instagram, TikTok, LinkedIn, Facebook.
 - **Dashboard tabs:** Home, Clip Vault (`projects`), Asset library, Calendar,
   Analytics (`analyse`), Social accounts.

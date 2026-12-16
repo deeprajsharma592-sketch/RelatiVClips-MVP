@@ -309,10 +309,6 @@ async def _settle(session, row, clips, error):
     row.claim_token = row.lease_until = row.position = None
     if row.user_id is None:
         return
-    if clip_models:
-        from ..database.repository import enqueue_youtube_auto_uploads
-
-        await enqueue_youtube_auto_uploads(session, {row.task_id: clip_models})
     await settle_job(session, reservation, output_clips=len(clip_models), failed=not clip_models,
                      edited_clips=edited, commit=False)
 

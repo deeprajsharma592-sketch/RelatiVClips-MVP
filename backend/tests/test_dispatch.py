@@ -407,7 +407,8 @@ async def test_overflow_skips_host_local_library_media(postgres):
 
 
 @pytest.mark.asyncio
-async def test_worker_finish_enqueues_youtube_auto_upload_and_description(postgres):
+async def test_worker_finish_never_enqueues_youtube_uploads(postgres):
+    """Finished renders persist clips but never queue a YouTube upload."""
     async with postgres.begin() as session:
         session.add(SocialAccountModel(
             id="yt-acct-1",
@@ -433,7 +434,7 @@ async def test_worker_finish_enqueues_youtube_auto_upload_and_description(postgr
         "duration_s": 25.0,
         "viral_title": "Auto Title",
         "caption": "Hook line",
-        "description": "Concise auto-upload description.",
+        "description": "Concise upload description.",
         "hashtags": "#shorts #podcast",
         "storage_key": f"clips/{admission.task_id}/token/clip-auto-1.mp4",
     }])
@@ -442,11 +443,8 @@ async def test_worker_finish_enqueues_youtube_auto_upload_and_description(postgr
         clip_row = await session.scalar(select(ClipModel).where(ClipModel.clip_id == "clip-auto-1"))
         post_row = await session.scalar(select(ScheduledPostModel).where(ScheduledPostModel.clip_id == "clip-auto-1"))
         assert clip_row is not None
-        assert clip_row.description == "Concise auto-upload description."
-        assert post_row is not None
-        assert post_row.auto_upload_grant == "grant-1"
-        assert post_row.privacy_status == "private"
-        assert "Concise auto-upload description." in post_row.caption
+        assert clip_row.description == "Concise upload description."
+        assert post_row is None
 
 
 @pytest.mark.asyncio
@@ -552,7 +550,8 @@ async def test_checked_postgres_delivery_and_remake(postgres, monkeypatch, tmp_p
         })
     assert await dispatch.finish(claim, clips=results) == "complete"
     async with postgres() as session:
-        assert list(await session.scalars(select(ScheduledPostModel.clip_id))) == ["ready"]
+        # Nothing uploads automatically: a finished clip waits for a per-clip confirmation.
+        assert list(await session.scalars(select(ScheduledPostModel.clip_id))) == []
         assert (await session.get(UserModel, user.id)).credit_balance == 600
         await feedback_router.report_claim("review", feedback_router.ClaimReport(reported=True), session, user)
         context = await rights_review.source_context(session, user.id, "https://youtube.com/watch?v=abcdefghijk")
@@ -570,7 +569,7 @@ async def test_checked_postgres_delivery_and_remake(postgres, monkeypatch, tmp_p
             start=1, end=20, caption_style=editor_router.CaptionStylePayload(),
         ), user, session)
         assert result["clip"]["copyright_check"]["hold"] is True
-        assert await session.scalar(select(ScheduledPostModel.status)) == "cancelled"
+        assert await session.scalar(select(ScheduledPostModel.status)) is None
 
 
 @pytest.mark.asyncio
@@ -578,7 +577,6 @@ async def test_progressive_checked_settlement_validates_persisted_clip_model(mon
     """Progressive delivery must validate the persisted ClipModel, not a bare clip_id dict."""
     settled = []
     monkeypatch.setattr(dispatch, "settle_job", AsyncMock(side_effect=lambda *a, **kw: settled.append(kw)))
-    monkeypatch.setattr("backend.database.repository.enqueue_youtube_auto_uploads", AsyncMock())
 
     valid_report = {
         "source_id": "9PbHCVmw7nE", "channel_id": "UCother", "measured_seconds": 58.751,

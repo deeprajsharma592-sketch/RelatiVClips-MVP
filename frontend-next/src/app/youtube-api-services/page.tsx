@@ -10,11 +10,14 @@ export const metadata: Metadata = {
 
 export default function YouTubeApiServicesPage() {
   return (
-    <LegalPage title="YouTube API Services" updated="December 14, 2026">
+    <LegalPage title="YouTube API Services" updated="December 16, 2026">
       <p>
         RelatiV uses <strong>YouTube API Services</strong> to connect a YouTube
         channel you choose, read channel and video information, show analytics,
-        and upload Shorts you create and approve. This page explains
+        and upload Shorts you create and approve. YouTube access is available
+        only inside RelatiV&apos;s own web application; RelatiV does not provide
+        an API, MCP server, or agent connector that lets other apps read your
+        YouTube data or act on your channel. This page explains
         what YouTube data we access, how we use and store it, who processes it,
         how long we keep it, and how you can revoke access or ask us to delete
         it.
@@ -94,18 +97,75 @@ export default function YouTubeApiServicesPage() {
             clips relate to published content.
           </li>
           <li>
-            Upload or schedule the Shorts you create and approve. Publishing
-            uploads the Short to your channel as a public video with the title
-            and description you provide.
+            Upload a Short only after you open the clip, review the exact title,
+            description and visibility, and press the confirm button for that one
+            upload. See <a href="#per-upload-confirmation">per-upload confirmation</a>.
           </li>
           <li>Show channel and video analytics you request inside RelatiV.</li>
           <li>Maintain, refresh, secure, and troubleshoot the connection.</li>
         </ul>
         <p>
+          RelatiV never uploads, posts, comments, or replies on YouTube
+          automatically, on a schedule, or from a background job that you did not
+          confirm. There is no auto-post setting for YouTube in RelatiV.
+        </p>
+        <p>
           We do not sell YouTube data. We do not use it for advertising, ad
           targeting, or building advertising profiles. We do not use YouTube
           data to train general-purpose AI models. We do not use YouTube data to
           determine eligibility for credit, employment, insurance, or housing.
+        </p>
+      </section>
+
+      <section id="per-upload-confirmation">
+        <h2>Per-upload confirmation</h2>
+        <p>
+          Every YouTube upload requires two deliberate actions from the signed-in
+          creator inside RelatiV:
+        </p>
+        <ol>
+          <li>
+            <strong>Preview and confirm.</strong> RelatiV shows the clip, the
+            destination channel, the exact title, description and visibility, and
+            a confirm button that states what will be posted. Confirming creates a
+            single-use approval for that clip, user and channel that expires in
+            ten minutes.
+          </li>
+          <li>
+            <strong>Publish.</strong> Only that approval can trigger the upload,
+            it can be used once, and it is consumed immediately before the
+            <code>videos.insert</code> call. A second attempt with the same
+            approval is rejected.
+          </li>
+        </ol>
+        <p>
+          Each approval is stored in Postgres as the upload log: user ID, clip ID,
+          channel ID, approved title and description, visibility, confirmation
+          time, and whether the upload was used. You can see the resulting post,
+          its status, and the YouTube link in your publishing calendar.
+        </p>
+        <p>
+          RelatiV does not post comments, replies, community posts, live chat
+          messages, playlists, or edits to existing videos. The upload scope is
+          used for <code>videos.insert</code> only.
+        </p>
+      </section>
+
+      <section>
+        <h2>No API, MCP server, or agent access</h2>
+        <p>
+          YouTube access in RelatiV exists only inside RelatiV&apos;s own
+          authenticated web application. RelatiV does not operate an MCP server,
+          public API, or AI-agent connector that lets other applications, agents,
+          or third parties read your YouTube data or take actions on your YouTube
+          channel.
+        </p>
+        <p>
+          YouTube OAuth tokens are never exposed to an external caller, never
+          returned to a browser, and are not accepted by RelatiV&apos;s
+          clip-generation API. Those endpoints accept a video URL or file and
+          return clips; none exposes a YouTube account, token, analytics, or
+          publishing action.
         </p>
       </section>
 
@@ -115,8 +175,9 @@ export default function YouTubeApiServicesPage() {
           Connected channel details, publishing records, and OAuth tokens are
           stored in our access-controlled database (Supabase).
           Source media and generated clips are stored in Cloudflare R2. OAuth
-          tokens are kept server-side, are not returned to your browser, and are
-          used only to call YouTube API Services on your behalf.
+          access and refresh tokens are encrypted at rest with a server-side key,
+          never returned to your browser, never exposed through an API, and used
+          only to call YouTube API Services on your behalf.
         </p>
         <p>
           We use encrypted connections, restricted server-side credentials, and
@@ -238,6 +299,15 @@ export default function YouTubeApiServicesPage() {
             We use YouTube API data only to provide and improve the features
             described on this page, and we do not sell it or use it for
             advertising.
+          </li>
+          <li>
+            We do not upload, post, comment, or reply on YouTube without a
+            specific, express confirmation from the signed-in creator for that
+            single clip. Each confirmation is single use and expires in minutes.
+          </li>
+          <li>
+            We do not provide an API, MCP server, or agent connector that gives
+            third parties access to YouTube API data or YouTube actions.
           </li>
           <li>
             We do not allow humans to read YouTube API data unless you give us

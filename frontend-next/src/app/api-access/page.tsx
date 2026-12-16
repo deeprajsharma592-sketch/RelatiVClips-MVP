@@ -179,6 +179,13 @@ export default function ApiAccessPage() {
             <p className="mt-6 max-w-2xl text-base leading-relaxed text-[#4B5260] sm:text-lg">
               The RelatiV API exposes our entire narrative clipping, 9:16 face-tracking, and caption rendering engine over simple REST endpoints and webhooks. Pay strictly for the minutes and clips you process—no rigid monthly seats required.
             </p>
+            <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#666E7D]">
+              The API generates clips from a video URL or file. It does not read
+              YouTube accounts, OAuth tokens, or analytics, and it cannot publish
+              to YouTube. YouTube uploads are available only in the RelatiV web
+              app, after the signed-in creator previews a clip and confirms that
+              specific upload.
+            </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link
                 href="/contact?intent=api"

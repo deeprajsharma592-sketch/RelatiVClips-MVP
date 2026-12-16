@@ -8,10 +8,7 @@ export type SocialPlatform =
   | "linkedin"
   | "facebook";
 
-export type YouTubeUploadMode = "off" | "private" | "unlisted" | "public";
-
 export interface ConnectedAccount {
-  youtube_auto_upload?: YouTubeUploadMode;
   id: string;
   platform: SocialPlatform;
   platform_account_id?: string | null;
@@ -109,6 +106,48 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
   return data as T;
 }
 
+export type YouTubeVisibility = "private" | "unlisted" | "public";
+
+export interface YouTubeApproval {
+  success: boolean;
+  approval_token: string;
+  approval_id: string;
+  expires_in_seconds: number;
+  expires_at: string;
+  clip_id: string;
+  title: string;
+  description: string;
+  privacy_status: YouTubeVisibility;
+  channel: { id: string; name: string; handle: string };
+}
+
+// Every YouTube upload needs this two-step flow: the creator confirms one
+// clip, RelatiV records what was approved, then queues exactly that upload.
+export async function createYouTubeApproval(payload: {
+  clip_id: string;
+  title: string;
+  description: string;
+  privacy_status: YouTubeVisibility;
+}): Promise<YouTubeApproval> {
+  const res = await fetch(apiPath("/api/v1/socials/youtube/approvals"), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJsonOrThrow<YouTubeApproval>(res);
+}
+
+export async function publishYouTubeClip(approvalToken: string): Promise<{ success: boolean; post: ScheduledPost }> {
+  const res = await fetch(apiPath("/api/v1/socials/youtube/publish"), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ approval_token: approvalToken }),
+  });
+  return parseJsonOrThrow(res);
+}
+
 export async function fetchSocialAccounts(): Promise<AccountsResponse> {
   const res = await fetch(apiPath("/api/v1/socials/accounts"), {
     credentials: "include",
@@ -142,7 +181,7 @@ export async function connectSocialAccount(payload: {
 
 export async function updateSocialAccount(
   accountId: string,
-  payload: { youtube_auto_upload?: YouTubeUploadMode; expected_channel_id?: string; auto_publish?: boolean; api_key?: string; access_token?: string }
+  payload: { auto_publish?: boolean; api_key?: string; access_token?: string }
 ): Promise<{ success: boolean; account: ConnectedAccount }> {
   const res = await fetch(apiPath(`/api/v1/socials/accounts/${encodeURIComponent(accountId)}`), {
     method: "PATCH",

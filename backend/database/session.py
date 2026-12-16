@@ -111,6 +111,33 @@ async def migrate_referrals(conn):
             await conn.execute(text(f"REVOKE ALL ON TABLE referrals FROM {role}"))
 
 
+async def _encrypt_legacy_tokens() -> None:
+    """Backfill: encrypt social tokens stored as plaintext by older builds.
+
+    New writes are always encrypted by ``EncryptedText``. Legacy rows become
+    readable plaintext through the same type, so re-assigning the value and
+    flagging it modified rewrites the column as ciphertext.
+    """
+    from sqlalchemy import select
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from ..services.token_cipher import PREFIX
+    from .models import SocialAccountModel
+
+    async with async_session() as session:
+        rows = (await session.execute(select(SocialAccountModel))).scalars().all()
+        changed = False
+        for row in rows:
+            for field in ("access_token", "refresh_token", "api_key"):
+                value = getattr(row, field, None)
+                if value and not value.startswith(PREFIX):
+                    setattr(row, field, value)
+                    flag_modified(row, field)
+                    changed = True
+        if changed:
+            await session.commit()
+
+
 async def init_db():
     global _DB_AVAILABLE
     from .models import Base
@@ -180,6 +207,21 @@ async def init_db():
         ))
         await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS youtube_auto_upload JSONB"))
         await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS auto_upload_grant VARCHAR(36)"))
+        # Per-upload YouTube approvals. create_all() makes the table; this keeps
+        # existing databases in sync with the link column.
+        await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS youtube_approval_id VARCHAR(36)"))
+        # Retire every stored auto-upload preference. Uploads now require a
+        # preview + confirmation for each clip, so no account may keep a grant.
+        await conn.execute(text("UPDATE social_accounts SET youtube_auto_upload = NULL WHERE youtube_auto_upload IS NOT NULL"))
+        await conn.execute(text("UPDATE scheduled_posts SET auto_upload_grant = NULL WHERE auto_upload_grant IS NOT NULL"))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_scheduled_posts_youtube_approval_id "
+            "ON scheduled_posts(youtube_approval_id)"
+        ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_youtube_upload_approvals_user_clip "
+            "ON youtube_upload_approvals(user_id, clip_id)"
+        ))
         await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS target_accounts JSONB"))
         await conn.execute(text(
             "ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS privacy_status VARCHAR(20) NOT NULL DEFAULT 'public'"
@@ -305,6 +347,10 @@ async def init_db():
                 print(f"[DB] Note: RLS enable skipped: {rls_e}")
 
     _DB_AVAILABLE = True
+    try:
+        await _encrypt_legacy_tokens()
+    except Exception as exc:
+        print(f"[DB] Token encryption backfill skipped: {type(exc).__name__}")
 
 
 async def close_db():
