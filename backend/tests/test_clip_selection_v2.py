@@ -430,14 +430,16 @@ def test_partial_recovery_keeps_first_pick_and_repairs_second(select_youtube):
     assert len(select_youtube(picks, count=1)) == 1
 
 
-def test_weak_reserve_cannot_fill_a_request_even_after_boundary_repair(select_youtube):
+def test_weak_reserves_do_not_fill_extra_slots(select_youtube):
     picks = [dict(moment_index=1, chosen=False, score=34),
              dict(moment_index=2, chosen=True, score=78)]
     clips = select_youtube(picks)
     assert [(c["start"], c["end"]) for c in clips] == [(50, 95)]
     picks[1].update(chosen=False, score=34)
-    with pytest.raises(RuntimeError, match="NO_COMPLETE_STORIES"):
-        select_youtube(picks)
+    # A total miss keeps one deterministic best-effort span instead of failing
+    # a paid job; weak reserves still never fill a second requested slot.
+    clips = select_youtube(picks)
+    assert len(clips) == 1 and clips[0]["best_effort"]
 
 
 def test_usable_reserve_cannot_displace_chosen_story_or_expose_reason(select_youtube):

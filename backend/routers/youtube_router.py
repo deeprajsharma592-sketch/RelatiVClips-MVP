@@ -1284,6 +1284,20 @@ def _run_moment_pipeline(
                 ordered_picks, narrative_units, target=target_clip_count, window=active_window,
                 duration=dur_s, max_duration=budget, report=lambda msg: _bridge("taste", msg),
             )
+            if not picks and filtered_candidates:
+                # The director can reject every candidate for a valid transcript
+                # (short, non-English or gameplay sources). A zero-clip failure is
+                # worse than one deterministic span that still passes the local
+                # boundary/length checks; mark it best_effort and never use this
+                # path to fill extra slots when a chosen story already exists.
+                from ..segmentation.recovery import transcript_reserves
+                picks = select_checked_stories(
+                    transcript_reserves(filtered_candidates), narrative_units,
+                    target=1, window=active_window, duration=dur_s,
+                    max_duration=budget, report=lambda msg: _bridge("taste", msg),
+                )
+                if picks:
+                    _bridge("taste", "Director rejected every candidate; kept one deterministic best-effort span")
     except Exception as e:
         _bridge("taste", f"Story selection failed: {type(e).__name__}; no automatic paid retry",
                 step=4, sub_progress=0.95)
