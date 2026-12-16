@@ -828,6 +828,7 @@ async def run_youtube_orchestrator(
             caption_font=caption_font,
             caption_style=caption_style,
             target_clip_count=target_clip_count,
+            explicit_clip_request=requested_clip_count,
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             llm_provider_preference=llm_provider_preference,
@@ -892,6 +893,7 @@ def _run_moment_pipeline(
     caption_font: str = "studio",
     caption_style: Optional[dict] = None,
     target_clip_count: int = 2,
+    explicit_clip_request: Optional[int] = None,
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
     llm_provider_preference: Optional[str] = None,
@@ -1275,6 +1277,32 @@ def _run_moment_pipeline(
                         p["llm_score"] = max(0.0, min(100.0, float(raw_director_score)))
                     except (TypeError, ValueError):
                         pass
+
+            # A user who explicitly asked for N clips should receive N clips.
+            # When the director assessed fewer than N, top up from candidates
+            # it never scored. They enter as best-effort reserves and still
+            # pass boundary, length, overlap and check passes; nothing is
+            # invented and unassessed junk stays out.
+            if explicit_clip_request is not None:
+                chosen_total = sum(1 for p in ordered_picks if p.get("chosen") is not False)
+                if chosen_total < target_clip_count:
+                    from ..segmentation.recovery import unassessed_reserves
+                    assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
+                    covered = [
+                        (float(p.get("start", 0)), float(p.get("end", 0)))
+                        for p in ordered_picks
+                        if float(p.get("end", 0)) > float(p.get("start", 0))
+                    ]
+                    spare = unassessed_reserves(
+                        filtered_candidates, assessed, exclude_ranges=covered,
+                    )
+                    if spare:
+                        ordered_picks = ordered_picks + spare
+                        _bridge(
+                            "taste",
+                            f"Requested {explicit_clip_request} clips: added "
+                            f"{len(spare)} unassessed candidate(s) as best-effort reserves",
+                        )
 
             budget = None
             if (creative_options or {}).get("copyright_check") is True:
