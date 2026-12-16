@@ -649,9 +649,13 @@ def build_selection_prompt_v3(
     - an explicit contract for exact quotes and word-boundary timestamps.
     """
     title = str(video_meta.get("title") or "(no title)")[:160]
+    channel = str(video_meta.get("channel") or video_meta.get("author") or "").strip()[:100]
+    video_desc = str(video_meta.get("description") or "").strip()[:260]
     duration = float(video_meta.get("duration_s") or video_meta.get("duration") or 0)
     niche = str(video_meta.get("niche") or "general").strip().lower()
     language = str(video_meta.get("language") or "unknown").strip()
+    from ..utils.social_copy import extract_source_entities
+    source_entities = extract_source_entities(video_meta)
 
     parts: List[str] = [
         SELECTION_PROMPT_MARKER,
@@ -662,6 +666,9 @@ def build_selection_prompt_v3(
         f"NICHE: {niche}",
         f"LANG: {language}",
         f"TITLE: {title}",
+        *( [f"CHANNEL: {channel}"] if channel else [] ),
+        *( [f"KEY_ENTITIES: {', '.join(source_entities)}"] if source_entities else [] ),
+        *( [f"VIDEO_DESCRIPTION: {video_desc}"] if video_desc else [] ),
         f"DURATION_SECONDS: {duration:.2f}",
         f"MAX_CLIPS: {max_picks}",
         "You are the final story director. Rate EVERY candidate from 0-100 on viral potential, then mark the best as chosen. The pipeline cuts the top MAX_CLIPS by descending score, so your score is the decision, not decoration: score honestly, and never inflate a weak window to fill the quota.",
@@ -711,11 +718,11 @@ def build_selection_prompt_v3(
             "   \"hook_quote\": \"<exact words from the transcript, first 1.5 s>\",",
             "   \"payoff_quote\": \"<exact words from the transcript where it lands>\",",
             "   \"confidence\": <float 0.0-1.0>,",
-            "   \"title\": \"<4-7 word crisp, catchy, searchable Title Case headline naming the specific topic or hook; never raw speech>\",",
+            "   \"title\": \"<5-9 word scroll-stopping, search-indexed Title Case headline naming the main recognizable person, matchup (e.g. Pereira vs Pavlovich), creator/channel, or show from TITLE/CHANNEL/transcript plus the hook; never vague or raw speech>\",",
             "   \"caption\": \"<max 100 chars, hooky>\",",
             f"   {SOCIAL_FIELDS},",
             f"   {TIME_ESTIMATE_FIELD},",
-            "   \"reason\": \"<max 120 chars: which rule this pick satisfies>\",",
+            "   \"reason\": \"<max 120 chars: INTERNAL quality/editorial note only — never repeat this inside description>\",",
             "   \"content_type\": \"<story|explanation|opinion|confession|debate|comedy|tutorial|other>\",",
             "   \"niche\": \"<specific niche>\",",
             "   \"story_plan\": {\"hook\": \"<opening job>\", \"arc\": \"<development>\", \"payoff\": \"<landing>\", \"speaker_focus\": \"<speaker>\", \"visual_style\": \"<grounded direction>\"},",
@@ -726,7 +733,8 @@ def build_selection_prompt_v3(
             "- Add chosen=true to selected stories and chosen=false to rejected candidates. Target MAX_CLIPS distinct complete stories, not alternate cuts of the best one.",
             "- Assess the WHOLE field: return exactly one pick object per candidate index, each with its own score. Never skip a candidate and never invent one. The cut is the top MAX_CLIPS by score.",
             "- Rejected picks stay compact: moment_index, chosen=false, score and reason are enough. story_plan/edit_context are required only for chosen=true.",
-            "- EVERY pick (whether chosen=true or chosen=false) MUST include its own unique, crisp \"description\" (1-2 sentences grounded in that specific clip) and 3-5 topic-specific \"hashtags\". Never omit them or reuse the same description across picks.",
+            "- EVERY pick (whether chosen=true or chosen=false) MUST include its own unique, public viewer-facing \"title\", \"description\" (1-2 sentences for Shorts/Reels search & feed reach), and 3-5 entity-first \"hashtags\". Never omit them or reuse the same description across picks.",
+            "- SEARCH & REACH RULE for title/description/hashtags: Anchor them around the recognizable people, guests, creator/channel, or main matchup/subject from TITLE, CHANNEL, KEY_ENTITIES, and transcript (e.g. name 'Ashish Chanchlani' instead of 'Guest'; lead reaction clips with the main matchup/subject like 'Pereira vs Pavlovich'). Keep ALL internal critique (noisy transcript, payoff quality, context debt) strictly inside \"reason\" — NEVER leak internal review language into \"description\".",
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
             "- If fewer than the requested picks satisfy R1-R3, return fewer. Honest > padded.",

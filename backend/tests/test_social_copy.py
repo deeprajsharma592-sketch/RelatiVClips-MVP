@@ -176,3 +176,105 @@ async def test_generate_clip_social_copy_endpoint_persists_missing_copy(monkeypa
     assert fake_clip.description == out["description"]
     assert fake_clip.hashtags == out["hashtags"]
     assert fake_session.commit.await_count == 1
+
+
+def test_replaces_leaked_internal_review_and_anchors_channel_and_guest_entities():
+    from backend.utils.social_copy import (
+        extract_source_entities,
+        looks_like_internal_review,
+        missing_source_context,
+    )
+
+    leaked = (
+        "Guest recounts a childhood nightmare about a scary figure, then declines to lock the money "
+        "and keeps playing. The payoff depends on a noisy transcript and a loosely linked game decision."
+    )
+    assert looks_like_internal_review(leaked) is True
+
+    meta = {
+        "title": "Lock Or Open With Samay Raina | Ashish Chanchlani",
+        "channel": "ashish chanchlani vines",
+    }
+    entities = extract_source_entities(meta)
+    assert "Ashish Chanchlani" in entities
+    assert "Samay Raina" in entities
+
+    clip = {
+        "viral_title": "Childhood Nightmare Ends In Bold Refusal",
+        "description": leaked,
+        "hashtags": "#GameShow #ChildhoodNightmare #HindiPodcast #LockOrOpen #CelebrityConfession",
+        "snapped_text": "Maine bachpan mein ek bhoot dekha tha phir bhi game nahi chhoda.",
+    }
+    assert missing_source_context(clip, meta) is True
+
+    prompts = []
+
+    def fake_llm(prompt: str) -> str:
+        prompts.append(prompt)
+        return json.dumps({
+            "clips": [{
+                "index": 0,
+                "viral_title": "Ashish Chanchlani & Samay Raina's Wild Childhood Nightmare",
+                "description": "On Ashish Chanchlani's show, Samay Raina shares a creepy childhood nightmare before making a bold Lock or Open move.",
+                "hashtags": ["#AshishChanchlani", "#SamayRaina", "#LockOrOpen", "#IndianComedy"],
+            }]
+        })
+
+    result = ensure_clips_social_copy([clip], video_meta=meta, llm_callable=fake_llm)
+    assert len(prompts) == 1
+    assert "CHANNEL: ashish chanchlani vines" in prompts[0]
+    assert "Ashish Chanchlani" in prompts[0]
+    assert "Ashish Chanchlani" in result[0]["viral_title"]
+    assert "noisy transcript" not in result[0]["description"]
+    assert "#AshishChanchlani" in result[0]["hashtags"]
+
+
+def test_reaction_video_prioritizes_main_matchup_in_prompt_and_fallback():
+    from backend.utils.social_copy import extract_source_entities
+
+    meta = {
+        "title": "Joe Rogan REACTS To Alex Pereira vs Sergei Pavlovich",
+        "channel": "JRE Clips",
+    }
+    entities = extract_source_entities(meta)
+    assert entities[0] == "Alex Pereira vs Sergei Pavlovich"
+    assert "Alex Pereira" in entities
+    assert "Sergei Pavlovich" in entities
+
+    prompt = build_selection_prompt_v3(
+        [{"start": 0, "end": 40, "snippet": "That left hook changed the entire fight."}],
+        meta,
+    )
+    assert "CHANNEL: JRE Clips" in prompt
+    assert "KEY_ENTITIES: Alex Pereira vs Sergei Pavlovich" in prompt
+    assert "Pereira vs Pavlovich" in prompt
+
+    # Offline fallback (no LLM) must still carry matchup/entity hashtags and avoid generic-only tags
+    clip = {
+        "viral_title": "Unbelievable Power Shot Breakdown",
+        "description": "The payoff depends on a noisy transcript.",
+        "hashtags": "#MMA #Fight",
+        "snapped_text": "That left hook changed the entire fight in round one.",
+    }
+    result = ensure_clips_social_copy([clip], video_meta=meta, llm_callable=None)
+    assert "noisy transcript" not in result[0]["description"]
+    assert "Alex Pereira vs Sergei Pavlovich" in result[0]["description"]
+    assert "#AlexPereiraVsSergeiPavlovich" in result[0]["hashtags"] or "#AlexPereira" in result[0]["hashtags"]
+
+
+def test_resolve_youtube_video_meta_falls_back_to_oembed(monkeypatch):
+    from backend.services import monid_client
+
+    monkeypatch.setattr(monid_client, "monid_enabled", lambda: False)
+    monkeypatch.setattr(
+        monid_client,
+        "fetch_youtube_oembed_metadata",
+        lambda video: {
+            "title": "Lock Or Open | Ashish Chanchlani",
+            "channel": "ashish chanchlani vines",
+            "source": "oembed",
+        },
+    )
+    resolved = monid_client.resolve_youtube_video_meta("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert resolved["title"] == "Lock Or Open | Ashish Chanchlani"
+    assert resolved["channel"] == "ashish chanchlani vines"

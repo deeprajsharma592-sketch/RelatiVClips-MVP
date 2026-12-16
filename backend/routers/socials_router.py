@@ -830,7 +830,12 @@ async def generate_clip_social_copy(
     session: AsyncSession = Depends(get_session),
 ) -> Dict[str, Any]:
     """Generate and persist a crisp description and hashtags for any owned clip."""
-    from ..utils.social_copy import ensure_clips_social_copy, looks_like_raw_snippet, social_copy
+    from ..utils.social_copy import (
+        ensure_clips_social_copy,
+        looks_like_internal_review,
+        looks_like_raw_snippet,
+        social_copy,
+    )
     from ..utils.task_store import task_store
 
     clip_row = (
@@ -847,7 +852,13 @@ async def generate_clip_social_copy(
     existing_tags = social_copy({"hashtags": clip_row.hashtags}).get("hashtags", "")
     existing_desc = (clip_row.description or "").strip()
     existing_title = (clip_row.viral_title or "").strip()
-    if not force and existing_desc and existing_tags and not looks_like_raw_snippet(existing_title):
+    if (
+        not force
+        and existing_desc
+        and existing_tags
+        and not looks_like_raw_snippet(existing_title)
+        and not looks_like_internal_review(existing_desc)
+    ):
         return {
             "success": True,
             "clip_id": clip_id,
@@ -863,13 +874,24 @@ async def generate_clip_social_copy(
         "clip_id": clip_row.clip_id,
         "viral_title": (req.title if req and req.title else None) or clip_row.viral_title or "",
         "caption": (req.caption if req and req.caption else None) or clip_row.caption or "",
-        "description": "" if force else existing_desc,
+        "description": "" if (force or looks_like_internal_review(existing_desc)) else existing_desc,
         "hashtags": "" if force else existing_tags,
         "caption_words": clip_row.caption_words,
     }
-    video_meta = {"title": getattr(task_row, "url", "") if task_row else ""}
+    source_url = str(getattr(task_row, "url", "") or "").strip()
+    video_meta: Dict[str, Any] = {}
+    if source_url and not source_url.startswith(("http://", "https://")):
+        video_meta["title"] = source_url
 
     def _run_llm() -> None:
+        if source_url.startswith(("http://", "https://")):
+            try:
+                from ..services.monid_client import resolve_youtube_video_meta
+                resolved = resolve_youtube_video_meta(source_url)
+                if resolved:
+                    video_meta.update(resolved)
+            except Exception:
+                pass
         from ..taste.staged_selection import director_generate
         try:
             ensure_clips_social_copy(

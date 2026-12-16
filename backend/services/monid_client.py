@@ -146,7 +146,7 @@ def transcript_quality(transcript: Optional[dict], *, min_coverage: float = 0.6)
 
 
 def youtube_metadata(video: str) -> Optional[dict]:
-    """Return ``{title, duration_s, channel, source:"monid"}`` or None."""
+    """Return ``{title, duration_s, channel, description, source:"monid"}`` or None."""
     video_id = _extract_video_id(video)
     if not video_id:
         return None
@@ -159,9 +159,70 @@ def youtube_metadata(video: str) -> Optional[dict]:
         duration = 0.0
     title = _clean_text(str(output.get("title") or ""))
     channel = output.get("channel") or {}
-    return {
+    channel_name = str(
+        (channel.get("name") if isinstance(channel, dict) else channel)
+        or output.get("channelName")
+        or output.get("author")
+        or ""
+    ).strip()
+    description = _clean_text(str(output.get("description") or output.get("shortDescription") or ""))[:400]
+    meta = {
         "title": title,
         "duration_s": duration,
-        "channel": str((channel.get("name") if isinstance(channel, dict) else "") or ""),
+        "channel": channel_name,
         "source": "monid",
     }
+    if description:
+        meta["description"] = description
+    return meta
+
+
+def fetch_youtube_oembed_metadata(video: str) -> Optional[dict]:
+    """Fetch public YouTube title + channel name via YouTube's free oEmbed endpoint."""
+    video_id = _extract_video_id(video)
+    if not video_id:
+        return None
+    try:
+        resp = httpx.get(
+            "https://www.youtube.com/oembed",
+            params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
+            timeout=4.0,
+            follow_redirects=True,
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()
+        if not isinstance(data, dict):
+            return None
+        title = _clean_text(str(data.get("title") or ""))
+        channel = _clean_text(str(data.get("author_name") or ""))
+        if not title and not channel:
+            return None
+        return {
+            "title": title,
+            "channel": channel,
+            "source": "oembed",
+        }
+    except Exception:
+        return None
+
+
+def resolve_youtube_video_meta(video: str) -> dict:
+    """Best-effort title/channel/duration/description lookup (Monid -> YouTube oEmbed)."""
+    meta: dict[str, Any] = {}
+    if monid_enabled():
+        try:
+            monid = youtube_metadata(video)
+            if isinstance(monid, dict):
+                meta.update({k: v for k, v in monid.items() if v})
+        except Exception:
+            pass
+    if not meta.get("title") or not meta.get("channel"):
+        oembed = fetch_youtube_oembed_metadata(video)
+        if isinstance(oembed, dict):
+            if not meta.get("title") and oembed.get("title"):
+                meta["title"] = oembed["title"]
+            if not meta.get("channel") and oembed.get("channel"):
+                meta["channel"] = oembed["channel"]
+            meta.setdefault("source", oembed.get("source") or "oembed")
+    return meta

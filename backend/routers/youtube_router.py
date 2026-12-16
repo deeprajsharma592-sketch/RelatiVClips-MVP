@@ -756,7 +756,17 @@ async def run_youtube_orchestrator(
     # --- STAGE 6: LLM taste select (strict JSON, low token) ---
     callback("Asking LLM to pick the 2-5 most viral moments...", step=6)
     video_meta = {
-        "title": info.get("transcript", {}).get("title") if info.get("transcript") else None,
+        "title": (
+            info.get("title")
+            or (info.get("transcript") or {}).get("title")
+            or None
+        ),
+        "channel": (
+            info.get("channel")
+            or (info.get("transcript") or {}).get("channel")
+            or None
+        ),
+        "description": info.get("video_description") or None,
         "duration_s": info.get("duration_s", 0),
         "source": info.get("source", "unknown"),
         "niche": info.get("niche", "general"),
@@ -1444,7 +1454,6 @@ def _run_moment_pipeline(
         # converge onto the same source range. Enforce uniqueness at the last
         # possible point before any downloads or renders are scheduled.
         from ..segmentation import deduplicate_preserving_order
-        from ..utils.social_copy import ensure_clips_social_copy
         adjusted_count = len(final_clips)
         final_clips = deduplicate_preserving_order(final_clips)
         if len(final_clips) != adjusted_count:
@@ -1452,7 +1461,6 @@ def _run_moment_pipeline(
                 "filter",
                 f"Removed {adjusted_count - len(final_clips)} duplicate range(s) after format adjustment",
             )
-        final_clips = ensure_clips_social_copy(final_clips, video_meta=video_meta)
 
         final_durations = [round(c["duration_s"], 1) for c in final_clips]
         _bridge("platform", f"Final clips approved for render: {len(final_clips)} | Durations: {final_durations}")
@@ -1461,13 +1469,18 @@ def _run_moment_pipeline(
 
     try:
         from ..utils.social_copy import ensure_clips_social_copy
-        ensure_clips_social_copy(
+        final_clips = ensure_clips_social_copy(
             final_clips,
             video_meta=video_meta,
             llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
         )
     except Exception as exc:
         _bridge("taste", f"Social copy safeguard skipped: {type(exc).__name__}")
+        try:
+            from ..utils.social_copy import ensure_clips_social_copy
+            final_clips = ensure_clips_social_copy(final_clips, video_meta=video_meta)
+        except Exception:
+            pass
 
     window = (creative_options or {}).get("source_window")
     if window:

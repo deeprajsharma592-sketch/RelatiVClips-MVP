@@ -778,6 +778,30 @@ def _score_transcript_moments(
     return moments[:20]
 
 
+def _enrich_youtube_metadata(source: str, info: dict) -> None:
+    """Populate missing title, channel, description, and duration from YouTube metadata."""
+    if info.get("duration_s") and info.get("title") and info.get("channel"):
+        return
+    try:
+        from ..services.monid_client import resolve_youtube_video_meta
+
+        meta = resolve_youtube_video_meta(source)
+        if not meta:
+            return
+        if not info.get("duration_s") and meta.get("duration_s"):
+            info["duration_s"] = float(meta["duration_s"])
+        if not info.get("title") and meta.get("title"):
+            info["title"] = str(meta["title"]).strip()
+        if not info.get("channel") and meta.get("channel"):
+            info["channel"] = str(meta["channel"]).strip()
+        if not info.get("video_description") and meta.get("description"):
+            info["video_description"] = str(meta["description"]).strip()
+        if meta.get("source") and not info.get("metadata_source"):
+            info["metadata_source"] = str(meta["source"])
+    except Exception:
+        pass
+
+
 def detect_moments(
     source: str,
     task_id: str,
@@ -830,19 +854,16 @@ def detect_moments(
         # Prefer explicit source duration when present; fallback to last caption end.
         segs = transcript["segments"]
         info["duration_s"] = float(transcript.get("duration_s") or segs[-1].get("end", 0))
-        # Metadata fallback: fill a missing title/duration from the free API.
-        try:
-            from ..services.monid_client import monid_enabled, youtube_metadata
-
-            if monid_enabled() and (not info.get("duration_s") or not info.get("title")):
-                meta = youtube_metadata(source)
-                if meta:
-                    if not info.get("duration_s") and meta.get("duration_s"):
-                        info["duration_s"] = float(meta["duration_s"])
-                    info.setdefault("title", meta.get("title") or "")
-                    info["metadata_source"] = "monid"
-        except Exception:
-            pass
+        if transcript.get("title") and not info.get("title"):
+            info["title"] = str(transcript["title"]).strip()
+        if transcript.get("channel") and not info.get("channel"):
+            info["channel"] = str(transcript["channel"]).strip()
+        _enrich_youtube_metadata(source, info)
+        if isinstance(info.get("transcript"), dict):
+            if info.get("title") and not info["transcript"].get("title"):
+                info["transcript"]["title"] = info["title"]
+            if info.get("channel") and not info["transcript"].get("channel"):
+                info["transcript"]["channel"] = info["channel"]
 
         window = _validate_window_limit(
             info["duration_s"], source_window, source_percent, max_source_duration_s
@@ -886,6 +907,7 @@ def detect_moments(
             cached["duration_s"] = duration
             info.update(source="whisper", transcript=cached, duration_s=duration,
                         transcript_source=cached.get("source") or "whisper")
+            _enrich_youtube_metadata(source, info)
             info.pop("auth_error", None)
             return _score_transcript_moments(cached, duration, log, window=window), info
 
@@ -984,6 +1006,12 @@ def detect_moments(
 
     if windowed_download:
         write_range_transcript(cache_path, transcript)
+    _enrich_youtube_metadata(source, info)
+    if isinstance(info.get("transcript"), dict):
+        if info.get("title") and not info["transcript"].get("title"):
+            info["transcript"]["title"] = info["title"]
+        if info.get("channel") and not info["transcript"].get("channel"):
+            info["transcript"]["channel"] = info["channel"]
     moments = _score_transcript_moments(transcript, info["duration_s"], log, window=window)
     log(f"  Built {len(moments)} candidate moments from Whisper transcript")
     return moments, info

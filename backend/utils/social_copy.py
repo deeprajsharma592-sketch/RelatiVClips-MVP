@@ -7,9 +7,11 @@ import unicodedata
 from typing import Any, Callable, Optional
 
 SOCIAL_FIELDS = (
-    '"description": "<1-2 crisp sentences (12-30 words) in the clip language summarizing the exact point, story, or takeaway using concrete searchable keywords, entities, and outcomes. '
-    'No hype, no hashtags inside description, no repetition of the title. Supply 3-5 distinct, searchable topic hashtags separately.>", '
-    '"hashtags": ["<#PrimaryTopic>", "<#SpecificNiche>", "<#KeyEntityOrConcept>", "<#SearchKeyword>", "<#AudienceOrProblem>"]'
+    '"description": "<1-2 crisp, viewer-facing sentences (12-32 words) in the clip language written for YouTube Shorts/Reels/TikTok search & feed discovery. '
+    'Name the primary recognizable people, guests, creator/channel, matchup (e.g. Pereira vs Pavlovich), or subject from TITLE/CHANNEL/transcript plus what happens. '
+    'NEVER include internal review/critic notes (no words like transcript, payoff, candidate, loosely linked, context debt, or story arc). '
+    'No hashtags inside description, no repetition of the title. Supply 3-5 entity-first searchable hashtags separately.>", '
+    '"hashtags": ["<#PrimaryPersonOrMatchup>", "<#ChannelOrCreator>", "<#KeyGuestOrShow>", "<#SpecificNiche>", "<#SearchKeyword>"]'
 )
 
 GENERIC_TAGS = {"viral", "trending", "shorts", "reels", "fyp", "foryou"}
@@ -36,7 +38,41 @@ _BANNED_TITLE_SUBSTRINGS = (
     "epic moment", "amazing moment", "incredible moment", "key moment", "key highlight",
 )
 
-_ACRONYMS = {"AI", "API", "CEO", "CFO", "CTO", "FPS", "GPT", "LLM", "NBA", "NFL", "ROI", "SEO", "UFC", "UI", "UX", "VC"}
+_INTERNAL_REVIEW_RE = re.compile(
+    r"\b(?:"
+    r"noisy\s+transcript|poor\s+transcript|incomplete\s+transcript|from\s+the\s+transcript|"
+    r"transcript\s+(?:is|shows|has|lacks|cuts|depends)|"
+    r"loosely\s+linked|payoff\s+depends|weak\s+payoff|unresolved\s+payoff|missing\s+payoff|"
+    r"context\s+debt|cold[\s-]+viewer|quality\s+floor|risk\s+penalty|"
+    r"selected\s+candidate|rejected\s+candidate|candidate\s+window|trimmed\s+window|"
+    r"weak\s+hook|abrupt\s+ending|missing\s+setup|setup\s+without|self[\s-]+contained\s+story|"
+    r"story\s+arc|editorial\s+note"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_CHANNEL_SUFFIX_RE = re.compile(
+    r"\s+(?:vines|official|clips|tv|channel|shorts|live|gaming|entertainment|films|media|studios?)$",
+    re.IGNORECASE,
+)
+
+_REACTION_VERB_PREFIX_RE = re.compile(
+    r"^(?:.*?\b(?:reacts?\s+to|reacting\s+to|reaction\s+to|watches?|watching|breaks?\s+down|breaking\s+down|talks?\s+about|discusses?|reviews?)\s+)",
+    re.IGNORECASE,
+)
+
+_ENTITY_BOILERPLATE = {
+    "official", "video", "full", "episode", "ep", "part", "new", "latest", "live",
+    "reaction", "reacts", "reacting", "watch", "watching", "highlights", "highlight",
+    "breakdown", "interview", "podcast", "clips", "clip", "shorts", "short", "show",
+    "game", "ft", "feat", "with", "the", "and", "for", "from", "about", "how", "why",
+    "what", "when", "who", "best", "top", "big", "crazy", "insane", "viral", "funny",
+    "hindi", "english", "india", "indian", "officialvideo", "fullvideo",
+}
+
+_ANONYMOUS_SPEAKER_RE = re.compile(r"\b(?:guest|host|speaker|panelist|person|guy|man|woman)\b", re.IGNORECASE)
+
+_ACRONYMS = {"AI", "API", "CEO", "CFO", "CTO", "FPS", "GPT", "IPL", "JRE", "LLM", "MMA", "NBA", "NFL", "ROI", "SEO", "UFC", "UI", "UX", "VC", "WWE"}
 _SMALL_TITLE_WORDS = {"a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "vs", "with"}
 _STOPWORDS = {
     "about", "after", "again", "against", "almost", "already", "also", "always",
@@ -173,6 +209,150 @@ def _extract_clean_headline(candidate: str) -> str:
     return ""
 
 
+def looks_like_internal_review(text: str) -> bool:
+    """Return True when internal AI critic/evaluator phrasing leaked into public copy."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return False
+    return bool(_INTERNAL_REVIEW_RE.search(cleaned))
+
+
+def _clean_channel_entity(channel: str) -> str:
+    raw = " ".join((channel or "").strip().split())
+    if not raw or raw.startswith("http"):
+        return ""
+    stripped = _CHANNEL_SUFFIX_RE.sub("", raw).strip()
+    # Keep stripped form when it still has a meaningful creator name (e.g. "ashish chanchlani vines" -> "Ashish Chanchlani")
+    chosen = stripped if len(stripped.split()) >= 2 or (len(stripped) >= 4 and len(raw.split()) >= 2) else raw
+    if chosen.islower() or chosen.isupper():
+        chosen = _to_headline_case(chosen, force_title_case=True)
+    return chosen
+
+
+def _entity_to_hashtag(entity: str) -> str:
+    parts = re.findall(r"[A-Za-z0-9]+", unicodedata.normalize("NFC", entity or ""))
+    if not parts:
+        return ""
+    camel = "".join(
+        p.upper() if p.upper() in _ACRONYMS else (p[0].upper() + p[1:].lower() if p.isupper() or p.islower() else p[0].upper() + p[1:])
+        for p in parts
+    )
+    if len(camel) < 2 or len(camel) > 36 or camel.casefold() in GENERIC_TAGS:
+        return ""
+    return "#" + camel
+
+
+def extract_source_entities(video_meta: Optional[dict[str, Any]]) -> list[str]:
+    """Extract recognizable matchups, creator/channel, and named figures from source video metadata."""
+    if not isinstance(video_meta, dict):
+        return []
+    raw_title = str(video_meta.get("title") or "").strip()
+    if raw_title.startswith(("http://", "https://")):
+        raw_title = ""
+    raw_channel = str(video_meta.get("channel") or video_meta.get("author") or video_meta.get("uploader") or "").strip()
+
+    entities: list[str] = []
+    seen: set[str] = set()
+
+    def _add(value: str) -> None:
+        cleaned = " ".join((value or "").strip(" |:-–—•[]()\"'").split())
+        if not cleaned or len(cleaned) < 3 or len(cleaned) > 48:
+            return
+        tokens = re.findall(r"[A-Za-z0-9']+", cleaned)
+        if not tokens or all(t.lower() in _ENTITY_BOILERPLATE or t.lower() in _STOPWORDS for t in tokens):
+            return
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
+            entities.append(cleaned)
+
+    # 1. Matchups ("Alex Pereira vs Sergei Pavlovich", "Pereira vs Pavlovich") get highest search priority
+    if raw_title:
+        title_for_matchup = _REACTION_VERB_PREFIX_RE.sub("", raw_title).strip()
+        for m in re.finditer(
+            r"\b([A-Za-z][A-Za-z'.-]*(?:\s+[A-Za-z][A-Za-z'.-]*){0,2})\s+(?:vs\.?|v\.?)\s+([A-Za-z][A-Za-z'.-]*(?:\s+[A-Za-z][A-Za-z'.-]*){0,2})\b",
+            title_for_matchup,
+            re.IGNORECASE,
+        ):
+            left = " ".join(
+                w for w in m.group(1).split() if w.lower() not in _ENTITY_BOILERPLATE
+            ).strip()
+            right = " ".join(
+                w for w in m.group(2).split() if w.lower() not in _ENTITY_BOILERPLATE
+            ).strip()
+            if left and right:
+                left_c = _to_headline_case(left) if (left.islower() or left.isupper()) else left
+                right_c = _to_headline_case(right) if (right.islower() or right.isupper()) else right
+                _add(f"{left_c} vs {right_c}")
+                _add(left_c)
+                _add(right_c)
+
+    # 2. Channel / creator name
+    channel_entity = _clean_channel_entity(raw_channel)
+    if channel_entity:
+        _add(channel_entity)
+
+    # 3. Guest / featured names from title segments (e.g. "ft. Samay Raina | Ashish Chanchlani")
+    if raw_title:
+        for seg in re.split(r"[|•–—\-\(\)\[\]:]+|\b(?:ft\.?|feat\.?|featuring|with)\b", raw_title, flags=re.IGNORECASE):
+            seg = _REACTION_VERB_PREFIX_RE.sub("", seg).strip()
+            if not seg:
+                continue
+            words = [w.strip(".,!?\"'") for w in seg.split()]
+            # Collect contiguous capitalized name runs (2-3 words)
+            run: list[str] = []
+            for w in words:
+                clean_w = re.sub(r"[^A-Za-z0-9'.-]", "", w)
+                if (
+                    clean_w
+                    and len(clean_w) >= 2
+                    and (clean_w[0].isupper() or clean_w.upper() in _ACRONYMS)
+                    and clean_w.lower() not in _ENTITY_BOILERPLATE
+                    and clean_w.lower() not in _STOPWORDS
+                ):
+                    run.append(clean_w)
+                else:
+                    if 2 <= len(run) <= 3:
+                        candidate = " ".join(run)
+                        _add(_to_headline_case(candidate) if candidate.isupper() else candidate)
+                    run = []
+            if 2 <= len(run) <= 3:
+                candidate = " ".join(run)
+                _add(_to_headline_case(candidate) if candidate.isupper() else candidate)
+
+    return entities[:6]
+
+
+def _entity_in_text(entity: str, text: str) -> bool:
+    ent_low = (entity or "").casefold().strip()
+    if not ent_low or not text:
+        return False
+    text_low = text.casefold()
+    if ent_low in text_low:
+        return True
+    ent_compact = re.sub(r"[^a-z0-9]+", "", ent_low)
+    text_compact = re.sub(r"[^a-z0-9]+", "", text_low)
+    if len(ent_compact) >= 5 and ent_compact in text_compact:
+        return True
+    ent_tokens = [t for t in re.findall(r"[a-z0-9]+", ent_low) if len(t) >= 5 and t not in _ENTITY_BOILERPLATE]
+    if ent_tokens and any(tok in text_low for tok in ent_tokens):
+        return True
+    return False
+
+
+def missing_source_context(clip: dict[str, Any], video_meta: Optional[dict[str, Any]]) -> bool:
+    """Return True when source metadata's primary entity/matchup/channel is absent from clip copy."""
+    entities = extract_source_entities(video_meta)
+    if not entities:
+        return False
+    primary = entities[0]
+    combined = " ".join(
+        str(clip.get(k) or "")
+        for k in ("viral_title", "title", "description", "hashtags", "suggested_hashtags")
+    )
+    return not _entity_in_text(primary, combined)
+
+
 def clean_clip_title(
     raw_title: str = "",
     *,
@@ -188,12 +368,14 @@ def clean_clip_title(
 
     if candidate and not looks_like_raw_snippet(candidate):
         trimmed = candidate.rstrip(".,;:")
-        if len(trimmed) > 60:
-            trimmed = _trim_at_word_limit(trimmed, max_chars=60, max_words=9)
+        if len(trimmed) > 76:
+            trimmed = _trim_at_word_limit(trimmed, max_chars=76, max_words=11)
         if trimmed and not looks_like_raw_snippet(trimmed):
             return _to_headline_case(trimmed)
 
     for source in (description, reason, hook, fallback):
+        if looks_like_internal_review(source):
+            continue
         synthesized = _extract_clean_headline(source)
         if synthesized and not looks_like_raw_snippet(synthesized):
             return synthesized
@@ -265,6 +447,8 @@ def _needs_description(clip: dict[str, Any], duplicate_descriptions: set[str]) -
     title = str(clip.get("viral_title") or clip.get("title") or "").strip()
     if not desc or len(desc) < 12:
         return True
+    if looks_like_internal_review(desc):
+        return True
     if title and desc.casefold() == title.casefold():
         return True
     if desc.casefold() in duplicate_descriptions:
@@ -286,12 +470,19 @@ def _heuristic_social_copy(
     title = str(clip.get("viral_title") or clip.get("title") or "").strip()
     caption = str(clip.get("caption") or "").strip()
     niche = str(clip.get("niche") or (video_meta or {}).get("niche") or "").strip()
+    source_entities = extract_source_entities(video_meta)
 
     description = ""
-    if caption and len(caption) >= 16 and caption.casefold() != title.casefold() and not caption.isupper():
+    if (
+        caption
+        and len(caption) >= 16
+        and caption.casefold() != title.casefold()
+        and not caption.isupper()
+        and not looks_like_internal_review(caption)
+    ):
         description = caption
-    elif text:
-        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 14]
+    elif text and not looks_like_internal_review(text):
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 14 and not looks_like_internal_review(s)]
         chosen = " ".join(sentences[:2]) if sentences else text
         chosen = " ".join(chosen.split())
         if len(chosen) > 190:
@@ -304,15 +495,30 @@ def _heuristic_social_copy(
     else:
         description = "Highlight moment from the video."
 
+    if source_entities:
+        anchor = source_entities[0]
+        if anchor.casefold() not in description.casefold():
+            prefix = f"{anchor}: "
+            if len(prefix) + len(description) <= 200:
+                description = prefix + description
+
+    # Entity-first hashtags from source video title & channel so clips stay searchable
+    tag_candidates: list[str] = []
+    for ent in source_entities:
+        tag = _entity_to_hashtag(ent)
+        if tag:
+            tag_candidates.append(tag)
+
     existing_tags = social_copy({"hashtags": clip.get("hashtags")}).get("hashtags", "")
-    tag_candidates: list[str] = existing_tags.split() if existing_tags else []
+    if existing_tags:
+        tag_candidates.extend(existing_tags.split())
 
     if niche and niche.lower() not in {"general", "story", "other", "none"}:
         niche_tok = re.sub(r"[^A-Za-z0-9_]", "", niche.title())
         if niche_tok:
             tag_candidates.append("#" + niche_tok)
 
-    source_for_keywords = f"{title} {text} {(video_meta or {}).get('title') or ''}"
+    source_for_keywords = f"{title} {text} {(video_meta or {}).get('title') or ''} {(video_meta or {}).get('channel') or ''}"
     freq: dict[str, int] = {}
     for raw_word in re.findall(r"[A-Za-z][A-Za-z0-9]{3,18}", source_for_keywords):
         low = raw_word.lower()
@@ -322,7 +528,7 @@ def _heuristic_social_copy(
     ranked = sorted(freq.items(), key=lambda kv: (-kv[1], -len(kv[0])))
     for word, _ in ranked:
         tag_candidates.append("#" + word[0].upper() + word[1:])
-        if len(tag_candidates) >= 8:
+        if len(tag_candidates) >= 10:
             break
 
     if not tag_candidates:
@@ -377,11 +583,15 @@ def ensure_clips_social_copy(
             desc_counts[d] = desc_counts.get(d, 0) + 1
     duplicate_descs = {d for d, count in desc_counts.items() if count > 1}
 
+    needs_context = {
+        idx for idx, clip in enumerate(clips) if missing_source_context(clip, video_meta)
+    }
     needs_indices = [
         idx
         for idx, clip in enumerate(clips)
         if (
             force
+            or idx in needs_context
             or _needs_description(clip, duplicate_descs)
             or _needs_hashtags(clip)
             or looks_like_raw_snippet(str(clip.get("viral_title") or clip.get("title") or ""))
@@ -390,6 +600,7 @@ def ensure_clips_social_copy(
     if not needs_indices:
         return clips
 
+    source_entities = extract_source_entities(video_meta)
     llm_items: dict[int, dict[str, Any]] = {}
     if llm_callable is not None:
         clip_specs = []
@@ -401,18 +612,26 @@ def ensure_clips_social_copy(
                 "transcript": extract_clip_transcript_text(clip)[:700],
                 "niche": str(clip.get("niche") or (video_meta or {}).get("niche") or "general"),
             })
-        video_title = str((video_meta or {}).get("title") or "").strip()[:140]
+        video_title = str((video_meta or {}).get("title") or "").strip()[:160]
+        channel_name = str((video_meta or {}).get("channel") or (video_meta or {}).get("author") or "").strip()[:100]
+        video_desc = str((video_meta or {}).get("description") or "").strip()[:260]
         prompt = (
-            "Write a crisp, searchable title, social description, and 3-5 topic-specific hashtags for EACH clip below.\n"
+            "Write a scroll-stopping, search-optimized YouTube Shorts/Reels/TikTok title, viewer-facing description, and 3-5 entity-first hashtags for EACH clip below.\n"
             "Rules:\n"
-            "- Return one entry per requested index. Every clip must get its OWN distinct description grounded in its transcript.\n"
-            "- viral_title: 4-7 word crisp, catchy, searchable Title Case headline naming the core topic, insight, or person (never raw cut-off transcript speech).\n"
-            "- description: 1-2 crisp sentences (12-30 words), plain sentence case with searchable keywords, no hashtags inside description, no hype filler.\n"
-            "- hashtags: 3-5 relevant searchable topic tags (avoid generic #shorts #reels #viral #fyp).\n"
+            "- Return one entry per requested index. Every clip must get its OWN distinct description grounded in its transcript and source video.\n"
+            "- Search & Reach FIRST: Identify the main recognizable people, guests, creator/channel, matchup (e.g. 'Pereira vs Pavlovich'), or show from VIDEO_TITLE, CHANNEL, KEY_ENTITIES, and transcript.\n"
+            "  - If the video is a reaction/breakdown about a famous subject or matchup (e.g. Alex Pereira vs Pavlovich), put that main searchable subject/matchup right in viral_title, description, and hashtags — regardless of which channel uploaded the reaction.\n"
+            "  - If the video is from or features a known creator/celebrity/guest (e.g. Ashish Chanchlani, Samay Raina, Joe Rogan), name them explicitly instead of saying 'Guest', 'Host', or 'Speaker'.\n"
+            "- viral_title: 5-9 word scroll-stopping, search-indexed Title Case headline combining the primary recognizable name/matchup/subject with the hook (never raw cut-off transcript speech).\n"
+            "- description: 1-2 crisp, natural viewer-facing sentences (12-32 words) naming the creator/people/subject and what happens so it ranks in Shorts search and feed discovery. NEVER write internal editor/critic remarks (forbidden: 'noisy transcript', 'loosely linked', 'payoff depends', 'transcript', 'story arc', 'candidate', 'context debt'). No hashtags inside description.\n"
+            "- hashtags: 3-5 high-reach search tags. Put the primary person/matchup and creator/channel tags FIRST (e.g. #AshishChanchlani, #AlexPereira, #PereiraVsPavlovich), followed by specific niche/show tags (avoid generic #shorts #reels #viral #fyp).\n"
             "Return STRICT JSON only:\n"
-            '{"clips":[{"index":0,"viral_title":"Crisp Searchable Clip Headline","description":"One crisp takeaway sentence.","hashtags":["#TopicTag","#Subtopic","#KeyTerm"]}]}\n'
+            '{"clips":[{"index":0,"viral_title":"Primary Person or Matchup: Scroll-Stopping Hook","description":"Public viewer-facing summary naming the creator, guests, or matchup and what happens.","hashtags":["#PrimaryPersonOrMatchup","#ChannelOrCreator","#ShowOrNiche","#SearchTerm"]}]}\n'
+            f"CHANNEL: {channel_name or '(unknown)'}\n"
             f"VIDEO_TITLE: {video_title}\n"
-            f"CLIPS: {json.dumps(clip_specs, ensure_ascii=False)}"
+            + (f"KEY_ENTITIES: {', '.join(source_entities)}\n" if source_entities else "")
+            + (f"VIDEO_DESCRIPTION: {video_desc}\n" if video_desc else "")
+            + f"CLIPS: {json.dumps(clip_specs, ensure_ascii=False)}"
         )
         try:
             raw = llm_callable(prompt)
@@ -423,12 +642,21 @@ def ensure_clips_social_copy(
     for idx in needs_indices:
         clip = clips[idx]
         candidate = llm_items.get(idx)
-        existing_desc = "" if force or _needs_description(clip, duplicate_descs) else str(clip.get("description") or "").strip()
-        existing_tags = "" if force or _needs_hashtags(clip) else social_copy({"hashtags": clip.get("hashtags")}).get("hashtags", "")
+        replace_for_context = idx in needs_context
+        existing_desc = (
+            ""
+            if force or replace_for_context or _needs_description(clip, duplicate_descs)
+            else str(clip.get("description") or "").strip()
+        )
+        existing_tags = (
+            ""
+            if force or replace_for_context or _needs_hashtags(clip)
+            else social_copy({"hashtags": clip.get("hashtags")}).get("hashtags", "")
+        )
 
         if candidate:
             parsed = social_copy(candidate)
-            if not existing_desc and parsed["description"]:
+            if not existing_desc and parsed["description"] and not looks_like_internal_review(parsed["description"]):
                 clip["description"] = parsed["description"]
             elif existing_desc:
                 clip["description"] = existing_desc
@@ -439,16 +667,23 @@ def ensure_clips_social_copy(
             new_title = str(candidate.get("viral_title") or "").strip()[:100]
             cur_title = str(clip.get("viral_title") or clip.get("title") or "").strip()
             if new_title and not looks_like_raw_snippet(new_title) and (
-                looks_like_raw_snippet(cur_title) or len(cur_title) == 40
+                force or replace_for_context or looks_like_raw_snippet(cur_title) or len(cur_title) == 40
             ):
                 clip["viral_title"] = clean_clip_title(new_title)
+                if "title" in clip:
+                    clip["title"] = clip["viral_title"]
 
-        # Deterministic safety net so no clip ever remains blank or stuck with a raw transcript fragment title
-        if _needs_description(clip, set()) or _needs_hashtags(clip):
+        # Deterministic safety net so no clip ever remains blank, critic-leaked, or missing entity tags
+        needs_desc_now = _needs_description(clip, set())
+        needs_tags_now = _needs_hashtags(clip) or (
+            bool(source_entities)
+            and not _entity_in_text(source_entities[0], str(clip.get("hashtags") or ""))
+        )
+        if needs_desc_now or needs_tags_now:
             fallback = _heuristic_social_copy(clip, video_meta=video_meta)
-            if _needs_description(clip, set()):
+            if needs_desc_now:
                 clip["description"] = fallback["description"]
-            if _needs_hashtags(clip):
+            if needs_tags_now:
                 clip["hashtags"] = fallback["hashtags"]
 
         cur_title = str(clip.get("viral_title") or clip.get("title") or "").strip()
