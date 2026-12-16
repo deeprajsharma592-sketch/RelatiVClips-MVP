@@ -705,3 +705,33 @@ def test_four_person_call_grid_does_not_duplicate_faces_in_scene_panel():
     assert plan["planned"][0]["segment"].reason == "group"
 
 
+def test_caption_safe_subtitle_pins_seam_only_during_context_segments(tmp_path):
+    from framing.run import _caption_safe_subtitle
+
+    ass = tmp_path / "in.ass"
+    ass.write_text(
+        "[Script Info]\nPlayResX: 1080\nPlayResY: 1920\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        "Style: Default,Montserrat ExtraBold,64,&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,5,2,2,60,60,340,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+        "Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\an5\\pos(540,1480)}IN CONTEXT SEGMENT\n"
+        "Dialogue: 0,0:00:08.00,0:00:10.00,Default,,0,0,0,,{\\an5\\pos(540,1480)}IN PORTRAIT CLOSEUP\n",
+        encoding="utf-8",
+    )
+    out = _caption_safe_subtitle(
+        ass, tmp_path, "context", "top", seam_y=608, context_intervals=[(0.0, 5.0)]
+    )
+    text = Path(out).read_text(encoding="utf-8")
+    lines = [ln for ln in text.splitlines() if ln.startswith("Dialogue:")]
+    assert len(lines) == 2
+    # Segment inside [0, 5] pinned cleanly to seam_y=608 without duplicate \pos tags
+    assert r"\pos(540,608)" in lines[0]
+    assert lines[0].count(r"\pos(") == 1
+    # Portrait close-up at 8-10s keeps its original lower placement (1480), NOT 608 across eyes
+    assert r"\pos(540,1480)" in lines[1]
+    assert r"\pos(540,608)" not in lines[1]
+
+
+

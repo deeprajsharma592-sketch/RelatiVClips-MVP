@@ -151,21 +151,40 @@ def _subject_safe_subtitle(subtitle_path, workdir, subject_track):
     return adjusted, layout
 
 
+def _ass_timestamp_to_seconds(value: str) -> float | None:
+    try:
+        h, m, rest = value.strip().split(":")
+        s, cs = rest.split(".")
+        return int(h) * 3600 + int(m) * 60 + int(s) + int(cs) / 100.0
+    except Exception:
+        return None
+
+
 def _caption_safe_subtitle(
     subtitle_path: str | Path | None,
     workdir: Path,
     layout_mode: str,
     context_position: str,
     seam_y: int | None = None,
+    context_intervals: list[tuple[float, float]] | None = None,
 ) -> str | Path | None:
-    """Pin captions to the seam between scene and tracked panels."""
+    """Pin captions to the seam between scene and tracked panels.
+
+    When ``context_intervals`` is provided, only dialogue lines whose midpoint
+    falls inside an actual context-stack segment are pinned to ``seam_y``;
+    lines during portrait/single-face/grid/fit segments keep their subject-safe
+    placement instead of cutting across a close-up speaker's face.
+    """
     if layout_mode != "context" or not subtitle_path or not Path(subtitle_path).exists():
+        return subtitle_path
+    if context_intervals is not None and not context_intervals:
         return subtitle_path
     source = Path(subtitle_path)
     text = source.read_text(encoding="utf-8", errors="replace")
+    pin_all = context_intervals is None
     style_lines = []
     for line in text.splitlines():
-        if line.startswith("Style: Default,"):
+        if pin_all and line.startswith("Style: Default,"):
             prefix, payload = line.split(": ", 1)
             fields = payload.split(",")
             if len(fields) >= 23:
@@ -176,8 +195,23 @@ def _caption_safe_subtitle(
             prefix, payload = line.split(":", 1)
             fields = payload.lstrip().split(",", 9)
             if len(fields) == 10:
-                fields[9] = rf"{{\an5\pos(540,{int(seam_y)})}}" + fields[9]
-                line = f"{prefix}: {','.join(fields)}"
+                should_pin = pin_all
+                if not pin_all and context_intervals:
+                    start_s = _ass_timestamp_to_seconds(fields[1])
+                    end_s = _ass_timestamp_to_seconds(fields[2])
+                    if start_s is not None and end_s is not None:
+                        mid = 0.5 * (start_s + end_s)
+                        should_pin = any((a - 0.05) <= mid <= (b + 0.05) for a, b in context_intervals)
+                if should_pin:
+                    body = fields[9]
+                    if re.search(r"\\pos\([^)]*\)", body):
+                        body = re.sub(r"\\pos\([^)]*\)", rf"\\pos(540,{int(seam_y)})", body)
+                        if r"\an" not in body:
+                            body = r"{\an5}" + body
+                    else:
+                        body = rf"{{\an5\pos(540,{int(seam_y)})}}" + body
+                    fields[9] = body
+                    line = f"{prefix}: {','.join(fields)}"
         style_lines.append(line)
     adjusted = workdir / "captions_context_safe.ass"
     adjusted.write_text("\n".join(style_lines) + "\n", encoding="utf-8")
@@ -620,6 +654,11 @@ def run_pipeline(
     has_context_stack = any(f.get("state") == "CONTEXT_STACK" or f.get("scene_height") for f in plan_frames)
     effective_layout_mode = "context" if has_context_stack else "portrait"
 
+    context_intervals = [
+        (float(item["segment"].t0), float(item["segment"].t1))
+        for item in planned
+        if item["segment"].type == "facecam_stack" or item.get("scene_height")
+    ]
     seam_y = scene_h if layout_decision.context_position == "top" else output_h - scene_h
     render_subtitles = _caption_safe_subtitle(
         subject_safe_subtitles,
@@ -627,6 +666,7 @@ def run_pipeline(
         effective_layout_mode,
         layout_decision.context_position,
         seam_y,
+        context_intervals=context_intervals,
     )
     render_result = render_video(
         norm_video_path=norm_video,
