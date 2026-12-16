@@ -6,7 +6,7 @@
  * Instead the browser fetches a tiny signed ticket (a few hundred bytes)
  * through the proxy and then loads the MP4 straight from the backend server.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { apiPath } from "./apiBase";
 import { normalizeMediaUrl } from "./media-url";
 
@@ -32,6 +32,16 @@ async function requestTicket(clipId: string, download: boolean): Promise<string>
   const data = (await response.json()) as { url: string; expires_in: number };
   // Refresh 60s before expiry so seeking in a long session keeps working.
   return normalizeMediaUrl(data.url, window.location.origin);
+}
+
+export function invalidateDirectMediaUrl(clipId: string | null | undefined, download?: boolean): void {
+  if (!clipId) return;
+  if (download === undefined) {
+    cache.delete(`${clipId}:stream`);
+    cache.delete(`${clipId}:dl`);
+    return;
+  }
+  cache.delete(`${clipId}:${download ? "dl" : "stream"}`);
 }
 
 export async function getDirectMediaUrl(clipId: string, download = false): Promise<string> {
@@ -60,22 +70,21 @@ export function useDirectMediaUrl(clipId: string | null | undefined, download = 
   const [state, setState] = useState<{ id: string | null; url: string | null }>({ id: null, url: null });
   const url = state.id === (clipId ?? null) ? state.url : null;
 
-  const load = useCallback(async (id: string) => {
-    try {
-      const next = await getDirectMediaUrl(id, download);
-      setState({ id, url: next });
-    } catch {
-      // Leave url null; the caller falls back to the proxied path.
-      setState({ id, url: null });
-    }
-  }, [download]);
-
   useEffect(() => {
     if (!clipId) return;
     if (state.id === clipId && state.url) return;
-    const timer = window.setTimeout(() => void load(clipId), 0);
-    return () => window.clearTimeout(timer);
-  }, [clipId, state.id, state.url, load]);
+    let active = true;
+    void (async () => {
+      try {
+        const next = await getDirectMediaUrl(clipId, download);
+        if (active) setState({ id: clipId, url: next });
+      } catch {
+        const fallback = apiPath(`/download/${encodeURIComponent(clipId)}${download ? "?download=1" : ""}`);
+        if (active) setState({ id: clipId, url: fallback });
+      }
+    })();
+    return () => { active = false; };
+  }, [clipId, state.id, state.url, download]);
 
   return url;
 }

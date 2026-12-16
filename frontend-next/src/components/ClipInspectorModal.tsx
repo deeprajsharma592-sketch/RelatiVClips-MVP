@@ -16,7 +16,7 @@ import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
 import { cleanClipTitle, clipPostCopy, clipSearchHashtags, formatPostDescription } from "@/lib/clipPostCopy";
 import { createScheduledPost } from "@/lib/socials";
-import { useDirectMediaUrl } from "@/lib/directMedia";
+import { getDirectMediaUrl, invalidateDirectMediaUrl, useDirectMediaUrl } from "@/lib/directMedia";
 import { sendClipFeedback } from "@/lib/feedback";
 import DislikeFeedbackPopup, { type DislikeFeedbackData } from "./DislikeFeedbackPopup";
 
@@ -108,6 +108,10 @@ export default function ClipInspectorModal({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(60);
+  const [videoLoading, setVideoLoading] = useState(true);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
+  const retriedTicketRef = useRef(false);
 
   // YouTube Scheduler state
   const [scheduleDate, setScheduleDate] = useState(() => {
@@ -124,8 +128,9 @@ export default function ClipInspectorModal({
   const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
-  // Called before any early return so hook order stays stable.
-  const directUrl = useDirectMediaUrl(clip?.clip_id ?? null);
+  // Skip fetching a ticket when the clip already carries a direct HTTPS URL.
+  const hasDirectHttpDownload = Boolean(clip?.download_url && clip.download_url.startsWith("http"));
+  const directUrl = useDirectMediaUrl(isOpen && !hasDirectHttpDownload ? (clip?.clip_id ?? null) : null);
 
   useEffect(() => {
     if (clip) {
@@ -137,6 +142,10 @@ export default function ClipInspectorModal({
       setShowScheduler(false);
       setCurrentTime(0);
       setDuration(clip.duration_s || 60);
+      setVideoLoading(true);
+      setVideoError(null);
+      setOverrideUrl(null);
+      retriedTicketRef.current = false;
       setLiked(null);
       setShowDislikePopup(false);
     }
@@ -160,17 +169,45 @@ export default function ClipInspectorModal({
   const trendGrade = score >= 85 ? "A-" : "B";
 
   // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
-  const videoUrl = directUrl
+  // Avoid firing a slow proxy request before a direct ticket resolves when clip_id is present.
+  const videoUrl = overrideUrl
+    ? overrideUrl
+    : hasDirectHttpDownload && clip.download_url
+    ? clip.download_url
+    : directUrl
     ? directUrl
-    : clip.download_url
-    ? clip.download_url.startsWith("http")
-      ? clip.download_url
-      : apiPath(clip.download_url)
     : clip.file_path && clip.file_path.startsWith("http")
     ? clip.file_path
-    : clip.clip_id
-    ? apiPath(`/download/${clip.clip_id}`)
+    : clip.download_url && !clip.clip_id
+    ? apiPath(clip.download_url)
     : undefined;
+
+  const handleRetryVideo = async () => {
+    setVideoError(null);
+    setVideoLoading(true);
+    if (clip.clip_id) {
+      invalidateDirectMediaUrl(clip.clip_id, false);
+      try {
+        const fresh = await getDirectMediaUrl(clip.clip_id, false);
+        setOverrideUrl(fresh);
+        return;
+      } catch {
+        setOverrideUrl(apiPath(`/download/${clip.clip_id}`));
+        return;
+      }
+    }
+    videoRef.current?.load();
+  };
+
+  const handleVideoError = () => {
+    if (clip.clip_id && !retriedTicketRef.current) {
+      retriedTicketRef.current = true;
+      void handleRetryVideo();
+      return;
+    }
+    setVideoLoading(false);
+    setVideoError("Could not load this video.");
+  };
 
   const posterUrl = clip.thumbnail_url
     ? clip.thumbnail_url.startsWith("http")
@@ -391,7 +428,15 @@ export default function ClipInspectorModal({
                   controls
                   playsInline
                   autoPlay={false}
-                  preload="metadata"
+                  preload="auto"
+                  onLoadStart={() => {
+                    setVideoLoading(true);
+                    setVideoError(null);
+                  }}
+                  onWaiting={() => setVideoLoading(true)}
+                  onCanPlay={() => setVideoLoading(false)}
+                  onLoadedData={() => setVideoLoading(false)}
+                  onError={handleVideoError}
                   onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                   onLoadedMetadata={(e) => {
                     if (e.currentTarget.duration && !isNaN(e.currentTarget.duration)) {
@@ -399,6 +444,25 @@ export default function ClipInspectorModal({
                     }
                   }}
                 />
+
+                {videoLoading && !videoError && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
+                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                  </div>
+                )}
+
+                {videoError && (
+                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/80 px-4 text-center">
+                    <p className="text-xs font-medium text-white/90">{videoError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void handleRetryVideo()}
+                      className="rounded-md bg-white px-3 py-1.5 text-[11px] font-semibold text-[#141519] hover:bg-white/90 cursor-pointer"
+                    >
+                      Retry video
+                    </button>
+                  </div>
+                )}
 
                 {/* Dynamic timestamp pill matching screenshot (e.g. 00:21 01:13) */}
                 <div className="absolute bottom-2.5 right-2.5 z-10 pointer-events-none">

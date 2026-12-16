@@ -40,6 +40,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     cleanedPath = cleanedPath.slice("api/v1/".length);
   }
 
+  const isMediaRoute = /^(?:download|thumbnail|source-thumbnail)\/[^/]+$/i.test(cleanedPath);
   const download = /^download\/[^/]+$/i.test(cleanedPath) &&
     req.nextUrl.searchParams.has("download");
   const legacyDownload = /^clips\/[^/]+$/i.test(cleanedPath);
@@ -183,12 +184,31 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
       body,
       signal: ac.signal,
       cache: "no-store",
+      // Forward media 307 redirects straight to the browser so MP4/thumbnail bytes
+      // stream directly from Cloudflare R2 instead of tunneling through Vercel.
+      redirect: isMediaRoute ? "manual" : "follow",
       // Disable keep-alive to avoid hanging sockets
       keepalive: false,
     });
 
     clearTimeout(timeoutId);
     const latency = Date.now() - startTime;
+
+    if (isMediaRoute && upstream.status >= 300 && upstream.status < 400) {
+      const location = upstream.headers.get("location");
+      if (location) {
+        const redirectHeaders = new Headers({
+          location,
+          "x-proxied-by": "vercel-edge-relativclips",
+          "x-proxy-latency-ms": String(latency),
+          "cache-control": "private, no-store",
+        });
+        return withSupabaseCookies(new NextResponse(null, {
+          status: upstream.status,
+          headers: redirectHeaders,
+        }));
+      }
+    }
 
     // Stream the response back
     const responseHeaders = new Headers();

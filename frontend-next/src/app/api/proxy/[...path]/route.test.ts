@@ -133,4 +133,27 @@ describe("/api/proxy Supabase auth error resilience", () => {
     expect(body.detail).toContain("download session");
     expect(upstreamFetch).not.toHaveBeenCalled();
   });
+
+  it("passes media 307 redirects straight to the browser instead of tunneling bytes through Vercel", async () => {
+    mockGetSession.mockResolvedValue({
+      data: { session: { access_token: "token-123", expires_at: 9999999999 } },
+    });
+    const upstreamFetch = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 307,
+        headers: { location: "https://r2.example.test/clips/c1.mp4?sig=abc" },
+      }),
+    );
+    vi.stubGlobal("fetch", upstreamFetch);
+
+    const req = new NextRequest("https://www.relativclips.com/api/proxy/download/c1", {
+      method: "GET",
+    });
+
+    const res = await GET(req, { params: Promise.resolve({ path: ["download", "c1"] }) });
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("https://r2.example.test/clips/c1.mp4?sig=abc");
+    const [, init] = upstreamFetch.mock.calls[0] as [string, RequestInit];
+    expect(init.redirect).toBe("manual");
+  });
 });
