@@ -1,6 +1,5 @@
 "use client";
 
-import LaunchBadge from "./LaunchBadge";
 
 /**
  * HeroNature — Autosend-style hero with Ghibli landscape.
@@ -167,17 +166,6 @@ export default function HeroNature() {
         className="relative z-10 max-w-4xl mx-auto px-6 pt-24 md:pt-32"
         style={{ textAlign: "center" }}
       >
-        {/* Launch badge */}
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="mb-8"
-          style={{ display: "flex", justifyContent: "center" }}
-        >
-          <LaunchBadge />
-        </motion.div>
-
         {/* Headline — Autosend style: serif italic, descriptive */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}

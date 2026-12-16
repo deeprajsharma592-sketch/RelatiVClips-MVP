@@ -1,6 +1,5 @@
 "use client";
 
-import LaunchBadge from "./LaunchBadge";
 
 /**
  * HeroNew — 3D self-explanatory hero section
@@ -612,16 +611,6 @@ export default function HeroNew() {
       >
         {/* ── LEFT: copy + input ─────────────────────────────────────────── */}
         <div>
-          {/* Launch badge */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-            className="mb-8"
-          >
-            <LaunchBadge />
-          </motion.div>
-
           {/* Headline */}
           <div className="mb-8">
             {[
