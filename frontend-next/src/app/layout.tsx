@@ -72,14 +72,15 @@ export const metadata: Metadata = {
   applicationName: "RelatiV",
   authors: [{ name: "80 Galaxy Media" }],
   generator: "Next.js",
+  manifest: "/site.webmanifest",
   icons: {
     icon: [
-      { url: "/relativ-mark-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/relativ-favicon.svg", type: "image/svg+xml", sizes: "any" },
-      { url: "/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/relativ-mark-192.png?v=20261216", sizes: "192x192", type: "image/png" },
+      { url: "/relativ-favicon.svg?v=20261216", type: "image/svg+xml", sizes: "any" },
+      { url: "/favicon-32.png?v=20261216", sizes: "32x32", type: "image/png" },
     ],
     apple: [
-      { url: "/apple-icon.png", sizes: "180x180", type: "image/png" },
+      { url: "/apple-icon.png?v=20261216", sizes: "180x180", type: "image/png" },
     ],
   },
 };

@@ -1,9 +1,22 @@
 import type { Metadata } from "next";
 import { PRODUCT_DESCRIPTION } from "@/lib/product-facts";
 
+const HOME_DESCRIPTION =
+  "RelatiV turns long videos and podcasts into ready-to-post vertical clips with captions, taste-aware moment selection, and one-click exports.";
+
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
-  openGraph: { url: "/", title: "RelatiV — AI Clips Shaped by Your Taste", description: PRODUCT_DESCRIPTION },
+  description: HOME_DESCRIPTION,
+  openGraph: {
+    url: "/",
+    title: "RelatiV — AI Clips Shaped by Your Taste",
+    description: HOME_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "RelatiV — AI Clips Shaped by Your Taste",
+    description: HOME_DESCRIPTION,
+  },
 };
 
 import HeroStudio from "@/components/HeroStudio";
