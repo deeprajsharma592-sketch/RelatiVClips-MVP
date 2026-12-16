@@ -338,58 +338,22 @@ class YouTubeSurgicalFunnel:
         return timestamps
 
     def _stage_strike(self, timestamps: list) -> list:
+        from ..pipeline.ingestion import surgical_segment_download
+
         segments = []
         self.downloaded_segments = []
 
         for i, ts in enumerate(timestamps):
             self.log(f"  Downloading segment {i+1}/{len(timestamps)}: {ts['start']}s - {ts['end']}s")
 
-            video_path = TEMP_DIR / f"{self.task_id}_segment_{i+1}.mp4"
-
-            out_template = str(Path(video_path).parent / f"{Path(video_path).stem}.%(ext)s")
-            ytdlp_cmd = [
-                YTDLP_PATH,
-                "--download-sections", f"*{ts['start']}-{ts['end']}",
-                "--force-keyframes-at-cuts",
-                "-f", "bv*[height<=2160]+ba/bv*+ba/b[height<=2160]/best",
-                "--merge-output-format", "mp4",
-                "-o", out_template,
-                "--no-warnings",
-                "--no-check-certificates",
-                self.url
-            ]
-
-            if COOKIES_PATH and COOKIES_PATH.exists():
-                ytdlp_cmd.extend(["--cookies", str(COOKIES_PATH)])
-
-            player_clients = ["web", "ios", "android"]
-            success = False
-
-            for client in player_clients:
-                try:
-                    test_cmd = ytdlp_cmd + ["--extractor-args", f"youtube:player_client={client}"]
-                    result = subprocess.run(test_cmd, capture_output=True, text=True, timeout=180)
-
-                    if result.returncode == 0 and video_path.exists():
-                        seg_data = {
-                            "path": str(video_path),
-                            "start": ts["start"],
-                            "end": ts["end"],
-                            "copy": ts.get("copy", {}),
-                            "reason": ts.get("reason", "")
-                        }
-                        segments.append(seg_data)
-                        self.downloaded_segments.append(seg_data)
-                        success = True
-                        break
-                    elif "403" in result.stderr:
-                        self.log(f"  403 with {client}, trying next...")
-                        continue
-                except Exception as e:
-                    continue
-
-            if not success:
+            result = surgical_segment_download(self.url, ts["start"], ts["end"], self.task_id, i + 1, self.log)
+            if not result["success"]:
                 self.log(f"  Warning: Segment {i+1} download failed")
+                continue
+            segment = {"path": result["video_path"], "start": ts["start"], "end": ts["end"],
+                       "copy": ts.get("copy", {}), "reason": ts.get("reason", "")}
+            segments.append(segment)
+            self.downloaded_segments.append(segment)
 
         return segments
 
