@@ -34,6 +34,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const publicRoutes: MetadataRoute.Sitemap = staticPaths.map((path) => ({
     url: `${baseUrl}${path}`,
+    ...(path === "" || path === "/blog" ? { lastModified: new Date(posts[0].date) } : {}),
     changeFrequency: "weekly" as const,
     priority: path === "" ? 1.0 : path === "/plans" || path === "/creators" || path === "/clippers" ? 0.9 : 0.7,
   }));

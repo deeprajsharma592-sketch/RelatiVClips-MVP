@@ -1,5 +1,7 @@
 "use client";
 
+import LaunchBadge from "./LaunchBadge";
+
 /**
  * HeroNew — 3D self-explanatory hero section
  *
@@ -617,26 +619,7 @@ export default function HeroNew() {
             transition={{ duration: 0.45 }}
             className="mb-8"
           >
-            <span
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium"
-              style={{
-                background: "rgba(16,185,129,0.1)",
-                border: "1px solid rgba(16,185,129,0.25)",
-                color: "#10B981",
-              }}
-            >
-              <span className="relative flex h-1.5 w-1.5">
-                <span
-                  className="absolute inline-flex h-full w-full rounded-full opacity-75 animate-ping"
-                  style={{ background: "#10B981" }}
-                />
-                <span
-                  className="relative inline-flex rounded-full h-1.5 w-1.5"
-                  style={{ background: "#10B981" }}
-                />
-              </span>
-              RelatiV 2.0 · start free
-            </span>
+            <LaunchBadge />
           </motion.div>
 
           {/* Headline */}

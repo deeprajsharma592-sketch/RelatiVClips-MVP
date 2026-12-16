@@ -46,13 +46,13 @@ export default function BlogIndex() {
         </header>
         <Link className={styles.feature} href={"/blog/" + featured.slug}>
           <div className={styles.podcast}>
-            <Image src={featured.cover} alt="A podcast microphone and waveform leading to a vertical video on a phone" fill priority sizes="(max-width: 800px) 95vw, 800px" />
+            <Image src={featured.cover} alt="" fill priority sizes="(max-width: 800px) 95vw, 800px" />
           </div>
           <div className={styles.intro}>
-            <div className={styles.tag}>Featured guide</div>
+            <div className={styles.tag}>{featured.tag}</div>
             <h2>{featured.title}</h2>
             <p>{featured.dek}</p>
-            <span className={styles.action}>Read the walkthrough <ArrowUpRight size={18} /></span>
+            <span className={styles.action}>Read the post <ArrowUpRight size={18} /></span>
           </div>
         </Link>
         <section className={styles.library}>

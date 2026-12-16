@@ -1,5 +1,7 @@
 "use client";
 
+import LaunchBadge from "./LaunchBadge";
+
 /**
  * HeroNature — Autosend-style hero with Ghibli landscape.
  * Light mode: cream bg + Ghibli landscape + mountain silhouettes at bottom.
@@ -173,26 +175,7 @@ export default function HeroNature() {
           className="mb-8"
           style={{ display: "flex", justifyContent: "center" }}
         >
-          <span
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-mono font-medium"
-            style={{
-              background: "rgba(59,130,246,0.08)",
-              border: "1px solid rgba(59,130,246,0.18)",
-              color: "#3B82F6",
-            }}
-          >
-            <span className="relative flex h-1.5 w-1.5">
-              <span
-                className="absolute inline-flex h-full w-full rounded-full opacity-75 animate-ping"
-                style={{ background: "#3B82F6" }}
-              />
-              <span
-                className="relative inline-flex rounded-full h-1.5 w-1.5"
-                style={{ background: "#3B82F6" }}
-              />
-            </span>
-            v2.0 · Start free
-          </span>
+          <LaunchBadge />
         </motion.div>
 
         {/* Headline — Autosend style: serif italic, descriptive */}

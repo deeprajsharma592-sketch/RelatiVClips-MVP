@@ -322,3 +322,5 @@ enabled. Healthy overflow may use OVERFLOW_PREMIUM_DELAY_SECONDS=0 with the
 existing resource guards. The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS
 (default 45, launch 300). Preserve the budget ledger and retirement timer.
 See docs/WAIT-TIME-OPTIMIZATION.md and docs/JARVIS-RENDER.md.
+
+The live homepage uses HeroStudio. Keep its shared LaunchBadge and the two alternate heroes linked to /blog/relativ-2-0-launch during Open Beta.

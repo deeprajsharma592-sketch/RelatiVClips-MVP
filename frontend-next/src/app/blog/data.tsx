@@ -17,6 +17,16 @@ const team = { name: "RelatiV team", handle: "@relativclips" };
 
 export const posts: BlogPost[] = [
   {
+    slug: "relativ-2-0-launch",
+    date: "2026-12-16",
+    readTime: "1 min",
+    tag: "Product news",
+    title: "RelatiV 2.0 is in Open Beta",
+    dek: "Start watching your first clip while the rest render. Here’s how to try it and what to expect from a two-clip project.",
+    cover: "/blog/relativ-2-0-launch.webp",
+    author: team,
+  },
+  {
     slug: "podcast-to-youtube-shorts",
     date: "2026-12-15",
     readTime: "2 min",
@@ -63,6 +73,19 @@ export const posts: BlogPost[] = [
 
 export const postBodies: Record<string, React.ReactNode> = {
   ...personalizationBodies,
+  "relativ-2-0-launch": (
+    <>
+      <p>Today we’re opening RelatiV 2.0 to creators. Paste a YouTube link or upload a video you have permission to use. Ask for two clips and you can start reviewing the first one as soon as it’s ready.</p>
+      <h2>What to try first</h2>
+      <p>Pick an interview where the guest tells a story. When the first preview appears, listen to the opening line. Can you tell who the guest is talking about? Check the captions for names and numbers, then watch the ending to see whether the answer lands. You can find the finished clips in Clip Vault.</p>
+      <h2>How long does it take?</h2>
+      <p>In one launch-day test on the same YouTube video, the first clip was ready in 5 minutes 3 seconds on Free and 6 minutes 38 seconds on Premium. Both clips finished in 5 minutes 52 seconds on Free and 7 minutes 45 seconds on Premium.</p>
+      <p>That’s one example. Download speed, transcription, framing and queue length all affect timing. Premium can take longer when it needs extra rendering passes.</p>
+      <h2>What’s still in beta?</h2>
+      <p>Some YouTube links fail to download. If that happens, try uploading the original file. A video with few complete stories may return fewer clips than requested. Please review every cut before publishing.</p>
+      <p><Link href="/dashboard">Try your first project</Link> or <Link href="/contact">tell us where a cut went wrong</Link>. A timestamp helps us find the exact moment.</p>
+    </>
+  ),
   "podcast-to-youtube-shorts": (
     <>
       <p>To turn a podcast into a YouTube Short, choose one exchange that makes sense to a new viewer. Start at the first sentence that names the problem, keep the answer and its evidence, then cut before the host changes topics. Reframe vertically and check the captions on a phone.</p>
