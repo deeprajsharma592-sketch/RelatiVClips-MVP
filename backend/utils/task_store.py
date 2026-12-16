@@ -38,7 +38,8 @@ def clip_count_status(task: dict, completed: int) -> dict:
     if partial:
         message = f"{completed} of {requested} requested clips ready."
         if selected is not None and selected < requested:
-            message += f" Only {selected} distinct complete stories passed selection; no filler was added."
+            noun = "story" if selected == 1 else "stories"
+            message += f" Only {selected} distinct complete {noun} passed selection; no filler was added."
         if selected is not None and completed < selected:
             message += f" {selected - completed} selected clip(s) could not be rendered."
     return {"clips_requested": requested, "clips_selected": selected,

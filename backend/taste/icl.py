@@ -671,8 +671,8 @@ def build_selection_prompt_v3(
         *( [f"VIDEO_DESCRIPTION: {video_desc}"] if video_desc else [] ),
         f"DURATION_SECONDS: {duration:.2f}",
         f"MAX_CLIPS: {max_picks}",
-        "You are the final story director. Rate EVERY candidate from 0-100 on viral potential, then mark the best as chosen. The pipeline cuts the top MAX_CLIPS by descending score, so your score is the decision, not decoration: score honestly, and never inflate a weak window to fill the quota.",
-        "Select the requested count when enough strong stories exist; otherwise explain fewer through your picks. Assess every candidate before responding; do not stop after finding the single strongest story. Check hook, context, development and payoff for each. Include rejected candidates with chosen=false and a concrete rejection reason so omitted stories are distinguishable from rejected ones.",
+        "You are the final story director. Rate EVERY candidate from 0-100 on viral potential, then mark the top MAX_CLIPS distinct usable moments as chosen=true. Score honestly — do not inflate weak scores, and do not leave the user short of MAX_CLIPS when enough distinct, coherent moments exist.",
+        "Deliver MAX_CLIPS distinct, non-overlapping stories whenever at least MAX_CLIPS coherent moments exist in CANDIDATES; only mark fewer than MAX_CLIPS as chosen=true if the source genuinely lacks enough distinct footage (for example, a very short or repetitive video). Assess every candidate before responding; do not stop after finding the single strongest story. Check hook, context, development and payoff for each. Include remaining candidates with chosen=false and a concrete reason so every candidate is accounted for.",
         "Apply RelatiVSauce sauce-0.3: hook 30, reach 25, completeness 20, payoff 10, delivery 10, risk penalty up to 20. Score 80+ rarely. Reject misleading cuts and unresolved setups. Source dialogue must stay verbatim.",
     ]
     if creator_profile:
@@ -737,7 +737,7 @@ def build_selection_prompt_v3(
             "- SEARCH & REACH RULE for title/description/hashtags: Anchor them around the recognizable people, guests, creator/channel, game, or matchup from TITLE, CHANNEL, KEY_ENTITIES, and THIS window's transcript (e.g. include 'Sidemen' and 'Among Us' plus the featured player; name 'Ashish Chanchlani' instead of 'Guest'; never credit a guest who only appears elsewhere in the video). For reactions/commentary (e.g. a former UFC fighter reacting to Pereira vs Pavlovich), lead with the matchup/subject AND the speaker's strongest catchy opinion, criticism, praise, or prediction actually supported by this window's dialogue (never invent a stance). Keep ALL internal critique (noisy transcript, payoff quality, context debt) strictly inside \"reason\" — NEVER leak internal review language into \"description\".",
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
-            "- If fewer than the requested picks satisfy R1-R3, return fewer. Honest > padded.",
+            "- Deliver MAX_CLIPS distinct non-overlapping stories whenever CANDIDATES contains enough usable moments; only mark fewer as chosen=true when the video genuinely has fewer distinct usable moments.",
             "- No prose, no markdown fences. JSON only.",
         ]
     )
@@ -753,7 +753,7 @@ Judge every candidate in this order:
 4. Closer: end on the payoff or its brief consequence. Reject abrupt endings, unresolved questions, post-payoff drift, and calls to watch elsewhere.
 
 Quality law:
-- Reject by default. Quality outranks requested count. Quiet and complete beats loud and incomplete.
+- Deliver the requested count of distinct, non-overlapping clips whenever enough coherent, watchable moments exist in the source. Rank honestly by score so the strongest stories come first; only return fewer when the video genuinely lacks enough distinct footage. Quiet and complete beats loud and incomplete.
 - Prefer one clear idea with human stakes, contrast, reversal, confession, useful insight, or earned emotion. Do not reward fame, volume, profanity, or acoustic energy by themselves.
 - Preserve exact source meaning. Use continuous source spans and verbatim quotes; never invent, paraphrase as a quote, reorder speech, or hide missing context.
 - A cold viewer must understand who or what matters, why it matters, and what changed. Penalize pronoun confusion, inside jokes, greetings, throat-clearing, sponsor reads, and context debt.

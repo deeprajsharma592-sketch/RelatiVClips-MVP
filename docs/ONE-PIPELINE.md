@@ -149,9 +149,11 @@ Keep both standalone downloader scripts identical.
 If fewer distinct stories pass than requested, keep the passing stories and
 try nearby transcript boundaries once for each failed selection. Check chosen
 stories, including repairs, before considering reserves. An explicitly scored
-reserve must meet the RelatiVSauce cutoff of 65/100. Legacy unscored reserves
-retain the existing story checks. Keep rejection notes internal and use the
-checked transcript for a missing reserve headline.
+reserve requires at least 45/100 for checked promotion, with a sentence-snapped
+best-effort fallback (>= 40/100) only when still short of the requested count
+so conversational openers do not silently starve multi-clip requests. Legacy
+unscored reserves retain the existing story checks. Keep rejection notes internal
+and use the checked transcript for a missing reserve headline.
 
 The worker considers up to three
 extra units within 15 seconds on either side, prioritizes the shortest valid

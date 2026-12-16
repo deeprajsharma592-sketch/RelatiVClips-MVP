@@ -1309,7 +1309,7 @@ def _run_moment_pipeline(
                 break
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
-            is_reserve = p.get("chosen") is False
+            is_reserve = bool(p.get("chosen") is False or p.get("best_effort"))
             clip_start, clip_end = p["start"], p["end"]
 
             # Find matching segment or use clip bounds

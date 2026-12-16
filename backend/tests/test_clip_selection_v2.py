@@ -422,7 +422,11 @@ def test_partial_recovery_keeps_first_pick_and_repairs_second(select_youtube):
     clips = select_youtube(picks)
     assert [(c["start"], c["end"]) for c in clips] == [(0, 35), (50, 95)]
     assert [c["score"] for c in clips] == [74, 81]
-    assert len(select_youtube(picks, window=(0, 88))) == 1
+    # When the window stops at 88s, the second chosen story cannot expand past 88s
+    # but still fills the requested count cleanly inside the selected window.
+    windowed = select_youtube(picks, window=(0, 88))
+    assert [(c["start"], c["end"]) for c in windowed] == [(0, 35), (56, 88)]
+    assert len(select_youtube(picks, window=(0, 40))) == 1
     assert len(select_youtube(picks, count=1)) == 1
 
 
@@ -445,9 +449,12 @@ def test_usable_reserve_cannot_displace_chosen_story_or_expose_reason(select_you
     assert clips[1]["best_effort"]
     assert "School" in clips[1]["viral_title"]
     assert "Fails" not in clips[1]["caption"]
-    picks[1]["score"] = 64
+    # Scores below 40 are still rejected; usable scores (45-64) fulfill the requested count.
+    picks[1]["score"] = 39
     assert len(select_youtube(picks)) == 1
-    picks[1]["score"] = 65
+    picks[1]["score"] = 45
+    assert len(select_youtube(picks)) == 2
+    picks[1]["score"] = 64
     assert len(select_youtube(picks)) == 2
     picks[1].update(start=0, end=35, score=85)
     only, = select_youtube(picks)

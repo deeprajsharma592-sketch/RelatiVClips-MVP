@@ -3,31 +3,65 @@
 from .. import segmentation
 from .dedup_rank import calculate_overlap_ratio, dedup_and_rank_candidates
 from .length_policy import apply_length_policy
+from .refinement import snap_to_narrative_units, trim_dead_air
 from ..pipeline.source_window import constrain_pick
 from ..utils.config import CLIP_DURATION_HARD_MAX
 
+# Minimum calibrated score (0-100) for a director-rejected reserve pick.
+# Prompt scale defines 50-59 as usable and 60-69 as solid; 45 allows usable
+# moments to fulfill the requested clip count while still rejecting weak junk.
+MIN_RESERVE_SCORE = 45.0
+MIN_FALLBACK_SCORE = 40.0
 
-def _eligible(pick):
+
+def _eligible(pick, *, min_reserve_score: float = MIN_RESERVE_SCORE):
     if pick.get("chosen") is False:
-        # A rejected story must meet the same 65/100 RelatiVSauce cutoff
-        # before promotion. Legacy responses may have no calibrated score.
+        # Legacy responses may have no calibrated score.
         score = pick.get("score")
-        return score is None or 65 <= float(score) <= 100
+        return score is None or min_reserve_score <= float(score) <= 100
     return pick.get("verified") or float(pick.get("confidence", 0)) >= 0.35
 
 
+def _snap_fallback_candidate(pick, units, *, window, duration, max_duration):
+    """Snap an assessed candidate to whole sentence units without dangling-pronoun rejection."""
+    lower, upper = window or (0.0, duration or float("inf"))
+    limit = min(CLIP_DURATION_HARD_MAX, max_duration or CLIP_DURATION_HARD_MAX)
+    raw_start = float(pick.get("start", 0.0))
+    raw_end = float(pick.get("end", 0.0))
+    if raw_end <= raw_start:
+        return None
+    snapped_s, snapped_e, inc_units = snap_to_narrative_units(raw_start, raw_end, units)
+    snapped_s, snapped_e = trim_dead_air(snapped_s, snapped_e, inc_units)
+    bounds = constrain_pick(snapped_s, snapped_e, window)
+    if not bounds:
+        return None
+    start, end = bounds
+    if not lower <= start < end <= upper:
+        return None
+    proposal = {
+        **pick,
+        "start": round(start, 2),
+        "end": round(end, 2),
+        "snapped_text": " ".join(u.text for u in inc_units).strip() or pick.get("snapped_text", ""),
+        "best_effort": True,
+    }
+    candidate, _ = apply_length_policy(proposal, max_duration_s=limit)
+    return candidate
+
+
 def select_checked_stories(picks, units, *, target, window, duration, max_duration, report):
-    """Keep passing stories, repair missing ones locally, then consider reserves."""
+    """Keep passing stories, repair missing ones locally, then fill up to target from usable candidates."""
     selected = []
 
     def add_distinct(candidate):
         bounds = constrain_pick(candidate["start"], candidate["end"], window)
         if not bounds:
-            return
+            return False
         bounded = {**candidate, "start": bounds[0], "end": bounds[1]}
         if any(calculate_overlap_ratio(bounded, prev) > 0.20 for prev in selected):
-            return
+            return False
         selected.append(bounded)
+        return True
 
     eligible = [p for p in picks if _eligible(p)]
     if len(eligible) < len(picks):
@@ -72,7 +106,35 @@ def select_checked_stories(picks, units, *, target, window, duration, max_durati
                     break
             report(f"Boundary recovery: {len(selected) - before} additional stories passed recheck")
             if len(selected) == target:
+                return selected
+
+    # Tier 3: if we still haven't met the user's requested clip count (e.g.
+    # conversational clips tripped strict dangling-pronoun/ending heuristics),
+    # fill remaining slots from the highest-scoring distinct assessed candidates
+    # snapped cleanly to sentence boundaries, while still blocking < 40 junk.
+    if len(selected) < target:
+        fallback_pool = [
+            p for p in picks
+            if _eligible(p, min_reserve_score=MIN_FALLBACK_SCORE)
+        ]
+        fallback_pool.sort(
+            key=lambda p: (
+                p.get("chosen") is False,
+                -float(p.get("score", p.get("final_score", 0.0)) or 0.0),
+            )
+        )
+        added = 0
+        for pick in fallback_pool:
+            if len(selected) >= target:
                 break
+            snapped = _snap_fallback_candidate(
+                pick, units, window=window, duration=duration, max_duration=max_duration,
+            )
+            if snapped and add_distinct(snapped):
+                added += 1
+        if added:
+            report(f"Best-effort boundary fallback filled {added} remaining requested clip(s)")
+
     return selected
 
 

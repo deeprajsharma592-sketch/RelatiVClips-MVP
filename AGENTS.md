@@ -190,8 +190,9 @@ Notes:
 - **YouTube clip count:** The dashboard sends 1–4 clips. For multi-clip requests, keep adjacent stories separate during ranking. Overlap and quality checks still apply.
   If the count falls short, try nearby transcript boundaries once per failed story
   without another model call. Check chosen stories before reserves. Scored reserves
-  require at least 65/100. Keep rejection notes out of public copy and repairs
-  inside the source window and copyright budget. See docs/ONE-PIPELINE.md.
+  require at least 45/100 (with a 40/100 sentence-snapped best-effort fallback when
+  still short of the requested count). Keep rejection notes out of public copy and
+  repairs inside the source window and copyright budget. See docs/ONE-PIPELINE.md.
 - **LOQ downloads:** The free worker uses the isolated yt-dlp and EJS pair in
   `.runtime/ytdlp-20261212` with Node 22. See `docs/AZURE-CANDIDATE-E2E-STATUS.md`.
   Keep both standalone downloader scripts identical. Prefer HD over codec, probe
