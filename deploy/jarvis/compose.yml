@@ -5,6 +5,7 @@ services:
       JL_RENDER_ENABLED: "1"
       JL_POOL_LOQ: "${JL_POOL_LOQ:-0}"
       JL_CONTROL_DIR: /control
+      JL_GPU_WAIT_SECONDS: "180"
       JL_FALLBACK_RENDER_HOST: "${JL_FALLBACK_RENDER_HOST:-relativ-gpu-fallback}"
     volumes:
       - /srv/relativ/jarvis/control:/control

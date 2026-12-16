@@ -10,8 +10,8 @@ dedicated paused VM. The worker sends each segment and caption metadata via SSH,
 then validates the response framing, runs the existing critic and publishes to R2.
 The durable child retains its lock through publication. After 45 observed idle
 seconds the controller requests pause. A new lease cancels the countdown.
-Transport errors use local rendering. Each clip waits up to 60 seconds for the
-ready flag, plus SSH retries and rendering. No VM is created by this code.
+Transport errors use local rendering. Each clip waits up to 180 seconds
+(`JL_GPU_WAIT_SECONDS`) for the ready flag, plus SSH retries and rendering. No VM is created by this code.
 
 ## Before enabling
 
