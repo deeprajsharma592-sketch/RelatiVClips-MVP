@@ -73,6 +73,7 @@ export default function StudioHero({
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [uploadLanguage, setUploadLanguage] = useState<"en" | "hi" | "hinglish">("en");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [duration, setDuration] = useState<number>();
   const [from, setFrom] = useState("");
@@ -188,7 +189,7 @@ export default function StudioHero({
     try {
       const { filePath, fileName } = await uploadVideoFile(uploadFile);
       setUploadStatus("Starting AI virality pipeline...");
-      const init = await submitLocalVideo(filePath, fileName, hasRange ? { start, end } : undefined);
+      const init = await submitLocalVideo(filePath, fileName, hasRange ? { start, end } : undefined, uploadLanguage);
       selectedFile.current = null;
       setUploadFile(null);
       if (onStartProcess) {
@@ -247,6 +248,15 @@ export default function StudioHero({
                 <label>End
                   <input className="mt-1 block w-28 rounded border border-black/15 p-2 tabular-nums"
                     value={to} onChange={e => setTo(e.target.value)} placeholder="h:mm:ss" disabled={!!uploadStatus} />
+                </label>
+                <label>Caption and title language
+                  <select className="mt-1 block rounded border border-black/15 bg-white p-2"
+                    disabled={!!uploadStatus} value={uploadLanguage}
+                    onChange={event => setUploadLanguage(event.target.value as typeof uploadLanguage)}>
+                    <option value="en">English</option>
+                    <option value="hi">Hindi (हिन्दी)</option>
+                    <option value="hinglish">Hinglish (Roman Hindi)</option>
+                  </select>
                 </label>
                 <button className="rounded bg-accent px-5 py-2 font-semibold text-white disabled:opacity-50"
                   disabled={!valid || !!uploadStatus || isGenerating}>Get clips</button>

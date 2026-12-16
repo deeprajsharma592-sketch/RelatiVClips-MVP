@@ -71,9 +71,10 @@ def _cacheable_render_settings(
     # These values are the dashboard's default studio presentation and do not
     # represent a custom render variant.
     return all(
-        key in {"colorway", "position_mode"}
+        key in {"colorway", "position_mode", "language"}
         and (key != "colorway" or value == "yellow")
         and (key != "position_mode" or value == "auto")
+        and (key != "language" or value in (None, "", "en"))
         for key, value in overrides.items()
     )
 
@@ -1753,24 +1754,6 @@ def _run_moment_pipeline(
                 clip["video_source_end"] = float(clip.get("source_end", clip.get("end", 0))) + SURGICAL_BUFFER_SECONDS
             if check_rights:
                 report = prepare(clip, source_for_renderer, float(_vsrc), metadata, creative_options)
-            # Contract 2.3 — build the bridge payload BEFORE render. This used to
-            # run only after the render loop, so renderer.py's Hyperframes gate
-            # always read an empty clip["edit_engine"] and fell through to the
-            # legacy framing engine on every production run.
-            edit_payload = _build_edit_engine_payload(clip, info or {}, task_id, i + 1)
-            if edit_payload:
-                clip["edit_engine"] = edit_payload
-                _bridge(
-                    "render",
-                    f"  clip {i+1}: Hyperframes payload ready — "
-                    f"{len(edit_payload['transcript']['words'])} words "
-                    f"({edit_payload.get('word_timing_source')})",
-                )
-            else:
-                _bridge(
-                    "render",
-                    f"  clip {i+1}: no Hyperframes payload — clip has no usable word timings",
-                )
             # Pass absolute start/end to render_clip — it computes rel_start/rel_end internally.
             # Only set video_source_start so render_clip knows where the file actually starts.
             render_clip = {**clip, **story_metadata(clip)}
@@ -1791,15 +1774,50 @@ def _run_moment_pipeline(
             source_lang = (info.get("language") or (info.get("transcript") or {}).get("language") or "").strip().lower()
             if source_lang and not render_clip.get("language"):
                 render_clip["language"] = source_lang
-            # Proofread caption words on the orchestrating worker (which holds
-            # LLM API keys) before remote GPU render hosts receive render_clip.
-            try:
-                from ..captioning.proofread import proofread_clip_captions
-                proofread_fixes = proofread_clip_captions(render_clip)
-                if proofread_fixes > 0:
-                    _bridge("render", f"  clip {i+1}: proofread {proofread_fixes} caption word(s) using video context")
-            except Exception:
-                pass
+            from ..captioning.sync import _explicit_caption_language
+            from ..captioning.output_language import contains_urdu_script, localize_clip, needs_localization
+            target = _explicit_caption_language(render_clip)
+            if not target and contains_urdu_script(render_clip):
+                target = "en"
+            if target and needs_localization(render_clip, target, source_language=source_lang):
+                localize_clip(render_clip, target, source_for_renderer, task_id, i + 1)
+                for key in (
+                    "viral_title", "title", "caption_title", "description", "caption",
+                    "suggested_caption", "hashtags", "transcript", "language",
+                    "words", "caption_words", "caption_words_relative", "_captions_localized",
+                ):
+                    if key in render_clip:
+                        clip[key] = render_clip[key]
+            else:
+                # Already clean in the target language (or legacy omitted English source).
+                if target:
+                    render_clip["language"] = target
+                    clip["language"] = target
+                try:
+                    from ..captioning.proofread import proofread_clip_captions
+                    proofread_clip_captions(render_clip)
+                    if "transcript" in render_clip:
+                        clip["transcript"] = render_clip["transcript"]
+                except Exception:
+                    pass
+            # Contract 2.3 — build the bridge payload BEFORE render. This used to
+            # run only after the render loop, so renderer.py's Hyperframes gate
+            # always read an empty clip["edit_engine"] and fell through to the
+            # legacy framing engine on every production run.
+            edit_payload = _build_edit_engine_payload(clip, info or {}, task_id, i + 1)
+            if edit_payload:
+                clip["edit_engine"] = render_clip["edit_engine"] = edit_payload
+                _bridge(
+                    "render",
+                    f"  clip {i+1}: Hyperframes payload ready — "
+                    f"{len(edit_payload['transcript']['words'])} words "
+                    f"({edit_payload.get('word_timing_source')})",
+                )
+            else:
+                _bridge(
+                    "render",
+                    f"  clip {i+1}: no Hyperframes payload — clip has no usable word timings",
+                )
             from ..pipeline.critic import run_critic_loop
             out = timed("render")(run_critic_loop)(
                 video_path=source_for_renderer,
@@ -1998,6 +2016,9 @@ def _run_moment_pipeline(
         reasons = [clip_failure_reasons.get(idx, "unknown") for idx in range(len(final_clips))]
         reason_summary = ", ".join(f"clip {idx + 1}={r}" for idx, r in enumerate(reasons))
         _bridge("render", f"Zero playable clips produced ({reason_summary})")
+        if any("CaptionLanguageError" in reason for reason in reasons):
+            from ..captioning.output_language import CaptionLanguageError
+            raise CaptionLanguageError()
         if reasons and all(r == "download_unavailable" for r in reasons):
             raise RuntimeError(
                 f"Video segment download unavailable ({reason_summary})."
@@ -2133,10 +2154,13 @@ async def run_youtube_pipeline_async(
                 if requested_clip_count is not None or cached_duration > 0
                 else None
             )
+            from ..captioning.output_language import contains_urdu_script, needs_localization
             clips = deduplicate_preserving_order(cached.get("clips", []))
             if cached_target is None or len(clips) < cached_target:
                 cached = None
             elif resolved_editing is True and not all(c.get("hyperframes_rendered") for c in clips):
+                cached = None
+            elif any(contains_urdu_script(c) or needs_localization(c, "en", source_language=c.get("language") or "en") for c in clips):
                 cached = None
             else:
                 clips = _stamp_clip_editing_flag(clips[:cached_target])
@@ -2235,7 +2259,8 @@ async def run_youtube_pipeline_async(
             )
             # Save to Database Cache (Supabase PostgreSQL + local file backup)
             # Universal cache key (canonical video_id) so all formats share the entry.
-            if cacheable_settings and clips and clips[0].get("file_path"):
+            from ..captioning.output_language import contains_urdu_script
+            if cacheable_settings and clips and clips[0].get("file_path") and not contains_urdu_script(clips):
                 try:
                     from ..caching.service import save_cached_video
                     from ..database.session import async_session, _DB_AVAILABLE
@@ -2435,6 +2460,10 @@ async def process_youtube_url(
     caption_font = normalize_caption_preset(request.get("caption_font"))
     raw_caption_style = request.get("caption_style") if isinstance(request.get("caption_style"), dict) else None
     caption_style = raw_caption_style or {"preset": caption_font, "overrides": {}}
+    from ..captioning.output_language import TARGETS
+    overrides = caption_style.get("overrides") or {}
+    if not isinstance(overrides, dict) or not isinstance(overrides.get("language", "en"), str) or overrides.get("language", "en") not in TARGETS:
+        raise HTTPException(422, "Choose English, Hindi or Hinglish for captions.")
     is_remake = bool(request.get("is_remake", False))
     raw_enable_editing = request.get("enable_editing")
     if raw_enable_editing is None:

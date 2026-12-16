@@ -204,7 +204,8 @@ export async function submitYouTubeUrl(
       ...(options?.copyrightCheck ? { copyright_check: true } : {}),
       ...(options?.clipCount ? { clip_count: options.clipCount } : {}),
       ...(options?.isRemake ? { is_remake: true } : {}),
-      ...(options?.captionStyle ? { caption_style: options.captionStyle, caption_font: options.captionStyle.preset } : {}),
+      caption_style: options?.captionStyle ?? { overrides: { language: "en" } },
+      caption_font: options?.captionStyle?.preset,
       ...(options?.tailBufferSeconds !== undefined ? { tail_buffer_seconds: options.tailBufferSeconds } : {}),
       ...(options?.thumbnailOutroSeconds !== undefined ? { thumbnail_outro_seconds: options.thumbnailOutroSeconds } : {}),
     }),
@@ -358,11 +359,11 @@ export async function uploadVideoFile(
   });
 }
 
-export async function submitLocalVideo(filePath: string, fileName?: string, range?: { start: number; end: number }): Promise<ProcessInitResponse> {
+export async function submitLocalVideo(filePath: string, fileName?: string, range?: { start: number; end: number }, captionLanguage: "en" | "hi" | "hinglish" = "en"): Promise<ProcessInitResponse> {
   const res = await fetch(apiPath("/api/v1/process/local"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file_path: filePath, file_name: fileName, start_sec: range?.start, end_sec: range?.end }),
+    body: JSON.stringify({ file_path: filePath, file_name: fileName, caption_language: captionLanguage, start_sec: range?.start, end_sec: range?.end }),
   });
 
   if (!res.ok) {

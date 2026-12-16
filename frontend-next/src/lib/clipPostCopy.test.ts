@@ -52,3 +52,8 @@ it("builds searchable hashtags and formatted auto-upload descriptions without du
   };
   expect(formatPostDescription(withTags)).toBe("Use room tone #RoomTone for smooth cuts.\n\n#AudioEditing");
 });
+
+it("keeps the selected Hindi title in Devanagari", () => {
+  const title = "आज की पार्टी का सच";
+  expect(cleanClipTitle({ viral_title: title, caption: "" })).toBe(title);
+});

@@ -611,6 +611,7 @@ def run_new_pipeline(
     precomputed_transcript: Optional[Dict] = None,
     on_clip=None,
     source_window=None,
+    caption_language=None,
 ) -> Dict:
     """Run the 9-stage pipeline. Returns a result dict.
 
@@ -869,6 +870,15 @@ def run_new_pipeline(
     # input; for now it just verifies the audio path is reachable.
     rendered_clips: List[Dict] = []
     if 8 in run_set and final_clips:
+        from ..captioning.output_language import contains_urdu_script, localize_clip, needs_localization
+        for index, clip in enumerate(final_clips, 1):
+            effective_lang = caption_language or ("en" if contains_urdu_script(clip) else None)
+            if effective_lang:
+                style = dict(clip.get("style") or {})
+                style["overrides"] = {**(style.get("overrides") or {}), "language": effective_lang}
+                clip["style"] = style
+                if needs_localization(clip, effective_lang):
+                    localize_clip(clip, effective_lang, source, task_id, index)
         rendered_clips = _run_stage_8_render(
             final_clips, source, video_meta.get("video_id") or "local",
             task_id, progress, **({"on_clip": on_clip} if on_clip else {}),

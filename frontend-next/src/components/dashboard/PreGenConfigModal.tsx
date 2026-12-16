@@ -129,7 +129,7 @@ export default function PreGenConfigModal({
   const [copyrightCheck, setCopyrightCheck] = useState(false);
   const [clipCount, setClipCount] = useState<number>(2);
   const [captionPreset, setCaptionPreset] = useState<CaptionStyleValue["preset"]>("impact");
-  const [captionLanguage, setCaptionLanguage] = useState<"auto" | "en" | "hi" | "hinglish" | "ur">("auto");
+  const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish">("en");
   const [captionPosition, setCaptionPosition] = useState<"auto" | "lower" | "middle" | "upper">("auto");
   const [colorway, setColorway] = useState<string>("yellow");
 
@@ -167,7 +167,7 @@ export default function PreGenConfigModal({
       overrides: {
         colorway,
         position_mode: captionPosition,
-        ...(captionLanguage === "auto" ? {} : { language: captionLanguage }),
+        language: captionLanguage,
       },
     };
 
@@ -330,24 +330,10 @@ export default function PreGenConfigModal({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                    Caption Language
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setCaptionLanguage("auto")}
-                    aria-pressed={captionLanguage === "auto"}
-                    className={`rounded-full border px-2 py-1 text-[10px] font-semibold transition ${
-                      captionLanguage === "auto"
-                        ? "border-[#2546D8] bg-[#2546D8]/10 text-[#2546D8]"
-                        : "border-[#141519]/15 text-[#666E7D] hover:border-[#141519]/30"
-                    }`}
-                  >
-                    Auto-detect
-                  </button>
-                </div>
+              <fieldset className="space-y-2">
+                <legend className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
+                  Caption language
+                </legend>
                 <div className="grid grid-cols-3 gap-2">
                   {CAPTION_LANGUAGE_CARDS.map((lang) => {
                     const isSelected = captionLanguage === lang.value;
@@ -383,21 +369,8 @@ export default function PreGenConfigModal({
                     );
                   })}
                 </div>
-                <div className="flex items-center justify-between gap-3 text-[10px] leading-snug text-[#666E7D]">
-                  <span>Auto follows the audio language. Hinglish writes Hindi audio in Roman letters instead of translating to English.</span>
-                  <button
-                    type="button"
-                    onClick={() => setCaptionLanguage("ur")}
-                    className={`shrink-0 rounded-full border px-2 py-1 font-semibold transition ${
-                      captionLanguage === "ur"
-                        ? "border-[#2546D8] text-[#2546D8]"
-                        : "border-[#141519]/15 text-[#666E7D] hover:border-[#141519]/30"
-                    }`}
-                  >
-                    Urdu
-                  </button>
-                </div>
-              </div>
+                <p className="text-xs text-[#666E7D]">Applies to captions, titles and descriptions. Audio stays original.</p>
+              </fieldset>
 
               {/* 3. Captions: Position Dropdown & Accent Color Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
