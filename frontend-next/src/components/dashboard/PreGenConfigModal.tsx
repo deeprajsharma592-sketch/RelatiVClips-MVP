@@ -7,7 +7,6 @@ import SourceSelection from "./SourceSelection";
 import type { SourceRange } from "@/lib/sourceRange";
 import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
-import { YoutubeIcon } from "./SocialAccountsView";
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -137,7 +136,6 @@ export default function PreGenConfigModal({
   const enableEditing = SHOW_AI_POLISH && polishSelected;
   const [includeThumbnailOutro, setIncludeThumbnailOutro] = useState<boolean>(true);
   const [includeNaturalTail, setIncludeNaturalTail] = useState<boolean>(true);
-  const [prepareYouTubeUpload, setPrepareYouTubeUpload] = useState<boolean>(false);
 
   const [assets, setAssets] = useState<Asset[]>([]);
   const [uploading, setUploading] = useState("");
@@ -547,36 +545,6 @@ export default function PreGenConfigModal({
                   </button>
                 </div>
 
-                {/* YouTube upload toggle */}
-                <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#141519]">
-                      <YoutubeIcon className="size-4 shrink-0 text-red-600" />
-                      <span>Upload to YouTube</span>
-                    </div>
-                    <p className="mt-1 text-[11px] leading-snug text-[#666E7D]">
-                      {prepareYouTubeUpload
-                        ? "Clips will be ready to review and confirm for YouTube upload once finished."
-                        : "Toggle on to prepare generated clips for YouTube upload after preview."}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Upload to YouTube"
-                    aria-checked={prepareYouTubeUpload}
-                    onClick={() => setPrepareYouTubeUpload(!prepareYouTubeUpload)}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      prepareYouTubeUpload ? "bg-emerald-600" : "bg-[#D6D0C2]"
-                    }`}
-                  >
-                    <div
-                      className={`w-5 h-5 rounded-full bg-white shadow-md transition-transform transform ${
-                        prepareYouTubeUpload ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>
               </div>
             </div>
 
