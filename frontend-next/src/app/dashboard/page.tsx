@@ -75,6 +75,7 @@ import {
 import VaultSourceLink from "@/components/dashboard/VaultSourceLink";
 import { clipSourceLinks } from "@/lib/vaultSource";
 import { extractYouTubeVideoId, getYouTubeThumbnail } from "@/lib/youtube";
+import { activeJobStorageKey } from "@/lib/accountStorage";
 import type { Clip } from "@/types";
 import styles from "./dashboard.module.css";
 
@@ -194,12 +195,14 @@ function DashboardContent() {
   const [currentStepName, setCurrentStepName] = useState<string>("Analyzing video stream...");
   const [elapsedSec, setElapsedSec] = useState(0);
   const owner = user?.id;
-  const homeKey = `relativ:home-batch:${owner}`;
+  const homeKey = owner ? `relativ:home-batch:${owner}` : null;
+  const activeJobKey = activeJobStorageKey(owner);
   const [homeBatch, setHomeBatch] = useState<HomeBatch | null>(null);
   const [showSamples, setShowSamples] = useState(false);
   const clearHome = React.useCallback(() => {
     setHomeBatch(null);
     setShowSamples(false);
+    if (!homeKey) return;
     try { localStorage.setItem(homeKey, "null"); } catch { /* Storage unavailable */ }
   }, [homeKey]);
 
@@ -244,32 +247,40 @@ function DashboardContent() {
   }, [paymentSucceeded, refreshUser]);
 
   // Keep only a user-scoped clip ID across provider redirects.
-  const draftKey = `relativ:publish-clip:${user?.id}`;
-  const returningFromConnect = Boolean(user?.id && searchParams.get("connected"));
+  const draftKey = owner ? `relativ:publish-clip:${owner}` : null;
+  const returningFromConnect = Boolean(owner && searchParams.get("connected"));
   useEffect(() => {
+    if (!owner) {
+      setProjects([]);
+      setHomeBatch(null);
+      setShowSamples(false);
+      return;
+    }
     let active = true;
-    const stored = getStoredProjects();
+    const stored = getStoredProjects(owner);
     setProjects(stored);
     const restore = () => {
       let raw = null;
-      try { raw = localStorage.getItem(homeKey); } catch { /* Storage unavailable */ }
+      if (homeKey) {
+        try { raw = localStorage.getItem(homeKey); } catch { /* Storage unavailable */ }
+      }
       setHomeBatch(restoreHomeBatch(raw, stored, Date.now()));
       setShowSamples(raw === null);
     };
     restore();
     const onStorage = (event: StorageEvent) => {
-      if (event.key === homeKey) {
-        setProjects(getStoredProjects());
+      if (homeKey && event.key === homeKey) {
+        setProjects(getStoredProjects(owner));
         restore();
       }
     };
     window.addEventListener("storage", onStorage);
-    void syncVaultProjects().then(async (synced) => {
+    void syncVaultProjects(owner).then(async (synced) => {
       if (!active) return;
       setProjects(synced);
-      const id = returningFromConnect && sessionStorage.getItem(draftKey);
+      const id = returningFromConnect && draftKey && sessionStorage.getItem(draftKey);
       const clip = id && synced.flatMap(project => project.clips || []).find(item => item.clip_id === id);
-      if (id && clip) {
+      if (id && clip && draftKey) {
         sessionStorage.removeItem(draftKey);
         setSchedulingClip({
           ...clipPostCopy(clip),
@@ -278,16 +289,16 @@ function DashboardContent() {
         });
         setActiveTab("calendar");
       }
-      const updated = await resolveYouTubeVideoTitles();
-      if (active && updated) setProjects(getStoredProjects());
+      const updated = await resolveYouTubeVideoTitles(owner);
+      if (active && updated) setProjects(getStoredProjects(owner));
     });
     return () => {
       active = false;
       window.removeEventListener("storage", onStorage);
     };
-  }, [draftKey, returningFromConnect, homeKey]);
+  }, [owner, draftKey, returningFromConnect, homeKey]);
 
-  const refreshProjects = () => setProjects(getStoredProjects());
+  const refreshProjects = () => setProjects(getStoredProjects(owner));
 
   // Re-attach to any active backend job when returning to Home without a URL/taskId.
   useEffect(() => {
@@ -301,13 +312,13 @@ function DashboardContent() {
         return;
       }
       try {
-        window.localStorage.removeItem("relativ:active-job");
+        if (activeJobKey) window.localStorage.removeItem(activeJobKey);
       } catch {}
     })();
     return () => {
       cancelled = true;
     };
-  }, [activeTab, isGenerating, taskIdParam, urlParam, router]);
+  }, [activeTab, activeJobKey, isGenerating, taskIdParam, urlParam, router]);
 
   // Handle incoming taskId or url from VideoIntake redirect
   useEffect(() => {
@@ -318,7 +329,7 @@ function DashboardContent() {
     let restoredTaskId = taskIdParam || undefined;
     let savedJob: { selectionKey?: string; taskId?: string; url?: string | null; aspectRatio?: string; sourceThumbnailUrl?: string | null; clipCount?: number; savedAt?: number } | null = null;
     try {
-      savedJob = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null");
+      savedJob = activeJobKey ? JSON.parse(window.localStorage.getItem(activeJobKey) || "null") : null;
     } catch {
       savedJob = null;
     }
@@ -332,12 +343,12 @@ function DashboardContent() {
       }
     }
 
-    const existing = getStoredProjects().find((project) => restoredTaskId && project.taskId === restoredTaskId);
+    const existing = getStoredProjects(owner).find((project) => restoredTaskId && project.taskId === restoredTaskId);
     if (existing && existing.status === "ready" && existing.clips.length > 0) {
       setActiveProjectId(existing.id);
       try {
-        if (savedJob?.taskId === restoredTaskId) {
-          window.localStorage.removeItem("relativ:active-job");
+        if (activeJobKey && savedJob?.taskId === restoredTaskId) {
+          window.localStorage.removeItem(activeJobKey);
         }
       } catch {}
       setIsGenerating(false);
@@ -367,9 +378,9 @@ function DashboardContent() {
       ? Number(endParam) - Number(startParam) : 0;
     const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag, selectedSeconds);
 
-    const newProj = existing || createNewProject(sourceName, restoredTaskId, folderTaskId);
+    const newProj = existing || createNewProject(sourceName, restoredTaskId, folderTaskId, owner);
     if ((initialThumb && !existing?.sourceThumbnailUrl) || (initialYtId && !existing?.sourceVideoId)) {
-      updateProjectSource(newProj.id, existing?.title || sourceName, initialThumb, initialYtId);
+      updateProjectSource(newProj.id, existing?.title || sourceName, initialThumb, initialYtId, owner);
     }
     if (initialThumb) setProcessingThumbnailUrl(initialThumb);
     setGenerationTotal(requestedCountForEstimate);
@@ -380,13 +391,13 @@ function DashboardContent() {
         .then((res) => (res.ok ? res.json() : null))
         .then((data) => {
           if (data?.title) {
-            updateProjectSource(newProj.id, `Youtube Video : "${data.title.trim()}"`, initialThumb);
-            setProjects(getStoredProjects());
+            updateProjectSource(newProj.id, `Youtube Video : "${data.title.trim()}"`, initialThumb, initialYtId, owner);
+            setProjects(getStoredProjects(owner));
           }
         })
         .catch(() => {});
     }
-    setProjects(getStoredProjects());
+    setProjects(getStoredProjects(owner));
     setActiveProjectId(newProj.id);
     setGenerationSummary(null);
     setGenerationError(null);
@@ -398,25 +409,27 @@ function DashboardContent() {
     let pollInterval: NodeJS.Timeout | null = null;
 
     const startPolling = (tid: string) => {
-      updateProjectTaskId(newProj.id, tid);
+      updateProjectTaskId(newProj.id, tid, owner);
       const persistedThumb =
         getYouTubeThumbnail(urlParam) ||
         existing?.sourceThumbnailUrl ||
         (savedFresh && savedJob?.taskId === tid ? savedJob?.sourceThumbnailUrl || getYouTubeThumbnail(savedJob?.url) : null) ||
         null;
       try {
-        window.localStorage.setItem(
-          "relativ:active-job",
-          JSON.stringify({
-            taskId: tid,
-            url: urlParam || (savedFresh && savedJob?.taskId === tid ? savedJob?.url || null : null),
-            aspectRatio: urlParam ? aspectRatio : savedJob?.aspectRatio,
-            selectionKey: urlParam ? selectionKey : savedJob?.selectionKey,
-            sourceThumbnailUrl: persistedThumb,
-            clipCount: requestedCountForEstimate,
-            savedAt: Date.now(),
-          })
-        );
+        if (activeJobKey) {
+          window.localStorage.setItem(
+            activeJobKey,
+            JSON.stringify({
+              taskId: tid,
+              url: urlParam || (savedFresh && savedJob?.taskId === tid ? savedJob?.url || null : null),
+              aspectRatio: urlParam ? aspectRatio : savedJob?.aspectRatio,
+              selectionKey: urlParam ? selectionKey : savedJob?.selectionKey,
+              sourceThumbnailUrl: persistedThumb,
+              clipCount: requestedCountForEstimate,
+              savedAt: Date.now(),
+            })
+          );
+        }
       } catch {
         // Query-string taskId remains sufficient when storage is unavailable.
       }
@@ -436,16 +449,18 @@ function DashboardContent() {
               // A balance refresh failure must not hide the generation result.
             });
           }
-          updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url);
+          updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url, undefined, owner);
           if (status.source_thumbnail_url) {
             setProcessingThumbnailUrl(status.source_thumbnail_url);
             try {
-              const rawSaved = JSON.parse(window.localStorage.getItem("relativ:active-job") || "null");
-              if (rawSaved && rawSaved.taskId === tid && !rawSaved.sourceThumbnailUrl) {
-                window.localStorage.setItem(
-                  "relativ:active-job",
-                  JSON.stringify({ ...rawSaved, sourceThumbnailUrl: status.source_thumbnail_url })
-                );
+              if (activeJobKey) {
+                const rawSaved = JSON.parse(window.localStorage.getItem(activeJobKey) || "null");
+                if (rawSaved && rawSaved.taskId === tid && !rawSaved.sourceThumbnailUrl) {
+                  window.localStorage.setItem(
+                    activeJobKey,
+                    JSON.stringify({ ...rawSaved, sourceThumbnailUrl: status.source_thumbnail_url })
+                  );
+                }
               }
             } catch {}
           }
@@ -468,14 +483,18 @@ function DashboardContent() {
             setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
             setGenerationProgress(100);
             if (owner) void finishStudioUpload(owner, tid, status.clips.map(c => c.clip_id || ""), setUploadNotice);
-            updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100);
+            updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100, owner);
             const batch = { taskId: tid, expiresAt: Date.now() + HOME_DURATION };
             setHomeBatch(batch);
-            try { localStorage.setItem(homeKey, JSON.stringify(batch)); } catch { /* In-memory selection still works. */ }
-            setProjects(getStoredProjects());
-            window.localStorage.removeItem("relativ:active-job");
+            if (homeKey) {
+              try { localStorage.setItem(homeKey, JSON.stringify(batch)); } catch { /* In-memory selection still works. */ }
+            }
+            setProjects(getStoredProjects(owner));
+            if (activeJobKey) {
+              try { window.localStorage.removeItem(activeJobKey); } catch {}
+            }
             window.setTimeout(() => {
-              void syncVaultProjects().then((synced) => setProjects(synced));
+              void syncVaultProjects(owner).then((synced) => setProjects(synced));
             }, 3000);
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
@@ -484,9 +503,11 @@ function DashboardContent() {
             setGenerationError(status.error || (status.status === "complete"
               ? "No clips were produced. Please retry or try a different video."
               : "Generation could not be completed."));
-            updateProjectStatus(newProj.id, "failed", [], 0);
-            setProjects(getStoredProjects());
-            window.localStorage.removeItem("relativ:active-job");
+            updateProjectStatus(newProj.id, "failed", [], 0, owner);
+            setProjects(getStoredProjects(owner));
+            if (activeJobKey) {
+              try { window.localStorage.removeItem(activeJobKey); } catch {}
+            }
             router.replace("/dashboard");
           } else {
             const raw =
@@ -498,8 +519,8 @@ function DashboardContent() {
             const progress = Math.min(95, Math.max(15, raw));
             setGenerationProgress(progress);
             if (status.clips?.length) {
-              updateProjectStatus(newProj.id, "processing", status.clips, progress);
-              setProjects(getStoredProjects());
+              updateProjectStatus(newProj.id, "processing", status.clips, progress, owner);
+              setProjects(getStoredProjects(owner));
             }
             setGenerationSummary(`${status.clips_ready ?? status.clips?.length ?? 0} of ${status.clips_requested ?? status.clips_total ?? requestedCountForEstimate} requested clips ready`);
             if (status.step_name || status.current_step) {
@@ -516,8 +537,8 @@ function DashboardContent() {
             setGenerationError(
               err instanceof Error ? err.message : "Could not retrieve job status. Please try again."
             );
-            updateProjectStatus(newProj.id, "failed", [], 0);
-            setProjects(getStoredProjects());
+            updateProjectStatus(newProj.id, "failed", [], 0, owner);
+            setProjects(getStoredProjects(owner));
           }
         } finally {
           polling = false;
@@ -569,8 +590,8 @@ function DashboardContent() {
               if (!isMounted) return;
               setIsGenerating(false);
               setGenerationError("Backend did not return a task ID. Check backend logs.");
-              updateProjectStatus(newProj.id, "failed", [], 0);
-              setProjects(getStoredProjects());
+              updateProjectStatus(newProj.id, "failed", [], 0, owner);
+              setProjects(getStoredProjects(owner));
             }, 1000);
           }
         } catch (err: unknown) {
@@ -586,8 +607,8 @@ function DashboardContent() {
           }
           setIsGenerating(false);
           setGenerationError(msg);
-          updateProjectStatus(newProj.id, "failed", [], 0);
-          setProjects(getStoredProjects());
+          updateProjectStatus(newProj.id, "failed", [], 0, owner);
+          setProjects(getStoredProjects(owner));
         }
       })();
     }
@@ -596,7 +617,7 @@ function DashboardContent() {
       isMounted = false;
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [owner, homeKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
+  }, [owner, homeKey, activeJobKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 
   // Elapsed timer only — progress and the ETA come from the
   // backend so the UI never races ahead of the real pipeline.
@@ -983,6 +1004,7 @@ function DashboardContent() {
               </section>
             ) : <>
               <ProjectsView
+                ownerId={owner}
                 projects={folders}
                 sourceLinks={sourceLinks}
                 onSelectProject={(projectId) => {
@@ -1047,14 +1069,14 @@ function DashboardContent() {
               onOpenSocials={(clip) => {
                 if (clip) {
                   setSchedulingClip({ ...clip, thumb: clip.thumb || "", compose: true });
-                  sessionStorage.setItem(draftKey, clip.id);
-                } else {
+                  if (draftKey) sessionStorage.setItem(draftKey, clip.id);
+                } else if (draftKey) {
                   sessionStorage.removeItem(draftKey);
                 }
                 setActiveTab("socials");
               }}
               pendingClip={schedulingClip}
-              onPlacementDone={() => { setSchedulingClip(null); sessionStorage.removeItem(draftKey); }}
+              onPlacementDone={() => { setSchedulingClip(null); if (draftKey) sessionStorage.removeItem(draftKey); }}
               onClipCopyUpdated={(clipId, copy) => {
                 setProjects((prev) => {
                   const next = prev.map((proj) => {
@@ -1072,7 +1094,7 @@ function DashboardContent() {
                           : c
                       ),
                     };
-                    saveProject(updated);
+                    saveProject(updated, owner);
                     return updated;
                   });
                   return next;
@@ -1120,7 +1142,7 @@ function DashboardContent() {
         index={inspectedClip?.index || 0}
         isOpen={!!inspectedClip}
         onClose={() => setInspectedClip(null)}
-        onClaimSaved={() => { void syncVaultProjects().then(setProjects); }}
+        onClaimSaved={() => { void syncVaultProjects(owner).then(setProjects); }}
         onRequestDownload={(c) => handleRequestDownload(c)}
         onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
       />

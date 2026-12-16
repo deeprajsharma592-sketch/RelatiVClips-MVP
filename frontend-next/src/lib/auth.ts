@@ -4,6 +4,7 @@ import { getSupabaseBrowserClient } from "./supabase/client";
 
 import { GOOGLE_AUTH_NEXT_COOKIE, safeAuthDestination } from "./auth-destination";
 import { pendingReferral } from "./referrals";
+import { clearUserClientStorage, reconcileClientStorageForUser } from "./accountStorage";
 
 export type UserRole = "creator" | "brand" | "clipper";
 
@@ -182,6 +183,7 @@ export async function login(payload: { email: string; password: string }): Promi
   if (error) throw new Error(error.message);
   if (!data.user) throw new Error("Supabase did not return a signed-in user.");
 
+  reconcileClientStorageForUser(data.user.id);
   const cached = readCachedVerifiedUserState(data.user.id);
   let user = toAppUser(data.user, cached);
   try {
@@ -229,6 +231,9 @@ export async function signup(payload: {
   });
   if (error) throw new Error(error.message);
   if (!data.user) throw new Error("Could not create your account. Please try again.");
+  if (data.session) {
+    reconcileClientStorageForUser(data.user.id);
+  }
   return { user: toAppUser(data.user), needsEmailVerification: !data.session };
 }
 
@@ -272,6 +277,7 @@ export async function resendSignupVerification(email: string) {
 
 export async function logout(): Promise<void> {
   clearCachedVerifiedUserState();
+  clearUserClientStorage();
   // Clear the server-issued session too (admin passkey / recovery sessions are
   // HttpOnly cookies that Supabase sign-out cannot remove).
   try {
@@ -300,6 +306,7 @@ export async function me(): Promise<AuthResponse | null> {
   }
   if (!data.user) return null;
 
+  reconcileClientStorageForUser(data.user.id);
   const cached = readCachedVerifiedUserState(data.user.id);
   let user = toAppUser(data.user, cached);
   try {

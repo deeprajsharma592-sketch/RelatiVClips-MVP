@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { me as getCurrentUser, logout as signOut, type User } from "@/lib/auth";
+import { clearUserClientStorage, reconcileClientStorageForUser } from "@/lib/accountStorage";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { claimPendingReferral } from "@/lib/referrals";
 
@@ -33,6 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await getCurrentUser();
       const nextUser = response?.user || null;
+      if (nextUser?.id) {
+        reconcileClientStorageForUser(nextUser.id);
+      }
       if (nextUser?.is_verified && !nextUser.profile_pending && !nextUser.balance_offline) {
         void claimPendingReferral().catch(() => undefined);
       }
@@ -81,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       const { data } = supabase.auth.onAuthStateChange((event) => {
         if (event === "SIGNED_OUT") {
+          clearUserClientStorage();
           setUser(null);
           setLoading(false);
           return;

@@ -16,6 +16,8 @@ import {
   Terminal,
 } from "lucide-react";
 import { submitYouTubeUrl } from "@/lib/api";
+import { activeJobStorageKey } from "@/lib/accountStorage";
+import { useAuth } from "@/lib/AuthContext";
 import { getDashDashboardUrl } from "@/lib/domain";
 
 interface SickLoadingTransitionProps {
@@ -110,6 +112,11 @@ export default function SickLoadingTransition({
   onComplete,
   autoRedirect = true,
 }: SickLoadingTransitionProps) {
+  const { user } = useAuth();
+  const activeJobKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeJobKeyRef.current = activeJobStorageKey(user?.id);
+  }, [user?.id]);
   const [progress, setProgress] = useState(4);
   const [currentStageIndex, setCurrentStageIndex] = useState(0);
   const [activeLogs, setActiveLogs] = useState<TelemetryLog[]>([]);
@@ -144,10 +151,13 @@ export default function SickLoadingTransition({
         if (res.taskId) {
           setTaskId(res.taskId);
           try {
-            window.localStorage.setItem(
-              "relativ:active-job",
-              JSON.stringify({ taskId: res.taskId, url, savedAt: Date.now() })
-            );
+            const key = activeJobKeyRef.current;
+            if (key) {
+              window.localStorage.setItem(
+                key,
+                JSON.stringify({ taskId: res.taskId, url, savedAt: Date.now() })
+              );
+            }
           } catch {
             // URL query handoff remains the fallback when storage is blocked.
           }

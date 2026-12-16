@@ -57,6 +57,16 @@ export function writePreferenceQueue(queue: PreferenceSignal[]): void {
   }
 }
 
+export function clearPreferenceQueue(): void {
+  memoryQueue = [];
+  if (!hasStorage()) return;
+  try {
+    window.localStorage.removeItem(QUEUE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export function appendPreference(
   queue: PreferenceSignal[],
   signal: PreferenceSignal,

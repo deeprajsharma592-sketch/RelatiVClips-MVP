@@ -101,6 +101,7 @@ function getYouTubeThumbnail(url: string): string | null {
 function ProcessInner() {
   const router = useRouter();
   const params = useSearchParams();
+  const { user } = useAuth();
 
   const initialUrl = params.get("url") || "";
   const initialTaskId = params.get("taskId") || params.get("task_id") || "";
@@ -599,7 +600,7 @@ function ProcessInner() {
         clip={copyFormatClip}
         runId={copyFormatClip?.task_id || activeTaskId || copyFormatClip?.clip_id}
         onOpenStudio={(targetClip) => {
-          const existing = getStoredProjects().some((project) =>
+          const existing = getStoredProjects(user?.id).some((project) =>
             (project.clips || []).some((item) => item.clip_id === targetClip.clip_id),
           );
           if (!existing) {
@@ -613,7 +614,7 @@ function ProcessInner() {
               progress: 100,
               taskId: activeTaskId || targetClip.task_id,
               clips: clips.length > 0 ? clips : [targetClip],
-            });
+            }, user?.id);
           }
           router.push(`/editor/${encodeURIComponent(targetClip.clip_id)}`);
         }}

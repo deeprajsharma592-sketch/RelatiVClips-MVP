@@ -8,7 +8,7 @@ import { folderSourceUrl } from "@/lib/vaultSource";
 import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
 import { checkProcessingStatus } from "@/lib/api";
 
-interface Props { sourceLinks: ReadonlyMap<string, string>; projects: StoredProject[]; onSelectProject: (id: string) => void; onRefresh: () => void; onNewClip: () => void }
+interface Props { ownerId?: string; sourceLinks: ReadonlyMap<string, string>; projects: StoredProject[]; onSelectProject: (id: string) => void; onRefresh: () => void; onNewClip: () => void }
 
 function ProjectThumbnail({ project }: { project: StoredProject }) {
   const { taskId, sourceThumbnailUrl, clips } = project;
@@ -42,7 +42,7 @@ function ProjectThumbnail({ project }: { project: StoredProject }) {
   );
 }
 
-export default function ProjectsView({ projects, sourceLinks, onSelectProject, onRefresh, onNewClip }: Props) {
+export default function ProjectsView({ ownerId, projects, sourceLinks, onSelectProject, onRefresh, onNewClip }: Props) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"all" | "ready" | "processing">("all");
   const visible = useMemo(() => projects.filter((project) => {
@@ -52,7 +52,7 @@ export default function ProjectsView({ projects, sourceLinks, onSelectProject, o
 
   const remove = (event: React.MouseEvent, id: string) => {
     event.stopPropagation();
-    if (window.confirm("Delete this project and remove it from this device?")) { deleteProject(id); onRefresh(); }
+    if (window.confirm("Delete this project and remove it from this device?")) { deleteProject(id, ownerId); onRefresh(); }
   };
 
   return (

@@ -24,8 +24,21 @@ export interface StoredProject {
   clips: Clip[];
 }
 
-const STORAGE_KEY = "relativ_studio_projects_v2";
+const LEGACY_STORAGE_KEY = "relativ_studio_projects_v2";
+const STORAGE_KEY_PREFIX = "relativ_studio_projects_v3:";
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+
+function storageKeyForOwner(ownerId?: string | null): string | null {
+  const clean = typeof ownerId === "string" ? ownerId.trim() : "";
+  return clean ? `${STORAGE_KEY_PREFIX}${clean}` : null;
+}
+
+export function purgeLegacyUnscopedProjects(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {}
+}
 
 function isHttpUrl(value: unknown): value is string {
   return typeof value === "string" && /^https?:\/\//i.test(value.trim());
@@ -102,10 +115,12 @@ export function formatProjectTitle(title?: string): string {
   return clean;
 }
 
-export function getStoredProjects(): StoredProject[] {
+export function getStoredProjects(ownerId?: string | null): StoredProject[] {
   if (typeof window === "undefined") return [];
+  const storageKey = storageKeyForOwner(ownerId);
+  if (!storageKey) return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const list = JSON.parse(raw);
     if (!Array.isArray(list)) return [];
@@ -164,7 +179,7 @@ export function getStoredProjects(): StoredProject[] {
     }
     const unique = [...byTaskId.values(), ...withoutTaskId].sort((a, b) => b.createdAt - a.createdAt);
     if (unique.length !== list.length || valid.length !== list.length) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(unique));
+      localStorage.setItem(storageKey, JSON.stringify(unique));
     }
     return unique;
   } catch (e) {
@@ -173,8 +188,10 @@ export function getStoredProjects(): StoredProject[] {
   }
 }
 
-export function saveProject(project: StoredProject): void {
+export function saveProject(project: StoredProject, ownerId?: string | null): void {
   if (typeof window === "undefined" || !project) return;
+  const storageKey = storageKeyForOwner(ownerId);
+  if (!storageKey) return;
   try {
     const normalizedClips = Array.isArray(project.clips)
       ? project.clips.map((c) => normalizeVaultClip(c as Record<string, any>))
@@ -186,13 +203,18 @@ export function saveProject(project: StoredProject): void {
       createdAt: project.createdAt || Date.now(),
       expiresAt: project.expiresAt || Date.now() + RETENTION_MS,
     };
-    const existing = getStoredProjects().filter((p) => p.id !== safeProject.id);
+    const existing = getStoredProjects(ownerId).filter((p) => p.id !== safeProject.id);
     existing.unshift(safeProject);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+    localStorage.setItem(storageKey, JSON.stringify(existing));
   } catch {}
 }
 
-export function createNewProject(title: string, taskId?: string, folderTaskId?: string): StoredProject {
+export function createNewProject(
+  title: string,
+  taskId?: string,
+  folderTaskId?: string,
+  ownerId?: string | null,
+): StoredProject {
   const now = Date.now();
   const project: StoredProject = {
     id: "proj-" + Math.random().toString(36).substring(2, 9),
@@ -205,14 +227,14 @@ export function createNewProject(title: string, taskId?: string, folderTaskId?: 
     folderTaskId,
     clips: [],
   };
-  saveProject(project);
+  saveProject(project, ownerId);
   return project;
 }
 
-export function updateProjectTaskId(id: string, taskId: string): void {
+export function updateProjectTaskId(id: string, taskId: string, ownerId?: string | null): void {
   if (typeof window === "undefined" || !id || !taskId) return;
-  const project = getStoredProjects().find((item) => item.id === id);
-  if (project) saveProject({ ...project, taskId });
+  const project = getStoredProjects(ownerId).find((item) => item.id === id);
+  if (project) saveProject({ ...project, taskId }, ownerId);
 }
 
 export function updateProjectSource(
@@ -220,27 +242,32 @@ export function updateProjectSource(
   sourceName?: string | null,
   sourceThumbnailUrl?: string | null,
   sourceVideoId?: string | null,
+  ownerId?: string | null,
 ): void {
   if (typeof window === "undefined" || !id) return;
-  const project = getStoredProjects().find((item) => item.id === id);
+  const project = getStoredProjects(ownerId).find((item) => item.id === id);
   if (!project) return;
-  saveProject({
-    ...project,
-    title: sourceName?.trim() || project.title,
-    sourceThumbnailUrl: sourceThumbnailUrl || project.sourceThumbnailUrl,
-    sourceVideoId: sourceVideoId || project.sourceVideoId,
-  });
+  saveProject(
+    {
+      ...project,
+      title: sourceName?.trim() || project.title,
+      sourceThumbnailUrl: sourceThumbnailUrl || project.sourceThumbnailUrl,
+      sourceVideoId: sourceVideoId || project.sourceVideoId,
+    },
+    ownerId,
+  );
 }
 
 export function updateProjectStatus(
   id: string,
   status: "processing" | "ready" | "failed",
   clips: Clip[] = [],
-  progress = 100
+  progress = 100,
+  ownerId?: string | null,
 ): void {
   if (typeof window === "undefined" || !id) return;
   try {
-    const list = getStoredProjects();
+    const list = getStoredProjects(ownerId);
     const target = list.find((p) => p.id === id);
     if (target) {
       target.status = status;
@@ -248,25 +275,42 @@ export function updateProjectStatus(
       target.clips = Array.isArray(clips)
         ? clips.map((c) => normalizeVaultClip(c as Record<string, any>))
         : [];
-      saveProject(target);
+      saveProject(target, ownerId);
     }
   } catch {}
 }
 
-export function deleteProject(id: string): void {
+export function deleteProject(id: string, ownerId?: string | null): void {
   if (typeof window === "undefined" || !id) return;
+  const storageKey = storageKeyForOwner(ownerId);
+  if (!storageKey) return;
   try {
-    const projects = getStoredProjects();
+    const projects = getStoredProjects(ownerId);
     const taskId = projects.find(p => p.id === id)?.taskId;
     const list = projects.filter(p => p.id !== id && (!taskId || p.folderTaskId !== taskId));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    localStorage.setItem(storageKey, JSON.stringify(list));
   } catch {}
 }
 
-export function clearAllStoredProjects(): void {
+export function clearAllStoredProjects(ownerId?: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    const scoped = storageKeyForOwner(ownerId);
+    if (scoped) {
+      localStorage.removeItem(scoped);
+      return;
+    }
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(STORAGE_KEY_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
   } catch {}
 }
 
@@ -282,10 +326,12 @@ export function getRemainingTimeFormatted(expiresAt: number): string {
   return `${Math.max(1, hours)}h`;
 }
 
-export async function resolveYouTubeVideoTitles(): Promise<boolean> {
+export async function resolveYouTubeVideoTitles(ownerId?: string | null): Promise<boolean> {
   if (typeof window === "undefined") return false;
+  const storageKey = storageKeyForOwner(ownerId);
+  if (!storageKey) return false;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return false;
     const list = JSON.parse(raw);
     if (!Array.isArray(list)) return false;
@@ -312,7 +358,7 @@ export async function resolveYouTubeVideoTitles(): Promise<boolean> {
       }
     }
     if (updated) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      localStorage.setItem(storageKey, JSON.stringify(list));
     }
     return updated;
   } catch {
@@ -530,17 +576,23 @@ export async function fetchVaultProjects(): Promise<StoredProject[] | null> {
   }
 }
 
-export async function syncVaultProjects(onVaultTasks?: (ids: Set<string>) => void): Promise<StoredProject[]> {
+export async function syncVaultProjects(
+  ownerId?: string | null,
+  onVaultTasks?: (ids: Set<string>) => void,
+): Promise<StoredProject[]> {
   if (typeof window === "undefined") return [];
+  purgeLegacyUnscopedProjects();
+  const storageKey = storageKeyForOwner(ownerId);
+  if (!storageKey) return [];
   const server = await fetchVaultProjects();
   // A generation may finish while the Vault request is in flight.
-  const local = getStoredProjects();
+  const local = getStoredProjects(ownerId);
   if (server === null) return local;
   onVaultTasks?.(new Set(server.flatMap(project => project.taskId ? [project.taskId] : [])));
 
   const merged = mergeVaultProjects(local, server);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+    localStorage.setItem(storageKey, JSON.stringify(merged));
   } catch {}
   return merged;
 }

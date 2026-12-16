@@ -6,10 +6,11 @@ import { AlertCircle, ArrowLeft } from "lucide-react";
 import EditStudio from "@/components/studio/EditStudio";
 import type { Clip } from "@/types";
 import { DEMO_EDITS } from "@/lib/demo-edits";
-import { getStoredProjects } from "@/lib/projectStorage";
+import { useAuth } from "@/lib/AuthContext";
+import { fetchVaultProjects, getStoredProjects, type StoredProject } from "@/lib/projectStorage";
 
-function findClip(clipId: string): Clip | null {
-  for (const project of getStoredProjects()) {
+function findClipInProjects(projects: StoredProject[], clipId: string): Clip | null {
+  for (const project of projects) {
     const match = (project.clips || []).find((clip) => clip.clip_id === clipId);
     if (match) return match;
   }
@@ -20,6 +21,7 @@ export default function EditorPage({ params }: { params: Promise<{ clipId: strin
   const { clipId: rawClipId } = use(params);
   const clipId = decodeURIComponent(rawClipId);
   const demo = DEMO_EDITS[clipId];
+  const { user, loading: authLoading } = useAuth();
   const [clip, setClip] = useState<Clip | null>(null);
   const [ready, setReady] = useState(false);
   const [initialTime, setInitialTime] = useState(0);
@@ -34,9 +36,28 @@ export default function EditorPage({ params }: { params: Promise<{ clipId: strin
       setReady(true);
       return;
     }
-    setClip(findClip(clipId));
-    setReady(true);
-  }, [clipId, demo]);
+    if (authLoading) return;
+    let cancelled = false;
+    const localMatch = findClipInProjects(getStoredProjects(user?.id), clipId);
+    if (localMatch) {
+      setClip(localMatch);
+      setReady(true);
+      return;
+    }
+    if (!user?.id) {
+      setClip(null);
+      setReady(true);
+      return;
+    }
+    void fetchVaultProjects().then((serverProjects) => {
+      if (cancelled) return;
+      setClip(serverProjects ? findClipInProjects(serverProjects, clipId) : null);
+      setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [clipId, demo, authLoading, user?.id]);
 
   const demoClip = useMemo<Clip | null>(() => {
     if (!demo) return null;
