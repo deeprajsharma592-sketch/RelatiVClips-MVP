@@ -130,8 +130,9 @@ def deterministic_qa(clip, rendered=None, *, tried_modes=None) -> Optional[Criti
         )
     )
     necessary_blur = (
-        layout_mode in {"conversation", "fit"}
+        layout_mode in {"conversation", "fit", "context"}
         and status != "fail"
+        and (m10_pct is None or m10_pct < 5.0)
         and any(tok in layout_reason for tok in fit_tokens)
     )
     justified_broll = (

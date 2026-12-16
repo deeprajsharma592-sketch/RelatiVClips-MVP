@@ -369,6 +369,27 @@ def test_critic_escalates_distinct_layouts_for_two_face_and_single_face_clipping
     assert seen_1 == [(None, None), ("portrait", True), ("fit", False)]
 
 
+def test_context_mode_with_zero_unnecessary_fallback_passes_without_retry():
+    qa = {
+        "status": "review",
+        "fallback_pct": 54.23,
+        "faces_detected": 16,
+        "max_simultaneous_faces": 5,
+        "group_frame_pct": 60.0,
+        "has_detected_faces": True,
+        "face_inside_crop_pct": 100.0,
+        "face_clipped_pct": 0.0,
+        "forehead_clipped_pct": 0.0,
+        "M10_unnecessary_fallback_pct": 0.0,
+        "layout_decision": {
+            "mode": "context",
+            "requested_mode": "auto",
+            "reason": "group, no_face, one_face, overlapping_pair, screen_and_hosts",
+        },
+    }
+    assert deterministic_qa({"framing_qa": qa}) is None
+
+
 def test_critic_never_publishes_unresolved_face_clipping_above_five_percent():
     renders = []
 
