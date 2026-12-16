@@ -7,6 +7,8 @@ import json
 import logging
 import os
 from pathlib import Path
+import socket
+import threading
 import time
 
 log = logging.getLogger(__name__)
@@ -50,12 +52,13 @@ class LaunchBudget:
 
 
 class Controller:
-    def __init__(self, root, instances, machine_id, limit, *, can_resume=None, budget=None):
+    def __init__(self, root, instances, machine_id, limit, *, can_resume=None, budget=None, check_ssh=False):
         self.can_resume = can_resume
         self.root = root
         self.instances = instances
         self.machine_id = machine_id
         self.budget = budget
+        self.check_ssh = check_ssh
         self.limit = min(limit, MAX_SECONDS)
         if limit <= 0 or machine_id <= 0:
             raise ValueError("A positive instance ID and runtime allowance are required")
@@ -128,9 +131,9 @@ class Controller:
             try:
                 instance = self.instances.get(self.machine_id)
             except Exception:
-                # Resume can replace the ID before the SDK returns. Recover
-                # after a crash only for this already-owned, uniquely named VM.
-                if started is None or not self.state.get("name"):
+                # Resume can replace the ID before the SDK returns (or while paused).
+                # Recover only for this already-owned, uniquely named L4 VM.
+                if not self.state.get("name"):
                     raise
                 matches = [vm for vm in self.instances.list()
                            if vm.name == self.state["name"] and vm.template == "vm"
@@ -157,7 +160,16 @@ class Controller:
                 self.state["name"] = instance.name
                 self.state["started"] = now
                 self.save()
-                resumed = self.instances.resume(self.machine_id)
+                try:
+                    resumed = self.instances.resume(self.machine_id)
+                except Exception:
+                    # Only clear `started` when we can confirm the VM is still
+                    # Paused; otherwise keep it set so budget accountability
+                    # and replaced-ID recovery remain strict.
+                    if _confirm_paused(self):
+                        self.state["started"] = None
+                        self.save()
+                    raise
                 self.machine_id = resumed.machine_id
                 self.state["current"] = self.machine_id
                 self.save()
@@ -176,17 +188,55 @@ class Controller:
                             tmp = self.root / "gpu.tmp"
                             tmp.write_text(f"Host relativ-gpu\n    HostName {address}\n")
                             tmp.replace(config)
+                            if self.check_ssh and not _port_open(str(address), 22):
+                                self.ready.unlink(missing_ok=True)
+                                return
                         self.ready.touch()
                     return
+                self.ready.unlink(missing_ok=True)
                 if not self.instances.pause(self.machine_id):
                     raise RuntimeError("Pause not confirmed")
                 # The SDK acknowledges the request before the VM necessarily
                 # finishes pausing. Keep ownership until the provider confirms.
                 status = self.instances.get(self.machine_id).status
+            if status != "Running":
+                self.ready.unlink(missing_ok=True)
             if status == "Paused":
                 self.state["spent"] += max(0, now - self.state["started"])
                 self.state["started"] = None
                 self.save()
+
+
+def _port_open(host: str, port: int = 22, timeout: float = 2.0) -> bool:
+    """Verify TCP reachability so workers do not race sshd right after boot."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _confirm_paused(controller: Controller) -> bool:
+    """Return True only when the provider confirms the managed VM stays Paused."""
+    try:
+        if hasattr(controller.instances, "list") and controller.state.get("name"):
+            matches = [
+                vm for vm in controller.instances.list()
+                if vm.name == controller.state["name"] and vm.template == "vm"
+                and vm.gpu_type == "L4" and vm.region == "india-noida-01"
+            ]
+            if len(matches) == 1:
+                if matches[0].machine_id != controller.machine_id:
+                    controller.machine_id = matches[0].machine_id
+                    controller.state["current"] = controller.machine_id
+                return matches[0].status == "Paused"
+    except Exception:
+        pass
+    try:
+        check = controller.instances.get(controller.machine_id)
+        return check.name == controller.state.get("name") and check.status == "Paused"
+    except Exception:
+        return False
 
 
 def main():
@@ -202,16 +252,32 @@ def main():
             return
         controller = Controller(
             root, client.instances, int(os.environ["JL_MACHINE_ID"]),
-            MAX_SECONDS, budget=budget,
+            MAX_SECONDS, budget=budget, check_ssh=True,
         )
         while True:
+            stop_hb = threading.Event()
+
+            def _keep_alive():
+                # Keep heartbeat fresh while synchronous SDK resume/pause polls block.
+                while not stop_hb.wait(3.0):
+                    try:
+                        (root / "heartbeat").touch()
+                    except OSError:
+                        break
+
+            hb_thread = threading.Thread(target=_keep_alive, daemon=True)
             try:
+                hb_thread.start()
                 controller.tick(time.time())
                 (root / "heartbeat").touch()
+                stop_hb.set()
                 time.sleep(1)
             except Exception as exc:
-                log.error("Compute reconciliation failed: %s", type(exc).__name__)
+                stop_hb.set()
+                log.error("Compute reconciliation failed: %s: %s", type(exc).__name__, str(exc)[:240])
                 time.sleep(10)
+            finally:
+                stop_hb.set()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Bounded render/critique routing against the renderer's public dict contract."""
 from dataclasses import dataclass, field, asdict
 import json
+import logging
 import math
 import os
 import tempfile
@@ -9,6 +10,8 @@ from typing import Optional
 import engine_config
 
 from ..services.pipeline_metrics import timed
+
+log = logging.getLogger(__name__)
 
 ACTIONS = {"approve", "reframe", "re_edit", "re_cut", "reject"}
 
@@ -76,11 +79,37 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
     blur_max_pct = _env_float("RENDER_BLUR_FALLBACK_MAX_PCT", 40.0)
     faces_min_inside_pct = _env_float("RENDER_FACES_MIN_INSIDE_PCT", 60.0)
 
-    if str(metrics.get("status") or "").lower() == "fail":
+    status = str(metrics.get("status") or "").lower()
+    layout_decision = qa.get("layout_decision") if isinstance(qa.get("layout_decision"), dict) else {}
+    layout_mode = str(layout_decision.get("mode") or "").lower()
+    layout_reason = str(layout_decision.get("reason") or "").lower()
+    try:
+        raw_m10 = metrics.get("M10_unnecessary_fallback_pct")
+        m10_pct = None if raw_m10 is None else float(raw_m10)
+    except (TypeError, ValueError):
+        m10_pct = None
+
+    # Legitimate full-frame fit/blur layouts (face-free footage, crowd scenes, or
+    # clips whose blur frames are only un-faced B-roll per M10 & status=pass)
+    # must not be falsely flagged as collapsed framing or discarded on retry.
+    explicit_fit = (
+        layout_mode == "fit"
+        and status in {"pass", "review"}
+        and ((not has_faces and faces == 0) or (faces >= 3 and "crowd" in layout_reason))
+    )
+    justified_broll = (
+        status == "pass"
+        and m10_pct is not None
+        and m10_pct < blur_max_pct
+        and (faces < 2 or m10_pct < 20.0)
+    )
+    fallback_for_check = 0.0 if explicit_fit else (m10_pct if justified_broll else fallback_pct)
+
+    if status == "fail":
         issues.append("Framing QA failed")
-    if fallback_pct >= blur_max_pct:
-        issues.append(f"{fallback_pct:.0f}% of frames shrink the video into blurred filler")
-    if faces >= 2 and fallback_pct >= 20.0:
+    if fallback_for_check >= blur_max_pct:
+        issues.append(f"{fallback_for_check:.0f}% of frames shrink the video into blurred filler")
+    if faces >= 2 and fallback_for_check >= 20.0:
         issues.append(f"{faces} people on screen collapsed into one panel instead of stacking")
     if has_faces and inside is not None and inside < faces_min_inside_pct:
         issues.append(f"Tracked faces sit outside the crop ({inside:.0f}% of frames inside)")
@@ -195,6 +224,10 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 progress_callback(f"Render check skipped ({type(exc).__name__})")
         if integrity is not None and not integrity.ok:
             previous_reframe = None
+            log.warning(
+                "task=%s clip=%s integrity check failed (attempt %s/%s): %s",
+                task_id, clip_index, attempt + 1, loops + 1, integrity.summary(),
+            )
             if progress_callback:
                 progress_callback(f"Mishap: {integrity.summary()} — looking into it and re-rendering now")
             if attempt < loops:
@@ -204,6 +237,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                     clip.pop("framed_video_path", None)
                     clip["force_reframe"] = True
                 continue
+            log.warning("task=%s clip=%s dropped after integrity failure", task_id, clip_index)
             if progress_callback:
                 progress_callback("Clip still damaged after a re-render — not publishing this clip.")
             return None
@@ -213,10 +247,25 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         # blurred-filler or collapsed-panel render must not reach the Vault.
         hard = deterministic_qa(clip, out)
         if hard is not None:
+            qa_meta = (out.get("framing_qa") or clip.get("framing_qa") or {})
+            qa_metrics = {**(qa_meta.get("metrics") or {}), **qa_meta}
+            log.warning(
+                "task=%s clip=%s deterministic_qa failed (attempt %s/%s status=%s mode=%s fallback=%s m10=%s faces=%s inside=%s clipped=%s): %s",
+                task_id, clip_index, attempt + 1, loops + 1,
+                qa_metrics.get("status"),
+                (qa_meta.get("layout_decision") or {}).get("mode"),
+                qa_metrics.get("fallback_pct"),
+                qa_metrics.get("M10_unnecessary_fallback_pct"),
+                qa_metrics.get("faces_detected"),
+                qa_metrics.get("face_inside_crop_pct", qa_metrics.get("M1b_face_inside_crop_pct")),
+                qa_metrics.get("face_clipped_pct"),
+                "; ".join(hard.reasons),
+            )
             # A second identical deterministic correction has no new inputs.
             # Reject the unresolved defect without encoding the same layout again.
             correction = (clip.get("start"), clip.get("end"), hard.reframe_params, hard.reasons)
             if correction == previous_reframe:
+                log.warning("task=%s clip=%s dropped after identical failed reframe", task_id, clip_index)
                 if progress_callback:
                     progress_callback("Framing is still wrong after the same correction — not publishing this clip.")
                 return None
@@ -231,6 +280,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 clip.pop("framed_video_path", None)
                 clip["force_reframe"] = True
                 continue
+            log.warning("task=%s clip=%s dropped after max QA retries", task_id, clip_index)
             if progress_callback:
                 progress_callback("Framing is still wrong after a re-render — not publishing this clip.")
             return None

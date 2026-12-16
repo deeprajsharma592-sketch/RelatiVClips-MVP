@@ -319,3 +319,88 @@ def test_recover_replaced_id_after_interrupted_resume(setup, monkeypatch, tmp_pa
     restored.tick(48)
     assert restored.machine_id == 99
     assert api.events == ["pause"]
+
+
+def test_failed_resume_while_paused_does_not_burn_budget_and_recovers_idle_id(setup, monkeypatch, tmp_path):
+    controller, api = setup
+    api.template = "vm"
+    api.region = "india-noida-01"
+    # First tick learns instance name and fails resume while VM remains Paused.
+    calls = {"resume": 0}
+
+    def flaky_resume(mid):
+        calls["resume"] += 1
+        if calls["resume"] == 1:
+            raise RuntimeError("APIError")
+        api.status = "Running"
+        api.events.append("resume")
+        return api
+
+    monkeypatch.setattr(api, "list", lambda: [api], raising=False)
+    monkeypatch.setattr(api, "resume", flaky_resume)
+    with gpu.acquire():
+        with pytest.raises(RuntimeError, match="APIError"):
+            controller.tick(10)
+        assert controller.state["started"] is None
+        assert controller.state["spent"] == 0
+        # Next tick after APIError must not add 15s of phantom budget, and must retry.
+        controller.tick(25)
+        assert controller.state["spent"] == 0
+        assert api.status == "Running"
+        assert controller.ready.exists()
+    controller.tick(26)
+    controller.tick(72)
+    assert controller.state["spent"] == 47
+    assert controller.state["started"] is None
+
+    # Now simulate provider replacing machine_id while Paused (started is None).
+    api.machine_id = 105
+    monkeypatch.setattr(api, "get", lambda mid: api if mid == 105 else (_ for _ in ()).throw(LookupError()))
+    monkeypatch.setattr(api, "resume", lambda mid: (setattr(api, "status", "Running"), api)[1])
+    with gpu.acquire():
+        controller.tick(80)
+        assert controller.machine_id == 105
+        assert controller.state["current"] == 105
+
+
+def test_ready_waits_for_open_ssh_port_when_check_ssh_enabled(setup, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from backend.services import jarvis_compute
+    from backend.services.jarvis_compute import LaunchBudget
+
+    _, api = setup
+    api.region = "india-noida-01"
+    api.public_ip = "8.8.8.8"
+    offer = SimpleNamespace(region=api.region, workload_type="vm", gpu_type="L4", price_per_hour=41.31)
+    balance = SimpleNamespace(grants=10044)
+    account = SimpleNamespace(currency=lambda: "INR", gpu_availability=lambda: [offer], balance=lambda: balance)
+    controller = Controller(tmp_path, api, 42, 500, budget=LaunchBudget(account), check_ssh=True)
+
+    probe = iter([False, True])
+    monkeypatch.setattr(jarvis_compute, "_port_open", lambda host, port=22, timeout=2.0: next(probe))
+    with gpu.acquire():
+        controller.tick(1)
+        assert api.status == "Running"
+        assert not controller.ready.exists()
+        controller.tick(2)
+        assert controller.ready.exists()
+
+
+def test_acquire_tolerates_longer_resume_heartbeat_window(monkeypatch, tmp_path):
+    import os
+    import time
+
+    hb = tmp_path / "heartbeat"
+    hb.touch()
+    now = time.time()
+    os.utime(hb, (now - 30, now - 30))
+    monkeypatch.setenv("JL_RENDER_ENABLED", "1")
+    monkeypatch.setenv("JL_CONTROL_DIR", str(tmp_path))
+    monkeypatch.delenv("RELATIV_JOB_DIR", raising=False)
+
+    lease = gpu.acquire()
+    assert lease is not None
+    lease.close()
+
+    os.utime(hb, (now - 90, now - 90))
+    assert gpu.acquire() is None

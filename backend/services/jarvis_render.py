@@ -21,7 +21,8 @@ def acquire():
     try:
         import fcntl
         root = Path(os.environ["JL_CONTROL_DIR"])
-        if time.time() - (root / "heartbeat").stat().st_mtime > 15 or (root / "exhausted").exists():
+        stale_after = int(os.getenv("JL_HEARTBEAT_STALE_SECONDS", "60"))
+        if time.time() - (root / "heartbeat").stat().st_mtime > stale_after or (root / "exhausted").exists():
             return None
         lease = (root / "jobs").open("a")
         fcntl.flock(lease, fcntl.LOCK_SH)
@@ -52,11 +53,13 @@ def _copy_exact(source, output, size):
 
 
 @contextmanager
-def _slot(root, timeout=60):
+def _slot(root, timeout=None):
     """Bound concurrent renders across all Azure job processes."""
     import fcntl
     from .pipeline_metrics import timed
 
+    if timeout is None:
+        timeout = int(os.getenv("JL_READY_TIMEOUT_SECONDS", "150"))
     deadline = time.monotonic() + timeout
     with timed("gpu_wait"):
         while True:
@@ -97,15 +100,16 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
         request.seek(0)
         command = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
                    "-oConnectTimeout=5", "relativ-gpu", "render"]
-        for attempt in range(4):
+        attempts = 6
+        for attempt in range(attempts):
             request.seek(0)
             response.seek(0)
             response.truncate()
             result = subprocess.run(command, stdin=request, stdout=response, timeout=480)
-            if result.returncode != 255 or response.tell() or attempt == 3:
+            if result.returncode != 255 or response.tell() or attempt == attempts - 1:
                 result.check_returncode()
                 break
-            time.sleep(2)
+            time.sleep(3)
         response.seek(0)
         header = json.loads(response.readline(8 * 1024 * 1024))
         if "render_ms" in header:
@@ -139,7 +143,11 @@ def renderer_for(lease, local):
             try:
                 return _remote(lease, **kwargs)
             except Exception as exc:
-                log.warning("GPU render unavailable (%s), retrying locally", type(exc).__name__)
+                log.warning(
+                    "GPU render unavailable (%s: %s), retrying locally",
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
         return local(**kwargs)
     return render
 

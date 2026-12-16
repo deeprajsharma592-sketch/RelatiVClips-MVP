@@ -99,3 +99,40 @@ def test_different_repair_can_still_use_the_last_attempt():
         integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2,
     )
     assert result["framing_qa"]["status"] == "pass"
+
+
+def test_intentional_face_free_fit_layout_passes_deterministic_qa():
+    qa = {
+        "status": "pass",
+        "fallback_pct": 100.0,
+        "faces_detected": 0,
+        "has_detected_faces": False,
+        "M10_unnecessary_fallback_pct": 0.0,
+        "layout_decision": {"mode": "fit", "reason": "no_face"},
+    }
+    assert deterministic_qa({"framing_qa": qa}) is None
+
+
+def test_justified_broll_fit_frames_with_zero_unnecessary_fallback_pass():
+    qa = {
+        "status": "pass",
+        "fallback_pct": 55.0,
+        "faces_detected": 2,
+        "has_detected_faces": True,
+        "face_inside_crop_pct": 94.0,
+        "M10_unnecessary_fallback_pct": 0.0,
+        "layout_decision": {"mode": "conversation", "reason": "two_faces"},
+    }
+    assert deterministic_qa({"framing_qa": qa}) is None
+
+
+def test_unnecessary_face_fallback_in_review_still_triggers_reframe():
+    qa = {
+        "status": "review",
+        "fallback_pct": 55.0,
+        "faces_detected": 2,
+        "has_detected_faces": True,
+        "M10_unnecessary_fallback_pct": 25.0,
+    }
+    decision = deterministic_qa({"framing_qa": qa})
+    assert decision is not None and decision.reframe_params["layout_mode"] == "conversation"
