@@ -245,6 +245,8 @@ def _download_attempt(
         "--no-playlist",
         "-o", out_tmpl,
     ]
+    if audio_only and start is None and end is None:
+        cmd.extend(["--http-chunk-size", "8388608"])
     if not audio_only:
         cmd.extend(["--merge-output-format", "mp4"])
     if use_cookies and COOKIES_PATH and os.path.exists(COOKIES_PATH):
@@ -252,7 +254,7 @@ def _download_attempt(
     if start is not None or end is not None:
         stop = f"{end:.3f}" if end is not None else "inf"
         cmd.extend(["--download-sections", f"*{start or 0:.3f}-{stop}"])
-        if audio_only and request_size:
+        if request_size:
             cmd.extend(["--ffmpeg-location", shutil.which(FFMPEG_CMD) or FFMPEG_CMD,
                         "--downloader-args",
                         f"ffmpeg_i:-request_size {request_size} -initial_request_size 524288 "
@@ -311,8 +313,9 @@ def download_video(
         attempts.append((YT_DLP_JS_ARGS, True))
 
     audio_window = audio_only and end is not None
-    duration = end - (start or 0) if audio_window else 0
-    bounded = audio_window and _supports_bounded_http()
+    section_window = end is not None
+    duration = end - (start or 0) if section_window else 0
+    bounded = section_window and (audio_only or not format_spec) and _supports_bounded_http()
     if bounded:
         # One bounded attempt, then the existing clients with ordinary HTTP.
         attempts.insert(0, (YT_DLP_JS_ARGS, False))
@@ -329,15 +332,20 @@ def download_video(
             break
         request_size = 0
         if bounded and idx == 0:
-            request_size = (4 if duration <= 240 else 8) * 1024 * 1024
-            # Reserve at least 35% of the deadline for the ordinary fallback.
-            timeout = min(timeout * 0.65, max(20, duration / 8))
+            if audio_only:
+                request_size = (4 if duration <= 240 else 8) * 1024 * 1024
+                # Reserve at least 35% of the deadline for the ordinary fallback.
+                timeout = min(timeout * 0.65, max(20, duration / 8))
+            else:
+                request_size = 8 * 1024 * 1024
+                timeout = min(timeout * 0.65, max(45, duration))
         try:
             candidate = _download_attempt(
                 url, output_path.with_stem(f"{output_path.stem}_{idx}"),
                 _HD_FORMAT if fallback else fmt, start, end,
                 extra_args=extra_args, use_cookies=use_cookies, audio_only=audio_only,
-                fast_encode=idx == 0 and not format_spec, timeout=timeout, request_size=request_size,
+                fast_encode=not format_spec and idx <= (1 if bounded else 0),
+                timeout=timeout, request_size=request_size,
             )
         except subprocess.TimeoutExpired:
             if request_size:

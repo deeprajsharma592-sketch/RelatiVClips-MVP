@@ -324,6 +324,7 @@ def test_service_busy_health_and_timeout_recovery(server, monkeypatch, tmp_path)
 
 def test_section_video_uses_fast_accurate_cut_with_default_fallback(server, monkeypatch, tmp_path):
     commands = []
+    monkeypatch.setattr(server, "_supports_bounded_http", lambda: False)
     monkeypatch.setattr(server, "_video_height", lambda path: 1080)
 
     def run(command, **kwargs):
@@ -478,3 +479,42 @@ def test_bounded_timeout_stops_ffmpeg_before_retry(server, monkeypatch):
         kill_group.assert_called_once_with(1234, server.signal.SIGKILL)
     else:
         assert "/T" in taskkill.call_args.args[0]
+
+
+def test_full_audio_uses_8mb_http_chunk_size(server, monkeypatch, tmp_path):
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "m4a")).write_bytes(b"audio")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = server.download_video(URL, tmp_path / "out.mp4", None, None, loq.AUDIO_FORMAT)
+    assert result.read_bytes() == b"audio"
+    assert len(commands) == 1
+    idx = commands[0].index("--http-chunk-size")
+    assert commands[0][idx + 1] == "8388608"
+
+
+def test_video_section_uses_bounded_8mb_requests_with_fallback(server, monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_supports_bounded_http", lambda: True)
+    monkeypatch.setattr(server, "_video_height", lambda path: 1080)
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        if len(commands) == 1:
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        Path(cmd[cmd.index("-o") + 1].replace("%(ext)s", "mp4")).write_bytes(b"video")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(server, "_run_bounded_download", lambda cmd, timeout: run(cmd, timeout=timeout).returncode)
+    result = server.download_video(URL, tmp_path / "out.mp4", 4211, 4257)
+    assert result.read_bytes() == b"video"
+    first, retry = commands
+    assert "-request_size 8388608" in first[first.index("--downloader-args") + 1]
+    assert "--force-keyframes-at-cuts" in first
+    assert "--force-keyframes-at-cuts" in retry
+    assert "-request_size" not in " ".join(retry)
