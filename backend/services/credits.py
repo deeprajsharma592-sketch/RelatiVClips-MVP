@@ -252,6 +252,134 @@ async def settle_job(
     return user.credit_balance
 
 
+def compute_cancellation_charge(
+    reservation: CreditReservation,
+    *,
+    status: str,
+    step_number: int = 0,
+    progress: int = 0,
+    delivered_clips: int = 0,
+    edited_clips: int = 0,
+    has_gpu_work: bool = False,
+) -> tuple[int, int, str]:
+    """Compute (charged, refund, tier) for a user-initiated mid-process cancellation.
+
+    - Early / queued (before heavy media/AI stages): full refund (0 charged).
+    - Media prep (steps 3-4): 15% of reserved credits charged.
+    - Transcription / AI selection (steps 5-6 or GPU job dispatched): 35% charged.
+    - Framing / rendering (steps 7+): 60% charged.
+    - If any clips were already delivered, bill for those delivered clips (bounded by reservation).
+    """
+    reserved = max(0, int(reservation.reserved))
+    if reserved == 0:
+        return 0, 0, "no_reservation"
+
+    if delivered_clips > 0:
+        delivered = min(max(0, delivered_clips), reservation.requested_clips)
+        edited = min(delivered, max(0, edited_clips)) if reservation.enable_editing else 0
+        fee = reservation.remake_fee if reservation.is_remake else 0
+        edit_cost = reservation.editing_clip_cost if reservation.enable_editing else 0
+        base_cost = reservation.base_clip_cost
+        if base_cost is None:
+            bundled = max(0, reserved - fee) // max(1, reservation.requested_clips)
+            base_cost = max(0, bundled - edit_cost)
+        charged = min(reserved, fee + delivered * base_cost + edited * edit_cost)
+        return charged, reserved - charged, "delivered_clips"
+
+    step = max(0, int(step_number or 0))
+    pct = max(0, int(progress or 0))
+
+    if status == "queued" or (step < 3 and pct < 25 and not has_gpu_work):
+        return 0, reserved, "early_full_refund"
+
+    if step < 5 and pct < 50 and not has_gpu_work:
+        charged = min(reserved, round(reserved * 0.15))
+        return charged, reserved - charged, "media_prep"
+
+    if step < 7 and pct < 70:
+        charged = min(reserved, round(reserved * 0.35))
+        return charged, reserved - charged, "ai_analysis"
+
+    charged = min(reserved, round(reserved * 0.60))
+    return charged, reserved - charged, "rendering_in_progress"
+
+
+async def settle_cancelled_job(
+    session: AsyncSession,
+    reservation: CreditReservation,
+    *,
+    status: str,
+    step_number: int = 0,
+    progress: int = 0,
+    delivered_clips: int = 0,
+    edited_clips: int = 0,
+    has_gpu_work: bool = False,
+    commit: bool = True,
+) -> tuple[int, int, int]:
+    """Atomically settle a cancelled job using the same idempotency key as settle_job.
+
+    Returns ``(charged, refunded, balance_after)``.
+    """
+    reference = f"task:{reservation.task_id}:settle"
+    prior = await _existing(session, reference)
+    if prior:
+        details = prior.details or {}
+        return (
+            int(details.get("charged", 0)),
+            int(details.get("refunded", prior.amount)),
+            prior.balance_after,
+        )
+
+    user = (await session.execute(
+        select(UserModel).where(UserModel.id == reservation.user_id).with_for_update()
+    )).scalar_one_or_none()
+    if user is None:
+        return 0, 0, 0
+
+    prior = await _existing(session, reference)
+    if prior:
+        details = prior.details or {}
+        return (
+            int(details.get("charged", 0)),
+            int(details.get("refunded", prior.amount)),
+            prior.balance_after,
+        )
+
+    charged, refund, tier = compute_cancellation_charge(
+        reservation,
+        status=status,
+        step_number=step_number,
+        progress=progress,
+        delivered_clips=delivered_clips,
+        edited_clips=edited_clips,
+        has_gpu_work=has_gpu_work,
+    )
+    user.credit_balance += refund
+    session.add(CreditTransactionModel(
+        user_id=user.id,
+        amount=refund,
+        balance_after=user.credit_balance,
+        kind="job_cancellation_refund",
+        reference_id=reference,
+        details={
+            "task_id": reservation.task_id,
+            "cancelled": True,
+            "tier": tier,
+            "step_number": step_number,
+            "progress": progress,
+            "output_clips": delivered_clips,
+            "edited_clips": edited_clips,
+            "charged": charged,
+            "refunded": refund,
+            "is_remake": reservation.is_remake,
+            "enable_editing": reservation.enable_editing,
+        },
+    ))
+    if commit:
+        await session.commit()
+    return charged, refund, user.credit_balance
+
+
 async def remove_polar_plan_credits(user: UserModel, session: AsyncSession) -> None:
     subscription_id = user.polar_subscription_id
     if not subscription_id:

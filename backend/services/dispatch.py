@@ -15,7 +15,7 @@ from ..database import session as db
 from ..database.models import ClipModel, TaskModel, UserModel
 from ..models import ProcessResponse
 from ..utils.task_store import task_store
-from .credits import CreditReservation, reserve_for_job, settle_job
+from .credits import CreditReservation, reserve_for_job, settle_cancelled_job, settle_job
 from .entitlements import concurrency_limit, effective_plan_tier, normalize_plan_key, source_limit_seconds
 from ..utils.admin_access import is_admin_email
 
@@ -349,3 +349,168 @@ async def expire_one():
             return False
         await _settle(session, row, [], "Worker unavailable. Reserved credits were released. Please retry.")
         return True
+
+
+def _cancellation_message(charged: int, refunded: int, clips_kept: int) -> str:
+    if clips_kept > 0:
+        clip_word = "clip" if clips_kept == 1 else "clips"
+        if refunded > 0:
+            return f"Generation cancelled. Kept {clips_kept} finished {clip_word}; {refunded} unused credits refunded ({charged} charged)."
+        return f"Generation cancelled. Kept {clips_kept} finished {clip_word}."
+    if charged <= 0:
+        return f"Generation cancelled. All {refunded} reserved credits were refunded."
+    if refunded <= 0:
+        return f"Generation cancelled. {charged} credits were used for processing completed so far."
+    return f"Generation cancelled. {refunded} credits refunded ({charged} credits charged for processing completed so far)."
+
+
+async def cancel_task(session, user_id: str, task_id: str) -> dict:
+    """Cancel an active durable job, release its worker lease, and settle credits by progress."""
+    row = await session.scalar(
+        select(TaskModel)
+        .where(TaskModel.task_id == task_id, TaskModel.user_id == user_id)
+        .with_for_update()
+    )
+    if not row:
+        raise HTTPException(404, "Task not found")
+    if row.status == "complete":
+        raise HTTPException(409, "This video has already finished processing.")
+    if row.status in ("cancelled", "failed"):
+        prior = (row.job_payload or {}).get("cancellation") or {}
+        return {
+            "task_id": row.task_id,
+            "status": row.status,
+            "stage_label": row.step_name or row.current_step or "Cancelled",
+            "progress": int(row.progress or 0),
+            "credits_reserved": int(prior.get("credits_reserved", 0)),
+            "credits_charged": int(prior.get("credits_charged", 0)),
+            "credits_refunded": int(prior.get("credits_refunded", 0)),
+            "credit_balance": prior.get("credit_balance"),
+            "clips_kept": int(prior.get("clips_kept", row.clips_selected or 0)),
+            "message": prior.get("message") or "This generation is already stopped.",
+        }
+
+    payload = dict(row.job_payload or {})
+    prior_status = row.status
+    step_number = int(row.step_number or 0)
+    progress = int(row.progress or 0)
+    stage_label = row.step_name or row.current_step or ("Queued" if prior_status == "queued" else "Processing")
+    delivered = payload.get("delivered") or {}
+    delivered_count = 0
+    edited_count = 0
+    if delivered:
+        published = await session.scalars(select(ClipModel).where(ClipModel.task_id == row.task_id))
+        by_id = {item.clip_id: item for item in published if item.storage_key}
+        entries = [delivered[slot] for slot in sorted(delivered, key=int) if delivered[slot]["id"] in by_id]
+        delivered_count = len(entries)
+        edited_count = sum(1 for entry in entries if entry.get("edited"))
+
+    has_gpu_work = bool(payload.get("runpod_jobs"))
+    reservation_data = payload.get("reservation")
+    charged = 0
+    refunded = 0
+    reserved = 0
+    balance_after = None
+
+    if reservation_data:
+        reservation = CreditReservation(**reservation_data)
+        reserved = reservation.reserved
+        charged, refunded, balance_after = await settle_cancelled_job(
+            session,
+            reservation,
+            status=prior_status,
+            step_number=step_number,
+            progress=progress,
+            delivered_clips=delivered_count,
+            edited_clips=edited_count,
+            has_gpu_work=has_gpu_work,
+            commit=False,
+        )
+
+    message = _cancellation_message(charged, refunded, delivered_count)
+    receipt = {
+        "task_id": row.task_id,
+        "status": "cancelled",
+        "stage_label": stage_label,
+        "progress": progress,
+        "credits_reserved": reserved,
+        "credits_charged": charged,
+        "credits_refunded": refunded,
+        "credit_balance": balance_after,
+        "clips_kept": delivered_count,
+        "message": message,
+    }
+    row.status = "cancelled"
+    row.current_step = row.step_name = "Cancelled"
+    row.error = message
+    row.clips_selected = delivered_count
+    row.claim_token = row.lease_until = row.position = None
+    row.updated_at = _now()
+    row.job_payload = {
+        **{k: v for k, v in payload.items() if k != "runpod_jobs"},
+        "cancellation": receipt,
+    }
+    await session.commit()
+    return receipt
+
+
+async def update_task_options(session, user_id: str, task_id: str, patch: dict) -> dict:
+    """Update non-billing caption & framing options on an in-flight job before rendering starts."""
+    row = await session.scalar(
+        select(TaskModel)
+        .where(TaskModel.task_id == task_id, TaskModel.user_id == user_id)
+        .with_for_update()
+    )
+    if not row:
+        raise HTTPException(404, "Task not found")
+    if row.status not in ACTIVE:
+        raise HTTPException(409, "This job is no longer running.")
+
+    step_number = int(row.step_number or 0)
+    progress = int(row.progress or 0)
+    delivered_count = int(row.clips_selected or 0)
+    if delivered_count > 0 or step_number >= 7 or progress >= 70:
+        return {
+            "task_id": row.task_id,
+            "updated": False,
+            "applied_to_current_job": False,
+            "status": row.status,
+            "message": "Rendering has already started — cancel and restart to apply new settings, or they will apply to your next clip.",
+        }
+
+    payload = dict(row.job_payload or {})
+    options = dict(payload.get("options") or {})
+    creative = dict(options.get("creative_options") or {})
+
+    if "caption_style" in patch and isinstance(patch["caption_style"], dict):
+        options["caption_style"] = patch["caption_style"]
+        if patch["caption_style"].get("preset"):
+            options["caption_font"] = str(patch["caption_style"]["preset"])
+    if "caption_font" in patch and isinstance(patch["caption_font"], str):
+        options["caption_font"] = patch["caption_font"]
+    if "aspect_ratio" in patch and isinstance(patch["aspect_ratio"], str):
+        creative["aspect_ratio"] = patch["aspect_ratio"]
+    if "tail_buffer_seconds" in patch and patch["tail_buffer_seconds"] is not None:
+        creative["tail_buffer_seconds"] = max(0, min(10, int(patch["tail_buffer_seconds"])))
+    if "thumbnail_outro_seconds" in patch and patch["thumbnail_outro_seconds"] is not None:
+        creative["thumbnail_outro_seconds"] = max(0, min(8, int(patch["thumbnail_outro_seconds"])))
+    if "niche" in patch and isinstance(patch["niche"], str):
+        creative["niche"] = patch["niche"]
+    if "enable_motion_graphics" in patch and patch["enable_motion_graphics"] is not None:
+        creative["enable_motion_graphics"] = bool(patch["enable_motion_graphics"])
+    if "enable_auto_sfx" in patch and patch["enable_auto_sfx"] is not None:
+        creative["enable_auto_sfx"] = bool(patch["enable_auto_sfx"])
+
+    options["creative_options"] = creative
+    payload["options"] = options
+    row.job_payload = payload
+    row.updated_at = _now()
+    await session.commit()
+
+    return {
+        "task_id": row.task_id,
+        "updated": True,
+        "applied_to_current_job": True,
+        "status": row.status,
+        "message": "Caption & framing settings updated for this run.",
+    }

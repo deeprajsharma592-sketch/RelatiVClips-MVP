@@ -1,6 +1,6 @@
 export type ProcessState = "idle" | "processing" | "completed" | "error";
 
-export type TaskStatus = "queued" | "processing" | "complete" | "failed";
+export type TaskStatus = "queued" | "processing" | "complete" | "failed" | "cancelled";
 
 export interface Clip {
   copyright_check?: {

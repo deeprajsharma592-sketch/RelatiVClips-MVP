@@ -52,6 +52,70 @@ export async function getActiveProcessingTasks(): Promise<{
   }
 }
 
+export interface CancelTaskResponse {
+  task_id: string;
+  status: string;
+  stage_label: string;
+  progress: number;
+  credits_reserved: number;
+  credits_charged: number;
+  credits_refunded: number;
+  credit_balance?: number | null;
+  clips_kept: number;
+  message: string;
+}
+
+export async function cancelGenerationTask(taskId: string): Promise<CancelTaskResponse> {
+  const res = await fetch(apiPath(`/api/v1/tasks/${encodeURIComponent(taskId)}/cancel`), {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(await extractApiError(res));
+  }
+  const data = (await res.json()) as CancelTaskResponse;
+  if (typeof window !== "undefined" && typeof data.credit_balance === "number") {
+    updateCachedCreditBalance(data.credit_balance);
+    window.dispatchEvent(new CustomEvent("relativ:credits-updated", { detail: { balance: data.credit_balance } }));
+  }
+  return data;
+}
+
+export interface UpdateActiveTaskOptionsPayload {
+  caption_style?: Record<string, unknown>;
+  caption_font?: string;
+  aspect_ratio?: string;
+  tail_buffer_seconds?: number;
+  thumbnail_outro_seconds?: number;
+  niche?: string;
+  enable_motion_graphics?: boolean;
+  enable_auto_sfx?: boolean;
+}
+
+export interface UpdateActiveTaskOptionsResponse {
+  task_id: string;
+  updated: boolean;
+  applied_to_current_job: boolean;
+  status: string;
+  message: string;
+}
+
+export async function updateActiveTaskOptions(
+  taskId: string,
+  payload: UpdateActiveTaskOptionsPayload,
+): Promise<UpdateActiveTaskOptionsResponse> {
+  const res = await fetch(apiPath(`/api/v1/tasks/${encodeURIComponent(taskId)}/options`), {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await extractApiError(res));
+  }
+  return (await res.json()) as UpdateActiveTaskOptionsResponse;
+}
+
 export async function remakeClip(clipId: string, payload: ClipRemakePayload) {
   const response = await fetch(apiPath(`/api/v1/clips/${encodeURIComponent(clipId)}/remake`), {
     method: "POST",

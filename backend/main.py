@@ -1005,6 +1005,67 @@ async def get_task_queue():
     return TaskQueueInfo(**task_store.get_queue_info())
 
 
+@app.post("/api/v1/tasks/{task_id}/cancel")
+async def cancel_generation_task(
+    task_id: str,
+    user=Depends(auth_router.get_current_user),
+    session=Depends(auth_router.get_session),
+):
+    """Cancel an in-flight clip generation job and settle credits by completed work."""
+    try:
+        receipt = await dispatch.cancel_task(session, user.id, task_id)
+    except HTTPException as exc:
+        if exc.status_code != 404 or dispatch.role() == "api":
+            raise
+        # Legacy in-memory fallback for local single-process runs without DB persistence
+        mem = task_store.get_task(task_id)
+        if not mem or (mem.get("user_id") and mem.get("user_id") != user.id):
+            raise
+        if mem.get("status") == "complete":
+            raise HTTPException(409, "This video has already finished processing.")
+        task_store.update_task(
+            task_id,
+            status="cancelled",
+            current_step="Cancelled",
+            step_name="Cancelled",
+            error="Cancelled by user.",
+        )
+        return {
+            "task_id": task_id,
+            "status": "cancelled",
+            "stage_label": mem.get("step_name") or mem.get("current_step") or "Processing",
+            "progress": int(mem.get("progress") or 0),
+            "credits_reserved": 0,
+            "credits_charged": 0,
+            "credits_refunded": 0,
+            "credit_balance": user.credit_balance,
+            "clips_kept": len(mem.get("clips") or []),
+            "message": "Generation cancelled.",
+        }
+    if task_store.get_task(task_id):
+        task_store.update_task(
+            task_id,
+            status="cancelled",
+            current_step="Cancelled",
+            step_name="Cancelled",
+            error=receipt.get("message") or "Cancelled by user.",
+        )
+    return receipt
+
+
+@app.patch("/api/v1/tasks/{task_id}/options")
+async def update_generation_task_options(
+    task_id: str,
+    body: dict,
+    user=Depends(auth_router.get_current_user),
+    session=Depends(auth_router.get_session),
+):
+    """Update caption & framing options for an active job before rendering starts."""
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Invalid options payload")
+    return await dispatch.update_task_options(session, user.id, task_id, body)
+
+
 @app.get("/api/v1/tasks/recent")
 async def get_recent_tasks():
     from .routers.youtube_router import progress_logs as youtube_logs

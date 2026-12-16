@@ -178,7 +178,7 @@ async def supervise(claim, directory):
         process.stdin.close()
         while process.returncode is None:
             try:
-                await asyncio.wait_for(process.wait(), timeout=12)
+                await asyncio.wait_for(process.wait(), timeout=5)
             except asyncio.TimeoutError:
                 step_file = directory / "step"
                 step = int(step_file.read_text() or 0) if step_file.exists() else 0

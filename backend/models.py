@@ -74,6 +74,7 @@ class TaskStatus(str, Enum):
     PROCESSING = "processing"
     COMPLETE = "complete"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class ClipMetadata(BaseModel):

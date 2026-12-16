@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { motion } from "framer-motion";
-import { Clock, Video } from "lucide-react";
+import { Clock, Loader2, SlidersHorizontal, Video, X } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
 import { formatEstimatedDuration } from "@/lib/timeEstimate";
 
@@ -16,6 +16,10 @@ interface VideoProcessingViewProps {
   clipsRequested?: number | null;
   clipsReady?: number;
   stepName?: string | null;
+  onCancel?: () => void;
+  isCancelling?: boolean;
+  onEditSettings?: () => void;
+  canEditSettings?: boolean;
 }
 
 const TOTAL_CROSSES = 28;
@@ -39,7 +43,12 @@ export default function VideoProcessingView({
   clipsRequested,
   clipsReady = 0,
   stepName,
+  onCancel,
+  isCancelling = false,
+  onEditSettings,
+  canEditSettings = false,
 }: VideoProcessingViewProps) {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const resolvedInput = resolveThumbnailSrc(thumbnailUrl);
   // Fallback image handler (YouTube maxresdefault fallback to hqdefault)
   const [fallbackState, setFallbackState] = useState<{ src: string; mode: "hq" | "none" } | null>(null);
@@ -84,22 +93,94 @@ export default function VideoProcessingView({
           {clipsReady === 1 ? "First clip ready to preview" : `${clipsReady} clips ready to preview`}
         </p>
       )}
-      {typeof estimate === "number" && estimate > 0 && (
+      {(typeof estimate === "number" && estimate > 0) || onCancel || (canEditSettings && onEditSettings) ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
+          {typeof estimate === "number" && estimate > 0 ? (
+            <div
+              data-testid="processing-time-estimate"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#2546D8] tabular-nums"
+            >
+              <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
+                <Clock className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
+                <span>
+                  Est. {formatEstimatedDuration(estimate)}
+                  {hasRemaining && " left"}
+                </span>
+              </span>
+              <span className="text-xs font-medium sm:text-sm">
+                {[hasTotal && hasRemaining && elapsedSeconds > 0 && `${formatEstimatedDuration(elapsedSeconds)} elapsed`, clipLabel]
+                  .filter(Boolean).join(" · ")}
+              </span>
+            </div>
+          ) : <div />}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {canEditSettings && onEditSettings && (
+              <button
+                type="button"
+                onClick={onEditSettings}
+                disabled={isCancelling}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#141519]/12 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#141519] transition hover:border-[#2546D8]/40 hover:text-[#2546D8] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <span>Tune captions &amp; framing</span>
+              </button>
+            )}
+            {onCancel && !confirmingCancel && (
+              <button
+                type="button"
+                onClick={() => setConfirmingCancel(true)}
+                disabled={isCancelling}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-rose-600/25 bg-rose-50/70 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100/80 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isCancelling ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <X className="size-3.5" aria-hidden="true" />
+                )}
+                <span>{isCancelling ? "Cancelling…" : "Cancel generation"}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {confirmingCancel && onCancel && (
         <div
-          data-testid="processing-time-estimate"
-          className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[#2546D8] tabular-nums sm:mb-5"
+          role="alertdialog"
+          aria-label="Confirm cancel generation"
+          className="mb-4 flex flex-col gap-3 rounded-xl border border-rose-600/20 bg-rose-50/80 px-4 py-3 text-xs text-[#141519] sm:flex-row sm:items-center sm:justify-between"
         >
-          <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
-            <Clock className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
-            <span>
-              Est. {formatEstimatedDuration(estimate)}
-              {hasRemaining && " left"}
-            </span>
-          </span>
-          <span className="text-xs font-medium sm:text-sm">
-            {[hasTotal && hasRemaining && elapsedSeconds > 0 && `${formatEstimatedDuration(elapsedSeconds)} elapsed`, clipLabel]
-              .filter(Boolean).join(" · ")}
-          </span>
+          <p className="leading-relaxed text-[#4B5260]">
+            <strong className="font-semibold text-[#141519]">Cancel this generation?</strong>{" "}
+            {clipsReady > 0
+              ? "Finished clips will be kept and unused credits will be refunded."
+              : (progress || 0) < 25
+              ? "Processing just started — all reserved credits will be refunded."
+              : "Credits for compute used so far will be deducted and the remaining balance refunded."}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={() => setConfirmingCancel(false)}
+              className="cursor-pointer rounded-lg border border-[#141519]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#141519] hover:bg-[#FAF8F3] disabled:opacity-50"
+            >
+              Keep processing
+            </button>
+            <button
+              type="button"
+              disabled={isCancelling}
+              onClick={() => {
+                setConfirmingCancel(false);
+                onCancel();
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              {isCancelling && <Loader2 className="size-3 animate-spin" aria-hidden="true" />}
+              <span>Yes, cancel</span>
+            </button>
+          </div>
         </div>
       )}
       {/* ── Centerpiece: Submitted Video Thumbnail in 16:9 Frame ── */}

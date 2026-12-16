@@ -51,7 +51,14 @@ import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
 import { HOME_DURATION, latestHomeBatch, restoreHomeBatch, type HomeBatch } from "@/lib/homeClips";
 import { parseClipRatio } from "@/lib/clipSize";
-import { checkProcessingStatus, fetchCredits, getActiveProcessingTasks, submitYouTubeUrl } from "@/lib/api";
+import {
+  cancelGenerationTask,
+  checkProcessingStatus,
+  fetchCredits,
+  getActiveProcessingTasks,
+  submitYouTubeUrl,
+  updateActiveTaskOptions,
+} from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
 import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
@@ -64,6 +71,7 @@ import {
   updateProjectStatus,
   updateProjectTaskId,
   updateProjectSource,
+  deleteProject,
   clearAllStoredProjects,
   formatProjectTitle,
   resolveYouTubeVideoTitles,
@@ -213,6 +221,9 @@ function DashboardContent() {
   }, [homeBatch]);
 
   const [uploadNotice, setUploadNotice] = useState("");
+  const [jobNotice, setJobNotice] = useState<string | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(taskIdParam || null);
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generationTotal, setGenerationTotal] = useState<number | null>(null);
@@ -409,6 +420,7 @@ function DashboardContent() {
     let pollInterval: NodeJS.Timeout | null = null;
 
     const startPolling = (tid: string) => {
+      setActiveTaskId(tid);
       updateProjectTaskId(newProj.id, tid, owner);
       const persistedThumb =
         getYouTubeThumbnail(urlParam) ||
@@ -496,6 +508,24 @@ function DashboardContent() {
             window.setTimeout(() => {
               void syncVaultProjects(owner).then((synced) => setProjects(synced));
             }, 3000);
+            router.replace("/dashboard");
+          } else if (status.status === "cancelled") {
+            if (pollInterval) clearInterval(pollInterval);
+            setIsGenerating(false);
+            setActiveTaskId(null);
+            setGenerationError(null);
+            setJobNotice(status.error || "Generation cancelled.");
+            if (status.clips && status.clips.length > 0) {
+              updateProjectStatus(newProj.id, "ready", status.clips, 100, owner);
+            } else {
+              deleteProject(newProj.id, owner);
+            }
+            setProjects(getStoredProjects(owner));
+            if (activeJobKey) {
+              try { window.localStorage.removeItem(activeJobKey); } catch {}
+            }
+            void fetchCredits().catch(() => {});
+            void refreshUser(true);
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
             if (pollInterval) clearInterval(pollInterval);
@@ -798,6 +828,66 @@ function DashboardContent() {
     );
   };
 
+  const resolvedActiveTaskId = activeTaskId || taskIdParam || activeProject?.taskId || null;
+  const canEditActiveJob = Boolean(
+    isGenerating &&
+      resolvedActiveTaskId &&
+      (activeProject?.clips?.length ?? 0) === 0 &&
+      generationProgress < 70,
+  );
+  const activeJobUrl =
+    urlParam ||
+    (activeProject?.sourceVideoId ? `https://www.youtube.com/watch?v=${activeProject.sourceVideoId}` : null);
+
+  const handleCancelJob = async (taskId: string, projectId?: string | null) => {
+    if (!taskId || isCancelling) return;
+    setIsCancelling(true);
+    setGenerationError(null);
+    try {
+      const receipt = await cancelGenerationTask(taskId);
+      setIsGenerating(false);
+      setActiveTaskId(null);
+      setJobNotice(receipt.message);
+      if (activeJobKey) {
+        try { window.localStorage.removeItem(activeJobKey); } catch {}
+      }
+      if (receipt.clips_kept > 0) {
+        void syncVaultProjects(owner).then(setProjects);
+      } else {
+        const targetId = projectId || projects.find((p) => p.taskId === taskId)?.id;
+        if (targetId) deleteProject(targetId, owner);
+        setProjects(getStoredProjects(owner));
+      }
+      void fetchCredits().catch(() => {});
+      void refreshUser(true);
+      router.replace("/dashboard");
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : "Could not cancel generation.");
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  const handleUpdateActiveConfig = async (config: import("@/components/dashboard/PreGenConfigModal").RecipeConfig) => {
+    if (!resolvedActiveTaskId) return;
+    setGenerationError(null);
+    try {
+      const res = await updateActiveTaskOptions(resolvedActiveTaskId, {
+        caption_style: config.captionStyle as unknown as Record<string, unknown>,
+        caption_font: config.captionStyle?.preset,
+        aspect_ratio: config.aspectRatio,
+        tail_buffer_seconds: config.includeNaturalTail ? 5 : 0,
+        thumbnail_outro_seconds: config.includeThumbnailOutro ? 4 : 0,
+        niche: config.template,
+        enable_motion_graphics: config.enableMotionGraphics,
+        enable_auto_sfx: config.enableAutoSfx,
+      });
+      setJobNotice(res.message);
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : "Could not update generation settings.");
+    }
+  };
+
   if (!mounted) {
     return (
       <div className="flex min-h-screen bg-[#F6F3EC] text-[#141519] items-center justify-center font-sans">
@@ -828,6 +918,18 @@ function DashboardContent() {
             </div>
           )}
           {uploadNotice && <p role="status" className="rounded-lg border border-black/10 bg-white px-4 py-3 text-sm">{uploadNotice}</p>}
+          {jobNotice && (
+            <div role="status" className="mx-auto flex max-w-[1120px] items-center justify-between gap-3 rounded-xl border border-[#2546D8]/20 bg-[#EEF1FD]/70 px-4 py-3 text-xs font-medium text-[#141519]">
+              <span>{jobNotice}</span>
+              <button
+                type="button"
+                onClick={() => setJobNotice(null)}
+                className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-xs font-semibold text-[#2546D8] hover:bg-white/70"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {/* TAB 1: HOME STUDIO */}
           {activeTab === "home" && (
             <div className="mx-auto max-w-[1120px] space-y-6 sm:space-y-7">
@@ -837,9 +939,13 @@ function DashboardContent() {
                 ref={heroRef}
                 onSourceSelected={() => {
                   setGenerationError(null);
+                  setJobNotice(null);
                   clearHome();
                 }}
                 isGenerating={isGenerating}
+                canEditActiveJob={canEditActiveJob}
+                activeJobUrl={activeJobUrl}
+                onUpdateActiveConfig={(config) => void handleUpdateActiveConfig(config)}
                 onStartProcess={(tid) => {
                   if (owner) armStudioUpload(owner, tid);
                   router.push(`/dashboard?taskId=${tid}`);
@@ -876,6 +982,14 @@ function DashboardContent() {
                     clipsRequested={generationTotal ?? (clipCountParam ? Number(clipCountParam) || 2 : null)}
                     clipsReady={activeProject?.clips?.length ?? 0}
                     stepName={currentStepName}
+                    onCancel={
+                      resolvedActiveTaskId
+                        ? () => void handleCancelJob(resolvedActiveTaskId, activeProject?.id)
+                        : undefined
+                    }
+                    isCancelling={isCancelling}
+                    canEditSettings={canEditActiveJob}
+                    onEditSettings={() => heroRef.current?.openConfig()}
                   />
                 </div>
               )}
@@ -919,13 +1033,23 @@ function DashboardContent() {
                         </div>
                       </div>
                       {proj.taskId && (
-                        <button
-                          type="button"
-                          onClick={() => router.replace(`/dashboard?taskId=${encodeURIComponent(proj.taskId!)}`)}
-                          className="shrink-0 rounded-lg bg-[#141519] px-3.5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
-                        >
-                          View progress
-                        </button>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isCancelling}
+                            onClick={() => void handleCancelJob(proj.taskId!, proj.id)}
+                            className="rounded-lg border border-rose-600/25 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer disabled:opacity-50"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => router.replace(`/dashboard?taskId=${encodeURIComponent(proj.taskId!)}`)}
+                            className="rounded-lg bg-[#141519] px-3.5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+                          >
+                            View progress
+                          </button>
+                        </div>
                       )}
                     </div>
                   ))}

@@ -71,6 +71,7 @@ interface PreGenConfigModalProps {
   videoUrl: string;
   onConfirm: (config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
+  isEditingActiveJob?: boolean;
 }
 
 const NICHE_OPTIONS = [
@@ -118,6 +119,7 @@ export default function PreGenConfigModal({
   onRemove,
   videoUrl,
   onConfirm,
+  isEditingActiveJob = false,
 }: PreGenConfigModalProps) {
   const [template, setTemplate] = useState<RecipeConfig["template"]>("podcast");
   const [sourceRange, setSourceRange] = useState<SourceRange | null>();
@@ -569,7 +571,11 @@ export default function PreGenConfigModal({
                 onClick={handleStart}
                 className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:opacity-60"
               >
-                {uploading || (savingUpload ? "Saving YouTube settings…" : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
+                {uploading || (savingUpload
+                  ? "Saving YouTube settings…"
+                  : isEditingActiveJob
+                  ? "Apply changes to this run"
+                  : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
               </button>
             </ClipSizePreview>
           </div>
