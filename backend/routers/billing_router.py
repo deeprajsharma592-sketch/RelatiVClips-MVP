@@ -71,6 +71,16 @@ POLAR_PRODUCT_PLANS = {
     if value
 }
 
+# Polar emits ``order.paid`` for a completed order in current API versions;
+# older deliveries may use ``order.created``. Both must grant exactly once.
+POLAR_GRANT_EVENTS = frozenset({"subscription.created", "order.created", "order.paid"})
+POLAR_SUPPORTED_EVENTS = POLAR_GRANT_EVENTS | frozenset({
+    "subscription.updated",
+    "subscription.active",
+    "subscription.canceled",
+    "subscription.revoked",
+})
+
 # Plan catalog — single source of truth for pricing. Each plan maps to a
 # Stripe Price ID (env-supplied) and a tier label stored in the profile.
 PLANS = {
@@ -280,7 +290,11 @@ async def _grant_polar_plan(
     # A support reconciliation may have granted the order before the webhook
     # arrived (for example while API traffic was cut over). Match on the Polar
     # order id so a replay cannot grant the same month twice.
-    order_id = str(data.get("id")) if event_type == "order.created" and data.get("id") else None
+    order_id = (
+        str(data.get("id"))
+        if event_type in {"order.created", "order.paid"} and data.get("id")
+        else None
+    )
     if order_id:
         prior_order = (await session.execute(
             select(CreditTransactionModel).where(
@@ -302,7 +316,7 @@ async def _grant_polar_plan(
         details={
             "event_type": event_type,
             "plan": plan_key,
-            "polar_order_id": data.get("id") if event_type == "order.created" else None,
+            "polar_order_id": data.get("id") if event_type in {"order.created", "order.paid"} else None,
             "polar_subscription_id": user.polar_subscription_id,
         },
     ))
@@ -331,10 +345,7 @@ async def polar_webhook(request: Request, session: AsyncSession = Depends(get_se
     event_type = str(event.get("type") or "")
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
     log.info("polar.webhook type=%s id=%s", event_type, request.headers.get("webhook-id", "dev"))
-    if event_type not in {
-        "subscription.created", "subscription.updated", "subscription.active",
-        "subscription.canceled", "subscription.revoked", "order.created",
-    }:
+    if event_type not in POLAR_SUPPORTED_EVENTS:
         return {"status": "ok"}
 
     user = await _polar_user(data, session)
@@ -349,7 +360,7 @@ async def polar_webhook(request: Request, session: AsyncSession = Depends(get_se
     if period_end:
         user.polar_current_period_end = period_end
 
-    if event_type in {"subscription.created", "order.created"}:
+    if event_type in POLAR_GRANT_EVENTS:
         if plan_key:
             user.plan_tier = plan_key
             user.polar_subscription_status = status

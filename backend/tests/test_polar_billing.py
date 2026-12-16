@@ -19,6 +19,19 @@ def test_polar_metadata_accepts_checkout_user_id():
     })["user_id"] == "user-123"
 
 
+def test_order_paid_is_a_grant_event():
+    assert "order.paid" in billing_router.POLAR_GRANT_EVENTS
+    assert "order.created" in billing_router.POLAR_GRANT_EVENTS
+
+
+def test_order_paid_uses_the_shared_checkout_reference():
+    # Polar sends order.paid and subscription.created for the same first
+    # payment. They must resolve to one grant reference, not two.
+    assert billing_router._polar_grant_reference(
+        "order.paid", {"id": "order-1", "checkout_id": "checkout-1"}
+    ) == "polar:checkout:checkout-1:credits"
+
+
 def test_standard_webhook_signature_is_verified(monkeypatch):
     raw_secret = b"polar-test-secret"
     monkeypatch.setattr(
