@@ -223,9 +223,24 @@ function DashboardContent() {
 
   useEffect(() => {
     if (!paymentSucceeded) return;
-    void refreshUser(true);
-    const timer = window.setTimeout(() => void refreshUser(true), 2500);
-    return () => window.clearTimeout(timer);
+    let cancelled = false;
+    let timer: number | undefined;
+    let attempts = 0;
+    const refreshAfterCheckout = async () => {
+      if (cancelled) return;
+      await refreshUser(true);
+      attempts += 1;
+      // Polar delivers the webhook asynchronously. Keep checking for 30s so
+      // the credits appear without asking the user to reload the dashboard.
+      if (!cancelled && attempts < 10) {
+        timer = window.setTimeout(refreshAfterCheckout, 3000);
+      }
+    };
+    void refreshAfterCheckout();
+    return () => {
+      cancelled = true;
+      if (timer) window.clearTimeout(timer);
+    };
   }, [paymentSucceeded, refreshUser]);
 
   // Keep only a user-scoped clip ID across provider redirects.
