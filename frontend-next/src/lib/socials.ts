@@ -62,6 +62,9 @@ export interface AnalyticsVideoItem {
   id: string;
   platform: SocialPlatform;
   title: string;
+  description?: string | null;
+  duration_seconds?: number | null;
+  visibility?: "public" | "private" | "unlisted" | string | null;
   published_at?: string | null;
   thumbnail_url?: string | null;
   views: number | null;

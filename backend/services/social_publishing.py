@@ -11,6 +11,7 @@ import ipaddress
 import socket
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -331,6 +332,18 @@ async def fetch_youtube_channel_info(
     }
 
 
+def _parse_iso8601_duration(raw: Optional[str]) -> Optional[int]:
+    """Parse YouTube ISO 8601 duration (e.g. PT1M3S, PT44S) into whole seconds."""
+    if not raw or not isinstance(raw, str):
+        return None
+    m = re.match(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", raw.strip())
+    if not m:
+        return None
+    hours, minutes, seconds = (int(x or 0) for x in m.groups())
+    total = hours * 3600 + minutes * 60 + seconds
+    return total if total > 0 else None
+
+
 async def fetch_youtube_upload_page(
     client: httpx.AsyncClient, playlist_id: str, token: Optional[str],
     api_key: Optional[str], page_token: Optional[str] = None,
@@ -363,7 +376,7 @@ async def fetch_youtube_upload_page(
         f"{YOUTUBE_DATA_BASE}/videos",
         params={
             **auth_params,
-            "part": "snippet,statistics,contentDetails",
+            "part": "snippet,statistics,contentDetails,status",
             "id": ",".join(video_ids[:50]),
         },
         headers=headers,
@@ -374,12 +387,18 @@ async def fetch_youtube_upload_page(
     for v in v_resp.json().get("items") or []:
         sn = v.get("snippet") or {}
         st = v.get("statistics") or {}
+        cd = v.get("contentDetails") or {}
+        vs = v.get("status") or {}
         thumbs = sn.get("thumbnails") or {}
         thumb = (thumbs.get("medium") or thumbs.get("default") or {}).get("url")
+        raw_desc = (sn.get("description") or "").strip()
         items_out.append({
             "id": v["id"],
             "platform": "youtube",
             "title": sn.get("title") or "Untitled",
+            "description": raw_desc[:240] if raw_desc else None,
+            "duration_seconds": _parse_iso8601_duration(cd.get("duration")),
+            "visibility": vs.get("privacyStatus") or None,
             "published_at": sn.get("publishedAt"),
             "thumbnail_url": thumb,
             "views": int(st["viewCount"]) if st.get("viewCount") is not None else None,
@@ -401,6 +420,7 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
     headers: Dict[str, str] = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+
 
     # YouTube reports use inclusive Pacific calendar dates.
     pacific = ZoneInfo("America/Los_Angeles")

@@ -7,8 +7,10 @@ import {
   CalendarDays,
   ExternalLink,
   Filter,
+  Globe,
   Link2,
   Loader2,
+  Lock,
   MoveUpRight,
   RefreshCw,
 } from "lucide-react";
@@ -34,6 +36,29 @@ function formatWatchTime(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return "—";
   if (minutes >= 60) return `${(minutes / 60).toFixed(1)} hrs`;
   return `${Math.round(minutes)} min`;
+}
+
+function formatDurationBadge(seconds: number | null | undefined): string | null {
+  if (seconds === null || seconds === undefined || seconds <= 0) return null;
+  const total = Math.round(seconds);
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatStudioDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 export default function AnalyseView({
@@ -403,66 +428,127 @@ function UploadList({ initial, pages, hasYoutube }: {
           No uploads available.
         </div>
       ) : (
-        <div className="divide-y divide-[#141519]/[0.07]">
-          {videos.map((v) => (
-            <div
-              key={v.platform + v.id}
-              className="flex items-center justify-between gap-4 px-5 py-3 transition hover:bg-[#FAF8F3]"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                {v.thumbnail_url ? (
-                  <img
-                    loading="lazy"
-                    src={v.thumbnail_url}
-                    alt={v.title}
-                    className="h-10 w-16 rounded object-cover border border-[#141519]/10 shrink-0"
-                  />
-                ) : (
-                  <div className="h-10 w-16 rounded bg-[#EDE8DD] shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    {v.platform === "youtube" ? (
-                      <YoutubeIcon className="w-3.5 h-3.5 text-red-500 shrink-0" />
-                    ) : (
-                      <InstagramIcon className="w-3.5 h-3.5 text-pink-400 shrink-0" />
-                    )}
-                    <p className="truncate text-xs font-semibold text-[#141519]">{v.title}</p>
-                  </div>
-                  <p className="mt-0.5 text-[11px] font-medium text-[#666E7D]">
-                    {v.published_at
-                      ? new Date(v.published_at).toLocaleDateString()
-                      : "Published"}
-                  </p>
-                </div>
-              </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[#141519]/[0.08] bg-[#FAF8F3]/70 text-[11px] font-medium text-[#666E7D]">
+                <th className="py-2.5 pl-5 pr-4 font-medium">Video</th>
+                <th className="w-28 px-3 py-2.5 font-medium">Visibility</th>
+                <th className="w-32 px-3 py-2.5 font-medium">Date</th>
+                <th className="w-20 px-3 py-2.5 text-right font-medium">Views</th>
+                <th className="w-20 px-3 py-2.5 text-right font-medium">Likes</th>
+                <th className="w-24 py-2.5 pl-3 pr-5 text-right font-medium">Comments</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#141519]/[0.07]">
+              {videos.map((v) => {
+                const durationLabel = formatDurationBadge(v.duration_seconds);
+                const vis = (v.visibility || "").toLowerCase();
+                const visLabel =
+                  vis === "private"
+                    ? "Private"
+                    : vis === "unlisted"
+                    ? "Unlisted"
+                    : vis === "public" || v.platform === "instagram"
+                    ? "Public"
+                    : "—";
+                const dateSub = vis === "private" ? "Uploaded" : "Published";
 
-              <div className="flex items-center gap-5 shrink-0 text-right text-xs">
-                <div>
-                  <div className="font-medium text-[#141519]">{formatNumber(v.platform === "instagram" ? null : v.views)}</div>
-                  <div className="text-[10px] text-[#666E7D]">Views</div>
-                </div>
-                <div className="hidden sm:block">
-                  <div className="font-medium text-[#141519]">{formatNumber(v.likes)}</div>
-                  <div className="text-[10px] text-[#666E7D]">Likes</div>
-                </div>
-                <div className="hidden sm:block">
-                  <div className="font-medium text-[#141519]">{formatNumber(v.comments)}</div>
-                  <div className="text-[10px] text-[#666E7D]">Comments</div>
-                </div>
-                {v.url && (
-                  <a
-                    href={v.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded p-1.5 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519]"
-                  >
-                    <ExternalLink size={13} />
-                  </a>
-                )}
-              </div>
-            </div>
-          ))}
+                return (
+                  <tr key={v.platform + v.id} className="group transition hover:bg-[#FAF8F3]">
+                    <td className="py-3 pl-5 pr-4 align-top">
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md border border-[#141519]/10 bg-[#EDE8DD]">
+                          {v.thumbnail_url ? (
+                            <img
+                              loading="lazy"
+                              src={v.thumbnail_url}
+                              alt={v.title}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : null}
+                          {durationLabel && (
+                            <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums text-white">
+                              {durationLabel}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            {v.platform === "youtube" ? (
+                              <YoutubeIcon className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                            ) : (
+                              <InstagramIcon className="h-3.5 w-3.5 shrink-0 text-pink-400" />
+                            )}
+                            {v.url ? (
+                              <a
+                                href={v.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="truncate text-[13px] font-semibold text-[#141519] hover:text-[#2546D8] hover:underline"
+                              >
+                                {v.title}
+                              </a>
+                            ) : (
+                              <p className="truncate text-[13px] font-semibold text-[#141519]">{v.title}</p>
+                            )}
+                            {v.url && (
+                              <a
+                                href={v.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                aria-label={`Open ${v.title}`}
+                                className="rounded p-1 text-[#666E7D] opacity-0 transition hover:bg-[#141519]/[0.06] hover:text-[#141519] group-hover:opacity-100 focus:opacity-100"
+                              >
+                                <ExternalLink size={12} />
+                              </a>
+                            )}
+                          </div>
+                          {v.description && (
+                            <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#666E7D]">
+                              {v.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-3.5 align-top text-xs text-[#141519]">
+                      <span className="inline-flex items-center gap-1.5">
+                        {vis === "private" ? (
+                          <Lock size={13} className="text-[#666E7D]" />
+                        ) : vis === "unlisted" ? (
+                          <Link2 size={13} className="text-[#666E7D]" />
+                        ) : visLabel === "Public" ? (
+                          <Globe size={13} className="text-emerald-600" />
+                        ) : null}
+                        <span>{visLabel}</span>
+                      </span>
+                    </td>
+
+                    <td className="px-3 py-3.5 align-top">
+                      <div className="text-xs font-medium tabular-nums text-[#141519]">
+                        {formatStudioDate(v.published_at)}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#666E7D]">{dateSub}</div>
+                    </td>
+
+                    <td className="px-3 py-3.5 text-right align-top text-xs font-medium tabular-nums text-[#141519]">
+                      {formatNumber(v.platform === "instagram" ? null : v.views)}
+                    </td>
+
+                    <td className="px-3 py-3.5 text-right align-top text-xs font-medium tabular-nums text-[#141519]">
+                      {formatNumber(v.likes)}
+                    </td>
+
+                    <td className="py-3.5 pl-3 pr-5 text-right align-top text-xs font-medium tabular-nums text-[#141519]">
+                      {formatNumber(v.comments)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
       {next && (
