@@ -159,3 +159,18 @@ repair, and reruns duration, content and overlap checks without a model request.
 Copyright-enabled repairs must fit the export budget and still undergo rights
 review. Look for "Boundary recovery" in selection progress. No assessment or
 no usable transcript means no inferred clip. Roll out to all rendering workers.
+
+## YouTube section quality
+
+Deploy both worker pools and the LOQ downloader together. Keep ffprobe available
+on the downloader PATH or set FFPROBE_PATH. For default video sections, prefer
+HD formats up to 1080p before lower-resolution formats. If the measured section
+is below 720p, try the remaining clients for HD within the download budget.
+The free worker moves its best SD file aside so yt-dlp can retry the same range.
+If HD is unavailable, keep the best usable section. Explicit format and audio
+requests bypass the section probe.
+
+Check the LOQ logs for the verified source height or an SD fallback. A missing
+probe leaves resolution unknown. The output canvas size alone cannot establish
+source quality. Check selection counts and render outcomes separately when
+investigating partial deliveries.

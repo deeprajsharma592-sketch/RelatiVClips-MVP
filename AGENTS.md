@@ -194,6 +194,9 @@ Notes:
   inside the source window and copyright budget. See docs/ONE-PIPELINE.md.
 - **LOQ downloads:** The free worker uses the isolated yt-dlp and EJS pair in
   `.runtime/ytdlp-20261212` with Node 22. See `docs/AZURE-CANDIDATE-E2E-STATUS.md`.
+  Keep both standalone downloader scripts identical. Prefer HD over codec, probe
+  default video sections with ffprobe and retain the best SD fallback during retries.
+  Roll out to both worker pools and the residential downloader.
   Refresh dashboard credits on terminal status to show refunds and partial settlements.
 - **Dashboard upload ranges:** Send optional integer `start_sec` and `end_sec` together to
   `/api/v1/process/local`. The entire file uploads. Apply the plan limit to the selection,

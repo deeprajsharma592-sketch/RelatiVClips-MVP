@@ -495,6 +495,7 @@ def _download_one_video_segment(
     if not final_ok:
         _log(f"  Downloading section [{s:.1f}s - {e:.1f}s] via surgical yt-dlp + PO token...")
         fallback_path = video_path.with_suffix(".fallback.mp4")
+        fallback_height = 0
         # android_vr first (no PO token needed, but often 403s from datacenter IPs);
         # web_embedded and tv need a working PO-token provider/cookies; ios last.
         client_ladder = (
@@ -542,8 +543,13 @@ def _download_one_video_segment(
                             break
                         elif frames > 0 and h > 0:
                             _log(f"  [video seg {seg_idx + 1}/{total}] Stream resolution {w}x{h} < 720p, retrying for HD...")
-                            import shutil
-                            shutil.copy2(video_path, fallback_path)
+                            # yt-dlp skips an existing output on the next client.
+                            # Move the best usable copy aside before retrying.
+                            if h > fallback_height:
+                                video_path.replace(fallback_path)
+                                fallback_height = h
+                            else:
+                                video_path.unlink(missing_ok=True)
                     except Exception:
                         pass
                 stderr_text = (result.stderr or b"").decode("utf-8", errors="replace")

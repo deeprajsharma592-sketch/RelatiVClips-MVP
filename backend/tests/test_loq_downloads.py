@@ -320,6 +320,7 @@ def test_service_busy_health_and_timeout_recovery(server, monkeypatch, tmp_path)
 
 def test_section_video_uses_fast_accurate_cut_with_default_fallback(server, monkeypatch, tmp_path):
     commands = []
+    monkeypatch.setattr(server, "_video_height", lambda path: 1080)
 
     def run(command, **kwargs):
         commands.append(command)
@@ -334,3 +335,75 @@ def test_section_video_uses_fast_accurate_cut_with_default_fallback(server, monk
     assert all("--force-keyframes-at-cuts" in cmd and "*3000.000-3030.000" in cmd for cmd in commands)
     assert "-preset veryfast" in first[first.index("--downloader-args") + 1]
     assert "--downloader-args" not in retry
+
+
+def test_format_prefers_hd_over_lower_resolution_avc(server):
+    yt_dlp = pytest.importorskip("yt_dlp")
+    formats = [
+        dict(format_id="audio", ext="m4a", vcodec="none", acodec="mp4a.40.2"),
+        dict(format_id="sd", height=360, ext="mp4", vcodec="avc1", acodec="none"),
+        dict(format_id="hd", height=1080, ext="webm", vcodec="vp9", acodec="none"),
+    ]
+    for item in formats:
+        item["url"] = "https://example.invalid/" + item["format_id"]
+    with yt_dlp.YoutubeDL({"quiet": True}) as client:
+        for spec in (server._HIGH_RES_FORMAT, ytagent_downloader._DEFAULT_FORMAT):
+            choose = client.build_format_selector(spec)
+            selected, = choose(dict(formats=formats, has_merged_format=False, incomplete_formats=False))
+            assert selected["format_id"] == "hd+audio"
+
+
+@pytest.mark.parametrize("retry_height, expected", [(1080, 1080), (240, 360), (None, 360)])
+def test_section_retries_low_resolution_and_keeps_best_available(server, monkeypatch, tmp_path,
+                                                                  retry_height, expected):
+    monkeypatch.setattr(server, "COOKIES_PATH", None)
+    attempts = []
+
+    def download(url, path, fmt, start, end, **options):
+        assert (start, end) == (40, 75)
+        height = retry_height if attempts else 360
+        attempts.append(path)
+        if height is None:
+            raise subprocess.TimeoutExpired("download", 1)
+        path.write_text(str(height))
+        return path
+
+    def probe(command, **kwargs):
+        return subprocess.CompletedProcess(command, 0, stdout=Path(command[-1]).read_text())
+
+    monkeypatch.setattr(server, "_download_attempt", download)
+    monkeypatch.setattr(subprocess, "run", probe)
+    path = server.download_video(URL, tmp_path / "test.mp4", 40, 75)
+    assert path.read_text() == str(expected)
+    assert len(attempts) == 2
+
+
+@pytest.mark.parametrize("heights, expected", [([360, 1080], 1080), ([360, 480, 240, 360], 480)])
+def test_free_worker_retry_does_not_reuse_first_sd_file(monkeypatch, tmp_path, heights, expected):
+    cv2 = pytest.importorskip("cv2")
+    monkeypatch.setenv("PIPELINE_ROLE", "free")
+    monkeypatch.setattr(ytagent_downloader, "download_segment", MagicMock(side_effect=RuntimeError()))
+    monkeypatch.setattr(surgical, "_ytdlp_video_section_url", lambda *a, **kw: ["yt-dlp"])
+    monkeypatch.setattr(surgical.time, "sleep", lambda seconds: None)
+    output = tmp_path / "section.mp4"
+    pending = iter(heights)
+
+    def run(command, **kwargs):
+        # yt-dlp treats an existing output as a completed download.
+        if not output.exists():
+            output.write_text(str(next(pending)).ljust(2048))
+        return subprocess.CompletedProcess(command, 0, stderr=b"")
+
+    def capture(path):
+        height = int(Path(path).read_text())
+        cap = MagicMock()
+        cap.get.side_effect = lambda prop: height if prop == cv2.CAP_PROP_FRAME_HEIGHT else 1
+        return cap
+
+    monkeypatch.setattr(cv2, "VideoCapture", capture)
+    monkeypatch.setattr(subprocess, "run", run)
+    result = surgical._download_one_video_segment(
+        URL, 10, 45, output, lambda msg: None, 0, 1, threading.Lock(),
+    )
+    assert int(Path(result["video_path"]).read_text()) == expected
+    assert not output.with_suffix(".fallback.mp4").exists()

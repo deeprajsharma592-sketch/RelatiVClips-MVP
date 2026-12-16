@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlsplit
@@ -65,9 +66,14 @@ YT_DLP_COMMON_ARGS = [
     *YT_DLP_JS_ARGS,
 ]
 
+# A codec preference must never let a 360p AVC stream hide an HD alternative.
+_HD_FORMAT = (
+    "bestvideo[height=1080][vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a]/"
+    "bestvideo[height>=720][height<=1080]+bestaudio/"
+    "best[height>=720][height<=1080]"
+)
 _HIGH_RES_FORMAT = (
-    "bestvideo[height<=1080][vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a]/"
-    "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/"
+    _HD_FORMAT + "/"
     "bestvideo[height<=1080]+bestaudio/"
     "best[height<=1080]/best"
 )
@@ -167,6 +173,7 @@ def _download_attempt(
     use_cookies: bool,
     audio_only: bool,
     fast_encode: bool = False,
+    timeout: float = DOWNLOAD_TIMEOUT,
 ) -> Optional[Path]:
     out_tmpl = str(attempt_path.parent / f"{attempt_path.stem}.%(ext)s")
     cmd = [
@@ -197,7 +204,7 @@ def _download_attempt(
                 cmd.extend(["--downloader-args",
                             "ffmpeg_o:-f mp4 -c:v libx264 -preset veryfast -crf 21 -threads:v 2 -c:a aac"])
     cmd.extend(["--", url])
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         return None
     for ext in (".mp4", ".mkv", ".webm", ".m4a", ".opus", ".aac", ".ogg", ".wav"):
@@ -205,6 +212,21 @@ def _download_attempt(
         if candidate.is_file() and candidate.stat().st_size > 0:
             return candidate
     return None
+
+
+def _video_height(path: Path) -> Optional[int]:
+    """Return zero for invalid media, None when the probe isn't installed."""
+    try:
+        probe = subprocess.run(
+            [os.getenv("FFPROBE_PATH") or "ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=height", "-of", "default=nw=1:nk=1", str(path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        return int(probe.stdout.strip()) if probe.returncode == 0 else 0
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    except ValueError:
+        return 0
 
 
 def download_video(
@@ -225,20 +247,43 @@ def download_video(
         attempts.append((YT_DLP_JS_ARGS, True))
 
     print(f"[yt-dlp] Downloading: {url} (format={fmt})")
+    check_section = not format_spec and (start is not None or end is not None)
+    fallback = None
+    fallback_height = 0
+    deadline = time.monotonic() + DOWNLOAD_TIMEOUT
     for idx, (extra_args, use_cookies) in enumerate(attempts):
-        candidate = _download_attempt(
-            url,
-            output_path.with_stem(f"{output_path.stem}_{idx}"),
-            fmt,
-            start,
-            end,
-            extra_args=extra_args,
-            use_cookies=use_cookies,
-            audio_only=audio_only,
-            fast_encode=idx == 0 and not format_spec,
-        )
-        if candidate is not None:
+        # Once SD is available, only spend the remaining budget on HD.
+        timeout = deadline - time.monotonic() if fallback else DOWNLOAD_TIMEOUT
+        if timeout <= 0:
+            break
+        try:
+            candidate = _download_attempt(
+                url, output_path.with_stem(f"{output_path.stem}_{idx}"),
+                _HD_FORMAT if fallback else fmt, start, end,
+                extra_args=extra_args, use_cookies=use_cookies, audio_only=audio_only,
+                fast_encode=idx == 0 and not format_spec, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            if fallback:
+                break
+            raise
+        if candidate is None:
+            continue
+        if not check_section:
             return candidate
+        height = _video_height(candidate)
+        if height is None:
+            print("[yt-dlp] ffprobe unavailable, section resolution unknown")
+            return fallback or candidate
+        if height >= 720:
+            print(f"[yt-dlp] Verified {height}p section")
+            return candidate
+        if height > 0 and (fallback is None or height > fallback_height):
+            fallback, fallback_height = candidate, height
+            print(f"[yt-dlp] {height}p section available, checking remaining clients for HD")
+    if fallback:
+        print(f"[yt-dlp] No HD stream available, using {fallback_height}p section")
+        return fallback
     raise RuntimeError("yt-dlp failed")
 
 

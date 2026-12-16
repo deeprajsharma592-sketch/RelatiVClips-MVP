@@ -28,11 +28,10 @@ YTAGENT_CAPTION_TIMEOUT = int(os.getenv("YTAGENT_CAPTION_TIMEOUT", "20"))
 YTAGENT_MAX_HEIGHT = int(os.getenv("YTAGENT_MAX_HEIGHT", "1080"))
 YTAGENT_MIN_HEIGHT = int(os.getenv("YTAGENT_MIN_HEIGHT", "720"))
 _DEFAULT_FORMAT = (
-        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][vcodec^=avc1][ext=mp4]+"
+        f"bestvideo[height={YTAGENT_MAX_HEIGHT}][vcodec^=avc1][ext=mp4]+"
         "bestaudio[acodec^=mp4a]/"
-        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
-        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}]+bestaudio/"
-        f"best[height<={YTAGENT_MAX_HEIGHT}]"
+        f"bestvideo[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}]+bestaudio/"
+        f"best[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}]"
 )
 YTAGENT_FORMAT = os.getenv("YTAGENT_FORMAT", "").strip() or _DEFAULT_FORMAT
 
