@@ -223,6 +223,7 @@ Notes:
   source timestamps on segments and words. Deploy API and rendering workers together for range changes.
   Verify running Azure containers against the release checkout with
   `bash scripts/check-range-deployment.sh` (no generation or credit use).
+- **YouTube media:** Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg.
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.

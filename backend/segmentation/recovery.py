@@ -22,6 +22,32 @@ def transcript_reserves(candidates):
             if str(c.get("snippet") or "").strip() and c.get("end", 0) > c.get("start", 0)]
 
 
+def unassessed_reserves(candidates, assessed_indices, exclude_ranges=()):
+    """Best-effort picks for candidates the director never scored, indexed in place.
+
+    The caller passes the full prefiltered candidate list and the set of
+    1-based moment indices already assessed by the director, so top-up picks
+    keep their real ``moment_index`` and resolve the right transcript units.
+    ``exclude_ranges`` drops candidates that overlap an existing pick so the
+    top-up never duplicates footage the director already selected.
+    """
+    reserves = []
+    for index, candidate in enumerate(candidates, 1):
+        if index in assessed_indices:
+            continue
+        text = str(candidate.get("snippet") or "").strip()
+        start, end = float(candidate.get("start", 0)), float(candidate.get("end", 0))
+        if not text or end <= start:
+            continue
+        if any(calculate_overlap_ratio({"start": start, "end": end},
+                                       {"start": left, "end": right}) > 0.20
+               for left, right in exclude_ranges):
+            continue
+        reserves.append(dict(moment_index=index, start=start, end=end, chosen=False,
+                             best_effort=True, snapped_text=text))
+    return reserves
+
+
 def _eligible(pick, *, min_reserve_score: float = MIN_RESERVE_SCORE):
     if pick.get("chosen") is False:
         # Legacy responses may have no calibrated score.

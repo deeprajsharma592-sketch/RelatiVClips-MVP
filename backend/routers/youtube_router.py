@@ -338,58 +338,22 @@ class YouTubeSurgicalFunnel:
         return timestamps
 
     def _stage_strike(self, timestamps: list) -> list:
+        from ..pipeline.ingestion import surgical_segment_download
+
         segments = []
         self.downloaded_segments = []
 
         for i, ts in enumerate(timestamps):
             self.log(f"  Downloading segment {i+1}/{len(timestamps)}: {ts['start']}s - {ts['end']}s")
 
-            video_path = TEMP_DIR / f"{self.task_id}_segment_{i+1}.mp4"
-
-            out_template = str(Path(video_path).parent / f"{Path(video_path).stem}.%(ext)s")
-            ytdlp_cmd = [
-                YTDLP_PATH,
-                "--download-sections", f"*{ts['start']}-{ts['end']}",
-                "--force-keyframes-at-cuts",
-                "-f", "bv*[height<=2160]+ba/bv*+ba/b[height<=2160]/best",
-                "--merge-output-format", "mp4",
-                "-o", out_template,
-                "--no-warnings",
-                "--no-check-certificates",
-                self.url
-            ]
-
-            if COOKIES_PATH and COOKIES_PATH.exists():
-                ytdlp_cmd.extend(["--cookies", str(COOKIES_PATH)])
-
-            player_clients = ["web", "ios", "android"]
-            success = False
-
-            for client in player_clients:
-                try:
-                    test_cmd = ytdlp_cmd + ["--extractor-args", f"youtube:player_client={client}"]
-                    result = subprocess.run(test_cmd, capture_output=True, text=True, timeout=180)
-
-                    if result.returncode == 0 and video_path.exists():
-                        seg_data = {
-                            "path": str(video_path),
-                            "start": ts["start"],
-                            "end": ts["end"],
-                            "copy": ts.get("copy", {}),
-                            "reason": ts.get("reason", "")
-                        }
-                        segments.append(seg_data)
-                        self.downloaded_segments.append(seg_data)
-                        success = True
-                        break
-                    elif "403" in result.stderr:
-                        self.log(f"  403 with {client}, trying next...")
-                        continue
-                except Exception as e:
-                    continue
-
-            if not success:
+            result = surgical_segment_download(self.url, ts["start"], ts["end"], self.task_id, i + 1, self.log)
+            if not result["success"]:
                 self.log(f"  Warning: Segment {i+1} download failed")
+                continue
+            segment = {"path": result["video_path"], "start": ts["start"], "end": ts["end"],
+                       "copy": ts.get("copy", {}), "reason": ts.get("reason", "")}
+            segments.append(segment)
+            self.downloaded_segments.append(segment)
 
         return segments
 
@@ -828,6 +792,7 @@ async def run_youtube_orchestrator(
             caption_font=caption_font,
             caption_style=caption_style,
             target_clip_count=target_clip_count,
+            explicit_clip_request=requested_clip_count,
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             llm_provider_preference=llm_provider_preference,
@@ -892,6 +857,7 @@ def _run_moment_pipeline(
     caption_font: str = "studio",
     caption_style: Optional[dict] = None,
     target_clip_count: int = 2,
+    explicit_clip_request: Optional[int] = None,
     tail_buffer_seconds: float = 0.0,
     thumbnail_outro_seconds: float = 4.0,
     llm_provider_preference: Optional[str] = None,
@@ -1283,6 +1249,32 @@ def _run_moment_pipeline(
                     except (TypeError, ValueError):
                         pass
 
+            # A user who explicitly asked for N clips should receive N clips.
+            # When the director assessed fewer than N, top up from candidates
+            # it never scored. They enter as best-effort reserves and still
+            # pass boundary, length, overlap and check passes; nothing is
+            # invented and unassessed junk stays out.
+            if explicit_clip_request is not None:
+                chosen_total = sum(1 for p in ordered_picks if p.get("chosen") is not False)
+                if chosen_total < target_clip_count:
+                    from ..segmentation.recovery import unassessed_reserves
+                    assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
+                    covered = [
+                        (float(p.get("start", 0)), float(p.get("end", 0)))
+                        for p in ordered_picks
+                        if float(p.get("end", 0)) > float(p.get("start", 0))
+                    ]
+                    spare = unassessed_reserves(
+                        filtered_candidates, assessed, exclude_ranges=covered,
+                    )
+                    if spare:
+                        ordered_picks = ordered_picks + spare
+                        _bridge(
+                            "taste",
+                            f"Requested {explicit_clip_request} clips: added "
+                            f"{len(spare)} unassessed candidate(s) as best-effort reserves",
+                        )
+
             picks = select_checked_stories(
                 ordered_picks, narrative_units, target=target_clip_count, window=active_window,
                 duration=dur_s, max_duration=budget, report=lambda msg: _bridge("taste", msg),
@@ -1414,18 +1406,19 @@ def _run_moment_pipeline(
     reserve_clips = all_checked_clips[target_clip_count:target_clip_count + backfill_reserves]
     # A director may return only the requested stories. Keep additional
     # transcript spans behind the same length, range and overlap checks.
-    if final_clips and len(reserve_clips) < backfill_reserves:
-        from ..segmentation.recovery import transcript_reserves, bounded_story
+    if ordered_picks and final_clips and len(reserve_clips) < backfill_reserves:
+        from ..segmentation.recovery import unassessed_reserves
         from ..utils.social_copy import clean_clip_title
         assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
-        for pick in transcript_reserves(filtered_candidates):
-            if pick["moment_index"] in assessed:
-                continue
-            candidate = bounded_story(pick, active_window, dur_s, budget)
-            if not candidate or any(
-                calculate_overlap_ratio(candidate, other) > 0.20
-                for other in final_clips + reserve_clips
-            ):
+        covered = [(c["start"], c["end"]) for c in final_clips + reserve_clips]
+        spare = unassessed_reserves(filtered_candidates, assessed, exclude_ranges=covered)
+        for candidate in select_checked_stories(
+            spare, narrative_units, target=target_clip_count, window=active_window,
+            duration=dur_s, max_duration=budget, reserve_count=backfill_reserves,
+            report=lambda msg: _bridge("taste", msg),
+        ):
+            if any(calculate_overlap_ratio(candidate, other) > 0.20
+                   for other in final_clips + reserve_clips):
                 continue
             snippet = candidate["snapped_text"]
             reserve_clips.append({

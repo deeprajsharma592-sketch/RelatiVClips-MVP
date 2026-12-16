@@ -1,0 +1,87 @@
+"""Explicit clip requests must be honored by topping up unassessed candidates."""
+
+from backend.segmentation.recovery import (
+    select_checked_stories,
+    unassessed_reserves,
+)
+from backend.segmentation.units import NarrativeUnit
+
+
+def _units():
+    texts = [
+        "Mo shows the first secret car in the garage.",
+        "The collection is worth more than one hundred million dollars.",
+        "He explains how the family keeps the cars hidden.",
+        "The final reveal shows the rarest car in the collection.",
+        "He closes the garage door at the end of the tour.",
+        "The camera pans across the full garage floor.",
+        "Mo explains the maintenance schedule for the cars.",
+        "The tour ends with a wide shot of the building.",
+    ]
+    return [
+        NarrativeUnit(index=i, start=i * 45.0, end=i * 45.0 + 40.0, text=text)
+        for i, text in enumerate(texts)
+    ]
+
+
+def test_unassessed_reserves_keep_global_indices_and_skip_assessed():
+    candidates = [
+        {"start": 10.0, "end": 45.0, "snippet": "first story"},
+        {"start": 60.0, "end": 95.0, "snippet": "second story"},
+        {"start": 120.0, "end": 160.0, "snippet": "third story"},
+        {"start": 200.0, "end": 240.0, "snippet": ""},
+    ]
+    reserves = unassessed_reserves(candidates, assessed_indices={1})
+    assert [r["moment_index"] for r in reserves] == [2, 3]
+    assert all(r["chosen"] is False and r["best_effort"] is True for r in reserves)
+    assert reserves[0]["start"] == 60.0
+    assert reserves[0]["snapped_text"] == "second story"
+
+
+def test_unassessed_reserves_skip_ranges_covering_existing_picks():
+    candidates = [
+        {"start": 10.0, "end": 45.0, "snippet": "overlaps chosen"},
+        {"start": 60.0, "end": 95.0, "snippet": "fresh moment"},
+    ]
+    reserves = unassessed_reserves(
+        candidates, assessed_indices=set(), exclude_ranges=[(12.0, 44.0)],
+    )
+    assert [r["moment_index"] for r in reserves] == [2]
+
+
+def test_select_checked_stories_fills_explicit_target_from_reserves():
+    units = _units()
+    chosen = [
+        {"moment_index": 1, "start": 0.0, "end": 40.0, "chosen": True,
+         "score": 82.0, "confidence": 0.9, "verified": True},
+        {"moment_index": 2, "start": 45.0, "end": 85.0, "chosen": True,
+         "score": 76.0, "confidence": 0.9, "verified": True},
+    ]
+    candidates = [
+        {"start": i * 45.0, "end": i * 45.0 + 40.0, "snippet": units[i].text}
+        for i in range(4)
+    ]
+    spare = unassessed_reserves(candidates, assessed_indices={1, 2})
+    assert [r["moment_index"] for r in spare] == [3, 4]
+    reports = []
+    selected = select_checked_stories(
+        chosen + spare, units, target=4, window=None, duration=400.0,
+        max_duration=None, report=reports.append,
+    )
+    assert len(selected) == 4
+    assert sum(1 for item in selected if item.get("best_effort")) >= 1
+
+
+def test_select_checked_stories_never_exceeds_available_material():
+    units = _units()[:3]
+    spare = unassessed_reserves(
+        [{"start": 0.0, "end": 40.0, "snippet": units[0].text},
+         {"start": 45.0, "end": 85.0, "snippet": units[1].text},
+         {"start": 90.0, "end": 130.0, "snippet": units[2].text}],
+        assessed_indices=set(),
+    )
+    selected = select_checked_stories(
+        spare, units, target=4, window=None, duration=400.0,
+        max_duration=None, report=lambda _: None,
+    )
+    assert len(selected) == 3
