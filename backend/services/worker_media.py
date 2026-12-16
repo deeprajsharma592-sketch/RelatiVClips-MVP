@@ -6,6 +6,7 @@ import hashlib
 import re
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import httpx
 
 from ..utils.task_store import TaskStore
 from . import clip_storage as storage
+from .pipeline_metrics import timed
 
 
 _SOURCE_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".flv", ".wmv"}
@@ -194,16 +196,26 @@ def stage_clips(task_id: str, claim_token: str, clips: list[dict]) -> list[dict]
         sizes = {key: path.stat().st_size for key, path in files.items()}
         if not all(sizes.values()):
             raise RuntimeError("Cannot stage empty media")
-        if not storage.enforce_r2_storage_budget(sum(sizes.values()), cfg=cfg, client=client, prune=False):
-            raise RuntimeError("R2 clip storage budget exceeded")
+        with timed("storage_budget"):
+            if not storage.enforce_r2_storage_budget(sum(sizes.values()), cfg=cfg, client=client, prune=False):
+                raise RuntimeError("R2 clip storage budget exceeded")
         uploaded = []
+
+        def transfer(key):
+            digest, size = storage._sha256_and_size(files[key])
+            _put(client, cfg, key, files[key], digest, size)
+            uploaded.append(key)
+            _verify(client, cfg, key, sizes[key])
+
         try:
-            for key, path in files.items():
-                digest, size = storage._sha256_and_size(path)
-                _put(client, cfg, key, path, digest, size)
-                uploaded.append(key)
-            for key, size in sizes.items():
-                _verify(client, cfg, key, size)
+            with timed("storage_transfer"):
+                if len(files) == 1:
+                    transfer(next(iter(files)))
+                else:
+                    # Overlap the thumbnail and video round trips. Join all in-flight
+                    # requests before rolling back any partially uploaded batch.
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        list(pool.map(transfer, files))
         except Exception:
             for key in uploaded:
                 storage._delete_r2_object(cfg, key, client=client)

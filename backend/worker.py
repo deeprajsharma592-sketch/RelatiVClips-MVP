@@ -94,7 +94,8 @@ async def render(claim, progress):
     async def deliver(rank, clip):
         async with upload_lock:
             row, = await _stage(claim, [clip])
-            return await dispatch.publish_clip(claim, rank, row)
+            with pipeline_metrics.timed("publish_clip"):
+                return await dispatch.publish_clip(claim, rank, row)
 
     def on_clip(rank, clip):
         if rank not in transfers and 0 <= rank < claim.payload["reservation"]["requested_clips"]:

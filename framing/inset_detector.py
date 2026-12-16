@@ -90,50 +90,50 @@ def panel_crops_overlap(
 
 
 def _sample_video_frames(
-    video_path: str | Path,
+    cap: cv2.VideoCapture,
     *,
     t0: float = 0.0,
     t1: Optional[float] = None,
     max_samples: int = 6,
     grid_w: int = 320,
 ) -> Tuple[List[np.ndarray], int, int]:
-    """Decode up to ``max_samples`` evenly spaced RGB frames resized to ``grid_w``."""
-    cap = cv2.VideoCapture(str(video_path))
+    """Decode evenly spaced frames on a capture shared across shots."""
     if not cap.isOpened():
         return [], 0, 0
-    try:
-        src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-        src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        if src_w <= 0 or src_h <= 0 or total_frames <= 0:
-            return [], src_w, src_h
-        duration = total_frames / max(1.0, fps)
-        start_s = max(0.0, min(duration, float(t0)))
-        end_s = duration if t1 is None else max(start_s + 0.05, min(duration, float(t1)))
-        n_samples = max(2, min(max_samples, total_frames))
-        times = np.linspace(
-            start_s + 0.12 * (end_s - start_s),
-            max(start_s, end_s - 0.12 * (end_s - start_s)),
-            num=n_samples,
-        )
-        grid_h = max(64, int(round(grid_w * src_h / max(1, src_w))))
-        frames: List[np.ndarray] = []
-        last_idx = -1
-        for ts in times:
-            f_idx = max(0, min(total_frames - 1, int(round(float(ts) * fps))))
-            if f_idx == last_idx and frames:
-                continue
+    src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+    src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 30.0)
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    if src_w <= 0 or src_h <= 0 or total_frames <= 0:
+        return [], src_w, src_h
+    duration = total_frames / max(1.0, fps)
+    start_s = max(0.0, min(duration, float(t0)))
+    end_s = duration if t1 is None else max(start_s + 0.05, min(duration, float(t1)))
+    n_samples = max(2, min(max_samples, total_frames))
+    times = np.linspace(
+        start_s + 0.12 * (end_s - start_s),
+        max(start_s, end_s - 0.12 * (end_s - start_s)),
+        num=n_samples,
+    )
+    grid_h = max(64, int(round(grid_w * src_h / max(1, src_w))))
+    frames: List[np.ndarray] = []
+    last_idx = -1
+    for ts in times:
+        f_idx = max(0, min(total_frames - 1, int(round(float(ts) * fps))))
+        if f_idx == last_idx and frames:
+            continue
+        # On a sequence of short shots, seeking to every sample repeatedly
+        # decodes the same GOP. Walk nearby frames without converting them to BGR.
+        gap = f_idx - int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+        if gap < 0 or gap > 2 * fps or not all(cap.grab() for _ in range(gap)):
             cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
-            ok, frame = cap.read()
-            if not ok or frame is None:
-                continue
-            resized = cv2.resize(frame, (grid_w, grid_h), interpolation=cv2.INTER_AREA)
-            frames.append(resized)
-            last_idx = f_idx
-        return frames, src_w, src_h
-    finally:
-        cap.release()
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            continue
+        resized = cv2.resize(frame, (grid_w, grid_h), interpolation=cv2.INTER_AREA)
+        frames.append(resized)
+        last_idx = f_idx
+    return frames, src_w, src_h
 
 
 def _corner_face_mask(
@@ -370,10 +370,34 @@ def analyze_embedded_layout(
     max_samples: int = 6,
 ) -> Dict[str, Any]:
     """Inspect a landscape video to detect embedded 9:16 boxes or tight center content."""
-    frames, src_w, src_h = _sample_video_frames(
-        video_path, t0=t0, t1=t1, max_samples=max_samples
-    )
-    return _detect_from_sampled_frames(frames, src_w, src_h, tracks=tracks)
+    cap = cv2.VideoCapture(str(video_path))
+    try:
+        frames, src_w, src_h = _sample_video_frames(cap, t0=t0, t1=t1, max_samples=max_samples)
+        return _detect_from_sampled_frames(frames, src_w, src_h, tracks=tracks)
+    finally:
+        cap.release()
+
+
+def analyze_shots(video_path, shots, tracks):
+    """Use one decoder and retain only the current shot's samples."""
+    groups = {}
+    for track in tracks:
+        groups.setdefault(track.get("shot_id"), []).append(track)
+    if not groups:
+        return {}
+    cap = cv2.VideoCapture(str(video_path))
+    results = {}
+    try:
+        for shot in shots:
+            sid = shot.get("shot_id", 0)
+            if sid in groups:
+                frames, w, h = _sample_video_frames(
+                    cap, t0=shot["start_s"], t1=shot["end_s"], max_samples=4,
+                )
+                results[sid] = _detect_from_sampled_frames(frames, w, h, tracks=groups[sid])
+    finally:
+        cap.release()
+    return results
 
 
 __all__ = [

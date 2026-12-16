@@ -649,7 +649,10 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
     fake_video = tmp_path / "clip.mp4"
     fake_video.write_bytes(b"mp4data")
 
-    monkeypatch.setenv("AUDIO_ENERGY_ENABLED", "0")
+    monkeypatch.setenv("AUDIO_ENERGY_ENABLED", "1")
+    monkeypatch.delenv("SCOUT_DOWNLOAD_AUDIO", raising=False)
+    download_audio = Mock(return_value=None)
+    monkeypatch.setattr(youtube_router, "_download_audio", download_audio)
     monkeypatch.setattr(signals_mod, "fetch_youtube_replay_signal", lambda _url: None)
     monkeypatch.setattr(staged_mod, "scout_candidates", lambda *a, **kw: [])
     monkeypatch.setattr(
@@ -735,6 +738,7 @@ def test_moment_pipeline_applies_enable_editing_flag_to_all_clips(monkeypatch, t
         assert sorted(c["start"] for c in result["clips"]) == [6, 56]
     assert len(result["clips"]) == 2
     assert seen_flags == [(enable_editing, enable_editing), (enable_editing, enable_editing)]
+    download_audio.assert_not_called()
     assert preview.call_count == int(checked)
     assert seen_creative_options == [options] * 2
     for clip in result["clips"]:

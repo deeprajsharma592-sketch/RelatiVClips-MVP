@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Optional
 import engine_config
 
+from ..services.pipeline_metrics import timed
+
 ACTIONS = {"approve", "reframe", "re_edit", "re_cut", "reject"}
 
 @dataclass
@@ -163,6 +165,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
     enabled = engine_config.env_bool("CRITIC_ENABLED", True) if enabled is None else enabled
     loops = max(0, min(5, engine_config.env_int("CRITIC_MAX_LOOPS", 2) if max_loops is None else max_loops))
     history = []
+    previous_reframe = None
     # Source offsets describe the downloaded media and must not change when recutting.
     source_start = float(clip.get("video_source_start", clip.get("start", 0)))
     source_end = float(clip.get("video_source_end", clip.get("end", 0)))
@@ -173,8 +176,9 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         else None
     )
     for attempt in range(loops + 1):
-        out = render_fn(video_path=video_path, clip=clip, clip_index=clip_index,
-                        video_id=video_id, task_id=task_id, progress_callback=progress_callback)
+        with timed("rerender" if attempt else "initial_render"):
+            out = render_fn(video_path=video_path, clip=clip, clip_index=clip_index,
+                            video_id=video_id, task_id=task_id, progress_callback=progress_callback)
         if not out:
             return None
         clip.update(out)
@@ -183,12 +187,14 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         # invisible to six sampled stills, so it is checked before any paid
         # review and before a broken clip can reach the Vault.
         try:
-            integrity = check_integrity(out.get("file_path"))
+            with timed("integrity"):
+                integrity = check_integrity(out.get("file_path"))
         except Exception as exc:  # fail open, never block on the probe itself
             integrity = None
             if progress_callback:
                 progress_callback(f"Render check skipped ({type(exc).__name__})")
         if integrity is not None and not integrity.ok:
+            previous_reframe = None
             if progress_callback:
                 progress_callback(f"Mishap: {integrity.summary()} — looking into it and re-rendering now")
             if attempt < loops:
@@ -207,6 +213,14 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         # blurred-filler or collapsed-panel render must not reach the Vault.
         hard = deterministic_qa(clip, out)
         if hard is not None:
+            # A second identical deterministic correction has no new inputs.
+            # Reject the unresolved defect without encoding the same layout again.
+            correction = (clip.get("start"), clip.get("end"), hard.reframe_params, hard.reasons)
+            if correction == previous_reframe:
+                if progress_callback:
+                    progress_callback("Framing is still wrong after the same correction — not publishing this clip.")
+                return None
+            previous_reframe = correction
             if progress_callback:
                 progress_callback(
                     f"Framing mishap: {hard.reasons[0]} — re-rendering with the corrected layout"
@@ -221,6 +235,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 progress_callback("Framing is still wrong after a re-render — not publishing this clip.")
             return None
 
+        previous_reframe = None
         if not enabled:
             return out
         decision = critique_fn(clip, out)

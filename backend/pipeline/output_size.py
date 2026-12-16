@@ -1,7 +1,10 @@
 """Fit a completed portrait composition, including captions and outro, to its delivery canvas."""
+import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from ..utils.config import FFPROBE_PATH
 
 OUTPUT_SIZES = {
     "9:16": (1080, 1920),
@@ -9,6 +12,34 @@ OUTPUT_SIZES = {
     "1:1": (1080, 1080),
     "4:5": (1080, 1350),
 }
+
+
+def _remux_portrait(path: Path, target: Path, ffmpeg: str) -> bool:
+    """Keep already-sized video intact. Raw-frame renders may lack square-pixel metadata."""
+    try:
+        probe = subprocess.run(
+            [FFPROBE_PATH, "-v", "error", "-select_streams", "v:0",
+             "-show_streams",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, check=True, timeout=10,
+        )
+        stream = json.loads(probe.stdout)["streams"][0]
+        if ((stream.get("width"), stream.get("height")) != OUTPUT_SIZES["9:16"]
+                or stream.get("codec_name") != "h264" or stream.get("pix_fmt") != "yuv420p"
+                or stream.get("sample_aspect_ratio") not in (None, "N/A", "1:1")
+                or stream.get("tags", {}).get("rotate")
+                or any(s.get("rotation") for s in stream.get("side_data_list", []))):
+            return False
+        subprocess.run(
+            [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+             "-map", "0:v:0", "-map", "0:a?", "-c", "copy",
+             "-bsf:v", "h264_metadata=sample_aspect_ratio=1/1", "-aspect", "9:16",
+             "-movflags", "+faststart", str(target)],
+            capture_output=True, check=True, timeout=30,
+        )
+        return target.stat().st_size > 0
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError, TypeError):
+        return False
 
 
 def fit_output(path: Path, ratio: str, ffmpeg: str) -> None:
@@ -27,6 +58,11 @@ def fit_output(path: Path, ratio: str, ffmpeg: str) -> None:
             "[bg][fg]overlay=(W-w)/2:0,setsar=1[out]"
         )
     with TemporaryDirectory(dir=path.parent) as tmp:
+        if ratio == "9:16":
+            remux = Path(tmp) / "portrait.mp4"
+            if _remux_portrait(path, remux, ffmpeg):
+                remux.replace(path)
+                return
         target = Path(tmp) / "sized.mp4"
         result = subprocess.run(
             [ffmpeg, "-nostdin", "-v", "error", "-xerror", "-i", str(path),

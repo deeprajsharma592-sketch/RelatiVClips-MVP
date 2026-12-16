@@ -232,3 +232,26 @@ def test_minimum_hold_two_seconds_prevents_stack_blur_flicker():
     segs = [it["segment"] for it in res["planned"]]
     for seg in segs[:-1]:
         assert (seg.t1 - seg.t0) >= cfg["layout"]["min_hold_s"] - 1e-4, segs
+
+
+def test_shot_sampling_reuses_one_decoder_with_matching_results(tmp_path, monkeypatch):
+    from framing.inset_detector import analyze_shots
+    rng = np.random.default_rng(24)
+    frames = [rng.integers(0, 255, (180, 320, 3), dtype=np.uint8) for _ in range(40)]
+    vid = _write_synthetic_video(tmp_path / "shots.mp4", frames)
+    shots = [dict(shot_id=i, start_s=i, end_s=i + 1) for i in range(4)]
+    tracks = [dict(shot_id=i, samples=[]) for i in (0, 1, 3)]
+    expected = {}
+    for track in tracks:
+        i = track["shot_id"]
+        expected[i] = analyze_embedded_layout(vid, t0=i, t1=i+1, tracks=[track], max_samples=4)
+    opened = []
+    capture = cv2.VideoCapture
+
+    def counted(path):
+        opened.append(path)
+        return capture(path)
+
+    monkeypatch.setattr(cv2, "VideoCapture", counted)
+    assert analyze_shots(vid, shots, tracks) == expected
+    assert len(opened) == 1

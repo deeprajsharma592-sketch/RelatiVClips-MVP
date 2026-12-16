@@ -3,7 +3,50 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
-## Shipped (live)
+## Normal YouTube jobs · December 16 worker changes
+
+Deploy the updated rendering workers after active jobs drain. Include the remote
+renderer if the optional JarvisLabs pilot is enabled. No schema change is needed.
+The December 15 deployment notes below are historical.
+
+- When captions suffice, the worker skips the extra full-length download for
+  optional energy cues. Whisper still downloads speech when needed. Existing
+  audio remains available to the scout when AUDIO_ENERGY_ENABLED is enabled.
+  To restore the extra fetch on full videos, also set SCOUT_DOWNLOAD_AUDIO=true.
+- Per-shot inset analysis shares one decoder. Native 1080×1920 H.264 4:2:0
+  exports use stream copy with square pixels and faststart. Probe or remux
+  failures fall back to scaling and encoding. Other sizes keep their resize.
+- If the same deterministic framing defect requests the same repair twice
+  in a row, the worker rejects the unresolved clip. Changed repairs and media
+  integrity failures retain their existing retry budget.
+- A video and thumbnail can upload and verify concurrently after the R2
+  budget check. Publication still requires all verifications.
+
+### Locate the wait
+
+Use the completed task's step_times and the worker log line containing
+`task=<id> timings=`. Compare jobs with the same worker pool, clip count,
+source duration, output size and editing settings. Compare median and p95
+time to first clip and completion, plus the number delivered per request.
+Check the deployed worker version and progressive delivery setting first.
+
+| Timing | Interpretation |
+|---|---|
+| queue, recovery_wait | Wait before a worker lease or a retry |
+| captions, download, video_download, transcription, audio_cues | Source acquisition, speech recognition and optional cue extraction |
+| selection, scout, llm | Story selection and model calls |
+| render, initial_render, rerender, integrity | Total render loop and the time spent on attempts and integrity checks |
+| framing, export_size | Local layout and encode, then output size handling |
+| storage, storage_budget, storage_transfer, publish_clip | Staging, bucket check, transfer with verification and progressive database publication |
+| first_clip, processing | Time since submission to first delivery, and total worker processing time |
+
+Timings overlap and some are nested. Do not sum them. The worker enters
+“Saving clips” after the orchestrator returns. The elapsed timer includes
+earlier stages, and uploads can start while other clips render. The remaining
+time is a stage estimate. Inspect CPU throttling deltas and lease retries if
+processing time grows without a corresponding change in media duration.
+
+## December 15 rollout
 
 | Change | Effect | Where |
 |---|---|---|

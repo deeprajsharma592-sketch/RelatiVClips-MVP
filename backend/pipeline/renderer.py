@@ -9,6 +9,7 @@ import hashlib
 from pathlib import Path
 from datetime import datetime
 from typing import Any, Dict, List, Mapping, Optional
+from ..services.pipeline_metrics import timed
 from ..utils.config import (
     OUTPUTS_DIR,
     TEMP_DIR,
@@ -1194,7 +1195,8 @@ def render_clip(
                     kwargs["speaker_turns"] = speaker_turns(clip.get("transcript"), start, duration)
                 if "drop_secondary_track" in inspect.signature(run_pipeline).parameters:
                     kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
-                framing_result = run_pipeline(**kwargs) or {}
+                with timed("framing"):
+                    framing_result = run_pipeline(**kwargs) or {}
                 clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
                 clip["framing_qa"] = framing_result
                 for key in ("subject_track", "caption_layout"):
@@ -1392,7 +1394,8 @@ def render_clip(
             )
 
         if ratio:
-            fit_output(output_path, ratio, FFMPEG_PATH)
+            with timed("export_size"):
+                fit_output(output_path, ratio, FFMPEG_PATH)
 
         file_size_mb = round(output_path.stat().st_size / (1024 * 1024), 2)
 

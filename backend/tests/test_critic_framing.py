@@ -73,3 +73,29 @@ def test_render_that_stays_blurred_is_not_published():
 
     assert result is None
     assert any("still wrong" in m for m in messages)
+
+
+def test_identical_failed_reframe_stops_without_a_third_encode():
+    renders = []
+
+    def render(**kwargs):
+        renders.append(kwargs["clip"].get("layout_mode"))
+        return {"framing_qa": {"fallback_pct": 80, "faces_detected": 2}}
+
+    result = run_critic_loop(
+        "src", {"start": 0, "end": 40}, 1, "v", "t",
+        render_fn=render, integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2,
+    )
+    assert result is None
+    assert renders == [None, "conversation"]
+
+
+def test_different_repair_can_still_use_the_last_attempt():
+    reports = iter([{"fallback_pct": 80, "faces_detected": 2},
+                    {"twin_panel_detected": True}, {"status": "pass"}])
+    result = run_critic_loop(
+        "src", {"start": 0, "end": 40}, 1, "v", "t",
+        render_fn=lambda **kw: {"framing_qa": next(reports)},
+        integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2,
+    )
+    assert result["framing_qa"]["status"] == "pass"

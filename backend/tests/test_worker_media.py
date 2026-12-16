@@ -174,3 +174,21 @@ def test_missing_and_empty_renders_cannot_complete(bucket, tmp_path):
     with pytest.raises(RuntimeError, match="empty"):
         worker_media.stage_clips("task", "claim", [clip])
     assert not bucket.requests
+
+
+def test_thumbnail_and_clip_overlap_and_failed_verification_cleans_both(bucket, tmp_path, monkeypatch):
+    from threading import Barrier
+    (tmp_path / "clip.mp4").write_bytes(b"video")
+    (tmp_path / "clip_thumb.jpg").write_bytes(b"thumbnail")
+    bucket.bad_head = "_thumb.jpg"
+    rendezvous = Barrier(2, timeout=3)
+    put = worker_media._put
+
+    def synced_put(*args):
+        rendezvous.wait()
+        put(*args)
+
+    monkeypatch.setattr(worker_media, "_put", synced_put)
+    with pytest.raises(RuntimeError, match="verification"):
+        worker_media.stage_clips("job", "claim", [{"clip_id": "clip"}])
+    assert bucket.objects == {}

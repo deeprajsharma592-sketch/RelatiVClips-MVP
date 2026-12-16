@@ -217,17 +217,16 @@ def choose_layout(
 
 def shot_context(video_path, shots, tracks, mode="auto", hint=None):
     """Sample each cut independently so a brief screen share survives a host close-up."""
-    from .inset_detector import analyze_embedded_layout
+    from .inset_detector import analyze_shots
 
     explicit = mode == "context" or (mode == "auto" and any(
         token in _normalise_hint(hint) for token in ("gaming", "gameplay", "reaction", "screen", "esports", "reacts", "tutorial")
     ))
-    by_shot = {}
+    shots = list(shots)
+    by_shot = analyze_shots(video_path, shots, tracks)
     for shot in shots:
         sid = shot.get("shot_id", 0)
-        group = [tr for tr in tracks if tr.get("shot_id") == sid]
-        data = analyze_embedded_layout(video_path, tracks=group, t0=shot["start_s"],
-                                       t1=shot["end_s"], max_samples=4) if group else {}
+        data = by_shot.get(sid, {})
         data.update(mode=mode, context=explicit, analyze_hosts=True)
         by_shot[sid] = data
     return {"by_shot": by_shot}

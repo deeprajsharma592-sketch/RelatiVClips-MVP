@@ -42,3 +42,22 @@ class OutputSizeTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 fit_output(clip, "1:1", FFMPEG)
             self.assertEqual(clip.read_bytes(), b"invalid")
+
+    def test_native_portrait_preserves_decoded_frames_and_audio(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "native.mp4"
+            subprocess.run([
+                FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10",
+                "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.5", "-c:v", "libx264",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", str(path),
+            ], check=True)
+
+            def frames():
+                return subprocess.check_output([
+                    FFMPEG, "-v", "error", "-i", str(path), "-map", "0:v", "-map", "0:a",
+                    "-f", "framemd5", "-",
+                ])
+
+            before = frames()
+            fit_output(path, "9:16", FFMPEG)
+            self.assertEqual(before, frames())

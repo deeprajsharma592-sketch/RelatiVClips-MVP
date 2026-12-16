@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Optional, Callable
 
+from ..services.pipeline_metrics import timed
 from ..utils.config import TEMP_DIR, YTDLP_PATH, FFMPEG_PATH, COOKIES_PATH, get_proxy, get_cookie_args, BGUTIL_POT_BASE_URL
 
 
@@ -463,6 +464,7 @@ class _PremiumYouTubeAudio(str):
     """Carry download provenance through detect_moments without trusting filenames."""
 
 
+@timed("transcription")
 def _try_whisper_transcript(audio_path: str, task_id: str, log: Callable) -> Optional[dict]:
     """Use the same worker policy for whole sources, edits and segments."""
     from ..services.transcription import transcribe

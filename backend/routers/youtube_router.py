@@ -1028,9 +1028,11 @@ def _run_moment_pipeline(
         "youtube_replay": fetch_youtube_replay_signal(url),
         "transcript_density": extract_transcript_density_signal(orig_transcript, dur_s),
     }
-    # Download audio once when captions supplied no local audio. Skip downloading
-    # the entire source when the user trimmed a specific window on a long video.
-    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and not info.get("audio_path") and not active_window:
+    # The full source can be hours long. Reuse Whisper audio by default, but
+    # require an explicit opt-in to fetch it solely for optional scout cues.
+    energy_enabled = engine_config.env_bool("AUDIO_ENERGY_ENABLED", True)
+    if (energy_enabled and not info.get("audio_path") and not active_window
+            and engine_config.env_bool("SCOUT_DOWNLOAD_AUDIO", False)):
         try:
             with timed("download"):
                 audio = _download_audio(url, task_id, lambda message: _bridge("audio", message))
@@ -1038,10 +1040,11 @@ def _run_moment_pipeline(
                 info["audio_path"] = str(audio)
         except Exception as exc:
             _bridge("audio", f"Audio cues unavailable: {type(exc).__name__}; transcript-only scouting")
-    if engine_config.env_bool("AUDIO_ENERGY_ENABLED", True) and info.get("audio_path"):
+    if energy_enabled and info.get("audio_path"):
         try:
             from ..signals.audio_energy import extract_audio_energy_signal
-            raw_signals["audio_energy"] = extract_audio_energy_signal(info["audio_path"])
+            with timed("audio_cues"):
+                raw_signals["audio_energy"] = extract_audio_energy_signal(info["audio_path"])
         except Exception as exc:
             _bridge("signals", f"Optional audio cues unavailable: {type(exc).__name__}")
     fusion_res = fuse_signals(raw_signals, dur_s)
@@ -1058,13 +1061,14 @@ def _run_moment_pipeline(
     # Start accounting before scouting, so both selection stages are included.
     from ..llm.cost_control import cost_status
     selection_cost_before = float(cost_status().get("spent_today_usd", 0.0))
-    scouts = timed("selection")(scout_candidates)(
-        all_orig_segs, raw_signals.get("audio_energy") or [],
-        requested_count=target_clip_count,
-        video_meta=video_meta,
-        compressed_summary=compressed_summary,
-        report=lambda message: _bridge("taste", message),
-    )
+    with timed("selection"), timed("scout"):
+        scouts = scout_candidates(
+            all_orig_segs, raw_signals.get("audio_energy") or [],
+            requested_count=target_clip_count,
+            video_meta=video_meta,
+            compressed_summary=compressed_summary,
+            report=lambda message: _bridge("taste", message),
+        )
     if scouts:
         moment_dicts = [{**c, "index": i + 1, "hook_score": c.get("score", .4),
                         "reason": c.get("snippet", ""), "signal_type": "narrative"}
@@ -1675,7 +1679,7 @@ def _run_moment_pipeline(
             if clip.get("_needs_video_download") or not clip.get("video_path"):
                 cand = {"start": clip.get("start", clip.get("source_start")),
                         "end": clip.get("end", clip.get("source_end"))}
-                with timed("download"):
+                with timed("download"), timed("video_download"):
                     dl_result = surgical_stage.surgical_download_video_youtube(
                         url, [cand], task_id,
                         log_fn=_bridge,
