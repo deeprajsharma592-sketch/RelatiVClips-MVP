@@ -98,7 +98,7 @@ def _fallback_host() -> str:
 
 
 @contextmanager
-def _fallback_slot():
+def _fallback_slot(*, opportunistic=False):
     import fcntl
     from .pipeline_metrics import timed
     from ..utils.config import TEMP_DIR
@@ -106,7 +106,7 @@ def _fallback_slot():
     root = Path(os.getenv("JL_CONTROL_DIR") or TEMP_DIR)
     lock_path = root / "fallback-gpu.lock"
     with lock_path.open("a") as lock, timed("gpu_transfer_render"):
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if opportunistic else 0))
         yield
 
 
@@ -115,8 +115,8 @@ def _remote(lease, **kwargs):
         return _transfer(**kwargs)
 
 
-def _fallback_remote(ssh_host: str, **kwargs):
-    with _fallback_slot():
+def _fallback_remote(ssh_host: str, *, opportunistic=False, **kwargs):
+    with _fallback_slot(opportunistic=opportunistic):
         return _transfer(ssh_host=ssh_host, **kwargs)
 
 
@@ -133,7 +133,7 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
         request.seek(0)
         command = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
                    "-oConnectTimeout=5", ssh_host, "render"]
-        attempts = 6
+        attempts = 1 if is_fallback else 6
         for attempt in range(attempts):
             request.seek(0)
             response.seek(0)
@@ -146,7 +146,7 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
         response.seek(0)
         header = json.loads(response.readline(8 * 1024 * 1024))
         if "render_ms" in header:
-            label = "LOQ GPU fallback" if is_fallback else "JarvisLabs"
+            label = "LOQ GPU" if is_fallback else "JarvisLabs"
             log.info("%s task=%s clip=%s render_ms=%s", label, task_id, clip_index, header["render_ms"])
         out = header["result"]
         ident = out["clip_id"]
@@ -175,6 +175,15 @@ def renderer_for(lease, local):
 
     def render(**kwargs):
         if eligible(kwargs["clip"]):
+            # Keep rank one on the L4. Offer even ranks to one spare LOQ
+            # slot without queuing behind a slow transfer or a busy host.
+            prefer_loq = (lease is not None and fallback_host and os.getenv("JL_POOL_LOQ") == "1"
+                          and kwargs["clip_index"] % 2 == 0)
+            if prefer_loq:
+                try:
+                    return _fallback_remote(fallback_host, opportunistic=True, **kwargs)
+                except Exception as exc:
+                    log.info("LOQ slot unavailable (%s), using JarvisLabs", type(exc).__name__)
             if lease is not None:
                 try:
                     return _remote(lease, **kwargs)
@@ -184,7 +193,7 @@ def renderer_for(lease, local):
                         type(exc).__name__,
                         str(exc)[:200],
                     )
-            if fallback_host:
+            if fallback_host and not prefer_loq:
                 try:
                     return _fallback_remote(fallback_host, **kwargs)
                 except Exception as exc:

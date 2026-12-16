@@ -107,3 +107,26 @@ file. Stop the controller and confirm the VM and disk are gone.
 The controller reads JL_IDLE_PAUSE_SECONDS (default 45, maximum 600).
 Use 300 during launch. Budget exhaustion and the pilot cutoff override idle
 grace. Keep the runtime ledger and retirement timer in place across releases.
+
+## LOQ GPU pooling
+
+The LOQ GPU can take work that does not fit the one L4. Two independent,
+opt-in paths share one exclusive slot on the LOQ:
+
+- `JL_POOL_LOQ=1` on the Azure premium worker. Clips with an even
+  `clip_index` are offered to `JL_FALLBACK_RENDER_HOST` first. The offer takes
+  the inline fallback lock without blocking and allows one SSH attempt, so a
+  busy, asleep or slow LOQ falls back to JarvisLabs in seconds instead of
+  queueing. Rank one always stays on the L4.
+- `LOQ_GPU_OVERFLOW=1` on the LOQ overflow worker. Its premium children get
+  `CUDA_VISIBLE_DEVICES=0`, `FFMPEG_ENCODER=nvenc` and the local CUDA
+  libraries. The spare slot is taken before the child starts and covers the
+  whole job.
+
+`backend/loq_gpu.py` owns `~/.relativ-spare-gpu.lock`, checks
+`/proc` memory/load and requires at least 5 GiB free GPU memory with GPU
+utilisation below 60% (`nvidia-smi`). Missing telemetry refuses the slot.
+`scripts/render_loq.sh` starts the same module, so an SSH render and overflow
+never share the GPU. Exit code 75 means "busy"; the workspace client treats it
+as a normal fallback. Disable either path by unsetting the variable and
+restarting that worker; no image rebuild is needed.

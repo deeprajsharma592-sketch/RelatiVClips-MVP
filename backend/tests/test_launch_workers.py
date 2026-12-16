@@ -13,6 +13,13 @@ test "$PIPELINE_PROGRESSIVE_CLIPS" = 1
 """], env={"RELATIV_ROOT": str(tmp_path), "PIPELINE_CLIP_PARALLELISM": "3"}, check=True)
 
 
+def test_native_child_crash_is_retryable():
+    from backend.worker import child_retry
+
+    assert child_retry(-11) and child_retry(-6)
+    assert not child_retry(1) and not child_retry(0) and not child_retry(None)
+
+
 def test_overflow_immediate_and_isolated(monkeypatch):
     monkeypatch.delenv("OVERFLOW_PREMIUM_DELAY_SECONDS", raising=False)
     assert overflow.premium_delay() == 60

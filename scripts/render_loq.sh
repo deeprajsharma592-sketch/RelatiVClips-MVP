@@ -10,4 +10,4 @@ export FFMPEG_ENCODER=nvenc
 export PATH="$ROOT/venv/bin:/usr/local/bin:/usr/bin:/bin"
 export LD_LIBRARY_PATH="$ROOT/.runtime/cuda12/nvidia/cublas/lib:$ROOT/.runtime/cuda12/nvidia/cudnn/lib:$ROOT/.runtime/cuda12/nvidia/cuda_nvrtc/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-exec "$ROOT/venv/bin/python" -m backend.services.jarvis_render
+exec "$ROOT/venv/bin/python" -m backend.loq_gpu

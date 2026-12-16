@@ -1,6 +1,7 @@
 """Optional Linux LOQ slot. Only the short-lived child may acquire a lease."""
 
 import asyncio
+from contextlib import nullcontext
 from datetime import timedelta
 import fcntl
 import logging
@@ -47,9 +48,14 @@ def resources_ok(proc=Path("/proc")):
         return False
 
 
-def child_env(pool):
+def child_env(pool, *, gpu=False):
     env = dict(os.environ, PIPELINE_ROLE=pool, TRANSCRIPTION_PROVIDER=PROVIDERS[pool],
                CUDA_VISIBLE_DEVICES="", FFMPEG_ENCODER="libx264", PIPELINE_CLIP_PARALLELISM="1")
+    if gpu:
+        env.update(CUDA_VISIBLE_DEVICES="0", FFMPEG_ENCODER="nvenc", JL_YUNET_CUDA="1")
+        cuda = Path.cwd() / ".runtime/cuda12/nvidia"
+        libs = [str(cuda / name / "lib") for name in ("cublas", "cudnn", "cuda_nvrtc")]
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [*libs, env.get("LD_LIBRARY_PATH")]))
     if pool == "free":
         for key in ("RUNPOD_API_KEY", "RUNPOD_WHISPERX_ENDPOINT_ID", "RUNPOD_WHISPER_ENDPOINT_ID", "RUNPOD_ENDPOINT_URL",
                     "RESIDENTIAL_DOWNLOAD_TOKEN", "RESIDENTIAL_DOWNLOAD_URL"):
@@ -105,13 +111,18 @@ async def serve(lock, stopping):
         try:
             pool = await next_pool() if resources_ok() else None
             if pool and not stopping.is_set():
-                process = await asyncio.create_subprocess_exec(
-                    sys.executable, "-m", "backend.overflow", "--one", pool, str(lock.fileno()),
-                    env=child_env(pool), pass_fds=(lock.fileno(),),
-                    stdin=asyncio.subprocess.DEVNULL,
-                )
-                if await process.wait():
-                    log.warning("%s overflow child failed", pool)
+                from .loq_gpu import spare_slot
+                pooled = os.getenv("LOQ_GPU_OVERFLOW") == "1"
+                with spare_slot() if pooled else nullcontext() as slot:
+                    if not pooled or slot is not None:
+                        fds = (lock.fileno(),) if slot is None else (lock.fileno(), slot.fileno())
+                        process = await asyncio.create_subprocess_exec(
+                            sys.executable, "-m", "backend.overflow", "--one", pool, str(lock.fileno()),
+                            env=child_env(pool, gpu=pooled), pass_fds=fds,
+                            stdin=asyncio.subprocess.DEVNULL,
+                        )
+                        if await process.wait():
+                            log.warning("%s overflow child failed", pool)
         except Exception as exc:
             log.warning("Overflow poll failed (%s)", type(exc).__name__)
         try:

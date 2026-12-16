@@ -29,6 +29,11 @@ STAGES = ("Starting processing", "Analyzing source", "Finding moments", "Prepari
 FAILED = "Processing failed. Please retry later."
 
 
+def child_retry(returncode):
+    """A native crash (signal) can be transient on the LOQ; requeue, don't fail."""
+    return returncode is not None and returncode < 0
+
+
 def failure(exc):
     message = str(exc)
     if "couldn't download the audio" in message:
@@ -184,7 +189,7 @@ async def supervise(claim, directory):
                 HEALTH.touch()
         if process.returncode:
             log.error("task=%s child exit=%s", claim.task_id, process.returncode)
-            return dict(error=FAILED)
+            return dict(error=FAILED, retry=child_retry(process.returncode))
         return json.loads((directory / "result.json").read_text())
     finally:
         if process.returncode is None:

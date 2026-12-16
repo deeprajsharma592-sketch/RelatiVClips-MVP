@@ -221,7 +221,15 @@ Notes:
   for the ₹250 pilot, 45-second pause, fallback and rollback instructions.
 - **Workers:** `backend/worker.py` claims one leased job at a time and keeps
   rendering in a killable process group. Premium/free worker hosts are split in
-  current deployments; do not assume every server renders.
+  current deployments; do not assume every server renders. A child killed by a
+  signal is requeued once (up to `MAX_ATTEMPTS`) instead of failing the customer.
+- **LOQ GPU pool:** two opt-in switches share one LOQ slot. `JL_POOL_LOQ=1` on the
+  Azure premium worker offers even-ranked clips to the LOQ GPU over SSH; a busy
+  or slow LOQ is skipped immediately and the clip renders on JarvisLabs.
+  `LOQ_GPU_OVERFLOW=1` lets the LOQ overflow worker render premium jobs with
+  NVENC. Both use `~/.relativ-spare-gpu.lock` (shared with `scripts/render_loq.sh`)
+  and require ≥5 GiB free GPU memory and <60% utilisation; otherwise they fail
+  closed. Keep both at `0` to disable the pool without a rebuild.
 
 ## Agent working rules
 
