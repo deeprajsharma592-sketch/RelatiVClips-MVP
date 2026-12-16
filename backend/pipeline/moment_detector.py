@@ -785,7 +785,7 @@ def _enrich_youtube_metadata(source: str, info: dict) -> None:
     try:
         from ..services.monid_client import resolve_youtube_video_meta
 
-        meta = resolve_youtube_video_meta(source)
+        meta = resolve_youtube_video_meta(source, need_duration=not bool(info.get("duration_s")))
         if not meta:
             return
         if not info.get("duration_s") and meta.get("duration_s"):

@@ -694,38 +694,47 @@ def ensure_clips_social_copy(
     contexts = {idx: _clip_context(source, clip_texts[idx]) for idx, clip in enumerate(clips)}
 
     needs_context: set[int] = set()
+    needs_llm_indices: list[int] = []
     for idx, clip in enumerate(clips):
         ctx = contexts[idx]
         cur_title = str(clip.get("viral_title") or clip.get("title") or "")
         copy = social_copy(clip)
-        if (
+        combined = f"{cur_title} {copy['description']} {copy['hashtags']}"
+        has_excluded = _mentions_excluded(combined, ctx)
+        missing_any_field = (
             not ctx.covers(cur_title, title=True)
             or not ctx.covers(copy["description"])
             or not ctx.covers(copy["hashtags"])
-            or _mentions_excluded(f"{cur_title} {copy['description']} {copy['hashtags']}", ctx)
-        ):
+            or has_excluded
+        )
+        if missing_any_field:
             needs_context.add(idx)
 
-    needs_indices = [
-        idx
-        for idx, clip in enumerate(clips)
+        zero_subject_anywhere = bool(ctx.subjects) and not any(
+            _entity_in_text(name, combined)
+            or (ctx.matchup and _entity_in_text(name.split()[-1], combined))
+            for name in ctx.subjects
+        )
         if (
             force
-            or idx in needs_context
+            or has_excluded
+            or zero_subject_anywhere
             or _needs_description(clip, duplicate_descs)
             or _needs_hashtags(clip)
-            or looks_like_raw_snippet(str(clip.get("viral_title") or clip.get("title") or ""))
-            or looks_like_internal_review(str(clip.get("viral_title") or clip.get("title") or ""))
-        )
-    ]
+            or looks_like_raw_snippet(cur_title)
+            or looks_like_internal_review(cur_title)
+        ):
+            needs_llm_indices.append(idx)
+
+    needs_indices = sorted(set(needs_llm_indices) | needs_context)
     if not needs_indices:
         return clips
 
     source_entities = extract_source_entities(video_meta)
     llm_items: dict[int, dict[str, Any]] = {}
-    if llm_callable is not None:
+    if llm_callable is not None and needs_llm_indices:
         clip_specs = []
-        for idx in needs_indices:
+        for idx in needs_llm_indices:
             clip = clips[idx]
             ctx = contexts[idx]
             spec: dict[str, Any] = {
