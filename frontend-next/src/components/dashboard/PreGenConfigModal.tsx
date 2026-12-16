@@ -7,7 +7,6 @@ import SourceSelection, { type SourcePreview } from "./SourceSelection";
 import type { SourceRange } from "@/lib/sourceRange";
 import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
-import YouTubeAutoUpload from "./YouTubeAutoUpload";
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -143,14 +142,13 @@ export default function PreGenConfigModal({
   const [assets, setAssets] = useState<Asset[]>([]);
   const [uploading, setUploading] = useState("");
   const [assetError, setAssetError] = useState("");
-  const [savingUpload, setSavingUpload] = useState(false);
   const creditsPerClip = BASE_CREDITS_PER_CLIP + (enableEditing ? EDIT_POLISH_CREDITS_PER_CLIP : 0);
   const totalCredits = clipCount * creditsPerClip;
 
   if (!isOpen) return null;
 
   const handleStart = async () => {
-    if (uploading || savingUpload || (!isEditingActiveJob && sourceRange === null)) return;
+    if (uploading || (!isEditingActiveJob && sourceRange === null)) return;
     let assetIds: string[] | undefined;
     if (!isEditingActiveJob && assets.length) {
       setAssetError("");
@@ -534,7 +532,6 @@ export default function PreGenConfigModal({
                     />
                   </button>
                 </div>
-                <YouTubeAutoUpload copyrightCheck={copyrightCheck} onSaving={setSavingUpload} />
 
               </div>
             </div>
@@ -564,13 +561,11 @@ export default function PreGenConfigModal({
                 <button
                   type="button"
                   aria-live="polite"
-                  disabled={!!uploading || savingUpload || !template || !aspectRatio || (!isEditingActiveJob && !clipCount)}
+                  disabled={!!uploading || !template || !aspectRatio || (!isEditingActiveJob && !clipCount)}
                   onClick={handleStart}
                   className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {uploading || (savingUpload
-                    ? "Saving YouTube settings…"
-                    : isEditingActiveJob
+                  {uploading || (isEditingActiveJob
                     ? "Apply changes to this run"
                     : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
                 </button>
