@@ -99,7 +99,7 @@ stack:
   emphasis: dim_inactive
 
 render:
-  opening_impact: true
+  opening_impact: false
   resample_up: lanczos
   resample_down: area
   subpixel_crop: true

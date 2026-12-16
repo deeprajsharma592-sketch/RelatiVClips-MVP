@@ -133,9 +133,15 @@ def _disjoint(a: Sequence[float], b: Sequence[float]) -> bool:
 
 
 def _corner_face(box: Sequence[float], src_w: int, src_h: int) -> bool:
+    """True only for faces tucked into a genuine corner facecam zone.
+
+    Rule-of-thirds studio/interview head positions sit around x=0.25..0.33 or
+    0.67..0.75 and y=0.26..0.33, so require tighter corner bounds to avoid
+    misclassifying seated talk-show/podcast guests as corner facecams.
+    """
     cx = box[0] + box[2] / 2.0
     cy = box[1] + box[3] / 2.0
-    return (cx < 0.33 * src_w or cx > 0.67 * src_w) and (cy < 0.33 * src_h or cy > 0.67 * src_h)
+    return (cx < 0.22 * src_w or cx > 0.78 * src_w) and (cy < 0.26 * src_h or cy > 0.74 * src_h)
 
 
 def _is_static_corner_facecam(
@@ -217,25 +223,18 @@ def _classify(
             and src_w > 1.15 * src_h and _cfg(config, "layout", "facecam_stack_enabled", True)):
         # Detect the host(s) before counting faces in a meme, guest video or game.
         boxes = [_mean_box(tr, t, 0.12) for tr in distinct]
-        # A row of similarly sized people is a group, even if its outer
-        # members sit near an edge and the background has a strong seam.
-        if len(boxes) >= 3 and not hint.get("context") and not has_embedded_portrait:
-            heights = [b[3] for b in boxes]
-            centers = [b[1] + b[3] / 2 for b in boxes]
-            if max(heights) <= min(heights) * 1.6 and max(centers) - min(centers) < min(heights):
-                if len(boxes) > limit:
-                    return "blur_fit", [], "crowd"
-                return "stack_n", [int(tr["track_id"]) for tr in distinct], "group"
+        # A row of 3+ people in a studio/interview (no screen context) should
+        # NOT trigger a cramped side-by-side grid that slices faces in half;
+        # fall through to pick the 2 most active/prominent speakers in full-width
+        # top/bottom stack_2 (or blur_fit for crowds).
         hosts = []
         for tr in distinct:
             x, y, w, h = _mean_box(tr, t, 0.12)
-            edge = abs((x + w / 2) / src_w - 0.5) > 0.20
-            small = w * h < 0.12 * src_w * src_h
-            stable = _centre_speed(tr, t, 0.6) <= 0.10 * src_w
+            edge = abs((x + w / 2) / src_w - 0.5) > 0.28
+            small = w * h < 0.08 * src_w * src_h
             corner = _is_static_corner_facecam(tr, t, src_w, src_h, config)
-            screen = hint.get("context") or has_embedded_portrait or has_center_box
-            if corner or (edge and small and (screen or (len(distinct) == 1 and stable
-                                                          and hint.get("screen_detail")))):
+            explicit_screen = bool(hint.get("context") or has_embedded_portrait)
+            if (corner and (explicit_screen or has_center_box)) or (explicit_screen and edge and small):
                 hosts.append(int(tr["track_id"]))
         if not hosts and hint.get("context") and len(distinct) == 1:
             if _median_area(distinct[0]) < 0.10 * src_w * src_h or hint.get("mode") == "context":
@@ -309,8 +308,21 @@ def _classify(
             if _mouth_score(ranked[0], t, 0.4) > 1.8 * _mouth_score(ranked[1], t, 0.4):
                 return "facecam_stack", [int(ranked[0]["track_id"])], "reaction_facecam_stack"
             return "blur_fit", [], "corner_reaction_center"
-    if len(distinct) <= limit:
-        return "stack_n", [int(tr["track_id"]) for tr in distinct], "group"
+    if len(distinct) >= 3 and len(distinct) <= limit:
+        # Prefer a clean full-width top/bottom stack_2 of the two most active
+        # speakers instead of a cramped side-by-side grid that slices faces.
+        if previous_type == "stack_2" and previous_tracks:
+            prev_pair = [tr for tr in distinct if int(tr["track_id"]) in set(previous_tracks)]
+            if len(prev_pair) == 2:
+                prev_pair.sort(key=lambda tr: (_mean_box(tr, t, 0.12) or [0])[0])
+                return "stack_2", [int(prev_pair[0]["track_id"]), int(prev_pair[1]["track_id"])], "two_faces_hold"
+        ranked = sorted(
+            distinct,
+            key=lambda tr: (_mouth_score(tr, t, 0.5), _median_area(tr)),
+            reverse=True,
+        )[:2]
+        ranked.sort(key=lambda tr: (_mean_box(tr, t, 0.12) or [0])[0])
+        return "stack_2", [int(ranked[0]["track_id"]), int(ranked[1]["track_id"])], "group_top_two"
     return "blur_fit", [], "crowd"
 
 

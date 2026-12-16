@@ -4,7 +4,7 @@ import os
 
 
 def opening_filters(enabled=True):
-    if not enabled or os.getenv("RELATIV_OPENING_IMPACT", "1").lower() in {"off", "false", "0", "no"}:
+    if not enabled or os.getenv("RELATIV_OPENING_IMPACT", "0").lower() in {"off", "false", "0", "no"}:
         return []
     # Mirror a narrow border so the attenuating shake never exposes black edges.
     return [

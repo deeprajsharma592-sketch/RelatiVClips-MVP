@@ -95,3 +95,53 @@ def test_motion_graphics_and_gameplay_stack_face_even_with_secondary_face():
         "auto", "bottom", None, _signals(edge_density=0.085, face_coverage=0.13)
     )
     assert auto_talking_head.mode == "portrait"
+
+
+def _track(tid: int, cx_norm: float, cy_norm: float, w_norm: float = 0.10, h_norm: float = 0.18, mouth: float = 0.1):
+    w, h = int(1920 * w_norm), int(1080 * h_norm)
+    x, y = int(1920 * cx_norm - w / 2), int(1080 * cy_norm - h / 2)
+    return {
+        "track_id": tid,
+        "identity_id": tid,
+        "samples": [{"t": t * 0.1, "box": [x, y, w, h], "mouth": mouth} for t in range(30)],
+    }
+
+
+def test_talk_show_two_guests_use_clean_stack_2_not_screen_and_hosts():
+    from framing.layout_engine import _classify
+
+    tracks = [_track(1, 0.25, 0.28), _track(2, 0.72, 0.28)]
+    hint = {"mode": "auto", "context": False, "analyze_hosts": True, "screen_detail": True, "center_content_box_norm": [0.2, 0.1, 0.6, 0.8]}
+    kind, ids, _reason = _classify(tracks, 1.0, 1920, 1080, {}, [], None, (), hint)
+    assert kind == "stack_2"
+    assert ids == [1, 2]
+
+
+def test_talk_show_single_guest_uses_single_face_not_empty_curtain_facecam():
+    from framing.layout_engine import _classify
+
+    tracks = [_track(1, 0.72, 0.28)]
+    hint = {"mode": "auto", "context": False, "analyze_hosts": True, "screen_detail": True, "center_content_box_norm": [0.2, 0.1, 0.6, 0.8]}
+    kind, ids, _reason = _classify(tracks, 1.0, 1920, 1080, {}, [], None, (), hint)
+    assert kind == "single_face"
+    assert ids == [1]
+
+
+def test_talk_show_three_guests_pick_top_two_stack_2_instead_of_cramped_grid():
+    from framing.layout_engine import _classify
+
+    tracks = [_track(1, 0.24, 0.28, mouth=0.8), _track(2, 0.50, 0.28, mouth=0.1), _track(3, 0.76, 0.28, mouth=0.6)]
+    hint = {"mode": "auto", "context": False, "analyze_hosts": True, "screen_detail": True}
+    kind, ids, reason = _classify(tracks, 1.0, 1920, 1080, {}, [], None, (), hint)
+    assert kind == "stack_2"
+    assert ids == [1, 3]
+    assert reason == "group_top_two"
+
+
+def test_opening_impact_white_flash_is_off_by_default(monkeypatch):
+    from framing.impact import opening_filters
+
+    monkeypatch.delenv("RELATIV_OPENING_IMPACT", raising=False)
+    assert opening_filters() == []
+    monkeypatch.setenv("RELATIV_OPENING_IMPACT", "1")
+    assert any("fade=t=in" in f for f in opening_filters())
