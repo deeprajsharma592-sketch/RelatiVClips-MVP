@@ -182,7 +182,7 @@ def _build_claude_callable() -> Optional[Callable[[str], str]]:
                     if len(system_prompt) >= 2000
                     else system_prompt
                 )
-                with httpx.Client(timeout=90.0, trust_env=False) as client:
+                with httpx.Client(timeout=45.0, trust_env=False) as client:
                     payload = {
                         "model": current_model,
                         "max_tokens": max_out,
@@ -308,7 +308,7 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
-        with httpx.Client(timeout=120.0, trust_env=False) as client:
+        with httpx.Client(timeout=45.0, trust_env=False) as client:
             response = client.post(endpoint, json=payload, headers=headers)
         if response.status_code != 200:
             raise RuntimeError(
@@ -379,7 +379,10 @@ def call_with_fallback(prompt: str, provider_override: Optional[str] = None) -> 
         log.warning(EMPTY_CHAIN_MESSAGE)
         return None, None
 
+    deadline = time.monotonic() + 60
     for name, fn in chain:
+        if time.monotonic() >= deadline:
+            break
         if _is_breaker_open(name):
             log.info(f"Skipping {name}: circuit breaker open")
             continue

@@ -51,12 +51,16 @@ def child_env(pool):
     env = dict(os.environ, PIPELINE_ROLE=pool, TRANSCRIPTION_PROVIDER=PROVIDERS[pool],
                CUDA_VISIBLE_DEVICES="", FFMPEG_ENCODER="libx264", PIPELINE_CLIP_PARALLELISM="1")
     if pool == "free":
-        for key in ("RUNPOD_API_KEY", "RUNPOD_WHISPER_ENDPOINT_ID", "RUNPOD_ENDPOINT_URL",
+        for key in ("RUNPOD_API_KEY", "RUNPOD_WHISPERX_ENDPOINT_ID", "RUNPOD_WHISPER_ENDPOINT_ID", "RUNPOD_ENDPOINT_URL",
                     "RESIDENTIAL_DOWNLOAD_TOKEN", "RESIDENTIAL_DOWNLOAD_URL"):
             env[key] = ""
     else:
         env["RESIDENTIAL_DOWNLOAD_URL"] = "http://127.0.0.1:8765"
     return env
+
+
+def premium_delay():
+    return max(0, int(os.getenv("OVERFLOW_PREMIUM_DELAY_SECONDS", "60")))
 
 
 async def next_pool():
@@ -65,7 +69,7 @@ async def next_pool():
     from .services import dispatch
 
     now = dispatch._now()
-    delay = timedelta(seconds=max(1, int(os.getenv("OVERFLOW_PREMIUM_DELAY_SECONDS", "60"))))
+    delay = timedelta(seconds=premium_delay())
     ready = or_(
         and_(Task.status == "queued", or_(Task.available_at.is_(None), Task.available_at <= now)),
         and_(Task.status == "processing", Task.lease_until <= now),
@@ -90,7 +94,7 @@ async def run_one(pool, stopping):
         raise RuntimeError("Downloader unavailable")
     if await next_pool() != pool or not resources_ok() or stopping.is_set():
         return
-    minimum_age = max(1, int(os.getenv("OVERFLOW_PREMIUM_DELAY_SECONDS", "60"))) if pool == "premium" else 0
+    minimum_age = premium_delay() if pool == "premium" else 0
     claim = await worker.dispatch.claim_next(pool, minimum_age=minimum_age, portable_only=True)
     if claim:
         await worker.execute(claim)

@@ -14,6 +14,14 @@ MIN_RESERVE_SCORE = 45.0
 MIN_FALLBACK_SCORE = 40.0
 
 
+def transcript_reserves(candidates):
+    """Preserve prefilter order without inventing director scores or titles."""
+    return [dict(moment_index=i, start=c["start"], end=c["end"], chosen=False,
+                 best_effort=True, snapped_text=c["snippet"])
+            for i, c in enumerate(candidates, 1)
+            if str(c.get("snippet") or "").strip() and c.get("end", 0) > c.get("start", 0)]
+
+
 def _eligible(pick, *, min_reserve_score: float = MIN_RESERVE_SCORE):
     if pick.get("chosen") is False:
         # Legacy responses may have no calibrated score.

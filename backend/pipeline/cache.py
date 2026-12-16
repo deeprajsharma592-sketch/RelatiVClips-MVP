@@ -367,3 +367,13 @@ def get_cache_stats() -> dict:
     stats["total_mb"] = round(stats["results"]["total_mb"] + stats["segments"]["total_mb"], 2)
     stats["oldest_age_hours"] = round(oldest, 1)
     return stats
+
+
+def audio_transcript_path(url, audio_path, role):
+    """Only reuse identical, complete audio within a pool and the existing hour TTL."""
+    try:
+        with open(audio_path, "rb") as audio:
+            digest = hashlib.file_digest(audio, "sha256").hexdigest()
+    except OSError:
+        return None
+    return range_transcript_path(f"full|{url}|{digest}", (0, 0), role)

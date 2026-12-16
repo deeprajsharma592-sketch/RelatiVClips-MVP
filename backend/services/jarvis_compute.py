@@ -77,6 +77,7 @@ class Controller:
         self.limit = min(limit, MAX_SECONDS)
         if limit <= 0 or machine_id <= 0:
             raise ValueError("A positive instance ID and runtime allowance are required")
+        self.idle_pause = max(0, min(600, int(os.getenv("JL_IDLE_PAUSE_SECONDS", "45"))))
         self.idle = None
         self._resume_backoff_until = 0.0
         self.ledger = root / "runtime.json"
@@ -147,7 +148,7 @@ class Controller:
                         return
                     # The budget takes precedence over the idle grace period.
                     busy = False
-                    self.idle = now - 45
+                    self.idle = now - self.idle_pause
                 elif busy:
                     return
             else:
@@ -160,9 +161,9 @@ class Controller:
                 self.unavailable.touch()
                 self.ready.unlink(missing_ok=True)
                 return
-            if started is not None and (busy or now - self.idle < 45) and self.ready.exists():
+            if started is not None and (busy or now - self.idle < self.idle_pause) and self.ready.exists():
                 return
-            if started is not None and not busy and now - self.idle < 45:
+            if started is not None and not busy and now - self.idle < self.idle_pause:
                 return
             # Do not hold the exclusive job lock during long provider operations.
             if not busy:

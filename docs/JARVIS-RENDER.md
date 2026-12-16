@@ -103,3 +103,7 @@ dedicated restricted SSH user. The December pilot uses encrypted SSH to the VM
 public IP. No inbound HTTP service or Compute credentials are needed on the L4.
 When the pilot ends, drain the worker and recreate it from the base Compose
 file. Stop the controller and confirm the VM and disk are gone.
+
+The controller reads JL_IDLE_PAUSE_SECONDS (default 45, maximum 600).
+Use 300 during launch. Budget exhaustion and the pilot cutoff override idle
+grace. Keep the runtime ledger and retirement timer in place across releases.

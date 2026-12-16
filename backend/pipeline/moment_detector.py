@@ -951,6 +951,11 @@ def detect_moments(
         raise
 
     whisper_tr = None
+    full_cache = None
+    if not window and not precomputed_audio_path and source.startswith(("https://", "http://")):
+        from .cache import audio_transcript_path, read_range_transcript, write_range_transcript
+        from ..utils.residential_downloader import pipeline_role
+        full_cache = audio_transcript_path(source, audio_path, pipeline_role())
     try:
         from .transcript_fetcher import _try_whisper_transcript, _PremiumYouTubeAudio
         if windowed_download:
@@ -974,7 +979,13 @@ def detect_moments(
                 if relative:
                     whisper_tr = restore_source_times(relative, window[0], duration)
         else:
-            whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
+            whisper_tr = read_range_transcript(full_cache) if full_cache else None
+            if whisper_tr:
+                log("  Reusing verified audio transcript")
+            else:
+                whisper_tr = _try_whisper_transcript(audio_path, task_id, log)
+                if full_cache and whisper_tr and whisper_tr.get("segments"):
+                    write_range_transcript(full_cache, whisper_tr)
         if whisper_tr and whisper_tr.get("segments"):
             whisper_tr = {**whisper_tr, "segments": normalize_transcript_segments(whisper_tr["segments"])}
             info["transcript"] = whisper_tr

@@ -1201,7 +1201,18 @@ def _run_moment_pipeline(
                 step=4,
                 sub_progress=0.86,
             )
-        if text:
+        if not text:
+            # No director assessment. Only consider prefiltered transcript spans
+            # through the same boundary, length, overlap and rights checks.
+            from ..segmentation.recovery import transcript_reserves
+            from ..pipeline.copyright_check import BUDGET
+            picks = select_checked_stories(
+                transcript_reserves(filtered_candidates), narrative_units,
+                target=target_clip_count, window=active_window, duration=dur_s,
+                max_duration=BUDGET if (creative_options or {}).get("copyright_check") else None,
+                report=lambda msg: _bridge("taste", msg),
+            )
+        else:
             # Parse once. No second paid call to repair malformed output.
             picks = parse_moment_response(text, transcript_segments=transcript_segs_for_prompt)
             _bridge("taste", f"LLM ({provider_used}) suggested {len(picks)} candidate story arcs",
@@ -1585,29 +1596,31 @@ def _run_moment_pipeline(
 
     clip_failure_reasons: Dict[int, str] = {}
 
+    def _download_clip(clip):
+        if clip.get("_needs_video_download") or not clip.get("video_path"):
+            cand = {"start": clip.get("start", clip.get("source_start")),
+                    "end": clip.get("end", clip.get("source_end"))}
+            with timed("download"), timed("video_download"):
+                dl_result = surgical_stage.surgical_download_video_youtube(
+                    url, [cand], task_id,
+                    log_fn=_bridge,
+                    on_segment_done=_on_vid_done, prefer_section=bool(window),
+                )
+            if dl_result and dl_result[0].get("video_path"):
+                clip["video_path"] = dl_result[0]["video_path"]
+                clip["video_source_start"] = dl_result[0].get("source_start")
+                clip["video_source_end"] = dl_result[0].get("source_end")
+                from ..pipeline.cache import save_segment_cache
+                seg_path = Path(clip["video_path"])
+                if seg_path.exists():
+                    save_segment_cache(url, cand["start"], cand["end"], seg_path)
+
     def _process_clip(i: int, clip: dict) -> Optional[Dict]:
-        """Full per-clip pipeline: download (if needed) → face → render.
-        Each clip runs independently in its own thread.
-        """
         try:
-            # 1. If we still need to download, do it now (in parallel with others)
-            if clip.get("_needs_video_download") or not clip.get("video_path"):
-                cand = {"start": clip.get("start", clip.get("source_start")),
-                        "end": clip.get("end", clip.get("source_end"))}
-                with timed("download"), timed("video_download"):
-                    dl_result = surgical_stage.surgical_download_video_youtube(
-                        url, [cand], task_id,
-                        log_fn=_bridge,
-                        on_segment_done=_on_vid_done, prefer_section=bool(window),
-                    )
-                if dl_result and dl_result[0].get("video_path"):
-                    clip["video_path"] = dl_result[0]["video_path"]
-                    clip["video_source_start"] = dl_result[0].get("source_start")
-                    clip["video_source_end"] = dl_result[0].get("source_end")
-                    from ..pipeline.cache import save_segment_cache
-                    seg_path = Path(clip["video_path"])
-                    if seg_path.exists():
-                        save_segment_cache(url, cand["start"], cand["end"], seg_path)
+            if downloads:
+                downloads[i].result()
+            else:
+                _download_clip(clip)
 
             # The dynamic framing engine performs its own YuNet tracking. The
             # old face_stage pass duplicated that work for every selected clip
@@ -1749,6 +1762,8 @@ def _run_moment_pipeline(
     task_store.set_partial_clips(task_id, [], target_clip_count)
     from ..services import jarvis_render
     gpu_lease = None
+    prefetch = None
+    downloads = []
     try:
         # Compute budget: HyperFrames motion graphics on ~10% of clips per user
         # (HYPERFRAMES_CLIP_RATIO, env-tunable). First clip is premium, then
@@ -1764,6 +1779,11 @@ def _run_moment_pipeline(
             _hf_clip["enable_hyperframes"] = use_editing
         if any(jarvis_render.eligible(c) for c in final_clips):
             gpu_lease = jarvis_render.acquire()
+        # Serial native rendering can still overlap the next segment download
+        # with caption transcription. Never transcribe a partially written file.
+        if parallel == 1 and len(final_clips) > 1:
+            prefetch = ThreadPoolExecutor(max_workers=1, thread_name_prefix="segment")
+            downloads = [prefetch.submit(_download_clip, clip) for clip in final_clips]
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
         try:
@@ -1814,6 +1834,8 @@ def _run_moment_pipeline(
                 raise RuntimeError("All clip render tasks timed out")
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+        if prefetch:
+            prefetch.shutdown(wait=False, cancel_futures=True)
         if gpu_lease is not None:
             gpu_lease.close()
 

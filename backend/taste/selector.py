@@ -301,7 +301,11 @@ def director_generate(prompt, provider_override=None):
     except Exception:
         log.warning("Taste providers unavailable; trying compatible endpoint")
     from .icl import select_system_prompt
-    text = compatible_generate(select_system_prompt(prompt) + "\n\n" + prompt)
+    try:
+        text = compatible_generate(select_system_prompt(prompt) + "\n\n" + prompt)
+    except Exception as exc:
+        log.warning("Compatible endpoint unavailable (%s)", type(exc).__name__)
+        return "", None
     return text, "scout-compatible" if text else None
 
 

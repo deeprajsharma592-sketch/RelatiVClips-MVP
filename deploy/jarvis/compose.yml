@@ -15,6 +15,7 @@ services:
     restart: unless-stopped
     environment:
       JL_CONTROL_DIR: /control
+      JL_IDLE_PAUSE_SECONDS: "${JL_IDLE_PAUSE_SECONDS:-45}"
       JL_PILOT_END: "${JL_PILOT_END:?Set pilot end as Unix seconds before retirement}"
       JL_MACHINE_ID: ${JL_MACHINE_ID:?Set the dedicated paused VM ID}
     env_file:

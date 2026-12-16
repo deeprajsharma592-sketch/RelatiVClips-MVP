@@ -21,7 +21,7 @@ def is_openrouter_available() -> bool:
     return bool(OPENROUTER_API_KEY)
 
 
-def _generate(prompt: str, *, model: str, max_tokens: int | None = None, timeout_s: float = 120.0) -> str:
+def _generate(prompt: str, *, model: str, max_tokens: int | None = None, timeout_s: float = 45.0) -> str:
     if not OPENROUTER_API_KEY:
         raise RuntimeError("OPENROUTER_API_KEY not set")
     if model not in ALLOWED_MODELS:

@@ -135,7 +135,7 @@ def llm_config(stage: str = "editor") -> LLMConfig:
         base = env("SCOUT_LLM_BASE_URL") or fallback_base
         key = env("SCOUT_LLM_API_KEY") or fallback_key
         model = env("SCOUT_LLM_MODEL") or fallback_model
-        timeout = env_float("SCOUT_LLM_TIMEOUT_S", 120.0)
+        timeout = min(45.0, env_float("SCOUT_LLM_TIMEOUT_S", 45.0))
         max_tokens = env_int("SCOUT_LLM_MAX_TOKENS", 4096)
         temperature = env_float("SCOUT_LLM_TEMPERATURE", 0.0)
     elif stage == "judge":

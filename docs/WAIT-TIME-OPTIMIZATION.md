@@ -102,3 +102,16 @@ lease 90 s with a 12 s heartbeat, 2 attempts. Two workers now render in parallel
       `complete` with all requested clips (blocked on a QA login)
 - [ ] `step_times` shows a `queue` stage for a job that waited
 - [ ] Overflow claims a premium job after 60 s of waiting
+
+## December 16 launch
+
+Run one native render per LOQ job. A separate serial downloader can fetch the
+next selected segment during caption transcription. Keep progressive delivery
+enabled on both pools. A verified full audio file can reuse a matching SHA-256
+transcript for one hour within its pool. Selection requests time out after 45 s
+of network inactivity and the provider chain stops starting calls after 60 s.
+An unavailable director falls back to checked transcript candidates.
+
+Set OVERFLOW_PREMIUM_DELAY_SECONDS=0 only on a healthy LOQ with aligned
+WhisperX, private R2 and the residential downloader available. Keep only one
+overflow launcher under user systemd. Restore 60 for delayed claims.

@@ -10,6 +10,9 @@ cd "$ROOT"
 export APP_ENV=production
 export PYTHONUNBUFFERED=1
 export PIPELINE_ROLE=free
+# Concurrent native scene/framing passes crashed libc10 on the LOQ.
+export PIPELINE_CLIP_PARALLELISM=1
+export PIPELINE_PROGRESSIVE_CLIPS=1
 export TRANSCRIPTION_PROVIDER=local
 export PATH="$ROOT/venv/bin:/home/deeprajsharma/node22/bin:/usr/local/bin:/usr/bin:/bin"
 if [[ -d "$ROOT/.runtime/ytdlp-20261212/yt_dlp_ejs" && -d "$ROOT/.runtime/ytdlp-20261212/yt_dlp" ]]; then

@@ -526,3 +526,17 @@ def test_unavailable_fails_slot_immediately_and_routes_to_loq_fallback(monkeypat
         with gpu._slot(tmp_path, timeout=60):
             pass
     assert gpu.time.monotonic() - started < 1.0
+
+
+def test_launch_idle_pause(tmp_path, monkeypatch):
+    monkeypatch.setenv("JL_IDLE_PAUSE_SECONDS", "300")
+    api = Instances()
+    controller = Controller(tmp_path, api, 42, 500)
+    api.status = "Running"
+    controller.state["started"] = 1
+    controller.ready.touch()
+    controller.tick(10)
+    controller.tick(309)
+    assert not api.events
+    controller.tick(310)
+    assert api.events == ["pause"]
