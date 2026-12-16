@@ -1698,7 +1698,7 @@ def _run_moment_pipeline(
                 dl_result = surgical_stage.surgical_download_video_youtube(
                     url, [cand], task_id,
                     log_fn=_bridge,
-                    on_segment_done=_on_vid_done, prefer_section=bool(window),
+                    on_segment_done=_on_vid_done,
                 )
             if dl_result and dl_result[0].get("video_path"):
                 clip["video_path"] = dl_result[0]["video_path"]
