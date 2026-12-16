@@ -1668,6 +1668,12 @@ def _run_moment_pipeline(
             render_clip["video_source_start"] = _vsrc
             render_clip["video_source_end"] = clip.get("video_source_end", float(clip.get("source_end", clip.get("end", 0))) + SURGICAL_BUFFER_SECONDS)
             render_clip["url"] = url
+            source_title = str(info.get("title") or video_meta.get("title") or "").strip()
+            source_channel = str(info.get("channel") or video_meta.get("channel") or "").strip()
+            if source_title and not render_clip.get("source_title"):
+                render_clip["source_title"] = source_title
+            if source_channel and not render_clip.get("source_channel"):
+                render_clip["source_channel"] = source_channel
             if "transcript" in clip:
                 render_clip["transcript"] = clip["transcript"]
             source_lang = (info.get("language") or (info.get("transcript") or {}).get("language") or "").strip().lower()

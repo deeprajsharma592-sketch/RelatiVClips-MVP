@@ -1057,10 +1057,14 @@ def render_clip(
                 duration_s=duration,
                 subtitle_offset_s=0.0,
             )
+            from ..captioning.proofread import proofread_clip_captions
+            proofread_fixes = proofread_clip_captions(clip)
             generated = generate_viral_ass_subtitles(clip, sub_file)
             if generated and Path(generated).exists():
                 _dedupe_ass_overlaps(generated)
-                print(f"[Renderer] Audio-synced captions ({sync_mode}): {generated}")
+                print(
+                    f"[Renderer] Audio-synced captions ({sync_mode}, proofread_fixes={proofread_fixes}): {generated}"
+                )
                 return generated
         except Exception as e:
             print(f"[Renderer] Captions generation skipped: {e}")
