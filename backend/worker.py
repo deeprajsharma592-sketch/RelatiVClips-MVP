@@ -33,6 +33,8 @@ def failure(exc):
     message = str(exc)
     if "couldn't download the audio" in message:
         return dict(error="Couldn't download YouTube audio. Please retry or upload the video.", retry=True)
+    if message.startswith("Video segment download unavailable"):
+        return dict(error="Couldn't download the YouTube video segment. Please retry or upload the video.", retry=True)
     for prefix, detail in (
         ("SOURCE_TOO_LONG", "This video exceeds the duration limit for your plan."),
         ("Selected timestamps exceed", "Select timestamps within the source video."),

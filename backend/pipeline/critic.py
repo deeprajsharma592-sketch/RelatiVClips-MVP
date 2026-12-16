@@ -98,7 +98,7 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
         and ((not has_faces and faces == 0) or (faces >= 3 and "crowd" in layout_reason))
     )
     necessary_blur = (
-        layout_mode == "conversation"
+        layout_mode in {"conversation", "fit"}
         and status != "fail"
         and any(tok in layout_reason for tok in ("no_face", "overlapping_pair", "crowd", "corner_reaction_center", "group"))
     )
@@ -186,6 +186,25 @@ def critique_clip(clip, rendered=None, *, client=None):
         return CriticDecision(warnings=[f"Critic failed open after deterministic QA: {type(exc).__name__}"])
 
 
+def _is_soft_content_integrity_warning(integrity) -> bool:
+    """True when the file decoded cleanly (0 decode errors) and only flagged
+    static or dark spans (e.g. a 3s still photo/slide or fade in source footage)."""
+    if integrity is None or integrity.ok or getattr(integrity, "decode_errors", 0) > 0:
+        return False
+    issues = list(getattr(integrity, "issues", None) or [])
+    if not issues:
+        return False
+    return all(("frozen frame" in issue) or ("black gap" in issue) for issue in issues)
+
+
+def _has_hard_safety_framing_defect(clip, rendered=None) -> bool:
+    """Severe visual corruption that should never be published if unresolved."""
+    context = {**clip, **(rendered or {})}
+    qa = context.get("framing_qa") or {}
+    metrics = {**(qa.get("metrics") or {}), **qa}
+    return bool(metrics.get("twin_panel_detected"))
+
+
 def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_callback=None,
                     *, render_fn=None, critique_fn=None, max_loops=None, enabled=None,
                     integrity_fn=None):
@@ -234,23 +253,36 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 "task=%s clip=%s integrity check failed (attempt %s/%s): %s",
                 task_id, clip_index, attempt + 1, loops + 1, integrity.summary(),
             )
-            if progress_callback:
-                progress_callback(f"Mishap: {integrity.summary()} — looking into it and re-rendering now")
-            if attempt < loops:
-                if attempt >= 1:
-                    # A second retry rebuilds the framed source so a
-                    # deterministic encoder defect is not reproduced.
+            soft_integrity = _is_soft_content_integrity_warning(integrity)
+            if soft_integrity and (attempt >= 1 or attempt >= loops):
+                # Re-rendering did not clear a decode-clean freeze/black span,
+                # which normally means the source footage itself has a still
+                # graphic/slide or dark transition. Keep the playable clip.
+                log.warning(
+                    "task=%s clip=%s keeping playable render after persistent soft integrity warning: %s",
+                    task_id, clip_index, integrity.summary(),
+                )
+                out["integrity_report"] = integrity.to_dict()
+            elif attempt < loops:
+                if progress_callback:
+                    progress_callback(f"Mishap: {integrity.summary()} — looking into it and re-rendering now")
+                if attempt >= 1 or soft_integrity:
+                    # Rebuild the framed source so an encoder/concat freeze or
+                    # deterministic defect is not reproduced.
                     clip.pop("framed_video_path", None)
                     clip["force_reframe"] = True
                 continue
-            log.warning("task=%s clip=%s dropped after integrity failure", task_id, clip_index)
-            if progress_callback:
-                progress_callback("Clip still damaged after a re-render — not publishing this clip.")
-            return None
+            else:
+                log.warning("task=%s clip=%s dropped after integrity failure", task_id, clip_index)
+                if progress_callback:
+                    progress_callback("Clip still damaged after a re-render — not publishing this clip.")
+                return None
         integrity_report = integrity.to_dict() if integrity is not None else {}
 
-        # Free framing checks run even when the paid visual review is off: a
-        # blurred-filler or collapsed-panel render must not reach the Vault.
+        # Free framing checks run even when the paid visual review is off.
+        # Retry framing defects first; if only soft QA warnings remain on an
+        # intact playable clip after retries, publish the best render instead
+        # of failing the entire job with zero clips.
         hard = deterministic_qa(clip, out)
         if hard is not None:
             qa_meta = (out.get("framing_qa") or clip.get("framing_qa") or {})
@@ -267,29 +299,58 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 qa_metrics.get("face_clipped_pct"),
                 "; ".join(hard.reasons),
             )
-            # A second identical deterministic correction has no new inputs.
-            # Reject the unresolved defect without encoding the same layout again.
             correction = (clip.get("start"), clip.get("end"), hard.reframe_params, hard.reasons)
+            hard_safety = _has_hard_safety_framing_defect(clip, out)
             if correction == previous_reframe:
-                log.warning("task=%s clip=%s dropped after identical failed reframe: %s", task_id, clip_index, hard.reasons)
-                if progress_callback:
-                    progress_callback("Framing is still wrong after the same correction — not publishing this clip.")
-                return None
-            previous_reframe = correction
-            if progress_callback:
-                progress_callback(
-                    f"Framing mishap: {hard.reasons[0]} — re-rendering with the corrected layout"
+                if hard_safety:
+                    log.warning("task=%s clip=%s dropped after identical failed reframe: %s", task_id, clip_index, hard.reasons)
+                    if progress_callback:
+                        progress_callback("Framing is still wrong after the same correction — not publishing this clip.")
+                    return None
+                log.warning(
+                    "task=%s clip=%s keeping playable render after identical QA warning: %s",
+                    task_id, clip_index, hard.reasons,
                 )
+                if progress_callback:
+                    progress_callback("Keeping the best playable render after framing retries.")
+                return {
+                    **clip,
+                    **out,
+                    "integrity_report": integrity_report,
+                    "qa_warnings": list(hard.reasons),
+                    "start": clip["start"],
+                    "end": clip["end"],
+                }
+            previous_reframe = correction
             if attempt < loops:
+                if progress_callback:
+                    progress_callback(
+                        f"Framing mishap: {hard.reasons[0]} — re-rendering with the corrected layout"
+                    )
                 clip.update({k: v for k, v in hard.reframe_params.items() if k in {
                     "layout_mode", "context_position", "drop_secondary_track"}})
                 clip.pop("framed_video_path", None)
                 clip["force_reframe"] = True
                 continue
-            log.warning("task=%s clip=%s dropped after max QA retries", task_id, clip_index)
+            if hard_safety:
+                log.warning("task=%s clip=%s dropped after max QA retries", task_id, clip_index)
+                if progress_callback:
+                    progress_callback("Framing is still wrong after a re-render — not publishing this clip.")
+                return None
+            log.warning(
+                "task=%s clip=%s keeping playable render after max QA retries: %s",
+                task_id, clip_index, hard.reasons,
+            )
             if progress_callback:
-                progress_callback("Framing is still wrong after a re-render — not publishing this clip.")
-            return None
+                progress_callback("Keeping the best playable render after framing retries.")
+            return {
+                **clip,
+                **out,
+                "integrity_report": integrity_report,
+                "qa_warnings": list(hard.reasons),
+                "start": clip["start"],
+                "end": clip["end"],
+            }
 
         previous_reframe = None
         if not enabled:

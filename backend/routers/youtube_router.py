@@ -1583,6 +1583,8 @@ def _run_moment_pipeline(
         except (OSError, subprocess.SubprocessError, ValueError, TypeError):
             _bridge("render", "Channel unavailable. Applying conservative review.")
 
+    clip_failure_reasons: Dict[int, str] = {}
+
     def _process_clip(i: int, clip: dict) -> Optional[Dict]:
         """Full per-clip pipeline: download (if needed) → face → render.
         Each clip runs independently in its own thread.
@@ -1614,6 +1616,7 @@ def _run_moment_pipeline(
 
             # 2. Render
             if not clip.get("video_path") and os.getenv("PIPELINE_ROLE") in {"premium", "free"}:
+                clip_failure_reasons[i] = "download_unavailable"
                 _bridge("render", f"Video segment {i+1} unavailable")
                 return None
             source_for_renderer = (
@@ -1622,6 +1625,7 @@ def _run_moment_pipeline(
                 or info.get("audio_path")
             )
             if not source_for_renderer or not Path(str(source_for_renderer)).exists():
+                clip_failure_reasons[i] = "media_missing"
                 _bridge("render", f"  clip {i+1} failed: media file not found on disk for rendering")
                 return None
 
@@ -1703,7 +1707,9 @@ def _run_moment_pipeline(
                 out["source_start"] = render_clip.get("source_start")
                 out["source_end"] = render_clip.get("source_end")
                 return {**clip, **out}
+            clip_failure_reasons[i] = "critic_rejected"
         except Exception as e:
+            clip_failure_reasons[i] = f"exception:{type(e).__name__}: {str(e)[:160]}"
             _bridge("render", f"  clip {i+1} failed: {e}")
         return None
 
@@ -1825,8 +1831,16 @@ def _run_moment_pipeline(
             f"Removed {rendered_count - len(rendered)} duplicate rendered output(s)",
         )
     if not rendered:
+        reasons = [clip_failure_reasons.get(idx, "unknown") for idx in range(len(final_clips))]
+        reason_summary = ", ".join(f"clip {idx + 1}={r}" for idx, r in enumerate(reasons))
+        _bridge("render", f"Zero playable clips produced ({reason_summary})")
+        if reasons and all(r == "download_unavailable" for r in reasons):
+            raise RuntimeError(
+                f"Video segment download unavailable ({reason_summary})."
+            )
         raise RuntimeError(
-            "Rendering produced zero playable clips. The task is failed and will not be reported as successful."
+            f"Rendering produced zero playable clips ({reason_summary}). "
+            "The task is failed and will not be reported as successful."
         )
     # Strip non-serializable / circular fields before returning
     clean_rendered = [

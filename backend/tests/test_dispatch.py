@@ -85,6 +85,9 @@ async def test_child_process_returns_safe_failure(tmp_path):
     assert await worker.supervise(claim, tmp_path) == {"error": worker.FAILED}
     assert worker.failure(RuntimeError("private token")) == {"error": worker.FAILED}
     assert worker.failure(RuntimeError("We couldn't download the audio"))["retry"]
+    seg_fail = worker.failure(RuntimeError("Video segment download unavailable (clip 1=download_unavailable)."))
+    assert seg_fail["retry"] is True
+    assert "download" in seg_fail["error"].lower()
 
 
 @pytest_asyncio.fixture

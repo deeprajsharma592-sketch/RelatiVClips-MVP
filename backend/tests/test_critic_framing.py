@@ -56,7 +56,7 @@ def test_blurred_render_is_rerendered_even_with_paid_critic_off():
     assert any("Framing mishap" in m and "blurred filler" in m for m in messages)
 
 
-def test_render_that_stays_blurred_is_not_published():
+def test_render_that_stays_blurred_keeps_best_playable_render_after_retry():
     messages = []
 
     def render(**_kwargs):
@@ -71,8 +71,9 @@ def test_render_that_stays_blurred_is_not_published():
         max_loops=1,
     )
 
-    assert result is None
-    assert any("still wrong" in m for m in messages)
+    assert result is not None and result["file_path"] == "r.mp4"
+    assert any("blurred filler" in w for w in result.get("qa_warnings", []))
+    assert any("best playable render" in m for m in messages)
 
 
 def test_identical_failed_reframe_stops_without_a_third_encode():
@@ -80,14 +81,30 @@ def test_identical_failed_reframe_stops_without_a_third_encode():
 
     def render(**kwargs):
         renders.append(kwargs["clip"].get("layout_mode"))
-        return {"framing_qa": {"fallback_pct": 80, "faces_detected": 2}}
+        return {"file_path": f"r{len(renders)}.mp4", "framing_qa": {"fallback_pct": 80, "faces_detected": 2}}
 
     result = run_critic_loop(
         "src", {"start": 0, "end": 40}, 1, "v", "t",
         render_fn=render, integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2,
     )
-    assert result is None
+    assert result is not None and result["file_path"] == "r2.mp4"
     assert renders == [None, "conversation"]
+    assert result.get("qa_warnings")
+
+
+def test_twin_panel_defect_is_still_dropped_when_unresolved():
+    messages = []
+
+    result = run_critic_loop(
+        "src", {"start": 0, "end": 40}, 1, "v", "t",
+        render_fn=lambda **_: {"file_path": "r.mp4", "framing_qa": {"twin_panel_detected": True}},
+        progress_callback=messages.append,
+        integrity_fn=lambda _path: OK_RENDER,
+        enabled=False,
+        max_loops=1,
+    )
+    assert result is None
+    assert any("still wrong" in m for m in messages)
 
 
 def test_different_repair_can_still_use_the_last_attempt():
@@ -148,5 +165,18 @@ def test_conversation_mode_necessary_group_or_no_face_blur_passes_deterministic_
         "twin_panel_detected": False,
         "face_clipped_pct": 0.58,
         "layout_decision": {"mode": "conversation", "reason": "group, no_face, overlapping_pair"},
+    }
+    assert deterministic_qa({"framing_qa": qa}) is None
+
+
+def test_fit_mode_necessary_group_or_overlapping_pair_blur_passes_deterministic_qa():
+    qa = {
+        "status": "review",
+        "fallback_pct": 100.0,
+        "faces_detected": 2,
+        "has_detected_faces": True,
+        "face_inside_crop_pct": 100.0,
+        "twin_panel_detected": False,
+        "layout_decision": {"mode": "fit", "reason": "group, overlapping_pair"},
     }
     assert deterministic_qa({"framing_qa": qa}) is None

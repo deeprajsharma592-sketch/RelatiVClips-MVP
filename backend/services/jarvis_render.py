@@ -194,7 +194,6 @@ def renderer_for(lease, local):
                         str(exc)[:200],
                     )
         return local(**kwargs)
-        return local(**kwargs)
     return render
 
 

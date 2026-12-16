@@ -125,3 +125,30 @@ def test_probe_failure_never_blocks_rendering():
 
     assert result["file_path"] == "render.mp4"
     assert any("Render check skipped" in m for m in messages)
+
+
+def test_persistent_source_freeze_with_zero_decode_errors_retries_once_then_publishes():
+    renders = []
+    source_freeze = RenderIntegrity(
+        False,
+        ["frozen frame at 14.0s"],
+        broken_at_s=14.0,
+        decode_errors=0,
+    )
+
+    def render(**kwargs):
+        renders.append(kwargs["clip"].get("force_reframe"))
+        return {"file_path": f"render-{len(renders)}.mp4"}
+
+    result = run_critic_loop(
+        "src", {"start": 0, "end": 40, "framed_video_path": "framed.mp4"}, 1, "v", "t",
+        render_fn=render,
+        integrity_fn=lambda _path: source_freeze,
+        enabled=False,
+        max_loops=2,
+    )
+
+    assert result is not None and result["file_path"] == "render-2.mp4"
+    assert renders == [None, True]
+    assert result["integrity_report"]["ok"] is False
+    assert result["integrity_report"]["decode_errors"] == 0
