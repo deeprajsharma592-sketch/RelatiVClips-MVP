@@ -1,0 +1,218 @@
+"""Single-host Economy controller. Only this process gets the Compute API key."""
+from datetime import datetime
+from decimal import Decimal
+import fcntl
+from ipaddress import IPv4Address
+import json
+import logging
+import os
+from pathlib import Path
+import time
+
+log = logging.getLogger(__name__)
+
+
+# Fixed launch allocation. Neither a restart nor a top-up resets it.
+CAP_INR = 4000
+PILOT_INR = min(250, CAP_INR)
+BUFFER_INR = 100
+GRANT_FLOOR = 10044 - PILOT_INR + BUFFER_INR
+MAX_RATE = Decimal("41.31")
+MAX_SECONDS = int((PILOT_INR - BUFFER_INR) * 3600 / MAX_RATE)
+EXPIRES = datetime.fromisoformat("2027-01-01T00:00:00+05:30").timestamp()
+
+
+class LaunchBudget:
+    def __init__(self, account):
+        self.account = account
+        self.next_check = 0
+        self.allowed = False
+
+    def check(self, now, *, starting=False):
+        if now >= EXPIRES:
+            return False
+        if now >= self.next_check or (starting and self.allowed):
+            self.allowed = False
+            self.next_check = now + 30
+            try:
+                if starting:
+                    if self.account.currency() != "INR":
+                        return False
+                    offers = self.account.gpu_availability()
+                    if not any(g.gpu_type == "L4" and g.region == "india-noida-01"
+                               and g.workload_type == "vm"
+                               and 0 < Decimal(str(g.price_per_hour)) <= MAX_RATE for g in offers):
+                        return False
+                self.allowed = self.account.balance().grants > GRANT_FLOOR
+            except Exception as exc:
+                log.error("Grant verification unavailable: %s", type(exc).__name__)
+        return self.allowed
+
+
+class Controller:
+    def __init__(self, root, instances, machine_id, limit, *, can_resume=None, budget=None):
+        self.can_resume = can_resume
+        self.root = root
+        self.instances = instances
+        self.machine_id = machine_id
+        self.budget = budget
+        self.limit = min(limit, MAX_SECONDS)
+        if limit <= 0 or machine_id <= 0:
+            raise ValueError("A positive instance ID and runtime allowance are required")
+        self.idle = None
+        self.ledger = root / "runtime.json"
+        self.ready = root / "ready"
+        self.ready.unlink(missing_ok=True)
+        self.state = json.loads(self.ledger.read_text()) if self.ledger.exists() else {
+            "machine": machine_id, "spent": 0, "started": None,
+        }
+        if self.state["machine"] != machine_id:
+            raise ValueError("Compute ledger belongs to a different machine")
+
+        self.machine_id = self.state.get("current", machine_id)
+
+    def save(self):
+        tmp = self.ledger.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state))
+        tmp.replace(self.ledger)
+
+    def tick(self, now):
+        # A shared lock is held through download, rendering and publication.
+        # The OS releases it even when a job child is killed.
+        with (self.root / "jobs").open("a") as jobs:
+            try:
+                fcntl.flock(jobs, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                busy = False
+            except BlockingIOError:
+                busy = True
+            if busy:
+                self.idle = None
+            elif self.idle is None:
+                self.idle = now
+            started = self.state["started"]
+            spent = self.state["spent"] + (max(0, now - started) if started is not None else 0)
+            exhausted = self.root / "exhausted"
+            stop = spent >= self.limit
+            if self.budget and now >= int(os.getenv("JL_PILOT_END", str(int(EXPIRES)))):
+                stop = True
+            if self.budget and not stop:
+                if now >= EXPIRES:
+                    stop = True
+                elif started is not None or busy:
+                    stop = not self.budget.check(now, starting=started is None)
+                elif exhausted.exists():
+                    stop = not self.budget.check(now)
+            if stop:
+                exhausted.touch()
+                if self.budget:
+                    self.ready.unlink(missing_ok=True)
+                    if started is None:
+                        return
+                    # The budget takes precedence over the idle grace period.
+                    busy = False
+                    self.idle = now - 45
+                elif busy:
+                    return
+            else:
+                exhausted.unlink(missing_ok=True)
+            if started is None and (not busy or spent >= self.limit):
+                return
+            if started is not None and (busy or now - self.idle < 45) and self.ready.exists():
+                return
+            if started is not None and not busy and now - self.idle < 45:
+                return
+            # Do not hold the exclusive job lock during long provider operations.
+            if not busy:
+                self.ready.unlink(missing_ok=True)
+                fcntl.flock(jobs, fcntl.LOCK_UN)
+            try:
+                instance = self.instances.get(self.machine_id)
+            except Exception:
+                # Resume can replace the ID before the SDK returns. Recover
+                # after a crash only for this already-owned, uniquely named VM.
+                if started is None or not self.state.get("name"):
+                    raise
+                matches = [vm for vm in self.instances.list()
+                           if vm.name == self.state["name"] and vm.template == "vm"
+                           and vm.gpu_type == "L4" and vm.region == "india-noida-01"]
+                if len(matches) != 1:
+                    raise
+                instance, = matches
+                self.machine_id = instance.machine_id
+                self.state["current"] = self.machine_id
+                self.save()
+            if self.state.get("name") and self.state["name"] != instance.name:
+                raise ValueError("VM identity changed")
+            status = instance.status
+            if started is None:
+                if self.budget and instance.region != "india-noida-01":
+                    raise ValueError("Unpriced GPU region")
+                if instance.num_gpus != 1 or (instance.gpu_type or "").upper() not in {"L4", "NVIDIA L4"}:
+                    raise ValueError("Expected one dedicated NVIDIA L4")
+                if status != "Paused":
+                    log.warning("Refusing to take over an unmanaged instance")
+                    return
+                if self.can_resume is not None and not self.can_resume():
+                    raise RuntimeError("Compute grant reserve reached")
+                self.state["name"] = instance.name
+                self.state["started"] = now
+                self.save()
+                resumed = self.instances.resume(self.machine_id)
+                self.machine_id = resumed.machine_id
+                self.state["current"] = self.machine_id
+                self.save()
+                status = resumed.status
+            if status == "Running":
+                if busy:
+                    if spent < self.limit:
+                        if self.budget:
+                            # A VM can change IP on resume. The worker pins the SSH
+                            # host key by alias across all addresses.
+                            running = self.instances.get(self.machine_id)
+                            address = IPv4Address(running.public_ip)
+                            if not address.is_global or running.status != "Running":
+                                raise ValueError("No public render address")
+                            config = self.root / "gpu.conf"
+                            tmp = self.root / "gpu.tmp"
+                            tmp.write_text(f"Host relativ-gpu\n    HostName {address}\n")
+                            tmp.replace(config)
+                        self.ready.touch()
+                    return
+                if not self.instances.pause(self.machine_id):
+                    raise RuntimeError("Pause not confirmed")
+                # The SDK acknowledges the request before the VM necessarily
+                # finishes pausing. Keep ownership until the provider confirms.
+                status = self.instances.get(self.machine_id).status
+            if status == "Paused":
+                self.state["spent"] += max(0, now - self.state["started"])
+                self.state["started"] = None
+                self.save()
+
+
+def main():
+    from jarvislabs import Client
+    root = Path(os.environ["JL_CONTROL_DIR"])
+    with (root / "controller").open("a") as lock, Client() as client:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        budget = LaunchBudget(client.account)
+        if os.getenv("JL_CHECK_ONLY") == "1":
+            if not budget.check(time.time(), starting=True):
+                raise RuntimeError("Launch budget preflight failed")
+            print(f"Verified INR grant above {GRANT_FLOOR}, ceiling {CAP_INR}, pilot {PILOT_INR}, max seconds {MAX_SECONDS}")
+            return
+        controller = Controller(
+            root, client.instances, int(os.environ["JL_MACHINE_ID"]),
+            MAX_SECONDS, budget=budget,
+        )
+        while True:
+            try:
+                controller.tick(time.time())
+                (root / "heartbeat").touch()
+                time.sleep(1)
+            except Exception as exc:
+                log.error("Compute reconciliation failed: %s", type(exc).__name__)
+                time.sleep(10)
+
+
+if __name__ == "__main__":
+    main()

@@ -1749,7 +1749,7 @@ def _run_moment_pipeline(
                 video_id=video_id or "local",
                 task_id=task_id,
                 progress_callback=lambda m: _bridge("render", m),
-                render_fn=renderer_module.render_clip,
+                render_fn=jarvis_render.renderer_for(gpu_lease, renderer_module.render_clip),
                 # Paid visual reviews are opt-in, outside the two-stage budget.
                 enabled=engine_config.env_bool("PAID_CLIP_CRITIC_ENABLED", False),
             )
@@ -1803,6 +1803,8 @@ def _run_moment_pipeline(
         llm_estimated_seconds=sum(padded_estimates),
     )
     task_store.set_partial_clips(task_id, [], target_clip_count)
+    from ..services import jarvis_render
+    gpu_lease = None
     try:
         # Compute budget: HyperFrames motion graphics on ~10% of clips per user
         # (HYPERFRAMES_CLIP_RATIO, env-tunable). First clip is premium, then
@@ -1816,6 +1818,8 @@ def _run_moment_pipeline(
             _hf_clip["creative_options"] = dict(info.get("creative_options") or {})
             _hf_clip["enable_editing"] = use_editing
             _hf_clip["enable_hyperframes"] = use_editing
+        if any(jarvis_render.eligible(c) for c in final_clips):
+            gpu_lease = jarvis_render.acquire()
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
         try:
@@ -1866,6 +1870,8 @@ def _run_moment_pipeline(
                 raise RuntimeError("All clip render tasks timed out")
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+        if gpu_lease is not None:
+            gpu_lease.close()
 
     # Parallel workers finish in duration/hardware order. Restore the original
     # LLM rank so clip 1 and cache slices always mean "best clip", not

@@ -11,6 +11,7 @@ x-logging: &logging
 
 x-common-env: &common-env
   APP_ENV: production
+  HYPERFRAMES_ENABLED: "0"
   ENABLE_OPS_ROUTES: "0"
   PUBLIC_BACKEND_URL: ${PUBLIC_BACKEND_URL:?Set the candidate backend URL}
   PUBLIC_URL: ${PUBLIC_BACKEND_URL}

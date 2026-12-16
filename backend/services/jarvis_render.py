@@ -1,0 +1,187 @@
+"""Authenticated SSH transport for selected YouTube segments only."""
+from contextlib import contextmanager
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+log = logging.getLogger(__name__)
+
+
+def acquire():
+    """Opt in only on a worker sharing the controller's local filesystem."""
+    if os.getenv("JL_RENDER_ENABLED") != "1":
+        return None
+    try:
+        import fcntl
+        root = Path(os.environ["JL_CONTROL_DIR"])
+        if time.time() - (root / "heartbeat").stat().st_mtime > 15 or (root / "exhausted").exists():
+            return None
+        lease = (root / "jobs").open("a")
+        fcntl.flock(lease, fcntl.LOCK_SH)
+        if os.getenv("RELATIV_JOB_DIR"):
+            # One subprocess per durable job. Keep the lock through async R2
+            # publication, even if the batch times out while threads drain.
+            import atexit
+            atexit.register(os.close, os.dup(lease.fileno()))
+        return lease
+    except (OSError, KeyError, ImportError):
+        log.warning("Economy controller unavailable, using local renderer")
+        return None
+
+
+def eligible(clip):
+    return not (clip.get("creative_options") or {}).get("library_media") and not clip.get("framed_video_path")
+
+
+def _copy_exact(source, output, size):
+    if not 0 < size <= 2**31:
+        raise ValueError("Invalid media size")
+    while size:
+        chunk = source.read(min(size, 1024 * 1024))
+        if not chunk:
+            raise EOFError("Incomplete media")
+        output.write(chunk)
+        size -= len(chunk)
+
+
+@contextmanager
+def _slot(root, timeout=60):
+    """Bound concurrent renders across all Azure job processes."""
+    import fcntl
+    from .pipeline_metrics import timed
+
+    deadline = time.monotonic() + timeout
+    with timed("gpu_wait"):
+        while True:
+            if (root / "ready").exists():
+                for index in range(3):
+                    slot = (root / f"slot-{index}").open("a")
+                    try:
+                        fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        slot.close()
+                        continue
+                    break
+                else:
+                    slot = None
+                if slot is not None:
+                    break
+            if time.monotonic() >= deadline or (root / "exhausted").exists():
+                raise TimeoutError("GPU unavailable")
+            time.sleep(0.25)
+    with slot, timed("gpu_transfer_render"):
+        yield
+
+
+def _remote(lease, **kwargs):
+    with _slot(Path(lease.name).parent):
+        return _transfer(**kwargs)
+
+
+def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback=None):
+    from ..utils.config import OUTPUTS_DIR
+    if progress_callback:
+        progress_callback("Rendering on JarvisLabs")
+    payload = dict(clip=clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
+    with tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as response:
+        request.write(json.dumps(payload, allow_nan=False).encode() + b"\n")
+        with open(video_path, "rb") as src:
+            shutil.copyfileobj(src, request)
+        request.seek(0)
+        command = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
+                   "-oConnectTimeout=5", "relativ-gpu", "render"]
+        for attempt in range(4):
+            request.seek(0)
+            response.seek(0)
+            response.truncate()
+            result = subprocess.run(command, stdin=request, stdout=response, timeout=480)
+            if result.returncode != 255 or response.tell() or attempt == 3:
+                result.check_returncode()
+                break
+            time.sleep(2)
+        response.seek(0)
+        header = json.loads(response.readline(8 * 1024 * 1024))
+        if "render_ms" in header:
+            log.info("JarvisLabs task=%s clip=%s render_ms=%s", task_id, clip_index, header["render_ms"])
+        out = header["result"]
+        ident = out["clip_id"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
+            raise ValueError("Invalid clip identifier")
+        for suffix, key in [(".mp4", "video"), ("_thumb.jpg", "thumb")]:
+            if key == "thumb" and not header[key]:
+                continue
+            path = OUTPUTS_DIR / (ident + suffix)
+            partial = path.with_name(path.name + ".part")
+            try:
+                with partial.open("wb") as dst:
+                    _copy_exact(response, dst, header[key])
+                partial.replace(path)
+            finally:
+                partial.unlink(missing_ok=True)
+        out["file_path"] = str(OUTPUTS_DIR / (ident + ".mp4"))
+        clip.update(header["captions"])
+        return out
+
+
+def renderer_for(lease, local):
+    if lease is None:
+        return local
+
+    def render(**kwargs):
+        if eligible(kwargs["clip"]):
+            try:
+                return _remote(lease, **kwargs)
+            except Exception as exc:
+                log.warning("GPU render unavailable (%s), retrying locally", type(exc).__name__)
+        return local(**kwargs)
+    return render
+
+
+def serve():
+    """Forced SSH command. Keep library and FFmpeg output off the wire."""
+    wire = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    data = json.loads(sys.stdin.buffer.readline(8 * 1024 * 1024))
+    for key in ("video_id", "task_id"):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,150}", data[key]):
+            raise ValueError("Invalid job identifier")
+    clip = data["clip"]
+    if not eligible(clip) or not isinstance(data["clip_index"], int):
+        raise ValueError("Unsupported clip")
+    with tempfile.TemporaryDirectory() as directory:
+        os.environ.update(RELATIV_JOB_DIR=directory, APP_ENV="production", PIPELINE_ROLE="premium", HYPERFRAMES_ENABLED="0")
+        src = Path(directory) / "segment.mp4"
+        with src.open("wb") as dst:
+            shutil.copyfileobj(sys.stdin.buffer, dst)
+        # Each parallel clip runs in its own process. Avoid giving each
+        # YuNet CPU fallback every core on the host.
+        import cv2
+        cv2.setNumThreads(max(1, int(os.getenv("JL_OPENCV_THREADS", "2"))))
+        from ..pipeline.renderer import render_clip
+        clip["video_path"] = str(src)
+        clip.pop("audio_path", None)
+        started = time.monotonic()
+        out = render_clip(str(src), clip, data["clip_index"], data["video_id"], data["task_id"])
+        render_ms = round((time.monotonic() - started) * 1000)
+        video = Path(out.pop("file_path"))
+        thumb = video.with_name(video.stem + "_thumb.jpg")
+        out.pop("framed_video_path", None)
+        header = dict(result=out, render_ms=render_ms, video=video.stat().st_size, thumb=thumb.stat().st_size if thumb.exists() else 0,
+                      captions={k: clip[k] for k in ("caption_words", "caption_style", "caption_layout", "subject_track") if k in clip})
+        wire.write(json.dumps(header, allow_nan=False).encode() + b"\n")
+        for path in (video, thumb):
+            if path.exists():
+                with path.open("rb") as src_file:
+                    shutil.copyfileobj(src_file, wire)
+        wire.close()
+
+
+if __name__ == "__main__":
+    serve()

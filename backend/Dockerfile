@@ -33,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     ffmpeg \
     libmagic1 \
+    openssh-client \
     git \
     curl \
     ca-certificates \

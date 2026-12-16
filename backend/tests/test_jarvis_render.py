@@ -1,0 +1,321 @@
+import json
+import subprocess
+
+import pytest
+
+from backend.services import jarvis_render as gpu
+from backend.services.jarvis_compute import Controller
+
+
+class Instances:
+    machine_id = 42
+    name = "pilot"
+    gpu_type = "L4"
+    num_gpus = 1
+
+    def __init__(self):
+        self.status = "Paused"
+        self.events = []
+
+    def get(self, machine):
+        assert machine == 42
+        return self
+
+    def resume(self, machine):
+        self.events.append("resume")
+        self.status = "Running"
+        return self
+
+    def pause(self, machine):
+        self.events.append("pause")
+        self.status = "Paused"
+        return True
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("RELATIV_JOB_DIR", raising=False)
+    monkeypatch.setenv("JL_CONTROL_DIR", str(tmp_path))
+    monkeypatch.setenv("JL_RENDER_ENABLED", "1")
+    (tmp_path / "heartbeat").touch()
+    api = Instances()
+    return Controller(tmp_path, api, 42, 500), api
+
+
+def test_shared_worker_and_45_second_idle(setup):
+    controller, api = setup
+    controller.tick(0)
+    assert not api.events
+    with gpu.acquire():
+        controller.tick(1)
+        with gpu.acquire():
+            controller.tick(2)
+        controller.tick(65)
+    controller.tick(66)
+    controller.tick(110)
+    assert api.events == ["resume"]
+    with gpu.acquire():
+        controller.tick(110.5)
+    controller.tick(111)
+    controller.tick(156)
+    assert api.events == ["resume", "pause"]
+    assert controller.state["spent"] == 155
+
+
+def test_restart_and_budget_drain(setup, tmp_path):
+    controller, api = setup
+    with gpu.acquire():
+        controller.tick(1)
+        controller = Controller(tmp_path, api, 42, 10)
+        controller.tick(3)
+        assert controller.ready.exists()
+        controller.tick(15)
+        assert gpu.acquire() is None
+        assert api.events == ["resume"]
+    controller.tick(16)
+    controller.tick(61)
+    assert api.events == ["resume", "pause"]
+    assert gpu.acquire() is None
+
+
+def test_disabled_or_unmanaged(setup, monkeypatch):
+    controller, api = setup
+    api.status = "Running"
+    with gpu.acquire():
+        controller.tick(1)
+    controller.tick(70)
+    assert api.events == []
+    monkeypatch.delenv("JL_RENDER_ENABLED")
+    assert gpu.acquire() is None
+    assert gpu.renderer_for(None, len) is len
+    assert not gpu.eligible({"creative_options": {"library_media": ["a"]}})
+
+
+def test_transport_and_truncated_response(setup, tmp_path, monkeypatch):
+    from backend.utils import config
+    monkeypatch.setattr(config, "OUTPUTS_DIR", tmp_path)
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"segment")
+    controller, _ = setup
+
+    def run(cmd, stdin, stdout, timeout):
+        assert json.loads(stdin.readline())["clip"]["video_source_start"] == 30
+        assert stdin.read() == b"segment"
+        header = dict(result={"clip_id": "safe"}, video=5, thumb=3, captions={"caption_words": ["one"]})
+        stdout.write(json.dumps(header).encode() + b"\n" + media)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with gpu.acquire() as lease:
+        controller.tick(1)
+        render = gpu.renderer_for(lease, lambda **kw: "local")
+        clip = {"video_source_start": 30}
+        options = dict(clip=clip, video_path=source, video_id="video", task_id="task", clip_index=1)
+        media = b"bad"
+        assert render(**options) == "local"
+        assert not (tmp_path / "safe.mp4").exists()
+        media = b"moviejpg"
+        assert render(**options)["clip_id"] == "safe"
+        assert clip["caption_words"] == ["one"]
+        assert (tmp_path / "safe_thumb.jpg").read_bytes() == b"jpg"
+
+
+def test_cuda_failure_retries_yunet_on_cpu(tmp_path, monkeypatch):
+    from framing import vision
+    path = tmp_path / "face.onnx"
+    path.touch()
+    calls = []
+
+    def create(*args, **kwargs):
+        calls.append("backend_id" in kwargs)
+        if calls[-1]:
+            raise vision.cv2.error("CUDA unavailable")
+        return object()
+
+    detector = vision.YuNetFaceDetector(path)
+    detector._cuda = True
+    monkeypatch.setattr(vision.cv2.FaceDetectorYN, "create", create)
+    assert detector._ensure(320, 180)
+    assert calls == [True, False]
+
+
+def test_unconfirmed_pause_is_retried(setup, monkeypatch):
+    controller, api = setup
+    with gpu.acquire():
+        controller.tick(0)
+    controller.tick(1)
+    with monkeypatch.context() as patch:
+        patch.setattr(api, "pause", lambda _: False)
+        with pytest.raises(RuntimeError):
+            controller.tick(46)
+    assert controller.state["started"] == 0
+    controller.tick(47)
+    assert api.events == ["resume", "pause"]
+
+
+def test_pending_pause_retains_ledger(setup, monkeypatch):
+    controller, api = setup
+    with gpu.acquire():
+        controller.tick(1)
+    controller.tick(2)
+
+    def pause(_):
+        api.status = "Pausing"
+        return True
+
+    monkeypatch.setattr(api, "pause", pause)
+    controller.tick(47)
+    assert controller.state["started"] == 1
+    assert not controller.ready.exists()
+    api.status = "Paused"
+    controller.tick(50)
+    assert controller.state["spent"] == 49
+
+
+def test_job_child_retains_lease_through_publication(setup, monkeypatch):
+    import atexit
+    controller, api = setup
+    cleanup = []
+    monkeypatch.setenv("RELATIV_JOB_DIR", "fixture")
+    monkeypatch.setattr(atexit, "register", lambda fn, fd: cleanup.append((fn, fd)))
+    with gpu.acquire():
+        controller.tick(1)
+    try:
+        controller.tick(2)
+        controller.tick(70)
+        assert api.events == ["resume"]
+    finally:
+        for fn, fd in cleanup:
+            fn(fd)
+    controller.tick(71)
+    controller.tick(116)
+    assert api.events == ["resume", "pause"]
+
+
+def test_wrong_gpu_never_resumed(setup):
+    controller, api = setup
+    api.gpu_type = "H100"
+    with gpu.acquire(), pytest.raises(ValueError):
+        controller.tick(1)
+    assert not api.events
+
+
+def test_concurrent_jobs_share_three_slots_and_release_on_failure(setup, tmp_path):
+    controller, _ = setup
+    with gpu.acquire(), gpu.acquire():
+        controller.tick(1)
+        with gpu._slot(tmp_path), gpu._slot(tmp_path):
+            with pytest.raises(ValueError):
+                with gpu._slot(tmp_path):
+                    with pytest.raises(TimeoutError):
+                        with gpu._slot(tmp_path, timeout=0):
+                            pytest.fail("fourth render started")
+                    raise ValueError("failed transfer")
+            with gpu._slot(tmp_path, timeout=0):
+                pass
+
+
+def test_grant_reserve_only_blocks_resume(setup):
+    controller, api = setup
+    controller.can_resume = lambda: False
+    with gpu.acquire(), pytest.raises(RuntimeError, match="reserve"):
+        controller.tick(1)
+    assert api.events == []
+    assert controller.state["started"] is None
+    controller.can_resume = lambda: True
+    with gpu.acquire():
+        controller.tick(2)
+    controller.can_resume = lambda: False
+    controller.tick(3)
+    controller.tick(48)
+    assert api.events == ["resume", "pause"]
+
+
+def test_pilot_stops_busy_gpu_and_survives_restart(setup, tmp_path):
+    from types import SimpleNamespace
+    from backend.services.jarvis_compute import LaunchBudget, GRANT_FLOOR, MAX_SECONDS, MAX_RATE
+
+    assert MAX_SECONDS * MAX_RATE <= 150 * 3600
+    assert GRANT_FLOOR == 9894
+    _, api = setup
+    api.region = "india-noida-01"
+    api.public_ip = "8.8.8.8"
+    offer = SimpleNamespace(region=api.region, workload_type="vm", gpu_type="L4", price_per_hour=41.31)
+    balance = SimpleNamespace(grants=10044)
+    account = SimpleNamespace(currency=lambda: "INR", gpu_availability=lambda: [offer], balance=lambda: balance)
+    budget = LaunchBudget(account)
+    controller = Controller(tmp_path, api, 42, 999999, budget=budget)
+    with gpu.acquire():
+        controller.tick(1)
+        assert api.events == ["resume"]
+        assert "HostName 8.8.8.8" in (tmp_path / "gpu.conf").read_text()
+        balance.grants = GRANT_FLOOR
+        controller.tick(31)
+        assert api.events == ["resume", "pause"]
+        assert not controller.ready.exists()
+    assert gpu.acquire() is None
+    controller = Controller(tmp_path, api, 42, 999999, budget=budget)
+    assert controller.state["spent"] == 30
+    assert controller.limit == MAX_SECONDS
+
+
+def test_budget_denies_price_increase_expiry_or_unavailable_balance():
+    from types import SimpleNamespace
+    from backend.services.jarvis_compute import LaunchBudget, EXPIRES
+
+    offer = SimpleNamespace(region="india-noida-01", workload_type="vm", gpu_type="L4", price_per_hour=42)
+    account = SimpleNamespace(currency=lambda: "INR", gpu_availability=lambda: [offer],
+                              balance=lambda: SimpleNamespace(grants=10044))
+    budget = LaunchBudget(account)
+    assert not budget.check(1, starting=True)
+    offer.price_per_hour = 41.31
+    assert budget.check(32, starting=True)
+    account.balance = lambda: None
+    assert not budget.check(63)
+    assert not budget.check(EXPIRES, starting=True)
+
+
+def test_resume_changes_id_and_restart_pauses_replacement(setup, tmp_path, monkeypatch):
+    controller, api = setup
+    monkeypatch.setattr(api, "get", lambda mid: api if mid == api.machine_id else pytest.fail("stale ID"))
+
+    def resume(mid):
+        assert mid == 42
+        api.machine_id = 77
+        api.status = "Running"
+        return api
+
+    monkeypatch.setattr(api, "resume", resume)
+    with gpu.acquire():
+        controller.tick(1)
+    restored = Controller(tmp_path, api, 42, 500)
+    assert restored.machine_id == 77
+    restored.tick(2)
+    restored.tick(47)
+    assert api.status == "Paused"
+
+
+def test_recover_replaced_id_after_interrupted_resume(setup, monkeypatch, tmp_path):
+    controller, api = setup
+    api.template = "vm"
+    api.region = "india-noida-01"
+
+    def interrupted(_):
+        api.machine_id = 99
+        api.status = "Running"
+        raise TimeoutError
+
+    monkeypatch.setattr(api, "resume", interrupted)
+    with gpu.acquire(), pytest.raises(TimeoutError):
+        controller.tick(1)
+    restored = Controller(tmp_path, api, 42, 500)
+    monkeypatch.setattr(api, "list", lambda: [api], raising=False)
+    def get_current(mid):
+        if mid != 99:
+            raise LookupError
+        return api
+    monkeypatch.setattr(api, "get", get_current)
+    restored.tick(3)
+    restored.tick(48)
+    assert restored.machine_id == 99
+    assert api.events == ["pause"]

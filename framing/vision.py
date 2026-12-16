@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -157,6 +158,12 @@ class YuNetFaceDetector:
         self.model_path = Path(model_path)
         self.score_threshold = float(score_threshold)
         self.nms_threshold = float(nms_threshold)
+        self._cuda = False
+        if os.getenv("JL_YUNET_CUDA") == "1":
+            try:
+                self._cuda = cv2.dnn.DNN_TARGET_CUDA in cv2.dnn.getAvailableTargets(cv2.dnn.DNN_BACKEND_CUDA)
+            except (AttributeError, cv2.error):
+                pass
         self._detector: Optional[cv2.FaceDetectorYN] = None
         self._size: Optional[Tuple[int, int]] = None
 
@@ -173,9 +180,14 @@ class YuNetFaceDetector:
                     score_threshold=self.score_threshold,
                     nms_threshold=self.nms_threshold,
                     top_k=500,
+                    **({"backend_id": cv2.dnn.DNN_BACKEND_CUDA,
+                        "target_id": cv2.dnn.DNN_TARGET_CUDA} if self._cuda else {}),
                 )
                 self._size = (w, h)
-            except cv2.error:
+            except (cv2.error, TypeError):
+                if self._cuda:
+                    self._cuda = False
+                    return self._ensure(w, h)
                 self._detector = None
                 return False
         if self._size != (w, h):
@@ -206,6 +218,10 @@ class YuNetFaceDetector:
         try:
             _, dets = self._detector.detect(small)
         except cv2.error as exc:
+            if self._cuda:
+                self._cuda = False
+                self._detector = None
+                return self.detect_scaled(frame_bgr, src_w, src_h, detect_w)
             if not getattr(self, "_warned", False):
                 print(f"[vision] YuNet detect failed: {exc}", file=sys.stderr)
                 self._warned = True

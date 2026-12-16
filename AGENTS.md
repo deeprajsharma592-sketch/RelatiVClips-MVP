@@ -199,6 +199,10 @@ Notes:
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.
+- **JarvisLabs Economy:** The Azure premium YouTube pilot runs until 19 December
+  2026 at 08:00 UTC or earlier budget exhaustion. Use the Jarvis overlay for
+  worker updates and preserve the retirement timer. See `docs/JARVIS-RENDER.md`
+  for the ₹250 pilot, 45-second pause, fallback and rollback instructions.
 - **Workers:** `backend/worker.py` claims one leased job at a time and keeps
   rendering in a killable process group. Premium/free worker hosts are split in
   current deployments; do not assume every server renders.

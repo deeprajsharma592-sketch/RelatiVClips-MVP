@@ -188,6 +188,10 @@ def normalize_media(
     ffmpeg_cmd.extend(["-movflags", "+faststart", str(norm_video_path)])
 
     res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
+    if res_norm.returncode and "Unrecognized option 'fps_mode'" in res_norm.stderr:
+        # Ubuntu 22.04 GPU VMs ship FFmpeg 4.4.
+        ffmpeg_cmd[ffmpeg_cmd.index("-fps_mode")] = "-vsync"
+        res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
     if res_norm.returncode != 0:
         raise RuntimeError(f"FFmpeg normalization failed: {res_norm.stderr}")
 

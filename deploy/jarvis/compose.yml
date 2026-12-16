@@ -1,0 +1,22 @@
+# Optional overlay. Resolve paths relative to deploy/azure/docker-compose.yml.
+services:
+  worker-premium:
+    environment:
+      JL_RENDER_ENABLED: "1"
+      JL_CONTROL_DIR: /control
+    volumes:
+      - /srv/relativ/jarvis/control:/control
+      - /srv/relativ/jarvis/ssh:/home/relativ/.ssh:ro
+  jarvis-controller:
+    build:
+      context: ../..
+      dockerfile: deploy/jarvis/controller.Dockerfile
+    restart: unless-stopped
+    environment:
+      JL_CONTROL_DIR: /control
+      JL_PILOT_END: "${JL_PILOT_END:?Set pilot end as Unix seconds before retirement}"
+      JL_MACHINE_ID: ${JL_MACHINE_ID:?Set the dedicated paused VM ID}
+    env_file:
+      - /srv/relativ/jarvis/controller.env
+    volumes:
+      - /srv/relativ/jarvis/control:/control
