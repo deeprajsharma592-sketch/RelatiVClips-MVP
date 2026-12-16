@@ -1799,6 +1799,15 @@ def _run_moment_pipeline(
             source_lang = (info.get("language") or (info.get("transcript") or {}).get("language") or "").strip().lower()
             if source_lang and not render_clip.get("language"):
                 render_clip["language"] = source_lang
+            # Proofread caption words on the orchestrating worker (which holds
+            # LLM API keys) before remote GPU render hosts receive render_clip.
+            try:
+                from ..captioning.proofread import proofread_clip_captions
+                proofread_fixes = proofread_clip_captions(render_clip)
+                if proofread_fixes > 0:
+                    _bridge("render", f"  clip {i+1}: proofread {proofread_fixes} caption word(s) using video context")
+            except Exception:
+                pass
             from ..pipeline.critic import run_critic_loop
             out = timed("render")(run_critic_loop)(
                 video_path=source_for_renderer,

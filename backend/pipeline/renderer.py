@@ -1095,7 +1095,9 @@ def render_clip(
                 subtitle_offset_s=0.0,
             )
             from ..captioning.proofread import proofread_clip_captions
-            proofread_fixes = proofread_clip_captions(clip)
+            proofread_fixes = proofread_clip_captions(
+                clip, force=(sync_mode == "whisper_audio")
+            )
             generated = generate_viral_ass_subtitles(clip, sub_file)
             if generated and Path(generated).exists():
                 _dedupe_ass_overlaps(generated)

@@ -134,3 +134,21 @@ def test_provider_chain_prefers_groq_then_falls_back_to_jarvislabs(monkeypatch):
     assert len(calls) == 2
     assert calls[0][1] == "groq-test"
     assert calls[1][1] == "jarvis-test"
+
+
+def test_proofread_skips_duplicate_call_unless_forced():
+    clip = {"source_title": "Alex Pereira", "words": _sample_words()}
+    calls = []
+
+    def fake_llm(_prompt):
+        calls.append(1)
+        return '{"1": "Pereira"}'
+
+    assert proofread.proofread_clip_captions(clip, llm_callable=fake_llm) == 1
+    assert clip["_captions_proofread"] is True
+    # Second call without force skips the LLM (already proofread on worker before GPU transfer)
+    assert proofread.proofread_clip_captions(clip, llm_callable=fake_llm) == 1
+    assert len(calls) == 1
+    # Forced call (e.g. after local Whisper re-sync) runs again
+    assert proofread.proofread_clip_captions(clip, llm_callable=fake_llm, force=True) == 0
+    assert len(calls) == 2

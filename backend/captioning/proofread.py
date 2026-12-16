@@ -295,10 +295,13 @@ def proofread_clip_captions(
     clip: dict[str, Any],
     *,
     llm_callable: Optional[Callable[[str], str]] = None,
+    force: bool = False,
 ) -> int:
     """Proofread ``clip['words']`` in-place and mirror fixes into HyperFrames payload if aligned."""
     if not isinstance(clip, dict) or not is_proofread_enabled():
         return 0
+    if not force and clip.get("_captions_proofread"):
+        return int(clip.get("caption_proofread_fixes") or 0)
     raw_words = clip.get("words")
     if not isinstance(raw_words, list) or not raw_words:
         return 0
@@ -308,14 +311,26 @@ def proofread_clip_captions(
     description = str(clip.get("description") or clip.get("caption") or "").strip()
     language = str(clip.get("language") or "").strip()
 
+    responded = False
+
+    def _tracked_caller(prompt: str) -> Optional[str]:
+        nonlocal responded
+        fn = llm_callable or _call_proofread_llm
+        raw = fn(prompt)
+        if raw is not None:
+            responded = True
+        return raw
+
     fixed, count = proofread_clip_words(
         raw_words,
         title=title,
         channel=channel,
         description=description,
         language=language,
-        llm_callable=llm_callable,
+        llm_callable=_tracked_caller,
     )
+    if responded:
+        clip["_captions_proofread"] = True
     if count > 0:
         clip["words"] = fixed
         clip["caption_proofread_fixes"] = count
