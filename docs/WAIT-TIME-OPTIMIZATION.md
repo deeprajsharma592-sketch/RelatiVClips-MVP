@@ -3,6 +3,21 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
+## December 17 portrait rerender correction
+
+The critic uses the layout planner’s two distinct identities and 30% simultaneous
+visibility threshold before requesting a stack. Missing planner signals retain
+the existing fallback behavior. M10 measures unnecessary frames within fallback
+frames. Multiply it by the total fallback percentage and divide by 100 to get
+the affected percentage of the clip.
+
+For portrait review warnings and single-subject fallback failures above 40%,
+skip the blur correction only with passing frame sync, full containment, at
+most 5% clipping, M10 at most 10% and less than 5% affected clip time.
+Duplicate panels, decode failures and other independent defects still run
+through their own checks. Test with `python -m pytest backend/tests/test_critic_framing.py backend/tests/test_layout_policy.py`.
+Deploy the policy and critic together on both worker pools. No API change.
+
 ## December 17 worker and processing UI changes
 
 - The critic compares requested corrections and cut boundaries across attempts.

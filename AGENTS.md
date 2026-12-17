@@ -235,6 +235,10 @@ Notes:
   premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
   to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
   for the ₹2,000 cumulative pilot, ₹100 reserve, 300-second launch pause, fallback and rollback instructions.
+- **Framing retries:** The critic and layout policy share the conversation eligibility
+  check. Use the proportion of the whole clip with unnecessary blur when evaluating
+  otherwise safe portraits. Keep frame sync, containment and duplicate checks active.
+  Deploy `framing/layout_policy.py` and `backend/pipeline/critic.py` together.
 - **Processing reliability:** Keep caption localization and sync on both worker pools.
   Retry incomplete translations once with numbered phrases. Omit failed translations
   from partial deliveries. Track ETA deadlines per job and stage in both processing views.

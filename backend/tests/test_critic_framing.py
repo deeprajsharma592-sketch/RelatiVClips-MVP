@@ -198,3 +198,55 @@ def test_percentage_drift_does_not_repeat_identical_correction():
         render_fn=lambda **kw: {"framing_qa": {"faces_detected": 2, "fallback_pct": next(reports)}},
         integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2)
     assert result["qa_warnings"]
+
+
+def _portrait_report(faces, fallback, m10, clipped, status):
+    return dict(status=status, layout_decision={"mode": "portrait"},
+                faces_detected=faces, fallback_pct=fallback, face_inside_crop_pct=100,
+                face_clipped_pct=clipped, metrics={"M7_sync_pass": True,
+                    "M10_unnecessary_fallback_pct": m10})
+
+
+def test_production_portraits_only_encode_once():
+    for qa in [
+        _portrait_report(5, 34.88, 8.64, 4.82, "review"),
+        _portrait_report(1, 50.2, 3.6, 0, "fail"),
+    ]:
+        calls = []
+        result = run_critic_loop("src", {"start": 0, "end": 40}, 2, "v", "t",
+            render_fn=lambda **kw: calls.append(1) or {"file_path": "first.mp4", "framing_qa": qa},
+            integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2)
+        assert result["file_path"] == "first.mp4" and len(calls) == 1
+
+
+def test_portrait_exception_requires_evidence_and_preserves_defects():
+    qa = _portrait_report(1, 50.2, 3.6, 0, "fail")
+    for change in (dict(face_clipped_pct=6), dict(face_inside_crop_pct=45),
+                   dict(twin_panel_detected=True), dict(panel_similarity_ssim=.98),
+                   dict(metrics={"M10_unnecessary_fallback_pct": 3.6}),
+                   dict(M7_sync_pass=False), dict(M10_unnecessary_fallback_pct=32)):
+        assert deterministic_qa({"framing_qa": {**qa, **change}}) is not None
+
+
+def test_stack_requires_simultaneous_identities_when_signals_available():
+    qa = _portrait_report(5, 35, 50, 0, "review")
+    signals = dict(face_count=2, distinct_identities_count=2, coexistence_fraction=.30)
+    for changes in [dict(face_count=1), dict(distinct_identities_count=1), dict(coexistence_fraction=.29)]:
+        qa["layout_decision"]["signals"] = {**signals, **changes}
+        assert deterministic_qa({"framing_qa": qa}) is None
+    qa["layout_decision"]["signals"] = signals
+    assert deterministic_qa({"framing_qa": qa}).reframe_params["layout_mode"] == "conversation"
+
+
+def test_vision_cannot_force_impossible_stack():
+    from backend.pipeline.critic import CriticDecision
+
+    qa = _portrait_report(5, 34.88, 8.64, 4.82, "review")
+    qa["layout_decision"]["signals"] = dict(face_count=2, distinct_identities_count=5,
+                                             coexistence_fraction=.05)
+    calls = []
+    result = run_critic_loop("src", {"start": 0, "end": 40}, 2, "v", "t",
+        render_fn=lambda **kw: calls.append(1) or {"file_path": "first.mp4", "framing_qa": qa},
+        integrity_fn=lambda _: OK_RENDER, enabled=True, max_loops=2,
+        critique_fn=lambda *_: CriticDecision("reframe", 60, reframe_params={"layout_mode": "conversation"}))
+    assert result["file_path"] == "first.mp4" and len(calls) == 1

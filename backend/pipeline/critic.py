@@ -45,6 +45,23 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+def _stack_blocked(layout_decision):
+    """Legacy reports without the planner signals retain the original retry policy."""
+    signals = layout_decision.get("signals") if isinstance(layout_decision, dict) else None
+    if not isinstance(signals, dict):
+        return False
+    try:
+        faces = int(signals["face_count"])
+        identities = int(signals["distinct_identities_count"])
+        overlap = float(signals["coexistence_fraction"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    if min(faces, identities) < 0 or not 0 <= overlap <= 1:
+        return False
+    from framing.layout_policy import conversation_possible
+    return not conversation_possible(faces, identities, overlap)
+
+
 def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
     """Free framing checks that must run even when paid review is switched off.
 
@@ -117,12 +134,35 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
     )
     fallback_for_check = 0.0 if (explicit_fit or necessary_blur or safe_group_fit) else (m10_pct if justified_broll else fallback_pct)
 
-    if status == "fail":
+    # M10 is a percentage of fallback frames. Convert it to a fraction of
+    # the whole clip before treating necessary B-roll as a failed portrait.
+    # s10_qa can fail a single subject solely on total fallback, even if
+    # all the blur occurs while that subject is off screen.
+    try:
+        clipped = float(metrics.get("face_clipped_pct"))
+    except (TypeError, ValueError):
+        clipped = None
+    sync_ok = metrics.get("M7_sync_pass")
+    portrait_broll = (
+        layout_mode == "portrait" and has_faces and faces >= 1
+        and inside == 100 and clipped is not None and 0 <= clipped <= 5
+        and sync_ok is True and 0 < fallback_pct <= 100
+        and m10_pct is not None and 0 <= m10_pct <= 10
+        and fallback_pct * m10_pct / 100 < min(5, blur_max_pct)
+        and (status == "review" or (status == "fail" and faces == 1 and fallback_pct > 40))
+    )
+    if portrait_broll:
+        fallback_for_check = 0.0
+    if sync_ok is False or (status == "fail" and not portrait_broll):
         issues.append("Framing QA failed")
     if fallback_for_check >= blur_max_pct:
         issues.append(f"{fallback_for_check:.0f}% of frames shrink the video into blurred filler")
-    if faces >= 2 and fallback_for_check >= 20.0:
-        issues.append(f"{faces} people on screen collapsed into one panel instead of stacking")
+    collapsed = (
+        faces >= 2 and fallback_for_check >= 20.0
+        and not metrics.get("twin_panel_detected") and not _stack_blocked(layout_decision)
+    )
+    if collapsed:
+        issues.append("Multiple subjects collapsed into one panel instead of stacking")
     if has_faces and inside is not None and inside < faces_min_inside_pct:
         issues.append(f"Tracked faces sit outside the crop ({inside:.0f}% of frames inside)")
 
@@ -140,7 +180,6 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
     # Dropping the secondary track fixes a duplicate panel; when two people are
     # collapsed into one panel the opposite is needed, so only ask for it when
     # duplication is the actual defect.
-    collapsed = faces >= 2 and fallback_pct >= 20.0 and not metrics.get("twin_panel_detected")
     params = {
         "force_reframe": True,
         "layout_mode": "conversation" if collapsed else "portrait",
@@ -393,6 +432,10 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 (current_mode if k == "layout_mode" else clip.get(k)) == v
                 for k, v in reframe_updates.items()
             )
+            # An advisory stack-only request would resolve back to portrait.
+            if (current_mode == "portrait" and reframe_updates == {"layout_mode": "conversation"}
+                    and _stack_blocked((out.get("framing_qa") or {}).get("layout_decision"))):
+                is_noop_reframe = True
             if is_noop_reframe:
                 log.info("Critic task=%s clip=%s attempt=%s vision reframe unchanged (%s); keeping verified render", task_id, clip_index, attempt, reframe_updates)
                 return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
