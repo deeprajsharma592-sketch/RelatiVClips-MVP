@@ -9,6 +9,11 @@
 - Social analytics availability depends on connected platforms and account permissions. An analytics dashboard does not establish an automatic performance-learning loop.
 - RelatiV does not guarantee views or virality.
 
+## Clipping tool comparisons
+- [RelatiV vs OpusClip](https://www.relativclips.com/blog/relativ-vs-opusclip) compares prompt-based stream highlights with audience-guided selection.
+- [RelatiV vs Descript](https://www.relativclips.com/blog/relativ-vs-descript) compares podcast transcript editing and standalone clip selection.
+- [RelatiV vs CapCut](https://www.relativclips.com/blog/relativ-vs-capcut) examines YouTube Shorts selection, framing and caption editing.
+
 ## Editorial guides
 - [RelatiV 2.0 Open Beta](https://www.relativclips.com/blog/relativ-2-0-launch) covers progressive clip previews, measured processing times and current limitations.
 - [RelatiV clipping blog](https://www.relativclips.com/blog): Editing walkthroughs, audience research and campaign guidance.
