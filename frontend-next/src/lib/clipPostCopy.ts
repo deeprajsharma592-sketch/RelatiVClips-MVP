@@ -92,6 +92,7 @@ export function cleanClipTitle(
   index?: number,
 ): string {
   const raw = (clip.viral_title || "").replace(/[*_`]+/g, "").replace(/^\s*#\d+\s*/, "").trim();
+  if (/[\u0900-\u097F]/u.test(raw)) return raw;
   if (raw && !looksLikeRawSnippet(raw)) {
     return toHeadlineCase(raw.replace(/[.,;:]+$/, ""));
   }

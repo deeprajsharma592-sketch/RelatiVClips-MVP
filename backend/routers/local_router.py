@@ -8,6 +8,7 @@ import sys
 import os
 import re
 from pathlib import Path
+from typing import Literal
 import asyncio
 import traceback
 import uuid
@@ -53,6 +54,7 @@ def _release_user_task(user_id: str, task_id: str) -> None:
 class LocalProcessRequest(BaseModel):
     file_path: str
     file_name: str | None = None
+    caption_language: Literal["en", "hi", "hinglish"] | None = None
     start_sec: StrictInt | None = None
     end_sec: StrictInt | None = None
     idempotency_key: str | None = None
@@ -97,7 +99,7 @@ def create_progress_callback(task_id: str):
     return callback
 
 
-async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None, source_window=None):
+async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None, source_window=None, caption_language=None):
     """New 9-stage pipeline path (PIPELINE_VERSION=2) for local uploads.
 
     The orchestrator handles URL analysis (stage 1 detects local file),
@@ -123,6 +125,7 @@ async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip
             source=file_path,  # orchestrator stage 1 detects "local" automatically
             audio_path=file_path,
             source_window=source_window,
+            caption_language=caption_language,
             progress=_bridge,
             task_id=task_id,
             on_clip=on_clip,
@@ -136,6 +139,7 @@ async def run_local_pipeline(
     reservation: CreditReservation | None = None,
     user_id: str | None = None,
     source_window=None,
+    caption_language=None,
 ):
     callback = create_progress_callback(task_id)
 
@@ -146,9 +150,9 @@ async def run_local_pipeline(
         async with async_session() as credit_session:
             await settle_job(credit_session, reservation, output_clips=output_clips, failed=failed)
 
-    if PIPELINE_VERSION == 2 or source_window:
+    if PIPELINE_VERSION == 2 or source_window or caption_language:
         try:
-            result = await run_local_orchestrator(task_id, file_path, callback, source_window=source_window)
+            result = await run_local_orchestrator(task_id, file_path, callback, source_window=source_window, caption_language=caption_language)
             clips = result.get("clips", [])
             task_store.update_task(
                 task_id,
@@ -456,7 +460,8 @@ async def process_local_video(
         try:
             response = await admit(
                 session, user_id, kind="local", source=f"Local: {resolved_path.name}",
-                options={"source_window": window} if window else {},
+                options={**({"source_window": window} if window else {}),
+                         **({"caption_language": request.caption_language} if request.caption_language else {})},
                 clip_count=2, task_id=task_id, source_key=key, duration_s=duration_s,
                 submission_key=request.idempotency_key,
             )
@@ -510,7 +515,7 @@ async def process_local_video(
     await fcfs_queue.enqueue(
         task["task_id"],
         task["created_at"],
-        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id, window),
+        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id, window, request.caption_language),
     )
 
     return ProcessResponse(

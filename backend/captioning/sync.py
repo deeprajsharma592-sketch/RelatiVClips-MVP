@@ -325,6 +325,13 @@ def sync_clip_captions_to_audio(
     sets ``clip["caption_words_relative"] = True``.
     Returns the sync method used: ``"whisper_audio"``, ``"energy_aligned"``, or ``"original"``.
     """
+    if clip.get("_captions_localized"):
+        # A critic recut can clear relative words. Rebuild from the translated
+        # source-timeline transcript instead of replacing it with source audio.
+        if not clip.get("words"):
+            clip["words"] = normalize_words(clip, target_language="source")
+            clip["caption_words_relative"] = True
+        return "localized"
     media = Path(media_path)
     if not media.exists():
         return "original"
@@ -340,7 +347,7 @@ def sync_clip_captions_to_audio(
         # 1. Best: transcribe the exact trimmed clip audio with word-level timestamps
         clip_lang = _infer_clip_language(clip)
         explicit_lang = _explicit_caption_language(clip)
-        use_hinglish = explicit_lang in (None, "", "hinglish", "hi", "hindi")
+        use_hinglish = explicit_lang in (None, "", "hinglish")
         from ..utils.residential_downloader import pipeline_role
         whisper_words = [] if pipeline_role() in {"premium", "api"} else _transcribe_wav_words(
             extracted,

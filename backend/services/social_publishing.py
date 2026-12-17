@@ -566,23 +566,49 @@ async def fetch_youtube_analytics(account: Any, days: int = 7) -> Dict[str, Any]
     }
 
 
+INSTAGRAM_GRAPH_BASE = "https://graph.instagram.com/v23.0"
+
+
+def _instagram_graph_base(account: Any = None) -> str:
+    """Instagram Login tokens use graph.instagram.com; Facebook tokens use graph.facebook.com."""
+    meta = getattr(account, "extra_metadata", None) or {}
+    return INSTAGRAM_GRAPH_BASE if meta.get("auth") == "instagram_login" else META_GRAPH_BASE
+
+
+def _instagram_profile_payload(data: Dict[str, Any], auth: str) -> Dict[str, Any]:
+    username = data.get("username") or data.get("name") or data.get("user_id") or data["id"]
+    followers = int(data.get("followers_count") or 0)
+    return {
+        "platform_account_id": str(data.get("user_id") or data["id"]),
+        "account_name": data.get("name") or username,
+        "account_handle": f"@{str(username).lstrip('@')}",
+        "avatar_url": data.get("profile_picture_url"),
+        "followers_text": format_compact_count(followers, " followers") if followers else "Connected",
+        "followers_count": followers,
+        "media_count": int(data.get("media_count") or 0),
+        "extra_metadata": {"auth": auth},
+    }
+
+
 async def fetch_instagram_account_info(
     *,
     access_token: str,
     ig_user_id: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Verify and fetch Instagram Business/Creator profile via Meta Graph API."""
+    """Verify an Instagram professional account for a Facebook or Instagram Login token."""
     if not access_token:
         raise ValueError("Instagram Graph API access token is required.")
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         resolved_id = (ig_user_id or "").strip()
+        pages_status = None
         if not resolved_id:
-            # Try discovering linked IG business account via /me/accounts
+            # Facebook Login tokens: discover the IG account linked to a Page.
             pages_resp = await client.get(
                 f"{META_GRAPH_BASE}/me/accounts",
                 params={"fields": "instagram_business_account,name", "access_token": access_token},
             )
+            pages_status = pages_resp.status_code
             if pages_resp.status_code == 200:
                 for page in pages_resp.json().get("data") or []:
                     ig = page.get("instagram_business_account")
@@ -591,46 +617,39 @@ async def fetch_instagram_account_info(
                         break
 
         if not resolved_id:
-            # Fallback to /me on Instagram Graph / User token
-            me_resp = await client.get(
-                f"{META_GRAPH_BASE}/me",
-                params={"fields": "id,username,name,profile_picture_url,followers_count,media_count", "access_token": access_token},
+            # Instagram Login tokens have no Facebook Page. /me is only valid on
+            # graph.instagram.com; a Facebook /me would return a personal profile.
+            ig_resp = await client.get(
+                f"{INSTAGRAM_GRAPH_BASE}/me",
+                params={
+                    "fields": "user_id,username,name,profile_picture_url,followers_count,media_count",
+                    "access_token": access_token,
+                },
             )
-            if me_resp.status_code != 200:
-                err_msg = _extract_meta_error(me_resp)
-                raise ValueError(f"Instagram API error ({me_resp.status_code}): {err_msg}")
-            data = me_resp.json()
-            username = data.get("username") or data.get("name") or data["id"]
-            followers = int(data.get("followers_count") or 0)
-            return {
-                "platform_account_id": data["id"],
-                "account_name": data.get("name") or username,
-                "account_handle": f"@{username.lstrip('@')}",
-                "avatar_url": data.get("profile_picture_url"),
-                "followers_text": format_compact_count(followers, " followers") if followers else "Connected",
-                "followers_count": followers,
-                "media_count": int(data.get("media_count") or 0),
-            }
+            if ig_resp.status_code == 200:
+                return _instagram_profile_payload(ig_resp.json(), "instagram_login")
+            if pages_status in (400, 401, 403):
+                raise ValueError("Instagram token is invalid or expired. Generate a new token.")
+            raise ValueError(
+                "No Instagram professional account found for this token. "
+                "Link a Creator or Business account to a Facebook Page you manage, "
+                "then generate a new token."
+            )
 
         prof_resp = await client.get(
             f"{META_GRAPH_BASE}/{resolved_id}",
             params={"fields": "id,username,name,profile_picture_url,followers_count,media_count", "access_token": access_token},
         )
         if prof_resp.status_code != 200:
+            ig_prof = await client.get(
+                f"{INSTAGRAM_GRAPH_BASE}/{resolved_id}",
+                params={"fields": "id,username,name,profile_picture_url,followers_count,media_count", "access_token": access_token},
+            )
+            if ig_prof.status_code == 200:
+                return _instagram_profile_payload(ig_prof.json(), "instagram_login")
             err_msg = _extract_meta_error(prof_resp)
             raise ValueError(f"Instagram API error ({prof_resp.status_code}): {err_msg}")
-        data = prof_resp.json()
-        username = data.get("username") or data.get("name") or data["id"]
-        followers = int(data.get("followers_count") or 0)
-        return {
-            "platform_account_id": data["id"],
-            "account_name": data.get("name") or username,
-            "account_handle": f"@{username.lstrip('@')}",
-            "avatar_url": data.get("profile_picture_url"),
-            "followers_text": format_compact_count(followers, " followers") if followers else "Connected",
-            "followers_count": followers,
-            "media_count": int(data.get("media_count") or 0),
-        }
+        return _instagram_profile_payload(prof_resp.json(), "facebook")
 
 
 async def fetch_instagram_analytics(account: Any, days: int = 7) -> Dict[str, Any]:
@@ -640,6 +659,7 @@ async def fetch_instagram_analytics(account: Any, days: int = 7) -> Dict[str, An
 
     ig_id = account.platform_account_id
     token = account.access_token
+    base = _instagram_graph_base(account)
     videos: List[Dict[str, Any]] = []
     total_likes = 0
     total_comments = 0
@@ -647,7 +667,7 @@ async def fetch_instagram_analytics(account: Any, days: int = 7) -> Dict[str, An
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         m_resp = await client.get(
-            f"{META_GRAPH_BASE}/{ig_id}/media",
+            f"{base}/{ig_id}/media",
             params={
                 "fields": "id,caption,media_type,thumbnail_url,media_url,permalink,timestamp,like_count,comments_count",
                 "limit": "15",
@@ -677,7 +697,7 @@ async def fetch_instagram_analytics(account: Any, days: int = 7) -> Dict[str, An
         since = int((datetime.now(timezone.utc) - timedelta(days=min(days, 30))).timestamp())
         until = int(datetime.now(timezone.utc).timestamp())
         ins_resp = await client.get(
-            f"{META_GRAPH_BASE}/{ig_id}/insights",
+            f"{base}/{ig_id}/insights",
             params={
                 "metric": "reach",
                 "period": "day",
@@ -821,10 +841,11 @@ async def publish_to_instagram(
 
     ig_id = account.platform_account_id
     token = account.access_token
+    base = _instagram_graph_base(account)
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         container_resp = await client.post(
-            f"{META_GRAPH_BASE}/{ig_id}/media",
+            f"{base}/{ig_id}/media",
             params={
                 "media_type": "REELS",
                 "video_url": video_url,
@@ -841,7 +862,7 @@ async def publish_to_instagram(
         for _ in range(20):
             await asyncio.sleep(3)
             st_resp = await client.get(
-                f"{META_GRAPH_BASE}/{creation_id}",
+                f"{base}/{creation_id}",
                 params={"fields": "status_code", "access_token": token},
             )
             if st_resp.status_code == 200:
@@ -855,7 +876,7 @@ async def publish_to_instagram(
             raise ValueError("Instagram is still processing this video. Check the platform before retrying.")
 
         pub_resp = await client.post(
-            f"{META_GRAPH_BASE}/{ig_id}/media_publish",
+            f"{base}/{ig_id}/media_publish",
             params={"creation_id": creation_id, "access_token": token},
         )
         if pub_resp.status_code != 200:
@@ -863,7 +884,7 @@ async def publish_to_instagram(
         media_id = pub_resp.json().get("id")
         permalink = None
         try:
-            details = await client.get(f"{META_GRAPH_BASE}/{media_id}",
+            details = await client.get(f"{base}/{media_id}",
                                        params={"fields": "permalink", "access_token": token})
             if details.is_success:
                 permalink = details.json().get("permalink")

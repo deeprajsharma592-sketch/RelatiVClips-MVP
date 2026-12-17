@@ -83,11 +83,20 @@ it("accepts the exact 25m 23s selection inside 1:20:16 and forwards timestamps",
   });
 });
 
-it("submits absolute upload bounds and leaves full uploads unchanged", async () => {
+it("submits absolute upload bounds and defaults full uploads to English", async () => {
   const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ task_id: "local" })));
   vi.stubGlobal("fetch", fetch);
   await submitLocalVideo("input", "show.mp4", { start: 3000, end: 4200 });
   await submitLocalVideo("input", "show.mp4");
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ start_sec: 3000, end_sec: 4200 });
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ file_path: "input", file_name: "show.mp4" });
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ file_path: "input", file_name: "show.mp4", caption_language: "en" });
+});
+
+it("sends the selected output language for links and uploads", async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ task_id: "job" })));
+  vi.stubGlobal("fetch", fetch);
+  await submitYouTubeUrl("https://youtu.be/abcdefghijk", { captionStyle: { overrides: { language: "hi" } } });
+  await submitLocalVideo("input", "show.mp4", undefined, "hinglish");
+  expect(JSON.parse(fetch.mock.calls[0][1].body).caption_style.overrides.language).toBe("hi");
+  expect(JSON.parse(fetch.mock.calls[1][1].body).caption_language).toBe("hinglish");
 });

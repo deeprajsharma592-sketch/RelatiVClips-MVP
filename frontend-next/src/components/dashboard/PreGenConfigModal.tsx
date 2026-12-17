@@ -71,7 +71,7 @@ interface PreGenConfigModalProps {
   onConfirm: (config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
   isEditingActiveJob?: boolean;
-  initialPreview?: SourcePreview;
+  initialPreview?: SourcePreview | null;
 }
 
 const NICHE_OPTIONS = [
@@ -129,7 +129,7 @@ export default function PreGenConfigModal({
   const [copyrightCheck, setCopyrightCheck] = useState(false);
   const [clipCount, setClipCount] = useState<number>(2);
   const [captionPreset, setCaptionPreset] = useState<CaptionStyleValue["preset"]>("impact");
-  const [captionLanguage, setCaptionLanguage] = useState<"auto" | "en" | "hi" | "hinglish" | "ur">("auto");
+  const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish">("en");
   const [captionPosition, setCaptionPosition] = useState<"auto" | "lower" | "middle" | "upper">("auto");
   const [colorway, setColorway] = useState<string>("yellow");
 
@@ -148,9 +148,9 @@ export default function PreGenConfigModal({
   if (!isOpen) return null;
 
   const handleStart = async () => {
-    if (uploading || sourceRange === null) return;
+    if (uploading || (!isEditingActiveJob && sourceRange === null)) return;
     let assetIds: string[] | undefined;
-    if (assets.length) {
+    if (!isEditingActiveJob && assets.length) {
       setAssetError("");
       setUploading("Preparing assets…");
       try {
@@ -167,7 +167,7 @@ export default function PreGenConfigModal({
       overrides: {
         colorway,
         position_mode: captionPosition,
-        ...(captionLanguage === "auto" ? {} : { language: captionLanguage }),
+        language: captionLanguage,
       },
     };
 
@@ -221,8 +221,13 @@ export default function PreGenConfigModal({
             <div>
               <h2 className="text-base sm:text-lg font-bold text-[#141519] tracking-tight flex items-center gap-2">
                 <Sliders size={16} className="text-blue-600" />
-                Clip Settings
+                {isEditingActiveJob ? "Tune Captions & Framing" : "Clip Settings"}
               </h2>
+              {isEditingActiveJob && (
+                <p className="mt-0.5 text-xs text-[#666E7D]">
+                  Rendering in progress · changes apply to this run before final render.
+                </p>
+              )}
             </div>
 
             <button
@@ -237,9 +242,13 @@ export default function PreGenConfigModal({
 
           <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
             <div inert={!!uploading} className="min-w-0 space-y-4">
-              <SourceSelection url={videoUrl} remove={onRemove} onRange={setSourceRange}
-                folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
-              <ClipAssetPicker selected={assets} onChange={items => { setAssets(items); setAssetError(""); }} />
+              {!isEditingActiveJob && (
+                <>
+                  <SourceSelection url={videoUrl} remove={onRemove} onRange={setSourceRange}
+                    folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
+                  <ClipAssetPicker selected={assets} onChange={items => { setAssets(items); setAssetError(""); }} />
+                </>
+              )}
               {/* 1. Niche Dropdown (No Emojis) */}
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
@@ -265,6 +274,7 @@ export default function PreGenConfigModal({
               </div>
 
               {/* 1b. Number of Clips Selector */}
+              {!isEditingActiveJob && (
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
@@ -294,6 +304,7 @@ export default function PreGenConfigModal({
                   })}
                 </div>
               </div>
+              )}
 
               {/* 2. Caption style + language cards */}
               <div className="space-y-1.5">
@@ -319,24 +330,10 @@ export default function PreGenConfigModal({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                    Caption Language
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setCaptionLanguage("auto")}
-                    aria-pressed={captionLanguage === "auto"}
-                    className={`rounded-full border px-2 py-1 text-[10px] font-semibold transition ${
-                      captionLanguage === "auto"
-                        ? "border-[#2546D8] bg-[#2546D8]/10 text-[#2546D8]"
-                        : "border-[#141519]/15 text-[#666E7D] hover:border-[#141519]/30"
-                    }`}
-                  >
-                    Auto-detect
-                  </button>
-                </div>
+              <fieldset className="space-y-2">
+                <legend className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
+                  Caption language
+                </legend>
                 <div className="grid grid-cols-3 gap-2">
                   {CAPTION_LANGUAGE_CARDS.map((lang) => {
                     const isSelected = captionLanguage === lang.value;
@@ -372,21 +369,8 @@ export default function PreGenConfigModal({
                     );
                   })}
                 </div>
-                <div className="flex items-center justify-between gap-3 text-[10px] leading-snug text-[#666E7D]">
-                  <span>Auto follows the audio language. Hinglish writes Hindi audio in Roman letters instead of translating to English.</span>
-                  <button
-                    type="button"
-                    onClick={() => setCaptionLanguage("ur")}
-                    className={`shrink-0 rounded-full border px-2 py-1 font-semibold transition ${
-                      captionLanguage === "ur"
-                        ? "border-[#2546D8] text-[#2546D8]"
-                        : "border-[#141519]/15 text-[#666E7D] hover:border-[#141519]/30"
-                    }`}
-                  >
-                    Urdu
-                  </button>
-                </div>
-              </div>
+                <p className="text-xs text-[#666E7D]">Applies to captions, titles and descriptions. Audio stays original.</p>
+              </fieldset>
 
               {/* 3. Captions: Position Dropdown & Accent Color Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -477,6 +461,7 @@ export default function PreGenConfigModal({
                   </button>
                 </div>}
 
+                {!isEditingActiveJob && (
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5">
                   <div>
                     <div className="text-xs font-semibold text-[#141519]">Copyright check</div>
@@ -496,6 +481,7 @@ export default function PreGenConfigModal({
                     <span className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${copyrightCheck ? "translate-x-5" : "translate-x-0"}`} />
                   </button>
                 </div>
+                )}
 
                 {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
                 <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
@@ -551,37 +537,37 @@ export default function PreGenConfigModal({
             </div>
 
             <ClipSizePreview key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}>
-              <details>
-                <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-bold">
-                  <Zap size={16} className="fill-amber-400 text-amber-400" />
-                  {totalCredits} credits
-                  <span className="ml-auto text-xs font-normal text-white/70">Details</span>
-                  <ChevronDown size={14} />
-                </summary>
-                <div className="mt-2 space-y-1 text-xs text-white/75">
-                  <p>Clips · {clipCount} × {BASE_CREDITS_PER_CLIP}</p>
-                  {enableEditing && <p>AI polish · {clipCount} × {EDIT_POLISH_CREDITS_PER_CLIP}</p>}
-                </div>
-              </details>
+              {!isEditingActiveJob && (
+                <details>
+                  <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-bold">
+                    <Zap size={16} className="fill-amber-400 text-amber-400" />
+                    {totalCredits} credits
+                    <span className="ml-auto text-xs font-normal text-white/70">Details</span>
+                    <ChevronDown size={14} />
+                  </summary>
+                  <div className="mt-2 space-y-1 text-xs text-white/75">
+                    <p>Clips · {clipCount} × {BASE_CREDITS_PER_CLIP}</p>
+                    {enableEditing && <p>AI polish · {clipCount} × {EDIT_POLISH_CREDITS_PER_CLIP}</p>}
+                  </div>
+                </details>
+              )}
               {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
-              {sourceRange === null && !assetError && (
+              {!isEditingActiveJob && sourceRange === null && !assetError && (
                 <p role="alert" className="text-xs text-amber-200">
                   Select a valid range under 60 min to generate clips.
                 </p>
               )}
-              {!assetError && sourceRange !== null && (
-                <button
-                  type="button"
-                  aria-live="polite"
-                  disabled={!!uploading || !template || !clipCount || !aspectRatio}
-                  onClick={handleStart}
-                  className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {uploading || (isEditingActiveJob
-                    ? "Apply changes to this run"
-                    : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
-                </button>
-              )}
+              <button
+                type="button"
+                aria-live="polite"
+                disabled={!!uploading || !template || !aspectRatio || (!isEditingActiveJob && (!clipCount || sourceRange === null))}
+                onClick={handleStart}
+                className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {uploading || (isEditingActiveJob
+                  ? "Apply changes to this run"
+                  : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
+              </button>
             </ClipSizePreview>
           </div>
         </motion.div>

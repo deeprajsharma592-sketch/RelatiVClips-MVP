@@ -187,3 +187,10 @@ requires the backend package. Restart each listener when idle. Verify that
 authenticated health reports downloader=ytagent and ytagent_available=true.
 Check both an audio range and a video range from the premium worker with
 ffprobe. Each new free job starts a fresh worker subprocess.
+
+### Credit enforcement
+
+Every new job reserves credits at the standard rates, including jobs from admins
+and allowlisted accounts. The dashboard shows the verified balance and ledger
+usage. Existing reservations settle at their original rates. Do not retroactively
+charge previously exempt jobs or change admin permissions.

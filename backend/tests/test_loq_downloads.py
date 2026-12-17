@@ -409,3 +409,18 @@ def test_agent_failure_never_invokes_cli(server, monkeypatch, tmp_path):
         assert "private source details" not in response.text
     fetch.assert_called_once_with(CANONICAL)
     assert not list(tmp_path.iterdir())
+
+
+def test_router_video_calls_match_segment_signature():
+    import ast
+    import inspect
+
+    router = ast.parse((BACKEND / "routers/youtube_router.py").read_text())
+    calls = [n for n in ast.walk(router) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute)
+             and n.func.attr == "surgical_download_video_youtube"]
+    assert calls
+    for call in calls:
+        inspect.signature(surgical.surgical_download_video_youtube).bind(
+            *call.args, **{kw.arg: kw.value for kw in call.keywords}
+        )

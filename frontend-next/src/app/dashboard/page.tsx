@@ -17,7 +17,6 @@ import {
   Video,
   Play,
   Share2,
-  Sparkles,
   Crown,
   Palette,
   RefreshCw,
@@ -33,7 +32,6 @@ import StudioHeader from "@/components/dashboard/StudioHeader";
 import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
-import CopyFormatModal from "@/components/CopyFormatModal";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import ClipPlaceholder from "@/components/ClipPlaceholder";
 import AnalyseView from "@/components/dashboard/AnalyseView";
@@ -189,7 +187,6 @@ function DashboardContent() {
     });
     setActiveTab("calendar");
   };
-  const [copyFormatTarget, setCopyFormatTarget] = useState<{ clip: Clip; runId?: string } | null>(null);
 
   // Projects State
   const [projects, setProjects] = useState<StoredProject[]>([]);
@@ -808,7 +805,6 @@ function DashboardContent() {
               onRequestDownload={() => handleRequestDownload(clip)}
               onSchedule={() => startScheduling(clip)}
               onEdit={showEditAction ? () => router.push(`/editor/${encodeURIComponent(clip.clip_id)}`) : undefined}
-              onCopyFormat={() => setCopyFormatTarget({ clip, runId: clip.task_id || project.taskId })}
             />
           );
         })}
@@ -1264,14 +1260,6 @@ function DashboardContent() {
         onRequestDownload={(c) => handleRequestDownload(c)}
         onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
       />
-
-      <CopyFormatModal
-        isOpen={!!copyFormatTarget}
-        onClose={() => setCopyFormatTarget(null)}
-        clip={copyFormatTarget?.clip || null}
-        runId={copyFormatTarget?.runId || copyFormatTarget?.clip.clip_id}
-        onOpenStudio={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
-      />
     </div>
   );
 }
@@ -1287,7 +1275,6 @@ function ClipCard({
   onRequestDownload,
   onSchedule,
   onEdit,
-  onCopyFormat,
   selectionMode = false,
   isSelected = false,
 }: {
@@ -1298,7 +1285,6 @@ function ClipCard({
   onRequestDownload: () => void;
   onSchedule: () => void;
   onEdit?: () => void;
-  onCopyFormat?: () => void;
   selectionMode?: boolean;
   isSelected?: boolean;
 }) {
@@ -1317,20 +1303,18 @@ function ClipCard({
   const title = cleanClipTitle(clip, index);
   const actions: Array<{
     label: string;
-    badge?: string;
     icon: React.ComponentType<{ className?: string }>;
     run: () => void;
   }> = [
     ...(clip.clip_id ? [{ label: "Schedule clip", icon: Calendar, run: onSchedule }] : []),
     { label: "Download clip", icon: Download, run: onRequestDownload },
     ...(onEdit ? [{ label: "Edit clip", icon: Pencil, run: onEdit }] : []),
-    ...(onCopyFormat ? [{ label: "Copy format", badge: "Next step", icon: Sparkles, run: onCopyFormat }] : []),
   ];
 
   return (
     <article
       data-clip-card={clip.clip_id || `clip-${index}`}
-      className={`relative min-w-0 rounded-2xl border p-2 transition-colors sm:p-3 ${
+      className={`relative min-w-0 rounded-2xl border p-2 transition-colors sm:p-3 has-[details[open]]:z-40 ${
         isSelected
           ? "border-[#2546D8] bg-[#F5F7FF]"
           : "border-transparent hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70"
@@ -1381,7 +1365,7 @@ function ClipCard({
           <span className="line-clamp-2">{title}</span>
         </h3>
         <details
-          className="relative shrink-0 open:z-10"
+          className="relative shrink-0 open:z-40"
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
           }}
@@ -1399,8 +1383,8 @@ function ClipCard({
           >
             <EllipsisVertical className="h-5 w-5" aria-hidden="true" />
           </summary>
-          <div className="absolute right-0 top-full mt-1 w-48 rounded-xl border border-[#141519]/12 bg-white p-1 shadow-[0_14px_38px_rgba(20,21,25,0.14)]">
-            {actions.map(({ label, badge, icon: Icon, run }) => (
+          <div className="absolute right-0 top-full z-40 mt-1 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-[#141519]/12 bg-white p-1 shadow-[0_14px_38px_rgba(20,21,25,0.14)]">
+            {actions.map(({ label, icon: Icon, run }) => (
               <button
                 key={label}
                 type="button"
@@ -1416,18 +1400,13 @@ function ClipCard({
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">{label}</span>
-                {badge && (
-                  <span className="ml-auto rounded bg-amber-50 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-800 border border-amber-600/20">
-                    {badge}
-                  </span>
-                )}
               </button>
             ))}
           </div>
         </details>
       </div>
       <div className="mt-1 text-xs font-medium text-[#666E7D]">Clip score <span className="font-semibold text-[#B45309]">{score}</span></div>
-      <VaultSourceLink href={sourceHref} />
+      <VaultSourceLink href={sourceHref} elevated={false} />
       {clip.copyright_check && (
         <button type="button" onClick={onSelect}
           className={`mt-1 text-left text-xs font-semibold underline-offset-2 hover:underline ${clip.copyright_check.hold || clip.copyright_check.reported ? "text-amber-800" : "text-[#2546D8]"}`}>

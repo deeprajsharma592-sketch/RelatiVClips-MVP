@@ -48,6 +48,7 @@ def failure(exc):
         ("Video duration unavailable", "Video duration unavailable. Enter exact start and end timestamps."),
         ("YOUTUBE_AUTH_EXPIRED", "YouTube requested sign-in. Please try uploading the video."),
         ("No usable speech", "No usable speech or clip moments found. Try a different video."),
+        ("Caption translation unavailable", "Caption translation unavailable. Please retry."),
         ("NO_COMPLETE_STORIES", "No complete stories found. Try a different video."),
         ("STORY_SELECTION_FAILED", "Story selection failed. Please retry later."),
         ("Rendering produced zero", "Video rendering failed. Please retry or upload the source."),

@@ -70,17 +70,25 @@ const CONNECT_COPY: Record<
     channelRequired: boolean;
     docsUrl: string;
     docsLabel: string;
+    secondaryDocsUrl?: string;
+    secondaryDocsLabel?: string;
   }
 > = {
   instagram: {
     title: "Connect Instagram",
-    subtitle: "Instagram Graph API",
-    hint: "Use a Meta Graph API token with instagram_basic and instagram_content_publish. Link the Instagram account to a Facebook Page first.",
+    subtitle: "Reels publishing — early access",
+    hint:
+      "Meta OAuth is coming soon. For now, open Graph API Explorer with your app, add instagram_basic, " +
+      "instagram_content_publish, pages_show_list and pages_read_engagement, and generate a token for a " +
+      "Facebook account that manages your Instagram Creator/Business account. Then extend it to a 60-day " +
+      "token in Access Token Debugger. The Instagram account must be linked to a Facebook Page.",
     channelLabel: "Instagram Business Account ID (optional, auto-detected)",
     channelPlaceholder: "178414...",
     channelRequired: false,
     docsUrl: "https://developers.facebook.com/tools/explorer/",
     docsLabel: "Meta Graph API Explorer",
+    secondaryDocsUrl: "https://developers.facebook.com/tools/debug/accesstoken/",
+    secondaryDocsLabel: "Extend token to 60 days",
   },
   tiktok: {
     title: "Connect TikTok",
@@ -125,7 +133,7 @@ const PLATFORMS: PlatformCard[] = [
   {
     id: "instagram",
     label: "Instagram",
-    subtitle: "Reels publishing & Graph API insights",
+    subtitle: "Reels publishing — token connect",
     accentClass: "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 text-white",
     status: "live",
   },
@@ -631,9 +639,8 @@ export default function SocialAccountsView({
       )}
 
       <p className="text-[11px] leading-relaxed text-[#666E7D]">
-        A platform moves from Coming soon to Live only after its publishing API
-        and app review are complete. We don’t accept credentials for platforms
-        that can’t publish yet.
+        Instagram is in token-connect early access while Meta App Review is
+        pending. Platforms marked Coming soon don’t accept credentials yet.
       </p>
 
       {/* Connect / API Credentials Modal */}
@@ -660,21 +667,28 @@ export default function SocialAccountsView({
             </div>
 
             <div className="mt-4 space-y-4">
-              {modalPlatform === "instagram" && oauthAvailable.instagram && (
+              {modalPlatform === "instagram" && (
                 <>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleOAuth("instagram")}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50"
-                  >
-                    <Link2 size={14} />
-                    <span>Continue with Meta</span>
-                  </button>
+                  {oauthAvailable.instagram ? (
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => handleOAuth("instagram")}
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Link2 size={14} />
+                      <span>Continue with Meta</span>
+                    </button>
+                  ) : (
+                    <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260]">
+                      <p className="font-semibold text-[#141519]">Meta OAuth — coming soon</p>
+                      <p>We are waiting on Meta App Review. Until then, connect with a token below.</p>
+                    </div>
+                  )}
                   <div className="relative flex items-center py-1">
                     <div className="flex-grow border-t border-[#141519]/[0.08]" />
                     <span className="mx-3 text-[10px] uppercase tracking-wider text-[#666E7D]">
-                      or enter API credentials
+                      {oauthAvailable.instagram ? "or enter API credentials" : "Connect with a token"}
                     </span>
                     <div className="flex-grow border-t border-[#141519]/[0.08]" />
                   </div>
@@ -685,14 +699,26 @@ export default function SocialAccountsView({
                 <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
                   <p className="font-semibold text-[#141519]">Where to get this token:</p>
                   <p>{modalCopy.hint}</p>
-                  <a
-                    href={modalCopy.docsUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-block underline decoration-[#141519]/30 hover:text-[#2546D8]"
-                  >
-                    {modalCopy.docsLabel}
-                  </a>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <a
+                      href={modalCopy.docsUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-block underline decoration-[#141519]/30 hover:text-[#2546D8]"
+                    >
+                      {modalCopy.docsLabel}
+                    </a>
+                    {modalCopy.secondaryDocsUrl && (
+                      <a
+                        href={modalCopy.secondaryDocsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block underline decoration-[#141519]/30 hover:text-[#2546D8]"
+                      >
+                        {modalCopy.secondaryDocsLabel}
+                      </a>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
@@ -707,6 +733,11 @@ export default function SocialAccountsView({
                     placeholder="Paste access token"
                     className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
                   />
+                  {modalPlatform === "instagram" && (
+                    <p className="mt-1 text-[10px] leading-relaxed text-[#8A6A1F]">
+                      Short-lived tokens stop publishing after about an hour. Use the extended 60-day token for scheduled posts.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">

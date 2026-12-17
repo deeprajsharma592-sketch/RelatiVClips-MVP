@@ -261,11 +261,9 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
               aria-expanded={creditsOpen}
               aria-controls={creditsPanelId}
               aria-label={
-                isAdmin
-                  ? "Credits: unlimited"
-                  : hasVerifiedBalance && typeof displayedBalance === "number"
-                    ? `Credits: ${displayedBalance.toLocaleString()} available${usedCredits ? `, ${usedCredits.toLocaleString()} used` : ""}${isOffline ? ", offline" : ""}`
-                    : "Credits"
+                hasVerifiedBalance && typeof displayedBalance === "number"
+                  ? `Credits: ${displayedBalance.toLocaleString()} available${usedCredits ? `, ${usedCredits.toLocaleString()} used` : ""}${isOffline ? ", offline" : ""}`
+                  : "Credits"
               }
               onClick={() => {
                 const next = !creditsOpen;
@@ -283,11 +281,11 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
             >
               <Zap size={13} className="fill-[#F59E0B] text-[#D97706]" aria-hidden="true" />
               <span className="tabular-nums">
-                {isAdmin ? "∞ Unlimited" : hasVerifiedBalance && typeof displayedBalance === "number"
+                {hasVerifiedBalance && typeof displayedBalance === "number"
                   ? displayedBalance.toLocaleString()
                   : "—"}
               </span>
-              {!isAdmin && usedCredits !== null && usedCredits > 0 && (
+              {usedCredits !== null && usedCredits > 0 && (
                 <span className="hidden items-center gap-1 md:inline-flex">
                   <span aria-hidden="true" className="text-[#C9C2B4]">·</span>
                   <span className="font-medium tabular-nums text-[#666E7D]">
@@ -334,17 +332,15 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
                   <div className="rounded-lg border border-[#141519]/[0.06] bg-[#FAF8F3] px-2.5 py-2">
                     <p className="text-[10px] font-medium uppercase tracking-wider text-[#666E7D]">Available</p>
                     <p className="mt-0.5 text-base font-semibold tabular-nums text-[#141519]">
-                      {isAdmin
-                        ? "∞"
-                        : hasVerifiedBalance && typeof displayedBalance === "number"
-                          ? displayedBalance.toLocaleString()
-                          : "—"}
+                      {hasVerifiedBalance && typeof displayedBalance === "number"
+                        ? displayedBalance.toLocaleString()
+                        : "—"}
                     </p>
                   </div>
                   <div className="rounded-lg border border-[#141519]/[0.06] bg-[#FAF8F3] px-2.5 py-2">
                     <p className="text-[10px] font-medium uppercase tracking-wider text-[#666E7D]">Used</p>
                     <p className="mt-0.5 text-base font-semibold tabular-nums text-[#141519]">
-                      {isAdmin ? "—" : usedCredits !== null ? usedCredits.toLocaleString() : "—"}
+                      {usedCredits !== null ? usedCredits.toLocaleString() : "—"}
                     </p>
                   </div>
                 </div>

@@ -70,6 +70,8 @@ def _slot(root, timeout=None):
 
     if timeout is None:
         timeout = int(os.getenv("JL_READY_TIMEOUT_SECONDS", "150"))
+    if timeout is None:
+        timeout = max(30, int(os.getenv("JL_GPU_WAIT_SECONDS", "180")))
     deadline = time.monotonic() + timeout
     with timed("gpu_wait"):
         while True:

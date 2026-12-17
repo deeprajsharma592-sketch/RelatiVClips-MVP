@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, FolderOpen, Trash2 } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
+import { useAuth } from "@/lib/AuthContext";
 import {
   formatProjectTitle,
   getStoredProjects,
@@ -24,13 +25,20 @@ type Props = {
   onRange: (range: SourceRange | null | undefined) => void;
   folder?: string;
   onFolder: (id?: string) => void;
-  initialPreview?: SourcePreview;
+  initialPreview?: SourcePreview | null;
 };
 
 export default function SourceSelection({ url, remove, onRange, folder, onFolder, initialPreview }: Props) {
+  const { user } = useAuth();
+  const owner = user?.id;
   const id = extractYouTubeVideoId(url);
   const [preview, setPreview] = useState<SourcePreview | null | undefined>(initialPreview);
-  const [folders, setFolders] = useState<StoredProject[] | null>();
+  const [folders, setFolders] = useState<StoredProject[] | null | undefined>(() => {
+    if (!id || !owner) return undefined;
+    const local = getStoredProjects(owner);
+    const readyLocal = groupFolders(local).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
+    return readyLocal.length > 0 ? readyLocal : undefined;
+  });
   const [times, setTimes] = useState<[string, string]>(() => [
     "0:00:00",
     initialPreview?.duration ? formatTime(initialPreview.duration) : "",
@@ -48,7 +56,11 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   const overLimit = valid
     ? selectedSeconds > MAX_SELECTION_SECONDS
     : Boolean(duration && duration > MAX_SELECTION_SECONDS && full);
-  const ready = !overLimit && !awaitingEnd && (full ? Boolean(duration && duration <= MAX_SELECTION_SECONDS) : valid);
+  const ready = !overLimit && !awaitingEnd && (
+    full
+      ? (duration ? duration <= MAX_SELECTION_SECONDS : preview === null)
+      : valid
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,26 +68,24 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
     const readyFolders = (list: StoredProject[]) =>
       groupFolders(list).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
 
-    const local = getStoredProjects();
-    if (id && local.length > 0) {
-      setFolders(readyFolders(local));
+    const local = getStoredProjects(owner);
+    if (owner) {
+      void syncVaultProjects(owner).then(async (projects) => {
+        if (signal.aborted) return;
+        if (!projects || !id) {
+          setFolders(null);
+          return;
+        }
+        setFolders(readyFolders(projects));
+        const updated = await resolveYouTubeVideoTitles(owner);
+        if (!signal.aborted && updated) {
+          setFolders(readyFolders(getStoredProjects(owner)));
+        }
+      }).catch(() => {
+        if (!signal.aborted && local.length === 0) setFolders(null);
+      });
     }
-
-    void syncVaultProjects().then(async (projects) => {
-      if (signal.aborted) return;
-      if (!projects || !id) {
-        setFolders(null);
-        return;
-      }
-      setFolders(readyFolders(projects));
-      const updated = await resolveYouTubeVideoTitles();
-      if (!signal.aborted && updated) {
-        setFolders(readyFolders(getStoredProjects()));
-      }
-    }).catch(() => {
-      if (!signal.aborted && local.length === 0) setFolders(null);
-    });
-    if (!initialPreview) {
+    if (initialPreview === undefined) {
       void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
         .then(async response => {
           if (!response.ok) throw new Error();
@@ -87,7 +97,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         }).catch(() => { if (!signal.aborted) setPreview(null); });
     }
     return () => controller.abort();
-  }, [id, initialPreview]);
+  }, [id, owner, initialPreview]);
 
   useEffect(() => {
     onRange(ready ? (full ? undefined : { start, end }) : null);

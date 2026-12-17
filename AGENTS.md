@@ -157,7 +157,8 @@ Notes:
   new users within 24 hours of signup and before tasks or prior referrals qualify.
   `REFERRAL_REWARD_CREDITS` in the API environment overrides the 200-credit default.
   See `docs/REFERRALS.md` for rollout checks and ledger semantics.
-- **Credits:** 200 per base clip, +50 per clip for AI polish, 400 remake fee,
+- **Credits:** All accounts, including admins and allowlisted emails, use their real credit balance.
+  200 per base clip, +50 per clip for AI polish, 400 remake fee,
   400 starter credits. Pricing constants live in
   `backend/services/entitlements.py` — do not duplicate them in new UI without a
   reason. `GET /api/v1/credits` returns `balance`, lifetime `used`, rates and the
@@ -224,7 +225,7 @@ Notes:
   source timestamps on segments and words. Deploy API and rendering workers together for range changes.
   Verify running Azure containers against the release checkout with
   `bash scripts/check-range-deployment.sh` (no generation or credit use).
-- **YouTube media:** Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg.
+- **YouTube media:** Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag.
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.
