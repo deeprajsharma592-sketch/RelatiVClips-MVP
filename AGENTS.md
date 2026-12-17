@@ -205,6 +205,8 @@ Notes:
   with local media and optional matching ASS. See [framing and reserve checks](docs/FRAMING-QA.md)
   for retry controls, audit scope and the optional speaker benchmark. Curated edits
   reuse valid clip-relative word timings even without transcript segments.
+  Keep the LOQ bridge scripts and `backend/services/loq_segments.py` in sync.
+  Test fractional seeks with `backend/tests/test_loq_slice_parallel.py`.
   Preserve shot-relative detector cadence when sharing layout thumbnails. Check
   `tests/unit/test_layout_samples.py` and compare fresh export hashes for speed changes.
   Keep the reaction stage, side-by-side hosts and central caption band aligned in auto mode. Verify three-person speaker

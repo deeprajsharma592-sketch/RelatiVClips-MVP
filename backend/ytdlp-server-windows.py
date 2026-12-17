@@ -127,10 +127,9 @@ def _ytagent_source(url: str) -> Path:
 
 def _slice_video(source: Path, output_path: Path, start: Optional[float], end: Optional[float]) -> Path:
     cmd = [FFMPEG_CMD, "-y", "-hide_banner", "-loglevel", "error"]
-    if start is not None:
-        cmd.extend(["-ss", f"{max(0.0, float(start)):.3f}"])
-    cmd.extend(["-i", str(source)])
-    # Output duration keeps fractional input seeks from adding a video frame.
+    from backend.services.loq_segments import fractional_seek_options
+    before_input, after_input = fractional_seek_options(source, start)
+    cmd.extend([*before_input, "-i", str(source), *after_input])
     if end is not None:
         cmd.extend(["-t", f"{end - (start or 0):.3f}"])
     cmd.extend([

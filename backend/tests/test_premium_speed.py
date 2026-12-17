@@ -20,7 +20,7 @@ def test_verified_audio_reuse(tmp_path):
 
 def test_active_download_allows_render_only_with_headroom(tmp_path, monkeypatch):
     monkeypatch.setattr(overflow.os, "getloadavg", lambda: (0, 0, 0))
-    monkeypatch.setattr(overflow.os, "sched_getaffinity", lambda _: set(range(16)))
+    monkeypatch.setattr(overflow.os, "sched_getaffinity", lambda _: set(range(16)), raising=False)
     monkeypatch.setenv("OVERFLOW_JOB_MIB", "6144")
     (tmp_path / "meminfo").write_text("MemAvailable: 9000000 kB")
     (tmp_path / "net").mkdir()

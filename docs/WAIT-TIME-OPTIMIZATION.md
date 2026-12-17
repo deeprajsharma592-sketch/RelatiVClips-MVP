@@ -188,3 +188,12 @@ Only the forced SSH renderer can overlap a bridge connection. Keep the
 exclusive LOQ slot, free VRAM, utilization, load and memory checks. Queue
 overflow still defers during downloads. Deploy backend/overflow.py before
 backend/loq_gpu.py on LOQ. Each SSH request starts a fresh process.
+
+## Fractional segment starts
+
+Update both LOQ bridge scripts with `backend/services/loq_segments.py`.
+For fractional starts, ffprobe checks the source rate and video start.
+Matching nominal and average rates allow rounding the partial first frame
+down at the source rate. Variable or unknown rates retain the usual seek.
+If a requested start precedes the first video timestamp, seek after input
+to keep leading audio. Test with `python -m pytest backend/tests/test_loq_slice_parallel.py`.

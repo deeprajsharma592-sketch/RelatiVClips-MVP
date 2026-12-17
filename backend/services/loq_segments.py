@@ -1,15 +1,39 @@
 """Short-lived hard links for verified LOQ slices returned to the same host."""
 import hashlib
 import os
-from pathlib import Path
 import re
+import subprocess
 import threading
 import time
+from fractions import Fraction
+from pathlib import Path
 
 TTL_SECONDS = 600
 MAX_BYTES = 2 * 1024**3
 CACHE_MISS = 76
 _admission = threading.Lock()
+
+
+def fractional_seek_options(source, start):
+    """Avoid rounding a partial first frame up to a full frame of blank time."""
+    seek = ["-ss", f"{max(0.0, float(start)):.3f}"] if start is not None else []
+    if not start or start < 0 or float(start).is_integer():
+        return seek, []
+    try:
+        rates = subprocess.check_output([
+            os.getenv("FFPROBE_CMD") or "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=r_frame_rate,avg_frame_rate,start_time", "-of", "csv=p=0", str(source),
+        ], text=True, timeout=3)
+        nominal, average, first_video = map(Fraction, rates.strip().split(","))
+    except (OSError, subprocess.SubprocessError, ValueError, ZeroDivisionError):
+        return seek, []
+    # An input seek before the first video keyframe can discard leading audio.
+    if start < first_video:
+        return [], seek
+    # Retain original timestamps for variable, unknown or unusual frame rates.
+    if nominal != average or not 1 <= nominal <= 120:
+        return seek, []
+    return seek, ["-vf", "fps=source_fps:round=down"]
 
 
 def digest(path):
