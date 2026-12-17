@@ -431,7 +431,7 @@ def test_private_render_slice_cache_exact_bytes_only(server, monkeypatch, tmp_pa
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(server, "PORT", 8766)
     monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
-    monkeypatch.setattr(server, "get_cached_source", lambda _: tmp_path / "verified.mp4")
+    monkeypatch.setattr(server, "get_cached_source", lambda _: tmp_path / "verified.mp4", raising=False)
 
     def encode(command, **kwargs):
         assert command[command.index("-preset") + 1] == "veryfast"
