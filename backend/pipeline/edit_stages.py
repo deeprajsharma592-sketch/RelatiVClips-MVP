@@ -192,8 +192,19 @@ def _extract_audio(clip: ClipWindow, workdir: Path) -> Path:
     return target
 
 
+def _has_provided_transcript(clip: ClipWindow) -> bool:
+    """The framing bridge can supply synced words without segment wrappers."""
+    tx = clip.transcript or {}
+    if tx.get("segments"):
+        return True
+    try:
+        return bool(tx.get("words") and _transcript_words(tx))
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 def default_transcript_provider(clip: ClipWindow, progress: Progress) -> dict[str, Any]:
-    if clip.transcript and clip.transcript.get("segments"):
+    if _has_provided_transcript(clip):
         return copy.deepcopy(clip.transcript)
     workdir = Path(tempfile.mkdtemp(prefix=f"edit3_{clip.clip_id[:12]}_"))
     try:
@@ -699,7 +710,7 @@ def run_edit_stages(
 
     if providers.transcript:
         mode = "custom"
-    elif clip.transcript and clip.transcript.get("segments"):
+    elif _has_provided_transcript(clip):
         mode = "provided"
     else:
         try:

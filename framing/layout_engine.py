@@ -1125,6 +1125,23 @@ def build_edit_segments(
             for seg in stable_segs
         ]
 
+    # A clip may open during the cut into a call. Do not apply the first
+    # stable grid retroactively to a different scene before those faces exist.
+    if planned and planned[0]["segment"].type == "stack_n":
+        opening = planned[0]["segment"]
+        starts = sorted(
+            next((s["t"] for s in tracks_by_id[tid]["samples"] if not s.get("bridge")), opening.t1)
+            for tid in opening.track_ids
+        )
+        first_grid = round(math.ceil(starts[len(starts)//2] * fps - 1e-5) / fps, 6)
+        if first_grid - opening.t0 >= .25 and opening.t1 - first_grid >= min_dwell:
+            lead = Segment(opening.t0, first_grid, "blur_fit", reason="preserve_scene",
+                           shot_id=opening.shot_id)
+            opening.t0 = first_grid
+            planned[:1] = [_plan_single_segment(
+                part, tracks, tracks_by_id, src_w, src_h, fps, config, diagnostics, content_hints
+            ) for part in (lead, opening)]
+
     merged_planned = planned
     diagnostics["reasons"] = sorted({item["segment"].reason for item in merged_planned if item["segment"].reason} | set(reasons))
 

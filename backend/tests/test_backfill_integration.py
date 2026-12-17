@@ -165,3 +165,33 @@ def test_overlapping_reserve_skipped_even_when_primary_fails(monkeypatch, render
     result = render_batch(render)
     assert attempted == [10, 60, 180]
     assert [c["start"] for c in result["clips"]] == [10, 180]
+
+
+def test_actual_critic_drops_clipped_group_then_backfills_second_slot(render_batch):
+    from backend.pipeline.critic import run_critic_loop
+    from backend.pipeline.render_integrity import RenderIntegrity
+
+    attempts, delivered = [], []
+
+    def encode(clip, clip_index, **kwargs):
+        layout = clip.get("layout_mode", "auto")
+        attempts.append((clip_index, layout))
+        failed = clip_index == 2
+        return dict(file_path=f"clip-{clip_index}.mp4", framing_qa={
+            "status": "review" if failed else "pass",
+            "max_simultaneous_faces": 9,
+            "faces_detected": 9,
+            "face_clipped_pct": (21.62 if layout == "auto" else 24.59) if failed else 0,
+            "layout_decision": {"mode": layout, "reason": "group"},
+        })
+
+    def review(**kwargs):
+        kwargs.update(render_fn=encode, integrity_fn=lambda _: RenderIntegrity(True),
+                      enabled=False, max_loops=2)
+        return run_critic_loop(**kwargs)
+
+    batch = render_batch(review, lambda i, clip: delivered.append((i, clip["start"])))
+    assert attempts == [(1, "auto"), (2, "auto"), (2, "fit"), (3, "auto")]
+    assert delivered == [(0, 10), (1, 120)]
+    assert [c["file_path"] for c in batch["clips"]] == ["clip-1.mp4", "clip-3.mp4"]
+    assert batch["backfill_count"] == 1

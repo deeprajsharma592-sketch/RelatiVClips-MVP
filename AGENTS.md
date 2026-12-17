@@ -198,7 +198,8 @@ Notes:
 - **Framing QA:** Keep the 5% clipping gate, duplicate-panel rejection and per-slot
   backfill together. Run `python -m scripts.benchmark_framing --out /tmp/framing-run clip.mp4`
   with local media and optional matching ASS. See [framing and reserve checks](docs/FRAMING-QA.md)
-  for retry controls, audit scope and the optional speaker benchmark.
+  for retry controls, audit scope and the optional speaker benchmark. Curated edits
+  reuse valid clip-relative word timings even without transcript segments.
 - **YouTube clip count:** The dashboard sends 1–4 clips. For multi-clip requests, keep adjacent stories separate during ranking. Overlap and quality checks still apply.
   If the count falls short, try nearby transcript boundaries once per failed story
   without another model call. Check chosen stories before reserves. Scored reserves

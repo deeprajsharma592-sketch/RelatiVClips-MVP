@@ -171,3 +171,12 @@ def test_finalize_caption_group_keeps_words_strictly_ordered():
     words = group["words"]
     assert [word["w"] for word in words] == ["nobody", "told", "me"]
     assert all(words[i]["t0"] >= words[i - 1]["t1"] - 1e-9 for i in range(1, len(words)))
+
+
+def test_synced_words_without_segments_skip_audio_extraction():
+    from backend.pipeline.edit_stages import default_transcript_provider
+    words = [{"w": "Aaj", "t0": .1, "t1": .6}]
+    clip = ClipWindow("words", "missing.mp4", end=1, transcript={"words": words})
+    provided = default_transcript_provider(clip, lambda message: pytest.fail(message))
+    assert provided == clip.transcript
+    assert provided["words"] is not words

@@ -102,3 +102,17 @@ def test_review_of_portrait_with_intentional_broll_does_not_force_full_fit():
     assert deterministic_qa({"framing_qa": qa}) is None
     qa["face_clipped_pct"] = 5.01
     assert deterministic_qa({"framing_qa": qa}).reframe_params["layout_mode"] == "fit"
+
+
+def test_opening_grid_waits_for_participants():
+    tracks = [_track(i, x, y, 42) for i, (x, y) in enumerate(
+        [(80, 40), (450, 40), (80, 240), (450, 240)], 1)]
+    for tr in tracks:
+        tr["samples"] += [dict(tr["samples"][-1], t=i/8) for i in range(17, 25)]
+        if tr["track_id"] != 1:
+            tr["samples"] = tr["samples"][4:]
+    plan = build_edit_segments(tracks, [dict(shot_id=0, start_s=0., end_s=3.)],
+                               640, 360, 30, {}, content_hints={"by_shot": {0: {"analyze_hosts": True}}})
+    first, second = plan["legacy"]
+    assert first["state"] == "FIT_BLUR" and first["t_end"] == second["t_start"] == .5
+    assert second["layout_type"] == "stack_n"
