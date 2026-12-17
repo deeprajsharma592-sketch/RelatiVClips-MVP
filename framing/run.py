@@ -23,7 +23,7 @@ from .s3_faces import detect_and_track_faces
 from .s4_speech import attribute_speech_pipeline
 from .s5_turns import compute_turns
 from .layout_engine import build_edit_document, build_edit_segments
-from .layout_policy import shot_context
+from .layout_policy import LayoutSamples, shot_context
 from .crop_planner import box_inside, clip_to_frame
 from . import vision as _vision
 from .layout_policy import analyze_visual_context, choose_layout
@@ -114,17 +114,35 @@ def _caption_geometry(plan_frames, src_w, src_h, out_w, out_h):
             _, _, sw, sh = frame.get("scene_crop") or (0, 0, src_w, src_h)
             scene = context_scene_panel_height(round(sw), round(sh), out_w, out_h)
         seam = None
-        if scene:
+        if frame.get("host_strip"):
+            seam = out_h // 2
+        elif scene:
             seam = out_h - scene if position == "bottom" else scene
         elif state == "STACK":
-            seam = out_h // 2
+            seam = out_h // (3 if frame.get("balanced") else 2)
+        elif state == "FIT_BLUR":
+            # Keep captions clear of the lower inset and its baked-in text.
+            _, _, sw, sh = frame.get("content_box") or (0, 0, src_w, src_h)
+            if out_w * sh / max(1, sw) <= .40 * out_h:
+                seam = round(.735 * out_h)
         key = (state, frame.get("layout_type"), len(panels), seam)
         if key != previous:
             transitions[round(t * 100)] = (key, seam)
             previous = key
 
         if state == "STACK":
-            rects = panel_rects(len(panels), out_w, out_h, scene, position)
+            rects = panel_rects(len(panels), out_w, out_h, scene, position, balanced=frame.get("balanced", False),
+                                host_rows=bool(frame.get("scene_crop")))
+            scene_y = out_h-scene if position == "bottom" else 0
+            if frame.get("host_strip"):
+                from .grid import reaction_plan_rects
+                rects = reaction_plan_rects(frame, out_w, out_h)
+                _, scene_y, _, scene = rects.pop()
+            if frame.get("scene_crop"):
+                sx, sy, sw, sh = frame["scene_crop"]
+                for face in frame.get("scene_faces", []):
+                    project(t, face, [sx, sy, sx+sw, sy+sh], 0,
+                            scene_y, out_w, scene)
             for panel, rect in zip(panels, rects):
                 project(t, panel.get("face_box"), panel.get("crop"), *rect)
         elif state == "FIT_BLUR":
@@ -216,7 +234,8 @@ def run_pipeline(
     shots = shots_res if isinstance(shots_res, list) else shots_res.get("shots", [])
 
     # ── Stage 3: Face Detection & Tracking
-    faces_res = detect_and_track_faces(norm_video, shots, workdir, config)
+    samples = LayoutSamples(shots, total_frames, fps)
+    faces_res = detect_and_track_faces(norm_video, shots, workdir, config, samples)
     tracks = faces_res if isinstance(faces_res, list) else faces_res.get("tracks", [])
 
     if drop_secondary_track:
@@ -244,8 +263,9 @@ def run_pipeline(
     # Profile: choose_layout is only a coarse content hint now (captions/QA use
     # it); the actual layout is decided per shot by layout_engine with real
     # co-occurring identities and the configured within-shot dwell.
-    context_signals = analyze_visual_context(norm_video, tracks)
-    embedded_hints = shot_context(norm_video, shots, tracks, layout_mode, content_hint)
+    context_signals = analyze_visual_context(norm_video, tracks, samples=samples)
+    embedded_hints = shot_context(norm_video, shots, tracks, layout_mode, content_hint, samples)
+    del samples
     layout_decision = choose_layout(
         requested_mode=layout_mode,
         context_position=context_position,
@@ -327,7 +347,9 @@ def run_pipeline(
     # Frames are derived from the segments, never re-classified per frame: that
     # is what caused the old SINGLE/STACK/FIT_BLUR flashing every 1-2 frames.
     safe_margin_frac = float(config.get("camera", {}).get("safe_margin_frac", 0.05))
-    min_source_h_frac = float(config.get("camera", {}).get("min_source_height_frac", 0.90))
+    from .crop_planner import quality_floor
+    min_source_h_frac = quality_floor(src_h, config.get("output", {}).get("height", 1920),
+                                      float(config.get("camera", {}).get("min_source_height_frac", 0.90)))
     output_cfg = config.get("output", {})
     output_w = int(output_cfg.get("width", 1080))
     output_h = int(output_cfg.get("height", 1920))
@@ -406,7 +428,7 @@ def run_pipeline(
                 zoomed_xywh = [zoomed[0], zoomed[1], zoomed[2] - zoomed[0], zoomed[3] - zoomed[1]]
                 vis_face = clip_to_frame(face_box, src_w, src_h)
                 zoom_margin_ok = box_inside(zoomed_xywh, vis_face, safe_margin_frac)
-                if zoom_unsafe or not box_inside(zoomed_xywh, vis_face, 0.0) or (contains_margin and not zoom_margin_ok):
+                if zoom_unsafe or vis_face[3] > .65 * zoomed_xywh[3] or not box_inside(zoomed_xywh, vis_face, 0.0) or (contains_margin and not zoom_margin_ok):
                     zoom_scale = 1.0
                 else:
                     crop = zoomed
@@ -463,6 +485,21 @@ def run_pipeline(
                 margin_ok = margin_ok and bool(pf.get("contains_margin", True))
                 any_present = any_present or bool(pf.get("face_present", bool(face_box)))
                 all_visible = all_visible and bool(pf.get("face_fully_visible", True))
+            scene_faces = []
+            scene_crop = item.get("scene_crop")
+            if scene_crop:
+                for tr in tracks:
+                    if tr.get("shot_id") != seg.shot_id:
+                        continue
+                    face = _vision.track_box_at(tr, t)
+                    if face is None or face[1] + face[3] / 2 < scene_crop[1]:
+                        continue
+                    visible = clip_to_frame(face, src_w, src_h)
+                    scene_faces.append(visible)
+                    any_present = True
+                    contains = contains and box_inside(scene_crop, visible)
+                    margin_ok = margin_ok and box_inside(scene_crop, visible, safe_margin_frac)
+            faces_out.extend(scene_faces)
             plan_frames.append({
                 "frame_idx": f_idx,
                 "shot_id": seg.shot_id if seg else None,
@@ -470,8 +507,12 @@ def run_pipeline(
                 "state": "STACK",
                 "layout_type": layout_type,
                 "scene_height": item.get("scene_height", 0),
+                "scene_crop": item.get("scene_crop"),
+                "host_strip": item.get("host_strip", False),
+                "scene_faces": scene_faces,
                 "context_position": seg.scene_position,
                 "panels": panels_out,
+                "balanced": seg.reason == "group" and len(panels_out) == 3 and not item.get("scene_height"),
                 "speaker": active_speaker,
                 "is_unsafe": False,
                 "contains_face": contains,

@@ -201,6 +201,10 @@ Notes:
   with local media and optional matching ASS. See [framing and reserve checks](docs/FRAMING-QA.md)
   for retry controls, audit scope and the optional speaker benchmark. Curated edits
   reuse valid clip-relative word timings even without transcript segments.
+  Preserve shot-relative detector cadence when sharing layout thumbnails. Check
+  `tests/unit/test_layout_samples.py` and compare fresh export hashes for speed changes.
+  Keep the reaction stage, side-by-side hosts and central caption band aligned in auto mode. Verify three-person speaker
+  changes, equal rows, caption clearance and source resolution on local exports.
 - **YouTube clip count:** The dashboard sends 1–4 clips. For multi-clip requests, keep adjacent stories separate during ranking. Overlap and quality checks still apply.
   If the count falls short, try nearby transcript boundaries once per failed story
   without another model call. Check chosen stories before reserves. Scored reserves

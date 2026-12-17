@@ -132,6 +132,7 @@ class ScenePanel(EditModel):
     Absent means the scene sits on top; the tracked facecam sits below.
     """
 
+    host_strip: Optional[bool] = None
     height_frac: Optional[float] = Field(default=None, gt=0, lt=1)
     panel: Literal["fit"] = Field(default="fit")
     position: Literal["top", "bottom"] = Field(default="top")

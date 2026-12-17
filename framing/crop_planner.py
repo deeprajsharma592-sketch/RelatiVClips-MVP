@@ -44,6 +44,11 @@ def expand_box(box: Sequence[float], side_frac: float, top_frac: float, bottom_f
     return [x - mx, y - top_frac * h, w + 2.0 * mx, h + (top_frac + bottom_frac) * h]
 
 
+def quality_floor(source_height, target_height, minimum):
+    """Prefer <=2x enlargement, bounded by the actual available source."""
+    return min(1.0, max(minimum, target_height / (2.0 * source_height)))
+
+
 def window_size_for_box(
     required: Sequence[float],
     aspect: float,

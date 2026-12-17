@@ -508,6 +508,16 @@ def _panel_html(
     return f'<div class="layout-panel" style="{panel_style}">{inner}</div>'
 
 
+def _balanced_rows(seg, src_w, src_h):
+    # The frozen document stores normalized windows. Equal rows have a
+    # 1.6875 first crop aspect, versus 1.125 for a featured panel.
+    crops = _as_list(seg.get("crops"))
+    if seg.get("type") != "stack_n" or seg.get("scene") or len(crops) != 3:
+        return False
+    first = (_as_list(crops[0].get("keyframes")) or [{}])[0]
+    return float(first.get("w") or 0) * src_w > 1.4 * float(first.get("h") or 1) * src_h
+
+
 def _layout_segment_html(
     index: int,
     seg: Mapping[str, Any],
@@ -535,11 +545,19 @@ def _layout_segment_html(
         scene = seg.get("scene") or {}
         height = round(CANVAS_H * (scene.get("height_frac") or 0.3164)) if scene else 0
         pos = scene.get("position", "top")
-        rects = panel_rects(len(crops), CANVAS_W, CANVAS_H, height, pos)
+        balanced = _balanced_rows(seg, src_w, src_h)
+        rects = panel_rects(len(crops), CANVAS_W, CANVAS_H, height, pos, balanced=balanced, host_rows=bool(scene.get("crop")))
         specs = [(crop, "main", (0.0, 0.0, 1.0, 1.0)) for crop in crops]
         if scene:
             rects.append((0, 0 if pos == "top" else CANVAS_H - height, CANVAS_W, height))
-            specs.append(({"keyframes": [_full_crop()]}, "scene_" + pos, (0.0, 0.0, 1.0, 1.0)))
+            if scene.get("host_strip"):
+                from framing.grid import reaction_rects
+                keys = [crop["keyframes"][0] for crop in crops]
+                windows = [(k["w"] * src_w, k["h"] * src_h) for k in keys]
+                rects = reaction_rects(CANVAS_W, CANVAS_H, pos, windows, height)
+            inset = scene.get("crop")
+            role = "scene_" + pos + ("_crop" if inset else "")
+            specs.append(({"keyframes": [inset or _full_crop()]}, role, (0.0, 0.0, 1.0, 1.0)))
     elif kind == "stack_2":
         specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "main", (0.0, 0.0, 1.0, 1.0))]
     elif kind == "facecam_stack":
@@ -1117,9 +1135,14 @@ def build_edit_project(
         caption_t0 = float(caption.get("t0", 0.0))
         active_seg = next((seg for seg in segments if seg["t0"] <= caption_t0 < seg["t1"]), None)
         explicit_y_pct = caption.get("y_pct")
+        scene = (active_seg or {}).get("scene") or {}
+        if explicit_y_pct is None and scene.get("crop") and scene.get("height_frac"):
+            divider = float(scene["height_frac"])
+            explicit_y_pct = 50 if scene.get("host_strip") else 100 * (1 - divider if scene.get("position") == "bottom" else divider)
         caption_y_pct = (
             float(explicit_y_pct)
             if explicit_y_pct is not None
+            else 100 / 3 if active_seg and _balanced_rows(active_seg, src_w, src_h)
             else (50.0 if active_seg and active_seg.get("type") in {"stack_2", "stack_n", "facecam_stack"} else None)
         )
         part, meta = _caption_html(

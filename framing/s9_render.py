@@ -5,6 +5,7 @@ renders SINGLE, STACK (1080x960 x 2), or FIT_BLUR, and pipes BGR to ffmpeg (spec
 
 from __future__ import annotations
 
+from functools import lru_cache
 import time
 import logging
 import os
@@ -223,6 +224,12 @@ def context_scene_panel_height(
     return max(1, min(target_h - 1, fitted_h))
 
 
+@lru_cache(maxsize=48)
+def _detail_curve(gain):
+    delta = np.arange(256, dtype=float)
+    return np.clip(np.rint(np.minimum(delta - 1, 24 - delta) * gain), 0, 4).astype(np.uint8)
+
+
 def warp_crop_affine(
     frame: np.ndarray,
     crop_x1: float,
@@ -231,6 +238,7 @@ def warp_crop_affine(
     crop_h: float,
     target_w: int,
     target_h: int,
+    *, reaction=False,
 ) -> np.ndarray:
     """
     Apply subpixel crop using float affine matrix mapping crop rect -> target rect.
@@ -248,8 +256,21 @@ def warp_crop_affine(
     ])
 
     M = cv2.getAffineTransform(src_pts, dst_pts)
-    interp = cv2.INTER_AREA if (crop_w >= target_w) else cv2.INTER_LINEAR
-    return cv2.warpAffine(frame, M, (target_w, target_h), flags=interp, borderMode=cv2.BORDER_REFLECT101)
+    scale = max(target_w / crop_w, target_h / crop_h)
+    interp = cv2.INTER_CUBIC if scale > 1.05 else cv2.INTER_AREA
+    tile = cv2.warpAffine(frame, M, (target_w, target_h), flags=interp, borderMode=cv2.BORDER_REFLECT101)
+    if scale <= (1.05 if reaction else 1.5) or min(target_w, target_h) < 128:
+        return tile
+    # Apply a bounded detail boost to luminance only. Leave weak noise
+    # and high-contrast outlines alone. Avoid amplifying heavily enlarged blocks.
+    gray = cv2.cvtColor(tile, cv2.COLOR_BGR2GRAY)
+    blur = cv2.GaussianBlur(gray, (5, 5), 1.1)
+    gain = min(.45, (scale - (1.05 if reaction else 1.5)) * .9, 1.2 / scale)
+    positive = cv2.LUT(cv2.subtract(gray, blur), _detail_curve(round(gain, 2)))
+    negative = cv2.LUT(cv2.subtract(blur, gray), _detail_curve(round(gain, 2)))
+    cv2.add(tile, cv2.cvtColor(positive, cv2.COLOR_GRAY2BGR), dst=tile)
+    cv2.subtract(tile, cv2.cvtColor(negative, cv2.COLOR_GRAY2BGR), dst=tile)
+    return tile
 
 
 class _EncoderFailure(RuntimeError):
@@ -262,11 +283,23 @@ def render_grid(frame, plan, width, height, config):
     panels = plan["panels"]
     scene_h = plan.get("scene_height", 0)
     position = plan.get("context_position", "top")
-    canvas = np.empty((height, width, 3), dtype=np.uint8)
-    if scene_h:
-        y = 0 if position == "top" else height - scene_h
-        canvas[y:y + scene_h] = render_scene_panel(frame, width, scene_h)
-    rects = panel_rects(len(panels), width, height, scene_h, position)
+    if plan.get("host_strip"):
+        from .grid import reaction_plan_rects
+        rects = reaction_plan_rects(plan, width, height)
+        _, y, _, scene_h = rects.pop()
+        # A low-resolution, dark backdrop fills only unused space.
+        bg = cv2.resize(frame[::8, ::8], (36, 64), interpolation=cv2.INTER_AREA)
+        bg = cv2.GaussianBlur(bg, (13, 13), 4)
+        canvas = cv2.resize(cv2.convertScaleAbs(bg, alpha=.24), (width, height))
+        sx, sy, sw, sh = plan["scene_crop"]
+        canvas[y:y+scene_h] = warp_crop_affine(frame, sx, sy, sw, sh, width, scene_h, reaction=True)
+    else:
+        canvas = np.empty((height, width, 3), dtype=np.uint8)
+        if scene_h:
+            y = 0 if position == "top" else height - scene_h
+            canvas[y:y+scene_h] = render_scene_panel(frame, width, scene_h, content_box=plan.get("scene_crop"))
+        rects = panel_rects(len(panels), width, height, scene_h, position,
+                            balanced=plan.get("balanced", False), host_rows=bool(plan.get("scene_crop")))
     speaker = plan.get("speaker")
     labels = [panel.get("label", f"P{i+1}") for i, panel in enumerate(panels)]
     emphasize = speaker and speaker in labels and config.get("stack", {}).get("emphasis") == "dim_inactive"
@@ -274,7 +307,7 @@ def render_grid(frame, plan, width, height, config):
         c = panel["crop"]
         box = ((c["x1"], c["y1"], c["w"], c["h"]) if isinstance(c, dict)
                else (c[0], c[1], c[2] - c[0], c[3] - c[1]))
-        tile = warp_crop_affine(frame, *box, w, h)
+        tile = warp_crop_affine(frame, *box, w, h, reaction=plan.get("host_strip", False))
         if emphasize and label != speaker:
             tile = cv2.convertScaleAbs(tile, alpha=0.85)
         canvas[y:y+h, x:x+w] = tile
@@ -766,7 +799,7 @@ def _render_video_attempt(
                         fg_shadow_px=fb_shadow,
                     )
 
-            proc.stdin.write(final_frame.tobytes())
+            proc.stdin.write(memoryview(np.ascontiguousarray(final_frame)).cast("B"))
             frame_idx += 1
 
             if progress_cb and total_frames > 0 and frame_idx % 30 == 0:

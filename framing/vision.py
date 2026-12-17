@@ -369,6 +369,7 @@ def detect_and_track(
     video_path: Path,
     shots: List[Dict[str, Any]],
     config: Dict[str, Any],
+    samples=None,
 ) -> Dict[str, Any]:
     """Return ``{"tracks": [...], "_meta": {...}}`` for a normalised video."""
     cfg = config.get("faces", {})
@@ -421,15 +422,26 @@ def detect_and_track(
             finished: List[_Tracklet] = []
             prev_sample_gray: Optional[np.ndarray] = None
             frame_idx = start_f
-            cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
+            # Adjacent cuts already leave the decoder on the first frame.
+            if int(cap.get(cv2.CAP_PROP_POS_FRAMES)) != start_f:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, start_f)
 
-            # Sequential decode: seeking once per sampled frame is measurably
-            # slower than decoding every frame and skipping the detector.
             while frame_idx < end_f:
+                # Advance the codec for every frame, but only convert the
+                # original detector samples to BGR. Keep shot-relative cadence.
+                detect = (frame_idx - start_f) % step == 0
+                collect = samples is not None and samples.wanted(frame_idx)
+                if not detect and not collect:
+                    if not cap.grab():
+                        break
+                    frame_idx += 1
+                    continue
                 ok, frame = cap.read()
                 if not ok or frame is None:
                     break
-                if (frame_idx - start_f) % step != 0:
+                if collect:
+                    samples.capture(frame_idx, frame)
+                if not detect:
                     frame_idx += 1
                     continue
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)

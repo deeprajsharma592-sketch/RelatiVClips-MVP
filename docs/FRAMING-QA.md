@@ -1,5 +1,18 @@
 # Framing QA and render reserves
 
+## Checking render speed
+
+Tracking collects up to 16 MiB of layout thumbnails per clip. Context and inset
+analysis use different interpolation, so keep their samples separate. A cache
+hit on face tracks, a missing sample or an exhausted budget falls back to the
+original decoder. Only frames unused by both analysis steps skip BGR conversion.
+The final render still processes every frame.
+
+Compare repeated fresh jobs on the same host, source range, captions and encoder.
+Record median wall time separately from render time and check the export SHA-256
+against the control. Include clip preparation and QA in the wall time and state
+which upstream stages were already cached.
+
 ## Offline checks
 
 Use Python 3.12 with the backend dependencies, FFmpeg with libass, and ffprobe.
@@ -23,6 +36,36 @@ Light-ASD checkout described in [the benchmark](../scripts/benchmark_light_asd.p
 Run `python -m scripts.benchmark_light_asd --light-asd /path/to/Light-ASD podcast.mp4`.
 Do not ship the model weights with the application. Agreement requires labeled
 speaker turns to interpret as accuracy.
+
+## Reaction layouts and close-ups
+
+Auto mode separates a persistent lower reaction inset from two or three
+hosts. New edits set scene.host_strip to arrange hosts side by side with
+a central caption band. The stage keeps its full height and can crop sides
+around the union of detected performers up to 1.65× enlargement. Review
+embedded graphics at the edges. Older documents keep their vertical rows.
+Reacquisition in the same seat can reuse a panel. Ambiguous boundaries, poor coverage, insufficient resolution or unsafe
+crops keep the full scene. Check the inset and host rows independently for
+clipping, duplicate people, captions over graphics, and source-edge cuts.
+
+To compare a reported server export, retrieve the original job and its clip
+boundaries, input rendition, subtitle file, layout settings and worker revision.
+Use the archived export as the baseline. Run the candidate in an isolated
+server directory with the same inputs. Local benchmark exports cannot establish
+what a worker delivered.
+
+For ordinary three-person groups, require 0.6 seconds of confident speech in
+0.8 seconds plus stronger mouth motion than the other visible tracks. Hold a
+confirmed speaker for two seconds while visible. Use three equal rows when
+uncertain. Check changes at cuts and after the featured person disappears.
+
+Crop planning targets up to 2× enlargement where possible. Source bounds and
+panel separation take priority. A 720p source filling a 1920px portrait still
+requires at least 2.67× enlargement. Bicubic crops over 1.5× (1.05× for reaction strips) receive a bounded
+luminance adjustment of at most four levels. This cannot restore lost detail.
+Decoded checks record soft or oversized faces, flat panels, scale over 2.5×
+and disagreements between featured panels and speech labels. These are review
+signals, not independent identification of the person speaking.
 
 ## What QA measures
 

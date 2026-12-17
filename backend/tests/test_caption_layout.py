@@ -47,7 +47,7 @@ def test_split_at_exact_frame_layout_changes(tmp_path):
         ["0:00:01.25", "0:00:01.82"],
         ["0:00:01.82", "0:00:02.00"],
     ]
-    assert [p["y"] for p in layout] == [1190, 540, 1300, 1190]
+    assert [p["y"] for p in layout] == [1190, 540, 1300, 1412]
     for line in lines:
         assert line.count(r"\pos(") == line.count(r"\an") == 1
         assert r"{\b1}Hi, {\c&HFFFF&}there" in line

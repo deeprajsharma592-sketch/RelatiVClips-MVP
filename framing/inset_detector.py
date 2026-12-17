@@ -89,6 +89,19 @@ def panel_crops_overlap(
     return med_h > max_h_overlap or med_iou > max_iou
 
 
+def sample_indices(total_frames, fps, t0, t1, max_samples):
+    duration = total_frames / max(1.0, fps)
+    start_s = max(0.0, min(duration, float(t0)))
+    end_s = duration if t1 is None else max(start_s + 0.05, min(duration, float(t1)))
+    n_samples = max(2, min(max_samples, total_frames))
+    times = np.linspace(
+        start_s + 0.12 * (end_s - start_s),
+        max(start_s, end_s - 0.12 * (end_s - start_s)),
+        num=n_samples,
+    )
+    return tuple(dict.fromkeys(max(0, min(total_frames - 1, int(round(float(ts) * fps)))) for ts in times))
+
+
 def _sample_video_frames(
     cap: cv2.VideoCapture,
     *,
@@ -96,6 +109,7 @@ def _sample_video_frames(
     t1: Optional[float] = None,
     max_samples: int = 6,
     grid_w: int = 320,
+    samples=None,
 ) -> Tuple[List[np.ndarray], int, int]:
     """Decode evenly spaced frames on a capture shared across shots."""
     if not cap.isOpened():
@@ -106,21 +120,12 @@ def _sample_video_frames(
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
     if src_w <= 0 or src_h <= 0 or total_frames <= 0:
         return [], src_w, src_h
-    duration = total_frames / max(1.0, fps)
-    start_s = max(0.0, min(duration, float(t0)))
-    end_s = duration if t1 is None else max(start_s + 0.05, min(duration, float(t1)))
-    n_samples = max(2, min(max_samples, total_frames))
-    times = np.linspace(
-        start_s + 0.12 * (end_s - start_s),
-        max(start_s, end_s - 0.12 * (end_s - start_s)),
-        num=n_samples,
-    )
     grid_h = max(64, int(round(grid_w * src_h / max(1, src_w))))
     frames: List[np.ndarray] = []
-    last_idx = -1
-    for ts in times:
-        f_idx = max(0, min(total_frames - 1, int(round(float(ts) * fps))))
-        if f_idx == last_idx and frames:
+    for f_idx in sample_indices(total_frames, fps, t0, t1, max_samples):
+        cached = samples.get(f_idx, "inset") if samples else None
+        if cached is not None and cached.shape[:2] == (grid_h, grid_w):
+            frames.append(cached)
             continue
         # On a sequence of short shots, seeking to every sample repeatedly
         # decodes the same GOP. Walk nearby frames without converting them to BGR.
@@ -132,7 +137,6 @@ def _sample_video_frames(
             continue
         resized = cv2.resize(frame, (grid_w, grid_h), interpolation=cv2.INTER_AREA)
         frames.append(resized)
-        last_idx = f_idx
     return frames, src_w, src_h
 
 
@@ -202,6 +206,88 @@ def _has_large_side_faces(tracks: Iterable[Dict[str, Any]], src_w: int, src_h: i
     return side_faces >= 1
 
 
+def _edited_composition(grays, tracks, src_w, src_h, *, geometry=None) -> bool:
+    """Look for a lower video panel between hosts or a document beside a camera."""
+    if len(grays) < 2:
+        return False
+    faces = []
+    for track in tracks:
+        boxes = [s["box"] for s in track.get("samples", ())
+                 if not s.get("bridge") and s.get("box")]
+        if len(boxes) < 2:
+            continue
+        x, y, w, h = np.median(boxes, axis=0)
+        if w > 0 and h > 0:
+            faces.append(((x + w / 2) / src_w, (y + h / 2) / src_h,
+                          w * h / (src_w * src_h)))
+    if not faces:
+        return False
+
+    height, width = grays[0].shape
+    g = np.stack(grays)
+    # A slide or document has multiple separated rows of strokes on a
+    # mostly flat surface. Ignore the camera column and require the rows
+    # to recur across samples. A busy background alone is insufficient.
+    if len(faces) == 1:
+        cx, _, area = faces[0]
+        if area <= 0.025 and (cx < 0.2 or cx > 0.8):
+            page = g[:, :, width // 4:] if cx < 0.2 else g[:, :, :3 * width // 4]
+            delta = np.abs(np.diff(page, axis=2))
+            strokes = (delta > 24).mean(axis=2)
+            blank = (delta <= 3).mean(axis=2) > 0.94
+            lines = (strokes > 0.10) & ((delta <= 3).mean(axis=2) > 0.55)
+            # Count text bands separated by blank rows, not individual scanlines.
+            votes = 0
+            for text, space in zip(lines, blank):
+                bands = np.cumsum(space)[text]
+                if len(np.unique(bands)) >= 5 and space.mean() >= 0.25:
+                    votes += 1
+            if votes >= 0.75 * len(grays):
+                return True
+
+    # A regular call grid has a full-width divider. A reaction insert has
+    # a horizontal edge that stops inside the frame and two vertical sides
+    # extending down from it. Require hosts above it on opposite sides.
+    if len(faces) < 2:
+        return False
+    # Two-pixel differences tolerate resampling across a panel boundary.
+    dx = np.abs(g[:, :, 2:] - g[:, :, :-2]) > 7
+    dy = np.abs(g[:, 2:] - g[:, :-2]) > 12
+    middle = dy[:, :, width // 3:2 * width // 3].mean(axis=2)
+    margin = width // 10
+    outside = (dy[:, :, :margin].mean(axis=2) + dy[:, :, -margin:].mean(axis=2)) / 2
+    tops = (middle >= 0.72) & (middle - outside >= 0.30)
+    for row in np.flatnonzero(tops.mean(axis=0) >= 0.75):
+        if not 0.42 * height <= row <= 0.71 * height:
+            continue
+        upper = [x for x, y, _ in faces if y < (row + 1) / height - 0.08]
+        if not upper or min(upper) > 0.30 or max(upper) < 0.70:
+            continue
+        sides = dx[:, row + 3:, :].mean(axis=1)
+        # Texture can exceed the contrast threshold across a whole wall.
+        # A seam should stand out against at least one adjacent strip.
+        nearby = cv2.blur(sides, (5, 1))
+        baseline = np.minimum(np.roll(nearby, 5, axis=1), np.roll(nearby, -5, axis=1))
+        strong = (sides >= 0.60) & (sides - baseline >= 0.20) & tops[:, row, None]
+        columns = np.flatnonzero(strong.mean(axis=0) >= 0.75) + 1
+        left = columns[(columns >= margin) & (columns <= width * 0.32)]
+        right = columns[(columns >= width * 0.68) & (columns <= width - margin)]
+        for x in left:
+            centered = abs(right + x - width) <= 0.06 * width
+            aspect = (right - x) / (height - row - 1)
+            matches = right[centered & (aspect >= 1.35) & (aspect <= 3.2)]
+            if len(matches):
+                if geometry is not None:
+                    # Retain the full inset including graphics near its edges.
+                    # Prefer the largest sustained step, not a prop or microphone.
+                    edge = np.abs(np.diff(g[:, row + 3:, :], axis=2)).mean(axis=(0, 1))
+                    end = int(matches[np.argmax(edge[matches - 1])])
+                    geometry["reaction_box"] = [int(x) / width, int(row) / height,
+                                                (end - int(x)) / width, (height - int(row)) / height]
+                return True
+    return False
+
+
 def _detect_from_sampled_frames(
     frames: Sequence[np.ndarray],
     src_w: int,
@@ -210,6 +296,7 @@ def _detect_from_sampled_frames(
 ) -> Dict[str, Any]:
     """Core visual analyzer operating on pre-sampled BGR frames."""
     empty = {
+        "preserve_collage": False,
         "has_embedded_portrait": False,
         "embedded_box_norm": None,
         "center_content_box_norm": None,
@@ -243,6 +330,7 @@ def _detect_from_sampled_frames(
     motion = motion_acc / max(1.0, n - 1.0)
     energy = detail + 0.6 * motion
 
+    tracks = list(tracks)
     corner_mask = _corner_face_mask(tracks, src_w, src_h, grid_w, grid_h)
     clean_energy = energy.copy()
     if corner_mask.any():
@@ -349,7 +437,11 @@ def _detect_from_sampled_frames(
             if (bw <= 0.86 or bh <= 0.86) and bw >= 0.28 and bh >= 0.35:
                 center_box_norm = [round(x0, 5), round(y0, 5), round(bw, 5), round(bh, 5)]
 
+    geometry = {}
+    preserve = _edited_composition(grays, tracks, src_w, src_h, geometry=geometry)
     return {
+        **geometry,
+        "preserve_collage": preserve,
         "has_embedded_portrait": has_embedded_portrait,
         "embedded_box_norm": embedded_box_norm,
         "center_content_box_norm": center_box_norm,
@@ -378,7 +470,7 @@ def analyze_embedded_layout(
         cap.release()
 
 
-def analyze_shots(video_path, shots, tracks):
+def analyze_shots(video_path, shots, tracks, samples=None):
     """Use one decoder and retain only the current shot's samples."""
     groups = {}
     for track in tracks:
@@ -392,7 +484,7 @@ def analyze_shots(video_path, shots, tracks):
             sid = shot.get("shot_id", 0)
             if sid in groups:
                 frames, w, h = _sample_video_frames(
-                    cap, t0=shot["start_s"], t1=shot["end_s"], max_samples=4,
+                    cap, t0=shot["start_s"], t1=shot["end_s"], max_samples=4, samples=samples,
                 )
                 results[sid] = _detect_from_sampled_frames(frames, w, h, tracks=groups[sid])
     finally:

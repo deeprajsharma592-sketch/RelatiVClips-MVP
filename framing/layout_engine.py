@@ -29,12 +29,15 @@ import numpy as np
 from . import vision
 from .crop_planner import (
     ASPECT_SINGLE,
+    quality_floor,
+    clip_to_frame,
     box_inside,
     ASPECT_STACK_PANEL,
     plan_segment_crop_path,
     simplify_keyframes,
 )
 from .inset_detector import panel_crops_overlap
+from .speaker_layout import SpeakerFocus
 
 DECISION_HZ = 10.0
 STATE_FOR_TYPE = {
@@ -44,6 +47,13 @@ STATE_FOR_TYPE = {
     "stack_n": "STACK",
     "facecam_stack": "CONTEXT_STACK",
 }
+
+
+def _layout_key(kind, ids, reason):
+    # Only featured layouts give the first slot a specific identity. Ignore
+    # incidental left/right crossings among the other participants.
+    lead = ids[0] if ids and (kind == "stack_2" or reason == "speaker_group") else None
+    return kind, tuple(sorted(ids)), lead, reason == "screen_and_hosts"
 
 
 @dataclass
@@ -58,8 +68,8 @@ class Segment:
     content_box_norm: Optional[List[float]] = None
     scene_crop_norm: Optional[List[float]] = None
 
-    def key(self) -> Tuple[str, Tuple[int, ...]]:
-        return (self.type, tuple(sorted(self.track_ids)))
+    def key(self):
+        return _layout_key(self.type, self.track_ids, self.reason)
 
 
 def _cfg(config: Dict[str, Any], section: str, key: str, default: Any) -> Any:
@@ -116,19 +126,6 @@ def _mouth_score(track: Dict[str, Any], t: float, half_window: float) -> float:
     return float(np.mean(vals)) if vals else 0.0
 
 
-def _audio_active(speech_frames: Sequence[Dict[str, Any]], t: float, tolerance: float = 0.15) -> bool:
-    if not speech_frames:
-        return True  # no VAD available: let mouth motion decide
-    for f in speech_frames:
-        ft = f.get("t")
-        if ft is None:
-            continue
-        if abs(float(ft) - t) <= tolerance:
-            speaker = str(f.get("speaker", "unknown"))
-            return speaker not in {"silence", "unknown"}
-    return True
-
-
 def _disjoint(a: Sequence[float], b: Sequence[float]) -> bool:
     return vision.iou(a, b) < 0.2
 
@@ -178,7 +175,8 @@ def _hint_for_shot(content_hints: Optional[Dict[str, Any]], shot_id: int) -> Dic
             return by_shot[shot_id]
         if str(shot_id) in by_shot and isinstance(by_shot[str(shot_id)], dict):
             return by_shot[str(shot_id)]
-    if "has_embedded_portrait" in content_hints or "center_content_box_norm" in content_hints:
+    if any(k in content_hints for k in ("has_embedded_portrait", "center_content_box_norm",
+                                        "preserve_collage", "preserve_scene")):
         return content_hints
     return {}
 
@@ -193,6 +191,7 @@ def _classify(
     previous_type: Optional[str],
     previous_tracks: Sequence[int],
     content_hint: Optional[Dict[str, Any]] = None,
+    focus: Optional[SpeakerFocus] = None,
 ) -> Tuple[str, List[int], str]:
     """Return (type, ordered track ids, reason) for one decision instant."""
     hint = content_hint or {}
@@ -217,8 +216,29 @@ def _classify(
         distinct.append(trk)
 
     requested_mode = str(hint.get("mode") or "auto").strip().lower()
+    if requested_mode == "auto" and hint.get("preserve_collage"):
+        return "blur_fit", [], "preserve_scene"
     if requested_mode == "fit":
         return "blur_fit", [], "explicit_fit"
+    if hint.get("preserve_scene") and not hint.get("context") and requested_mode == "auto":
+        # A wide establishing shot or product demonstration should not become
+        # a grid of isolated faces. Keep the source composition.
+        if len(distinct) > 1 or hint.get("product_demo"):
+            return "blur_fit", [], "preserve_scene"
+        if distinct:
+            return "single_face", [int(distinct[0]["track_id"])], "one_face"
+    if focus is None:
+        focus = SpeakerFocus(speech_frames, 0.0, float("inf"))
+    active = focus.update(distinct, t)
+
+    def pair_order(pair):
+        ids = [int(tr["track_id"]) for tr in pair]
+        if active in ids:
+            ids.sort(key=lambda tid: tid != active)
+        elif previous_type == "stack_2" and set(previous_tracks) == set(ids):
+            ids = list(previous_tracks)
+        return ids
+
     if requested_mode in {"portrait", "single", "single_subject", "single-subject"}:
         if not distinct:
             return "blur_fit", [], "no_face"
@@ -229,6 +249,7 @@ def _classify(
         primary = max(
             distinct,
             key=lambda tr: (
+                int(tr["track_id"]) == active,
                 round(_mouth_score(tr, t, 0.4), 4),
                 1 if prev_tid is not None and int(tr["track_id"]) == int(prev_tid) else 0,
                 _median_area(tr),
@@ -242,20 +263,13 @@ def _classify(
             return "single_face", [int(distinct[0]["track_id"])], "one_face"
         ranked = sorted(
             distinct,
-            key=lambda tr: (_mouth_score(tr, t, 0.4), _median_area(tr)),
+            key=lambda tr: (int(tr["track_id"]) == active, _mouth_score(tr, t, 0.4), _median_area(tr)),
             reverse=True,
         )[:2]
         ranked.sort(key=lambda tr: (_mean_box(tr, t, 0.12) or [0.0])[0])
-        return "stack_2", [int(ranked[0]["track_id"]), int(ranked[1]["track_id"])], "explicit_conversation"
+        return "stack_2", pair_order(ranked), "explicit_conversation"
     limit = min(9, int(_cfg(config, "layout", "max_grid_faces", 9)))
     distinct.sort(key=lambda tr: _mean_box(tr, t, 0.12)[0])
-    if hint.get("preserve_scene") and not hint.get("context") and requested_mode == "auto":
-        # A wide establishing shot or product demonstration should not become
-        # a grid of isolated faces. Keep the source composition.
-        if len(distinct) > 1 or hint.get("product_demo"):
-            return "blur_fit", [], "preserve_scene"
-        if distinct:
-            return "single_face", [int(distinct[0]["track_id"])], "one_face"
     if (hint.get("analyze_hosts") and requested_mode in {"context", "auto"}
             and src_w > 1.15 * src_h and _cfg(config, "layout", "facecam_stack_enabled", True)):
         # Detect the host(s) before counting faces in a meme, guest video or game.
@@ -326,19 +340,7 @@ def _classify(
             if m_top > 1e-4 and m_top >= 1.4 * max(m_sec, 1e-5):
                 return "facecam_stack", [int(top["track_id"])], "reaction_facecam_stack"
             return "blur_fit", [], "corner_reaction_center"
-        if _audio_active(speech_frames, t):
-            # top-to-bottom panel order follows left-to-right identity order
-            ba, bb = _mean_box(a, t, 0.12) or [0, 0, 0, 0], _mean_box(b, t, 0.12) or [0, 0, 0, 0]
-            left, right = (a, b) if ba[0] <= bb[0] else (b, a)
-            reason = "two_faces"
-            if previous_type == "stack_2" and set(previous_tracks) != {int(a["track_id"]), int(b["track_id"])}:
-                # prefer continuity of the shown pair
-                prev = [x for x in distinct if int(x["track_id"]) in set(previous_tracks)]
-                if len(prev) == 2:
-                    left, right = sorted(prev, key=lambda x: (_mean_box(x, t, 0.12) or [0])[0])
-                    reason = "two_faces_hold"
-            return "stack_2", [int(left["track_id"]), int(right["track_id"])], reason
-        return "stack_2", [int(distinct[0]["track_id"]), int(distinct[1]["track_id"])], "two_faces"
+        return "stack_2", pair_order(distinct), "two_faces"
 
     # Older callers may supply a preselected central inset with no host analysis.
     if has_center_box and not hint.get("analyze_hosts"):
@@ -363,22 +365,27 @@ def _classify(
         if (hint.get("analyze_hosts") and len(distinct) >= 5 and
                 np.median([box[3] for box in boxes]) < .14 * src_h):
             return "blur_fit", [], "group_fit"
-        if grid or len(distinct) >= 5 or not hint.get("analyze_hosts") or not clear_pair:
+        if len(distinct) == 3 and active is not None:
+            ids = [int(tr["track_id"]) for tr in distinct]
+            ids.sort(key=lambda tid: tid != active)
+            return "stack_n", ids, "speaker_group"
+        if (grid or len(distinct) >= 5 or not hint.get("analyze_hosts") or not clear_pair
+                or (len(distinct) == 3 and speech_frames)):
             return "stack_n", [int(tr["track_id"]) for tr in distinct], "group"
         # Prefer a clean full-width top/bottom stack_2 of the two most active
         # speakers instead of a cramped side-by-side grid that slices faces.
         if previous_type == "stack_2" and previous_tracks:
             prev_pair = [tr for tr in distinct if int(tr["track_id"]) in set(previous_tracks)]
-            if len(prev_pair) == 2:
+            if len(prev_pair) == 2 and (active is None or active in previous_tracks):
                 prev_pair.sort(key=lambda tr: (_mean_box(tr, t, 0.12) or [0])[0])
-                return "stack_2", [int(prev_pair[0]["track_id"]), int(prev_pair[1]["track_id"])], "two_faces_hold"
+                return "stack_2", pair_order(prev_pair), "two_faces_hold"
         ranked = sorted(
             distinct,
-            key=lambda tr: (_mouth_score(tr, t, 0.5), _median_area(tr)),
+            key=lambda tr: (int(tr["track_id"]) == active, _mouth_score(tr, t, 0.5), _median_area(tr)),
             reverse=True,
         )[:2]
         ranked.sort(key=lambda tr: (_mean_box(tr, t, 0.12) or [0])[0])
-        return "stack_2", [int(ranked[0]["track_id"]), int(ranked[1]["track_id"])], "group_top_two"
+        return "stack_2", pair_order(ranked), "group_top_two"
     return "blur_fit", [], "crowd"
 
 
@@ -390,7 +397,7 @@ def _runs(times: Sequence[float], labels: Sequence[Tuple[str, List[int], str]]) 
     step = (times[1] - times[0]) if len(times) > 1 else 1.0
     for i, (t, lab) in enumerate(zip(times, labels)):
         kind, ids, reason = lab
-        if out and out[-1][2] == kind and sorted(out[-1][3]) == sorted(ids):
+        if out and _layout_key(*out[-1][2:]) == _layout_key(*lab):
             out[-1][1] = t + step
         else:
             out.append([t, t + step, kind, list(ids), reason])
@@ -436,7 +443,7 @@ def _absorb_short_runs(
     # final pass: merge adjacent identical runs
     merged: List[Tuple[float, float, str, List[int], str]] = []
     for run in runs:
-        if merged and merged[-1][2] == run[2] and sorted(merged[-1][3]) == sorted(run[3]):
+        if merged and _layout_key(*merged[-1][2:]) == _layout_key(*run[2:]):
             merged[-1] = (merged[-1][0], run[1], run[2], run[3], merged[-1][4])
         else:
             merged.append(run)
@@ -449,8 +456,7 @@ def _merge_adjacent_segments(segments: List[Segment]) -> List[Segment]:
     """Merge touching segments with the same layout and the same panel tracks."""
     out: List[Segment] = []
     for seg in segments:
-        if (out and out[-1].type == seg.type and out[-1].shot_id == seg.shot_id
-                and sorted(out[-1].track_ids) == sorted(seg.track_ids)):
+        if out and out[-1].shot_id == seg.shot_id and out[-1].key() == seg.key():
             out[-1].t1 = seg.t1
             continue
         out.append(seg)
@@ -526,7 +532,7 @@ def _absorb_edge_segments(segments: List[Segment], min_dwell: float) -> List[Seg
             return False
         if edge.type == "blur_fit":
             return True
-        return edge.type == neighbour.type and sorted(edge.track_ids) == sorted(neighbour.track_ids)
+        return edge.key() == neighbour.key()
 
     if len(segs) >= 2 and short(segs[0]) and absorbable(segs[0], segs[1]) and not short(segs[1]):
         segs[1].t0 = segs[0].t0
@@ -722,6 +728,123 @@ def _group_window(tracks, seg, src_w, src_h):
     return [x / src_w, 0.0, width / src_w, 1.0]
 
 
+def _reaction_rows(seg, tracks, times, src_w, src_h, config, inset):
+    """Keep the stage intact. Use fixed windows above it for two or three hosts."""
+    width = int(_cfg(config, "output", "width", 1080))
+    height = int(_cfg(config, "output", "height", 1920))
+    scene = [v * scale for v, scale in zip(inset, (src_w, src_h, src_w, src_h))]
+    start, seam, sw, sh = scene
+    end = start + sw
+
+    stage_faces = []
+    hosts = []
+    # Allow a chin below the seam at either side, never a second stage face.
+    ceiling = seam + .085 * src_h
+    for track in tracks:
+        if track.get("shot_id") != seg.shot_id:
+            continue
+        samples = [s for s in track["samples"] if not s.get("bridge") and seg.t0 <= s["t"] < seg.t1]
+        if len(samples) < 2:
+            continue
+        boxes = np.array([s["box"] for s in samples], dtype=float)
+        cx, cy = np.median(boxes[:, :2] + boxes[:, 2:] / 2, axis=0)
+        if cy >= seam:
+            stage_faces.extend(boxes)
+            # Detector boxes can extend a few pixels beyond the measured seam.
+            start = min(start, max(0., boxes[:, 0].min() - .005 * src_w))
+            end = max(end, min(src_w, (boxes[:, 0] + boxes[:, 2]).max() + .005 * src_w))
+            ceiling = min(ceiling, boxes[:, 1].min() - 1)
+            continue
+        hosts.append((cx, track, boxes))
+
+    if end - start > sw + .06 * src_w or ceiling < seam:
+        return None
+    # One horizontal stage window per shot. Keep all observed performers
+    # and their margins, limit enlargement, and leave text at top/bottom intact.
+    if stage_faces:
+        pad = .07 * sw
+        left = min(b[0] for b in stage_faces) - pad
+        right = max(b[0]+b[2] for b in stage_faces) + pad
+        # Keep the centre of the original stage, including baked-in text.
+        middle = (start + end) / 2
+        target = max(right-left, width/1.65, width*sh/(height*.41), sw*.62)
+        if target < end-start:
+            preferred = max(right-target, min(left, middle-target/2))
+            start = max(start, min(end-target, preferred))
+            end = start + target
+    scene = [float(start), seam, float(end - start), sh]
+    scene_h = round(width * sh / scene[2])
+    if not .16 * height < scene_h <= round(.41 * height) or sw < width / 2.5:
+        return None
+    groups = []
+    for cx, track, boxes in sorted(hosts, key=lambda item: item[0]):
+        # Reacquisition in the same seat must not add another panel.
+        if not groups or cx - groups[-1][0][0] > .16 * src_w:
+            groups.append([])
+        elif any(prev["samples"][0]["t"] <= track["samples"][-1]["t"]
+                 and track["samples"][0]["t"] <= prev["samples"][-1]["t"]
+                 for _, prev, _ in groups[-1]):
+            return None
+        groups[-1].append((cx, track, boxes))
+    if len(groups) not in (2, 3):
+        return None
+    panels = []
+    pw, ph = width / len(groups), round(height * .41)
+    crops = []
+    for group in groups:
+        sources = [tr for _, tr, _ in group]
+        boxes = np.concatenate([b for _, _, b in group])
+        left, top = np.maximum(0, boxes[:, :2].min(axis=0))
+        right, bottom = np.minimum((src_w, src_h), (boxes[:, :2] + boxes[:, 2:]).max(axis=0))
+        # Keep resolution and headroom even when a host leans sideways.
+        # If the visible source ends at the inset, fit instead of stretching.
+        lower = min(ceiling, max(seam, bottom + .015 * src_h))
+        ch = min(lower, max(ph/1.65, (bottom-top)/.56, .84*seam))
+        cw = max(ch * pw/ph, (right-left)*1.10, pw/1.6)
+        if bottom > lower or cw > src_w/len(groups) or ch < ph/2.0:
+            return None
+        crops.append((sources, left, top, right, bottom, lower, ch, cw))
+
+    # All seats use the same aspect ratio, including when one host leans
+    # across the frame. Widen the other seats instead of stretching pixels.
+    aspect = max(cw/ch for *_, ch, cw in crops)
+    for sources, left, top, right, bottom, lower, ch, _ in crops:
+        cw = ch * aspect
+        if cw > src_w / len(groups):
+            return None
+        x = max(0., min(src_w-cw, (left+right-cw)/2))
+        y = max(0., min(lower-ch, (top+bottom-ch)/2))
+        if top-y < .05*ch or bottom > y+ch:
+            return None
+        if panels:
+            previous = panels[-1]["frames"][0]["crop"]
+            if x < previous[0] + previous[2]:
+                return None
+        primary = max(sources, key=lambda tr: len(tr["samples"]))
+        panel = _plan_static_box_panel([x/src_w, y/src_h, cw/src_w, ch/src_h], times,
+                                       src_w, src_h, track_id=primary["track_id"], is_content_crop=False)
+        seen = 0
+        for frame in panel["frames"]:
+            face = next((box for tr in sources if (box := vision.track_box_at(tr, frame["t"])) is not None), None)
+            if face is None:
+                continue
+            seen += 1
+            visible = clip_to_frame(face, src_w, src_h)
+            if not box_inside(frame["crop"], visible, 0):
+                return None
+            frame.update(face_box=visible, face_present=True, face_fully_visible=box_inside([0, 0, src_w, src_h], face),
+                         contains_margin=box_inside(frame["crop"], visible, .05))
+        if seen < .6 * len(times):
+            return None
+        panels.append(panel)
+
+    seg.type, seg.reason = "stack_n", "reaction_rows"
+    seg.scene_crop_norm = [scene[0]/src_w, seam/src_h, scene[2]/src_w, sh/src_h]
+    seg.track_ids = [p["track_id"] for p in panels]
+    return dict(segment=seg, panels=panels, feasible=True, reason=seg.reason, host_strip=True,
+                scene_height=scene_h, scene_fraction=scene_h/height, scene_crop=scene)
+
+
 def _plan_single_segment(
     seg: Segment,
     tracks: Sequence[Dict[str, Any]],
@@ -737,6 +860,10 @@ def _plan_single_segment(
     safe_margin = float(cam_cfg.get("safe_margin_frac", 0.05))
     single_min_h = float(cam_cfg.get("min_source_height_frac", 0.90))
     panel_min_h = float(cam_cfg.get("min_stack_source_height_frac", 0.55))
+    output_height = int(_cfg(config, "output", "height", 1920))
+    single_min_h = quality_floor(src_h, output_height, single_min_h)
+    # Keep a multi-person window local to its subject even on low-res inputs.
+    panel_min_h = max(panel_min_h, min(.65, quality_floor(src_h, output_height / 2, 0)))
     max_h_overlap = float(_cfg(config, "layout", "stack_max_horizontal_overlap", 0.15))
     max_iou = float(_cfg(config, "layout", "stack_max_iou", 0.15))
     tight_blur_enabled = bool(_cfg(config, "layout", "tight_blur_crop_enabled", True))
@@ -745,6 +872,13 @@ def _plan_single_segment(
     n_frames = max(1, int(round((seg.t1 - seg.t0) * fps)))
     frame_times = [seg.t0 + i / fps for i in range(n_frames)]
     frame_times = [t for t in frame_times if t < seg.t1 - 1e-6] or [seg.t0]
+
+    if (seg.reason in {"preserve_scene", "reaction_rows"} and hint.get("preserve_collage")
+            and hint.get("reaction_box") and not hint.get("preserve_scene") and hint.get("mode", "auto") == "auto"):
+        rows = _reaction_rows(seg, tracks, frame_times, src_w, src_h, config, hint["reaction_box"])
+        if rows:
+            return rows
+        seg.type, seg.reason, seg.track_ids, seg.scene_crop_norm = "blur_fit", "preserve_scene", [], None
 
     if seg.type == "single_face":
         if seg.reason == "embedded_portrait" and isinstance(hint.get("embedded_box_norm"), (list, tuple)):
@@ -780,6 +914,11 @@ def _plan_single_segment(
                 safe_margin_frac=safe_margin,
                 fps=fps,
             )
+            if plan["feasible"] and any(
+                f.get("face_box") and f["face_box"][3] > .65 * plan["window"][1]
+                for f in plan["frames"]
+            ):
+                plan = {"feasible": False, "reason": "oversized_face"}
             if plan["feasible"]:
                 return {
                     "segment": seg,
@@ -804,7 +943,9 @@ def _plan_single_segment(
         out_h = int(_cfg(config, "output", "height", 1920))
         scene_h = (context_scene_panel_height(src_w, src_h, out_w, out_h)
                    if seg.reason == "screen_and_hosts" else 0)
-        rects = panel_rects(len(seg.track_ids), out_w, out_h, scene_h, seg.scene_position)
+        balanced = len(seg.track_ids) == 3 and seg.reason == "group" and not scene_h
+        rects = panel_rects(len(seg.track_ids), out_w, out_h, scene_h, seg.scene_position,
+                            balanced=balanced)
         panels = []
         headroom_frac = float(cam_cfg.get("face_headroom_frac", 0.35))
         group_fit_min = int(_cfg(config, "layout", "group_fit_min_faces", 5))
@@ -815,7 +956,8 @@ def _plan_single_segment(
                 trk, [trk], frame_times, src_w, src_h, width / height, config,
                 face_height_frac=0.58 if scene_h else 0.47, eye_line_frac=0.38,
                 headroom_frac=headroom_frac,
-                min_height_frac=0.16 if scene_h else 0.23,
+                min_height_frac=min(.32 if len(rects) >= 5 else .60,
+                                    quality_floor(src_h, height, .16 if scene_h else .23)),
                 side_margin_frac=0.10 if scene_h else 0.18,
                 safe_margin_frac=safe_margin, fps=fps,
             )
@@ -937,7 +1079,7 @@ def _plan_single_segment(
                 trk, siblings, frame_times, src_w, src_h, facecam_aspect, config,
                 face_height_frac=0.58 if seg.reason == "screen_and_hosts" else float(cam_cfg.get("context_face_height_frac", 0.34)),
                 eye_line_frac=float(cam_cfg.get("context_eye_line_frac", 0.35)),
-                min_height_frac=0.16 if seg.reason == "screen_and_hosts" else panel_min_h,
+                min_height_frac=quality_floor(src_h, tracked_h, 0.16 if seg.reason == "screen_and_hosts" else panel_min_h),
                 safe_margin_frac=safe_margin,
                 fps=fps,
             )
@@ -965,7 +1107,7 @@ def _plan_single_segment(
     # blur_fit fallback (with tighter center content crop when detected).
     # A detected inset must never override a group or explicit full-frame fit.
     preserve_full_frame = seg.reason in {
-        "explicit_fit", "group_fit", "crowd", "unsafe_grid", "overlapping_pair",
+        "explicit_fit", "preserve_scene", "oversized_face", "group_fit", "crowd", "unsafe_grid", "overlapping_pair",
     }
     center_box_norm = None if preserve_full_frame else (
         hint.get("center_content_box_norm") if tight_blur_enabled else None
@@ -1037,11 +1179,12 @@ def build_edit_segments(
         labels: List[Tuple[str, List[int], str]] = []
         prev_type: Optional[str] = None
         prev_tracks: List[int] = []
+        focus = SpeakerFocus(speech_frames, shot_t0, shot_t1)
         for t in times:
             present = [tr for tr in _present(tracks, t, tol) if tr.get("shot_id", shot_id) == shot_id]
             kind, ids, reason = _classify(
                 present, t, src_w, src_h, config, speech_frames,
-                prev_type, prev_tracks, content_hint=shot_hint,
+                prev_type, prev_tracks, content_hint=shot_hint, focus=focus,
             )
             labels.append((kind, ids, reason))
             prev_type, prev_tracks = kind, ids
@@ -1181,6 +1324,8 @@ def edit_json_segments(planned: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]
         }
         if seg.type == "facecam_stack" or item.get("scene_height"):
             scene_payload: Dict[str, Any] = {"panel": "fit", "position": seg.scene_position or "top"}
+            if item.get("host_strip"):
+                scene_payload["host_strip"] = True
             if item.get("scene_fraction"):
                 scene_payload["height_frac"] = item["scene_fraction"]
             if seg.scene_crop_norm:

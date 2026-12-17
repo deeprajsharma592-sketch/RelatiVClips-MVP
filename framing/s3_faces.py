@@ -160,7 +160,8 @@ def detect_and_track_faces(
     norm_video_path: Path,
     shots: List[Dict[str, Any]],
     workdir: Path,
-    config: Dict[str, Any]
+    config: Dict[str, Any],
+    samples=None,
 ) -> List[Dict[str, Any]]:
     """
     Detects and tracks faces for the whole clip (one pass, shot-aware).
@@ -199,7 +200,7 @@ def detect_and_track_faces(
         if cached is not None:
             return cached.get("tracks", [])
 
-    payload = vision.detect_and_track(norm_video_path, shots, config)
+    payload = vision.detect_and_track(norm_video_path, shots, config, samples)
     payload["_meta"] = dict(payload.get("_meta") or {})
     payload["_meta"]["cache_key"] = cache_key
     payload["_meta"]["config_hash"] = compute_config_hash(config)

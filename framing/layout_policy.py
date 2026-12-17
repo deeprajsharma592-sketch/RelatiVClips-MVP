@@ -68,10 +68,42 @@ def _normalise_hint(content_hint: Optional[str]) -> str:
     return str(content_hint or "").strip().lower().replace("-", "_")
 
 
+class LayoutSamples:
+    """Save only the exact thumbnails needed later, during the tracking pass."""
+
+    def __init__(self, shots, total, fps):
+        from .inset_detector import sample_indices
+
+        self.context = set(np.linspace(0, total - 1, min(9, total), dtype=int))
+        self.inset = set()
+        for shot in shots:
+            self.inset.update(sample_indices(total, fps, shot["start_s"], shot["end_s"], 4))
+        self.frames = {}
+        self.remaining = 16 * 1024 * 1024
+
+    def wanted(self, index):
+        return self.remaining > 0 and (index in self.context or index in self.inset)
+
+    def capture(self, index, frame):
+        height = max(1, int(320 * frame.shape[0] / frame.shape[1]))
+        for kind, indices, h, interpolation in (
+            ("context", self.context, height, cv2.INTER_LINEAR),
+            ("inset", self.inset, max(64, round(320 * frame.shape[0] / frame.shape[1])), cv2.INTER_AREA),
+        ):
+            size = 320 * h * 3
+            if index in indices and size <= self.remaining:
+                self.frames[index, kind] = cv2.resize(frame, (320, h), interpolation=interpolation)
+                self.remaining -= size
+
+    def get(self, index, kind):
+        return self.frames.get((index, kind))
+
+
 def analyze_visual_context(
     video_path: str | Path,
     tracks: Iterable[Dict[str, Any]],
     sample_count: int = 9,
+    samples=None,
 ) -> ContextSignals:
     """Estimate whether losing the landscape canvas would lose information.
 
@@ -92,12 +124,14 @@ def analyze_visual_context(
     previous = None
     sampled = 0
     for position in positions:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(position))
-        ok, frame = cap.read()
-        if not ok or frame is None:
-            continue
+        small = samples.get(position, "context") if samples else None
+        if small is None:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(position))
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            small = cv2.resize(frame, (320, max(1, int(320 * height / max(1, width)))))
         sampled += 1
-        small = cv2.resize(frame, (320, max(1, int(320 * height / max(1, width)))))
         gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
         edge_map = cv2.Canny(gray, 80, 180)
         edges.append(float(np.mean(edge_map > 0)))
@@ -215,7 +249,7 @@ def choose_layout(
 
 
 
-def shot_context(video_path, shots, tracks, mode="auto", hint=None):
+def shot_context(video_path, shots, tracks, mode="auto", hint=None, samples=None):
     """Sample each cut independently so a brief screen share survives a host close-up."""
     from .inset_detector import analyze_shots
 
@@ -223,10 +257,12 @@ def shot_context(video_path, shots, tracks, mode="auto", hint=None):
         token in _normalise_hint(hint) for token in ("gaming", "gameplay", "reaction", "screen", "esports", "reacts", "tutorial")
     ))
     shots = list(shots)
-    by_shot = analyze_shots(video_path, shots, tracks)
+    by_shot = analyze_shots(video_path, shots, tracks, samples) if samples else analyze_shots(video_path, shots, tracks)
     for shot in shots:
         sid = shot.get("shot_id", 0)
         data = by_shot.get(sid, {})
+        # Preserve only the affected cut. Explicit layout choices still win.
+        data["preserve_collage"] = mode == "auto" and bool(data.get("preserve_collage"))
         preserve_scene = any(token in _normalise_hint(hint) for token in
                              ("cinematic", "movie", "drama", "landscape", "product", "demonstration"))
         data.update(mode=mode, context=explicit, analyze_hosts=True, preserve_scene=preserve_scene,
