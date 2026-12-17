@@ -108,7 +108,14 @@ def deterministic_qa(clip, rendered=None) -> Optional[CriticDecision]:
         and m10_pct < blur_max_pct
         and (faces < 2 or m10_pct < 20.0)
     )
-    fallback_for_check = 0.0 if (explicit_fit or necessary_blur) else (m10_pct if justified_broll else fallback_pct)
+    # A full-frame group shot can be mostly necessary fit. Require positive
+    # evidence of containment, with clipping and duplicate checks still below.
+    safe_group_fit = (
+        status == "review" and layout_mode == "fit" and faces >= 3
+        and inside == 100 and metrics.get("face_clipped_pct") in (0, "0", "0.0")
+        and m10_pct is not None and 0 <= m10_pct < min(25, blur_max_pct)
+    )
+    fallback_for_check = 0.0 if (explicit_fit or necessary_blur or safe_group_fit) else (m10_pct if justified_broll else fallback_pct)
 
     if status == "fail":
         issues.append("Framing QA failed")
@@ -299,9 +306,16 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 qa_metrics.get("face_clipped_pct"),
                 "; ".join(hard.reasons),
             )
-            correction = (clip.get("start"), clip.get("end"), hard.reframe_params, hard.reasons)
+            correction = (clip.get("start"), clip.get("end"), hard.reframe_params)
             hard_safety = _has_hard_safety_framing_defect(clip, out)
-            if correction == previous_reframe:
+            applied = (qa_meta.get("layout_decision") or {}).get("mode")
+            unchanged = (
+                not hard_safety and qa_metrics.get("status") != "fail"
+                and applied == hard.reframe_params.get("layout_mode")
+                and not hard.reframe_params.get("drop_secondary_track")
+                and all("blurred filler" in r or "instead of stacking" in r for r in hard.reasons)
+            )
+            if unchanged or correction == previous_reframe:
                 if hard_safety:
                     log.warning("task=%s clip=%s dropped after identical failed reframe: %s", task_id, clip_index, hard.reasons)
                     if progress_callback:
@@ -312,7 +326,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                     task_id, clip_index, hard.reasons,
                 )
                 if progress_callback:
-                    progress_callback("Keeping the best playable render after framing retries.")
+                    progress_callback("Keeping the best playable render because the framing correction is unchanged.")
                 return {
                     **clip,
                     **out,
@@ -381,6 +395,11 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
             )
             if is_noop_reframe:
                 log.info("Critic task=%s clip=%s attempt=%s vision reframe unchanged (%s); keeping verified render", task_id, clip_index, attempt, reframe_updates)
+                return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
+                        "start": clip["start"], "end": clip["end"]}
+        if decision.action == "re_edit" and decision.score >= 30:
+            edits = {k: v for k, v in decision.re_edit_params.items() if k in {"refine_context", "edl_override"}}
+            if edits and all(clip.get(k) == v for k, v in edits.items()):
                 return {**clip, **out, "critic_report": report, "integrity_report": integrity_report,
                         "start": clip["start"], "end": clip["end"]}
         reason = (decision.reasons or decision.visual_issues or [decision.action])[0]

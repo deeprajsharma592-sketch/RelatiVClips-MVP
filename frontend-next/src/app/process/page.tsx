@@ -44,6 +44,7 @@ import { ActivityFeed, type FeedEvent } from "@/components/ActivityFeed";
 import VideoIntake from "@/components/VideoIntake";
 import { useAuth } from "@/lib/AuthContext";
 import { signInWithGoogle } from "@/lib/auth";
+import { createJobDeadline, jobStartMillis } from "@/lib/timeEstimate";
 import { submitYouTubeUrl, checkProcessingStatus } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
 import type { ProcessState, Clip, PipelineStep, StatusResponse } from "@/types";
@@ -106,7 +107,6 @@ function ProcessInner() {
   const initialUrl = params.get("url") || "";
   const initialTaskId = params.get("taskId") || params.get("task_id") || "";
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(() => getYouTubeThumbnail(initialUrl));
-  const [estimatedRemainingSec, setEstimatedRemainingSec] = useState<number | null>(null);
   const [estimatedTotalSec, setEstimatedTotalSec] = useState<number | null>(null);
 
   const [state, setState] = useState<ProcessState>(initialUrl || initialTaskId ? "processing" : "idle");
@@ -165,6 +165,9 @@ function ProcessInner() {
       lastStepMsgRef.current = null;
       eventCounterRef.current = 0;
       setState("processing");
+      const deadlineFor = createJobDeadline();
+      setElapsedSec(0);
+      setEstimatedTotalSec(null);
       startedAtRef.current = Date.now();
       setActiveTaskId(taskId);
       if (new URLSearchParams(window.location.search).get("taskId") !== taskId) {
@@ -220,14 +223,11 @@ function ProcessInner() {
           // so a repeated status poll can never duplicate a card.
           if (status.source_thumbnail_url) setThumbnailUrl(status.source_thumbnail_url);
           if (typeof status.time_elapsed_seconds === "number" && status.time_elapsed_seconds >= 0) {
+            startedAtRef.current = jobStartMillis(Date.now(), status.time_elapsed_seconds);
             setElapsedSec(status.time_elapsed_seconds);
           }
-          if (typeof status.time_estimate_seconds === "number" && status.time_estimate_seconds > 0) {
-            setEstimatedRemainingSec(status.time_estimate_seconds);
-          }
-          if (typeof status.time_estimate_total_seconds === "number" && status.time_estimate_total_seconds > 0) {
-            setEstimatedTotalSec(status.time_estimate_total_seconds);
-          }
+          const deadline = deadlineFor(status);
+          if (deadline != null) setEstimatedTotalSec(deadline);
           if (typeof status.clips_total === "number") setClipsTotal(status.clips_total);
           if (typeof status.clips_requested === "number") setClipsTotal(status.clips_requested);
           if (status.clips?.length) {
@@ -450,7 +450,7 @@ function ProcessInner() {
                 <VideoProcessingView
                   thumbnailUrl={thumbnailUrl}
                   progress={progress}
-                  estimatedRemainingSeconds={estimatedRemainingSec}
+                  estimatedRemainingSeconds={estimatedTotalSec == null ? null : Math.max(0, estimatedTotalSec - elapsedSec)}
                   estimatedTotalSeconds={estimatedTotalSec}
                   elapsedSeconds={elapsedSec}
                   clipsRequested={clipsTotal}

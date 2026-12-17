@@ -3,6 +3,23 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
+## December 17 worker and processing UI changes
+
+- The critic compares requested corrections and cut boundaries across attempts.
+  Changing QA percentages alone cannot trigger another identical repair. Group
+  fit in review requires full containment, zero clipping and less than 25% unnecessary
+  fallback to qualify for the new exception. Duplicate panels still fail closed.
+- Keep localization, sync, proofreading and both orchestration paths aligned on
+  free and premium workers. The second translation call requests numbered phrases.
+  An invalid translation is omitted. If none succeed, the task fails.
+- The dashboard and process page count down against a deadline in job seconds.
+  The same stage cannot extend its deadline. A new stage can revise the estimate.
+  Resuming a job uses server elapsed time. These are estimates, not service guarantees.
+- Run `python -m pytest backend/tests/test_gpu_pool.py` in the backend environment
+  from the repository root. Four simultaneous simulated jobs contend for the real
+  file locks with mocked transfers. This checks admission and release only.
+  No production throughput or latency can be inferred from this test.
+
 ## Normal YouTube jobs · December 16 worker changes
 
 Deploy the updated rendering workers after active jobs drain. Include the remote

@@ -235,6 +235,10 @@ Notes:
   premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
   to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
   for the ₹2,000 cumulative pilot, ₹100 reserve, 300-second launch pause, fallback and rollback instructions.
+- **Processing reliability:** Keep caption localization and sync on both worker pools.
+  Retry incomplete translations once with numbered phrases. Omit failed translations
+  from partial deliveries. Track ETA deadlines per job and stage in both processing views.
+  See `docs/WAIT-TIME-OPTIMIZATION.md` for offline checks.
 - **Workers:** `backend/worker.py` claims one leased job at a time and keeps
   rendering in a killable process group. Premium/free worker hosts are split in
   current deployments; do not assume every server renders. A child killed by a

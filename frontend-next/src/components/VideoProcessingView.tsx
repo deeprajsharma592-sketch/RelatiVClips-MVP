@@ -78,7 +78,7 @@ export default function VideoProcessingView({
     Math.max(2, Math.floor(simulatedRatio * TOTAL_CROSSES))
   );
 
-  const hasRemaining = typeof estimatedRemainingSeconds === "number" && estimatedRemainingSeconds > 0;
+  const hasRemaining = typeof estimatedRemainingSeconds === "number" && estimatedRemainingSeconds >= 0;
   const hasTotal = typeof estimatedTotalSeconds === "number" && estimatedTotalSeconds > 0;
   const estimate = hasRemaining ? estimatedRemainingSeconds : estimatedTotalSeconds;
   const clipLabel =
@@ -93,9 +93,9 @@ export default function VideoProcessingView({
           {clipsReady === 1 ? "First clip ready to preview" : `${clipsReady} clips ready to preview`}
         </p>
       )}
-      {(typeof estimate === "number" && estimate > 0) || onCancel || (canEditSettings && onEditSettings) ? (
+      {(typeof estimate === "number" && estimate >= 0) || onCancel || (canEditSettings && onEditSettings) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
-          {typeof estimate === "number" && estimate > 0 ? (
+          {typeof estimate === "number" && estimate >= 0 ? (
             <div
               data-testid="processing-time-estimate"
               className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#2546D8] tabular-nums"
@@ -103,8 +103,9 @@ export default function VideoProcessingView({
               <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
                 <Clock className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
                 <span>
-                  Est. {formatEstimatedDuration(estimate)}
-                  {hasRemaining && " left"}
+                  {estimate === 0 ? "Taking longer than estimated" : (
+                    <>Est. {formatEstimatedDuration(estimate)}{hasRemaining && " left"}</>
+                  )}
                 </span>
               </span>
               <span className="text-xs font-medium sm:text-sm">

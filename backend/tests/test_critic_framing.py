@@ -180,3 +180,21 @@ def test_fit_mode_necessary_group_or_overlapping_pair_blur_passes_deterministic_
         "layout_decision": {"mode": "fit", "reason": "group, overlapping_pair"},
     }
     assert deterministic_qa({"framing_qa": qa}) is None
+
+
+def test_review_group_fit_needs_containment_and_no_clipping():
+    qa = dict(status="review", layout_decision={"mode": "fit"}, faces_detected=11,
+              fallback_pct=100, face_inside_crop_pct=100, face_clipped_pct=0,
+              M10_unnecessary_fallback_pct=21.55)
+    assert deterministic_qa({"framing_qa": qa}) is None
+    for change in (dict(face_clipped_pct=10), dict(face_inside_crop_pct=40),
+                   dict(twin_panel_detected=True), dict(M10_unnecessary_fallback_pct=45)):
+        assert deterministic_qa({"framing_qa": {**qa, **change}}) is not None
+
+
+def test_percentage_drift_does_not_repeat_identical_correction():
+    reports = iter([80, 75])
+    result = run_critic_loop("src", {"start": 0, "end": 40}, 1, "v", "t",
+        render_fn=lambda **kw: {"framing_qa": {"faces_detected": 2, "fallback_pct": next(reports)}},
+        integrity_fn=lambda _: OK_RENDER, enabled=False, max_loops=2)
+    assert result["qa_warnings"]
