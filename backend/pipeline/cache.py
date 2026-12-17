@@ -376,4 +376,7 @@ def audio_transcript_path(url, audio_path, role):
             digest = hashlib.file_digest(audio, "sha256").hexdigest()
     except OSError:
         return None
-    return range_transcript_path(f"full|{url}|{digest}", (0, 0), role)
+    from .source_window import youtube_id
+    # A share/tracking parameter must not trigger another paid transcription.
+    # The byte digest and pool are still required even for matching video IDs.
+    return range_transcript_path(f"full|{youtube_id(url) or url}|{digest}", (0, 0), role)

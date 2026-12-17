@@ -146,7 +146,7 @@ def _private_audio_url(path: Path, size: int, ttl: int) -> Iterator[str]:
     try:
         try:
             with httpx.Client(timeout=120) as client:
-                response = client.put(url, content=clip_storage._iter_file_chunks(path), headers=headers)
+                response = clip_storage.put_worker_file(client, url, headers, path)
             if not 200 <= response.status_code < 300:
                 raise RuntimeError("R2 upload failed")
             signed_url = clip_storage.presign_r2_get_url(key, expires_in=ttl)

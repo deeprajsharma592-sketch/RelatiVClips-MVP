@@ -348,3 +348,10 @@ existing resource guards. The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS
 See docs/WAIT-TIME-OPTIMIZATION.md and docs/JARVIS-RENDER.md.
 
 The live homepage uses HeroStudio. Keep its shared LaunchBadge and the two alternate heroes linked to /blog/relativ-2-0-launch during Open Beta.
+
+## Premium transfer checks
+
+Azure premium workers may prefer a measured R2 DNS answer through
+`R2_UPLOAD_PREFERRED_IPV4`. See docs/WAIT-TIME-OPTIMIZATION.md for verification
+and rollback. An LOQ SSH render can overlap a download while retaining the
+shared GPU lock and host resource checks. Queue overflow still defers.

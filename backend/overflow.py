@@ -25,7 +25,7 @@ def slot_lock():
     return lock
 
 
-def resources_ok(proc=Path("/proc")):
+def resources_ok(proc=Path("/proc"), *, render_only=False):
     """Fail closed on missing metrics. Reserve one core and 1 GiB for downloads."""
     try:
         memory = next(int(line.split()[1]) for line in (proc / "meminfo").read_text().splitlines()
@@ -35,6 +35,10 @@ def resources_ok(proc=Path("/proc")):
         load = os.getloadavg()[0]
         if memory < (required + 1024) * 1024 or not 0 <= load <= min(cores * .75, cores - 2):
             return False
+        # A render consumes an already downloaded segment. A simultaneous
+        # bridge stream should block a new download job, not this GPU handoff.
+        if render_only:
+            return True
         for table in ("tcp", "tcp6"):
             path = proc / "net" / table
             if table == "tcp6" and not path.exists():

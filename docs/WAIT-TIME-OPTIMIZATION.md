@@ -115,3 +115,23 @@ An unavailable director falls back to checked transcript candidates.
 Set OVERFLOW_PREMIUM_DELAY_SECONDS=0 only on a healthy LOQ with aligned
 WhisperX, private R2 and the residential downloader available. Keep only one
 overflow launcher under user systemd. Restore 60 for delayed claims.
+
+## December 17 · Premium transfer delays
+
+Check both the RunPod staging PUT and the Vault PUT. Slow, continuous writes
+can exceed the HTTP inactivity timeout by many minutes. On Azure, set
+`R2_UPLOAD_PREFERRED_IPV4` only after comparing temporary private PUTs to
+the current R2 DNS answers. Files of at least 1 MiB use the preferred address
+when DNS still returns it. Keep the original signed Host, TLS verification
+and SNI. A slow first upload (below 256 KiB/s after ten seconds), network
+error or transient response permits one replay to a different DNS answer.
+Only the identical signed object is retried. Disable by clearing the setting
+and recreating the premium workers with the Jarvis overlay and current scale.
+Verify object size and delete the private test object after any probe.
+
+Full audio transcription reuse still requires identical SHA-256, pool and
+hourly TTL. YouTube tracking parameters no longer split a video’s cache.
+Only the forced SSH renderer can overlap a bridge connection. Keep the
+exclusive LOQ slot, free VRAM, utilization, load and memory checks. Queue
+overflow still defers during downloads. Deploy backend/overflow.py before
+backend/loq_gpu.py on LOQ. Each SSH request starts a fresh process.

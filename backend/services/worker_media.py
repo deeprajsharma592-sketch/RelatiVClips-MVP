@@ -59,7 +59,7 @@ def _put(client: httpx.Client, cfg: dict, key: str, path: Path, digest: str, siz
         "image/jpeg" if path.suffix == ".jpg"
         else storage._VIDEO_CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
     )
-    response = client.put(url, headers=headers, content=storage._iter_file_chunks(path))
+    response = storage.put_worker_file(client, url, headers, path)
     if not response.is_success:
         raise RuntimeError("R2 media upload failed")
 
