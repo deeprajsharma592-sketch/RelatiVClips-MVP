@@ -48,6 +48,25 @@ def unassessed_reserves(candidates, assessed_indices, exclude_ranges=()):
     return reserves
 
 
+def selection_top_up(selected, assessed_picks, candidates, target):
+    """Reserve picks that can fill an explicit clip request after validation.
+
+    ``selected`` is what already passed the deterministic checks, so the top-up
+    is keyed on the real outcome instead of the director's chosen flags (the
+    V2 clip schema carries none). Candidates the director scored and ranges
+    already covered are excluded; returned picks keep their real indices.
+    """
+    if target <= 0 or len(selected) >= target:
+        return []
+    assessed = {int(p.get("moment_index", 0)) for p in assessed_picks if p.get("moment_index")}
+    covered = [
+        (float(p.get("start", 0)), float(p.get("end", 0)))
+        for p in list(assessed_picks) + list(selected)
+        if float(p.get("end", 0)) > float(p.get("start", 0))
+    ]
+    return unassessed_reserves(candidates, assessed, exclude_ranges=covered)
+
+
 def _eligible(pick, *, min_reserve_score: float = MIN_RESERVE_SCORE):
     if pick.get("chosen") is False:
         # Legacy responses may have no calibrated score.

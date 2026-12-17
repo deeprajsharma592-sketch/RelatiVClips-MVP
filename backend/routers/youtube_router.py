@@ -1246,32 +1246,6 @@ def _run_moment_pipeline(
                     except (TypeError, ValueError):
                         pass
 
-            # A user who explicitly asked for N clips should receive N clips.
-            # When the director assessed fewer than N, top up from candidates
-            # it never scored. They enter as best-effort reserves and still
-            # pass boundary, length, overlap and check passes; nothing is
-            # invented and unassessed junk stays out.
-            if explicit_clip_request is not None:
-                chosen_total = sum(1 for p in ordered_picks if p.get("chosen") is not False)
-                if chosen_total < target_clip_count:
-                    from ..segmentation.recovery import unassessed_reserves
-                    assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
-                    covered = [
-                        (float(p.get("start", 0)), float(p.get("end", 0)))
-                        for p in ordered_picks
-                        if float(p.get("end", 0)) > float(p.get("start", 0))
-                    ]
-                    spare = unassessed_reserves(
-                        filtered_candidates, assessed, exclude_ranges=covered,
-                    )
-                    if spare:
-                        ordered_picks = ordered_picks + spare
-                        _bridge(
-                            "taste",
-                            f"Requested {explicit_clip_request} clips: added "
-                            f"{len(spare)} unassessed candidate(s) as best-effort reserves",
-                        )
-
             budget = None
             if (creative_options or {}).get("copyright_check") is True:
                 from ..pipeline.copyright_check import BUDGET
@@ -1280,6 +1254,28 @@ def _run_moment_pipeline(
                 ordered_picks, narrative_units, target=target_clip_count, window=active_window,
                 duration=dur_s, max_duration=budget, report=lambda msg: _bridge("taste", msg),
             )
+            # A user who explicitly asked for N clips should receive N clips.
+            # The director's chosen flags are unreliable across response
+            # formats (the V2 clip schema has none), so top up on the real
+            # outcome: if validation kept fewer than N, add candidates the
+            # director never scored and let the same boundary, length, overlap
+            # and check passes accept or reject them. Nothing is invented.
+            if explicit_clip_request is not None and len(picks) < target_clip_count:
+                from ..segmentation.recovery import selection_top_up
+                spare = selection_top_up(
+                    picks, ordered_picks, filtered_candidates, target_clip_count,
+                )
+                if spare:
+                    _bridge(
+                        "taste",
+                        f"Requested {explicit_clip_request} clips: validation kept "
+                        f"{len(picks)}; adding {len(spare)} best-effort reserve(s)",
+                    )
+                    picks = select_checked_stories(
+                        ordered_picks + spare, narrative_units, target=target_clip_count,
+                        window=active_window, duration=dur_s, max_duration=budget,
+                        report=lambda msg: _bridge("taste", msg),
+                    )
             if not picks and filtered_candidates:
                 # The director can reject every candidate for a valid transcript
                 # (short, non-English or gameplay sources). A zero-clip failure is
