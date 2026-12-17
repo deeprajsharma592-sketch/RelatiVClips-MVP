@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { MetadataRoute } from "next";
 
 export default function robots(): MetadataRoute.Robots {
@@ -44,6 +45,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow,
       },
     ],
-    sitemap: "https://relativclips.com/sitemap.xml",
+    sitemap: `${PUBLIC_ORIGIN}/sitemap.xml`,
   };
 }

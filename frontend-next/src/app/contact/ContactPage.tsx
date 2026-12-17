@@ -1,0 +1,354 @@
+"use client";
+
+import { useState, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  ArrowRight,
+  Mail,
+  AlertCircle,
+  Copy,
+  Check,
+  MapPin,
+} from "lucide-react";
+import {
+  supportDraft,
+  SUPPORT_EMAIL as VERIFIED_EMAIL,
+  SUPPORT_GMAIL_URL,
+} from "@/lib/supportContact";
+
+export default function ContactPage() {
+  const [email, setEmail] = useState("");
+  const [subject, setSubject] = useState(() => {
+    if (typeof window === "undefined") return "";
+    switch (new URLSearchParams(window.location.search).get("intent")) {
+      case "api": return "API & High-Volume Endpoint Inquiry";
+      case "enterprise": return "Agency & Enterprise Inquiry";
+      case "billing-support": return "Billing & Subscription Support";
+      case "clip-credits": return "Clip Credits Request";
+      default: return "";
+    }
+  });
+  const [message, setMessage] = useState("");
+  const [sent, setSent] = useState(false);
+  const [draftUrl, setDraftUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyEmail = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(VERIFIED_EMAIL);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback if clipboard permission is denied
+    }
+  }, []);
+
+  const handleSubmit = useCallback(
+    (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      setError(null);
+
+      const trimmedEmail = email.trim();
+      const trimmedSubject = subject.trim();
+      const trimmedMessage = message.trim();
+
+      if (!trimmedEmail || !trimmedSubject || !trimmedMessage) {
+        setError("All fields are required. Please fill in your email, subject, and message.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        setError("Please enter a valid email address.");
+        return;
+      }
+
+      const url = supportDraft({
+        email: trimmedEmail,
+        subject: trimmedSubject,
+        message: trimmedMessage,
+      });
+      setDraftUrl(url);
+      setSent(true);
+
+      // Open Gmail synchronously inside the submit gesture so the browser
+      // allows the window. If a blocker stops it, the ready state below still
+      // offers a direct link.
+      const popup = window.open(url, "_blank");
+      if (popup) popup.opener = null;
+    },
+    [email, subject, message]
+  );
+
+  const resetForm = () => {
+    setSent(false);
+    setDraftUrl(null);
+    setError(null);
+    setEmail("");
+    setSubject("");
+    setMessage("");
+  };
+
+  return (
+    <div className="relative min-h-[calc(100vh-80px)] bg-[#F6F3EC] text-[#141519] overflow-hidden selection:bg-[#2546D8]/20 selection:text-[#141519]">
+      {/* Background optical effects & subtle dot matrix */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(#CBD5E1_1px,transparent_1px)] dark:bg-[radial-gradient(#1A1F2C_1px,transparent_1px)] [background-size:24px_24px] opacity-40 dark:opacity-30" />
+
+      {/* Atmospheric ambient glows */}
+      <div className="pointer-events-none absolute top-12 right-0 w-[580px] h-[580px] bg-indigo-500/5 dark:bg-indigo-600/10 rounded-full blur-[150px]" />
+      <div className="pointer-events-none absolute top-36 left-0 w-[420px] h-[420px] bg-amber-500/[0.03] dark:bg-amber-500/[0.04] rounded-full blur-[140px]" />
+
+      {/* Main Container */}
+      <div className="relative z-10 max-w-6xl mx-auto px-6 py-14 sm:py-20 lg:py-24">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
+          {/* ============================================================ */}
+          {/* LEFT COLUMN — INFORMATION & EDITORIAL HERO                   */}
+          {/* ============================================================ */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:col-span-5 space-y-8"
+          >
+            {/* Editorial Headline */}
+            <div className="space-y-4">
+              <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-bold text-zinc-950 dark:text-white tracking-tight leading-[1.08] font-display">
+                Contact RelatiV
+              </h1>
+              <p className="text-base sm:text-lg text-zinc-600 dark:text-[#9CA3AF] leading-relaxed font-sans max-w-md">
+                Have a question about RelatiV, need help with your workspace, or want to discuss a custom pipeline or enterprise workflow? Send us a message.
+              </p>
+            </div>
+
+            {/* Structured Information Items */}
+            <div className="space-y-3.5 pt-2">
+              {/* Email Card with Quick Copy */}
+              <div className="group relative rounded-2xl bg-white dark:bg-[#0B0D12] border border-black/[0.08] dark:border-white/[0.07] p-4 sm:p-5 shadow-sm dark:shadow-none transition-all hover:border-black/20 dark:hover:border-white/20">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-white/[0.05] border border-indigo-100 dark:border-white/[0.08] flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-zinc-500 dark:text-white/50 block">
+                        Support email
+                      </span>
+                      <a
+                        href={SUPPORT_GMAIL_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Compose in Gmail"
+                        className="text-sm sm:text-base font-medium text-zinc-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-300 transition-colors font-sans"
+                      >
+                        {VERIFIED_EMAIL}
+                      </a>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyEmail}
+                    title="Copy email to clipboard"
+                    className="p-2 rounded-lg bg-zinc-100 dark:bg-white/[0.04] border border-black/[0.06] dark:border-white/[0.08] text-zinc-600 dark:text-white/60 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-200 dark:hover:bg-white/[0.08] transition-all cursor-pointer"
+                  >
+                    {copied ? (
+                      <Check className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* Engineering Base / Origin */}
+              <div className="rounded-2xl bg-white dark:bg-[#0B0D12] border border-black/[0.08] dark:border-white/[0.07] p-4 sm:p-5 shadow-sm dark:shadow-none">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-white/[0.05] border border-black/[0.06] dark:border-white/[0.08] flex items-center justify-center text-zinc-700 dark:text-white/60">
+                    <MapPin className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-sans font-medium uppercase tracking-wider text-zinc-500 dark:text-white/50 block">
+                      Headquarters
+                    </span>
+                    <p className="text-sm font-medium text-zinc-900 dark:text-white font-sans">
+                      Built in Bengaluru
+                    </p>
+                    <p className="text-xs text-zinc-500 dark:text-[#9CA3AF] mt-0.5 font-sans">
+                      Engineering AI clipping infrastructure for creators worldwide.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </motion.div>
+
+          {/* ============================================================ */}
+          {/* RIGHT COLUMN — ELEVATED CONTACT FORM CONTAINER               */}
+          {/* ============================================================ */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            className="lg:col-span-7"
+          >
+            <div className="relative rounded-3xl bg-white dark:bg-[#0B0D12] border border-black/[0.08] dark:border-white/[0.08] p-7 sm:p-10 shadow-xl dark:shadow-[0_0_60px_rgba(99,102,241,0.08)] backdrop-blur-xl overflow-hidden">
+              {/* Soft illuminated internal top highlight */}
+              <div className="pointer-events-none absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-black/10 dark:via-white/20 to-transparent" />
+              <div className="pointer-events-none absolute -top-24 -right-24 w-52 h-52 bg-indigo-500/10 rounded-full blur-3xl" />
+
+              <div className="relative z-10">
+                {/* Form Heading */}
+                <div className="mb-7 pb-5 border-b border-black/[0.06] dark:border-white/[0.06]">
+                  <h2 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-white tracking-tight font-sans">
+                    Send a message
+                  </h2>
+                  <p className="text-sm text-zinc-500 dark:text-[#9CA3AF] mt-1 font-sans">
+                    Fill out the fields below and we’ll open a pre-written email in Gmail for you to send.
+                  </p>
+                </div>
+
+                {/* Status Banners */}
+                <AnimatePresence mode="wait">
+                  {sent ? (
+                    <motion.div
+                      key="draft-state"
+                      initial={{ opacity: 0, scale: 0.95 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.95 }}
+                      className="py-10 text-center space-y-4"
+                    >
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-200 dark:border-indigo-400/30 text-indigo-600 dark:text-indigo-400 mx-auto flex items-center justify-center shadow-[0_0_30px_rgba(99,102,241,0.15)]">
+                        <Mail className="w-7 h-7" />
+                      </div>
+                      <h3 className="text-xl font-bold text-zinc-900 dark:text-white font-sans">
+                        Gmail draft ready
+                      </h3>
+                      <p className="text-sm text-zinc-600 dark:text-[#9CA3AF] max-w-md mx-auto leading-relaxed">
+                        Your message to{" "}
+                        <span className="font-medium text-zinc-900 dark:text-white">{VERIFIED_EMAIL}</span>{" "}
+                        is prefilled in Gmail. Press <strong>Send</strong> there and we’ll get back to you.
+                      </p>
+                      <div className="pt-4 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                        <a
+                          href={draftUrl ?? SUPPORT_GMAIL_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#141519] px-6 py-2.5 text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8]"
+                        >
+                          <Mail className="w-4 h-4" />
+                          Open Gmail
+                        </a>
+                        <button
+                          type="button"
+                          onClick={resetForm}
+                          className="px-6 py-2.5 rounded-full bg-zinc-100 dark:bg-white/[0.06] border border-black/[0.1] dark:border-white/[0.1] text-sm text-zinc-900 dark:text-white hover:bg-zinc-200 dark:hover:bg-white/[0.12] transition-colors cursor-pointer"
+                        >
+                          Write another message
+                        </button>
+                      </div>
+                      <p className="text-xs text-zinc-500 dark:text-[#9CA3AF]">
+                        Nothing is sent until you press Send in Gmail.
+                      </p>
+                    </motion.div>
+                  ) : (
+                    <motion.form
+                      key="form-state"
+                      onSubmit={handleSubmit}
+                      className="space-y-5"
+                      noValidate
+                    >
+                      {/* Error Banner */}
+                      {error && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-500/30 flex items-start gap-3"
+                          role="alert"
+                        >
+                          <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                          <div className="text-sm text-red-800 dark:text-red-200 leading-relaxed">
+                            {error}
+                          </div>
+                        </motion.div>
+                      )}
+
+                      {/* Field: Email */}
+                      <div>
+                        <label
+                          htmlFor="contact-email"
+                          className="block text-sm font-medium text-zinc-800 dark:text-zinc-200 mb-2 font-sans"
+                        >
+                          Email address <span className="text-indigo-600 dark:text-indigo-400">*</span>
+                        </label>
+                        <input
+                          id="contact-email"
+                          maxLength={200}
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="you@example.com"
+                          autoComplete="email"
+                          className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
+                        />
+                      </div>
+
+                      {/* Field: Subject */}
+                      <div>
+                        <label
+                          htmlFor="contact-subject"
+                          className="block text-sm font-medium text-zinc-800 dark:text-zinc-200 mb-2 font-sans"
+                        >
+                          Subject <span className="text-indigo-600 dark:text-indigo-400">*</span>
+                        </label>
+                        <input
+                          id="contact-subject"
+                          maxLength={200}
+                          type="text"
+                          value={subject}
+                          onChange={(e) => setSubject(e.target.value)}
+                          placeholder="What would you like to discuss?"
+                          className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
+                        />
+                      </div>
+
+                      {/* Field: Message */}
+                      <div>
+                        <label
+                          htmlFor="contact-message"
+                          className="block text-sm font-medium text-zinc-800 dark:text-zinc-200 mb-2 font-sans"
+                        >
+                          Message <span className="text-indigo-600 dark:text-indigo-400">*</span>
+                        </label>
+                        <textarea
+                          id="contact-message"
+                          maxLength={4000}
+                          rows={5}
+                          value={message}
+                          onChange={(e) => setMessage(e.target.value)}
+                          placeholder="Tell us a little about your question or project..."
+                          className="w-full bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 py-3.5 text-sm text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all resize-none disabled:opacity-50"
+                        />
+                      </div>
+
+                      {/* Primary Submit CTA */}
+                      <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <button
+                          type="submit"
+                          className="w-full sm:w-auto px-8 py-3.5 bg-[#141519] text-[#FAF8F3] font-semibold rounded-full hover:bg-[#2546D8] transition-all flex items-center justify-center gap-2 text-sm shadow-md active:scale-[0.98] cursor-pointer"
+                        >
+                          <span>Send message</span>
+                          <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                        </button>
+                        <p className="text-xs text-zinc-500 dark:text-[#9CA3AF]">
+                          Opens Gmail with your message prefilled. Nothing sends until you press Send there.
+                        </p>
+                      </div>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      </div>
+    </div>
+  );
+}

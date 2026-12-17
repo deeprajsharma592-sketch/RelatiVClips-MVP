@@ -98,6 +98,7 @@ npx tsc --noEmit
 npx eslint src
 npx vitest run
 npm run build
+node scripts/check-indexing.mjs
 
 # Backend
 backend/.venv/bin/python -m pytest backend/tests -q
@@ -147,6 +148,9 @@ Notes:
   link targets `/dashboard` and the footer targets the hero input `#clip-source`.
   The motto, “Clip Now” and “Thanks for scrolling” use Geist alongside animated ink.
   Keep reduced motion support.
+- **Search indexing:** Use `PUBLIC_ORIGIN` (https://www.relativclips.com) for public
+  SEO metadata and sitemap URLs. Only list indexable, self-canonical pages that return
+  200 directly. Keep redirect aliases such as `/changelog` out of the sitemap.
 - **Editorial:** The Blog, article routes and sitemap use `frontend-next/src/app/blog/data.tsx`.
   Use 16:9 WebP covers in `frontend-next/public/blog/` for cards and social previews.
   Keep published covers, modification dates and `public/llms.txt` in sync. About uses
