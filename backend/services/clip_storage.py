@@ -16,6 +16,8 @@ import hmac
 import logging
 import os
 import re
+import socket
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
@@ -264,6 +266,50 @@ def _iter_file_chunks(path: Path) -> Iterable[bytes]:
     with open(path, "rb") as fh:
         while chunk := fh.read(_UPLOAD_CHUNK_BYTES):
             yield chunk
+
+
+def put_worker_file(client, url, headers, path):
+    """Replay a slow signed PUT once, never a provider submission or a credit operation."""
+    preferred = os.getenv("R2_UPLOAD_PREFERRED_IPV4", "").strip()
+    target = httpx.URL(url)
+    host = target.host
+    if (not preferred or target.scheme != "https" or not host.endswith(".r2.cloudflarestorage.com")
+            or path.stat().st_size < 1024 * 1024):
+        return client.put(url, headers=headers, content=_iter_file_chunks(path))
+    try:
+        addresses = list(dict.fromkeys(socket.gethostbyname_ex(host)[2]))
+    except OSError:
+        addresses = []
+    if not addresses:
+        return client.put(url, headers=headers, content=_iter_file_chunks(path))
+    addresses.sort(key=lambda address: address != preferred)
+    for index, address in enumerate(addresses[:2]):
+        retryable = index == 0 and len(addresses) > 1
+        started = time.monotonic()
+
+        def chunks():
+            sent = 0
+            for chunk in _iter_file_chunks(path):
+                elapsed = time.monotonic() - started
+                if retryable and elapsed > 10 and sent < elapsed * 256 * 1024:
+                    raise httpx.WriteTimeout("Slow R2 upload")
+                yield chunk
+                sent += len(chunk)
+
+        try:
+            # SigV4 signs the original Host. Keep TLS SNI and certificate
+            # validation on that same name even when choosing a DNS answer.
+            response = client.put(
+                target.copy_with(host=address), headers=headers, content=chunks(),
+                extensions={"sni_hostname": host},
+                timeout=httpx.Timeout(30, connect=5, write=12) if retryable else 120,
+            )
+            if not retryable or response.status_code not in (408, 429, 500, 502, 503, 504):
+                return response
+        except httpx.TransportError:
+            if not retryable:
+                raise
+        logger.warning("Retrying worker upload on another R2 address")
 
 
 def _r2_max_bytes() -> int:

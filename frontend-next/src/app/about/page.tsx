@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -7,7 +8,7 @@ import styles from "../editorial.module.css";
 
 const title = "About RelatiV | AI Video Clipping for Creators";
 const description = "RelatiV turns podcasts, streams and long videos into vertical clips. See how creator preferences guide AI selection, review sample edits and explore publishing options.";
-const url = "https://relativclips.com/about";
+const url = `${PUBLIC_ORIGIN}/about`;
 const demo = getDemoSource("4IOAbfXuv9s");
 const images = [demo?.thumb ?? "/og-image.png"];
 
@@ -43,13 +44,13 @@ export default function AboutPage() {
     "@type": "AboutPage",
     name: "About RelatiV",
     url, description,
-    mainEntity: { "@id": "https://relativclips.com/#organization" },
+    mainEntity: { "@id": `${PUBLIC_ORIGIN}/#organization` },
     about: {
       "@type": "SoftwareApplication",
       name: "RelatiV",
       applicationCategory: "MultimediaApplication",
       operatingSystem: "Web",
-      url: "https://relativclips.com/",
+      url: `${PUBLIC_ORIGIN}/`,
       description,
       featureList: ["Personalized clip selection", "Automatic captions", "Vertical reframing", "Post scheduling"],
     },

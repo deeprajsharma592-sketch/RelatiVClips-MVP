@@ -98,6 +98,7 @@ npx tsc --noEmit
 npx eslint src
 npx vitest run
 npm run build
+node scripts/check-indexing.mjs
 
 # Backend
 backend/.venv/bin/python -m pytest backend/tests -q
@@ -147,6 +148,9 @@ Notes:
   link targets `/dashboard` and the footer targets the hero input `#clip-source`.
   The motto, “Clip Now” and “Thanks for scrolling” use Geist alongside animated ink.
   Keep reduced motion support.
+- **Search indexing:** Use `PUBLIC_ORIGIN` (https://www.relativclips.com) for public
+  SEO metadata and sitemap URLs. Only list indexable, self-canonical pages that return
+  200 directly. Keep redirect aliases such as `/changelog` out of the sitemap.
 - **Editorial:** The Blog, article routes and sitemap use `frontend-next/src/app/blog/data.tsx`.
   Use 16:9 WebP covers in `frontend-next/public/blog/` for cards and social previews.
   Keep published covers, modification dates and `public/llms.txt` in sync. About uses
@@ -233,20 +237,31 @@ Notes:
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.
-- **JarvisLabs Economy:** The Azure premium YouTube pilot runs until 19 December
-  2026 at 08:00 UTC or earlier budget exhaustion. Use the Jarvis overlay for
-  worker updates and preserve the retirement timer. When JarvisLabs L4 has no
+- **JarvisLabs Economy:** The December 19 retirement timer is disabled. Keep the
+  cumulative budget and January 1, 2027 00:00 IST safety cutoff in place.
+  Use the Jarvis overlay for worker updates. When JarvisLabs L4 has no
   capacity or is exhausted and `JL_FALLBACK_RENDER_HOST` is set, Azure
   premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
   to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
-  for the ₹250 pilot, 45-second pause, fallback and rollback instructions.
+  for the ₹2,000 cumulative pilot, ₹100 reserve, adaptive 90–300 second launch pause, fallback and rollback instructions.
+- **Framing retries:** The critic and layout policy share the conversation eligibility
+  check. Use the proportion of the whole clip with unnecessary blur when evaluating
+  otherwise safe portraits. Keep frame sync, containment and duplicate checks active.
+  Deploy `framing/layout_policy.py` and `backend/pipeline/critic.py` together.
+- **Processing reliability:** Keep caption localization and sync on both worker pools.
+  Retry incomplete translations once with numbered phrases. Omit failed translations
+  from partial deliveries. Track ETA deadlines per job and stage in both processing views.
+  See `docs/WAIT-TIME-OPTIMIZATION.md` for offline checks.
 - **Workers:** `backend/worker.py` claims one leased job at a time and keeps
   rendering in a killable process group. Premium/free worker hosts are split in
   current deployments; do not assume every server renders. A child killed by a
   signal is requeued once (up to `MAX_ATTEMPTS`) instead of failing the customer.
 - **LOQ GPU pool:** two opt-in switches share one LOQ slot. `JL_POOL_LOQ=1` on the
-  Azure premium worker offers even-ranked clips to the LOQ GPU over SSH; a busy
-  or slow LOQ is skipped immediately and the clip renders on JarvisLabs.
+  Azure premium worker offers even ranks and cold-start work to the LOQ GPU
+  over SSH. The Tailscale bridge keeps private SHA-256 addressed hard links to
+  prepared segments for up to ten minutes. Cache misses retry inline once.
+  Install the LOQ receiver before updating Azure senders. Short Premium sources
+  can warm L4 during selection (`JL_EARLY_WARMUP=0` disables early startup).
   `LOQ_GPU_OVERFLOW=1` lets the LOQ overflow worker render premium jobs with
   NVENC. Both use `~/.relativ-spare-gpu.lock` (shared with `scripts/render_loq.sh`)
   and require ≥5 GiB free GPU memory and <60% utilisation; otherwise they fail
@@ -349,7 +364,14 @@ Update this file whenever you change:
 LOQ serializes native renders after a libc10 crash. Keep progressive publication
 enabled. Healthy overflow may use OVERFLOW_PREMIUM_DELAY_SECONDS=0 with the
 existing resource guards. The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS
-(default 45, launch 300). Preserve the budget ledger and retirement timer.
+(default 45, launch 300). Preserve the budget ledger. Leave automatic retirement disabled.
 See docs/WAIT-TIME-OPTIMIZATION.md and docs/JARVIS-RENDER.md.
 
 The live homepage uses HeroStudio. Keep its shared LaunchBadge and the two alternate heroes linked to /blog/relativ-2-0-launch during Open Beta.
+
+## Premium transfer checks
+
+Azure premium workers may prefer a measured R2 DNS answer through
+`R2_UPLOAD_PREFERRED_IPV4`. See docs/WAIT-TIME-OPTIMIZATION.md for verification
+and rollback. An LOQ SSH render can overlap a download while retaining the
+shared GPU lock and host resource checks. Queue overflow still defers.

@@ -45,13 +45,13 @@ def render_batch(monkeypatch, tmp_path):
     monkeypatch.setattr(surgical, "surgical_download_video_youtube", lambda *a, **kw: [])
     monkeypatch.setattr("backend.captioning.proofread.proofread_clip_captions", lambda clip: 0)
 
-    def run(render, on_clip=None):
+    def run(render, on_clip=None, *, gpu_lease=None):
         monkeypatch.setattr(critic, "run_critic_loop", render)
         transcript = {"segments": [dict(start=p["start"], end=p["end"], text=p["snippet"]) for p in stories]}
         return youtube_router._run_moment_pipeline(
             "https://example.invalid", "backfill-fixture", [], [], "", {}, 240,
             lambda *a, **kw: None, {"transcript": transcript, "audio_path": str(media)},
-            target_clip_count=2, enable_editing=False, on_clip=on_clip,
+            target_clip_count=2, enable_editing=False, on_clip=on_clip, gpu_lease=gpu_lease,
             creative_options={"source_window": (5, 230)},
         )
     return run
@@ -195,3 +195,50 @@ def test_actual_critic_drops_clipped_group_then_backfills_second_slot(render_bat
     assert delivered == [(0, 10), (1, 120)]
     assert [c["file_path"] for c in batch["clips"]] == ["clip-1.mp4", "clip-3.mp4"]
     assert batch["backfill_count"] == 1
+
+
+@pytest.mark.parametrize("parallel", [1, 2, 3])
+@pytest.mark.parametrize("warm", [True, False])
+def test_prefetch_and_replacement_use_own_media_and_one_lease(
+    render_batch, monkeypatch, tmp_path, parallel, warm,
+):
+    from unittest.mock import Mock
+    from backend.services import jarvis_render
+    from backend.pipeline import cache, surgical
+
+    monkeypatch.setenv("PIPELINE_CLIP_PARALLELISM", str(parallel))
+    lease = Mock()
+    acquire = Mock(return_value=lease)
+    monkeypatch.setattr(jarvis_render, "eligible", lambda clip: True)
+    monkeypatch.setattr(jarvis_render, "acquire", acquire)
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: None)
+    monkeypatch.setattr(cache, "save_segment_cache", lambda *a: None)
+    fetched = []
+
+    def download(url, candidates, task_id, **kwargs):
+        candidate, = candidates
+        start = int(candidate["start"])
+        fetched.append(start)
+        path = tmp_path / f"segment-{start}.mp4"
+        path.write_text(str(start))
+        return [{"video_path": str(path), "source_start": start, "source_end": start + 35}]
+
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", download)
+    rendered = []
+
+    def render(clip, clip_index, video_path, **kwargs):
+        from pathlib import Path
+        rendered.append((int(clip["start"]), int(Path(video_path).read_text()), clip_index))
+        if clip_index > 2:
+            return {"file_path": f"out-{clip_index}.mp4"}
+
+    batch = render_batch(render, gpu_lease=lease if warm else None)
+    assert sorted(fetched) == [10, 60, 120, 180]
+    assert sorted(rendered) == [(10, 10, 1), (60, 60, 2), (120, 120, 3), (180, 180, 4)]
+    assert len(batch["clips"]) == batch["backfill_count"] == 2
+    if warm:
+        acquire.assert_not_called()
+        lease.close.assert_not_called()
+    else:
+        acquire.assert_called_once_with(through_publication=False)
+        lease.close.assert_called_once_with()

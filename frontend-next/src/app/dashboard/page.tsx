@@ -59,7 +59,7 @@ import {
 import { canRetryTaskStatus } from "@/lib/task-status";
 import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
-import { estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
+import { createJobDeadline, estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
 import {
   getStoredProjects,
   groupFolders,
@@ -223,7 +223,6 @@ function DashboardContent() {
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generationTotal, setGenerationTotal] = useState<number | null>(null);
   const [processingThumbnailUrl, setProcessingThumbnailUrl] = useState<string | null>(null);
-  const [estimatedRemainingSec, setEstimatedRemainingSec] = useState<number | null>(null);
   const [estimatedTotalSec, setEstimatedTotalSec] = useState<number | null>(null);
 
   useEffect(() => {
@@ -391,7 +390,6 @@ function DashboardContent() {
     if (initialThumb) setProcessingThumbnailUrl(initialThumb);
     setGenerationTotal(requestedCountForEstimate);
     setEstimatedTotalSec(initialEstimate);
-    setEstimatedRemainingSec(initialEstimate);
     if (initialYtId && (!existing || existing.title.includes(initialYtId))) {
       fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${initialYtId}`)
         .then((res) => (res.ok ? res.json() : null))
@@ -443,6 +441,7 @@ function DashboardContent() {
       if (taskIdParam !== tid) {
         router.replace(`/dashboard?taskId=${encodeURIComponent(tid)}`);
       }
+      const deadlineFor = createJobDeadline();
       let polling = false;
       const pollOnce = async () => {
         if (!isMounted || polling) return;
@@ -476,12 +475,8 @@ function DashboardContent() {
           if (typeof status.time_elapsed_seconds === "number" && status.time_elapsed_seconds >= 0) {
             setElapsedSec(status.time_elapsed_seconds);
           }
-          if (typeof status.time_estimate_seconds === "number" && status.time_estimate_seconds > 0) {
-            setEstimatedRemainingSec(status.time_estimate_seconds);
-          }
-          if (typeof status.time_estimate_total_seconds === "number" && status.time_estimate_total_seconds > 0) {
-            setEstimatedTotalSec(status.time_estimate_total_seconds);
-          }
+          const deadline = deadlineFor(status);
+          if (deadline != null) setEstimatedTotalSec(deadline);
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
             if (pollInterval) clearInterval(pollInterval);
@@ -966,7 +961,7 @@ function DashboardContent() {
                       null
                     }
                     progress={generationProgress}
-                    estimatedRemainingSeconds={estimatedRemainingSec}
+                    estimatedRemainingSeconds={estimatedTotalSec == null ? null : Math.max(0, estimatedTotalSec - elapsedSec)}
                     estimatedTotalSeconds={estimatedTotalSec}
                     elapsedSeconds={elapsedSec}
                     clipsRequested={generationTotal ?? (clipCountParam ? Number(clipCountParam) || 2 : null)}

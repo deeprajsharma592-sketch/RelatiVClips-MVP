@@ -55,3 +55,31 @@ export function formatWorstCaseDuration(seconds: number): string {
   if (seconds < 60) return "under 1 min";
   return `${Math.ceil(seconds / 60)} min`;
 }
+
+/** A deadline in job seconds. Repeated polls of a stalled stage cannot extend it. */
+export function createJobDeadline() {
+  let stage = "";
+  let deadline: number | null = null;
+  return (status: {
+    status: string;
+    step_number?: number | null;
+    time_elapsed_seconds?: number | null;
+    time_estimate_seconds?: number | null;
+    time_estimate_total_seconds?: number | null;
+  }) => {
+    const nextStage = `${status.status}/${status.step_number ?? 0}`;
+    const elapsed = status.time_elapsed_seconds;
+    const remaining = status.time_estimate_seconds;
+    const candidate = elapsed != null && elapsed >= 0 && remaining != null && remaining >= 0
+      ? elapsed + remaining
+      : status.time_estimate_total_seconds;
+    if (candidate == null || !Number.isFinite(candidate) || candidate < 0) return deadline;
+    deadline = stage === nextStage && deadline != null ? Math.min(deadline, candidate) : candidate;
+    stage = nextStage;
+    return deadline;
+  };
+}
+
+export function jobStartMillis(now: number, elapsedSeconds: number): number {
+  return now - Math.max(0, elapsedSeconds) * 1000;
+}

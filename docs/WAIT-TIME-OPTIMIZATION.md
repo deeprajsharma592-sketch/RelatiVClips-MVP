@@ -3,6 +3,59 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
+## December 17 parallel segment preparation and transport
+
+The verified source remains shared. The LOQ bridge slices with three libx264
+threads, veryfast CRF 18 and an output duration after input seek. Keep both
+bridge entry points identical. Run `python -m pytest backend/tests/test_loq_slice_parallel.py`
+for concurrent synthetic A/V checks. Batches larger than the render pool can
+prepare queued segments while the render threads are occupied.
+
+- `download` includes audio preparation and the overlapping video stage.
+  `segment_N` records each rank separately. The worker records audio/video
+  `bridge_wait` through response headers, `bridge_transfer` through disk write
+  and `audio_normalize` for local conversion. LOQ reports source, slice and
+  inclusive preparation milliseconds inside the header wait.
+- `loq_roundtrip` and `l4_roundtrip` include SSH and remote rendering.
+  The corresponding render and transport/setup metrics accumulate per call.
+  Transport/setup is elapsed time less remote render time, including process
+  startup and retries. Nested and parallel metrics must not be added together.
+- For GPU activation, cache limits and rollout order see `JARVIS-RENDER.md`.
+  Existing source verification, access checks, selected ranges and credit costs
+  are unchanged.
+
+## December 17 portrait rerender correction
+
+The critic uses the layout planner’s two distinct identities and 30% simultaneous
+visibility threshold before requesting a stack. Missing planner signals retain
+the existing fallback behavior. M10 measures unnecessary frames within fallback
+frames. Multiply it by the total fallback percentage and divide by 100 to get
+the affected percentage of the clip.
+
+For portrait review warnings and single-subject fallback failures above 40%,
+skip the blur correction only with passing frame sync, full containment, at
+most 5% clipping, M10 at most 10% and less than 5% affected clip time.
+Duplicate panels, decode failures and other independent defects still run
+through their own checks. Test with `python -m pytest backend/tests/test_critic_framing.py backend/tests/test_layout_policy.py`.
+Deploy the policy and critic together on both worker pools. No API change.
+
+## December 17 worker and processing UI changes
+
+- The critic compares requested corrections and cut boundaries across attempts.
+  Changing QA percentages alone cannot trigger another identical repair. Group
+  fit in review requires full containment, zero clipping and less than 25% unnecessary
+  fallback to qualify for the new exception. Duplicate panels still fail closed.
+- Keep localization, sync, proofreading and both orchestration paths aligned on
+  free and premium workers. The second translation call requests numbered phrases.
+  An invalid translation is omitted. If none succeed, the task fails.
+- The dashboard and process page count down against a deadline in job seconds.
+  The same stage cannot extend its deadline. A new stage can revise the estimate.
+  Resuming a job uses server elapsed time. These are estimates, not service guarantees.
+- Run `python -m pytest backend/tests/test_gpu_pool.py` in the backend environment
+  from the repository root. Four simultaneous simulated jobs contend for the real
+  file locks with mocked transfers. This checks admission and release only.
+  No production throughput or latency can be inferred from this test.
+
 ## Normal YouTube jobs · December 16 worker changes
 
 Deploy the updated rendering workers after active jobs drain. Include the remote
@@ -115,3 +168,23 @@ An unavailable director falls back to checked transcript candidates.
 Set OVERFLOW_PREMIUM_DELAY_SECONDS=0 only on a healthy LOQ with aligned
 WhisperX, private R2 and the residential downloader available. Keep only one
 overflow launcher under user systemd. Restore 60 for delayed claims.
+
+## December 17 · Premium transfer delays
+
+Check both the RunPod staging PUT and the Vault PUT. Slow, continuous writes
+can exceed the HTTP inactivity timeout by many minutes. On Azure, set
+`R2_UPLOAD_PREFERRED_IPV4` only after comparing temporary private PUTs to
+the current R2 DNS answers. Files of at least 1 MiB use the preferred address
+when DNS still returns it. Keep the original signed Host, TLS verification
+and SNI. A slow first upload (below 256 KiB/s after ten seconds), network
+error or transient response permits one replay to a different DNS answer.
+Only the identical signed object is retried. Disable by clearing the setting
+and recreating the premium workers with the Jarvis overlay and current scale.
+Verify object size and delete the private test object after any probe.
+
+Full audio transcription reuse still requires identical SHA-256, pool and
+hourly TTL. YouTube tracking parameters no longer split a video’s cache.
+Only the forced SSH renderer can overlap a bridge connection. Keep the
+exclusive LOQ slot, free VRAM, utilization, load and memory checks. Queue
+overflow still defers during downloads. Deploy backend/overflow.py before
+backend/loq_gpu.py on LOQ. Each SSH request starts a fresh process.

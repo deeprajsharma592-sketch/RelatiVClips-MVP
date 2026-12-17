@@ -160,3 +160,12 @@ def test_advisory_vision_reframe_after_integrity_and_qa_is_not_dropped():
         max_loops=2,
     )
     assert res2 is not None and len(renders) == 1
+
+
+def test_identical_advisory_edit_only_applied_once():
+    renders = iter(["first", "edited"])
+    result = run_critic_loop("src", dict(start=0, end=20), 1, "v", "t",
+        render_fn=lambda **kw: {"file_path": next(renders)},
+        critique_fn=lambda *_: CriticDecision("re_edit", score=60, re_edit_params={"refine_context": "tighten"}),
+        enabled=True, max_loops=2)
+    assert result["file_path"] == "edited"

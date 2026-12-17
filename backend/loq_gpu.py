@@ -22,20 +22,21 @@ def gpu_available():
 
 
 @contextmanager
-def spare_slot():
+def spare_slot(*, render_only=False):
     with (Path.home() / ".relativ-spare-gpu.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             yield None
             return
-        yield lock if resources_ok() and gpu_available() else None
+        available = resources_ok(render_only=True) if render_only else resources_ok()
+        yield lock if available and gpu_available() else None
 
 
 if __name__ == "__main__":
     from .services.jarvis_render import serve
 
-    with spare_slot() as slot:
+    with spare_slot(render_only=True) as slot:
         if slot is None:
             raise SystemExit(75)
         serve()

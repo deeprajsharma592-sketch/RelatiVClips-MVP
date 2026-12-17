@@ -183,6 +183,11 @@ def analyze_visual_context(
     )
 
 
+def conversation_possible(face_count: int, distinct_identities_count: int, coexistence_fraction: float) -> bool:
+    """The critic and planner must agree on whether a stack can be requested."""
+    return face_count >= 2 and distinct_identities_count >= 2 and coexistence_fraction >= 0.30
+
+
 def choose_layout(
     requested_mode: str,
     context_position: str,
@@ -201,7 +206,9 @@ def choose_layout(
     hint = _normalise_hint(content_hint)
     signal_dict = asdict(signals)
 
-    if requested == "conversation" and (signals.face_count < 2 or signals.distinct_identities_count < 2 or signals.coexistence_fraction < 0.30):
+    if requested == "conversation" and not conversation_possible(
+        signals.face_count, signals.distinct_identities_count, signals.coexistence_fraction
+    ):
         return LayoutDecision("portrait", position, "insufficient simultaneous distinct subjects", signal_dict)
     if requested in {"portrait", "context", "conversation", "fit"}:
         return LayoutDecision(requested, position, "explicit layout request", signal_dict)

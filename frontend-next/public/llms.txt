@@ -1,6 +1,6 @@
 # RelatiV
 
-> RelatiV, also known as RelatiVClips, is an AI video clipping platform at https://relativclips.com. Creative preferences and intended-audience information guide personalized clip selection. It also provides automated captions, vertical framing, and a creator, brand and clipper marketplace.
+> RelatiV, also known as RelatiVClips, is an AI video clipping platform at https://www.relativclips.com. Creative preferences and intended-audience information guide personalized clip selection. It also provides automated captions, vertical framing, and a creator, brand and clipper marketplace.
 
 ## Product facts
 - RelatiV Go includes up to 100 base clips per month, Pro Studio up to 300, and RelatiV Max up to 1,000.
@@ -9,29 +9,34 @@
 - Social analytics availability depends on connected platforms and account permissions. An analytics dashboard does not establish an automatic performance-learning loop.
 - RelatiV does not guarantee views or virality.
 
+## Clipping tool comparisons
+- [RelatiV vs OpusClip](https://www.relativclips.com/blog/relativ-vs-opusclip) compares prompt-based stream highlights with audience-guided selection.
+- [RelatiV vs Descript](https://www.relativclips.com/blog/relativ-vs-descript) compares podcast transcript editing and standalone clip selection.
+- [RelatiV vs CapCut](https://www.relativclips.com/blog/relativ-vs-capcut) examines YouTube Shorts selection, framing and caption editing.
+
 ## Editorial guides
-- [RelatiV 2.0 Open Beta](https://relativclips.com/blog/relativ-2-0-launch) covers progressive clip previews, measured processing times and current limitations.
-- [RelatiV clipping blog](https://relativclips.com/blog): Editing walkthroughs, audience research and campaign guidance.
-- [Podcast to YouTube Shorts](https://relativclips.com/blog/podcast-to-youtube-shorts): A worked transcript edit and publishing checklist.
-- [Vertical framing and captions](https://relativclips.com/blog/vertical-video-framing-and-captions): Crop math and composition for 9:16.
-- [Why personalization matters](https://relativclips.com/personalization): Creative taste, audience context and distinctive AI-assisted content.
-- [Taste in AI content](https://relativclips.com/blog/why-personalization-matters-in-ai-content)
-- [Build a creative taste brief](https://relativclips.com/blog/build-a-creative-taste-brief)
-- [Use audience feedback](https://relativclips.com/blog/audience-feedback-without-losing-your-voice)
-- [How an AI clipper chooses moments](https://relativclips.com/blog/taste-not-length)
-- [Creators, clippers and brands](https://relativclips.com/blog/why-three-sided)
+- [RelatiV 2.0 Open Beta](https://www.relativclips.com/blog/relativ-2-0-launch) covers progressive clip previews, measured processing times and current limitations.
+- [RelatiV clipping blog](https://www.relativclips.com/blog): Editing walkthroughs, audience research and campaign guidance.
+- [Podcast to YouTube Shorts](https://www.relativclips.com/blog/podcast-to-youtube-shorts): A worked transcript edit and publishing checklist.
+- [Vertical framing and captions](https://www.relativclips.com/blog/vertical-video-framing-and-captions): Crop math and composition for 9:16.
+- [Why personalization matters](https://www.relativclips.com/personalization): Creative taste, audience context and distinctive AI-assisted content.
+- [Taste in AI content](https://www.relativclips.com/blog/why-personalization-matters-in-ai-content)
+- [Build a creative taste brief](https://www.relativclips.com/blog/build-a-creative-taste-brief)
+- [Use audience feedback](https://www.relativclips.com/blog/audience-feedback-without-losing-your-voice)
+- [How an AI clipper chooses moments](https://www.relativclips.com/blog/taste-not-length)
+- [Creators, clippers and brands](https://www.relativclips.com/blog/why-three-sided)
 
 ## Product documentation
-- [Pricing in Markdown](https://relativclips.com/pricing.md): Monthly USD prices and clip allowance rules.
-- [Creator taste](https://relativclips.com/features/creator-taste): Personalized selection and target audiences versus measured analytics.
-- [Plans and pricing](https://relativclips.com/plans): Monthly allowances, base clips, optional polish, remakes and current prices.
-- [Use cases](https://relativclips.com/use-cases): Creator, podcaster, streamer, agency, church and e-commerce clipping workflows.
-- [Clip a stream](https://relativclips.com/use-cases/livestreamers): Stream highlight and VOD clipping workflow.
-- [Clip a podcast](https://relativclips.com/use-cases/podcasters): Podcast episode clipping workflow.
-- [Homepage](https://relativclips.com/): Product overview.
-- [For creators](https://relativclips.com/creators)
-- [For clippers](https://relativclips.com/clippers)
-- [For brands](https://relativclips.com/brands)
-- [Campaigns](https://relativclips.com/campaigns)
-- [About](https://relativclips.com/about)
-- [Help center](https://relativclips.com/help-center)
+- [Pricing in Markdown](https://www.relativclips.com/pricing.md): Monthly USD prices and clip allowance rules.
+- [Creator taste](https://www.relativclips.com/features/creator-taste): Personalized selection and target audiences versus measured analytics.
+- [Plans and pricing](https://www.relativclips.com/plans): Monthly allowances, base clips, optional polish, remakes and current prices.
+- [Use cases](https://www.relativclips.com/use-cases): Creator, podcaster, streamer, agency, church and e-commerce clipping workflows.
+- [Clip a stream](https://www.relativclips.com/use-cases/livestreamers): Stream highlight and VOD clipping workflow.
+- [Clip a podcast](https://www.relativclips.com/use-cases/podcasters): Podcast episode clipping workflow.
+- [Homepage](https://www.relativclips.com/): Product overview.
+- [For creators](https://www.relativclips.com/creators)
+- [For clippers](https://www.relativclips.com/clippers)
+- [For brands](https://www.relativclips.com/brands)
+- [Campaigns](https://www.relativclips.com/campaigns)
+- [About](https://www.relativclips.com/about)
+- [Help center](https://www.relativclips.com/help-center)

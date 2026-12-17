@@ -12,7 +12,7 @@ export function GET() {
 
 ${PLAN_FAQS.map(({ q, a }) => `## ${q}\n\n${a}`).join("\n\n")}
 
-See [plans and billing options](https://relativclips.com/plans) for current offers.
+See [plans and billing options](https://www.relativclips.com/plans) for current offers.
 `;
   return new Response(pricing, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
 }

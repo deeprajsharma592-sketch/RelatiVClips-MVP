@@ -36,7 +36,7 @@ def choose_layout(groups: list[dict], subject_track: list[dict] | None, preset: 
     track = subject_track or []
     order = list(SLOTS)
     if preset in {"stack", "conversation"}:
-        order = ["divider", "low", "mid_low", "left_low", "right_low", "left_high", "right_high", "high", "mid"]
+        order = ["low", "mid_low", "left_low", "right_low", "high", "left_high", "right_high", "divider", "mid"]
     if preset == "hookcard":
         order = ["high", "left_high", "right_high", "low", "mid_low", "mid"]
     previous = None

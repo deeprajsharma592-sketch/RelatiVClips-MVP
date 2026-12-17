@@ -24,7 +24,7 @@ def _unavailable_or_stale(root: Path) -> bool:
     return False
 
 
-def acquire():
+def acquire(*, through_publication=True):
     """Opt in only on a worker sharing the controller's local filesystem."""
     if os.getenv("JL_RENDER_ENABLED") != "1":
         return None
@@ -36,7 +36,7 @@ def acquire():
             return None
         lease = (root / "jobs").open("a")
         fcntl.flock(lease, fcntl.LOCK_SH)
-        if os.getenv("RELATIV_JOB_DIR"):
+        if through_publication and os.getenv("RELATIV_JOB_DIR"):
             # One subprocess per durable job. Keep the lock through async R2
             # publication, even if the batch times out while threads drain.
             import atexit
@@ -45,6 +45,24 @@ def acquire():
     except (OSError, KeyError, ImportError):
         log.warning("Economy controller unavailable, using local renderer")
         return None
+
+
+def with_warmup(pipeline, **kwargs):
+    """Overlap a cold L4 resume with scouting on short Premium batches."""
+    options = kwargs.get("creative_options") or {}
+    lease = None
+    # Long selections already overlap the resume with segment preparation.
+    if (os.getenv("PIPELINE_ROLE") == "premium" and not options.get("library_media")
+            and 0 < float(kwargs.get("video_duration_s") or 0) <= 600
+            and os.getenv("JL_EARLY_WARMUP", "1") == "1"):
+        lease = acquire(through_publication=False)
+    try:
+        if lease is not None:
+            kwargs["gpu_lease"] = lease
+        return pipeline(**kwargs)
+    finally:
+        if lease is not None:
+            lease.close()
 
 
 def eligible(clip):
@@ -113,8 +131,13 @@ def _fallback_slot(*, opportunistic=False):
 
 
 def _remote(lease, **kwargs):
-    with _slot(Path(lease.name).parent):
-        return _transfer(**kwargs)
+    # A batch timeout may leave a thread draining. Keep only real GPU
+    # operations protected once the orchestrator releases its warm-up lock.
+    import fcntl
+    with Path(lease.name).open("a") as active:
+        fcntl.flock(active, fcntl.LOCK_SH)
+        with _slot(Path(lease.name).parent):
+            return _transfer(**kwargs)
 
 
 def _fallback_remote(ssh_host: str, *, opportunistic=False, **kwargs):
@@ -128,19 +151,39 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
     if progress_callback:
         progress_callback("Rendering on LOQ GPU" if is_fallback else "Rendering on JarvisLabs")
     payload = dict(clip=clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
+    from . import loq_segments
+    from .pipeline_metrics import timed, record_ms
+    label = "loq" if is_fallback else "l4"
+    if is_fallback and os.getenv("JL_POOL_LOQ") == "1":
+        payload["slice_sha256"] = loq_segments.digest(video_path)
     with tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as response:
         request.write(json.dumps(payload, allow_nan=False).encode() + b"\n")
-        with open(video_path, "rb") as src:
-            shutil.copyfileobj(src, request)
+        if "slice_sha256" not in payload:
+            with open(video_path, "rb") as src:
+                shutil.copyfileobj(src, request)
         request.seek(0)
         command = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
                    "-oConnectTimeout=5", ssh_host, "render"]
-        attempts = 1 if is_fallback else 6
+        attempts = (2 if "slice_sha256" in payload else 1) if is_fallback else 6
+        started = time.monotonic()
         for attempt in range(attempts):
             request.seek(0)
             response.seek(0)
             response.truncate()
-            result = subprocess.run(command, stdin=request, stdout=response, timeout=480)
+            with timed(label + "_roundtrip"):
+                result = subprocess.run(command, stdin=request, stdout=response, timeout=480)
+            if result.returncode == loq_segments.CACHE_MISS and "slice_sha256" in payload:
+                # Expired or absent slice. Retry the ordinary inline protocol once.
+                payload.pop("slice_sha256")
+                request.seek(0)
+                request.truncate()
+                request.write(json.dumps(payload, allow_nan=False).encode() + b"\n")
+                with open(video_path, "rb") as src:
+                    shutil.copyfileobj(src, request)
+                continue
+            if is_fallback:
+                result.check_returncode()
+                break
             if result.returncode != 255 or response.tell() or attempt == attempts - 1:
                 result.check_returncode()
                 break
@@ -148,6 +191,12 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
         response.seek(0)
         header = json.loads(response.readline(8 * 1024 * 1024))
         if "render_ms" in header:
+            elapsed_ms = (time.monotonic() - started) * 1000
+            record_ms(label + "_render", header["render_ms"])
+            record_ms(label + "_transport_setup", max(0, elapsed_ms - header["render_ms"]))
+            log.info("task=%s clip=%s pool=%s reuse=%s request_bytes=%d response_bytes=%d",
+                     task_id, clip_index, label, "slice_sha256" in payload,
+                     os.fstat(request.fileno()).st_size, os.fstat(response.fileno()).st_size)
             label = "LOQ GPU" if is_fallback else "JarvisLabs"
             log.info("%s task=%s clip=%s render_ms=%s", label, task_id, clip_index, header["render_ms"])
         out = header["result"]
@@ -177,10 +226,12 @@ def renderer_for(lease, local):
 
     def render(**kwargs):
         if eligible(kwargs["clip"]):
-            # Keep rank one on the L4. Offer even ranks to one spare LOQ
-            # slot without queuing behind a slow transfer or a busy host.
+            # Offer the first ready segment to spare LOQ while L4 wakes.
+            # Nonblocking admission preserves capacity for the free worker.
+            cold = (lease is not None and hasattr(lease, "name")
+                    and not (Path(lease.name).parent / "ready").exists())
             prefer_loq = (lease is not None and fallback_host and os.getenv("JL_POOL_LOQ") == "1"
-                          and kwargs["clip_index"] % 2 == 0)
+                          and (cold or kwargs["clip_index"] % 2 == 0))
             if prefer_loq:
                 try:
                     return _fallback_remote(fallback_host, opportunistic=True, **kwargs)
@@ -222,8 +273,13 @@ def serve():
     with tempfile.TemporaryDirectory() as directory:
         os.environ.update(RELATIV_JOB_DIR=directory, APP_ENV="production", PIPELINE_ROLE="premium", HYPERFRAMES_ENABLED="0")
         src = Path(directory) / "segment.mp4"
-        with src.open("wb") as dst:
-            shutil.copyfileobj(sys.stdin.buffer, dst)
+        if "slice_sha256" in data:
+            from . import loq_segments
+            if not loq_segments.reuse(data["slice_sha256"], src):
+                raise SystemExit(loq_segments.CACHE_MISS)
+        else:
+            with src.open("wb") as dst:
+                shutil.copyfileobj(sys.stdin.buffer, dst)
         # Each parallel clip runs in its own process. Avoid giving each
         # YuNet CPU fallback every core on the host.
         import cv2

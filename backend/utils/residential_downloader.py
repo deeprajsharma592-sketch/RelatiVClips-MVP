@@ -135,7 +135,15 @@ def download_video(
     deadline = time.monotonic() + timeout
     target = Path(output_path)
     try:
-        with _open_download(params, timeout, deadline) as response:
+        from ..services.pipeline_metrics import timed, record_ms
+        kind = "audio" if format_spec == AUDIO_FORMAT else "video"
+        with timed(kind + "_bridge_wait"):
+            stream = _open_download(params, timeout, deadline)
+        with stream as response, timed(kind + "_bridge_transfer"):
+            for stage in ("Prepare", "Source", "Slice"):
+                value = response.headers.get(f"X-Relativ-{stage}-Ms", "")
+                if isinstance(value, str) and value.isdecimal() and len(value) <= 8:
+                    record_ms(f"{kind}_loq_{stage.lower()}", int(value))
             content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             if content_type not in {"", "application/octet-stream"} and not content_type.startswith(("video/", "audio/")):
                 raise RuntimeError("LOQ returned a non-media response")
@@ -175,11 +183,13 @@ def download_audio(
             download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT)
         else:
             download_video(url, str(source))
-        result = subprocess.run(
-            [FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
-             "-i", str(source), "-map", "0:a:0", "-vn", *encoding, str(converted)],
-            capture_output=True, timeout=300 if transcription else 30,
-        )
+        from ..services.pipeline_metrics import timed
+        with timed("audio_normalize"):
+            result = subprocess.run(
+                [FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
+                 "-i", str(source), "-map", "0:a:0", "-vn", *encoding, str(converted)],
+                capture_output=True, timeout=300 if transcription else 30,
+            )
         if result.returncode or not converted.is_file() or converted.stat().st_size <= 1024:
             raise RuntimeError("Could not extract audio from LOQ media")
         converted.replace(output_path)

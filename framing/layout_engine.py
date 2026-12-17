@@ -1069,6 +1069,18 @@ def _plan_single_segment(
             out_w = int(out_cfg.get("width", 1080))
             out_h = int(out_cfg.get("height", 1920))
             scene_crop_norm = None if seg.reason == "screen_and_hosts" else hint.get("center_content_box_norm")
+            if scene_crop_norm is None and seg.reason in {"corner_facecam", "reaction_facecam_stack"}:
+                mean_box = _mean_box(trk, (seg.t0 + seg.t1) / 2.0, max(0.5, (seg.t1 - seg.t0) / 2.0))
+                if mean_box and src_w > 0:
+                    fc_cx = (mean_box[0] + mean_box[2] / 2.0) / float(src_w)
+                    fc_w = mean_box[2] / float(src_w)
+                    if fc_w < 0.16:
+                        if fc_cx >= 0.72:
+                            trim_right = max(0.72, min(0.84, fc_cx - fc_w * 0.9))
+                            scene_crop_norm = [0.0, 0.0, trim_right, 1.0]
+                        elif fc_cx <= 0.28:
+                            trim_left = min(0.28, max(0.16, fc_cx + fc_w * 0.9))
+                            scene_crop_norm = [trim_left, 0.0, 1.0 - trim_left, 1.0]
             eff_w = int(round(scene_crop_norm[2] * src_w)) if scene_crop_norm else src_w
             eff_h = int(round(scene_crop_norm[3] * src_h)) if scene_crop_norm else src_h
             scene_h = context_scene_panel_height(max(1, eff_w), max(1, eff_h), out_w, out_h)
@@ -1079,7 +1091,7 @@ def _plan_single_segment(
                 trk, siblings, frame_times, src_w, src_h, facecam_aspect, config,
                 face_height_frac=0.58 if seg.reason == "screen_and_hosts" else float(cam_cfg.get("context_face_height_frac", 0.34)),
                 eye_line_frac=float(cam_cfg.get("context_eye_line_frac", 0.35)),
-                min_height_frac=quality_floor(src_h, tracked_h, 0.16 if seg.reason == "screen_and_hosts" else panel_min_h),
+                min_height_frac=quality_floor(src_h, tracked_h, 0.16 if seg.reason == "screen_and_hosts" else max(panel_min_h, 0.22)),
                 safe_margin_frac=safe_margin,
                 fps=fps,
             )

@@ -83,3 +83,28 @@ def test_overflow_opt_in_preserves_roles(monkeypatch):
         assert env["FFMPEG_ENCODER"] == "nvenc"
         assert env["PIPELINE_CLIP_PARALLELISM"] == "1"
         assert bool(env["RUNPOD_API_KEY"]) == (role == "premium")
+
+
+def test_four_overlapping_jobs_share_loq_and_jarvis(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    monkeypatch.setenv("JL_POOL_LOQ", "1")
+    monkeypatch.setenv("JL_FALLBACK_RENDER_HOST", "loq")
+    monkeypatch.setenv("JL_CONTROL_DIR", str(tmp_path))
+    (tmp_path / "ready").touch()
+    barrier = Barrier(4, timeout=5)
+
+    def transfer(task_id, ssh_host="l4", **kwargs):
+        barrier.wait()
+        return task_id, ssh_host
+
+    monkeypatch.setattr(gpu, "_transfer", transfer)
+    render = gpu.renderer_for(SimpleNamespace(name=str(tmp_path / "lease")), lambda **kw: None)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        jobs = [executor.submit(render, clip={}, clip_index=2, task_id=i) for i in range(4)]
+        results = [job.result(timeout=10) for job in jobs]
+    assert [task for task, host in results] == list(range(4))
+    assert sorted(host for task, host in results) == ["l4", "l4", "l4", "loq"]
+    with gpu._fallback_slot(opportunistic=True), gpu._slot(tmp_path, timeout=0):
+        pass

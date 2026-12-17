@@ -10,7 +10,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -42,7 +42,6 @@ from ..routers.auth_router import get_current_user
 from ..services.email_service import OutgoingEmail, send_via_smtp, send_with_status
 from ..utils.admin_access import is_admin_email, is_allowed_admin_identity
 from ..utils.audit import record_audit_event
-from ..utils.task_store import task_store
 from ..store import intake
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
@@ -115,21 +114,27 @@ async def admin_overview(
         select(func.coalesce(func.sum(CampaignModel.spent_cents), 0))
     )).scalar_one() or 0)
 
+    active_now, queued_now = await _queue_counts(session, now)
     recent_result = await session.execute(
         select(TaskModel).order_by(TaskModel.created_at.desc()).limit(8)
     )
-    recent_tasks = [
-        {
+    recent_tasks = []
+    for task in recent_result.scalars().all():
+        kind = (task.job_kind or "").strip().lower()
+        source_url = (task.url or "").lower()
+        is_youtube = kind == "youtube" or (
+            not kind and ("youtube.com" in source_url or "youtu.be" in source_url)
+        )
+        recent_tasks.append({
             "id": task.task_id,
-            "source": "YouTube" if "youtube" in (task.url or "").lower() else "Video job",
+            "source": "YouTube" if is_youtube else "Video job",
             "status": task.status,
             "progress": task.progress,
-            "created_at": task.created_at.isoformat() if task.created_at else None,
-            "updated_at": task.updated_at.isoformat() if task.updated_at else None,
+            "attempts": int(task.attempts or 0),
+            "created_at": _iso(task.created_at),
+            "updated_at": _iso(task.updated_at),
             "error": (task.error or "")[:180] or None,
-        }
-        for task in recent_result.scalars().all()
-    ]
+        })
 
     return {
         "generated_clips": {
@@ -142,8 +147,8 @@ async def admin_overview(
             "completed": task_complete,
             "failed": task_failed,
             "success_rate": round(task_complete / max(task_complete + task_failed, 1) * 100, 1),
-            "active_now": task_store.get_queue_info()["active"],
-            "queued_now": task_store.get_queue_info()["queued"],
+            "active_now": active_now,
+            "queued_now": queued_now,
         },
         "accounts": {
             "all_time": user_total,
@@ -164,7 +169,31 @@ async def admin_overview(
 
 
 def _iso(value):
-    return value.isoformat() if value and hasattr(value, "isoformat") else value
+    """DB timestamps are UTC but naive; tag them so the browser stops reading them as local."""
+    if not value or not hasattr(value, "isoformat"):
+        return value
+    text = value.isoformat()
+    return text + "Z" if value.tzinfo is None else text
+
+
+async def _queue_counts(session: AsyncSession, now: datetime | None = None) -> tuple[int, int]:
+    """Count the durable Postgres queue, not the retired process-local one."""
+    now = now or datetime.utcnow()
+    active = await session.scalar(
+        select(func.count()).select_from(TaskModel).where(
+            TaskModel.status == "processing", TaskModel.lease_until > now
+        )
+    )
+    waiting = await session.scalar(
+        select(func.count()).select_from(TaskModel).where(
+            or_(
+                TaskModel.status == "queued",
+                and_(TaskModel.status == "processing",
+                     or_(TaskModel.lease_until.is_(None), TaskModel.lease_until <= now)),
+            )
+        )
+    )
+    return int(active or 0), int(waiting or 0)
 
 
 @router.get("/records")
@@ -361,13 +390,14 @@ async def admin_records(
             vram = get_vram_usage()
         except Exception as exc:
             vram = {"available": False, "error": str(exc)}
+        active_now, queued_now = await _queue_counts(session)
         rows = [
             {"subsystem": "LLM routing", "status": llm.get("mode", "unknown"), "details": ", ".join(llm.get("providers_configured", [])) or "No providers configured"},
             {"subsystem": "LLM spend today", "status": f"${cost.get('spent_today_usd', 0):.4f}", "details": f"${cost.get('remaining_today_usd', 0):.4f} of ${cost.get('daily_budget_usd', 0):.2f} remaining · resets with backend process"},
             {"subsystem": "LLM calls", "status": str(cost.get("calls_today", 0)), "details": f"{cost.get('input_tokens_today', 0)} input / {cost.get('output_tokens_today', 0)} output tokens; {cost.get('calls_skipped_smart', 0)} smart skips"},
             {"subsystem": "Circuit breakers", "status": "; ".join(f"{name}: {'open' if item.get('open') else 'closed'}" for name, item in llm.get("circuit_breakers", {}).items()) or "No breakers" , "details": "Provider failure protection"},
             {"subsystem": "GPU / VRAM", "status": str(vram.get("status", "available" if vram.get("available", True) else "unavailable")), "details": str(vram)},
-            {"subsystem": "Task worker", "status": "online", "details": f"{task_store.get_queue_info()['active']} active · {task_store.get_queue_info()['queued']} queued · {task_store.get_queue_info()['max_concurrent']} slots"},
+            {"subsystem": "Task worker", "status": "online", "details": f"{active_now} active · {queued_now} queued · durable Postgres pool"},
         ]
         if needle:
             rows = [row for row in rows if needle.casefold() in str(row).casefold()]

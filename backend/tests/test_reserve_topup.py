@@ -85,3 +85,46 @@ def test_select_checked_stories_never_exceeds_available_material():
         max_duration=None, report=lambda _: None,
     )
     assert len(selected) == 3
+
+
+def test_selection_top_up_ignores_missing_chosen_flags():
+    """V2 picks carry no chosen flag; the top-up must key on validated output."""
+    from backend.segmentation.recovery import selection_top_up
+
+    candidates = [
+        {"start": i * 45.0, "end": i * 45.0 + 40.0, "snippet": f"story {i}"}
+        for i in range(4)
+    ]
+    # Director assessed all four but validation kept only two (no chosen flags).
+    v2_picks = [
+        {"start": 0.0, "end": 40.0},
+        {"start": 45.0, "end": 85.0},
+    ]
+    selected = [
+        {"start": 0.0, "end": 40.0},
+        {"start": 45.0, "end": 85.0},
+    ]
+    spare = selection_top_up(selected, v2_picks, candidates, 4)
+    assert [r["moment_index"] for r in spare] == [3, 4]
+
+
+def test_selection_top_up_stops_at_target():
+    from backend.segmentation.recovery import selection_top_up
+
+    candidates = [{"start": 0.0, "end": 40.0, "snippet": "story"}]
+    selected = [{"start": 0.0, "end": 40.0}, {"start": 45.0, "end": 85.0}]
+    assert selection_top_up(selected, [], candidates, 2) == []
+
+
+def test_selection_top_up_excludes_selected_and_assessed_ranges():
+    from backend.segmentation.recovery import selection_top_up
+
+    candidates = [
+        {"start": 0.0, "end": 40.0, "snippet": "kept story"},
+        {"start": 45.0, "end": 85.0, "snippet": "assessed reject"},
+        {"start": 90.0, "end": 130.0, "snippet": "fresh reserve"},
+    ]
+    assessed = [{"moment_index": 2, "start": 45.0, "end": 85.0}]
+    selected = [{"start": 0.0, "end": 40.0}]
+    spare = selection_top_up(selected, assessed, candidates, 3)
+    assert [r["moment_index"] for r in spare] == [3]

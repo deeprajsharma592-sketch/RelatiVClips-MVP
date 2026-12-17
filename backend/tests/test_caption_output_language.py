@@ -152,3 +152,28 @@ def test_cache_allows_default_english_but_blocks_hindi_hinglish_and_stale_urdu()
     stale_urdu_clip = source()
     assert contains_urdu_script(stale_urdu_clip)
     assert needs_localization(stale_urdu_clip, "en", source_language="en")
+
+
+def test_indexed_retry_restores_order_and_validates_tags(tmp_path):
+    clip = source()
+    replies = iter(["{}", json.dumps(dict(phrases={"2": "A party", "1": "Tonight"},
+        title="Tonight", description="A party", hashtags="#Party #Tonight"))])
+    localize_clip(clip, "en", tmp_path, "job", 1, generate=lambda _: next(replies))
+    assert [seg["text"] for seg in clip["transcript"]["segments"]] == ["Tonight", "A party"]
+    assert clip["hashtags"] == "#Party #Tonight"
+
+
+def test_partial_local_translation_failure_is_isolated(tmp_path, monkeypatch):
+    from backend.pipeline.orchestrator import _prepare_render_languages
+
+    def translate(clip, *args):
+        if clip["bad"]:
+            raise CaptionLanguageError()
+        clip["translated"] = True
+
+    monkeypatch.setattr("backend.captioning.output_language.localize_clip", translate)
+    bad, good = dict(bad=True), dict(bad=False)
+    assert _prepare_render_languages([bad, good], "hi", tmp_path, "job") == [good]
+    assert good["translated"]
+    with pytest.raises(CaptionLanguageError):
+        _prepare_render_languages([bad], "hi", tmp_path, "job")

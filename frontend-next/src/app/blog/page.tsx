@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -8,7 +9,7 @@ import styles from "../editorial.module.css";
 
 const title = "AI Video Clipping Blog: Shorts, Reels & TikTok | RelatiV";
 const description = "Learn to turn long videos and podcasts into short clips. Explore worked edits, vertical framing, captions and audience feedback with RelatiV.";
-const url = "https://relativclips.com/blog";
+const url = `${PUBLIC_ORIGIN}/blog`;
 const [featured, ...library] = posts;
 
 export const metadata: Metadata = {
@@ -25,7 +26,7 @@ export default function BlogIndex() {
     "@id": url + "#blog",
     name: "The RelatiV clipping blog",
     url, description,
-    publisher: { "@id": "https://relativclips.com/#organization" },
+    publisher: { "@id": `${PUBLIC_ORIGIN}/#organization` },
     blogPost: posts.map(post => ({
       "@type": "BlogPosting",
       "@id": url + "/" + post.slug + "#article",

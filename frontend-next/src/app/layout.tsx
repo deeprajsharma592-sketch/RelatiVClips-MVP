@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { Metadata } from "next";
 import { PRODUCT_DESCRIPTION } from "@/lib/product-facts";
 import { Geist, Geist_Mono, Inter, Fraunces } from "next/font/google";
@@ -43,7 +44,7 @@ const fraunces = Fraunces({
 export const metadata: Metadata = {
   title: "RelatiV — AI Clips Shaped by Your Taste",
   description: PRODUCT_DESCRIPTION,
-  metadataBase: new URL("https://relativclips.com"),
+  metadataBase: new URL(PUBLIC_ORIGIN),
   openGraph: {
     locale: "en_US",
     siteName: "RelatiV",
@@ -91,12 +92,12 @@ export const metadata: Metadata = {
 const ORG_JSON_LD = {
   "@context": "https://schema.org",
   "@type": "Organization",
-  "@id": "https://relativclips.com/#organization",
+  "@id": `${PUBLIC_ORIGIN}/#organization`,
   name: "RelatiV",
   alternateName: "RelatiVClips",
   legalName: "80 Galaxy Media",
-  url: "https://relativclips.com",
-  logo: "https://relativclips.com/icon.svg",
+  url: PUBLIC_ORIGIN,
+  logo: `${PUBLIC_ORIGIN}/icon.svg`,
   description: PRODUCT_DESCRIPTION,
   foundingDate: "2026",
   sameAs: [
@@ -106,7 +107,7 @@ const ORG_JSON_LD = {
   contactPoint: {
     "@type": "ContactPoint",
     contactType: "customer support",
-    url: "https://relativclips.com/contact",
+    url: `${PUBLIC_ORIGIN}/contact`,
     availableLanguage: ["en"],
   },
 };

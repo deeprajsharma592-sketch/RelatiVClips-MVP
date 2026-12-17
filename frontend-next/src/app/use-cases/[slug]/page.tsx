@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import UseCaseHero from "@/components/use-cases/UseCaseHero";
@@ -50,8 +51,8 @@ export default async function UseCasePage({ params }: UseCasePageProps) {
     "@type": "WebPage",
     name: useCase.seo.title,
     description: useCase.seo.description,
-    url: `https://relativclips.com/use-cases/${useCase.slug}`,
-    isPartOf: { "@type": "WebSite", name: "RelatiV", url: "https://relativclips.com" },
+    url: `${PUBLIC_ORIGIN}/use-cases/${useCase.slug}`,
+    isPartOf: { "@type": "WebSite", name: "RelatiV", url: PUBLIC_ORIGIN },
     about: {
       "@type": "SoftwareApplication",
       name: "RelatiV",

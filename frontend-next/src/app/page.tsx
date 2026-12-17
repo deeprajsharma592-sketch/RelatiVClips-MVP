@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { Metadata } from "next";
 import { PRODUCT_DESCRIPTION } from "@/lib/product-facts";
 
@@ -39,9 +40,9 @@ export default function HomePage() {
       {/* ── Unobtrusive Floating Bottom Conversion Dock ── */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
         "@context": "https://schema.org", "@type": "SoftwareApplication",
-        "@id": "https://relativclips.com/#software", name: "RelatiV", alternateName: "RelatiVClips",
-        url: "https://relativclips.com", applicationCategory: "MultimediaApplication", operatingSystem: "Web",
-        description: PRODUCT_DESCRIPTION, publisher: { "@id": "https://relativclips.com/#organization" },
+        "@id": `${PUBLIC_ORIGIN}/#software`, name: "RelatiV", alternateName: "RelatiVClips",
+        url: PUBLIC_ORIGIN, applicationCategory: "MultimediaApplication", operatingSystem: "Web",
+        description: PRODUCT_DESCRIPTION, publisher: { "@id": `${PUBLIC_ORIGIN}/#organization` },
         featureList: ["Creator taste preferences", "Target-audience preferences", "AI clip selection", "Automated captions", "Vertical framing"],
       }).replace(/</g, "\\u003c") }} />
       <StickyInputBar />

@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 /**
  * /press — Brand kit and downloadable assets.
  *
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "Press kit — RelatiV",
     description: "Logo, colors, type, and social cards. For press and partners.",
-    url: "https://relativclips.com/press",
+    url: `${PUBLIC_ORIGIN}/press`,
     images: ["/og-image.png"],
   },
 };

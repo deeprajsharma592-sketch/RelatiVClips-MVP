@@ -509,6 +509,14 @@ def detect_and_track(
                 duration = trk.last_t - trk.first_frame / fps
                 if duration < min_persist_s:
                     continue
+                valid_samples = [s for s in trk.box_history if not s.get("bridge")]
+                if len(valid_samples) >= 8:
+                    max_mouth = max(float(s.get("mouth", 0.0)) for s in valid_samples)
+                    xs = [float(s["box"][0]) for s in valid_samples]
+                    ys = [float(s["box"][1]) for s in valid_samples]
+                    if max_mouth < 0.0015 and (max(xs) - min(xs)) < 4.0 and (max(ys) - min(ys)) < 4.0:
+                        # Static cartoon overlay / mascot / poster with zero motion across the shot.
+                        continue
                 tracks.append({
                     "track_id": trk.track_id,
                     "shot_id": shot_id,

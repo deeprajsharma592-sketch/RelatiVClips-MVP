@@ -88,7 +88,19 @@ signals, not independent identification of the person speaking.
   timing and share a position across the transition. Verify fonts on the target
   host, especially for Urdu and Devanagari.
 
+## Speaker and retry checks
+
+A conversation retry needs two distinct speakers visible together for at
+least 30% of the sample when those signals are available. If a portrait
+already failed clipping and a stack is impossible, use fit. Keep the crop
+height floor for context panels and raise it as needed for source resolution.
+
 ## Reserve controls
+
+Use the validated count to top up explicit requests before rendering.
+Primary clips can prefetch their own downloads. A replacement fetches its
+own segment, reuses the batch GPU lease and keeps the original rank. The
+caller that acquires the lease closes it.
 
 The YouTube pipeline uses a single ranked batch. A failed render can consume
 additional checked candidates while keeping the missing slot and using a fresh

@@ -4,14 +4,14 @@ This integration is off by default. It covers selected YouTube segments on the
 Azure premium worker only. Existing free, overflow, upload, Studio and library
 asset jobs stay local. Selection and transcription stay on their current providers.
 
-After selection and range validation, the worker takes a shared file lock before
-starting parallel downloads. A single controller on the same host resumes one
-dedicated paused VM. The worker sends each segment and caption metadata via SSH,
-then validates the response framing, runs the existing critic and publishes to R2.
-The durable child retains its lock through publication. After 45 observed idle
-seconds the controller requests pause. A new lease cancels the countdown.
-Transport errors use local rendering. Each clip waits up to 180 seconds
-(`JL_GPU_WAIT_SECONDS`) for the ready flag, plus SSH retries and rendering. No VM is created by this code.
+The Premium worker can request a warm L4 at the start of selection on sources
+up to 600 seconds without library media. Set `JL_EARLY_WARMUP=0` to delay
+acquisition until the selected render batch. Long sources use the latter path.
+The worker holds its shared lock until the render batch ends. Each active L4
+transfer holds an independent lock so timeouts cannot release it prematurely.
+R2 publication may finish after the last GPU lock closes. The controller alone
+has Compute access. It resumes the existing VM. No VM is created by this code.
+The worker waits up to `JL_READY_TIMEOUT_SECONDS` (default 150) for a slot.
 
 ## Before enabling
 
@@ -30,13 +30,13 @@ Transport errors use local rendering. Each clip waits up to 180 seconds
 4. Provide a persistent local /srv/relativ/jarvis/control directory writable by UID
    1001. Keep JL_API_KEY only in /srv/relativ/jarvis/controller.env (0600).
    Set JL_MACHINE_ID to the original ID and JL_PILOT_END to the Unix timestamp for the admission cutoff. Use a privileged Compose invocation to read
-   the root-only credential file. The December 2026 pilot allows ₹250 within
+   the root-only credential file. The December 2026 pilot allows ₹2,000 cumulatively within
    the ₹4,000 ceiling. ₹100 stays in reserve for disk costs and delayed billing.
-   The controller stops at ₹9,894 remaining from the initial ₹10,044 grant or
-   ₹150 of cumulative runtime at ₹41.31/h, whichever comes first. It rejects
+   The controller stops at ₹8,144 remaining from the initial ₹10,044 grant or
+   ₹1,900 of cumulative runtime at ₹41.31/h, whichever comes first. It rejects
    higher Noida L4 VM prices and expires January 1, 2027 at midnight IST.
-   The allowance never automatically renews. The 30-second balance check
-   fails closed. Budget stops override active jobs and the 45-second idle timer.
+   The December 17 increase retains all prior ledger time and grant usage. The allowance never automatically renews. The 30-second balance check
+   fails closed. Budget stops override active jobs and the 300-second launch idle timer.
    These controls cannot cap provider-wide charges, outages or persistent disk
    charges. Keep the pilot off until a VM is required. For a read-only check,
    run the controller image with JL_CHECK_ONLY=1 and JL_CONTROL_DIR=/tmp.
@@ -84,12 +84,13 @@ polling and playback startup. Use browser measurements for user-visible SLOs.
 ## December production pilot
 
 Azure uses a dedicated Noida L4 VM for eligible premium YouTube segments.
-The temporary worker has a 100 GB root disk billed even when paused. The
-Azure systemd timer `relativ-pilot-retire.timer` retires only this disposable
-pilot VM at 2026-12-19 08:00 UTC, before three days of disk charges accrue.
-Do not store durable media on this VM. The timer calls `deploy/jarvis/retire.py`
-with the original ID, the read-only runtime ledger for the current ID, name and deadline. It must remain installed even
-when rolling back the worker. Check the timer and billing after retirement.
+The December 19 retirement was cancelled on December 17. Leave
+`relativ-pilot-retire.timer` disabled on Azure. The earlier admission cutoff
+was replaced with `JL_PILOT_END=1798741800`, the existing controller safety
+limit of January 1, 2027 at 00:00 IST. The budget can pause the GPU sooner.
+Pausing leaves the 100 GB disk billable. Check the provider balance and
+arrange explicit decommissioning when the instance is no longer needed.
+Do not store durable media on this VM.
 
 The production overlay uses the prebuilt controller image. Use both Compose
 files during worker updates. The SSH config for relativ-gpu must include
@@ -105,19 +106,26 @@ When the pilot ends, drain the worker and recreate it from the base Compose
 file. Stop the controller and confirm the VM and disk are gone.
 
 The controller reads JL_IDLE_PAUSE_SECONDS (default 45, maximum 600).
-Use 300 during launch. Budget exhaustion and the pilot cutoff override idle
-grace. Keep the runtime ledger and retirement timer in place across releases.
+Use 300 as a ceiling during launch. After the first observed period of work
+the controller waits up to 90 idle seconds. After a second period in the same
+session it waits up to 180, then uses the full ceiling. Concurrent jobs sharing
+a continuous lock count as one period. After restart an already idle VM retains
+the configured grace. Budget exhaustion and the pilot cutoff override idle
+grace. Keep the runtime ledger across releases. Leave automatic retirement disabled.
 
 ## LOQ GPU pooling
 
 The LOQ GPU can take work that does not fit the one L4. Two independent,
 opt-in paths share one exclusive slot on the LOQ:
 
-- `JL_POOL_LOQ=1` on the Azure premium worker. Clips with an even
-  `clip_index` are offered to `JL_FALLBACK_RENDER_HOST` first. The offer takes
-  the inline fallback lock without blocking and allows one SSH attempt, so a
-  busy, asleep or slow LOQ falls back to JarvisLabs in seconds instead of
-  queueing. Rank one always stays on the L4.
+- `JL_POOL_LOQ=1` offers even ranks and any ready clip during an L4 cold
+  start to LOQ. Its spare slot is nonblocking. The bridge on port 8766 keeps
+  hard links to prepared slices under `~/.cache/relativ-render-slices` with
+  a 2 GiB admission limit and 600-second expiry. Expired entries are rejected
+  on read and cleaned by timers or subsequent admissions. The SSH receiver
+  verifies the SHA-256 digest before rendering. Exit 76 requests a single
+  inline upload. Install the receiver and bridge before Azure workers.
+  On rollback restore the previous Azure sender before reverting the receiver.
 - `LOQ_GPU_OVERFLOW=1` on the LOQ overflow worker. Its premium children get
   `CUDA_VISIBLE_DEVICES=0`, `FFMPEG_ENCODER=nvenc` and the local CUDA
   libraries. The spare slot is taken before the child starts and covers the

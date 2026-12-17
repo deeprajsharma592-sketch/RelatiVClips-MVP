@@ -1,10 +1,11 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { MetadataRoute } from "next";
 import { DEMO_SOURCES } from "@/lib/demo-clips";
 import { posts } from "./blog/data";
 import { USE_CASES } from "@/lib/useCases";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://relativclips.com";
+  const baseUrl = PUBLIC_ORIGIN;
 
   const staticPaths = [
     "",
@@ -18,7 +19,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/clippers",
     "/clippers/apply",
     "/blog",
-    "/changelog",
     "/services",
     "/help-center",
     "/learning-center",

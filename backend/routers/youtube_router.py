@@ -777,9 +777,11 @@ async def run_youtube_orchestrator(
     # fallback below is used; the provider name is logged and stored either way.
 
     loop = asyncio.get_event_loop()
+    from ..services.jarvis_render import with_warmup
     final_clips = await loop.run_in_executor(
         None,
-        lambda: _run_moment_pipeline(
+        lambda: with_warmup(
+            _run_moment_pipeline,
             url=url,
             task_id=task_id,
             moments=moments,
@@ -866,6 +868,7 @@ def _run_moment_pipeline(
     enable_editing: Optional[bool] = None,
     creative_options: Optional[dict] = None,
     on_clip=None,
+    gpu_lease=None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -1250,37 +1253,34 @@ def _run_moment_pipeline(
                     except (TypeError, ValueError):
                         pass
 
-            # A user who explicitly asked for N clips should receive N clips.
-            # When the director assessed fewer than N, top up from candidates
-            # it never scored. They enter as best-effort reserves and still
-            # pass boundary, length, overlap and check passes; nothing is
-            # invented and unassessed junk stays out.
-            if explicit_clip_request is not None:
-                chosen_total = sum(1 for p in ordered_picks if p.get("chosen") is not False)
-                if chosen_total < target_clip_count:
-                    from ..segmentation.recovery import unassessed_reserves
-                    assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
-                    covered = [
-                        (float(p.get("start", 0)), float(p.get("end", 0)))
-                        for p in ordered_picks
-                        if float(p.get("end", 0)) > float(p.get("start", 0))
-                    ]
-                    spare = unassessed_reserves(
-                        filtered_candidates, assessed, exclude_ranges=covered,
-                    )
-                    if spare:
-                        ordered_picks = ordered_picks + spare
-                        _bridge(
-                            "taste",
-                            f"Requested {explicit_clip_request} clips: added "
-                            f"{len(spare)} unassessed candidate(s) as best-effort reserves",
-                        )
-
             picks = select_checked_stories(
                 ordered_picks, narrative_units, target=target_clip_count, window=active_window,
                 duration=dur_s, max_duration=budget, report=lambda msg: _bridge("taste", msg),
                 reserve_count=backfill_reserves,
             )
+            # A user who explicitly asked for N clips should receive N clips.
+            # The director's chosen flags are unreliable across response
+            # formats (the V2 clip schema has none), so top up on the real
+            # outcome: if validation kept fewer than N, add candidates the
+            # director never scored and let the same boundary, length, overlap
+            # and check passes accept or reject them. Nothing is invented.
+            if explicit_clip_request is not None and len(picks) < target_clip_count:
+                from ..segmentation.recovery import selection_top_up
+                spare = selection_top_up(
+                    picks, ordered_picks, filtered_candidates, target_clip_count,
+                )
+                if spare:
+                    _bridge(
+                        "taste",
+                        f"Requested {explicit_clip_request} clips: validation kept "
+                        f"{len(picks)}; adding {len(spare)} best-effort reserve(s)",
+                    )
+                    picks = select_checked_stories(
+                        ordered_picks + spare, narrative_units, target=target_clip_count,
+                        reserve_count=backfill_reserves,
+                        window=active_window, duration=dur_s, max_duration=budget,
+                        report=lambda msg: _bridge("taste", msg),
+                    )
             if not picks and filtered_candidates:
                 # The director can reject every candidate for a valid transcript
                 # (short, non-English or gameplay sources). A zero-clip failure is
@@ -1559,17 +1559,23 @@ def _run_moment_pipeline(
     _bridge("video_dl", f"Downloading {len(final_clips)} video segment(s) for rendering...",
             step=4, sub_progress=0.97)
 
+    import threading
+    _vid_lock = threading.Lock()
     _vid_done = {"n": 0}
 
     def _on_vid_done(idx: int, total: int, ok: bool) -> None:
-        if ok:
-            _vid_done["n"] += 1
+        with _vid_lock:
+            if ok:
+                _vid_done["n"] += 1
+            completed = _vid_done["n"]
+        # Each independent surgical request reports a local total of one.
+        total = max(len(final_clips), completed)
         # The video download happens after step 4 is done; we just push
         # the message and let the bar hover near 70% until we move to step 5.
         # Count only successes so the log can't claim 2/1 downloads.
         _bridge(
             "video_dl",
-            f"Video segment {'downloaded' if ok else 'FAILED'} ({_vid_done['n']}/{total} ok)",
+            f"Video segment {'downloaded' if ok else 'FAILED'} ({completed}/{total} ok)",
             step=4,
             sub_progress=0.99,
         )
@@ -1656,13 +1662,13 @@ def _run_moment_pipeline(
     def _cancelled(clip):
         return stopped.is_set() or (retries_expired.is_set() and bool(clip.get("backfilled")))
 
-    def _download_clip(clip):
+    def _download_clip(clip, rank):
         if _cancelled(clip):
             return
         if clip.get("_needs_video_download") or not clip.get("video_path"):
             cand = {"start": clip.get("start", clip.get("source_start")),
                     "end": clip.get("end", clip.get("source_end"))}
-            with timed("download"), timed("video_download"):
+            with timed("download"), timed("video_download"), timed(f"segment_{rank + 1}"):
                 dl_result = surgical_stage.surgical_download_video_youtube(
                     url, [cand], task_id,
                     log_fn=_bridge,
@@ -1689,7 +1695,7 @@ def _run_moment_pipeline(
             if render_index == i and downloads:
                 downloads[i].result()
             else:
-                _download_clip(clip)
+                _download_clip(clip, i)
 
             if _cancelled(clip):
                 return None
@@ -1861,7 +1867,8 @@ def _run_moment_pipeline(
     )
     task_store.set_partial_clips(task_id, [], target_clip_count)
     from ..services import jarvis_render
-    gpu_lease = None
+    # with_warmup closes its own lease even if selection fails early.
+    owns_lease = gpu_lease is None
     prefetch = None
     downloads = []
     try:
@@ -1877,13 +1884,13 @@ def _run_moment_pipeline(
             _hf_clip["creative_options"] = dict(info.get("creative_options") or {})
             _hf_clip["enable_editing"] = use_editing
             _hf_clip["enable_hyperframes"] = use_editing
-        if any(jarvis_render.eligible(c) for c in final_clips):
-            gpu_lease = jarvis_render.acquire()
-        # Serial native rendering can still overlap the next segment download
-        # with caption transcription. Never transcribe a partially written file.
-        if parallel == 1 and len(final_clips) > 1:
-            prefetch = ThreadPoolExecutor(max_workers=1, thread_name_prefix="segment")
-            downloads = [prefetch.submit(_download_clip, clip) for clip in final_clips]
+        if gpu_lease is None and any(jarvis_render.eligible(c) for c in final_clips):
+            gpu_lease = jarvis_render.acquire(through_publication=False)
+        # Prepare queued clips while all render threads are occupied. Each
+        # consumer waits only for its own complete segment.
+        if len(final_clips) > parallel:
+            prefetch = ThreadPoolExecutor(max_workers=parallel, thread_name_prefix="segment")
+            downloads = [prefetch.submit(_download_clip, clip, i) for i, clip in enumerate(final_clips)]
         active_futures = {
             pool.submit(_process_clip, i, c, render_index=i): (i, c)
             for i, c in enumerate(final_clips)
@@ -1993,7 +2000,7 @@ def _run_moment_pipeline(
                             replacement["backfilled"] = True
                             replacement["backfill_for_slot"] = i + 1
                             if gpu_lease is None and jarvis_render.eligible(replacement):
-                                gpu_lease = jarvis_render.acquire()
+                                gpu_lease = jarvis_render.acquire(through_publication=False)
                             if backfill_deadline is None:
                                 backfill_deadline = time.monotonic() + backfill_timeout
                             slot_backfills[i] = slot_backfills.get(i, 0) + 1
@@ -2027,7 +2034,7 @@ def _run_moment_pipeline(
         pool.shutdown(wait=False, cancel_futures=True)
         if prefetch:
             prefetch.shutdown(wait=False, cancel_futures=True)
-        if gpu_lease is not None:
+        if owns_lease and gpu_lease is not None:
             gpu_lease.close()
 
     # Parallel workers finish in duration/hardware order. Restore the original
@@ -2411,7 +2418,7 @@ def _source_preview(video_id: str) -> dict:
         cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={BGUTIL_POT_BASE_URL}"])
     cmd.extend(get_cookie_args())
     cmd.append(f"https://www.youtube.com/watch?v={video_id}")
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=14, check=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=True)
     data = json.loads(result.stdout)
     duration = int(data.get("duration") or 0)
     if duration <= 0 or data.get("is_live"):
@@ -2479,17 +2486,17 @@ async def youtube_preview(video_id: str, user: UserModel = Depends(get_current_u
     try:
         return await asyncio.to_thread(_source_preview, video_id)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
-        from ..services.monid_client import monid_enabled, youtube_metadata
-        if monid_enabled():
-            meta = await asyncio.to_thread(youtube_metadata, video_id)
-            if meta and meta.get("duration_s"):
-                return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
         try:
             fallback = await asyncio.to_thread(_watch_page_preview, video_id)
             if fallback:
                 return fallback
         except Exception:
             pass
+        from ..services.monid_client import monid_enabled, youtube_metadata
+        if monid_enabled():
+            meta = await asyncio.to_thread(youtube_metadata, video_id)
+            if meta and meta.get("duration_s"):
+                return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
         raise HTTPException(503, "Video duration unavailable.") from None
 
 

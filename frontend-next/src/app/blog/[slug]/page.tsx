@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -23,7 +24,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
       title: post.title,
       description: post.dek,
       type: "article",
-      url: `https://relativclips.com/blog/${post.slug}`,
+      url: `${PUBLIC_ORIGIN}/blog/${post.slug}`,
       publishedTime: post.date,
       modifiedTime: post.modified ?? post.date,
       images: [post.cover],
@@ -42,17 +43,17 @@ export default async function BlogPostPage({ params }: { params: Params }) {
     <article className="relative pt-28 md:pt-32 pb-24 px-4 md:px-6">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
         "@context": "https://schema.org", "@type": "BlogPosting",
-        "@id": `https://relativclips.com/blog/${post.slug}#article`,
-        isPartOf: { "@id": "https://relativclips.com/blog#blog" },
-        image: `https://relativclips.com${post.cover}`,
+        "@id": `${PUBLIC_ORIGIN}/blog/${post.slug}#article`,
+        isPartOf: { "@id": `${PUBLIC_ORIGIN}/blog#blog` },
+        image: `${PUBLIC_ORIGIN}${post.cover}`,
         dateModified: post.modified ?? post.date,
         headline: post.title, description: post.dek,
         datePublished: post.date,
-        mainEntityOfPage: `https://relativclips.com/blog/${post.slug}`,
+        mainEntityOfPage: `${PUBLIC_ORIGIN}/blog/${post.slug}`,
         author: post.author.name === "RelatiV team"
-          ? { "@type": "Organization", name: "RelatiV", "@id": "https://relativclips.com/#organization" }
+          ? { "@type": "Organization", name: "RelatiV", "@id": `${PUBLIC_ORIGIN}/#organization` }
           : { "@type": "Person", name: post.author.name },
-        publisher: { "@id": "https://relativclips.com/#organization" },
+        publisher: { "@id": `${PUBLIC_ORIGIN}/#organization` },
       }).replace(/</g, "\\u003c") }} />
       <div className="max-w-2xl mx-auto">
         <Link
