@@ -79,6 +79,8 @@ class Controller:
             raise ValueError("A positive instance ID and runtime allowance are required")
         self.idle_pause = max(0, min(600, int(os.getenv("JL_IDLE_PAUSE_SECONDS", "45"))))
         self.idle = None
+        self._busy_periods = 0
+        self._was_busy = False
         self._resume_backoff_until = 0.0
         self.ledger = root / "runtime.json"
         self.ready = root / "ready"
@@ -99,7 +101,7 @@ class Controller:
         tmp.replace(self.ledger)
 
     def tick(self, now):
-        # A shared lock is held through download, rendering and publication.
+        # Workers hold shared locks through warm-up and active GPU operations.
         # The OS releases it even when a job child is killed.
         with (self.root / "jobs").open("a") as jobs:
             try:
@@ -107,6 +109,9 @@ class Controller:
                 busy = False
             except BlockingIOError:
                 busy = True
+            if busy and not self._was_busy:
+                self._busy_periods += 1
+            self._was_busy = busy
             if busy:
                 self.idle = None
             elif self.idle is None:
@@ -161,9 +166,14 @@ class Controller:
                 self.unavailable.touch()
                 self.ready.unlink(missing_ok=True)
                 return
-            if started is not None and (busy or now - self.idle < self.idle_pause) and self.ready.exists():
+            # Keep the configured timeout as a ceiling. After one isolated
+            # batch, avoid billing the full launch grace. A burst earns more.
+            grace = self.idle_pause
+            if self._busy_periods in (1, 2):
+                grace = min(grace, 90 * self._busy_periods)
+            if started is not None and (busy or now - self.idle < grace) and self.ready.exists():
                 return
-            if started is not None and not busy and now - self.idle < self.idle_pause:
+            if started is not None and not busy and now - self.idle < grace:
                 return
             # Do not hold the exclusive job lock during long provider operations.
             if not busy:
@@ -248,6 +258,7 @@ class Controller:
             if status != "Running":
                 self.ready.unlink(missing_ok=True)
             if status == "Paused":
+                self._busy_periods = 0
                 self.state["spent"] += max(0, now - self.state["started"])
                 self.state["started"] = None
                 self.save()

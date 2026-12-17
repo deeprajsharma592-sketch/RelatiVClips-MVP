@@ -234,7 +234,7 @@ Notes:
   capacity or is exhausted and `JL_FALLBACK_RENDER_HOST` is set, Azure
   premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
   to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
-  for the ₹2,000 cumulative pilot, ₹100 reserve, 300-second launch pause, fallback and rollback instructions.
+  for the ₹2,000 cumulative pilot, ₹100 reserve, adaptive 90–300 second launch pause, fallback and rollback instructions.
 - **Framing retries:** The critic and layout policy share the conversation eligibility
   check. Use the proportion of the whole clip with unnecessary blur when evaluating
   otherwise safe portraits. Keep frame sync, containment and duplicate checks active.
@@ -248,8 +248,11 @@ Notes:
   current deployments; do not assume every server renders. A child killed by a
   signal is requeued once (up to `MAX_ATTEMPTS`) instead of failing the customer.
 - **LOQ GPU pool:** two opt-in switches share one LOQ slot. `JL_POOL_LOQ=1` on the
-  Azure premium worker offers even-ranked clips to the LOQ GPU over SSH; a busy
-  or slow LOQ is skipped immediately and the clip renders on JarvisLabs.
+  Azure premium worker offers even ranks and cold-start work to the LOQ GPU
+  over SSH. The Tailscale bridge keeps private SHA-256 addressed hard links to
+  prepared segments for up to ten minutes. Cache misses retry inline once.
+  Install the LOQ receiver before updating Azure senders. Short Premium sources
+  can warm L4 during selection (`JL_EARLY_WARMUP=0` disables early startup).
   `LOQ_GPU_OVERFLOW=1` lets the LOQ overflow worker render premium jobs with
   NVENC. Both use `~/.relativ-spare-gpu.lock` (shared with `scripts/render_loq.sh`)
   and require ≥5 GiB free GPU memory and <60% utilisation; otherwise they fail

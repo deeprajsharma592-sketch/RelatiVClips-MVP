@@ -540,3 +540,83 @@ def test_launch_idle_pause(tmp_path, monkeypatch):
     assert not api.events
     controller.tick(310)
     assert api.events == ["pause"]
+
+
+def test_isolated_then_burst_idle_grace(tmp_path, monkeypatch, setup):
+    monkeypatch.setenv("JL_IDLE_PAUSE_SECONDS", "300")
+    _, api = setup
+    controller = Controller(tmp_path, api, 42, 1500)
+    with gpu.acquire(through_publication=False):
+        controller.tick(1)
+    controller.tick(2)
+    controller.tick(91)
+    assert api.events == ["resume"]
+    controller.tick(92)
+    assert api.events == ["resume", "pause"]
+    for t in (100, 150):
+        with gpu.acquire(through_publication=False):
+            controller.tick(t)
+        controller.tick(t + 1)
+    controller.tick(330)
+    assert api.events[-1] == "resume"
+    controller.tick(331)
+    assert api.events[-1] == "pause"
+
+
+def test_warmup_release_on_selection_failure(setup, monkeypatch):
+    controller, api = setup
+    monkeypatch.setenv("PIPELINE_ROLE", "premium")
+    monkeypatch.setenv("RELATIV_JOB_DIR", "fixture")
+
+    def pipeline(**kwargs):
+        assert not kwargs["gpu_lease"].closed
+        controller.tick(1)
+        raise ValueError("no candidates")
+
+    with pytest.raises(ValueError, match="no candidates"):
+        gpu.with_warmup(pipeline, video_duration_s=480)
+    controller.tick(2)
+    controller.tick(47)
+    assert api.events == ["resume", "pause"]
+    assert "gpu_lease" not in gpu.with_warmup(dict, video_duration_s=1815)
+    assert "gpu_lease" not in gpu.with_warmup(dict, video_duration_s=90, creative_options={"library_media": ["private"]})
+
+
+def test_cold_first_clip_can_use_loq(setup, monkeypatch):
+    monkeypatch.setenv("JL_FALLBACK_RENDER_HOST", "loq")
+    monkeypatch.setenv("JL_POOL_LOQ", "1")
+    monkeypatch.setattr(gpu, "_transfer", lambda ssh_host="l4", **kw: ssh_host)
+    with gpu.acquire() as lease:
+        render = gpu.renderer_for(lease, lambda **kw: "local")
+        assert render(clip={}, clip_index=1) == "loq"
+        setup[0].tick(1)
+        assert render(clip={}, clip_index=1) == "l4"
+
+
+@pytest.mark.parametrize("miss", [False, True])
+def test_loq_skips_return_upload_or_retries_inline(tmp_path, monkeypatch, miss):
+    from backend.utils import config
+    from backend.services import loq_segments
+    monkeypatch.setattr(config, "OUTPUTS_DIR", tmp_path)
+    monkeypatch.setenv("JL_POOL_LOQ", "1")
+    source = tmp_path / "input.mp4"
+    source.write_bytes(b"original segment")
+    requests = []
+
+    def run(cmd, stdin, stdout, timeout):
+        data = json.loads(stdin.readline())
+        requests.append(stdin.read())
+        if len(requests) == 1:
+            assert data["slice_sha256"] == loq_segments.digest(source)
+            if miss:
+                return subprocess.CompletedProcess(cmd, 76)
+        else:
+            assert "slice_sha256" not in data
+        header = dict(result={"clip_id": "safe"}, video=5, thumb=0, render_ms=10, captions={})
+        stdout.write(json.dumps(header).encode() + b"\nmovie")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = gpu._transfer(source, {}, 2, "video", "task", ssh_host="loq")
+    assert result["clip_id"] == "safe"
+    assert requests == ([b"", b"original segment"] if miss else [b""])

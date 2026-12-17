@@ -777,9 +777,11 @@ async def run_youtube_orchestrator(
     # fallback below is used; the provider name is logged and stored either way.
 
     loop = asyncio.get_event_loop()
+    from ..services.jarvis_render import with_warmup
     final_clips = await loop.run_in_executor(
         None,
-        lambda: _run_moment_pipeline(
+        lambda: with_warmup(
+            _run_moment_pipeline,
             url=url,
             task_id=task_id,
             moments=moments,
@@ -866,6 +868,7 @@ def _run_moment_pipeline(
     enable_editing: Optional[bool] = None,
     creative_options: Optional[dict] = None,
     on_clip=None,
+    gpu_lease=None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -1601,17 +1604,23 @@ def _run_moment_pipeline(
     _bridge("video_dl", f"Downloading {len(final_clips)} video segment(s) for rendering...",
             step=4, sub_progress=0.97)
 
+    import threading
+    _vid_lock = threading.Lock()
     _vid_done = {"n": 0}
 
     def _on_vid_done(idx: int, total: int, ok: bool) -> None:
-        if ok:
-            _vid_done["n"] += 1
+        with _vid_lock:
+            if ok:
+                _vid_done["n"] += 1
+            completed = _vid_done["n"]
+        # Each independent surgical request reports a local total of one.
+        total = max(len(final_clips), completed)
         # The video download happens after step 4 is done; we just push
         # the message and let the bar hover near 70% until we move to step 5.
         # Count only successes so the log can't claim 2/1 downloads.
         _bridge(
             "video_dl",
-            f"Video segment {'downloaded' if ok else 'FAILED'} ({_vid_done['n']}/{total} ok)",
+            f"Video segment {'downloaded' if ok else 'FAILED'} ({completed}/{total} ok)",
             step=4,
             sub_progress=0.99,
         )
@@ -1691,11 +1700,11 @@ def _run_moment_pipeline(
 
     clip_failure_reasons: Dict[int, str] = {}
 
-    def _download_clip(clip):
+    def _download_clip(clip, rank):
         if clip.get("_needs_video_download") or not clip.get("video_path"):
             cand = {"start": clip.get("start", clip.get("source_start")),
                     "end": clip.get("end", clip.get("source_end"))}
-            with timed("download"), timed("video_download"):
+            with timed("download"), timed("video_download"), timed(f"segment_{rank + 1}"):
                 dl_result = surgical_stage.surgical_download_video_youtube(
                     url, [cand], task_id,
                     log_fn=_bridge,
@@ -1716,7 +1725,7 @@ def _run_moment_pipeline(
             if fetch and downloads and i < len(downloads):
                 downloads[i].result()
             else:
-                _download_clip(clip)
+                _download_clip(clip, i)
 
             # The dynamic framing engine performs its own YuNet tracking. The
             # old face_stage pass duplicated that work for every selected clip
@@ -1883,7 +1892,6 @@ def _run_moment_pipeline(
     )
     task_store.set_partial_clips(task_id, [], target_clip_count)
     from ..services import jarvis_render
-    gpu_lease = None
     prefetch = None
     downloads = []
     try:
@@ -1899,13 +1907,13 @@ def _run_moment_pipeline(
             _hf_clip["creative_options"] = dict(info.get("creative_options") or {})
             _hf_clip["enable_editing"] = use_editing
             _hf_clip["enable_hyperframes"] = use_editing
-        if any(jarvis_render.eligible(c) for c in final_clips):
-            gpu_lease = jarvis_render.acquire()
-        # Serial native rendering can still overlap the next segment download
-        # with caption transcription. Never transcribe a partially written file.
-        if parallel == 1 and len(final_clips) > 1:
-            prefetch = ThreadPoolExecutor(max_workers=1, thread_name_prefix="segment")
-            downloads = [prefetch.submit(_download_clip, clip) for clip in final_clips]
+        if gpu_lease is None and any(jarvis_render.eligible(c) for c in final_clips):
+            gpu_lease = jarvis_render.acquire(through_publication=False)
+        # Prepare queued clips while all render threads are occupied. Each
+        # consumer waits only for its own complete segment.
+        if len(final_clips) > parallel:
+            prefetch = ThreadPoolExecutor(max_workers=parallel, thread_name_prefix="segment")
+            downloads = [prefetch.submit(_download_clip, clip, i) for i, clip in enumerate(final_clips)]
         futures = {pool.submit(_process_clip, i, c): i for i, c in enumerate(final_clips)}
         completed_count = 0
         try:

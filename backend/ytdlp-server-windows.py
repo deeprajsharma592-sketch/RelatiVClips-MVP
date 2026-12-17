@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, urlsplit
@@ -128,12 +129,14 @@ def _slice_video(source: Path, output_path: Path, start: Optional[float], end: O
     cmd = [FFMPEG_CMD, "-y", "-hide_banner", "-loglevel", "error"]
     if start is not None:
         cmd.extend(["-ss", f"{max(0.0, float(start)):.3f}"])
+    cmd.extend(["-i", str(source)])
+    # Output duration keeps fractional input seeks from adding a video frame.
     if end is not None:
         cmd.extend(["-t", f"{end - (start or 0):.3f}"])
     cmd.extend([
-        "-i", str(source),
         "-map", "0:v:0", "-map", "0:a:0?",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac",
+        "-c:v", "libx264", "-preset", "veryfast", "-threads:v", "3",
+        "-crf", "18", "-c:a", "aac",
         "-movflags", "+faststart",
         str(output_path),
     ])
@@ -149,16 +152,20 @@ def _stored_file(
     start: Optional[float],
     end: Optional[float],
     format_spec: Optional[str],
+    timings: dict,
 ) -> tuple[Path, Optional[BackgroundTask]]:
     """Return a servable file and the cleanup to run after the response."""
     section = start is not None or end is not None
     audio_only = format_spec == "bestaudio[ext=m4a]/bestaudio/best"
+    began = time.monotonic()
     source = _ytagent_source(url)
+    timings["source"] = round((time.monotonic() - began) * 1000)
     if not section and not audio_only:
         return source, None
 
     directory = Path(tempfile.mkdtemp(prefix="residential_", dir=TEMP_DIR))
     try:
+        began = time.monotonic()
         out_path = directory / "media.mp4"
         if audio_only:
             path = directory / "audio.m4a"
@@ -171,6 +178,7 @@ def _stored_file(
             path = _slice_video(source, out_path, start, end)
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("Empty yt-agent media slice")
+        timings["slice"] = round((time.monotonic() - began) * 1000)
         return path, BackgroundTask(_cleanup_dir, directory)
     except Exception:
         _cleanup_dir(directory)
@@ -221,7 +229,13 @@ def _serve_media(
     if not DOWNLOAD_SLOTS.acquire(blocking=False):
         raise HTTPException(429, "Residential downloader busy", headers={"Retry-After": "5"})
     try:
-        path, cleanup = _stored_file(url, start, end, format_spec)
+        started = time.monotonic()
+        timings = {}
+        path, cleanup = _stored_file(url, start, end, format_spec, timings)
+        if PORT == 8766 and cleanup and path.name == "media.mp4":
+            from backend.services.loq_segments import remember
+            remember(path)
+        prepared_ms = round((time.monotonic() - started) * 1000)
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(504, "Residential download timed out") from exc
     except Exception as exc:
@@ -234,6 +248,9 @@ def _serve_media(
         filename=f"{name}{path.suffix}",
         media_type=_media_type(path),
         background=cleanup,
+        headers={"X-Relativ-Prepare-Ms": str(prepared_ms),
+                 "X-Relativ-Source-Ms": str(timings["source"]),
+                 "X-Relativ-Slice-Ms": str(timings.get("slice", 0))},
     )
 
 

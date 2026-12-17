@@ -3,6 +3,27 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
+## December 17 parallel segment preparation and transport
+
+The verified source remains shared. The LOQ bridge slices with three libx264
+threads, veryfast CRF 18 and an output duration after input seek. Keep both
+bridge entry points identical. Run `python -m pytest backend/tests/test_loq_slice_parallel.py`
+for concurrent synthetic A/V checks. Batches larger than the render pool can
+prepare queued segments while the render threads are occupied.
+
+- `download` includes audio preparation and the overlapping video stage.
+  `segment_N` records each rank separately. The worker records audio/video
+  `bridge_wait` through response headers, `bridge_transfer` through disk write
+  and `audio_normalize` for local conversion. LOQ reports source, slice and
+  inclusive preparation milliseconds inside the header wait.
+- `loq_roundtrip` and `l4_roundtrip` include SSH and remote rendering.
+  The corresponding render and transport/setup metrics accumulate per call.
+  Transport/setup is elapsed time less remote render time, including process
+  startup and retries. Nested and parallel metrics must not be added together.
+- For GPU activation, cache limits and rollout order see `JARVIS-RENDER.md`.
+  Existing source verification, access checks, selected ranges and credit costs
+  are unchanged.
+
 ## December 17 portrait rerender correction
 
 The critic uses the layout planner’s two distinct identities and 30% simultaneous

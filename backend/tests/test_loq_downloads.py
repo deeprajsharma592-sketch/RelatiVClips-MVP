@@ -424,3 +424,36 @@ def test_router_video_calls_match_segment_signature():
         inspect.signature(surgical.surgical_download_video_youtube).bind(
             *call.args, **{kw.arg: kw.value for kw in call.keywords}
         )
+
+
+def test_private_render_slice_cache_exact_bytes_only(server, monkeypatch, tmp_path):
+    from backend.services import loq_segments
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(server, "PORT", 8766)
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda _: tmp_path / "verified.mp4")
+
+    def encode(command, **kwargs):
+        assert command[command.index("-preset") + 1] == "veryfast"
+        assert command[command.index("-crf") + 1] == "18"
+        Path(command[-1]).write_bytes(b"frame" * 500)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", encode)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={"url": URL, "start": 1, "end": 3})
+        assert response.status_code == 200
+        assert int(response.headers["X-Relativ-Prepare-Ms"]) >= 0
+    import hashlib
+    key = hashlib.sha256(response.content).hexdigest()
+    dest = tmp_path / "local.mp4"
+    assert not loq_segments.reuse("../invalid", dest)
+    assert loq_segments.reuse(key, dest)
+    assert dest.read_bytes() == response.content
+    dest.write_bytes(b"corrupted")
+    dest.unlink()
+    assert not loq_segments.reuse(key, dest)
+    assert not dest.exists()
+    monkeypatch.setattr(loq_segments, "TTL_SECONDS", -1)
+    loq_segments._expire(loq_segments._root() / (key + ".mp4"))
+    assert not list(loq_segments._root().glob("*.mp4"))

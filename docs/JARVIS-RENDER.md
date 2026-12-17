@@ -4,14 +4,14 @@ This integration is off by default. It covers selected YouTube segments on the
 Azure premium worker only. Existing free, overflow, upload, Studio and library
 asset jobs stay local. Selection and transcription stay on their current providers.
 
-After selection and range validation, the worker takes a shared file lock before
-starting parallel downloads. A single controller on the same host resumes one
-dedicated paused VM. The worker sends each segment and caption metadata via SSH,
-then validates the response framing, runs the existing critic and publishes to R2.
-The durable child retains its lock through publication. After 45 observed idle
-seconds the controller requests pause. A new lease cancels the countdown.
-Transport errors use local rendering. Each clip waits up to 180 seconds
-(`JL_GPU_WAIT_SECONDS`) for the ready flag, plus SSH retries and rendering. No VM is created by this code.
+The Premium worker can request a warm L4 at the start of selection on sources
+up to 600 seconds without library media. Set `JL_EARLY_WARMUP=0` to delay
+acquisition until the selected render batch. Long sources use the latter path.
+The worker holds its shared lock until the render batch ends. Each active L4
+transfer holds an independent lock so timeouts cannot release it prematurely.
+R2 publication may finish after the last GPU lock closes. The controller alone
+has Compute access. It resumes the existing VM. No VM is created by this code.
+The worker waits up to `JL_READY_TIMEOUT_SECONDS` (default 150) for a slot.
 
 ## Before enabling
 
@@ -106,7 +106,11 @@ When the pilot ends, drain the worker and recreate it from the base Compose
 file. Stop the controller and confirm the VM and disk are gone.
 
 The controller reads JL_IDLE_PAUSE_SECONDS (default 45, maximum 600).
-Use 300 during launch. Budget exhaustion and the pilot cutoff override idle
+Use 300 as a ceiling during launch. After the first observed period of work
+the controller waits up to 90 idle seconds. After a second period in the same
+session it waits up to 180, then uses the full ceiling. Concurrent jobs sharing
+a continuous lock count as one period. After restart an already idle VM retains
+the configured grace. Budget exhaustion and the pilot cutoff override idle
 grace. Keep the runtime ledger across releases. Leave automatic retirement disabled.
 
 ## LOQ GPU pooling
@@ -114,11 +118,14 @@ grace. Keep the runtime ledger across releases. Leave automatic retirement disab
 The LOQ GPU can take work that does not fit the one L4. Two independent,
 opt-in paths share one exclusive slot on the LOQ:
 
-- `JL_POOL_LOQ=1` on the Azure premium worker. Clips with an even
-  `clip_index` are offered to `JL_FALLBACK_RENDER_HOST` first. The offer takes
-  the inline fallback lock without blocking and allows one SSH attempt, so a
-  busy, asleep or slow LOQ falls back to JarvisLabs in seconds instead of
-  queueing. Rank one always stays on the L4.
+- `JL_POOL_LOQ=1` offers even ranks and any ready clip during an L4 cold
+  start to LOQ. Its spare slot is nonblocking. The bridge on port 8766 keeps
+  hard links to prepared slices under `~/.cache/relativ-render-slices` with
+  a 2 GiB admission limit and 600-second expiry. Expired entries are rejected
+  on read and cleaned by timers or subsequent admissions. The SSH receiver
+  verifies the SHA-256 digest before rendering. Exit 76 requests a single
+  inline upload. Install the receiver and bridge before Azure workers.
+  On rollback restore the previous Azure sender before reverting the receiver.
 - `LOQ_GPU_OVERFLOW=1` on the LOQ overflow worker. Its premium children get
   `CUDA_VISIBLE_DEVICES=0`, `FFMPEG_ENCODER=nvenc` and the local CUDA
   libraries. The spare slot is taken before the child starts and covers the
