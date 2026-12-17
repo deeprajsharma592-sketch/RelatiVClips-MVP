@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, FolderOpen, Trash2 } from "lucide-react";
 import { apiPath } from "@/lib/apiBase";
 import { useAuth } from "@/lib/AuthContext";
@@ -43,21 +43,26 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
     "0:00:00",
     initialPreview?.duration ? formatTime(initialPreview.duration) : "",
   ]);
+  const [percentRange, setPercentRange] = useState<[number, number]>([0, 100]);
+  const percentRangeRef = useRef<[number, number]>([0, 100]);
   const [open, setOpen] = useState(false);
   const selected = folders?.find(p => p.taskId === folder);
   const duration = preview?.duration;
   const start = readTime(times[0]);
   const end = readTime(times[1]);
-  const pristine = !duration && start === 0 && !times[1];
+  const hasPercentTrim = !duration && (percentRange[0] > 0 || percentRange[1] < 100);
+  const pristine = !duration && !hasPercentTrim && start === 0 && !times[1];
   const valid = validRange(start, end, duration);
-  const full = pristine || (start === 0 && end === duration);
-  const awaitingEnd = preview === undefined && !times[1].trim() && Number.isSafeInteger(start) && start >= 0;
+  const full = pristine || (duration ? start === 0 && end === duration : false);
+  const awaitingEnd = preview === undefined && !hasPercentTrim && !times[1].trim() && Number.isSafeInteger(start) && start >= 0;
   const selectedSeconds = valid ? end - start : 0;
   const overLimit = valid
     ? selectedSeconds > MAX_SELECTION_SECONDS
     : Boolean(duration && duration > MAX_SELECTION_SECONDS && full);
   const ready = !overLimit && !awaitingEnd && (
-    full
+    hasPercentTrim
+      ? percentRange[0] < percentRange[1]
+      : full
       ? (duration ? duration <= MAX_SELECTION_SECONDS : preview === null)
       : valid
   );
@@ -85,7 +90,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         if (!signal.aborted && local.length === 0) setFolders(null);
       });
     }
-    if (initialPreview === undefined) {
+    if (id && !initialPreview?.duration) {
       void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
         .then(async response => {
           if (!response.ok) throw new Error();
@@ -93,33 +98,54 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
           if (signal.aborted) return;
           if (!Number.isSafeInteger(data.duration) || data.duration <= 0) throw new Error();
           setPreview(data);
-          setTimes(([a, b]) => [a, b || formatTime(data.duration)]);
+          const [pStart, pEnd] = percentRangeRef.current;
+          setTimes(([a, b]) => {
+            if (b) return [a, b];
+            return [
+              pStart > 0 ? formatTime(Math.round((data.duration * pStart) / 100)) : a,
+              formatTime(Math.max(1, Math.round((data.duration * pEnd) / 100))),
+            ];
+          });
         }).catch(() => { if (!signal.aborted) setPreview(null); });
     }
     return () => controller.abort();
   }, [id, owner, initialPreview]);
 
   useEffect(() => {
-    onRange(ready ? (full ? undefined : { start, end }) : null);
-  }, [ready, full, start, end, onRange]);
+    if (!ready) {
+      onRange(null);
+      return;
+    }
+    if (hasPercentTrim) {
+      onRange({ start: percentRange[0], end: percentRange[1], percent: true });
+      return;
+    }
+    onRange(full ? undefined : { start, end });
+  }, [ready, hasPercentTrim, percentRange, full, start, end, onRange]);
 
   function change(index: number, value: string) {
+    percentRangeRef.current = [0, 100];
+    setPercentRange([0, 100]);
     setTimes(([a, b]) => index === 0 ? [value, b] : [a, value]);
   }
-  const left = valid && duration ? start / duration * 100 : 0;
-  const right = valid && duration ? 100 - end / duration * 100 : 0;
+  const left = duration
+    ? (valid ? start / duration * 100 : 0)
+    : percentRange[0];
+  const right = duration
+    ? (valid ? 100 - end / duration * 100 : 0)
+    : 100 - percentRange[1];
 
   return (
     <section className={styles.panel}>
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1 truncate font-semibold" title={preview?.title}>{preview?.title || "Source video"}</span>
-        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
+        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { percentRangeRef.current = [0, 100]; setPercentRange([0, 100]); setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
         <button type="button" aria-label="Remove source video" title="Remove source video" onClick={remove}
           className="cursor-pointer rounded-lg bg-[#f2f3f6] p-2 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button>
       </div>
       <div className="mt-2 mb-2 flex justify-between text-xs">
         <span>Adjust range</span>
-        {duration ? <span>{formatTime(duration)}</span> : <span>{preview === undefined ? "Loading duration…" : "Enter start and end times"}</span>}
+        {duration ? <span>{formatTime(duration)}</span> : <span>{preview === undefined ? "Loading duration…" : "Drag handles or enter times"}</span>}
       </div>
       <div className={styles.track}>
         {Array.from({ length: 10 }, (_, i) => {
@@ -131,16 +157,28 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
             backgroundPosition: `${100 * frame.x / Math.max(1, frame.cols - 1)}% ${100 * frame.y / Math.max(1, frame.rows - 1)}%,center`,
           } : { backgroundImage: `url("${thumb}")` }} />;
         })}
-        {duration && <>
-          <div className={styles.window} style={{ left: left + "%", right: right + "%" }} />
-          {[0, 1].map(i => <input key={i} type="range" aria-label={i ? "End time" : "Start time"}
+        <div className={styles.window} style={{ left: left + "%", right: right + "%" }} />
+        {duration ? (
+          [0, 1].map(i => <input key={i} type="range" aria-label={i ? "End time" : "Start time"}
             min={0} max={duration} value={valid ? (i ? end : start) : i ? duration : 0}
             aria-valuetext={times[i]} onChange={e => {
               const value = e.target.valueAsNumber;
               const a = valid ? start : 0, b = valid ? end : duration;
               setTimes([formatTime(i ? a : Math.min(value, b - 1)), formatTime(i ? Math.max(a + 1, value) : b)]);
-            }} />)}
-        </>}
+            }} />)
+        ) : (
+          [0, 1].map(i => <input key={i} type="range" aria-label={i ? "End percent" : "Start percent"}
+            min={0} max={100} value={percentRange[i]}
+            aria-valuetext={`${percentRange[i]}%`} onChange={e => {
+              const value = e.target.valueAsNumber;
+              setTimes(["0:00:00", ""]);
+              setPercentRange(([a, b]) => {
+                const next: [number, number] = i === 0 ? [Math.min(value, b - 1), b] : [a, Math.max(a + 1, value)];
+                percentRangeRef.current = next;
+                return next;
+              });
+            }} />)
+        )}
       </div>
       <div className={styles.times}>
         {[0, 1].map(i => <input key={i} aria-label={i ? "End timestamp" : "Start timestamp"}
@@ -148,17 +186,19 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
           onChange={e => change(i, e.target.value)}
           onBlur={() => { const n = readTime(times[i]); if (Number.isFinite(n)) change(i, formatTime(n)); }}
           onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />)}
-        <span>{valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
+        <span>{hasPercentTrim ? `${percentRange[0]}% – ${percentRange[1]}% selected` : valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
       </div>
-      {!full && !valid && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
+      {!full && !valid && !hasPercentTrim && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
       {overLimit && (
         <p role="alert" className="mt-1.5 text-[11px] font-medium text-red-600">
           Selection is over 60 min ({formatTime(valid ? selectedSeconds : duration ?? 0)}). Drag the playheads or enter start &amp; end times under 60 min to continue.
         </p>
       )}
-      {!overLimit && !full && valid && (
+      {!overLimit && !full && (valid || hasPercentTrim) && (
         <p className="mt-1.5 text-[11px] text-[#2546D8]">
-          Clips will only be generated from {formatTime(start)} to {formatTime(end)}.
+          {hasPercentTrim
+            ? `Clips will only be generated from ${percentRange[0]}% to ${percentRange[1]}% of this video.`
+            : `Clips will only be generated from ${formatTime(start)} to ${formatTime(end)}.`}
         </p>
       )}
       <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>

@@ -2378,7 +2378,7 @@ def _source_preview(video_id: str) -> dict:
         cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={BGUTIL_POT_BASE_URL}"])
     cmd.extend(get_cookie_args())
     cmd.append(f"https://www.youtube.com/watch?v={video_id}")
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=14, check=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=True)
     data = json.loads(result.stdout)
     duration = int(data.get("duration") or 0)
     if duration <= 0 or data.get("is_live"):
@@ -2446,17 +2446,17 @@ async def youtube_preview(video_id: str, user: UserModel = Depends(get_current_u
     try:
         return await asyncio.to_thread(_source_preview, video_id)
     except (OSError, subprocess.SubprocessError, ValueError, TypeError):
-        from ..services.monid_client import monid_enabled, youtube_metadata
-        if monid_enabled():
-            meta = await asyncio.to_thread(youtube_metadata, video_id)
-            if meta and meta.get("duration_s"):
-                return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
         try:
             fallback = await asyncio.to_thread(_watch_page_preview, video_id)
             if fallback:
                 return fallback
         except Exception:
             pass
+        from ..services.monid_client import monid_enabled, youtube_metadata
+        if monid_enabled():
+            meta = await asyncio.to_thread(youtube_metadata, video_id)
+            if meta and meta.get("duration_s"):
+                return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
         raise HTTPException(503, "Video duration unavailable.") from None
 
 
