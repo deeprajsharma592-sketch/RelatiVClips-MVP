@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 # Fixed launch allocation. Neither a restart nor a top-up resets it.
 CAP_INR = 4000
-PILOT_INR = min(250, CAP_INR)
+PILOT_INR = min(2000, CAP_INR)
 BUFFER_INR = 100
 GRANT_FLOOR = 10044 - PILOT_INR + BUFFER_INR
 MAX_RATE = Decimal("41.31")

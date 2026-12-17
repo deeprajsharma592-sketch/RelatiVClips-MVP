@@ -30,13 +30,13 @@ Transport errors use local rendering. Each clip waits up to 180 seconds
 4. Provide a persistent local /srv/relativ/jarvis/control directory writable by UID
    1001. Keep JL_API_KEY only in /srv/relativ/jarvis/controller.env (0600).
    Set JL_MACHINE_ID to the original ID and JL_PILOT_END to the Unix timestamp for the admission cutoff. Use a privileged Compose invocation to read
-   the root-only credential file. The December 2026 pilot allows ₹250 within
+   the root-only credential file. The December 2026 pilot allows ₹2,000 cumulatively within
    the ₹4,000 ceiling. ₹100 stays in reserve for disk costs and delayed billing.
-   The controller stops at ₹9,894 remaining from the initial ₹10,044 grant or
-   ₹150 of cumulative runtime at ₹41.31/h, whichever comes first. It rejects
+   The controller stops at ₹8,144 remaining from the initial ₹10,044 grant or
+   ₹1,900 of cumulative runtime at ₹41.31/h, whichever comes first. It rejects
    higher Noida L4 VM prices and expires January 1, 2027 at midnight IST.
-   The allowance never automatically renews. The 30-second balance check
-   fails closed. Budget stops override active jobs and the 45-second idle timer.
+   The December 17 increase retains all prior ledger time and grant usage. The allowance never automatically renews. The 30-second balance check
+   fails closed. Budget stops override active jobs and the 300-second launch idle timer.
    These controls cannot cap provider-wide charges, outages or persistent disk
    charges. Keep the pilot off until a VM is required. For a read-only check,
    run the controller image with JL_CHECK_ONLY=1 and JL_CONTROL_DIR=/tmp.

@@ -235,8 +235,8 @@ def test_pilot_stops_busy_gpu_and_survives_restart(setup, tmp_path):
     from types import SimpleNamespace
     from backend.services.jarvis_compute import LaunchBudget, GRANT_FLOOR, MAX_SECONDS, MAX_RATE
 
-    assert MAX_SECONDS * MAX_RATE <= 150 * 3600
-    assert GRANT_FLOOR == 9894
+    assert MAX_SECONDS * MAX_RATE <= 1900 * 3600 < (MAX_SECONDS + 1) * MAX_RATE
+    assert GRANT_FLOOR == 8144
     _, api = setup
     api.region = "india-noida-01"
     api.public_ip = "8.8.8.8"
