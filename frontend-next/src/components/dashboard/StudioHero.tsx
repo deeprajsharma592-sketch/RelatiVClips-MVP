@@ -69,7 +69,7 @@ export default function StudioHero({
   const [inputText, setInputText] = useState("");
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [checkingPreview, setCheckingPreview] = useState(false);
-  const [prefetchedPreview, setPrefetchedPreview] = useState<{ url: string; preview: SourcePreview } | null>(null);
+  const [prefetchedPreview, setPrefetchedPreview] = useState<{ url: string; preview: SourcePreview | null } | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,21 +130,35 @@ export default function StudioHero({
     setInputText(normalized);
     setError(null);
     setCheckingPreview(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
     try {
       const response = await fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${ytId}`), {
         credentials: "include",
+        signal: controller.signal,
       });
-      if (!response.ok) throw new Error("Could not load video details. Check the YouTube link and try again.");
-      const data: SourcePreview = await response.json();
-      if (!Number.isSafeInteger(data.duration) || data.duration <= 0) {
-        throw new Error("Could not read this video's duration. Please try another link.");
+      if (response.status === 422) {
+        setPrefetchedPreview(null);
+        setError("Please paste a valid YouTube video link (e.g. youtube.com/watch?v=...)");
+        return;
       }
-      setPrefetchedPreview({ url: normalized, preview: data });
+      if (response.ok) {
+        const data: SourcePreview = await response.json();
+        if (Number.isSafeInteger(data.duration) && data.duration > 0) {
+          setPrefetchedPreview({ url: normalized, preview: data });
+          setIsConfigModalOpen(true);
+          return;
+        }
+      }
+      // If YouTube preview metadata is temporarily unavailable on the server,
+      // open Clip Settings anyway so the user isn't dead-ended; backend enforces duration limits.
+      setPrefetchedPreview({ url: normalized, preview: null });
       setIsConfigModalOpen(true);
-    } catch (err) {
-      setPrefetchedPreview(null);
-      setError(err instanceof Error ? err.message : "Could not load video duration. Please try again.");
+    } catch {
+      setPrefetchedPreview({ url: normalized, preview: null });
+      setIsConfigModalOpen(true);
     } finally {
+      window.clearTimeout(timer);
       setCheckingPreview(false);
     }
   };
@@ -308,27 +322,25 @@ export default function StudioHero({
                   className="h-12 min-w-0 w-full bg-transparent text-base text-[#141519] placeholder:text-text-secondary disabled:opacity-60"
                 />
               </div>
-              {!error && (
-                <button
-                  type="submit"
-                  disabled={!normalized || isGenerating || checkingPreview}
-                  className="flex min-h-12 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px]! bg-accent px-6 text-sm font-semibold text-white enabled:bg-(image:--dashboard-primary) enabled:shadow-sm enabled:hover:bg-accent-hover enabled:hover:bg-none enabled:hover:shadow-md disabled:cursor-not-allowed disabled:bg-[#DCE3F5] disabled:text-[#334365] disabled:opacity-85 sm:w-auto"
-                >
-                  {isGenerating ? (
-                    <>
-                      <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                      <span>Processing...</span>
-                    </>
-                  ) : checkingPreview ? (
-                    <>
-                      <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                      <span>Checking video...</span>
-                    </>
-                  ) : (
-                    "Get clips"
-                  )}
-                </button>
-              )}
+              <button
+                type="submit"
+                disabled={!normalized || isGenerating || checkingPreview}
+                className="flex min-h-12 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px]! bg-accent px-6 text-sm font-semibold text-white enabled:bg-(image:--dashboard-primary) enabled:shadow-sm enabled:hover:bg-accent-hover enabled:hover:bg-none enabled:hover:shadow-md disabled:cursor-not-allowed disabled:bg-[#DCE3F5] disabled:text-[#334365] disabled:opacity-85 sm:w-auto"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                    <span>Processing...</span>
+                  </>
+                ) : checkingPreview ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                    <span>Checking video...</span>
+                  </>
+                ) : (
+                  "Get clips"
+                )}
+              </button>
             </div>
 
             {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}

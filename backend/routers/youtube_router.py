@@ -2404,6 +2404,41 @@ def _source_preview(video_id: str) -> dict:
             "channel_id": data.get("channel_id"), "channel": data.get("channel"), "license": data.get("license")}
 
 
+def _watch_page_preview(video_id: str) -> Optional[dict]:
+    """Lightweight fallback when datacenter yt-dlp hits YouTube bot-checks."""
+    import urllib.request
+    req = urllib.request.Request(
+        f"https://www.youtube.com/watch?v={video_id}&hl=en",
+        headers={
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        html = resp.read(1_200_000).decode("utf-8", errors="ignore")
+    marker = '"videoDetails":{'
+    idx = html.find(marker)
+    if idx < 0:
+        return None
+    snippet = html[idx:idx + 6000]
+    dur_m = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', snippet)
+    if not dur_m:
+        return None
+    if re.search(r'"isLiveContent"\s*:\s*true', snippet) and re.search(r'"isLiveNow"\s*:\s*true', snippet):
+        return None
+    duration = int(dur_m.group(1))
+    if duration <= 0:
+        return None
+    title_m = re.search(r'"title"\s*:\s*"((?:\\.|[^"\\])*)"', snippet)
+    title = None
+    if title_m:
+        try:
+            title = json.loads(f'"{title_m.group(1)}"')
+        except Exception:
+            title = title_m.group(1)
+    return {"duration": duration, "title": title, "frames": [], "video_id": video_id}
+
+
 @router.get("/preview")
 async def youtube_preview(video_id: str, user: UserModel = Depends(get_current_user)):
     if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
@@ -2416,6 +2451,12 @@ async def youtube_preview(video_id: str, user: UserModel = Depends(get_current_u
             meta = await asyncio.to_thread(youtube_metadata, video_id)
             if meta and meta.get("duration_s"):
                 return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
+        try:
+            fallback = await asyncio.to_thread(_watch_page_preview, video_id)
+            if fallback:
+                return fallback
+        except Exception:
+            pass
         raise HTTPException(503, "Video duration unavailable.") from None
 
 
