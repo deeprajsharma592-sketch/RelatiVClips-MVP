@@ -228,9 +228,9 @@ Notes:
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline
   (default); `1` is legacy.
-- **JarvisLabs Economy:** The Azure premium YouTube pilot runs until 19 December
-  2026 at 08:00 UTC or earlier budget exhaustion. Use the Jarvis overlay for
-  worker updates and preserve the retirement timer. When JarvisLabs L4 has no
+- **JarvisLabs Economy:** The December 19 retirement timer is disabled. Keep the
+  cumulative budget and January 1, 2027 00:00 IST safety cutoff in place.
+  Use the Jarvis overlay for worker updates. When JarvisLabs L4 has no
   capacity or is exhausted and `JL_FALLBACK_RENDER_HOST` is set, Azure
   premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
   to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
@@ -344,7 +344,7 @@ Update this file whenever you change:
 LOQ serializes native renders after a libc10 crash. Keep progressive publication
 enabled. Healthy overflow may use OVERFLOW_PREMIUM_DELAY_SECONDS=0 with the
 existing resource guards. The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS
-(default 45, launch 300). Preserve the budget ledger and retirement timer.
+(default 45, launch 300). Preserve the budget ledger. Leave automatic retirement disabled.
 See docs/WAIT-TIME-OPTIMIZATION.md and docs/JARVIS-RENDER.md.
 
 The live homepage uses HeroStudio. Keep its shared LaunchBadge and the two alternate heroes linked to /blog/relativ-2-0-launch during Open Beta.

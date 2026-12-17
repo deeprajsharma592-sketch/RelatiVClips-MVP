@@ -84,12 +84,13 @@ polling and playback startup. Use browser measurements for user-visible SLOs.
 ## December production pilot
 
 Azure uses a dedicated Noida L4 VM for eligible premium YouTube segments.
-The temporary worker has a 100 GB root disk billed even when paused. The
-Azure systemd timer `relativ-pilot-retire.timer` retires only this disposable
-pilot VM at 2026-12-19 08:00 UTC, before three days of disk charges accrue.
-Do not store durable media on this VM. The timer calls `deploy/jarvis/retire.py`
-with the original ID, the read-only runtime ledger for the current ID, name and deadline. It must remain installed even
-when rolling back the worker. Check the timer and billing after retirement.
+The December 19 retirement was cancelled on December 17. Leave
+`relativ-pilot-retire.timer` disabled on Azure. The earlier admission cutoff
+was replaced with `JL_PILOT_END=1798741800`, the existing controller safety
+limit of January 1, 2027 at 00:00 IST. The budget can pause the GPU sooner.
+Pausing leaves the 100 GB disk billable. Check the provider balance and
+arrange explicit decommissioning when the instance is no longer needed.
+Do not store durable media on this VM.
 
 The production overlay uses the prebuilt controller image. Use both Compose
 files during worker updates. The SSH config for relativ-gpu must include
@@ -106,7 +107,7 @@ file. Stop the controller and confirm the VM and disk are gone.
 
 The controller reads JL_IDLE_PAUSE_SECONDS (default 45, maximum 600).
 Use 300 during launch. Budget exhaustion and the pilot cutoff override idle
-grace. Keep the runtime ledger and retirement timer in place across releases.
+grace. Keep the runtime ledger across releases. Leave automatic retirement disabled.
 
 ## LOQ GPU pooling
 
