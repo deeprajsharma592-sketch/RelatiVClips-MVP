@@ -69,6 +69,24 @@ def _source_lock(video_id: str):
             yield
 
 
+# YouTube answers a gated video with different symptoms per client: the
+# challenge text, a bare 403, a missing format list, or "Video unavailable".
+# All of them mean the same thing here: this source needs sign-in and retrying
+# the download will not help. Keep them out of the transient 502 retry path.
+_BLOCKED_MARKERS = (
+    "sign in to confirm",
+    "not a bot",
+    "http error 403",
+    "requested format is not available",
+    "video unavailable",
+)
+
+
+def _is_youtube_blocked(reasons: str) -> bool:
+    text = (reasons or "").lower()
+    return any(marker in text for marker in _BLOCKED_MARKERS)
+
+
 def _probe_video(path: Path) -> dict:
     result = subprocess.run(
         [
@@ -212,7 +230,7 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
                 for attempt in result.attempts
                 if not attempt.ok
             )
-            if "sign in to confirm" in reasons.lower():
+            if _is_youtube_blocked(reasons):
                 from .residential_downloader import YouTubeSignInRequired
                 raise YouTubeSignInRequired()
             raise YtAgentError(f"ytagent could not produce a verified video: {reasons[-500:]}")

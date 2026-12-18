@@ -471,3 +471,17 @@ def test_sign_in_challenge_reaches_worker_without_retry(server, monkeypatch):
     with pytest.raises(loq.YouTubeSignInRequired, match="^YOUTUBE_AUTH_EXPIRED"):
         transcript_fetcher._download_audio(URL, "blocked", lambda _: None)
     http.assert_called_once()
+
+
+@pytest.mark.parametrize("reason", [
+    "ytdlp_default error: DownloadError: unable to download video data: HTTP Error 403: Forbidden",
+    "ytdlp_ios error: DownloadError: Requested format is not available",
+    "transcript_probe: video unreachable ('Video unavailable')",
+    "ytdlp_default: ERROR: [youtube] x: Sign in to confirm you're not a bot",
+])
+def test_youtube_blocked_reasons_classified_as_sign_in(reason):
+    assert ytagent_downloader._is_youtube_blocked(reason)
+
+
+def test_plain_download_timeout_is_not_sign_in():
+    assert not ytagent_downloader._is_youtube_blocked("ytdlp_jsless: method timed out after 240s")
