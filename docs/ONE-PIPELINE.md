@@ -180,6 +180,10 @@ The LOQ processes lock each video ID while populating the cache. FFprobe
 checks video quality and audio presence. FFmpeg returns only the requested
 range. Monitor cache disk usage and cold download time for long sources.
 A failed source fetch ends the request without a direct downloader fallback.
+When YouTube requires sign-in, LOQ returns HTTP 422 with the
+`X-RelatiV-Error: youtube_sign_in` header. The worker ends the job without
+retrying and directs the creator to upload the original file. Keep transient
+bridge errors retryable. Update the listeners and workers together.
 
 Run the authenticated service from the repository with backend dependencies
 installed. The old Windows script filename remains for compatibility and

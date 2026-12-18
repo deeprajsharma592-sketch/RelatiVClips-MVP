@@ -634,3 +634,9 @@ async def test_progressive_checked_settlement_validates_persisted_clip_model(mon
 ])
 def test_admin_routes_to_premium_even_on_free_plan(user):
     assert dispatch.pool_for(user) == "premium"
+
+
+def test_youtube_sign_in_requests_file_without_retry():
+    outcome = worker.failure(worker.residential_downloader.YouTubeSignInRequired())
+    assert not outcome.get("retry")
+    assert "Use Upload" in outcome["error"]

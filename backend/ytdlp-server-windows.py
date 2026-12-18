@@ -239,6 +239,9 @@ def _serve_media(
         raise HTTPException(504, "Residential download timed out") from exc
     except Exception as exc:
         print(f"[ytagent] video={url.split('v=')[-1]} range={start}-{end} error={type(exc).__name__}", flush=True)
+        if str(exc).startswith("YOUTUBE_AUTH_EXPIRED:"):
+            raise HTTPException(422, "YouTube requested sign-in",
+                                headers={"X-RelatiV-Error": "youtube_sign_in"}) from exc
         raise HTTPException(502, "Residential download failed") from exc
     finally:
         DOWNLOAD_SLOTS.release()

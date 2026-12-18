@@ -457,3 +457,17 @@ def test_private_render_slice_cache_exact_bytes_only(server, monkeypatch, tmp_pa
     monkeypatch.setattr(loq_segments, "TTL_SECONDS", -1)
     loq_segments._expire(loq_segments._root() / (key + ".mp4"))
     assert not list(loq_segments._root().glob("*.mp4"))
+
+
+def test_sign_in_challenge_reaches_worker_without_retry(server, monkeypatch):
+    monkeypatch.setattr(server, "_ytagent_source", MagicMock(side_effect=loq.YouTubeSignInRequired()))
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={"url": URL})
+    assert response.status_code == 422
+    blocked = media_response(422)
+    blocked.headers = response.headers
+    http = MagicMock(return_value=blocked)
+    monkeypatch.setattr(requests, "get", http)
+    with pytest.raises(loq.YouTubeSignInRequired, match="^YOUTUBE_AUTH_EXPIRED"):
+        transcript_fetcher._download_audio(URL, "blocked", lambda _: None)
+    http.assert_called_once()

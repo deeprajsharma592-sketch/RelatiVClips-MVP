@@ -151,6 +151,7 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
         from ytagent.agents.verifier import Verifier
         from ytagent.bootstrap import ensure_bgutil_ready
         from ytagent.methods import METHOD_REGISTRY
+        from ytagent.methods._ytdlp_base import BASE_OPTS
         from ytagent.methods.base import default_opts
         from ytagent.orchestrator import Orchestrator
         from ytagent.utils.ids import to_video_id
@@ -188,6 +189,9 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
             log("ytagent: BGutil is not ready; direct methods may fall back to RelatiV's residential downloader")
         if log:
             log(f"ytagent: downloading verified source up to {YTAGENT_MAX_HEIGHT}p")
+        # yt-agent 0.3 copies these defaults into each method. With ignoreerrors
+        # enabled, a sign-in challenge becomes just "no output file produced".
+        BASE_OPTS["ignoreerrors"] = False
         orchestrator = Orchestrator(
             truth=TruthAgent(state_dir=_STATE_DIR),
             verifier=Verifier(),
@@ -208,6 +212,9 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
                 for attempt in result.attempts
                 if not attempt.ok
             )
+            if "sign in to confirm" in reasons.lower():
+                from .residential_downloader import YouTubeSignInRequired
+                raise YouTubeSignInRequired()
             raise YtAgentError(f"ytagent could not produce a verified video: {reasons[-500:]}")
 
         source = Path(result.final_path)
