@@ -18,6 +18,12 @@ from .config import (
 
 BASE_URL = RESIDENTIAL_DOWNLOAD_URL.strip().rstrip("/")
 AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
+WINDOW_FETCH_ENABLED = os.getenv("WINDOW_FETCH_ENABLED", "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _window_fetch_enabled() -> bool:
+    """Window-only source fetch is opt-in; the LOQ server also enforces it."""
+    return WINDOW_FETCH_ENABLED
 _MAX_ATTEMPTS = 3
 _TRANSIENT_STATUSES = {408, 429, 502, 503, 504}
 
@@ -127,6 +133,7 @@ def download_video(
     start: Optional[float] = None,
     end: Optional[float] = None,
     format_spec: Optional[str] = None,
+    meta: Optional[dict] = None,
 ) -> str:
     """Retry temporary LOQ statuses within one deadline and publish only complete media."""
     if not is_configured():
@@ -138,6 +145,8 @@ def download_video(
     for name, value in (("start", start), ("end", end), ("format_spec", format_spec)):
         if value is not None:
             params[name] = str(value)
+    if start is not None and end is not None and _window_fetch_enabled():
+        params["window"] = "1"
     timeout = download_timeout()
     deadline = time.monotonic() + timeout
     target = Path(output_path)
@@ -154,6 +163,16 @@ def download_video(
             content_type = response.headers.get("Content-Type", "").split(";")[0].strip().lower()
             if content_type not in {"", "application/octet-stream"} and not content_type.startswith(("video/", "audio/")):
                 raise RuntimeError("LOQ returned a non-media response")
+            if meta is not None:
+                raw = (response.headers.get("X-Relativ-Media-Start") or "").strip()
+                try:
+                    if raw:
+                        meta["media_start"] = float(raw)
+                except ValueError:
+                    pass
+                kind = (response.headers.get("X-Relativ-Source-Kind") or "").strip()
+                if kind in {"window", "full"}:
+                    meta["source_kind"] = kind
             with tempfile.TemporaryDirectory(dir=target.parent) as directory:
                 partial = Path(directory) / "download.part"
                 with partial.open("wb") as output:
@@ -177,6 +196,7 @@ def download_video(
 
 def download_audio(
     url: str, output_path: Path, start: Optional[float] = None, end: Optional[float] = None,
+    meta: Optional[dict] = None,
 ) -> str:
     """Normalize LOQ media to a transcription WAV or a surgical M4A locally."""
     transcription = output_path.suffix == ".wav"
@@ -187,7 +207,7 @@ def download_audio(
         source = Path(directory) / "source.mp4"
         converted = Path(directory) / output_path.name
         if pipeline_role() == "premium" or (start is not None and end is not None):
-            download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT)
+            download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT, meta=meta)
         else:
             download_video(url, str(source))
         from ..services.pipeline_metrics import timed

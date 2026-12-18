@@ -29,15 +29,27 @@ def _download_loq_segment(
     audio = path.suffix == ".m4a"
     key = "audio_path" if audio else "video_path"
     success = False
+    meta: Dict = {}
     try:
         if audio:
-            residential_downloader.download_audio(url, path, start=source_start, end=source_end)
+            residential_downloader.download_audio(
+                url, path, start=source_start, end=source_end, meta=meta,
+            )
         else:
-            residential_downloader.download_video(url, str(path), start=source_start, end=source_end)
+            residential_downloader.download_video(
+                url, str(path), start=source_start, end=source_end, meta=meta,
+            )
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("no media returned")
         success = True
-        return {key: str(path), "source_start": source_start, "source_end": source_end}
+        # A window fetch starts at the requested time; keep the reported start
+        # so the renderer's relative seek stays frame-accurate.
+        actual_start = meta.get("media_start")
+        return {
+            key: str(path),
+            "source_start": float(actual_start) if actual_start is not None else source_start,
+            "source_end": source_end,
+        }
     except Exception as exc:
         log_fn(f"  LOQ segment {seg_idx + 1}/{total} failed: {str(exc)[:160]}")
         return {key: None, "source_start": start, "source_end": end}

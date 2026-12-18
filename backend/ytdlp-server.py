@@ -52,6 +52,7 @@ try:
 
     from backend.utils.ytagent_downloader import (
         download_high_quality_source,
+        download_window_source,
         get_cached_source,
     )
 
@@ -116,13 +117,29 @@ def _cleanup_dir(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
-def _ytagent_source(url: str) -> Path:
+def _ytagent_source(
+    url: str,
+    start: Optional[float] = None,
+    end: Optional[float] = None,
+    format_spec: Optional[str] = None,
+    allow_window: bool = False,
+) -> tuple[Path, Optional[float]]:
+    """Return (media, media_start). media_start is set only for window fetches."""
     if not _YTAGENT_AVAILABLE:
         raise RuntimeError("yt-agent unavailable")
     cached = get_cached_source(url)
     if cached:
-        return cached
-    return Path(download_high_quality_source(url)["path"])
+        return cached, None
+    if allow_window and start is not None and end is not None:
+        try:
+            window = download_window_source(url, start, end, format_spec=format_spec)
+            return Path(window["path"]), float(window.get("media_start") or start)
+        except Exception as exc:
+            from backend.utils.residential_downloader import YouTubeSignInRequired
+            if isinstance(exc, YouTubeSignInRequired):
+                raise
+            print(f"[ytagent] window fetch fell back to full source ({type(exc).__name__})", flush=True)
+    return Path(download_high_quality_source(url)["path"]), None
 
 
 def _slice_video(source: Path, output_path: Path, start: Optional[float], end: Optional[float]) -> Path:
@@ -152,15 +169,24 @@ def _stored_file(
     end: Optional[float],
     format_spec: Optional[str],
     timings: dict,
+    *,
+    allow_window: bool = False,
 ) -> tuple[Path, Optional[BackgroundTask]]:
     """Return a servable file and the cleanup to run after the response."""
     section = start is not None or end is not None
     audio_only = format_spec == "bestaudio[ext=m4a]/bestaudio/best"
     began = time.monotonic()
-    source = _ytagent_source(url)
+    source, media_start = _ytagent_source(url, start, end, format_spec, allow_window=allow_window)
     timings["source"] = round((time.monotonic() - began) * 1000)
+    timings["media_start"] = media_start
     if not section and not audio_only:
         return source, None
+
+    # A window fetch already starts at the requested time, so the slice below
+    # is relative to that file. A full source keeps its absolute timestamps.
+    offset = float(media_start or 0.0)
+    rel_start = max(0.0, (start or 0.0) - offset)
+    rel_end = None if end is None else max(rel_start, end - offset)
 
     directory = Path(tempfile.mkdtemp(prefix="residential_", dir=TEMP_DIR))
     try:
@@ -168,13 +194,13 @@ def _stored_file(
         out_path = directory / "media.mp4"
         if audio_only:
             path = directory / "audio.m4a"
-            command = [FFMPEG_CMD, "-nostdin", "-loglevel", "error", "-ss", str(start or 0), "-i", str(source)]
-            if end is not None:
-                command.extend(["-t", str(end - (start or 0))])
+            command = [FFMPEG_CMD, "-nostdin", "-loglevel", "error", "-ss", str(rel_start), "-i", str(source)]
+            if rel_end is not None:
+                command.extend(["-t", str(rel_end - rel_start)])
             command.extend(["-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "aac", "-b:a", "96k", str(path)])
             subprocess.run(command, capture_output=True, check=True, timeout=DOWNLOAD_TIMEOUT)
         else:
-            path = _slice_video(source, out_path, start, end)
+            path = _slice_video(source, out_path, rel_start, rel_end)
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("Empty yt-agent media slice")
         timings["slice"] = round((time.monotonic() - began) * 1000)
@@ -201,8 +227,9 @@ def download_video_endpoint(
     start: Optional[float] = Query(default=None),
     end: Optional[float] = Query(default=None),
     format_spec: Optional[str] = Query(default=None),
+    window: int = Query(default=0),
 ):
-    return _serve_media(url, start, end, format_spec, "video")
+    return _serve_media(url, start, end, format_spec, "video", allow_window=window == 1)
 
 
 @app.post("/segment", dependencies=[Depends(require_proxy_token)])
@@ -211,12 +238,14 @@ def download_segment_endpoint(
     start: float,
     end: float,
     format_spec: Optional[str] = None,
+    window: int = 0,
 ):
-    return _serve_media(url, start, end, format_spec, "segment")
+    return _serve_media(url, start, end, format_spec, "segment", allow_window=window == 1)
 
 
 def _serve_media(
     url: str, start: Optional[float], end: Optional[float], format_spec: Optional[str], name: str,
+    *, allow_window: bool = False,
 ) -> FileResponse:
     url = _youtube_url(url)
     if any(value is not None and (not math.isfinite(value) or value < 0) for value in (start, end)):
@@ -230,7 +259,7 @@ def _serve_media(
     try:
         started = time.monotonic()
         timings = {}
-        path, cleanup = _stored_file(url, start, end, format_spec, timings)
+        path, cleanup = _stored_file(url, start, end, format_spec, timings, allow_window=allow_window)
         if PORT == 8766 and cleanup and path.name == "media.mp4":
             from backend.services.loq_segments import remember
             remember(path)
@@ -252,7 +281,9 @@ def _serve_media(
         background=cleanup,
         headers={"X-Relativ-Prepare-Ms": str(prepared_ms),
                  "X-Relativ-Source-Ms": str(timings["source"]),
-                 "X-Relativ-Slice-Ms": str(timings.get("slice", 0))},
+                 "X-Relativ-Slice-Ms": str(timings.get("slice", 0)),
+                 "X-Relativ-Media-Start": f"{(timings.get('media_start') if timings.get('media_start') is not None else (start or 0)):.6f}",
+                 "X-Relativ-Source-Kind": "window" if timings.get("media_start") is not None else "full"},
     )
 
 

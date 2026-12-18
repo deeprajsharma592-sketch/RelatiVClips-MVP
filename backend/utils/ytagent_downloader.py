@@ -9,8 +9,10 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 import os
+import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -250,6 +252,130 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
             "method": result.method_used,
             **meta,
         }
+
+
+_WINDOW_DIR = CACHE_DIR / "ytagent_windows"
+_WINDOW_CACHE_SECONDS = int(os.getenv("YTAGENT_WINDOW_CACHE_SECONDS", "86400"))
+
+
+def _media_duration(path: Path) -> float:
+    result = subprocess.run(
+        [FFPROBE_PATH, "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=nw=1:nk=1", str(path)],
+        capture_output=True, text=True, timeout=30,
+    )
+    try:
+        return max(0.0, float(result.stdout.strip()))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _prune_window_cache() -> None:
+    cutoff = time.time() - _WINDOW_CACHE_SECONDS
+    try:
+        for entry in _WINDOW_DIR.iterdir():
+            if entry.is_dir() and entry.stat().st_mtime < cutoff:
+                shutil.rmtree(entry, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def download_window_source(
+    url: str,
+    start: float,
+    end: float,
+    format_spec: Optional[str] = None,
+    log: Optional[Callable[[str], None]] = None,
+) -> dict:
+    """Fetch only [start, end] from YouTube, never the full source.
+
+    Uses yt-dlp's download_ranges with forced keyframes so t=0 of the returned
+    file is the requested start. The full-source cache is intentionally not
+    touched; a slice in ytagent_sources would poison every later job.
+    """
+    if not YTAGENT_ENABLED:
+        raise YtAgentError("ytagent is disabled")
+    start, end = float(start), float(end)
+    if end <= start:
+        raise YtAgentError("window end must be after start")
+
+    try:
+        from ytagent.methods._ytdlp_base import build_opts
+        from ytagent.utils.ids import to_video_id
+        import yt_dlp
+    except ImportError as exc:
+        raise YtAgentError("ytagent-cli is not installed") from exc
+
+    video_id = to_video_id(url)
+    audio_only = bool(format_spec and format_spec.startswith("bestaudio"))
+    key = f"{video_id}_{int(round(start))}-{int(round(end))}" + ("_audio" if audio_only else "")
+    out_dir = _WINDOW_DIR / key
+    expected = max(1.0, end - start)
+
+    _WINDOW_DIR.mkdir(parents=True, exist_ok=True)
+    _prune_window_cache()
+
+    def usable(path: Path) -> bool:
+        if not path.is_file() or path.stat().st_size <= 1024:
+            return False
+        duration = _media_duration(path)
+        return expected * 0.5 <= duration <= expected * 1.5 + 5
+
+    if out_dir.is_dir():
+        cached = next(
+            (p for p in sorted(out_dir.glob(f"{video_id}.*"))
+             if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
+            None,
+        )
+        if cached and usable(cached):
+            if log:
+                log(f"ytagent: reusing window {int(start)}-{int(end)}")
+            meta = {} if audio_only else _probe_video(cached)
+            return {"path": str(cached), "video_id": video_id, "method": "window-cache",
+                    "media_start": start, "duration_s": _media_duration(cached), **meta}
+
+    fmt = format_spec or YTAGENT_FORMAT
+    opts = build_opts(
+        format=fmt,
+        player_client=["visionos", "android_vr"],
+        proxy=YT_PROXY or None,
+        outtmpl=str(out_dir / f"{video_id}.%(ext)s"),
+        use_bgutil=True,
+        extra={
+            "download_ranges": lambda info, ydl: [{"start_time": start, "end_time": end}],
+            "force_keyframes_at_cuts": True,
+            "ignoreerrors": False,
+            "noplaylist": True,
+        },
+    )
+    cookies = os.getenv("COOKIES_PATH", "").strip()
+    if cookies and os.path.exists(cookies):
+        opts["cookiefile"] = cookies
+        opts["no_cookies"] = False
+
+    if log:
+        log(f"ytagent: fetching window {int(start)}-{int(end)} ({'audio' if audio_only else 'video'})")
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+    except Exception as exc:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        if _is_youtube_blocked(str(exc)):
+            from .residential_downloader import YouTubeSignInRequired
+            raise YouTubeSignInRequired()
+        raise YtAgentError(f"window download failed: {str(exc)[-240:]}") from exc
+
+    produced = next(
+        (p for p in sorted(out_dir.glob(f"{video_id}.*"))
+         if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
+        None,
+    )
+    if not produced or not usable(produced):
+        shutil.rmtree(out_dir, ignore_errors=True)
+        raise YtAgentError("yt-dlp did not honor the requested window")
+    meta = {} if audio_only else _probe_video(produced)
+    return {"path": str(produced), "video_id": video_id, "method": "window",
+            "media_start": start, "duration_s": _media_duration(produced), **meta}
 
 
 def download_segment(
