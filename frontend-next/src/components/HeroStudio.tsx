@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { Link2 } from "lucide-react";
 import { getActiveProcessingTasks, submitLocalVideo, uploadVideoFile } from "@/lib/api";
 import { useAuth } from "@/lib/AuthContext";
+import BestForCreators from "./BestForCreators";
 import ShatterPhrase from "./ShatterPhrase";
 import { animateHeroThumbnails } from "./hero-thumbnail-transfers";
 import { ChristmasSaleLink } from "./pricing/ChristmasReward";
@@ -231,6 +232,7 @@ export default function HeroStudio() {
             </form>
             {error && <p role="alert" className="mt-3 text-sm font-medium text-rose-700">{error}</p>}
           </div>
+          <BestForCreators />
         </div>
       </section>
     </>
