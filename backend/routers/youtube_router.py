@@ -817,6 +817,7 @@ async def run_youtube_orchestrator(
             caption_style=caption_style,
             target_clip_count=target_clip_count,
             explicit_clip_request=requested_clip_count,
+            durable_task_id=durable_task_id,
             tail_buffer_seconds=tail_buffer_seconds,
             thumbnail_outro_seconds=thumbnail_outro_seconds,
             llm_provider_preference=llm_provider_preference,
@@ -890,6 +891,7 @@ def _run_moment_pipeline(
     creative_options: Optional[dict] = None,
     on_clip=None,
     gpu_lease=None,
+    durable_task_id: Optional[str] = None,
     render_settings=None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
