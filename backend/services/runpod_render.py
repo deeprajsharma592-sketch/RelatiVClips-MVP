@@ -73,6 +73,10 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
             os.getenv("RUNPOD_WHISPERX_ENDPOINT_ID"), os.getenv("RUNPOD_WHISPER_ENDPOINT_ID")}:
         raise ValueError("Dedicated render endpoint required")
     token = os.environ["RUNPOD_API_KEY"]
+    try:
+        submit_deadline = max(120.0, float(os.getenv("RUNPOD_RENDER_TIMEOUT", "900")))
+    except ValueError:
+        submit_deadline = 900.0
     cfg = clip_storage._r2_config()
     if not cfg or cfg["public_url"] or urlsplit(cfg["endpoint"]).netloc != os.environ["RENDER_R2_HOST"]:
         raise RuntimeError("Private staging bucket required")
@@ -93,7 +97,8 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
             with httpx.Client(base_url=f"https://api.runpod.ai/v2/{endpoint}/", timeout=15,
                               headers={"Authorization": "Bearer " + token}) as client:
                 expected = submit(client, {"source": sign(source, "GET", 600),
-                                          "result": sign(result, "PUT", 600), "sha256": digest})
+                                          "result": sign(result, "PUT", 600), "sha256": digest},
+                                  timeout=submit_deadline)
             if transfer(sign(result, "GET", 120), response) != expected:
                 raise ValueError("Corrupt render")
             return jarvis_render.unpack(response, clip, task_id, clip_index, "RunPod")
