@@ -158,3 +158,41 @@ def test_renderer_for_local_when_not_selected():
         return "local"
 
     assert runpod_render.renderer_for(fake_local, selected=False) is fake_local
+
+
+def test_unpack_writes_media_and_returns_result(tmp_path, monkeypatch):
+    import io
+    import json
+
+    import backend.utils.config as config
+    from backend.services import jarvis_render
+
+    monkeypatch.setattr(config, "OUTPUTS_DIR", tmp_path)
+    media = b"fake-mp4-bytes"
+    header = {
+        "render_ms": 1234,
+        "result": {"clip_id": "abc123", "duration_s": 30},
+        "video": len(media),
+        "thumb": None,
+        "captions": {"caption_words": []},
+    }
+    response = io.BytesIO(json.dumps(header).encode() + b"\n" + media)
+    clip = {}
+    out = jarvis_render.unpack(response, clip, "task", 1, "RunPod")
+    assert out["file_path"].endswith("abc123.mp4")
+    assert (tmp_path / "abc123.mp4").read_bytes() == media
+    assert clip["caption_words"] == []
+
+
+def test_unpack_rejects_bad_clip_id(tmp_path, monkeypatch):
+    import io
+    import json
+
+    import backend.utils.config as config
+    from backend.services import jarvis_render
+
+    monkeypatch.setattr(config, "OUTPUTS_DIR", tmp_path)
+    header = {"result": {"clip_id": "../evil"}, "video": 1, "thumb": None, "captions": {}}
+    response = io.BytesIO(json.dumps(header).encode() + b"\nX")
+    with pytest.raises(ValueError):
+        jarvis_render.unpack(response, {}, "task", 1, "RunPod")

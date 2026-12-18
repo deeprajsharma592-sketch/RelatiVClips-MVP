@@ -219,6 +219,34 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
         return out
 
 
+def unpack(response, clip, task_id, clip_index, provider):
+    """Read a render response (JSON header line + media) into OUTPUTS_DIR."""
+    from ..utils.config import OUTPUTS_DIR
+
+    response.seek(0)
+    header = json.loads(response.readline(8 * 1024 * 1024))
+    if "render_ms" in header:
+        log.info("%s task=%s clip=%s render_ms=%s", provider, task_id, clip_index, header["render_ms"])
+    out = header["result"]
+    ident = out["clip_id"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
+        raise ValueError("Invalid clip identifier")
+    for suffix, key in [(".mp4", "video"), ("_thumb.jpg", "thumb")]:
+        if key == "thumb" and not header[key]:
+            continue
+        path = OUTPUTS_DIR / (ident + suffix)
+        partial = path.with_name(path.name + ".part")
+        try:
+            with partial.open("wb") as dst:
+                _copy_exact(response, dst, header[key])
+            partial.replace(path)
+        finally:
+            partial.unlink(missing_ok=True)
+    out["file_path"] = str(OUTPUTS_DIR / (ident + ".mp4"))
+    clip.update(header["captions"])
+    return out
+
+
 def renderer_for(lease, local):
     fallback_host = _fallback_host()
     if lease is None and not fallback_host:
