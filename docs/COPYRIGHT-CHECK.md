@@ -1,6 +1,6 @@
 # Optional copyright check for YouTube clips
 
-In **Get clips → Clip Settings → Finishing**, turn on **Copyright risk review** for an individual YouTube job. The switch starts off each time. Turning it on leaves clip count, price and the saved YouTube upload preference unchanged. Direct file uploads and manually scheduled posts keep their existing behavior.
+In **Get clips → Clip Settings → Finishing**, turn on **Copyright risk review** for YouTube jobs. It starts off. All three Finishing switches save immediately per account in this browser. Editing a running job does not change these defaults. Turning it on leaves clip count, price and the saved YouTube upload preference unchanged. Direct file uploads and manually scheduled posts keep their existing behavior.
 
 ## What the results mean
 

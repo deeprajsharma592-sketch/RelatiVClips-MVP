@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuth } from "@/lib/AuthContext";
+import { readFinishing, saveFinishing, type FinishingKey } from "@/lib/finishing";
 import ClipAssetPicker from "./ClipAssetPicker";
 import type { Asset } from "@/lib/assetLibrary";
 import { getLiveSettings, uploadClipAssets, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
@@ -117,10 +119,11 @@ const ACCENT_COLORS = [
 ];
 
 export default function PreGenConfigModal(props: PreGenConfigModalProps) {
+  const { user } = useAuth();
   if (!props.isOpen) return null;
   return props.taskId
     ? <ActiveSettings key={props.taskId} {...props} taskId={props.taskId} />
-    : <SettingsForm {...props} />;
+    : <SettingsForm key={user?.id} {...props} owner={user?.id} />;
 }
 
 function ActiveSettings(props: PreGenConfigModalProps & { taskId: string }) {
@@ -163,7 +166,17 @@ function LockedNote({ children }: { children: string }) {
   </p>;
 }
 
+function useFinishing(owner: string | undefined, key: FinishingKey, initial: boolean) {
+  const [value, setValue] = useState(() => readFinishing(owner, key, initial));
+  return [value, (next: boolean) => {
+    setValue(next);
+    saveFinishing(owner, key, next);
+  }] as const;
+}
+
+// Only new jobs receive an owner for preference storage.
 function SettingsForm({
+  owner,
   isOpen,
   onClose,
   onRemove,
@@ -173,7 +186,7 @@ function SettingsForm({
   onUpdate,
   refreshError,
   initialPreview,
-}: PreGenConfigModalProps & { job?: LiveSettings; refreshError?: string }) {
+}: PreGenConfigModalProps & { owner?: string; job?: LiveSettings; refreshError?: string }) {
   const locks = locksFor(job?.phase);
   const isEditingActiveJob = !!job;
   const [rangeEdited, setRangeEdited] = useState(false);
@@ -184,7 +197,7 @@ function SettingsForm({
   const folderTaskId = locks.folder ? job?.folder_task_id ?? undefined : folderDraft;
   const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || "9:16");
   const aspectRatio = locks.render ? job?.aspect_ratio || "9:16" : ratioDraft;
-  const [copyrightCheck, setCopyrightCheck] = useState(!!job?.copyright_check);
+  const [copyrightCheck, setCopyrightCheck] = useFinishing(owner, "copyright", !!job?.copyright_check);
   const [clipCount, setClipCount] = useState(job?.clip_count || 2);
   const style = job?.caption_style;
   const [presetDraft, setCaptionPreset] = useState<CaptionStyleValue["preset"]>(style?.preset || "impact");
@@ -199,9 +212,9 @@ function SettingsForm({
   // Finisher, AI polish & Endscreen toggles
   const [polishSelected, setEnableEditing] = useState(false);
   const enableEditing = SHOW_AI_POLISH && polishSelected;
-  const [outroDraft, setIncludeThumbnailOutro] = useState(!job || job.thumbnail_outro_seconds > 0);
+  const [outroDraft, setIncludeThumbnailOutro] = useFinishing(owner, "outro", !job || job.thumbnail_outro_seconds > 0);
   const includeThumbnailOutro = locks.finishing ? !!job?.thumbnail_outro_seconds : outroDraft;
-  const [tailDraft, setIncludeNaturalTail] = useState(!job || job.tail_buffer_seconds > 0);
+  const [tailDraft, setIncludeNaturalTail] = useFinishing(owner, "tail", !job || job.tail_buffer_seconds > 0);
   const includeNaturalTail = locks.finishing ? !!job?.tail_buffer_seconds : tailDraft;
 
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -577,7 +590,7 @@ function SettingsForm({
                     aria-label="Copyright risk review"
                     aria-describedby="copyright-help"
                     aria-checked={copyrightCheck}
-                    onClick={() => setCopyrightCheck(value => !value)}
+                    onClick={() => setCopyrightCheck(!copyrightCheck)}
                     className={`h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${copyrightCheck ? "bg-[#2546D8]" : "bg-[#D6D0C2]"}`}
                   >
                     <span className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${copyrightCheck ? "translate-x-5" : "translate-x-0"}`} />

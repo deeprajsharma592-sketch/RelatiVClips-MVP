@@ -194,7 +194,7 @@ Notes:
   YouTube dates with older pages fetched on demand via /api/v1/socials/analytics/youtube/uploads.
   Missing watch time or retention displays as unavailable. See
   `frontend-next/src/lib/analyticsDisplay.ts` and `backend/services/social_publishing.py`.
-- **Copyright risk review:** Off by default for YouTube jobs. When enabled, review uncertain clips, cap their measured exports at 59 seconds and hold automatic uploads. Lower risk never guarantees clearance. Deploy the schema and all workers before enabling the API. Docker attempts to install YAMNet and holds checked clips for review if the model is unavailable. Other workers use `backend/.venv/bin/python -m backend.rights_setup`. See [setup and reference library](docs/COPYRIGHT-CHECK.md) for `YAMNET_PATH` and `RIGHTS_REFERENCE_FILE`.
+- **Copyright risk review:** Initially off for YouTube jobs. New-job Finishing switches persist per account in this browser. When enabled, review uncertain clips, cap their measured exports at 59 seconds and hold automatic uploads. Lower risk never guarantees clearance. Deploy the schema and all workers before enabling the API. Docker attempts to install YAMNet and holds checked clips for review if the model is unavailable. Other workers use `backend/.venv/bin/python -m backend.rights_setup`. See [setup and reference library](docs/COPYRIGHT-CHECK.md) for `YAMNET_PATH` and `RIGHTS_REFERENCE_FILE`.
 - **YouTube latency:** Reuse existing audio for optional energy cues. A separate
   full audio fetch for captions-only sources requires both AUDIO_ENERGY_ENABLED
   and SCOUT_DOWNLOAD_AUDIO=true. Keep the latter off on normal workers. Native
