@@ -565,15 +565,16 @@ function SettingsForm({
                 <fieldset disabled={!!job} className="min-w-0 disabled:opacity-70 disabled:[&_button]:cursor-not-allowed">
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5">
                   <div>
-                    <div className="text-xs font-semibold text-[#141519]">Copyright check</div>
+                    <div className="text-xs font-semibold text-[#141519]">Copyright risk review</div>
                     <p id="copyright-help" className="mt-1 text-xs leading-relaxed text-[#4B5260]">
-                      Clips with possible rights issues or unknown ownership are limited to 59s and held for manual review before YouTube upload. Claims are still possible.
+                      Flags possible third-party music, footage or unclear ownership. We limit flagged clips to 59 seconds and pause YouTube auto-upload for your review.
+                      <span className="mt-1 block font-medium">This review can miss copyrighted content. It cannot confirm permission or prevent claims, blocks or strikes.</span>
                     </p>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-label="Copyright check"
+                    aria-label="Copyright risk review"
                     aria-describedby="copyright-help"
                     aria-checked={copyrightCheck}
                     onClick={() => setCopyrightCheck(value => !value)}
