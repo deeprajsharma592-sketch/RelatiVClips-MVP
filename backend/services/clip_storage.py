@@ -252,6 +252,93 @@ def presign_r2_get_url(
     return f"{base_url}?{canonical_qs}&X-Amz-Signature={signature}"
 
 
+def _presign_r2_object(
+    key: str,
+    method: str,
+    expires_in: int,
+    download_filename: Optional[str] = None,
+    now: Optional[datetime] = None,
+) -> Optional[str]:
+    """Presign a GET or PUT staging URL for a private R2 object (query-string SigV4)."""
+    if method not in {"GET", "PUT"}:
+        raise ValueError("Unsupported staging method")
+    cfg = _r2_config()
+    if cfg is None or not key:
+        return None
+
+    ttl = max(60, min(DEFAULT_PRESIGN_TTL_SECONDS, int(expires_in)))
+    utc_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    amz_date = utc_now.strftime("%Y%m%dT%H%M%SZ")
+    date_stamp = utc_now.strftime("%Y%m%d")
+    region = cfg["region"]
+    credential_scope = f"{date_stamp}/{region}/s3/aws4_request"
+
+    base_url, host, canonical_uri = _r2_object_url(cfg, key)
+
+    params: dict[str, str] = {
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+        "X-Amz-Credential": f"{cfg['access_key']}/{credential_scope}",
+        "X-Amz-Date": amz_date,
+        "X-Amz-Expires": str(ttl),
+        "X-Amz-SignedHeaders": "host",
+    }
+    if download_filename:
+        safe_name = download_filename.replace('"', "").replace("\r", "").replace("\n", "").strip()
+        if safe_name:
+            params["response-content-disposition"] = f'attachment; filename="{safe_name}"'
+
+    canonical_qs = "&".join(
+        f"{_quote_query_val(k)}={_quote_query_val(v)}"
+        for k, v in sorted(params.items(), key=lambda item: item[0])
+    )
+    canonical_request = "\n".join([
+        method,
+        canonical_uri,
+        canonical_qs,
+        f"host:{host}\n",
+        "host",
+        "UNSIGNED-PAYLOAD",
+    ])
+    string_to_sign = "\n".join([
+        "AWS4-HMAC-SHA256",
+        amz_date,
+        credential_scope,
+        hashlib.sha256(canonical_request.encode("utf-8")).hexdigest(),
+    ])
+    signing_key = _sigv4_signing_key(cfg["secret_key"], date_stamp, region)
+    signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    return f"{base_url}?{canonical_qs}&X-Amz-Signature={signature}"
+
+
+def _delete_r2_object(
+    cfg: dict[str, str],
+    key: str,
+    *,
+    client: Optional[httpx.Client] = None,
+) -> bool:
+    full_url, host, canonical_uri = _r2_object_url(cfg, key)
+    headers = sign_r2_headers(
+        "DELETE",
+        canonical_uri,
+        host,
+        hashlib.sha256(b"").hexdigest(),
+        access_key=cfg["access_key"],
+        secret_key=cfg["secret_key"],
+        region=cfg["region"],
+    )
+    try:
+        if client is not None:
+            resp = client.delete(full_url, headers=headers)
+        else:
+            with httpx.Client(timeout=30.0) as owned:
+                resp = owned.delete(full_url, headers=headers)
+        return 200 <= resp.status_code < 300 or resp.status_code == 404
+    except Exception as exc:
+        logger.warning("[ClipStorage] R2 delete error for key=%s: %s", key, exc)
+        return False
+
+
 def _sha256_and_size(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     total = 0
