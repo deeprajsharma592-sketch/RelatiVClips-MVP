@@ -1,0 +1,11 @@
+**
+!backend/**/*.py
+!backend/assets/fonts/**
+!framing/**/*.py
+!framing/config.yaml
+!framing/models/*.onnx
+!shared/caption_styles.json
+!engine_config.py
+backend/tests/**
+backend/scripts/**
+**/.DS_Store

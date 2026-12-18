@@ -1851,7 +1851,10 @@ def _run_moment_pipeline(
                 video_id=video_id or "local",
                 task_id=task_id,
                 progress_callback=lambda m: _bridge("render", m),
-                render_fn=jarvis_render.renderer_for(gpu_lease, renderer_module.render_clip),
+                render_fn=runpod_render.renderer_for(
+                    jarvis_render.renderer_for(gpu_lease, renderer_module.render_clip),
+                    selected=use_runpod,
+                ),
                 # Paid visual reviews are opt-in, outside the two-stage budget.
                 enabled=engine_config.env_bool("PAID_CLIP_CRITIC_ENABLED", False),
             )
@@ -1907,7 +1910,8 @@ def _run_moment_pipeline(
         llm_estimated_seconds=sum(padded_estimates),
     )
     task_store.set_partial_clips(task_id, [], target_clip_count)
-    from ..services import jarvis_render
+    from ..services import jarvis_render, runpod_render
+    use_runpod = runpod_render.enabled(task_id)
     # with_warmup closes its own lease even if selection fails early.
     owns_lease = gpu_lease is None
     prefetch = None
@@ -1925,7 +1929,7 @@ def _run_moment_pipeline(
             _hf_clip["creative_options"] = dict(info.get("creative_options") or {})
             _hf_clip["enable_editing"] = use_editing
             _hf_clip["enable_hyperframes"] = use_editing
-        if gpu_lease is None and any(jarvis_render.eligible(c) for c in final_clips):
+        if not use_runpod and gpu_lease is None and any(jarvis_render.eligible(c) for c in final_clips):
             gpu_lease = jarvis_render.acquire(through_publication=False)
         # Prepare queued clips while all render threads are occupied. Each
         # consumer waits only for its own complete segment.
@@ -2040,7 +2044,7 @@ def _run_moment_pipeline(
                             replacement["enable_hyperframes"] = bool(attempted_clip.get("enable_hyperframes", editing_on))
                             replacement["backfilled"] = True
                             replacement["backfill_for_slot"] = i + 1
-                            if gpu_lease is None and jarvis_render.eligible(replacement):
+                            if not use_runpod and gpu_lease is None and jarvis_render.eligible(replacement):
                                 gpu_lease = jarvis_render.acquire(through_publication=False)
                             if backfill_deadline is None:
                                 backfill_deadline = time.monotonic() + backfill_timeout

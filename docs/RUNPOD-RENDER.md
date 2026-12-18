@@ -1,0 +1,76 @@
+# Premium YouTube serverless pilot
+
+Both features default off. No endpoint is provisioned by deploying the code.
+Azure keeps selection, critic, credit settlement, progress and final publication.
+The worker submits eligible segments after selection and download. Uploads,
+library media, preframed clips and free jobs use the existing paths.
+
+## Render image and endpoint
+
+Build from the repository root with
+`docker build --platform linux/amd64 -f deploy/runpod/Dockerfile -t relativ-render:pilot .`.
+Publish to the private GHCR package `ghcr.io/deeprajsharma592-sketch/relativ-render`.
+Keep package visibility private and independent of the public source repository.
+Use a classic GitHub token with write:packages for publishing and a separate
+read:packages-only token for RunPod. Verify package visibility through the
+authenticated GitHub Packages API and confirm anonymous pulls fail. Pin the
+registry digest on RunPod. Verify the image contents before upload. Do not mount Azure secrets.
+Set only RENDER_R2_HOST to the exact private R2 endpoint hostname on RunPod.
+NVIDIA video support is required for NVENC. OpenCV in this image runs on CPU.
+
+Create a separate authenticated Serverless endpoint with an L4, zero active,
+two maximum, concurrency one, 30 seconds idle and 300 seconds execution timeout.
+Check current rates and authorize a spending ceiling before any GPU jobs.
+Enable FlashBoot if available. Keep the existing WhisperX endpoint intact.
+
+Use a private R2 bucket without public domains. Set a one-day lifecycle rule
+for render-stage/ to remove leftovers after crashes or late writes. The worker
+deletes both temporary objects on exit. Signed links are scoped to individual
+objects and operations and expire within ten minutes. Never log request bodies.
+R2_PUBLIC_URL must be empty. Azure requires RUNPOD_API_KEY, existing R2 credentials,
+RENDER_R2_HOST and RUNPOD_RENDER_ENDPOINT_ID. Set RUNPOD_RENDER_ENABLED=1
+only for the canary. At the default RUNPOD_RENDER_PERCENT=0 only exact task
+IDs in RUNPOD_RENDER_TASK_IDS (comma-separated, no spaces) are eligible.
+Start with authorized test tasks. Clear the list and set the percentage to
+10, 50 and then 100 only after reviewing each cohort. SHA-256 of the durable
+task ID assigns all clips in one job to the same cohort. Setting the enable
+flag to 0 overrides both controls. Nonselected jobs use local rendering when
+the overlay disables Jarvis rendering. A failed or timed-out request falls back to local rendering.
+There is no automatic second paid submission within a render call. Worker crashes
+can still cause resubmission. Review provider job IDs before retrying manually.
+
+## WhisperX
+
+Use the existing controller and limits in JARVIS-RENDER.md. Preserve its
+retirement timer. Use a separate pinned SSH alias relativ-whisper with a
+dedicated key restricted on the VM to the following forced command.
+
+```
+restrict,command="/srv/relativ/whisper-venv/bin/python /srv/relativ/app/deploy/jarvis/whisper.py" ssh-ed25519 <public-key>
+```
+
+Install a CUDA WhisperX environment supporting DiarizationPipeline(token=...).
+Precache Large-v3, alignment and licensed diarization weights on persistent
+storage. Provide HF_TOKEN only to the forced command via VM secret management
+when diarization is enabled. Use the existing RUNPOD_WHISPERX_DIARIZATION
+setting. Enable JL_WHISPER_ENABLED=1 only on premium workers with the controller
+mounts and RUNPOD_WHISPERX_ENDPOINT_ID configured. Cache hits and checkpointed
+RunPod jobs take precedence. The VM lease begins when audio is ready and ends
+when transcription returns. A failed lease, SSH or invalid result falls back
+to RunPod WhisperX. The controller's 45-second idle rule remains unchanged.
+
+## Canary and rollback
+
+Apply deploy/runpod/compose.yml last after deploy/azure/docker-compose.yml
+and the existing deploy/jarvis/compose.yml overlay for Whisper. Supply flags
+via Compose environment interpolation. This disables Jarvis rendering even
+when serverless rendering is off. Drain workers before recreating them.
+Check resolved settings without printing credentials. Start with one isolated
+worker and authorized fixtures. Compare one, two and four clips, cold and warm,
+audio offsets, speaker labels, queue time, billed seconds, delivered counts,
+R2 cleanup and local fallback. Confirm actual NVENC with a hardware encode.
+Do not promote without measuring full-job costs and checking the provider bill.
+
+Disable both flags and drain to return to local rendering and RunPod WhisperX.
+Remove the pilot overlay only if restoring the prior Jarvis rendering overlay
+within the authorized pilot period. Never extend the controller deadline.

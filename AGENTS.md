@@ -380,3 +380,12 @@ Azure premium workers may prefer a measured R2 DNS answer through
 `R2_UPLOAD_PREFERRED_IPV4`. See docs/WAIT-TIME-OPTIMIZATION.md for verification
 and rollback. An LOQ SSH render can overlap a download while retaining the
 shared GPU lock and host resource checks. Queue overflow still defers.
+
+## Serverless pilot
+
+The opt-in premium YouTube transport is documented in `docs/RUNPOD-RENDER.md`.
+Use private GHCR package `ghcr.io/deeprajsharma592-sketch/relativ-render` with pull-only RunPod access.
+RunPod routing defaults to zero percent. Canary by task ID before increasing RUNPOD_RENDER_PERCENT.
+Keep the render endpoint separate from WhisperX. Enable JarvisLabs Whisper only
+with the existing controller budget and retirement timer. The RunPod overlay
+turns off Jarvis rendering. Free and upload jobs stay on their existing paths.

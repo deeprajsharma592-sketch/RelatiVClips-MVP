@@ -1,0 +1,11 @@
+# Apply last, after the Azure base and (for Whisper only) Jarvis controller overlay.
+services:
+  worker-premium:
+    environment:
+      JL_RENDER_ENABLED: "0"
+      JL_WHISPER_ENABLED: ${JL_WHISPER_ENABLED:-0}
+      RUNPOD_RENDER_ENABLED: ${RUNPOD_RENDER_ENABLED:-0}
+      RUNPOD_RENDER_PERCENT: "${RUNPOD_RENDER_PERCENT:-0}"
+      RUNPOD_RENDER_TASK_IDS: "${RUNPOD_RENDER_TASK_IDS:-}"
+      RUNPOD_RENDER_ENDPOINT_ID: ${RUNPOD_RENDER_ENDPOINT_ID:-}
+      RENDER_R2_HOST: ${RENDER_R2_HOST:-}
