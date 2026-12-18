@@ -70,7 +70,10 @@ async def _orchestrate(claim, progress, on_clip):
         options = dict(claim.payload["options"])
         if claim.payload.get("settings_phase") == "source":
             options["consume_settings"] = lambda phase: dispatch.consume_settings(claim, phase)
-        result = await run_youtube_orchestrator(execution_id, claim.source, progress, on_clip=on_clip, **options)
+        result = await run_youtube_orchestrator(
+            execution_id, claim.source, progress, on_clip=on_clip,
+            durable_task_id=claim.task_id, **options,
+        )
     elif claim.kind == "local":
         from .routers.local_router import run_local_orchestrator
         with pipeline_metrics.timed("download"):

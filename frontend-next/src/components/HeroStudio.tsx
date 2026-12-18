@@ -182,12 +182,12 @@ export default function HeroStudio() {
               onSubmit={handleSubmit}
               aria-label="Create clips"
               aria-busy={pending !== null}
-              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-3.5 sm:flex-nowrap sm:gap-y-3"
+              className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2.5 sm:flex-nowrap sm:gap-y-3"
             >
               <div
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={handleDrop}
-                className="flex min-h-14 w-full min-w-0 items-center gap-2.5 rounded-full bg-white py-1.5 pl-4 pr-1.5 text-left text-[#141519] ring-1 ring-inset ring-black/12 shadow-[0_12px_32px_rgba(20,21,25,0.08)] focus-within:ring-2 focus-within:ring-[#2546D8] sm:w-auto sm:flex-1 sm:gap-3 sm:pl-5"
+                className="flex min-h-12 w-full min-w-0 items-center gap-2.5 rounded-full bg-white py-1 pl-4 pr-1 text-left text-[#141519] ring-1 ring-inset ring-black/12 shadow-[0_12px_32px_rgba(20,21,25,0.08)] focus-within:ring-2 focus-within:ring-[#2546D8] sm:min-h-14 sm:w-auto sm:flex-1 sm:gap-3 sm:py-1.5 sm:pl-5 sm:pr-1.5"
               >
                 <Link2 className="size-5 shrink-0 text-[#525A69]" aria-hidden="true" />
                 <input
@@ -225,7 +225,7 @@ export default function HeroStudio() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={pending !== null}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#EDE8DD] px-6 text-sm font-semibold text-[#141519] ring-1 ring-inset ring-black/12 transition hover:bg-[#E4DEC9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] disabled:cursor-wait sm:min-h-14 sm:px-7"
+                className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#EDE8DD] px-5 text-[13px] font-semibold text-[#141519] ring-1 ring-inset ring-black/12 transition hover:bg-[#E4DEC9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] disabled:cursor-wait sm:min-h-14 sm:px-7 sm:text-sm"
               >
                 {pending === "upload" ? "Uploading…" : "Upload"}
               </button>

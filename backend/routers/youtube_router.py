@@ -562,6 +562,7 @@ async def run_youtube_orchestrator(
     rights_context: Optional[dict] = None,
     on_clip=None,
     consume_settings=None,
+    durable_task_id: Optional[str] = None,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
 
@@ -1918,7 +1919,11 @@ def _run_moment_pipeline(
     )
     task_store.set_partial_clips(task_id, [], target_clip_count)
     from ..services import jarvis_render, runpod_render
-    use_runpod = runpod_render.enabled(task_id)
+    # Cohort routing keys on the durable task id; task_id here is a per-attempt
+    # execution id that changes on every retry.
+    use_runpod = runpod_render.enabled(durable_task_id or task_id)
+    if use_runpod:
+        print(f"[runpod] task={durable_task_id or task_id} render transport: runpod")
     # with_warmup closes its own lease even if selection fails early.
     owns_lease = gpu_lease is None
     prefetch = None
