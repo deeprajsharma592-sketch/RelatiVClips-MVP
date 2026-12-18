@@ -254,6 +254,11 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
         }
 
 
+_WINDOW_VIDEO_FORMAT = (
+    f"bestvideo[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
+    f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
+    f"best[height<={YTAGENT_MAX_HEIGHT}]"
+)
 _WINDOW_DIR = CACHE_DIR / "ytagent_windows"
 _WINDOW_CACHE_SECONDS = int(os.getenv("YTAGENT_WINDOW_CACHE_SECONDS", "86400"))
 
@@ -328,13 +333,22 @@ def download_window_source(
             None,
         )
         if cached and usable(cached):
-            if log:
-                log(f"ytagent: reusing window {int(start)}-{int(end)}")
-            meta = {} if audio_only else _probe_video(cached)
-            return {"path": str(cached), "video_id": video_id, "method": "window-cache",
-                    "media_start": start, "duration_s": _media_duration(cached), **meta}
+            if audio_only:
+                meta = {}
+            else:
+                try:
+                    meta = _probe_video(cached)
+                except Exception:
+                    cached = None
+                    meta = {}
+            if cached:
+                if log:
+                    log(f"ytagent: reusing window {int(start)}-{int(end)}")
+                return {"path": str(cached), "video_id": video_id, "method": "window-cache",
+                        "media_start": start, "duration_s": _media_duration(cached), **meta}
+            shutil.rmtree(out_dir, ignore_errors=True)
 
-    fmt = format_spec or YTAGENT_FORMAT
+    fmt = format_spec or _WINDOW_VIDEO_FORMAT
     opts = build_opts(
         format=fmt,
         player_client=["visionos", "android_vr"],

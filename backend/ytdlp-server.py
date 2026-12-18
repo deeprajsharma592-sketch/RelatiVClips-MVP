@@ -135,9 +135,9 @@ def _ytagent_source(
             window = download_window_source(url, start, end, format_spec=format_spec)
             return Path(window["path"]), float(window.get("media_start") or start)
         except Exception as exc:
-            from backend.utils.residential_downloader import YouTubeSignInRequired
-            if isinstance(exc, YouTubeSignInRequired):
-                raise
+            # The window fetch is an optimization. A challenge on the range
+            # client does not mean the full source is gated, so try the normal
+            # path; if that also needs sign-in it still surfaces as 422.
             print(f"[ytagent] window fetch fell back to full source ({type(exc).__name__})", flush=True)
     return Path(download_high_quality_source(url)["path"]), None
 
