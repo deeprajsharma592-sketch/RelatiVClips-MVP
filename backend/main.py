@@ -990,6 +990,13 @@ async def cancel_generation_task(
     return receipt
 
 
+@app.get("/api/v1/tasks/{task_id}/options")
+async def read_generation_task_options(
+    task_id: str, user=Depends(auth_router.get_current_user), session=Depends(auth_router.get_session),
+):
+    return await dispatch.read_task_options(session, user.id, task_id)
+
+
 @app.patch("/api/v1/tasks/{task_id}/options")
 async def update_generation_task_options(
     task_id: str,
@@ -997,7 +1004,7 @@ async def update_generation_task_options(
     user=Depends(auth_router.get_current_user),
     session=Depends(auth_router.get_session),
 ):
-    """Update caption & framing options for an active job before rendering starts."""
+    """Apply an owned job’s editable settings under its current stage lock."""
     if not isinstance(body, dict):
         raise HTTPException(422, "Invalid options payload")
     return await dispatch.update_task_options(session, user.id, task_id, body)

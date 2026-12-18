@@ -6,11 +6,12 @@ import { getYouTubeThumbnail, getYouTubeThumbnailFallback } from "@/lib/youtube"
 type Props = {
   url: string;
   ratio: ClipRatio;
+  disabled?: boolean;
   onChange: (ratio: ClipRatio) => void;
   children: ReactNode;
 };
 
-export default function ClipSizePreview({ url, ratio, onChange, children }: Props) {
+export default function ClipSizePreview({ url, ratio, onChange, children, disabled }: Props) {
   const [src, setSrc] = useState(() => getYouTubeThumbnail(url));
   const fallback = getYouTubeThumbnailFallback(url);
   const [width, height] = clipSizes[ratio];
@@ -18,7 +19,7 @@ export default function ClipSizePreview({ url, ratio, onChange, children }: Prop
 
   return (
     <aside className="flex flex-col gap-4 rounded-2xl bg-[#17191f] p-4 text-white md:sticky md:top-0">
-      <fieldset>
+      <fieldset disabled={disabled} className="disabled:opacity-60 disabled:[&_button]:cursor-not-allowed">
         <legend className="mb-3 flex w-full items-center justify-between text-sm font-bold">
           Clip size
           <span className="text-xs font-medium tabular-nums text-white/70">{width} × {height}</span>

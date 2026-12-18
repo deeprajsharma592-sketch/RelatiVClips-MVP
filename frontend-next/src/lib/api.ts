@@ -81,7 +81,17 @@ export async function cancelGenerationTask(taskId: string): Promise<CancelTaskRe
   return data;
 }
 
+export async function getLiveSettings(taskId: string, signal: AbortSignal): Promise<import("./liveClipSettings").LiveSettings> {
+  const res = await fetch(apiPath(`/api/v1/tasks/${encodeURIComponent(taskId)}/options`), {
+    signal, credentials: "include", cache: "no-store",
+  });
+  if (!res.ok) throw new Error(await extractApiError(res));
+  return res.json();
+}
+
 export interface UpdateActiveTaskOptionsPayload {
+  folder_task_id?: string | null;
+  range?: { start_sec: number; end_sec: number } | { start_percent: number; end_percent: number } | null;
   caption_style?: Record<string, unknown>;
   caption_font?: string;
   aspect_ratio?: string;

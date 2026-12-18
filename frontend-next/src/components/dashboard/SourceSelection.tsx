@@ -21,14 +21,18 @@ export type SourcePreviewFrame = { url: string; rows: number; cols: number; x: n
 export type SourcePreview = { duration: number; title?: string; frames: SourcePreviewFrame[] };
 type Props = {
   url: string;
-  remove: () => void;
+  remove?: () => void;
+  initialRange?: SourceRange;
+  rangeLocked?: boolean;
+  folderLocked?: boolean;
+  onEditRange?: () => void;
   onRange: (range: SourceRange | null | undefined) => void;
   folder?: string;
   onFolder: (id?: string) => void;
   initialPreview?: SourcePreview | null;
 };
 
-export default function SourceSelection({ url, remove, onRange, folder, onFolder, initialPreview }: Props) {
+export default function SourceSelection({ url, remove, onRange, folder, onFolder, initialPreview, initialRange, rangeLocked, folderLocked, onEditRange }: Props) {
   const { user } = useAuth();
   const owner = user?.id;
   const id = extractYouTubeVideoId(url);
@@ -40,11 +44,12 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
     return readyLocal.length > 0 ? readyLocal : undefined;
   });
   const [times, setTimes] = useState<[string, string]>(() => [
-    "0:00:00",
-    initialPreview?.duration ? formatTime(initialPreview.duration) : "",
+    initialRange && !initialRange.percent ? formatTime(initialRange.start) : "0:00:00",
+    initialRange && !initialRange.percent ? formatTime(initialRange.end) :
+      initialPreview?.duration ? formatTime(initialPreview.duration) : "",
   ]);
-  const [percentRange, setPercentRange] = useState<[number, number]>([0, 100]);
-  const percentRangeRef = useRef<[number, number]>([0, 100]);
+  const [percentRange, setPercentRange] = useState<[number, number]>(initialRange?.percent ? [initialRange.start, initialRange.end] : [0, 100]);
+  const percentRangeRef = useRef<[number, number]>(percentRange);
   const [open, setOpen] = useState(false);
   const selected = folders?.find(p => p.taskId === folder);
   const duration = preview?.duration;
@@ -102,8 +107,8 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
           setTimes(([a, b]) => {
             if (b) return [a, b];
             return [
-              pStart > 0 ? formatTime(Math.round((data.duration * pStart) / 100)) : a,
-              formatTime(Math.max(1, Math.round((data.duration * pEnd) / 100))),
+              pStart > 0 ? formatTime(Math.floor((data.duration * pStart) / 100)) : a,
+              formatTime(Math.max(1, Math.ceil((data.duration * pEnd) / 100))),
             ];
           });
         }).catch(() => { if (!signal.aborted) setPreview(null); });
@@ -137,11 +142,13 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
 
   return (
     <section className={styles.panel}>
+      <fieldset disabled={rangeLocked} onChange={onEditRange}
+        className="min-w-0 disabled:opacity-65 disabled:[&_input]:cursor-not-allowed">
       <div className="flex items-center gap-3">
         <span className="min-w-0 flex-1 truncate font-semibold" title={preview?.title}>{preview?.title || "Source video"}</span>
-        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { percentRangeRef.current = [0, 100]; setPercentRange([0, 100]); setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
-        <button type="button" aria-label="Remove source video" title="Remove source video" onClick={remove}
-          className="cursor-pointer rounded-lg bg-[#f2f3f6] p-2 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button>
+        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { onEditRange?.(); percentRangeRef.current = [0, 100]; setPercentRange([0, 100]); setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
+        {remove && <button type="button" aria-label="Remove source video" title="Remove source video" onClick={remove}
+          className="cursor-pointer rounded-lg bg-[#f2f3f6] p-2 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button>}
       </div>
       <div className="mt-2 mb-2 flex justify-between text-xs">
         <span>Adjust range</span>
@@ -201,14 +208,17 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
             : `Clips will only be generated from ${formatTime(start)} to ${formatTime(end)}.`}
         </p>
       )}
+      </fieldset>
+      <fieldset disabled={folderLocked} className="min-w-0 disabled:opacity-65">
       <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
-        <button type="button" aria-label="Destination folder" aria-expanded={open}
+        <span className="mb-1.5 block font-semibold">Destination folder</span>
+        <button type="button" aria-label="Destination folder" aria-expanded={open && !folderLocked}
           className={styles.folder} onClick={() => setOpen(!open)}>
           <FolderThumb project={selected} />
-          <span className="flex-1 truncate">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : "New folder for this video")}</span>
+          <span className="flex-1 truncate">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : folder ? "Saved Clip Vault folder" : "New folder for this video")}</span>
           <ChevronDown size={16} />
         </button>
-        {open && <div className="mt-1 max-h-48 space-y-1 overflow-y-auto overscroll-contain">
+        {open && !folderLocked && <div className="mt-1 max-h-48 space-y-1 overflow-y-auto overscroll-contain">
           {folder && <button type="button" className={styles.folder} onClick={() => { onFolder(undefined); setOpen(false); }}>
             <FolderThumb /> New folder for this video
           </button>}
@@ -222,6 +232,7 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         </div>}
       </div>
       {folders === null && <p className="mt-2 text-xs text-[#666e7d]">Couldn’t load saved folders. Reopen Clip Settings to retry.</p>}
+      </fieldset>
     </section>
   );
 }

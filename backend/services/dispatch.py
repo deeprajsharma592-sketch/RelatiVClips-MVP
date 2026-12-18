@@ -182,6 +182,8 @@ async def claim_next(pool, *, minimum_age=0, portable_only=False):
         }]
         row.attempts += 1
         row.status = "processing"
+        if row.job_kind == "youtube":
+            row.job_payload = {**row.job_payload, "settings_phase": "source"}
         row.claim_token = str(uuid.uuid4())
         row.lease_until = _now() + LEASE
         row.updated_at = _now()
@@ -450,63 +452,139 @@ async def cancel_task(session, user_id: str, task_id: str) -> dict:
     return receipt
 
 
+async def consume_settings(claim, phase):
+    """Read the last accepted edits and lock that stage in one transaction."""
+    async with db.async_session() as session, session.begin():
+        row = await session.scalar(select(TaskModel).where(_owned(claim)).with_for_update())
+        if not row:
+            raise RuntimeError("Lost worker lease before applying clip settings")
+        row.job_payload = {**row.job_payload, "settings_phase": phase}
+        return row.job_payload["options"]
+
+
+def settings_phase(row):
+    if row.status not in ACTIVE or row.job_kind == "local" or (row.job_payload or {}).get("delivered"):
+        return "locked"
+    if row.status == "queued":
+        return "queued"
+    # Workers started before this release do not reload settings.
+    return (row.job_payload or {}).get("settings_phase", "locked")
+
+
+async def read_task_options(session, user_id, task_id):
+    row = await session.scalar(select(TaskModel).where(
+        TaskModel.task_id == task_id, TaskModel.user_id == user_id))
+    if not row:
+        raise HTTPException(404, "Task not found")
+    options = (row.job_payload or {}).get("options") or {}
+    creative = options.get("creative_options") or {}
+    return {
+        "task_id": task_id, "phase": settings_phase(row),
+        "url": row.url if row.job_kind == "youtube" else None,
+        "folder_task_id": row.folder_task_id, "clip_count": row.clips_requested,
+        "reserved": (row.job_payload or {}).get("reservation", {}).get("reserved"),
+        "asset_count": len(creative.get("library_media") or []),
+        "caption_style": options.get("caption_style") or {"preset": options.get("caption_font", "impact")},
+        "tail_buffer_seconds": options.get("tail_buffer_seconds", 0),
+        "thumbnail_outro_seconds": options.get("thumbnail_outro_seconds", 4),
+        **{key: creative.get(key) for key in (
+            "niche", "aspect_ratio", "source_window", "source_percent", "copyright_check")},
+    }
+
+
 async def update_task_options(session, user_id: str, task_id: str, patch: dict) -> dict:
-    """Update non-billing caption & framing options on an in-flight job before rendering starts."""
-    row = await session.scalar(
-        select(TaskModel)
-        .where(TaskModel.task_id == task_id, TaskModel.user_id == user_id)
-        .with_for_update()
-    )
+    from ..pipeline.output_size import OUTPUT_SIZES
+    from ..pipeline.source_window import parse_percent, parse_window
+    from ..captioning.output_language import TARGETS
+
+    row = await session.scalar(select(TaskModel).where(
+        TaskModel.task_id == task_id, TaskModel.user_id == user_id).with_for_update())
     if not row:
         raise HTTPException(404, "Task not found")
     if row.status not in ACTIVE:
         raise HTTPException(409, "This job is no longer running.")
-
-    step_number = int(row.step_number or 0)
-    progress = int(row.progress or 0)
-    delivered_count = int(row.clips_selected or 0)
-    if delivered_count > 0 or step_number >= 7 or progress >= 70:
-        return {
-            "task_id": row.task_id,
-            "updated": False,
-            "applied_to_current_job": False,
-            "status": row.status,
-            "message": "Rendering has already started — cancel and restart to apply new settings, or they will apply to your next clip.",
-        }
+    phase = settings_phase(row)
+    allowed = set()
+    if phase == "queued":
+        allowed.add("range")
+    if phase in ("queued", "source"):
+        allowed.add("niche")
+    if phase in ("queued", "source", "selection"):
+        allowed.update(("tail_buffer_seconds", "thumbnail_outro_seconds"))
+    if phase in ("queued", "source", "selection", "segments"):
+        allowed.update(("caption_style", "caption_font", "aspect_ratio", "enable_motion_graphics", "enable_auto_sfx"))
+    if phase in ("queued", "source", "selection", "segments", "render"):
+        allowed.add("folder_task_id")
+    if not patch or patch.keys() - allowed:
+        return dict(task_id=task_id, updated=False, applied_to_current_job=False, status=row.status,
+                    message="These settings are locked. Reopen Clip Settings to see the current values.")
 
     payload = dict(row.job_payload or {})
     options = dict(payload.get("options") or {})
     creative = dict(options.get("creative_options") or {})
-
-    if "caption_style" in patch and isinstance(patch["caption_style"], dict):
-        options["caption_style"] = patch["caption_style"]
-        if patch["caption_style"].get("preset"):
-            options["caption_font"] = str(patch["caption_style"]["preset"])
-    if "caption_font" in patch and isinstance(patch["caption_font"], str):
+    if "range" in patch:
+        value = patch["range"]
+        if value is not None and (not isinstance(value, dict) or set(value) not in (
+                {"start_sec", "end_sec"}, {"start_percent", "end_percent"})):
+            raise HTTPException(422, "Invalid trim range.")
+        try:
+            window, percent = parse_window(value or {}), parse_percent(value or {})
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        limit = options.get("max_source_duration_s")
+        if window and limit and window[1] - window[0] > limit:
+            raise HTTPException(413, "Selected range exceeds your plan limit.")
+        creative.pop("source_window", None)
+        creative.pop("source_percent", None)
+        if window:
+            creative["source_window"] = window
+        if percent:
+            creative["source_percent"] = percent
+        payload["duration_s"] = window[1] - window[0] if window else None
+    if "caption_style" in patch:
+        style = patch["caption_style"]
+        if not isinstance(style, dict) or not isinstance(style.get("overrides", {}), dict):
+            raise HTTPException(422, "Invalid caption style.")
+        lang = style.get("overrides", {}).get("language", "en")
+        if not isinstance(lang, str) or lang not in TARGETS:
+            raise HTTPException(422, "Invalid caption language.")
+        options["caption_style"] = style
+        if style.get("preset"):
+            options["caption_font"] = str(style["preset"])
+    if isinstance(patch.get("caption_font"), str):
         options["caption_font"] = patch["caption_font"]
-    if "aspect_ratio" in patch and isinstance(patch["aspect_ratio"], str):
+    if "aspect_ratio" in patch:
+        if not isinstance(patch["aspect_ratio"], str) or patch["aspect_ratio"] not in OUTPUT_SIZES:
+            raise HTTPException(422, "Invalid clip size.")
         creative["aspect_ratio"] = patch["aspect_ratio"]
-    if "tail_buffer_seconds" in patch and patch["tail_buffer_seconds"] is not None:
-        creative["tail_buffer_seconds"] = max(0, min(10, int(patch["tail_buffer_seconds"])))
-    if "thumbnail_outro_seconds" in patch and patch["thumbnail_outro_seconds"] is not None:
-        creative["thumbnail_outro_seconds"] = max(0, min(8, int(patch["thumbnail_outro_seconds"])))
-    if "niche" in patch and isinstance(patch["niche"], str):
-        creative["niche"] = patch["niche"]
-    if "enable_motion_graphics" in patch and patch["enable_motion_graphics"] is not None:
-        creative["enable_motion_graphics"] = bool(patch["enable_motion_graphics"])
-    if "enable_auto_sfx" in patch and patch["enable_auto_sfx"] is not None:
-        creative["enable_auto_sfx"] = bool(patch["enable_auto_sfx"])
-
+    if "niche" in patch:
+        if not isinstance(patch["niche"], str) or not patch["niche"].strip():
+            raise HTTPException(422, "Invalid content niche.")
+        creative["niche"] = patch["niche"][:80]
+    for key, maximum in (("tail_buffer_seconds", 5), ("thumbnail_outro_seconds", 4)):
+        if key in patch:
+            if type(patch[key]) not in (int, float) or not 0 <= patch[key] <= maximum:
+                raise HTTPException(422, "Invalid finishing duration.")
+            options[key] = patch[key]
+    for key in ("enable_motion_graphics", "enable_auto_sfx"):
+        if key in patch and isinstance(patch[key], bool):
+            creative[key] = patch[key]
+    if "folder_task_id" in patch:
+        folder = patch["folder_task_id"]
+        if folder is not None:
+            if not isinstance(folder, str) or not 1 <= len(folder) <= 36 or not await session.scalar(
+                select(TaskModel.task_id).where(TaskModel.task_id == folder, TaskModel.user_id == user_id,
+                    TaskModel.status == "complete", TaskModel.folder_task_id.is_(None))
+            ):
+                raise HTTPException(422, "Choose an available folder in your Clip Vault.")
+            creative["folder_task_id"] = folder
+        else:
+            creative.pop("folder_task_id", None)
+        row.folder_task_id = folder
     options["creative_options"] = creative
-    payload["options"] = options
-    row.job_payload = payload
+    row.job_payload = {**payload, "options": options}
     row.updated_at = _now()
+    status = row.status
     await session.commit()
-
-    return {
-        "task_id": row.task_id,
-        "updated": True,
-        "applied_to_current_job": True,
-        "status": row.status,
-        "message": "Caption & framing settings updated for this run.",
-    }
+    return dict(task_id=task_id, updated=True, applied_to_current_job=True, status=status,
+                message="Clip settings saved for this run.")

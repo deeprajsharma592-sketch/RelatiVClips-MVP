@@ -198,3 +198,26 @@ Every new job reserves credits at the standard rates, including jobs from admins
 and allowlisted accounts. The dashboard shows the verified balance and ledger
 usage. Existing reservations settle at their original rates. Do not retroactively
 charge previously exempt jobs or change admin permissions.
+
+## Live Clip Settings
+
+The dashboard uses the same form before and during YouTube generation. While
+open, it reads the owned task’s settings every 2.5 seconds and sends only
+changed fields. The API rejects the entire patch if any field has locked.
+The worker reads the latest options and records the cutoff in the same
+transaction. Progress percentages are informational.
+
+| Cutoff | Settings that lock |
+| --- | --- |
+| Submission | Source identity, assets, clip count, copyright check and reserved credits |
+| Worker claims source | Trim start and end, including percent ranges |
+| Selection starts | Content niche |
+| Segment preparation starts | Natural ending and blurred outro |
+| First clip starts caption preparation | Caption style, language, position, accent and output size for the whole batch |
+| First delivery or job completion | Destination folder |
+
+Roll out the API and workers together before updating the dashboard. Already
+running workers without a phase and local file jobs are read-only. No schema
+migration is required. Verify with the task cancellation, live settings and
+backfill integration tests. Check that replacement clips use the same caption
+and output settings as the initial batch.

@@ -2,18 +2,20 @@
 
 import ClipAssetPicker from "./ClipAssetPicker";
 import type { Asset } from "@/lib/assetLibrary";
-import { uploadClipAssets } from "@/lib/api";
+import { getLiveSettings, uploadClipAssets, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
 import SourceSelection, { type SourcePreview } from "./SourceSelection";
 import type { SourceRange } from "@/lib/sourceRange";
 import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { changedSettings, locksFor, savedRange, type LiveSettings } from "@/lib/liveClipSettings";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
   Zap,
   Sliders,
+  LockKeyhole,
   Type,
   Layers,
   Film,
@@ -70,7 +72,8 @@ interface PreGenConfigModalProps {
   videoUrl: string;
   onConfirm: (config: RecipeConfig) => void;
   onOpenUpgrade?: () => void;
-  isEditingActiveJob?: boolean;
+  taskId?: string | null;
+  onUpdate?: (id: string, patch: UpdateActiveTaskOptionsPayload) => Promise<void>;
   initialPreview?: SourcePreview | null;
 }
 
@@ -113,42 +116,105 @@ const ACCENT_COLORS = [
   { name: "purple", hex: "#A855F7", label: "Purple" },
 ];
 
-export default function PreGenConfigModal({
+export default function PreGenConfigModal(props: PreGenConfigModalProps) {
+  if (!props.isOpen) return null;
+  return props.taskId
+    ? <ActiveSettings key={props.taskId} {...props} taskId={props.taskId} />
+    : <SettingsForm {...props} />;
+}
+
+function ActiveSettings(props: PreGenConfigModalProps & { taskId: string }) {
+  const [job, setJob] = useState<LiveSettings>();
+  const [error, setError] = useState("");
+  const { taskId } = props;
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const data = await getLiveSettings(taskId, controller.signal);
+        if (controller.signal.aborted) return;
+        setJob(data);
+        setError("");
+        if (data.phase === "locked") return;
+      } catch {
+        if (controller.signal.aborted) return;
+        setError("Couldn’t refresh settings. Retrying…");
+      }
+      timer = setTimeout(refresh, 2500);
+    }
+    void refresh();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [taskId]);
+  if (!job) return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4">
+      <div role="status" className="rounded-xl bg-white p-5 text-sm">
+        {error || "Loading clip settings…"}
+        <button type="button" onClick={props.onClose} className="ml-4 text-blue-700">Close</button>
+      </div>
+    </div>
+  );
+  return <SettingsForm {...props} videoUrl={job.url || props.videoUrl} job={job} refreshError={error} />;
+}
+
+function LockedNote({ children }: { children: string }) {
+  return <p className="flex items-center gap-1.5 text-xs font-medium text-[#555e70]">
+    <LockKeyhole size={13} aria-hidden />{children}
+  </p>;
+}
+
+function SettingsForm({
   isOpen,
   onClose,
   onRemove,
   videoUrl,
   onConfirm,
-  isEditingActiveJob = false,
+  job,
+  onUpdate,
+  refreshError,
   initialPreview,
-}: PreGenConfigModalProps) {
-  const [template, setTemplate] = useState<RecipeConfig["template"]>("podcast");
-  const [sourceRange, setSourceRange] = useState<SourceRange | null>();
-  const [folderTaskId, setFolderTaskId] = useState<string>();
-  const [aspectRatio, setAspectRatio] = useState<ClipRatio>("9:16");
-  const [copyrightCheck, setCopyrightCheck] = useState(false);
-  const [clipCount, setClipCount] = useState<number>(2);
-  const [captionPreset, setCaptionPreset] = useState<CaptionStyleValue["preset"]>("impact");
-  const [captionLanguage, setCaptionLanguage] = useState<"en" | "hi" | "hinglish">("en");
-  const [captionPosition, setCaptionPosition] = useState<"auto" | "lower" | "middle" | "upper">("auto");
-  const [colorway, setColorway] = useState<string>("yellow");
+}: PreGenConfigModalProps & { job?: LiveSettings; refreshError?: string }) {
+  const locks = locksFor(job?.phase);
+  const isEditingActiveJob = !!job;
+  const [rangeEdited, setRangeEdited] = useState(false);
+  const [templateDraft, setTemplate] = useState(job ? job.niche || "general" : "podcast");
+  const template = locks.niche ? job?.niche || "general" : templateDraft;
+  const [sourceRange, setSourceRange] = useState<SourceRange | null | undefined>(() => savedRange(job) ?? null);
+  const [folderDraft, setFolderTaskId] = useState(job?.folder_task_id ?? undefined);
+  const folderTaskId = locks.folder ? job?.folder_task_id ?? undefined : folderDraft;
+  const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || "9:16");
+  const aspectRatio = locks.render ? job?.aspect_ratio || "9:16" : ratioDraft;
+  const [copyrightCheck, setCopyrightCheck] = useState(!!job?.copyright_check);
+  const [clipCount, setClipCount] = useState(job?.clip_count || 2);
+  const style = job?.caption_style;
+  const [presetDraft, setCaptionPreset] = useState<CaptionStyleValue["preset"]>(style?.preset || "impact");
+  const [languageDraft, setCaptionLanguage] = useState(style?.overrides?.language || "en");
+  const [positionDraft, setCaptionPosition] = useState(style?.overrides?.position_mode || "auto");
+  const [colorDraft, setColorway] = useState(style?.overrides?.colorway || "yellow");
+  const captionPreset = locks.render ? style?.preset || "impact" : presetDraft;
+  const captionLanguage = locks.render ? style?.overrides?.language || "en" : languageDraft;
+  const captionPosition = locks.render ? style?.overrides?.position_mode || "auto" : positionDraft;
+  const colorway = locks.render ? style?.overrides?.colorway || "yellow" : colorDraft;
 
   // Finisher, AI polish & Endscreen toggles
   const [polishSelected, setEnableEditing] = useState(false);
   const enableEditing = SHOW_AI_POLISH && polishSelected;
-  const [includeThumbnailOutro, setIncludeThumbnailOutro] = useState<boolean>(true);
-  const [includeNaturalTail, setIncludeNaturalTail] = useState<boolean>(true);
+  const [outroDraft, setIncludeThumbnailOutro] = useState(!job || job.thumbnail_outro_seconds > 0);
+  const includeThumbnailOutro = locks.finishing ? !!job?.thumbnail_outro_seconds : outroDraft;
+  const [tailDraft, setIncludeNaturalTail] = useState(!job || job.tail_buffer_seconds > 0);
+  const includeNaturalTail = locks.finishing ? !!job?.tail_buffer_seconds : tailDraft;
 
   const [assets, setAssets] = useState<Asset[]>([]);
   const [uploading, setUploading] = useState("");
   const [assetError, setAssetError] = useState("");
   const creditsPerClip = BASE_CREDITS_PER_CLIP + (enableEditing ? EDIT_POLISH_CREDITS_PER_CLIP : 0);
-  const totalCredits = clipCount * creditsPerClip;
+  const totalCredits = job?.reserved ?? clipCount * creditsPerClip;
 
   if (!isOpen) return null;
 
+  const invalidRange = !locks.range && sourceRange === null && (!job || rangeEdited);
   const handleStart = async () => {
-    if (uploading || (!isEditingActiveJob && sourceRange === null)) return;
+    if (uploading || invalidRange || refreshError) return;
     let assetIds: string[] | undefined;
     if (!isEditingActiveJob && assets.length) {
       setAssetError("");
@@ -171,7 +237,7 @@ export default function PreGenConfigModal({
       },
     };
 
-    onConfirm({
+    const config: RecipeConfig = {
       template,
       hookStyle: "statement",
       enableAutoHook: true,
@@ -190,7 +256,21 @@ export default function PreGenConfigModal({
       folderTaskId,
       assetIds,
       captionStyle,
-    });
+    };
+    if (!job) return onConfirm(config);
+    const patch = changedSettings(job, config, rangeEdited);
+    if (!Object.keys(patch).length) return onClose();
+    if (!onUpdate) return;
+    setUploading("Saving changes…");
+    setAssetError("");
+    try {
+      await onUpdate(job.task_id, patch);
+      onClose();
+    } catch (err) {
+      setAssetError(err instanceof Error ? err.message : "Couldn’t save settings. Try again.");
+    } finally {
+      setUploading("");
+    }
   };
 
   return (
@@ -211,6 +291,7 @@ export default function PreGenConfigModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 14 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
+          role="dialog" aria-modal="true" aria-labelledby="clip-settings-title"
           className="relative w-full max-w-[850px] bg-white border border-[#141519]/10 rounded-2xl shadow-[0_32px_80px_rgba(20,21,25,0.28)] p-5 sm:p-7 overflow-y-auto max-h-[92vh] z-10 font-sans"
         >
           {/* Subtle Glow */}
@@ -219,13 +300,18 @@ export default function PreGenConfigModal({
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-[#141519]/10">
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-[#141519] tracking-tight flex items-center gap-2">
+              <h2 id="clip-settings-title" className="text-base sm:text-lg font-bold text-[#141519] tracking-tight flex items-center gap-2">
                 <Sliders size={16} className="text-blue-600" />
-                {isEditingActiveJob ? "Tune Captions & Framing" : "Clip Settings"}
+                Clip Settings
               </h2>
               {isEditingActiveJob && (
                 <p className="mt-0.5 text-xs text-[#666E7D]">
-                  Rendering in progress · changes apply to this run before final render.
+                  <span role="status">{job?.phase === "locked" ? "Settings are locked for this run." :
+                    job?.phase === "render" ? "Rendering clips. You can still change the destination folder." :
+                    job?.phase === "segments" ? "Downloading segments. Captions and clip size are still editable." :
+                    job?.phase === "selection" ? "Selecting clips. Captions, size and finishing are still editable." :
+                    job?.phase === "source" ? "Processing the source. The trim range is locked." :
+                    "Queued. You can adjust the range until source processing starts."}</span>
                 </p>
               )}
             </div>
@@ -241,14 +327,20 @@ export default function PreGenConfigModal({
           </div>
 
           <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
-            <div inert={!!uploading} className="min-w-0 space-y-4">
-              {!isEditingActiveJob && (
-                <>
-                  <SourceSelection url={videoUrl} remove={onRemove} onRange={setSourceRange}
-                    folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
-                  <ClipAssetPicker selected={assets} onChange={items => { setAssets(items); setAssetError(""); }} />
-                </>
-              )}
+            <div inert={!!uploading || !!refreshError} className="min-w-0 space-y-4">
+              {locks.range && <LockedNote>Source range locked for processing</LockedNote>}
+              <SourceSelection key={locks.range ? "fixed" : "editable"} url={videoUrl}
+                remove={job ? undefined : onRemove} onRange={setSourceRange}
+                rangeLocked={locks.range} folderLocked={locks.folder} initialRange={savedRange(job)}
+                onEditRange={() => setRangeEdited(true)}
+                folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
+              {job && <LockedNote>Assets, clip count and copyright check are set at submission.</LockedNote>}
+              <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
+                <ClipAssetPicker selected={assets} lockedCount={job?.asset_count}
+                  onChange={items => { setAssets(items); setAssetError(""); }} />
+              </fieldset>
+              {locks.niche && <LockedNote>Content niche locked for clip selection</LockedNote>}
+              <fieldset disabled={locks.niche} className="min-w-0 disabled:opacity-65 disabled:[&_select]:cursor-not-allowed">
               {/* 1. Niche Dropdown (No Emojis) */}
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
@@ -257,10 +349,12 @@ export default function PreGenConfigModal({
                 </label>
                 <div className="relative">
                   <select
+                    aria-label="Content niche"
                     value={template}
                     onChange={(e) => setTemplate(e.target.value as RecipeConfig["template"])}
                     className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
                   >
+                    {!NICHE_OPTIONS.some(opt => opt.value === template) && <option value={template}>{template}</option>}
                     {NICHE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value} className="bg-white text-[#141519] py-1">
                         {opt.label}
@@ -273,8 +367,8 @@ export default function PreGenConfigModal({
                 </div>
               </div>
 
-              {/* 1b. Number of Clips Selector */}
-              {!isEditingActiveJob && (
+              </fieldset>
+              <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
@@ -304,8 +398,10 @@ export default function PreGenConfigModal({
                   })}
                 </div>
               </div>
-              )}
+              </fieldset>
 
+              {locks.render && <LockedNote>Captions and clip size locked for rendering</LockedNote>}
+              <fieldset disabled={locks.render} className="min-w-0 space-y-4 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed disabled:[&_select]:cursor-not-allowed">
               {/* 2. Caption style + language cards */}
               <div className="space-y-1.5">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
@@ -314,10 +410,12 @@ export default function PreGenConfigModal({
                 </label>
                 <div className="relative">
                   <select
+                    aria-label="Caption style"
                     value={captionPreset}
                     onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
                     className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
                   >
+                    {!CAPTION_PRESETS.some(p => p.id === captionPreset) && <option value={captionPreset}>{captionPreset}</option>}
                     {CAPTION_PRESETS.map((p) => (
                       <option key={p.id} value={p.id} className="bg-white text-[#141519] py-1">
                         {p.label}
@@ -426,6 +524,9 @@ export default function PreGenConfigModal({
                 </div>
               </div>
 
+              </fieldset>
+              {locks.finishing && <LockedNote>Finishing locked for segment downloads</LockedNote>}
+              <fieldset disabled={locks.finishing} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
               {/* 4. AI Polish, Finishing & End Screen */}
               <div className="pt-2 space-y-3">
                 <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
@@ -461,7 +562,7 @@ export default function PreGenConfigModal({
                   </button>
                 </div>}
 
-                {!isEditingActiveJob && (
+                <fieldset disabled={!!job} className="min-w-0 disabled:opacity-70 disabled:[&_button]:cursor-not-allowed">
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5">
                   <div>
                     <div className="text-xs font-semibold text-[#141519]">Copyright check</div>
@@ -481,7 +582,7 @@ export default function PreGenConfigModal({
                     <span className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${copyrightCheck ? "translate-x-5" : "translate-x-0"}`} />
                   </button>
                 </div>
-                )}
+                </fieldset>
 
                 {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
                 <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
@@ -534,10 +635,11 @@ export default function PreGenConfigModal({
                 </div>
 
               </div>
+              </fieldset>
             </div>
 
-            <ClipSizePreview key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}>
-              {!isEditingActiveJob && (
+            <ClipSizePreview disabled={locks.render || !!uploading || !!refreshError} key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}>
+              {job ? <p className="text-sm font-semibold tabular-nums">{totalCredits} credits reserved</p> : (
                 <details>
                   <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-bold">
                     <Zap size={16} className="fill-amber-400 text-amber-400" />
@@ -551,8 +653,9 @@ export default function PreGenConfigModal({
                   </div>
                 </details>
               )}
+              {refreshError && <p role="alert" className="text-sm text-amber-200">{refreshError}</p>}
               {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
-              {!isEditingActiveJob && sourceRange === null && !assetError && (
+              {invalidRange && !assetError && (
                 <p role="alert" className="text-xs text-amber-200">
                   Select a valid range under 60 min to generate clips.
                 </p>
@@ -560,12 +663,12 @@ export default function PreGenConfigModal({
               <button
                 type="button"
                 aria-live="polite"
-                disabled={!!uploading || !template || !aspectRatio || (!isEditingActiveJob && (!clipCount || sourceRange === null))}
+                disabled={!!uploading || !template || !aspectRatio || (!clipCount || invalidRange || !!refreshError)}
                 onClick={handleStart}
                 className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {uploading || (isEditingActiveJob
-                  ? "Apply changes to this run"
+                  ? locks.folder ? "Close" : "Apply changes to this run"
                   : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
               </button>
             </ClipSizePreview>

@@ -55,6 +55,7 @@ import {
   getActiveProcessingTasks,
   submitYouTubeUrl,
   updateActiveTaskOptions,
+  type UpdateActiveTaskOptionsPayload,
 } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
 import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
@@ -816,12 +817,7 @@ function DashboardContent() {
   };
 
   const resolvedActiveTaskId = activeTaskId || taskIdParam || activeProject?.taskId || null;
-  const canEditActiveJob = Boolean(
-    isGenerating &&
-      resolvedActiveTaskId &&
-      (activeProject?.clips?.length ?? 0) === 0 &&
-      generationProgress < 70,
-  );
+  const canEditActiveJob = Boolean(isGenerating && resolvedActiveTaskId);
   const activeJobUrl =
     urlParam ||
     (activeProject?.sourceVideoId ? `https://www.youtube.com/watch?v=${activeProject.sourceVideoId}` : null);
@@ -855,24 +851,17 @@ function DashboardContent() {
     }
   };
 
-  const handleUpdateActiveConfig = async (config: import("@/components/dashboard/PreGenConfigModal").RecipeConfig) => {
-    if (!resolvedActiveTaskId) return;
-    setGenerationError(null);
-    try {
-      const res = await updateActiveTaskOptions(resolvedActiveTaskId, {
-        caption_style: config.captionStyle as unknown as Record<string, unknown>,
-        caption_font: config.captionStyle?.preset,
-        aspect_ratio: config.aspectRatio,
-        tail_buffer_seconds: config.includeNaturalTail ? 5 : 0,
-        thumbnail_outro_seconds: config.includeThumbnailOutro ? 4 : 0,
-        niche: config.template,
-        enable_motion_graphics: config.enableMotionGraphics,
-        enable_auto_sfx: config.enableAutoSfx,
-      });
-      setJobNotice(res.message);
-    } catch (err) {
-      setGenerationError(err instanceof Error ? err.message : "Could not update generation settings.");
+  const handleUpdateActiveConfig = async (taskId: string, patch: UpdateActiveTaskOptionsPayload) => {
+    const res = await updateActiveTaskOptions(taskId, patch);
+    if (!res.applied_to_current_job) throw new Error(res.message);
+    if ("folder_task_id" in patch) {
+      const project = getStoredProjects(owner).find(p => p.taskId === taskId);
+      if (project) {
+        saveProject({ ...project, folderTaskId: patch.folder_task_id ?? undefined }, owner);
+        setProjects(getStoredProjects(owner));
+      }
     }
+    setJobNotice(res.message);
   };
 
   if (!mounted) {
@@ -931,7 +920,8 @@ function DashboardContent() {
                 isGenerating={isGenerating}
                 canEditActiveJob={canEditActiveJob}
                 activeJobUrl={activeJobUrl}
-                onUpdateActiveConfig={(config) => void handleUpdateActiveConfig(config)}
+                activeTaskId={resolvedActiveTaskId}
+                onUpdateActiveConfig={handleUpdateActiveConfig}
                 onStartProcess={(tid) => {
                   router.push(`/dashboard?taskId=${tid}`);
                 }}

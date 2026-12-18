@@ -561,6 +561,7 @@ async def run_youtube_orchestrator(
     creative_options: Optional[dict] = None,
     rights_context: Optional[dict] = None,
     on_clip=None,
+    consume_settings=None,
 ):
     """New pipeline path (PIPELINE_VERSION=2) — transcript-first selection.
 
@@ -661,6 +662,13 @@ async def run_youtube_orchestrator(
             "Please retry or try a different video."
         )
 
+    if consume_settings:
+        selected = await consume_settings("selection")
+        niche = (selected.get("creative_options") or {}).get("niche")
+        if niche:
+            creative_options = {**(creative_options or {}), "niche": niche}
+            info["creative_options"] = creative_options
+            info["niche"] = niche
     callback("Source analyzed", step=1, sub_progress=1.0)
     from ..pipeline.clip_count import resolve_target_clip_count
     target_clip_count = resolve_target_clip_count(
@@ -777,11 +785,16 @@ async def run_youtube_orchestrator(
     # fallback below is used; the provider name is logged and stored either way.
 
     loop = asyncio.get_event_loop()
+
+    def render_settings(phase):
+        return asyncio.run_coroutine_threadsafe(consume_settings(phase), loop).result(timeout=30)
+
     from ..services.jarvis_render import with_warmup
     final_clips = await loop.run_in_executor(
         None,
         lambda: with_warmup(
             _run_moment_pipeline,
+            **({"render_settings": render_settings} if consume_settings else {}),
             url=url,
             task_id=task_id,
             moments=moments,
@@ -869,6 +882,7 @@ def _run_moment_pipeline(
     creative_options: Optional[dict] = None,
     on_clip=None,
     gpu_lease=None,
+    render_settings=None,
 ) -> dict:
     """Run the surgical download + LLM select + render in a thread.
 
@@ -1453,6 +1467,11 @@ def _run_moment_pipeline(
             f"Removed {selected_count - len(all_checked_clips)} duplicate clip range(s) before render",
         )
 
+    if render_settings:
+        latest = render_settings("segments")
+        tail_buffer_seconds = latest.get("tail_buffer_seconds", tail_buffer_seconds)
+        thumbnail_outro_seconds = latest.get("thumbnail_outro_seconds", thumbnail_outro_seconds)
+
     # 3a. Validate format bounds & natural variable durations
     window = (creative_options or {}).get("source_window")
     try:
@@ -1460,8 +1479,12 @@ def _run_moment_pipeline(
         min_bound = float(window[0]) if window else 0.0
         max_bound = min(float(video_duration_s), float(window[1])) if (window and video_duration_s) else (float(window[1]) if window else float(video_duration_s))
 
+        from ..utils.config import CLIP_DURATION_HARD_MAX
+
         def _apply_format_bounds(clips_in: List[Dict]) -> List[Dict]:
             adjusted_out = []
+            # Extra context must never turn two chosen stories into duplicates.
+            primary_starts = [float(c["start"]) for c in clips_in if not c.get("backfill_reserve")]
             for clip in clips_in:
                 c_start = float(clip.get("start", 0))
                 c_end = float(clip.get("end", 0))
@@ -1472,11 +1495,13 @@ def _run_moment_pipeline(
                 reason = "Narrative boundaries preserved"
                 clip.update(story_metadata(clip))
                 calibrated_end = new_end
+                next_story = min((t for t in primary_starts if t > new_start), default=max_bound)
+                tail_room = min(max_bound, next_story, new_start + (budget or CLIP_DURATION_HARD_MAX)) - new_end
                 new_end, applied_tail = apply_finishing_window(
                     new_start,
                     calibrated_end,
                     video_duration=max_bound,
-                    tail_buffer_s=0.0,
+                    tail_buffer_s=max(0, min(tail_buffer_seconds, tail_room)),
                 )
                 new_end = min(max_bound, new_end)
                 if applied_tail:
@@ -1683,12 +1708,17 @@ def _run_moment_pipeline(
                 if seg_path.exists():
                     save_segment_cache(url, cand["start"], cand["end"], seg_path)
 
+    # Freeze one caption/framing snapshot for parallel clips and all retries.
+    settings_lock = threading.Lock()
+    batch_options = None
+
     def _process_clip(i: int, clip: dict, *, render_index: int) -> Optional[Dict]:
         """Full per-clip pipeline: download (if needed) → face → render.
         Each clip runs independently in its own thread. ``i`` is the output rank
         slot (0..target-1); ``render_index`` uniquely names temp artifacts across
         render-time backfill attempts.
         """
+        nonlocal batch_options
         clip_num = render_index + 1
         try:
             # Backfill reserves have no prefetch future; download them inline.
@@ -1738,9 +1768,20 @@ def _run_moment_pipeline(
                 report = prepare(clip, source_for_renderer, float(_vsrc), metadata, creative_options)
             # Pass absolute start/end to render_clip — it computes rel_start/rel_end internally.
             # Only set video_source_start so render_clip knows where the file actually starts.
+            with settings_lock:
+                if batch_options is None:
+                    batch_options = render_settings("render") if render_settings else {}
+            if _cancelled(clip):
+                return None
+            updates = batch_options.get("creative_options") or {}
+            for key in ("aspect_ratio", "enable_motion_graphics", "enable_auto_sfx"):
+                if key in updates:
+                    clip["creative_options"][key] = updates[key]
             render_clip = {**clip, **story_metadata(clip)}
-            render_clip["caption_font"] = caption_font
-            render_clip["style"] = caption_style or {"preset": caption_font, "overrides": {}}
+            render_clip["caption_font"] = batch_options.get("caption_font", caption_font)
+            render_clip["style"] = batch_options.get("caption_style", caption_style) or {
+                "preset": render_clip["caption_font"], "overrides": {},
+            }
             render_clip["video_path"] = str(source_for_renderer)
             render_clip["video_source_start"] = _vsrc
             render_clip["video_source_end"] = clip.get("video_source_end", float(clip.get("source_end", clip.get("end", 0))) + SURGICAL_BUFFER_SECONDS)

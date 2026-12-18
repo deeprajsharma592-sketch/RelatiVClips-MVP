@@ -350,11 +350,29 @@ async def test_youtube_range_reaches_whisper_and_preserves_source_times(monkeypa
     assert payload["options"]["max_source_duration_s"] == 3600
     assert row.worker_pool == "premium"
     monkeypatch.setenv("PIPELINE_ROLE", row.worker_pool)
-    pipeline = Mock(return_value={"clips": [{"clip_id": "one"}, {"clip_id": "two"}]})
+    # claim_next enables live updates for durable YouTube jobs. Exercise the
+    # event-loop handoff from the actual pipeline executor without a remote DB.
+    payload["settings_phase"] = "source"
+    phases = []
+
+    async def consume(claim, phase):
+        phases.append(phase)
+        assert claim.task_id == row.task_id
+        return {"creative_options": {"niche": "gaming"}}
+
+    def select_and_render(**kwargs):
+        assert kwargs["video_meta"]["niche"] == "gaming"
+        for phase in ("segments", "render"):
+            assert kwargs["render_settings"](phase)["creative_options"]["niche"] == "gaming"
+        return {"clips": [{"clip_id": "one"}, {"clip_id": "two"}]}
+
+    monkeypatch.setattr(dispatch, "consume_settings", consume)
+    pipeline = Mock(side_effect=select_and_render)
     monkeypatch.setattr(youtube_router, "_run_moment_pipeline", pipeline)
     monkeypatch.setattr(worker.worker_media, "stage_clips", lambda *args: [{}, {}])
     claim = dispatch.Claim(row.task_id, "token", row.job_kind, row.url, payload, 1)
     await worker.render(claim, Mock())
+    assert phases == ["selection", "segments", "render"]
     result = pipeline.call_args.kwargs
     [(filename, frames, marker)] = captured
     assert frames == (end - start) * 16000 and marker == bytes([1, 2])

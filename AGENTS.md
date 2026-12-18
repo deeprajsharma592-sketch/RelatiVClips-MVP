@@ -229,6 +229,9 @@ Notes:
   `/api/v1/process/local`. The entire file uploads. Apply the plan limit to the selection,
   analyze its audio and use absolute file timestamps for rendering. Deploy workers before
   exposing upload ranges. See [range processing](docs/ONE-PIPELINE.md#range-processing).
+- **Live Clip Settings:** Keep the dashboard and worker phase locks aligned. The API
+  reads and patches owned jobs at `/api/v1/tasks/{task_id}/options`. Deploy the API
+  and both worker pools together before the dashboard. See [stage cutoffs](docs/ONE-PIPELINE.md#live-clip-settings).
 - **YouTube range limits:** For exact timestamps, check end minus start before
   reserving credits and again during processing. Keep absolute timestamps for
   clip selection. The Whisper fallback trims audio before transcription and restores

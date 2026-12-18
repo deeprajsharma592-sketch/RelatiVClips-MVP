@@ -124,7 +124,7 @@ export default function VideoProcessingView({
                 className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#141519]/12 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#141519] transition hover:border-[#2546D8]/40 hover:text-[#2546D8] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-                <span>Tune captions &amp; framing</span>
+                <span>Clip settings</span>
               </button>
             )}
             {onCancel && !confirmingCancel && (

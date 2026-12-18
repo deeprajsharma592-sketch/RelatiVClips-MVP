@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { listAssets, type Asset } from "@/lib/assetLibrary";
 import { AssetCard } from "./AssetLibrary";
 
-type Props = { selected: Asset[]; onChange: (items: Asset[]) => void };
+type Props = { lockedCount?: number; selected: Asset[]; onChange: (items: Asset[]) => void };
 
 function PickerDialog({ owner, selected, onChange, close }: Props & { owner: string; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -65,7 +65,7 @@ function PickerDialog({ owner, selected, onChange, close }: Props & { owner: str
   );
 }
 
-export default function ClipAssetPicker({ selected, onChange }: Props) {
+export default function ClipAssetPicker({ selected, onChange, lockedCount }: Props) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   return (
@@ -76,7 +76,7 @@ export default function ClipAssetPicker({ selected, onChange }: Props) {
         </h3>
         <button type="button" aria-haspopup="dialog" disabled={!user} onClick={() => setOpen(true)}
           className="cursor-pointer rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">
-          {selected.length ? `Edit selection (${selected.length})` : "Select assets"}
+          {lockedCount !== undefined ? `${lockedCount} selected` : selected.length ? `Edit selection (${selected.length})` : "Select assets"}
         </button>
       </div>
       {selected.length > 0 && <>

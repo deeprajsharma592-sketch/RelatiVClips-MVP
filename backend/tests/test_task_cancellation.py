@@ -178,3 +178,67 @@ async def test_cancel_task_and_live_options_end_to_end(monkeypatch):
         assert len(txns) == 2
 
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_live_job_stage_locks_and_folder_ownership(monkeypatch):
+    from datetime import timedelta
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    Session = async_sessionmaker(engine, expire_on_commit=False)
+    monkeypatch.setattr(dispatch.db, "async_session", Session)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    monkeypatch.setattr(dispatch, "_now", lambda: now)
+    claim = dispatch.Claim("run", "lease", "youtube", "url", {}, 1)
+    async with Session() as session:
+        task = TaskModel(task_id="run", user_id="me", status="queued", url="url", job_kind="youtube",
+                         clips_requested=3, claim_token="lease", lease_until=now + timedelta(seconds=90),
+                         job_payload={"options": {"max_source_duration_s": 60,
+                             "creative_options": {"source_percent": [20, 40], "library_media": ["/private"]}}})
+        session.add_all([task, TaskModel(task_id="mine", user_id="me", status="complete", url="x"),
+                         TaskModel(task_id="other", user_id="another", status="complete", url="x")])
+        await session.commit()
+
+        async def patch(**values):
+            await session.refresh(task)
+            return (await dispatch.update_task_options(session, "me", "run", values))["updated"]
+
+        with pytest.raises(HTTPException, match="404"):
+            await dispatch.read_task_options(session, "another", "run")
+        view = await dispatch.read_task_options(session, "me", "run")
+        assert view["asset_count"] == 1 and "/private" not in str(view)
+        assert not await patch(clip_count=4)
+        with pytest.raises(HTTPException, match="413"):
+            await patch(range={"start_sec": 5, "end_sec": 66})
+        assert await patch(range={"start_sec": 5, "end_sec": 65})
+        assert task.job_payload["options"]["creative_options"]["source_window"] == (5, 65)
+        assert "source_percent" not in task.job_payload["options"]["creative_options"]
+        task.status = "processing"
+        task.job_payload = {**task.job_payload, "settings_phase": "source"}
+        await session.commit()
+        assert not await patch(range=None)
+        assert await patch(niche="gaming")
+        selected = await dispatch.consume_settings(claim, "selection")
+        assert selected["creative_options"]["niche"] == "gaming"
+        assert not await patch(niche="podcast", aspect_ratio="1:1")
+        assert await patch(thumbnail_outro_seconds=0)
+        segments = await dispatch.consume_settings(claim, "segments")
+        assert segments["thumbnail_outro_seconds"] == 0
+        assert not await patch(tail_buffer_seconds=5)
+        assert await patch(aspect_ratio="4:5", caption_style={"preset": "impact", "overrides": {"language": "hi"}})
+        render = await dispatch.consume_settings(claim, "render")
+        assert render["creative_options"]["aspect_ratio"] == "4:5"
+        assert render["caption_style"]["overrides"]["language"] == "hi"
+        assert not await patch(caption_style={"preset": "minimal"})
+        with pytest.raises(HTTPException, match="422"):
+            await patch(folder_task_id="other")
+        assert await patch(folder_task_id="mine")
+        assert task.folder_task_id == "mine"
+        assert await patch(folder_task_id=None)
+        assert task.folder_task_id is None
+        task.job_payload = {**task.job_payload, "delivered": {"0": {"id": "clip"}}}
+        await session.commit()
+        assert not await patch(folder_task_id="mine")
+    await engine.dispose()

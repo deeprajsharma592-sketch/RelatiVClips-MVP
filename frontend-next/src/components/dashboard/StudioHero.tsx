@@ -13,7 +13,7 @@ import {
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
 import { type SourcePreview } from "./SourceSelection";
 import { apiPath } from "@/lib/apiBase";
-import { uploadVideoFile, submitLocalVideo } from "@/lib/api";
+import { uploadVideoFile, submitLocalVideo, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
 import { extractYouTubeVideoId } from "@/lib/youtube";
 import { formatSelection, formatTime, readTime, validRange } from "@/lib/sourceRange";
 import styles from "@/app/dashboard/dashboard.module.css";
@@ -47,7 +47,8 @@ interface StudioHeroProps {
   onSourceSelected?: () => void;
   onStartProcess?: (taskId: string, template?: string) => void;
   onSubmitUrl?: (url: string, config: RecipeConfig) => void;
-  onUpdateActiveConfig?: (config: RecipeConfig) => void;
+  activeTaskId?: string | null;
+  onUpdateActiveConfig?: (taskId: string, patch: UpdateActiveTaskOptionsPayload) => Promise<void>;
   onOpenUpgrade?: () => void;
   isGenerating?: boolean;
   canEditActiveJob?: boolean;
@@ -64,9 +65,11 @@ export default function StudioHero({
   isGenerating = false,
   canEditActiveJob = false,
   activeJobUrl = null,
+  activeTaskId,
 }: StudioHeroProps) {
   const [activeTab, setActiveTab] = useState<"clip" | "auto-edit">("clip");
   const [inputText, setInputText] = useState("");
+  const [modalJob, setModalJob] = useState<string | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
   const [checkingPreview, setCheckingPreview] = useState(false);
   const [prefetchedPreview, setPrefetchedPreview] = useState<{ url: string; preview: SourcePreview | null } | null>(null);
@@ -92,6 +95,7 @@ export default function StudioHero({
       const source = configure && normalizeYouTubeUrl(url);
       setInputText(source || url);
       if (source && !isGenerating) {
+        setModalJob(null);
         setIsConfigModalOpen(true);
         setError(null);
         return;
@@ -100,10 +104,12 @@ export default function StudioHero({
       urlInputRef.current?.focus();
     },
     openConfig() {
+      if (isGenerating && !activeTaskId) return;
       setError(null);
+      setModalJob(isGenerating ? activeTaskId! : null);
       setIsConfigModalOpen(true);
     },
-  }), [isGenerating]);
+  }), [isGenerating, activeTaskId]);
 
   const handleUrlSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -146,6 +152,7 @@ export default function StudioHero({
         const data: SourcePreview = await response.json();
         if (Number.isSafeInteger(data.duration) && data.duration > 0) {
           setPrefetchedPreview({ url: normalized, preview: data });
+          setModalJob(null);
           setIsConfigModalOpen(true);
           return;
         }
@@ -153,9 +160,11 @@ export default function StudioHero({
       // If YouTube preview metadata is temporarily unavailable on the server,
       // open Clip Settings anyway so the user isn't dead-ended; backend enforces duration limits.
       setPrefetchedPreview({ url: normalized, preview: null });
+      setModalJob(null);
       setIsConfigModalOpen(true);
     } catch {
       setPrefetchedPreview({ url: normalized, preview: null });
+      setModalJob(null);
       setIsConfigModalOpen(true);
     } finally {
       window.clearTimeout(timer);
@@ -383,25 +392,16 @@ export default function StudioHero({
             <button
               type="button"
               onClick={() => {
-                if (isGenerating && !canEditActiveJob) {
-                  setError("Clips are already rendering — cancel this run to start with new settings.");
-                  return;
-                }
                 setError(null);
+                setModalJob(isGenerating ? activeTaskId! : null);
                 setIsConfigModalOpen(true);
               }}
-              disabled={isGenerating && !canEditActiveJob}
-              title={
-                isGenerating && !canEditActiveJob
-                  ? "Clips are already rendering — cancel to start with new settings"
-                  : isGenerating
-                  ? "Adjust captions & framing before rendering starts"
-                  : undefined
-              }
+              disabled={isGenerating && (!canEditActiveJob || !activeTaskId)}
+              title={isGenerating ? "View this run’s settings and edit unlocked options" : undefined}
               className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:text-accent disabled:opacity-50 sm:ml-auto"
             >
               <SlidersHorizontal size={14} aria-hidden="true" />
-              Tune captions &amp; framing
+              Clip settings
             </button>
           </div>
 
@@ -415,7 +415,7 @@ export default function StudioHero({
 
       {/* Pre-generation Recipe Configuration Modal */}
       <PreGenConfigModal
-        key={isConfigModalOpen ? `${isGenerating ? "active" : "new"}:${activeJobUrl || inputText}` : "closed"}
+        key={isConfigModalOpen ? modalJob || inputText : "closed"}
         onRemove={() => {
           setIsConfigModalOpen(false);
           if (!isGenerating) {
@@ -427,13 +427,11 @@ export default function StudioHero({
         onClose={() => setIsConfigModalOpen(false)}
         videoUrl={isGenerating && activeJobUrl ? activeJobUrl : inputText}
         initialPreview={!isGenerating && prefetchedPreview?.url === inputText ? prefetchedPreview.preview : undefined}
-        isEditingActiveJob={isGenerating && canEditActiveJob}
+        taskId={modalJob}
+        onUpdate={onUpdateActiveConfig}
         onConfirm={(config: RecipeConfig) => {
           setIsConfigModalOpen(false);
-          if (isGenerating && canEditActiveJob && onUpdateActiveConfig) {
-            onUpdateActiveConfig(config);
-            return;
-          }
+          if (isGenerating || modalJob) return;
           if (onSubmitUrl) {
             onSubmitUrl(inputText, config);
           }
