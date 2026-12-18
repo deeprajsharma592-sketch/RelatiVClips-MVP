@@ -98,7 +98,16 @@ export function normalizeVaultClip(raw: Record<string, any>): VaultClip {
   };
 }
 
+// Keep IDs in storage so metadata recovery can still look up the source.
 export function formatProjectTitle(title?: string): string {
+  const stored = normalizeProjectTitle(title);
+  if (isUnresolvedTitle(stored) && /^youtube video/i.test(stored)) {
+    return "YouTube video";
+  }
+  return stored.match(/^youtube video\s*:\s*"(.+)"$/i)?.[1] ?? stored;
+}
+
+function normalizeProjectTitle(title?: string): string {
   if (!title || !title.trim() || title === "My Clips Project") {
     return "Youtube Video";
   }
@@ -132,7 +141,7 @@ export function getStoredProjects(ownerId?: string | null): StoredProject[] {
       .map((p) => {
         const id = typeof p.id === "string" && p.id.trim() ? p.id : `proj-${Math.random().toString(36).slice(2, 9)}`;
         const rawTitle = typeof p.title === "string" && p.title.trim() ? p.title : "Short Form Video";
-        const title = formatProjectTitle(rawTitle);
+        const title = normalizeProjectTitle(rawTitle);
         const createdAt = typeof p.createdAt === "number" && !isNaN(p.createdAt) ? p.createdAt : now;
         const expiresAt = typeof p.expiresAt === "number" && !isNaN(p.expiresAt) ? p.expiresAt : now + RETENTION_MS;
         const status = p.status === "ready" || p.status === "failed" ? p.status : "processing";
@@ -250,7 +259,9 @@ export function updateProjectSource(
   saveProject(
     {
       ...project,
-      title: sourceName?.trim() || project.title,
+      title: isUnresolvedTitle(sourceName ?? undefined) && !isUnresolvedTitle(project.title)
+        ? project.title
+        : sourceName?.trim() || project.title,
       sourceThumbnailUrl: sourceThumbnailUrl || project.sourceThumbnailUrl,
       sourceVideoId: sourceVideoId || project.sourceVideoId,
     },
@@ -370,7 +381,7 @@ function isUnresolvedTitle(title?: string): boolean {
   if (!title || !title.trim()) return true;
   const trimmed = title.trim();
   if (
-    trimmed === "Youtube Video" ||
+    /^youtube video$/i.test(trimmed) ||
     trimmed === "Short Form Video" ||
     trimmed === "Uploaded Video" ||
     trimmed === "My Clips Project"
@@ -457,7 +468,7 @@ function normalizeServerVaultProject(raw: unknown): StoredProject | null {
 
   return {
     id,
-    title: formatProjectTitle(typeof item.title === "string" ? item.title : undefined),
+    title: normalizeProjectTitle(typeof item.title === "string" ? item.title : undefined),
     createdAt,
     expiresAt,
     status,
