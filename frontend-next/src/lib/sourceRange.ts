@@ -1,5 +1,7 @@
 export type SourceRange = { start: number; end: number; percent?: boolean };
 
+export const MAX_SELECTION_SECONDS = 3600;
+
 export function formatTime(seconds: number) {
   const pad = (n: number) => String(n).padStart(2, "0");
   return [Math.floor(seconds / 3600), pad(Math.floor(seconds / 60) % 60), pad(seconds % 60)].join(":");
@@ -15,6 +17,36 @@ export function readTime(value: string) {
 export function validRange(start: number, end: number, duration?: number) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start < end &&
     (duration === undefined || end <= duration);
+}
+
+export function initialModalSourceRange(
+  hasYouTubeId: boolean,
+  initialPreview?: { duration?: number } | null,
+  saved?: SourceRange,
+): SourceRange | null | undefined {
+  if (saved) return saved;
+  if (!hasYouTubeId) return null;
+  const duration = initialPreview?.duration;
+  if (typeof duration === "number" && Number.isSafeInteger(duration) && duration > 0) {
+    return duration <= MAX_SELECTION_SECONDS ? undefined : null;
+  }
+  // Keep Generate locked until duration is analyzed and confirmed <= 60 min (or trimmed).
+  return null;
+}
+
+export function isSourceSelectionReady(params: {
+  duration?: number;
+  full: boolean;
+  valid: boolean;
+  overLimit: boolean;
+  awaitingEnd: boolean;
+}): boolean {
+  const { duration, full, valid, overLimit, awaitingEnd } = params;
+  if (overLimit || awaitingEnd) return false;
+  if (full) {
+    return Boolean(duration && duration <= MAX_SELECTION_SECONDS);
+  }
+  return valid;
 }
 
 export function formatSelection(seconds: number) {

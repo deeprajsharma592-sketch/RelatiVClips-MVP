@@ -11,11 +11,17 @@ import {
   type StoredProject,
 } from "@/lib/projectStorage";
 import { extractYouTubeVideoId } from "@/lib/youtube";
-import { formatSelection, formatTime, readTime, validRange, type SourceRange } from "@/lib/sourceRange";
+import {
+  formatSelection,
+  formatTime,
+  isSourceSelectionReady,
+  MAX_SELECTION_SECONDS,
+  readTime,
+  validRange,
+  type SourceRange,
+} from "@/lib/sourceRange";
 import ClipThumbnail from "./ClipThumbnail";
 import styles from "./SourceSelection.module.css";
-
-const MAX_SELECTION_SECONDS = 3600;
 
 export type SourcePreviewFrame = { url: string; rows: number; cols: number; x: number; y: number };
 export type SourcePreview = { duration: number; title?: string; frames: SourcePreviewFrame[] };
@@ -27,16 +33,20 @@ type Props = {
   folderLocked?: boolean;
   onEditRange?: () => void;
   onRange: (range: SourceRange | null | undefined) => void;
+  onDurationLoading?: (loading: boolean) => void;
   folder?: string;
   onFolder: (id?: string) => void;
   initialPreview?: SourcePreview | null;
 };
 
-export default function SourceSelection({ url, remove, onRange, folder, onFolder, initialPreview, initialRange, rangeLocked, folderLocked, onEditRange }: Props) {
+export default function SourceSelection({ url, remove, onRange, onDurationLoading, folder, onFolder, initialPreview, initialRange, rangeLocked, folderLocked, onEditRange }: Props) {
   const { user } = useAuth();
   const owner = user?.id;
   const id = extractYouTubeVideoId(url);
-  const [preview, setPreview] = useState<SourcePreview | null | undefined>(initialPreview);
+  const [preview, setPreview] = useState<SourcePreview | null | undefined>(() =>
+    initialPreview && initialPreview.duration > 0 ? initialPreview : undefined
+  );
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const [folders, setFolders] = useState<StoredProject[] | null | undefined>(() => {
     if (!id || !owner) return undefined;
     const local = getStoredProjects(owner);
@@ -59,18 +69,16 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
   const pristine = !duration && !hasPercentTrim && start === 0 && !times[1];
   const valid = validRange(start, end, duration);
   const full = pristine || (duration ? start === 0 && end === duration : false);
-  const awaitingEnd = preview === undefined && !hasPercentTrim && !times[1].trim() && Number.isSafeInteger(start) && start >= 0;
+  const awaitingEnd = Boolean(id) && preview === undefined && !hasPercentTrim && !times[1].trim() && Number.isSafeInteger(start) && start >= 0;
   const selectedSeconds = valid ? end - start : 0;
   const overLimit = valid
     ? selectedSeconds > MAX_SELECTION_SECONDS
     : Boolean(duration && duration > MAX_SELECTION_SECONDS && full);
-  const ready = !overLimit && !awaitingEnd && (
-    hasPercentTrim
-      ? percentRange[0] < percentRange[1]
-      : full
-      ? (duration ? duration <= MAX_SELECTION_SECONDS : preview === null)
-      : valid
-  );
+  const ready = isSourceSelectionReady({ duration, full, valid, overLimit, awaitingEnd });
+
+  useEffect(() => {
+    onDurationLoading?.(Boolean(id && preview === undefined));
+  }, [id, preview, onDurationLoading]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -95,38 +103,39 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         if (!signal.aborted && local.length === 0) setFolders(null);
       });
     }
-    if (id && !initialPreview?.duration) {
-      void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
-        .then(async response => {
-          if (!response.ok) throw new Error();
-          const data: SourcePreview = await response.json();
-          if (signal.aborted) return;
-          if (!Number.isSafeInteger(data.duration) || data.duration <= 0) throw new Error();
-          setPreview(data);
-          const [pStart, pEnd] = percentRangeRef.current;
-          setTimes(([a, b]) => {
-            if (b) return [a, b];
-            return [
-              pStart > 0 ? formatTime(Math.floor((data.duration * pStart) / 100)) : a,
-              formatTime(Math.max(1, Math.ceil((data.duration * pEnd) / 100))),
-            ];
-          });
-        }).catch(() => { if (!signal.aborted) setPreview(null); });
-    }
     return () => controller.abort();
-  }, [id, owner, initialPreview]);
+  }, [id, owner]);
+
+  useEffect(() => {
+    if (!id || (initialPreview && initialPreview.duration > 0)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${id}`), { signal, credentials: "include" })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const data: SourcePreview = await response.json();
+        if (signal.aborted) return;
+        if (!Number.isSafeInteger(data.duration) || data.duration <= 0) throw new Error();
+        setPreview(data);
+        const [pStart, pEnd] = percentRangeRef.current;
+        setTimes(([a, b]) => {
+          if (b) return [a, b];
+          return [
+            pStart > 0 ? formatTime(Math.floor((data.duration * pStart) / 100)) : a,
+            formatTime(Math.max(1, Math.ceil((data.duration * pEnd) / 100))),
+          ];
+        });
+      }).catch(() => { if (!signal.aborted) setPreview(null); });
+    return () => controller.abort();
+  }, [id, initialPreview, retryAttempt]);
 
   useEffect(() => {
     if (!ready) {
       onRange(null);
       return;
     }
-    if (hasPercentTrim) {
-      onRange({ start: percentRange[0], end: percentRange[1], percent: true });
-      return;
-    }
     onRange(full ? undefined : { start, end });
-  }, [ready, hasPercentTrim, percentRange, full, start, end, onRange]);
+  }, [ready, full, start, end, onRange]);
 
   function change(index: number, value: string) {
     percentRangeRef.current = [0, 100];
@@ -196,16 +205,26 @@ export default function SourceSelection({ url, remove, onRange, folder, onFolder
         <span>{hasPercentTrim ? `${percentRange[0]}% – ${percentRange[1]}% selected` : valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
       </div>
       {!full && !valid && !hasPercentTrim && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
+      {id && preview === null && !duration && !valid && (
+        <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-amber-700">
+          <span>Couldn’t verify video length. Retry or enter start &amp; end times under 60 min.</span>
+          <button
+            type="button"
+            onClick={() => { setPreview(undefined); setRetryAttempt(n => n + 1); }}
+            className="cursor-pointer underline font-semibold text-[#2546D8] hover:text-[#1d39b8]"
+          >
+            Retry
+          </button>
+        </p>
+      )}
       {overLimit && (
         <p role="alert" className="mt-1.5 text-[11px] font-medium text-red-600">
           Selection is over 60 min ({formatTime(valid ? selectedSeconds : duration ?? 0)}). Drag the playheads or enter start &amp; end times under 60 min to continue.
         </p>
       )}
-      {!overLimit && !full && (valid || hasPercentTrim) && (
+      {!overLimit && !full && valid && (
         <p className="mt-1.5 text-[11px] text-[#2546D8]">
-          {hasPercentTrim
-            ? `Clips will only be generated from ${percentRange[0]}% to ${percentRange[1]}% of this video.`
-            : `Clips will only be generated from ${formatTime(start)} to ${formatTime(end)}.`}
+          Clips will only be generated from {formatTime(start)} to {formatTime(end)}.
         </p>
       )}
       </fieldset>

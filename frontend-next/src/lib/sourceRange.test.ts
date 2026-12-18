@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { formatSelection, formatTime, readTime, validRange } from "./sourceRange";
+import {
+  formatSelection,
+  formatTime,
+  initialModalSourceRange,
+  isSourceSelectionReady,
+  readTime,
+  validRange,
+} from "./sourceRange";
 import { groupFolders, mergeVaultProjects, type StoredProject } from "./projectStorage";
 import { submitLocalVideo, submitYouTubeUrl } from "./api";
 import type { Clip } from "@/types";
@@ -99,4 +106,31 @@ it("sends the selected output language for links and uploads", async () => {
   await submitLocalVideo("input", "show.mp4", undefined, "hinglish");
   expect(JSON.parse(fetch.mock.calls[0][1].body).caption_style.overrides.language).toBe("hi");
   expect(JSON.parse(fetch.mock.calls[1][1].body).caption_language).toBe("hinglish");
+});
+
+it("locks Generate from frame 0 when video duration is unknown or over 60 min, and unlocks when <= 60 min", () => {
+  expect(initialModalSourceRange(true, { duration: 1800 })).toBeUndefined();
+  expect(initialModalSourceRange(true, { duration: 3600 })).toBeUndefined();
+  expect(initialModalSourceRange(true, { duration: 5100 })).toBeNull();
+  expect(initialModalSourceRange(true, null)).toBeNull();
+  expect(initialModalSourceRange(true, undefined)).toBeNull();
+  expect(initialModalSourceRange(false, undefined)).toBeNull();
+  expect(initialModalSourceRange(true, { duration: 5100 }, { start: 0, end: 1800 })).toEqual({ start: 0, end: 1800 });
+});
+
+it("keeps Generate locked until full duration is confirmed <= 60 min or an explicit valid trim <= 60 min is entered", () => {
+  // Duration still loading
+  expect(isSourceSelectionReady({ duration: undefined, full: true, valid: false, overLimit: false, awaitingEnd: true })).toBe(false);
+  // Preview failed, full video still selected -> must stay locked
+  expect(isSourceSelectionReady({ duration: undefined, full: true, valid: false, overLimit: false, awaitingEnd: false })).toBe(false);
+  // 1h 25m full video -> locked
+  expect(isSourceSelectionReady({ duration: 5100, full: true, valid: true, overLimit: true, awaitingEnd: false })).toBe(false);
+  // 1h 25m trimmed to 30m -> unlocked
+  expect(isSourceSelectionReady({ duration: 5100, full: false, valid: true, overLimit: false, awaitingEnd: false })).toBe(true);
+  // 1h 25m trimmed to 1h 10m -> still locked
+  expect(isSourceSelectionReady({ duration: 5100, full: false, valid: true, overLimit: true, awaitingEnd: false })).toBe(false);
+  // 30m full video -> unlocked
+  expect(isSourceSelectionReady({ duration: 1800, full: true, valid: true, overLimit: false, awaitingEnd: false })).toBe(true);
+  // Preview failed, but user entered explicit valid timestamps <= 60 min -> unlocked
+  expect(isSourceSelectionReady({ duration: undefined, full: false, valid: true, overLimit: false, awaitingEnd: false })).toBe(true);
 });

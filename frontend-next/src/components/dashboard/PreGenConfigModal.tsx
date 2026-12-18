@@ -6,7 +6,8 @@ import ClipAssetPicker from "./ClipAssetPicker";
 import type { Asset } from "@/lib/assetLibrary";
 import { getLiveSettings, uploadClipAssets, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
 import SourceSelection, { type SourcePreview } from "./SourceSelection";
-import type { SourceRange } from "@/lib/sourceRange";
+import { initialModalSourceRange, type SourceRange } from "@/lib/sourceRange";
+import { extractYouTubeVideoId } from "@/lib/youtube";
 import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
 
@@ -189,10 +190,16 @@ function SettingsForm({
 }: PreGenConfigModalProps & { owner?: string; job?: LiveSettings; refreshError?: string }) {
   const locks = locksFor(job?.phase);
   const isEditingActiveJob = !!job;
+  const hasYouTubeSource = Boolean(extractYouTubeVideoId(videoUrl));
   const [rangeEdited, setRangeEdited] = useState(false);
   const [templateDraft, setTemplate] = useState(job ? job.niche || "general" : "podcast");
   const template = locks.niche ? job?.niche || "general" : templateDraft;
-  const [sourceRange, setSourceRange] = useState<SourceRange | null | undefined>(() => savedRange(job) ?? null);
+  const [sourceRange, setSourceRange] = useState<SourceRange | null | undefined>(() =>
+    initialModalSourceRange(hasYouTubeSource, initialPreview, savedRange(job))
+  );
+  const [checkingDuration, setCheckingDuration] = useState<boolean>(() =>
+    Boolean(!job && hasYouTubeSource && !(initialPreview && initialPreview.duration > 0))
+  );
   const [folderDraft, setFolderTaskId] = useState(job?.folder_task_id ?? undefined);
   const folderTaskId = locks.folder ? job?.folder_task_id ?? undefined : folderDraft;
   const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || "9:16");
@@ -225,9 +232,10 @@ function SettingsForm({
 
   if (!isOpen) return null;
 
+  const waitingForDuration = !job && !locks.range && checkingDuration;
   const invalidRange = !locks.range && sourceRange === null && (!job || rangeEdited);
   const handleStart = async () => {
-    if (uploading || invalidRange || refreshError) return;
+    if (uploading || invalidRange || waitingForDuration || refreshError) return;
     let assetIds: string[] | undefined;
     if (!isEditingActiveJob && assets.length) {
       setAssetError("");
@@ -344,6 +352,7 @@ function SettingsForm({
               {locks.range && <LockedNote>Source range locked for processing</LockedNote>}
               <SourceSelection key={locks.range ? "fixed" : "editable"} url={videoUrl}
                 remove={job ? undefined : onRemove} onRange={setSourceRange}
+                onDurationLoading={setCheckingDuration}
                 rangeLocked={locks.range} folderLocked={locks.folder} initialRange={savedRange(job)}
                 onEditRange={() => setRangeEdited(true)}
                 folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
@@ -669,7 +678,7 @@ function SettingsForm({
               )}
               {refreshError && <p role="alert" className="text-sm text-amber-200">{refreshError}</p>}
               {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
-              {invalidRange && !assetError && (
+              {invalidRange && !waitingForDuration && !assetError && (
                 <p role="alert" className="text-xs text-amber-200">
                   Select a valid range under 60 min to generate clips.
                 </p>
@@ -677,11 +686,13 @@ function SettingsForm({
               <button
                 type="button"
                 aria-live="polite"
-                disabled={!!uploading || !template || !aspectRatio || (!clipCount || invalidRange || !!refreshError)}
+                disabled={!!uploading || !template || !aspectRatio || !clipCount || invalidRange || waitingForDuration || !!refreshError}
                 onClick={handleStart}
                 className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {uploading || (isEditingActiveJob
+                {uploading || (waitingForDuration
+                  ? "Checking video length…"
+                  : isEditingActiveJob
                   ? locks.folder ? "Close" : "Apply changes to this run"
                   : `Generate ${clipCount} ${clipCount === 1 ? "clip" : "clips"}`)}
               </button>

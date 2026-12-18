@@ -135,9 +135,14 @@ export default function StudioHero({
     onSourceSelected?.();
     setInputText(normalized);
     setError(null);
+    if (prefetchedPreview?.url === normalized && prefetchedPreview.preview && prefetchedPreview.preview.duration > 0) {
+      setModalJob(null);
+      setIsConfigModalOpen(true);
+      return;
+    }
     setCheckingPreview(true);
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 8000);
+    const timer = window.setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${ytId}`), {
         credentials: "include",
