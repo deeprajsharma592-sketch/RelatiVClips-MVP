@@ -122,3 +122,44 @@ def local_candidates(candidates, window, *, relative=False):
     if not result:
         raise ValueError("No usable moments in this range. Choose a longer section.")
     return result
+
+
+def shift_transcript(transcript: dict, offset_s: float) -> dict:
+    """Move a window-relative transcript into absolute source time.
+
+    Call this exactly once, right after ASR on a window-only audio file. The
+    offset must be the actual first media timestamp of that file, not the
+    requested window start. Never apply it to captions, which are already
+    absolute.
+    """
+    if not transcript or not offset_s:
+        return transcript
+    offset = float(offset_s)
+    shifted = dict(transcript)
+    segments = []
+    for seg in transcript.get("segments") or []:
+        item = dict(seg)
+        if "start" in item:
+            item["start"] = float(item["start"]) + offset
+        if "end" in item:
+            item["end"] = float(item["end"]) + offset
+        words = item.get("words")
+        if isinstance(words, list):
+            item["words"] = [
+                {**word,
+                 **({"start": float(word["start"]) + offset} if "start" in word else {}),
+                 **({"end": float(word["end"]) + offset} if "end" in word else {})}
+                for word in words
+            ]
+        segments.append(item)
+    shifted["segments"] = segments
+    for key in ("words", "sentences"):
+        items = transcript.get(key)
+        if isinstance(items, list):
+            shifted[key] = [
+                {**item,
+                 **({"start": float(item["start"]) + offset} if "start" in item else {}),
+                 **({"end": float(item["end"]) + offset} if "end" in item else {})}
+                for item in items
+            ]
+    return shifted

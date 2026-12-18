@@ -596,6 +596,13 @@ async def run_youtube_orchestrator(
     # Try captions first; if they fail, Whisper supplies a transcript.
     callback("Fetching captions and source metadata...", step=1, sub_progress=0.0)
 
+    creative_options = creative_options or {}
+    if creative_options.get("source_window") and not creative_options.get("window_fetch"):
+        from ..pipeline import window_fetch
+        creative_options["window_fetch"] = window_fetch.mode_for(
+            task_id, None, creative_options["source_window"],
+        )
+
     def _detect_source_moments():
         # Import and run in a worker. yt-dlp and transcript parsing
         # are synchronous and must never block FastAPI's status/health loop.
@@ -2663,6 +2670,14 @@ async def process_youtube_url(
     if creative_options.get("copyright_check"):
         from ..services.rights_review import source_context
         creative_options["rights_context"] = await source_context(session, user.id, url)
+
+    if window:
+        from ..pipeline import window_fetch
+        creative_options["window_fetch"] = window_fetch.mode_for(
+            str(request.get("idempotency_key") or f"{user.id}:{url}:{window}"),
+            getattr(user, "email", None),
+            window,
+        )
 
     from ..services.dispatch import admit, role
     if role() == "api":

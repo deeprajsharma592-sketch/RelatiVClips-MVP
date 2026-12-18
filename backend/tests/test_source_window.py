@@ -345,3 +345,34 @@ def test_local_energy_and_render_use_selected_audio_and_absolute_bounds(monkeypa
     assert result["hooks"][0]["start"] == 2 and result["hooks"][0]["end"] == 4
     assert result["clips"][0]["start"] == 2 and result["clips"][0]["end"] == 5
     assert result["clips"][0]["creative_options"]["source_window"] == (2, 5)
+
+
+def test_shift_transcript_moves_every_timestamp_once():
+    from backend.pipeline.source_window import shift_transcript
+
+    original = {
+        "segments": [
+            {"start": 0.0, "end": 2.5, "text": "hi",
+             "words": [{"start": 0.1, "end": 0.4, "word": "hi"}]},
+            {"start": 2.5, "end": 5.0, "text": "there"},
+        ],
+        "words": [{"start": 0.1, "end": 0.4, "word": "hi"}],
+        "text": "hi there",
+    }
+    shifted = shift_transcript(original, 600)
+    assert shifted["segments"][0]["start"] == 600.0
+    assert shifted["segments"][0]["end"] == 602.5
+    assert shifted["segments"][0]["words"][0]["start"] == 600.1
+    assert shifted["segments"][1]["end"] == 605.0
+    assert shifted["words"][0]["start"] == 600.1
+    assert shifted["text"] == "hi there"
+    # The source transcript is not mutated and can be shifted only once.
+    assert original["segments"][0]["start"] == 0.0
+    assert shift_transcript(shifted, 0) is shifted
+
+
+def test_shift_transcript_keeps_missing_bounds():
+    from backend.pipeline.source_window import shift_transcript
+
+    shifted = shift_transcript({"segments": [{"text": "no timing"}]}, 42)
+    assert shifted["segments"][0] == {"text": "no timing"}
