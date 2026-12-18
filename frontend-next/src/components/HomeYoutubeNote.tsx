@@ -29,7 +29,7 @@ export default function HomeYoutubeNote() {
       className="relative w-full scroll-mt-24 bg-[#F6F3EC]"
     >
       <div className="mx-auto w-full max-w-[1180px] px-5 pb-20 pt-16 sm:px-8 sm:pb-24 sm:pt-20 lg:pb-28 lg:pt-24">
-        <div className="grid gap-10 border-t border-[#141519]/[0.12] pt-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-20 lg:pt-14">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:gap-20">
           <div className="lg:sticky lg:top-28 lg:self-start" data-reveal>
             <h2
               id="youtube-access-title"
