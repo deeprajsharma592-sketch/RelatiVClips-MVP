@@ -65,7 +65,7 @@ def _get_h264_encoder_args(ffmpeg_bin: str, crf: int = 18, preset: str = "medium
             _BEST_H264_ENCODER = "libx264"
 
     if _BEST_H264_ENCODER == "nvenc":
-        return ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", str(crf), "-pix_fmt", "yuv420p"]
+        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-b:v", "0", "-cq", str(crf), "-pix_fmt", "yuv420p"]
     elif _BEST_H264_ENCODER == "videotoolbox":
         return ["-c:v", "h264_videotoolbox", "-b:v", "6500k", "-pix_fmt", "yuv420p"]
     else:
@@ -230,6 +230,34 @@ def _detail_curve(gain):
     return np.clip(np.rint(np.minimum(delta - 1, 24 - delta) * gain), 0, 4).astype(np.uint8)
 
 
+@lru_cache(maxsize=16)
+def _portrait_curve(strength: float) -> np.ndarray:
+    # Ignore small fluctuations, taper off on high-contrast edges and cap
+    # changes to eight levels per channel to limit halos on hair and eyes.
+    d = np.arange(256, dtype=float)
+    return np.clip(np.rint(np.minimum((d - 1) * .85, (50 - d) * .4) * strength), 0, 8).astype(np.uint8)
+
+
+def enhance_portrait(tile: np.ndarray, scale: float, *, crop_fraction: float = 1.0) -> np.ndarray:
+    """Restore mid-size edge contrast on enlarged portraits in place, before captions."""
+    # A tight crop of a 4K frame may be nearly 1:1 even though the subject
+    # fills the portrait. Fade in the same treatment as the field of view narrows.
+    crop_strength = max(0., min(.85, (.5 - crop_fraction) * 4))
+    strength = min(1., max(crop_strength, (scale - 1.25) * 2), 2.5 / scale)
+    if strength <= 0 or min(tile.shape[:2]) < 128:
+        return tile
+    curve = _portrait_curve(round(strength, 2))
+    gray = cv2.cvtColor(tile, cv2.COLOR_BGR2GRAY)
+    half = cv2.resize(gray, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    soft = cv2.resize(cv2.GaussianBlur(half, (9, 9), 1.8), gray.shape[::-1])
+    # Band-pass instead of sharpening individual compression pixels.
+    base = cv2.GaussianBlur(gray, (5, 5), .88)
+    for op, a, b in ((cv2.add, base, soft), (cv2.subtract, soft, base)):
+        change = cv2.LUT(cv2.subtract(a, b), curve)
+        op(tile, cv2.cvtColor(change, cv2.COLOR_GRAY2BGR), dst=tile)
+    return tile
+
+
 def warp_crop_affine(
     frame: np.ndarray,
     crop_x1: float,
@@ -238,7 +266,7 @@ def warp_crop_affine(
     crop_h: float,
     target_w: int,
     target_h: int,
-    *, reaction=False,
+    *, reaction=False, portrait=False,
 ) -> np.ndarray:
     """
     Apply subpixel crop using float affine matrix mapping crop rect -> target rect.
@@ -257,8 +285,10 @@ def warp_crop_affine(
 
     M = cv2.getAffineTransform(src_pts, dst_pts)
     scale = max(target_w / crop_w, target_h / crop_h)
-    interp = cv2.INTER_CUBIC if scale > 1.05 else cv2.INTER_AREA
+    interp = cv2.INTER_CUBIC if scale > 1.05 or (portrait and scale >= .85) else cv2.INTER_AREA
     tile = cv2.warpAffine(frame, M, (target_w, target_h), flags=interp, borderMode=cv2.BORDER_REFLECT101)
+    if portrait:
+        return enhance_portrait(tile, scale, crop_fraction=crop_w / frame.shape[1])
     if scale <= (1.05 if reaction else 1.5) or min(target_w, target_h) < 128:
         return tile
     # Apply a bounded detail boost to luminance only. Leave weak noise
@@ -659,7 +689,7 @@ def _render_video_attempt(
                 final_frame = warp_crop_affine(
                     frame_for_render,
                     cx1, cy1, cw, ch,
-                    target_w, target_h
+                    target_w, target_h, portrait=True,
                 )
             elif state == "STACK" and plan.get("layout_type") == "stack_n":
                 final_frame = render_grid(frame_for_render, plan, target_w, target_h, config)

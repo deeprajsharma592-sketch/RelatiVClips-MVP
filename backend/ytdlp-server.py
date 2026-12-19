@@ -156,7 +156,8 @@ def _slice_video(source: Path, output_path: Path, start: Optional[float], end: O
         "-movflags", "+faststart",
         str(output_path),
     ])
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=DOWNLOAD_TIMEOUT)
+    from backend.utils.ytagent_downloader import run_video_slice
+    result = run_video_slice(cmd, text=True, timeout=DOWNLOAD_TIMEOUT)
     if result.returncode != 0 or not output_path.exists() or output_path.stat().st_size <= 1024:
         output_path.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg could not slice source: {result.stderr[-300:]}")

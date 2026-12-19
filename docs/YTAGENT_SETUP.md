@@ -7,9 +7,9 @@ policy around it.
 
 ## Production policy
 
-- Target: H.264 MP4 video plus AAC/M4A audio, up to 1080p.
+- Target: SDR video up to 2160p with audio. Slices use H.264 and AAC.
 - Reject: silent output, invalid media, and output below 720p.
-- Cache: one verified full source per YouTube video ID.
+- Cache: one verified full source per YouTube video ID and source quality profile.
 - Segmenting: FFmpeg slices the selected moments locally from that source.
 - Approved ytagent methods: `transcript_probe`, `ytdlp_default`,
   `ytdlp_jsless`, and `ytdlp_ios`.
@@ -49,14 +49,21 @@ demand when the backend process restarts.
 ```dotenv
 YTAGENT_ENABLED=1
 YTAGENT_MIN_HEIGHT=720
-YTAGENT_MAX_HEIGHT=1080
+YTAGENT_MAX_HEIGHT=2160
 YTAGENT_TIMEOUT_SECONDS=240
 # Optional; defaults to <repo>/cache/bgutil-ytdlp-pot-provider
 YTAGENT_BGUTIL_HOME=
 ```
 
-`YTAGENT_FORMAT` is optional. If unset, RelatiV requests H.264/AAC first,
-then other MP4 1080p-or-lower video/audio combinations.
+`YTAGENT_FORMAT` is optional. It overrides full-source selection. By default both
+full and range downloads try 4K, 1440p, 1080p and 720p in order, subject to
+the configured limits and available formats. Known HDR streams are skipped.
+An existing 1080p limit still applies until the downloader configuration changes.
+Set the same limits on the residential downloader and workers so their caches agree.
+Higher source resolutions use more bandwidth, disk space and decoding time.
+The output size selected in Clip Settings stays the same. Test both full and
+range paths after changes. AV1 sources need a working FFmpeg decoder. A local
+AV1 decode failure can retry with libaom within the original slice timeout.
 
 ## Verify
 

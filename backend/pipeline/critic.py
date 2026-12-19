@@ -203,8 +203,33 @@ def deterministic_qa(clip, rendered=None, *, tried_modes=None) -> Optional[Criti
     if effective_clip_pct > 5.0:
         issues.append("Face/forehead clipping exceeds 5 percent")
 
+    audit = qa.get("output_audit") or {}
+    missed_solo = audit.get("solo_shots") and requested_mode in {"", "auto", "portrait", "conversation"}
+    if missed_solo:
+        issues.append("A solo speaker is still surrounded by blurred filler")
     if not issues:
         return None
+
+    # Scoped overrides are internal to deterministic QA. Keep the original
+    # mode, since the rendered mode may only describe one of several layouts.
+    repairs = qa.get("shot_repairs") or {}
+    if repairs and requested_mode != "fit":
+        updates = dict(clip.get("repair_shots") or {})
+        for sid, mode in repairs.items():
+            if mode == "fit" or (missed_solo and updates.get(sid) != "fit"):
+                updates[sid] = mode
+        # Repeating a scoped decision lets the loop stop on an unchanged
+        # warning instead of escalating to a different layout for every cut.
+        if updates and (updates != clip.get("repair_shots") or missed_solo and len(issues) == 1):
+            return CriticDecision("reframe", 25, reasons=issues, visual_issues=issues,
+                                  reframe_params={"force_reframe": True, "repair_shots": updates,
+                                                  "layout_mode": requested_mode or "auto"})
+    if missed_solo and len(issues) == 1:
+        # A legacy export has no shot ids. Re-run detection on the trimmed
+        # input without forcing every group shot into a portrait.
+        return CriticDecision("reframe", 25, reasons=issues, visual_issues=issues,
+                              reframe_params={"force_reframe": True, "recover_solo": True,
+                                              "layout_mode": requested_mode or "auto"})
 
     is_duplicate = twin_panel or panel_ssim >= .92
     is_clipping_defect = (effective_clip_pct > 5.0) or (has_faces and inside is not None and inside < faces_min_inside_pct)
@@ -448,6 +473,7 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
             applied = (qa_meta.get("layout_decision") or {}).get("mode")
             unchanged = (
                 not hard_safety and qa_metrics.get("status") != "fail"
+                and not hard.reframe_params.get("repair_shots") and not hard.reframe_params.get("recover_solo")
                 and applied == hard.reframe_params.get("layout_mode")
                 and not hard.reframe_params.get("drop_secondary_track")
                 and all("blurred filler" in r or "instead of stacking" in r for r in hard.reasons)
@@ -480,8 +506,11 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                     )
                 if "drop_secondary_track" not in hard.reframe_params:
                     clip.pop("drop_secondary_track", None)
+                for key in ("repair_shots", "recover_solo"):
+                    if key not in hard.reframe_params:
+                        clip.pop(key, None)
                 clip.update({k: v for k, v in hard.reframe_params.items() if k in {
-                    "layout_mode", "context_position", "drop_secondary_track"}})
+                    "layout_mode", "context_position", "drop_secondary_track", "repair_shots", "recover_solo"}})
                 clip.pop("framed_video_path", None)
                 clip["force_reframe"] = True
                 continue
@@ -558,6 +587,9 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                         "start": clip["start"], "end": clip["end"]}
             log.warning("Critic task=%s clip=%s exhausted loops (%s) with action=%s; dropping clip", task_id, clip_index, loops, decision.action)
             return None
+        if decision.action in {"reframe", "re_cut"}:
+            clip.pop("repair_shots", None)
+            clip.pop("recover_solo", None)
         if decision.action == "reframe":
             clip.update({k: v for k, v in decision.reframe_params.items() if k in {
                 "layout_mode", "context_position", "drop_secondary_track"}})

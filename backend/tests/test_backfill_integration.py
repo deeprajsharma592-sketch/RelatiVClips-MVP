@@ -45,14 +45,14 @@ def render_batch(monkeypatch, tmp_path):
     monkeypatch.setattr(surgical, "surgical_download_video_youtube", lambda *a, **kw: [])
     monkeypatch.setattr("backend.captioning.proofread.proofread_clip_captions", lambda clip: 0)
 
-    def run(render, on_clip=None, *, gpu_lease=None, render_settings=None):
+    def run(render, on_clip=None, *, gpu_lease=None, render_settings=None, durable_task_id=None):
         monkeypatch.setattr(critic, "run_critic_loop", render)
         transcript = {"segments": [dict(start=p["start"], end=p["end"], text=p["snippet"]) for p in stories]}
         return youtube_router._run_moment_pipeline(
             "https://example.invalid", "backfill-fixture", [], [], "", {}, 240,
             lambda *a, **kw: None, {"transcript": transcript, "audio_path": str(media)},
             target_clip_count=2, enable_editing=False, on_clip=on_clip, gpu_lease=gpu_lease,
-            render_settings=render_settings,
+            render_settings=render_settings, durable_task_id=durable_task_id,
             creative_options={"source_window": (5, 230)},
         )
     return run
@@ -264,3 +264,10 @@ def test_live_render_options_shared_across_parallel_clips_and_reserve(render_bat
     assert result["backfill_count"] == 1
     assert consumed == ["segments", "render"]
     assert seen == [("minimal", "1:1", 40, 0)] * 3
+
+@pytest.mark.parametrize("durable_id", [None, "stable-job"])
+def test_render_transport_uses_durable_id_when_available(monkeypatch, render_batch, durable_id):
+    seen = []
+    monkeypatch.setattr("backend.services.runpod_render.enabled", lambda task_id: seen.append(task_id) or False)
+    render_batch(lambda **kw: {"file_path": "ok.mp4"}, durable_task_id=durable_id)
+    assert seen == [durable_id or "backfill-fixture"]

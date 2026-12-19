@@ -1,6 +1,6 @@
 """
 S1 Normalize — Pure function of (clip_path, workdir, config) -> norm.json (spec-0.1).
-Re-encodes to constant frame rate, 8-bit yuv420p, upright orientation, even dimensions,
+Normalizes to constant frame rate, 8-bit yuv420p, upright orientation, even dimensions,
 and extracts mono 16 kHz WAV for VAD.
 """
 
@@ -21,7 +21,7 @@ def probe_media(file_path: str | Path) -> Dict[str, Any]:
     cmd = [
         bins["ffprobe"],
         "-v", "error",
-        "-show_entries", "stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,duration,nb_frames,tags,side_data_list",
+        "-show_streams",
         "-show_entries", "format=duration,size,bit_rate,tags",
         "-of", "json",
         str(file_path),
@@ -92,6 +92,31 @@ def extract_rotation(video_stream: Dict[str, Any]) -> int:
                 pass
 
     return 0
+
+
+def _can_copy_video(path: Path, video: Dict[str, Any], fps: float, ffprobe: str) -> bool:
+    """Confirm the actual presentation cadence before bypassing a lossy encode."""
+    try:
+        count = int(video["nb_frames"])
+        if not (
+            video["codec_name"] == "h264" and video["pix_fmt"] == "yuv420p"
+            and video.get("field_order") in (None, "unknown", "progressive")
+            and video.get("sample_aspect_ratio") in ("1:1", None)
+            and video["width"] % 2 == video["height"] % 2 == 0
+            and extract_rotation(video) == 0 and float(video["start_time"]) == 0
+            and 1 < count <= 18000 and abs(float(video["duration"]) * fps - count) < .01
+        ):
+            return False
+        # Average FPS alone also matches variable-rate sources. Packet PTS may
+        # arrive out of order for B frames, so compare in presentation order.
+        result = subprocess.run([
+            ffprobe, "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(path),
+        ], capture_output=True, text=True, timeout=15, check=True)
+        pts = sorted(float(line.split(",")[0]) for line in result.stdout.splitlines())
+        return len(pts) == count and all(abs(t * fps - i) < .01 for i, t in enumerate(pts))
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+        return False
 
 
 def normalize_media(
@@ -188,7 +213,17 @@ def normalize_media(
     tail_args.extend(["-movflags", "+faststart", str(norm_video_path)])
 
     ffmpeg_cmd = [*base_cmd, *encoder_args, *tail_args]
-    res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
+    copied_video = False
+    if raw_fps == target_fps and _can_copy_video(clip_path, video_stream, target_fps, bins["ffprobe"]):
+        copy_cmd = [bins["ffmpeg"], "-y", "-i", str(clip_path), "-map", "0:v:0",
+                    "-map", "0:a:0?", "-c:v", "copy", *tail_args]
+        try:
+            res_norm = subprocess.run(copy_cmd, capture_output=True, text=True, timeout=60)
+            copied_video = res_norm.returncode == 0
+        except subprocess.TimeoutExpired:
+            pass  # Fall back to regular normalization below.
+    if not copied_video:
+        res_norm = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=360)
     if res_norm.returncode and "Unrecognized option 'fps_mode'" in res_norm.stderr:
         # Ubuntu 22.04 GPU VMs ship FFmpeg 4.4.
         ffmpeg_cmd[ffmpeg_cmd.index("-fps_mode")] = "-vsync"
@@ -231,6 +266,7 @@ def normalize_media(
     norm_artifact = {
         "clip_path": str(clip_path),
         "normalized_video_path": str(norm_video_path),
+        "video_stream_copied": copied_video,
         "audio_wav_path": str(audio_wav_path) if audio_wav_path else None,
         "width": norm_w,
         "height": norm_h,

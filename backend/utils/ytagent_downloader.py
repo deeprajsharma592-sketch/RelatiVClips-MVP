@@ -6,6 +6,7 @@ registers only its direct yt-dlp + BGutil methods. Premium traffic uses the resi
 
 from __future__ import annotations
 
+import hashlib
 import json
 from contextlib import contextmanager
 import os
@@ -27,24 +28,54 @@ YTAGENT_ENABLED = os.getenv("YTAGENT_ENABLED", "1").strip().lower() in {"1", "tr
 YTAGENT_SINGLE_ATTEMPT = os.getenv("YTAGENT_SINGLE_ATTEMPT", "0").strip().lower() in {"1", "true", "yes", "on"}
 YTAGENT_TIMEOUT_SECONDS = int(os.getenv("YTAGENT_TIMEOUT_SECONDS", "240"))
 YTAGENT_CAPTION_TIMEOUT = int(os.getenv("YTAGENT_CAPTION_TIMEOUT", "20"))
-YTAGENT_MAX_HEIGHT = int(os.getenv("YTAGENT_MAX_HEIGHT", "1080"))
+YTAGENT_MAX_HEIGHT = int(os.getenv("YTAGENT_MAX_HEIGHT", "2160"))
 YTAGENT_MIN_HEIGHT = int(os.getenv("YTAGENT_MIN_HEIGHT", "720"))
-_DEFAULT_FORMAT = (
-        # Some multi-track videos advertise HTTPS audio that returns 403.
-        f"bestvideo[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[protocol^=m3u8]/"
-        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][vcodec^=avc1][ext=mp4]+"
-        "bestaudio[acodec^=mp4a]/"
-        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
-        f"bestvideo[height<={YTAGENT_MAX_HEIGHT}]+bestaudio/"
-        f"best[height<={YTAGENT_MAX_HEIGHT}]"
-)
+
+
+def _video_format(max_height: int, min_height: int, *, window: bool = False) -> str:
+    """Prefer native UHD, then QHD, before the established HD fallbacks.
+
+    Use height ranges because YouTube also serves 3840x2158 and 2560x1438.
+    Try every compatible container within a tier before dropping resolution.
+    The renderer targets SDR and has no HDR tone mapper.
+    """
+    choices = []
+    for lower, upper in ((1441, 2160), (1081, 1440), (721, 1080), (1, 720)):
+        lo, hi = max(lower, min_height), min(upper, max_height)
+        if lo > hi:
+            continue
+        bounds = f"[height>={lo}][height<={hi}][dynamic_range=?SDR]"
+        video = f"bestvideo{bounds}"
+        if not window:
+            # Some multi-track videos only permit HLS audio.
+            choices.append(f"{video}[ext=mp4]+bestaudio[protocol^=m3u8]")
+        choices.extend((
+            f"{video}[ext=mp4]+bestaudio[ext=m4a]",
+            f"{video}+bestaudio",
+            f"best{bounds}",
+        ))
+    if not choices:
+        raise ValueError("No source resolution fits the configured height limits")
+    return "/".join(choices)
+
+
+_DEFAULT_FORMAT = _video_format(YTAGENT_MAX_HEIGHT, YTAGENT_MIN_HEIGHT)
 YTAGENT_FORMAT = os.getenv("YTAGENT_FORMAT", "").strip() or _DEFAULT_FORMAT
+_WINDOW_VIDEO_FORMAT = _video_format(YTAGENT_MAX_HEIGHT, YTAGENT_MIN_HEIGHT)
+
+
+def _format_key(spec: str) -> str:
+    return hashlib.sha256(spec.encode()).hexdigest()[:12]
+
+
+# Changing quality policy must not silently reuse an older HD download.
+SOURCE_PROFILE = _format_key(YTAGENT_FORMAT + "|" + _WINDOW_VIDEO_FORMAT)
 
 # No community Cobalt, Piped, Invidious, free SOCKS5, GitHub Actions, audio-only,
 # or low-resolution single-file salvage in the production video path.
 SAFE_METHOD_NAMES = ("transcript_probe", "ytdlp_default", "ytdlp_jsless", "ytdlp_ios")
 
-_SOURCE_DIR = CACHE_DIR / "ytagent_sources"
+_SOURCE_DIR = CACHE_DIR / "ytagent_sources" / SOURCE_PROFILE
 _STATE_DIR = CACHE_DIR / "ytagent_state"
 _locks_guard = threading.Lock()
 _source_locks: dict[str, threading.Lock] = {}
@@ -254,11 +285,6 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
         }
 
 
-_WINDOW_VIDEO_FORMAT = (
-    f"bestvideo[height>={YTAGENT_MIN_HEIGHT}][height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
-    f"bestvideo[height<={YTAGENT_MAX_HEIGHT}][ext=mp4]+bestaudio[ext=m4a]/"
-    f"best[height<={YTAGENT_MAX_HEIGHT}]"
-)
 _WINDOW_DIR = CACHE_DIR / "ytagent_windows"
 _WINDOW_CACHE_SECONDS = int(os.getenv("YTAGENT_WINDOW_CACHE_SECONDS", "86400"))
 
@@ -313,7 +339,8 @@ def download_window_source(
 
     video_id = to_video_id(url)
     audio_only = bool(format_spec and format_spec.startswith("bestaudio"))
-    key = f"{video_id}_{int(round(start))}-{int(round(end))}" + ("_audio" if audio_only else "")
+    fmt = format_spec or _WINDOW_VIDEO_FORMAT
+    key = f"{video_id}_{start:.3f}-{end:.3f}_{_format_key(fmt)}"
     out_dir = _WINDOW_DIR / key
     expected = max(1.0, end - start)
 
@@ -348,7 +375,6 @@ def download_window_source(
                         "media_start": start, "duration_s": _media_duration(cached), **meta}
             shutil.rmtree(out_dir, ignore_errors=True)
 
-    fmt = format_spec or _WINDOW_VIDEO_FORMAT
     opts = build_opts(
         format=fmt,
         player_client=["visionos", "android_vr"],
@@ -392,6 +418,23 @@ def download_window_source(
             "media_start": start, "duration_s": _media_duration(produced), **meta}
 
 
+def run_video_slice(command: list[str], *, timeout: int, text: bool = False):
+    """Retry only a local AV1 decoder failure, within the original time budget."""
+    started = time.monotonic()
+    result = subprocess.run(command, capture_output=True, text=text, timeout=timeout)
+    if result.returncode == 0:
+        return result
+    error = str(result.stderr or "").lower()
+    remaining = timeout - (time.monotonic() - started)
+    if "[av1 @" not in error or remaining < 1:
+        return result
+    # Some FFmpeg builds default to a hardware-only AV1 decoder on machines
+    # without AV1 hardware. libaom is a software alternative on those builds.
+    index = command.index("-i")
+    retry = [*command[:index], "-c:v", "libaom-av1", *command[index:]]
+    return subprocess.run(retry, capture_output=True, text=text, timeout=remaining)
+
+
 def download_segment(
     url: str,
     destination: Path,
@@ -431,7 +474,7 @@ def download_segment(
         "-movflags", "+faststart",
         str(destination),
     ]
-    result = subprocess.run(command, capture_output=True, timeout=max(60, int(duration * 3)))
+    result = run_video_slice(command, timeout=max(60, int(duration * 3)))
     if result.returncode != 0 or not destination.exists() or destination.stat().st_size <= 1024:
         destination.unlink(missing_ok=True)
         raise YtAgentError(

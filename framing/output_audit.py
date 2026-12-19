@@ -128,6 +128,65 @@ def _foreground_faces(faces, plan, w, h, scene_h):
     return [face for face in faces if abs(face.y + face.h / 2 - h / 2) <= scene_h / 2]
 
 
+def _blurred_solo(image, plan, scene_h, detector):
+    """Require two matching horizontal seams, soft outer bands and one clear face."""
+    h, w = image.shape[:2]
+    if (not 0 < scene_h < h * .55 or plan.get("content_box")
+            or plan.get("state") not in {"SINGLE", "FIT_BLUR"}
+            or plan.get("fit_reason") not in {None, "", "no_face", "missing_track", "legacy"}):
+        return False
+    top = (h - scene_h) // 2
+    end = top + scene_h
+    if top < 12:
+        return False
+    # Sample columns but keep the real row coordinates of the edges.
+    gray = cv2.cvtColor(image[:, ::6], cv2.COLOR_BGR2GRAY)
+    edges = cv2.absdiff(gray[1:], gray[:-1]).mean(axis=1)
+    for seam in (top, end):
+        if edges[seam-4:seam+4].max() < 6:
+            return False
+    if max(np.median(edges[:top-5]), np.median(edges[end+5:])) > .7:
+        return False
+    people = detector.detect_scaled(image[top:end], w, scene_h, min(640, w))
+    if len(people) != 1:
+        return False
+    face = people[0]
+    return (.16 * scene_h <= face.h <= .62 * scene_h
+            and .20 * w < face.x + face.w / 2 < .80 * w)
+
+
+def _repeated_face(plan):
+    """Two panel windows fully containing the same tracked face duplicate it."""
+    if plan.get("state") != "STACK" or plan.get("scene_height") or plan.get("host_strip"):
+        return False
+    panels = plan.get("panels", ())
+    for panel in panels:
+        face = panel.get("face_box")
+        if not face:
+            continue
+        x, y, w, h = face
+        for other in panels:
+            crop = other.get("crop")
+            if other is panel or not isinstance(crop, dict):
+                continue
+            if (crop["x1"] <= x and crop["y1"] <= y and
+                    x + w <= crop["x1"] + crop["w"] and y + h <= crop["y1"] + crop["h"]):
+                return True
+    return False
+
+
+def shot_repairs(frames, audit):
+    """Keep healthy cuts intact. A safety correction always wins over zoom."""
+    repairs = {str(s): "portrait" for s in audit.get("solo_shots", [])}
+    unsafe = set(audit.get("duplicate_shots", [])) if audit.get("persistent_duplicate") else set()
+    for frame in frames:
+        if (frame.get("twin_panel_detected") or
+                (frame.get("face_present") and frame.get("contains_face") is False)):
+            unsafe.add(frame.get("shot_id"))
+    repairs.update({str(s): "fit" for s in unsafe if s is not None})
+    return repairs
+
+
 def audit_output(path, frames, fps, config, captions, scene_h):
     """Sample frames sequentially. Missing observations never count as clean."""
     limit = min(48, max(0, int(config.get("output_audit", {}).get("max_samples", 24))))
@@ -142,6 +201,14 @@ def audit_output(path, frames, fps, config, captions, scene_h):
     read = expected = missing = detected = 0
     advisory = ("blank_panel", "soft_face", "oversized_face", "speaker_mismatch", "excessive_upscale")
     events = {k: [] for k in ("duplicate", "edge", "small", "caption_eye_risk", *advisory)}
+    duplicate_counts = {}
+    overlap_counts = {}
+    for frame in frames:
+        sid = frame.get("shot_id")
+        if sid is not None and _repeated_face(frame):
+            overlap_counts[sid] = overlap_counts.get(sid, 0) + 1
+    overlap_shots = {sid for sid, count in overlap_counts.items() if count >= max(3, .5 * fps)}
+    solo_hits = {}
     try:
         current = -1
         for i in sample:
@@ -166,6 +233,11 @@ def audit_output(path, frames, fps, config, captions, scene_h):
             active = [c for c in captions if c["start"] <= i/fps < c["end"]]
             regions = _regions(plan, w, h, scene_h)
             flags = _inspect(image, faces, regions, active)
+            sid = plan.get("shot_id")
+            if sid is not None and "duplicate" in flags:
+                duplicate_counts[sid] = duplicate_counts.get(sid, 0) + 1
+            if sid is not None and _blurred_solo(image, plan, scene_h, detector):
+                solo_hits.setdefault(sid, []).append(i)
             for key in flags | _quality_flags(image, faces, regions, plan):
                 events[key].append(round(i/fps, 3))
     except cv2.error:
@@ -174,9 +246,18 @@ def audit_output(path, frames, fps, config, captions, scene_h):
         cap.release()
     # Edge detections can include source cuts. Only persistent near-identical
     # crops across panels are strong enough to trigger automatic correction.
-    repeated = len(events["duplicate"]) >= 2 and len(events["duplicate"]) >= detected * .2
+    decoded_duplicate = len(events["duplicate"]) >= max(2, detected * .2)
+    repeated = bool(overlap_shots) or decoded_duplicate
+    duplicate_shots = overlap_shots | {sid for sid, n in duplicate_counts.items()
+                                       if decoded_duplicate or n >= 2}
     risks = [k for k in ("edge", "caption_eye_risk", "duplicate") if events[k]]
+    if repeated and "duplicate" not in risks:
+        risks.append("duplicate")
     risks.extend(k for k in advisory if len(events[k]) >= max(2, .2 * read))
+    solo_shots = sorted(sid for sid, hits in solo_hits.items()
+                        if len(hits) >= 2 and hits[-1] - hits[0] >= .6 * fps)
+    if solo_shots:
+        risks.append("solo_in_blurred_frame")
     if expected and missing > .4 * expected:
         risks.append("low_coverage")
     if switches > max(2, len(frames)/fps/2):
@@ -188,4 +269,24 @@ def audit_output(path, frames, fps, config, captions, scene_h):
     return dict(status="unavailable" if not read else "review" if risks else "pass",
                 samples=read, expected_face_samples=expected, detected_face_samples=detected,
                 missing_face_samples=missing, within_shot_switches=switches,
-                persistent_duplicate=repeated, risks=risks, events_s=events)
+                persistent_duplicate=repeated, duplicate_shots=sorted(duplicate_shots),
+                solo_shots=solo_shots, risks=risks, events_s=events)
+
+
+def audit_untracked(path, source, mode):
+    """Inspect real pixels when the last-resort encoder has no framing plan."""
+    cap = cv2.VideoCapture(str(path))
+    original = cv2.VideoCapture(str(source))
+    try:
+        count, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), cap.get(cv2.CAP_PROP_FPS)
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        sw, sh = original.get(cv2.CAP_PROP_FRAME_WIDTH), original.get(cv2.CAP_PROP_FRAME_HEIGHT)
+    finally:
+        cap.release()
+        original.release()
+    if not fps or not 0 < count <= 36000 or not sw or not sh:
+        return {"status": "unavailable"}
+    plan = dict(state="FIT_BLUR", shot_id=0, fit_reason="legacy")
+    audit = audit_output(path, [plan] * count, fps, {}, [], round(width * sh / sw))
+    return dict(status="review", output_audit=audit,
+                layout_decision=dict(mode="fit", requested_mode=mode, reason="legacy"))

@@ -221,3 +221,34 @@ running workers without a phase and local file jobs are read-only. No schema
 migration is required. Verify with the task cancellation, live settings and
 backfill integration tests. Check that replacement clips use the same caption
 and output settings as the initial batch.
+
+### Zoomed portraits
+
+Frame-accurate pretrim uses CRF or CQ 14. Normalization copies compatible H.264
+video only after checking dimensions, rotation, pixel format, timing and the
+configured frame-rate limits. Other inputs still go through the normal encoder.
+Audio normalization and transcription continue on both paths. Enlarged single
+portraits use a bounded luminance adjustment before captions. The adjustment
+cannot recover missing source detail. Compare a decoded crop with the original
+at the same timestamp when checking for softness or compression artifacts.
+
+### Solo framing recovery
+
+The critic can request a new face track or a full-frame fit for individual
+shot IDs. Repeated detections of one prominent face inside a blurred inset
+trigger a second look at that shot. Duplicated panels and unsafe crops take
+priority over zoom. The existing 5% hard clipping limit still applies.
+A recut invalidates the previous shot IDs.
+
+If the primary framing pipeline fails, the renderer checks the trimmed
+landscape source for stable single-face shots. It samples faces at 6 Hz,
+checks for cuts on every frame and requires a feasible crop with headroom.
+Groups, ambiguous detections and protected content stay wide. The alternate
+path uses the same caption projection and rendering code. Legacy FFmpeg
+exports receive a decoded frame check even without a saved framing plan.
+
+To verify locally, run the solo recovery, output audit and critic tests.
+Inspect the decoded output for soft enlarged faces and caption collisions.
+A clip with captions already burned into the source may need a clean master
+to reframe the text correctly. The YouTube orchestrator also passes the durable
+job ID through render selection so retries keep the same worker routing.

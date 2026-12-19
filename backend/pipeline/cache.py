@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..utils.config import CACHE_DIR, FILE_RETENTION_HOURS
+from ..utils.ytagent_downloader import SOURCE_PROFILE
 
 log = logging.getLogger("relativ.cache")
 
@@ -72,7 +73,7 @@ def segment_hash(url: str, start: float, end: float) -> str:
 
 def result_cache_path(url: str) -> Path:
     """Path to the cached result JSON for URL."""
-    return CACHE_DIR / "youtube_results" / f"{url_hash(url)}.json"
+    return CACHE_DIR / "youtube_results" / f"{SOURCE_PROFILE}-{url_hash(url)}.json"
 
 
 def get_cached_result(
@@ -199,7 +200,7 @@ def save_result_cache(url: str, result: dict) -> bool:
 
 def segment_cache_path(url: str, start: float, end: float) -> Path:
     """Path to the cached surgical segment for (url, start, end)."""
-    return CACHE_DIR / "segments" / f"{segment_hash(url, start, end)}.mp4"
+    return CACHE_DIR / "segments" / f"{SOURCE_PROFILE}-{segment_hash(url, start, end)}.mp4"
 
 
 def get_cached_segment(

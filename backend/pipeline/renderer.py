@@ -978,6 +978,35 @@ def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path
     clip["fallback_reason"] = None
 
 
+def _frame_trimmed_clip(clip, clip_index, start, duration, **kwargs):
+    """Try the main planner, then independent solo detection on the same trim."""
+    if not clip.get("recover_solo"):
+        try:
+            import inspect
+            from framing.run import run_pipeline
+
+            parameters = inspect.signature(run_pipeline).parameters
+            if clip.get("repair_shots"):
+                kwargs["repair_shots"] = clip["repair_shots"]
+            if "speaker_turns" in parameters:
+                from framing.diarization import speaker_turns
+                kwargs["speaker_turns"] = speaker_turns(clip.get("transcript"), start, duration)
+            if "drop_secondary_track" in parameters:
+                kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
+            result = run_pipeline(**kwargs) or {}
+            framed = Path(kwargs["output_path"])
+            if not framed.is_file() or framed.stat().st_size <= 1024:
+                raise RuntimeError("Framing produced no usable video")
+            return result
+        except Exception as exc:
+            log.warning("Primary framing failed for %s, trying shot recovery: %s", clip_index, exc)
+
+    from framing.solo_recovery import recover
+    result = recover(**kwargs)
+    clip["fallback_reason"] = "solo_recovery"
+    return result
+
+
 def render_clip(
     video_path: str,
     clip: dict,
@@ -1199,7 +1228,6 @@ def render_clip(
     if not used_still_audio and (reuse_frame or valid_video_file):
         try:
             import shutil
-            import inspect
             if reuse_frame:
                 subtitle_path = _build_synced_subtitles(framed_path)
             else:
@@ -1212,12 +1240,14 @@ def render_clip(
                     "-i", str(video_path),
                     "-vf", f"trim=start={pre_fine:.3f}:duration={duration:.3f},setpts=PTS-STARTPTS",
                     "-af", f"atrim=start={pre_fine:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0",
-                    "-avoid_negative_ts", "make_zero",
+                    # Keep presentation time at zero. Shifting negative DTS
+                    # for B frames moves video relative to the audio timeline.
                 ]
                 trimmed = _run_encoded_ffmpeg(
                     lambda enc: [*trim_cmd, *enc, "-c:a", "aac", str(pretrim_path)],
-                    crf=18,
-                    preset="ultrafast",
+                    # The next stage may magnify this intermediate by 2x.
+                    crf=14,
+                    preset="veryfast",
                     timeout=120,
                 )
                 used_pretrim = trimmed.returncode == 0 and pretrim_path.exists() and pretrim_path.stat().st_size > 1024
@@ -1228,7 +1258,6 @@ def render_clip(
                 )
                 if not used_pretrim:
                     raise RuntimeError("Frame-accurate source trim failed")
-                from framing.run import run_pipeline
                 kwargs = dict(
                     clip_path=input_for_framing,
                     output_path=str(framed_path),
@@ -1237,13 +1266,8 @@ def render_clip(
                     debug_overlay=False, layout_mode=layout_mode,
                     context_position=context_position, content_hint=content_hint,
                 )
-                if "speaker_turns" in inspect.signature(run_pipeline).parameters:
-                    from framing.diarization import speaker_turns
-                    kwargs["speaker_turns"] = speaker_turns(clip.get("transcript"), start, duration)
-                if "drop_secondary_track" in inspect.signature(run_pipeline).parameters:
-                    kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
                 with timed("framing"):
-                    framing_result = run_pipeline(**kwargs) or {}
+                    framing_result = _frame_trimmed_clip(clip, clip_index, start, duration, **kwargs)
                 clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
                 clip["framing_qa"] = framing_result
                 for key in ("subject_track", "caption_layout"):
@@ -1306,7 +1330,7 @@ def render_clip(
                     shutil.copyfile(framed_path, output_path)
             dynamic_rendered = True
         except Exception as exc:
-            if strict_hyperframes and clip.get("fallback_reason", "").startswith("hyperframes_"):
+            if strict_hyperframes and (clip.get("fallback_reason") or "").startswith("hyperframes_"):
                 raise
             clip["render_path"] = "ffmpeg_legacy"
             if not clip.get("fallback_reason"):
@@ -1400,6 +1424,14 @@ def render_clip(
             raise RuntimeError(f"Render timeout for clip {clip_index}")
 
     if output_path.exists():
+        if not dynamic_rendered and not used_still_audio:
+            # Do not accidentally grade the previous attempt's plan.
+            try:
+                from framing.output_audit import audit_untracked
+                clip["framing_qa"] = audit_untracked(output_path, video_path, layout_mode)
+            except Exception:
+                log.warning("Legacy output audit unavailable", exc_info=True)
+                clip["framing_qa"] = {"status": "unavailable"}
         if library_media:
             from .library_media import apply_assets
             apply_assets(output_path, library_media, duration)
