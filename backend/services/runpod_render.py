@@ -102,15 +102,16 @@ def _working_copy(video_path):
             [FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
              "-i", str(video_path),
              "-vf", f"scale='min({max_width},iw)':-2",
-             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20",
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-threads", "2",
              "-c:a", "copy", "-movflags", "+faststart", str(target)],
-            capture_output=True, text=True, timeout=180,
+            capture_output=True, text=True, timeout=300,
         )
         if result.returncode != 0 or not target.exists() or target.stat().st_size <= 1024:
             raise RuntimeError("GPU working copy failed")
-    except Exception:
+    except Exception as exc:
         target.unlink(missing_ok=True)
-        raise
+        log.warning("GPU working copy failed (%s); uploading original", type(exc).__name__)
+        return str(video_path), None
     log.info("RunPod working copy %sx -> %spx for %s", width, max_width, Path(video_path).name)
     return str(target), str(target)
 
