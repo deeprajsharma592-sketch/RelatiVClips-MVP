@@ -67,6 +67,28 @@ def selection_top_up(selected, assessed_picks, candidates, target):
     return unassessed_reserves(candidates, assessed, exclude_ranges=covered)
 
 
+def fill_remaining_clips(selected, candidates, units, *, target, window, duration,
+                         max_duration, report):
+    """Honor an explicit N-clip request when the strict pass kept fewer.
+
+    Every remaining candidate is eligible here regardless of the director's
+    score, but the same boundary, length, overlap and check passes still decide
+    whether it becomes a clip. Only used for the remaining slots of an explicit
+    request, never to displace a chosen story.
+    """
+    if target <= 0 or len(selected) >= target:
+        return selected
+    covered = [(float(c.get("start", 0)), float(c.get("end", 0))) for c in selected]
+    reserves = unassessed_reserves(candidates, assessed_indices=set(), exclude_ranges=covered)
+    if not reserves:
+        return selected
+    additional = select_checked_stories(
+        reserves, units, target=target - len(selected), window=window,
+        duration=duration, max_duration=max_duration, report=report,
+    )
+    return selected + additional
+
+
 def _eligible(pick, *, min_reserve_score: float = MIN_RESERVE_SCORE):
     if pick.get("chosen") is False:
         # Legacy responses may have no calibrated score.

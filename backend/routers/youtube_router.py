@@ -1305,6 +1305,24 @@ def _run_moment_pipeline(
                         window=active_window, duration=dur_s, max_duration=budget,
                         report=lambda msg: _bridge("taste", msg),
                     )
+            # The director may have assessed every candidate and rejected the
+            # rest below the reserve score. For an explicit N-clip request,
+            # still try the remaining checked spans so the user gets N clips;
+            # boundary, length, overlap and check passes remain mandatory.
+            if explicit_clip_request is not None and len(picks) < target_clip_count:
+                from ..segmentation.recovery import fill_remaining_clips
+                kept = len(picks)
+                picks = fill_remaining_clips(
+                    picks, filtered_candidates, narrative_units,
+                    target=target_clip_count, window=active_window, duration=dur_s,
+                    max_duration=budget, report=lambda msg: _bridge("taste", msg),
+                )
+                if len(picks) > kept:
+                    _bridge(
+                        "taste",
+                        f"Requested {explicit_clip_request} clips: kept {kept}; "
+                        f"filled {len(picks) - kept} checked best-effort span(s)",
+                    )
             if not picks and filtered_candidates:
                 # The director can reject every candidate for a valid transcript
                 # (short, non-English or gameplay sources). A zero-clip failure is
@@ -1314,7 +1332,8 @@ def _run_moment_pipeline(
                 from ..segmentation.recovery import transcript_reserves
                 picks = select_checked_stories(
                     transcript_reserves(filtered_candidates), narrative_units,
-                    target=1, window=active_window, duration=dur_s,
+                    target=(target_clip_count if explicit_clip_request is not None else 1),
+                    window=active_window, duration=dur_s,
                     max_duration=budget, report=lambda msg: _bridge("taste", msg),
                 )
                 if picks:

@@ -11,7 +11,7 @@ def _units():
     texts = [
         "Mo shows the first secret car in the garage.",
         "The collection is worth more than one hundred million dollars.",
-        "He explains how the family keeps the cars hidden.",
+        "Mo explains how the family keeps the cars hidden.",
         "The final reveal shows the rarest car in the collection.",
         "He closes the garage door at the end of the tour.",
         "The camera pans across the full garage floor.",
@@ -128,3 +128,39 @@ def test_selection_top_up_excludes_selected_and_assessed_ranges():
     selected = [{"start": 0.0, "end": 40.0}]
     spare = selection_top_up(selected, assessed, candidates, 3)
     assert [r["moment_index"] for r in spare] == [3]
+
+
+def test_fill_remaining_clips_honors_explicit_target_from_rejected_candidates():
+    from backend.segmentation.recovery import fill_remaining_clips
+
+    units = _units()
+    selected = [{"start": 0.0, "end": 40.0}]
+    candidates = [
+        {"start": 0.0, "end": 40.0, "snippet": "Mo shows the first secret car in the garage."},
+        {"start": 45.0, "end": 85.0, "snippet": "Mo explains how the family keeps the cars hidden."},
+        {"start": 90.0, "end": 130.0, "snippet": "The final reveal shows the rarest car in the collection."},
+    ]
+    out = fill_remaining_clips(
+        selected, candidates, units, target=3, window=None, duration=360.0,
+        max_duration=None, report=lambda _message: None,
+    )
+    assert len(out) == 3
+    assert [round(c["start"]) for c in out] == [0, 45, 90]
+    assert out[1]["best_effort"] and out[2]["best_effort"]
+
+
+def test_fill_remaining_clips_does_not_duplicate_covered_ranges():
+    from backend.segmentation.recovery import fill_remaining_clips
+
+    units = _units()
+    selected = [{"start": 0.0, "end": 40.0}, {"start": 45.0, "end": 85.0}]
+    candidates = [
+        {"start": 0.0, "end": 40.0, "snippet": "Mo shows the first secret car in the garage."},
+        {"start": 45.0, "end": 85.0, "snippet": "Mo explains how the family keeps the cars hidden."},
+        {"start": 50.0, "end": 80.0, "snippet": "A near-duplicate of the second story."},
+    ]
+    out = fill_remaining_clips(
+        selected, candidates, units, target=3, window=None, duration=360.0,
+        max_duration=None, report=lambda _message: None,
+    )
+    assert len(out) == 2
