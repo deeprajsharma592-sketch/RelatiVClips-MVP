@@ -50,6 +50,7 @@ export default function StudioShowcase() {
   const [compact, setCompact] = useState(false);
   const [active, setActive] = useState(0);
   const videos = compact ? MOBILE_VIDEOS : VIDEOS;
+  const atEnd = active === videos.length - 1;
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 800px), (max-height: 500px) and (pointer: coarse)");
@@ -207,7 +208,7 @@ export default function StudioShowcase() {
                 <button
                   type="button"
                   onClick={() => go(active + 1)}
-                  disabled={active === videos.length - 1}
+                  disabled={atEnd}
                   aria-label="Next video"
                 >
                   <ArrowRight aria-hidden="true" />
@@ -275,6 +276,22 @@ export default function StudioShowcase() {
                 );
               })}
             </div>
+            {videos.length > 1 && (
+              <button
+                type="button"
+                className={styles.mobileCue}
+                onClick={() => go(atEnd ? 0 : active + 1)}
+              >
+                <span aria-live="polite" aria-atomic="true">
+                  {active + 1} of {videos.length}
+                </span>
+                {atEnd ? (
+                  <><ArrowLeft size={17} aria-hidden="true" />Back to first clip</>
+                ) : (
+                  <>Scroll for more clips<ArrowRight size={17} aria-hidden="true" /></>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
