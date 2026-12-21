@@ -51,6 +51,7 @@ try:
     import ytagent
 
     from backend.utils.ytagent_downloader import (
+        cookie_jar_status,
         download_high_quality_source,
         download_window_source,
         get_cached_source,
@@ -221,6 +222,7 @@ async def health():
     return {
         "status": "ok",
         "cookies_configured": bool(COOKIES_PATH and os.path.exists(COOKIES_PATH)),
+        "cookies": cookie_jar_status(),
         "downloader": "ytagent",
         "ytagent_available": _YTAGENT_AVAILABLE,
         "ytagent_error": _YTAGENT_IMPORT_ERROR or None,
@@ -307,6 +309,11 @@ def main():
     print("=" * 50)
     print(f"  Temp dir   : {TEMP_DIR}")
     print(f"  Cookies    : {COOKIES_PATH}")
+    jar = cookie_jar_status()
+    if jar.get("stale"):
+        age = jar.get("age_days")
+        print(f"  WARNING    : cookie jar {'missing' if not jar.get('configured') else f'{age} days old'} — "
+              "YouTube downloads may hit sign-in walls", flush=True)
     print(f"  ytagent    : {_YTAGENT_AVAILABLE}" + (f" ({_YTAGENT_IMPORT_ERROR})" if _YTAGENT_IMPORT_ERROR else ""))
     print(f"Starting server on http://{HOST}:{PORT}")
     print("=" * 50)

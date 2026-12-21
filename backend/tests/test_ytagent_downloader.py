@@ -132,3 +132,28 @@ def test_unavailable_videos_are_not_sign_in_challenges():
     assert not yd._is_youtube_blocked("ERROR: [youtube] x: Video unavailable")
     assert yd._is_youtube_blocked("Sign in to confirm you're not a bot")
     assert not yd._is_video_unavailable("Sign in to confirm you're not a bot")
+
+
+def test_cookie_jar_status_missing(tmp_path, monkeypatch):
+    from backend.utils import ytagent_downloader as yd
+
+    monkeypatch.setenv("COOKIES_PATH", str(tmp_path / "nope.txt"))
+    status = yd.cookie_jar_status()
+    assert status == {"configured": False, "age_days": None, "stale": True}
+
+
+def test_cookie_jar_status_fresh_and_stale(tmp_path, monkeypatch):
+    from backend.utils import ytagent_downloader as yd
+
+    jar = tmp_path / "cookies.txt"
+    jar.write_text("# jar\n")
+    monkeypatch.setenv("COOKIES_PATH", str(jar))
+    monkeypatch.delenv("COOKIE_STALE_DAYS", raising=False)
+    os.utime(jar, None)
+    fresh = yd.cookie_jar_status()
+    assert fresh["configured"] is True and fresh["stale"] is False and fresh["age_days"] < 1
+    import time as _time
+    week_ago = _time.time() - 8 * 86400
+    os.utime(jar, (week_ago, week_ago))
+    stale = yd.cookie_jar_status()
+    assert stale["stale"] is True and stale["age_days"] > 7

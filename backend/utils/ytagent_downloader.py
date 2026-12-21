@@ -554,7 +554,7 @@ def status() -> dict:
         version = None
         installed = False
         bgutil = {"ready": False}
-    return {
+    result = {
         "enabled": YTAGENT_ENABLED,
         "installed": installed,
         "version": version,
@@ -565,6 +565,11 @@ def status() -> dict:
         "bgutil_home": str(YTAGENT_BGUTIL_HOME),
         "bgutil": bgutil,
     }
+    try:
+        result["cookie_jar"] = cookie_jar_status()
+    except Exception:
+        pass
+    return result
 
 
 def _apply_cookie_opts(opts: dict) -> dict:
@@ -574,6 +579,31 @@ def _apply_cookie_opts(opts: dict) -> dict:
         opts["cookiefile"] = cookies
         opts["no_cookies"] = False
     return opts
+
+
+def cookie_jar_status() -> dict:
+    """Freshness of the residential cookie jar.
+
+    An expired jar turns every YouTube download into a sign-in wall, so the
+    age has to be visible instead of failing silently. ``stale`` is true when
+    the jar is missing or older than COOKIE_STALE_DAYS (default 7).
+    """
+    cookies = os.getenv("COOKIES_PATH", "").strip()
+    if not cookies or not os.path.exists(cookies):
+        return {"configured": False, "age_days": None, "stale": True}
+    try:
+        age_days = max(0.0, (time.time() - os.path.getmtime(cookies)) / 86400.0)
+    except OSError:
+        return {"configured": True, "age_days": None, "stale": True}
+    try:
+        stale_days = float(os.getenv("COOKIE_STALE_DAYS", "7"))
+    except ValueError:
+        stale_days = 7.0
+    return {
+        "configured": True,
+        "age_days": round(age_days, 2),
+        "stale": age_days > stale_days,
+    }
 
 
 def _install_ytagent_cookie_support() -> None:
