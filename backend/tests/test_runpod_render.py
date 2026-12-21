@@ -12,6 +12,7 @@ def pilot_env(monkeypatch):
     monkeypatch.setenv("RUNPOD_RENDER_ENABLED", "1")
     monkeypatch.setenv("RUNPOD_RENDER_PERCENT", "0")
     monkeypatch.setenv("RUNPOD_RENDER_TASK_IDS", "")
+    monkeypatch.delenv("RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK", raising=False)
     return monkeypatch
 
 
@@ -135,7 +136,7 @@ def test_remote_requires_dedicated_endpoint(monkeypatch):
         runpod_render.remote("video.mp4", {}, 1, "vid", "task")
 
 
-def test_renderer_for_falls_back_to_local(monkeypatch, pilot_env):
+def test_renderer_for_fails_closed_by_default(monkeypatch, pilot_env):
     called = {"remote": 0, "local": 0}
 
     def fake_remote(**kwargs):
@@ -144,13 +145,51 @@ def test_renderer_for_falls_back_to_local(monkeypatch, pilot_env):
 
     def fake_local(**kwargs):
         called["local"] += 1
-        return {"clip_id": "ok"}
+        return {"clip_id": "cpu"}
 
     monkeypatch.setattr(runpod_render, "remote", fake_remote)
     monkeypatch.setattr(runpod_render.jarvis_render, "eligible", lambda clip: True)
+    monkeypatch.delenv("RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK", raising=False)
     renderer = runpod_render.renderer_for(fake_local, selected=True)
-    assert renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t") == {"clip_id": "ok"}
+    with pytest.raises(RuntimeError, match="GPU_RENDER_UNAVAILABLE"):
+        renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t")
+    assert called == {"remote": 1, "local": 0}
+
+
+def test_renderer_for_allows_explicit_local_fallback(monkeypatch, pilot_env):
+    called = {"remote": 0, "local": 0}
+
+    def fake_remote(**kwargs):
+        called["remote"] += 1
+        raise RuntimeError("unavailable")
+
+    def fake_local(**kwargs):
+        called["local"] += 1
+        return {"clip_id": "cpu"}
+
+    monkeypatch.setattr(runpod_render, "remote", fake_remote)
+    monkeypatch.setattr(runpod_render.jarvis_render, "eligible", lambda clip: True)
+    monkeypatch.setenv("RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK", "1")
+    renderer = runpod_render.renderer_for(fake_local, selected=True)
+    assert renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t") == {"clip_id": "cpu"}
     assert called == {"remote": 1, "local": 1}
+
+
+def test_renderer_for_uses_local_for_ineligible_clip(monkeypatch, pilot_env):
+    called = {"remote": 0, "local": 0}
+
+    def fake_remote(**kwargs):
+        called["remote"] += 1
+
+    def fake_local(**kwargs):
+        called["local"] += 1
+        return {"clip_id": "local"}
+
+    monkeypatch.setattr(runpod_render, "remote", fake_remote)
+    monkeypatch.setattr(runpod_render.jarvis_render, "eligible", lambda clip: False)
+    renderer = runpod_render.renderer_for(fake_local, selected=True)
+    assert renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t") == {"clip_id": "local"}
+    assert called == {"remote": 0, "local": 1}
 
 
 def test_renderer_for_local_when_not_selected():

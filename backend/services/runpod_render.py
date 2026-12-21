@@ -5,13 +5,16 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 import uuid
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
+from ..utils.config import FFMPEG_PATH, FFPROBE_PATH
 from . import clip_storage, jarvis_render
 from .runpod_handler import transfer
 
@@ -67,6 +70,51 @@ def submit(client, payload, timeout=360):
                 log.warning("Could not confirm render cancellation")
 
 
+def _working_copy(video_path):
+    """Bound the GPU decode cost without changing the clip timestamps.
+
+    The endpoint runs one 240s child. A 4K source can exceed that on a long
+    clip even when NVENC is available, so upload a 1920-wide working copy.
+    The final render is 1080x1920; this preserves the pixels that survive the
+    crop while cutting decode and tracking work by roughly 4x.
+    """
+    try:
+        max_width = int(os.getenv("RUNPOD_RENDER_MAX_WIDTH", "1920"))
+    except ValueError:
+        max_width = 1920
+    if max_width <= 0:
+        return str(video_path), None
+    try:
+        probe = subprocess.run(
+            [FFPROBE_PATH, "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width", "-of", "csv=p=0", str(video_path)],
+            capture_output=True, text=True, timeout=15,
+        )
+        width = int((probe.stdout or "0").strip().split(",")[0] or 0)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        width = 0
+    if width <= max_width:
+        return str(video_path), None
+
+    target = Path(video_path).parent / f"runpod_{uuid.uuid4().hex}.mp4"
+    try:
+        result = subprocess.run(
+            [FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+             "-i", str(video_path),
+             "-vf", f"scale='min({max_width},iw)':-2",
+             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20",
+             "-c:a", "copy", "-movflags", "+faststart", str(target)],
+            capture_output=True, text=True, timeout=180,
+        )
+        if result.returncode != 0 or not target.exists() or target.stat().st_size <= 1024:
+            raise RuntimeError("GPU working copy failed")
+    except Exception:
+        target.unlink(missing_ok=True)
+        raise
+    log.info("RunPod working copy %sx -> %spx for %s", width, max_width, Path(video_path).name)
+    return str(target), str(target)
+
+
 def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=None):
     endpoint = os.environ["RUNPOD_RENDER_ENDPOINT_ID"]
     if not re.fullmatch("[A-Za-z0-9_-]+", endpoint) or endpoint in {
@@ -85,11 +133,12 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
     sign = clip_storage._presign_r2_object
     if progress_callback:
         progress_callback("Rendering on RunPod")
+    upload_path, cleanup = _working_copy(video_path)
     try:
         with tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as response:
             data = dict(clip=clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
             request.write(json.dumps(data, allow_nan=False).encode() + b"\n")
-            with open(video_path, "rb") as src:
+            with open(upload_path, "rb") as src:
                 shutil.copyfileobj(src, request)
             request.seek(0)
             digest = hashlib.file_digest(request, "sha256").hexdigest()
@@ -103,6 +152,8 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
                 raise ValueError("Corrupt render")
             return jarvis_render.unpack(response, clip, task_id, clip_index, "RunPod")
     finally:
+        if cleanup:
+            Path(cleanup).unlink(missing_ok=True)
         for key in (source, result):
             try:
                 if not clip_storage._delete_r2_object(cfg, key):
@@ -111,15 +162,29 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
                 log.warning("Staging cleanup failed")
 
 
+def _allow_local_fallback():
+    """Emergency escape hatch only. Production must render on the GPU."""
+    return os.getenv("RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
 def renderer_for(local, *, selected):
     if not selected:
         return local
 
     def render(**kwargs):
-        if jarvis_render.eligible(kwargs["clip"]):
-            try:
-                return remote(**kwargs)
-            except Exception as exc:
+        # Library media and preframed clips are not accepted by the GPU image;
+        # they keep their existing local path. Every normal premium YouTube
+        # clip is eligible and must not silently fall back to Azure CPU.
+        if not jarvis_render.eligible(kwargs["clip"]):
+            return local(**kwargs)
+        try:
+            return remote(**kwargs)
+        except Exception as exc:
+            if _allow_local_fallback():
                 log.warning("RunPod render unavailable (%s), using local renderer", type(exc).__name__)
-        return local(**kwargs)
+                return local(**kwargs)
+            log.error("RunPod render failed (%s); refusing local CPU fallback", type(exc).__name__)
+            raise RuntimeError("GPU_RENDER_UNAVAILABLE: RunPod render failed") from exc
     return render

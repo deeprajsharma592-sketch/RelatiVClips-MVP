@@ -2116,6 +2116,8 @@ def _run_moment_pipeline(
         if any("CaptionLanguageError" in reason for reason in reasons):
             from ..captioning.output_language import CaptionLanguageError
             raise CaptionLanguageError()
+        if any("GPU_RENDER_UNAVAILABLE" in reason for reason in reasons):
+            raise RuntimeError("GPU_RENDER_UNAVAILABLE: GPU rendering unavailable")
         if reasons and all(r == "download_unavailable" for r in reasons):
             raise RuntimeError(
                 f"Video segment download unavailable ({reason_summary})."

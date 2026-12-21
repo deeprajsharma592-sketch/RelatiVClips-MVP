@@ -35,9 +35,32 @@ Start with authorized test tasks. Clear the list and set the percentage to
 10, 50 and then 100 only after reviewing each cohort. SHA-256 of the durable
 task ID assigns all clips in one job to the same cohort. Setting the enable
 flag to 0 overrides both controls. Nonselected jobs use local rendering when
-the overlay disables Jarvis rendering. A failed or timed-out request falls back to local rendering.
-There is no automatic second paid submission within a render call. Worker crashes
-can still cause resubmission. Review provider job IDs before retrying manually.
+the overlay disables Jarvis rendering.
+
+### Strict GPU routing
+
+Production renders premium YouTube clips on the GPU endpoint, not on Azure
+CPU. The supported steady state is:
+
+```
+RUNPOD_RENDER_ENABLED=1
+RUNPOD_RENDER_PERCENT=100
+RUNPOD_RENDER_TASK_IDS=
+RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK=0
+RUNPOD_RENDER_MAX_WIDTH=1920
+RUNPOD_RENDER_TIMEOUT=900
+```
+
+A selected job that cannot reach the GPU endpoint now fails with
+`GPU_RENDER_UNAVAILABLE` and refunds its reservation. It does **not** fall
+back to the local Azure renderer. `RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK=1` is an
+emergency-only escape hatch for a deliberate rollback; leave it unset in
+normal operation. Library media and preframed clips remain on their existing
+local path because the GPU image does not accept them.
+
+There is no automatic second paid submission within a render call. Worker
+crashes can still cause resubmission. Review provider job IDs before retrying
+manually.
 
 ## WhisperX
 
