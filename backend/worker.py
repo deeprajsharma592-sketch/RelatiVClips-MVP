@@ -47,6 +47,7 @@ def failure(exc):
         ("No complete clips in the selected time range", "No complete clips in the selected time range. Try a wider section."),
         ("Video duration unavailable", "Video duration unavailable. Enter exact start and end timestamps."),
         ("YOUTUBE_AUTH_EXPIRED", "YouTube requires sign-in for this link. Use Upload to clip the original video file."),
+        ("Video unavailable", "This video is unavailable or was removed. Try a different link."),
         ("No usable speech", "No usable speech or clip moments found. Try a different video."),
         ("Caption translation unavailable", "Caption translation unavailable. Please retry."),
         ("NO_COMPLETE_STORIES", "No complete stories found. Try a different video."),

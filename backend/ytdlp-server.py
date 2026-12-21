@@ -135,6 +135,11 @@ def _ytagent_source(
             window = download_window_source(url, start, end, format_spec=format_spec)
             return Path(window["path"]), float(window.get("media_start") or start)
         except Exception as exc:
+            # A removed or private video will not become downloadable through
+            # the full-source path; keep the permanent classification instead
+            # of paying for another fetch attempt.
+            if type(exc).__name__ == "VideoUnavailable":
+                raise
             # The window fetch is an optimization. A challenge on the range
             # client does not mean the full source is gated, so try the normal
             # path; if that also needs sign-in it still surfaces as 422.
@@ -272,6 +277,14 @@ def _serve_media(
         if str(exc).startswith("YOUTUBE_AUTH_EXPIRED:"):
             raise HTTPException(422, "YouTube requested sign-in",
                                 headers={"X-RelatiV-Error": "youtube_sign_in"}) from exc
+        try:
+            from backend.utils.residential_downloader import VideoUnavailable
+            unavailable = isinstance(exc, VideoUnavailable)
+        except Exception:
+            unavailable = False
+        if unavailable:
+            raise HTTPException(422, "Video unavailable",
+                                headers={"X-RelatiV-Error": "video_unavailable"}) from exc
         raise HTTPException(502, "Residential download failed") from exc
     finally:
         DOWNLOAD_SLOTS.release()

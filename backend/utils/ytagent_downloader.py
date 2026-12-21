@@ -111,8 +111,21 @@ _BLOCKED_MARKERS = (
     "not a bot",
     "http error 403",
     "requested format is not available",
-    "video unavailable",
 )
+
+# Permanent removals must not surface as a sign-in challenge.
+_UNAVAILABLE_MARKERS = (
+    "video unavailable",
+    "this video is not available",
+    "private video",
+    "removed by the uploader",
+    "account associated with this video has been terminated",
+)
+
+
+def _is_video_unavailable(reasons: str) -> bool:
+    text = (reasons or "").lower()
+    return any(marker in text for marker in _UNAVAILABLE_MARKERS)
 
 
 def _is_youtube_blocked(reasons: str) -> bool:
@@ -266,6 +279,9 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
             if _is_youtube_blocked(reasons):
                 from .residential_downloader import YouTubeSignInRequired
                 raise YouTubeSignInRequired()
+            if _is_video_unavailable(reasons):
+                from .residential_downloader import VideoUnavailable
+                raise VideoUnavailable()
             raise YtAgentError(f"ytagent could not produce a verified video: {reasons[-500:]}")
 
         source = Path(result.final_path)
@@ -403,6 +419,9 @@ def download_window_source(
         if _is_youtube_blocked(str(exc)):
             from .residential_downloader import YouTubeSignInRequired
             raise YouTubeSignInRequired()
+        if _is_video_unavailable(str(exc)):
+            from .residential_downloader import VideoUnavailable
+            raise VideoUnavailable()
         raise YtAgentError(f"window download failed: {str(exc)[-240:]}") from exc
 
     produced = next(

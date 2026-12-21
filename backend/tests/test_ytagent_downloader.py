@@ -122,3 +122,13 @@ def test_cookie_opts_ignore_missing_jar(monkeypatch):
     opts = yd._apply_cookie_opts({"no_cookies": True})
     assert "cookiefile" not in opts
     assert opts["no_cookies"] is True
+
+
+def test_unavailable_videos_are_not_sign_in_challenges():
+    from backend.utils import ytagent_downloader as yd
+
+    assert yd._is_video_unavailable("ERROR: [youtube] x: Video unavailable")
+    assert yd._is_video_unavailable("This video is not available")
+    assert not yd._is_youtube_blocked("ERROR: [youtube] x: Video unavailable")
+    assert yd._is_youtube_blocked("Sign in to confirm you're not a bot")
+    assert not yd._is_video_unavailable("Sign in to confirm you're not a bot")

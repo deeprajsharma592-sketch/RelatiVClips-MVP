@@ -33,6 +33,11 @@ class YouTubeSignInRequired(RuntimeError):
         super().__init__("YOUTUBE_AUTH_EXPIRED: YouTube requested sign-in.")
 
 
+class VideoUnavailable(RuntimeError):
+    def __init__(self):
+        super().__init__("Video unavailable or was removed.")
+
+
 def pipeline_role() -> str:
     return os.getenv("PIPELINE_ROLE", "").strip().lower()
 
@@ -114,6 +119,8 @@ def _open_download(params: dict, timeout: int, deadline: float):
             status = response.status_code
             if status == 422 and response.headers.get("X-RelatiV-Error") == "youtube_sign_in":
                 raise YouTubeSignInRequired()
+            if status == 422 and response.headers.get("X-RelatiV-Error") == "video_unavailable":
+                raise VideoUnavailable()
             if status not in _TRANSIENT_STATUSES or attempt == _MAX_ATTEMPTS - 1:
                 raise RuntimeError(f"LOQ download failed: HTTP {status}")
             if status == 503 and _missing_server_token(response, deadline):
