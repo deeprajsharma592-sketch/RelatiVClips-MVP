@@ -16,8 +16,10 @@ import argparse
 import json
 import os
 import signal
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -104,6 +106,15 @@ def session_cookies(context) -> list[dict]:
     ]
 
 
+def clear_singleton(profile_dir: Path) -> None:
+    """A killed Chromium leaves SingletonLock behind; the service owns this profile."""
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        try:
+            (profile_dir / name).unlink()
+        except FileNotFoundError:
+            pass
+
+
 def status_path() -> Path:
     return Path(os.getenv("STATUS_PATH", str(Path.home() / ".relativ-yt-status.json")))
 
@@ -128,16 +139,24 @@ def log(message: str) -> None:
 
 
 def canary(cookies_path: Path, ytdlp: str, url: str, timeout: int) -> tuple[bool, str]:
-    command = [ytdlp, "--cookies", str(cookies_path), "--simulate", "--no-warnings",
-               "--print", "%(title)s", url]
+    # yt-dlp rewrites --cookies on exit. Never let the canary touch the live jar;
+    # it would strip HttpOnly auth cookies and silently sign the keeper out.
+    with tempfile.NamedTemporaryFile(suffix=".cookies.txt", delete=False) as handle:
+        probe = Path(handle.name)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, type(exc).__name__
-    if result.returncode == 0 and result.stdout.strip():
-        return True, result.stdout.strip().splitlines()[-1][:120]
-    error = (result.stderr or result.stdout).strip().splitlines()
-    return False, (error[-1] if error else f"exit {result.returncode}")[:200]
+        shutil.copyfile(cookies_path, probe)
+        command = [ytdlp, "--cookies", str(probe), "--simulate", "--no-warnings",
+                   "--print", "%(title)s", url]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return False, type(exc).__name__
+        if result.returncode == 0 and result.stdout.strip():
+            return True, result.stdout.strip().splitlines()[-1][:120]
+        error = (result.stderr or result.stdout).strip().splitlines()
+        return False, (error[-1] if error else f"exit {result.returncode}")[:200]
+    finally:
+        probe.unlink(missing_ok=True)
 
 
 def signed_in(page, cookies: list[dict]) -> bool:
@@ -228,10 +247,13 @@ def main() -> int:
             continue
 
         with sync_playwright() as playwright:
+            clear_singleton(profile_dir)
             context = playwright.chromium.launch_persistent_context(
                 str(profile_dir),
                 headless=False,
-                args=["--no-sandbox", "--disable-blink-features=AutomationControlled"],
+                timeout=60000,
+                args=["--no-sandbox", "--disable-dev-shm-usage",
+                      "--disable-blink-features=AutomationControlled"],
                 viewport={"width": 1280, "height": 900},
             )
             try:
