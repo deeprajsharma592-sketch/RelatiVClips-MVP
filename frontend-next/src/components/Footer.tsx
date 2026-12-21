@@ -10,6 +10,7 @@ import BrandLogo from "@/components/BrandLogo";
 const sections = {
   Product: [
     ["How it works", "/services"],
+    ["YouTube Shorts maker", "/tools/youtube-shorts-maker"],
     ["Use cases", "/use-cases"],
     ["Plans & pricing", "/plans"],
   ],

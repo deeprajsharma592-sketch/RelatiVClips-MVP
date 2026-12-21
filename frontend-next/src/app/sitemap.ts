@@ -10,6 +10,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const staticPaths = [
     "",
     "/demos",
+    "/tools/youtube-shorts-maker",
     "/campaigns",
     "/plans",
     "/about",

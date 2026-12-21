@@ -25,17 +25,15 @@ export default function HeroStudio() {
   const { user } = useAuth();
   const [url, setUrl] = useState("");
   const [pending, setPending] = useState<"upload" | "link" | null>(null);
-  const [hasActiveBackendJob, setHasActiveBackendJob] = useState(false);
+  const [activeJobOwner, setActiveJobOwner] = useState<string | null>(null);
+  const hasActiveBackendJob = !!user && activeJobOwner === user.id;
 
   useEffect(() => {
-    if (!user) {
-      setHasActiveBackendJob(false);
-      return;
-    }
+    if (!user) return;
     let cancelled = false;
     const sync = async () => {
       const res = await getActiveProcessingTasks();
-      if (!cancelled) setHasActiveBackendJob(res.active);
+      if (!cancelled) setActiveJobOwner(res.active ? user.id : null);
     };
     void sync();
     window.addEventListener("focus", sync);
@@ -167,7 +165,7 @@ export default function HeroStudio() {
               </span>
             </p>
             <p className="mt-5 max-w-[22rem] text-[13px] leading-relaxed text-[#4B5260] sm:mt-6 sm:max-w-2xl sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
-              Shape clip selection, captions, and vertical framing around your style and audience.
+              Paste a YouTube link or upload a video. Tell RelatiV who you’re making clips for. Our AI clip maker picks moments for that audience, adds captions and frames each cut for a phone.
             </p>
           </div>
           <div className="mt-9 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">

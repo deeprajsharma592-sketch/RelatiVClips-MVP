@@ -1,24 +1,12 @@
 import { PUBLIC_ORIGIN } from "@/lib/public-origin";
-import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/page-metadata";
 import { PRODUCT_DESCRIPTION } from "@/lib/product-facts";
 
-const HOME_DESCRIPTION =
-  "RelatiV turns long videos and podcasts into ready-to-post vertical clips with captions, taste-aware moment selection, and one-click exports.";
-
-export const metadata: Metadata = {
-  alternates: { canonical: "/" },
-  description: HOME_DESCRIPTION,
-  openGraph: {
-    url: "/",
-    title: "RelatiV — AI Clips Shaped by Your Taste",
-    description: HOME_DESCRIPTION,
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "RelatiV — AI Clips Shaped by Your Taste",
-    description: HOME_DESCRIPTION,
-  },
-};
+export const metadata = publicPageMetadata({
+  title: "RelatiV | AI Clip Maker for YouTube Shorts, Reels and TikTok",
+  description: "Turn a YouTube link or uploaded video into vertical clips with captions. Tell RelatiV who you’re making clips for and review the moments it picks.",
+  path: "/",
+});
 
 import HeroStudio from "@/components/HeroStudio";
 import { CreativeNote } from "@/components/Handwriting";

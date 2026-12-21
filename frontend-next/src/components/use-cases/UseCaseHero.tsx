@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Link2, Upload } from "lucide-react";
+import { shortsDraftHref } from "@/lib/shorts-draft";
 import { useAuth } from "@/lib/AuthContext";
 
 interface UseCaseHeroProps {
@@ -13,6 +14,7 @@ interface UseCaseHeroProps {
   description: string;
   inputPlaceholder: string;
   sourceNote: string;
+  openDraft?: boolean;
 }
 
 export default function UseCaseHero({
@@ -22,6 +24,7 @@ export default function UseCaseHero({
   description,
   inputPlaceholder,
   sourceNote,
+  openDraft = false,
 }: UseCaseHeroProps) {
   const router = useRouter();
   const { user } = useAuth();
@@ -40,8 +43,12 @@ export default function UseCaseHero({
       setError("Use a YouTube link, for example https://youtube.com/watch?v=...");
       return;
     }
+    const processHref = openDraft ? shortsDraftHref(source) : `/process?${new URLSearchParams({ url: source })}`;
+    if (!processHref) {
+      setError("Paste a link to a specific YouTube video.");
+      return;
+    }
     setError(null);
-    const processHref = `/process?${new URLSearchParams({ url: source })}`;
     if (!user) {
       router.push(`/signup?next=${encodeURIComponent(processHref)}`);
       return;
@@ -96,7 +103,7 @@ export default function UseCaseHero({
               type="submit"
               className="hidden min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#141519] px-4 text-sm font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] sm:inline-flex sm:px-6"
             >
-              Get clips
+              {openDraft ? "Open in Studio" : "Get clips"}
               <ArrowRight size={14} aria-hidden="true" />
             </button>
           </div>
@@ -104,7 +111,7 @@ export default function UseCaseHero({
             type="submit"
             className="inline-flex min-h-12 w-full items-center justify-center gap-1.5 rounded-full bg-[#141519] px-5 text-sm font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] sm:hidden"
           >
-            Get clips
+            {openDraft ? "Open in Studio" : "Get clips"}
             <ArrowRight size={14} aria-hidden="true" />
           </button>
 

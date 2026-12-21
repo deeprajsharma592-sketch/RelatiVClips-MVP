@@ -9,6 +9,9 @@
 - Social analytics availability depends on connected platforms and account permissions. An analytics dashboard does not establish an automatic performance-learning loop.
 - RelatiV does not guarantee views or virality.
 
+## Tools
+- [YouTube Shorts maker](https://www.relativclips.com/tools/youtube-shorts-maker): Start with a YouTube link or upload and review a captioned vertical cut.
+
 ## Clipping tool comparisons
 - [RelatiV vs OpusClip](https://www.relativclips.com/blog/relativ-vs-opusclip) compares prompt-based stream highlights with audience-guided selection.
 - [RelatiV vs Descript](https://www.relativclips.com/blog/relativ-vs-descript) compares podcast transcript editing and standalone clip selection.
