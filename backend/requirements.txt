@@ -24,7 +24,10 @@ aiosqlite>=0.20.0
 anthropic==0.109.1
 python-multipart>=0.0.9
 # yt-agent owns media downloads and supplies its required yt-dlp dependency.
+# Pin the extractor so LOQ and image builds use the same YouTube fix release;
+# ytagent-cli only declares yt-dlp>=2026.07.04.
 ytagent-cli==0.3.0
+yt-dlp==2026.12.12
 # YouTube PO-token provider. The pip package auto-installs the yt-dlp
 # plugin into yt_dlp_plugins/; the HTTP server is a sidecar in
 # docker-compose.yml (see brainicism/bgutil-ytdlp-pot-provider).
