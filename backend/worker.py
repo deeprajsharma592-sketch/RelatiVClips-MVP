@@ -46,6 +46,8 @@ def failure(exc):
         ("No usable moments in this range", "No usable moments in this range. Choose a longer section."),
         ("No complete clips in the selected time range", "No complete clips in the selected time range. Try a wider section."),
         ("Video duration unavailable", "Video duration unavailable. Enter exact start and end timestamps."),
+        ("YOUTUBE_MEDIA_FORBIDDEN", "YouTube refused the media download. Try again later or use Upload with the original file."),
+        ("YOUTUBE_FORMAT_UNAVAILABLE", "No compatible video format was available. Use Upload with the original file."),
         ("YOUTUBE_AUTH_EXPIRED", "YouTube requires sign-in for this link. Use Upload to clip the original video file."),
         ("Video unavailable", "This video is unavailable or was removed. Try a different link."),
         ("No usable speech", "No usable speech or clip moments found. Try a different video."),
@@ -174,11 +176,22 @@ async def child():
     (directory / "result.json").write_text(json.dumps(outcome, allow_nan=False))
 
 
+def _render_env(claim):
+    """Isolate CPU resources per child, leaving the paid GPU cohorts unchanged."""
+    if (os.getenv("AZURE_CPU_SEGMENTS") != "1" or os.getenv("PIPELINE_ROLE") != "premium"
+            or claim.kind != "youtube" or os.getenv("JL_RENDER_ENABLED") == "1"):
+        return {}
+    from .services import runpod_render
+    if runpod_render.enabled(claim.task_id):
+        return {}
+    return {"LOQ_CPU_SEGMENTS": "1", "PIPELINE_CLIP_PARALLELISM": "1"}
+
+
 async def supervise(claim, directory):
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "backend.worker", "--execute", start_new_session=True,
         stdin=asyncio.subprocess.PIPE,
-        env={**os.environ, "RELATIV_JOB_DIR": str(directory), "TMPDIR": str(directory)},
+        env={**os.environ, **_render_env(claim), "RELATIV_JOB_DIR": str(directory), "TMPDIR": str(directory)},
     )
     try:
         process.stdin.write(json.dumps(asdict(claim)).encode())

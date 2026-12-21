@@ -241,6 +241,9 @@ Notes:
   Verify running Azure containers against the release checkout with
   `bash scripts/check-range-deployment.sh` (no generation or credit use).
 - **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag. ytagent 0.3.0 drops extra options, so keep `COOKIES_PATH` bridged into every method's yt-dlp options; a sign-in challenge is otherwise unavoidable even with a valid jar. Refresh the jar manually; no cron does it.
+- **LOQ failures:** Only explicit sign-in challenges map to authentication errors.
+  Keep CDN 403, unavailable formats and removed videos distinct. See
+  `docs/YTAGENT_SETUP.md` for the Azure CPU working-copy setting.
 - **Source resolution:** YouTube downloads prefer compatible SDR streams up to 2160p, then 1440p, 1080p and 720p. Existing `YTAGENT_MAX_HEIGHT` and format overrides still apply. See [source settings](docs/YTAGENT_SETUP.md).
 - **Zoom quality:** Keep pretrim at high quality. Normalization verifies packet timing before copying compatible H.264 video. Enlarged single portraits receive bounded luminance enhancement before captioning.
 - **Solo framing:** Use decoded output checks and shot-specific retries for missed solo portraits and duplicated panels. Keep explicit fit and scene-preserving layouts intact. See [framing recovery](docs/ONE-PIPELINE.md#solo-framing-recovery).

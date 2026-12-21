@@ -640,3 +640,25 @@ def test_youtube_sign_in_requests_file_without_retry():
     outcome = worker.failure(worker.residential_downloader.YouTubeSignInRequired())
     assert not outcome.get("retry")
     assert "Use Upload" in outcome["error"]
+
+
+def test_cpu_child_settings_do_not_affect_gpu_or_free(monkeypatch):
+    from types import SimpleNamespace
+    job = SimpleNamespace(kind="youtube", task_id="cpu-job")
+    monkeypatch.setenv("AZURE_CPU_SEGMENTS", "1")
+    monkeypatch.setenv("PIPELINE_ROLE", "premium")
+    monkeypatch.setenv("JL_RENDER_ENABLED", "0")
+    monkeypatch.setenv("RUNPOD_RENDER_ENABLED", "1")
+    monkeypatch.setenv("RUNPOD_RENDER_PERCENT", "0")
+    assert worker._render_env(job) == {"LOQ_CPU_SEGMENTS": "1", "PIPELINE_CLIP_PARALLELISM": "1"}
+    monkeypatch.setenv("RUNPOD_RENDER_TASK_IDS", job.task_id)
+    assert not worker._render_env(job)
+    monkeypatch.setenv("PIPELINE_ROLE", "free")
+    assert not worker._render_env(job)
+
+
+def test_media_errors_do_not_send_users_to_sign_in():
+    for code in worker.residential_downloader.YouTubeMediaUnavailable.codes:
+        result = worker.failure(worker.residential_downloader.YouTubeMediaUnavailable(code))
+        assert not result.get("retry") and "sign-in" not in result["error"]
+        assert "Upload" in result["error"]

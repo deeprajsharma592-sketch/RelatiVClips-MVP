@@ -2,6 +2,7 @@
 services:
   worker-premium:
     environment:
+      AZURE_CPU_SEGMENTS: "${AZURE_CPU_SEGMENTS:-0}"
       JL_RENDER_ENABLED: "0"
       JL_WHISPER_ENABLED: ${JL_WHISPER_ENABLED:-0}
       RUNPOD_RENDER_ENABLED: ${RUNPOD_RENDER_ENABLED:-0}

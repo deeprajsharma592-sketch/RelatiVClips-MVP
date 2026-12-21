@@ -473,15 +473,50 @@ def test_sign_in_challenge_reaches_worker_without_retry(server, monkeypatch):
     http.assert_called_once()
 
 
-@pytest.mark.parametrize("reason", [
-    "ytdlp_default error: DownloadError: unable to download video data: HTTP Error 403: Forbidden",
-    "ytdlp_ios error: DownloadError: Requested format is not available",
-    "transcript_probe: video unreachable ('Video unavailable')",
-    "ytdlp_default: ERROR: [youtube] x: Sign in to confirm you're not a bot",
+@pytest.mark.parametrize("reason,kind,code", [
+    ("HTTP Error 403: Forbidden; transcript_probe: Video unavailable; Requested format is not available",
+     loq.YouTubeMediaUnavailable, "youtube_media_forbidden"),
+    ("Requested format is not available", loq.YouTubeMediaUnavailable, "youtube_format_unavailable"),
+    ("Video unavailable", loq.VideoUnavailable, "video_unavailable"),
+    ("HTTP Error 403; Sign in to confirm you're not a bot", loq.YouTubeSignInRequired, "youtube_sign_in"),
 ])
-def test_youtube_blocked_reasons_classified_as_sign_in(reason):
-    assert ytagent_downloader._is_youtube_blocked(reason)
+def test_ytagent_failure_round_trip(server, monkeypatch, reason, kind, code):
+    def fail(*args, **kwargs):
+        ytagent_downloader._raise_source_failure(reason)
+    monkeypatch.setattr(server, "_ytagent_source", fail)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={"url": URL})
+    assert response.status_code == 422 and response.headers["X-RelatiV-Error"] == code
+    blocked = media_response(422)
+    blocked.headers = response.headers
+    http = MagicMock(return_value=blocked)
+    monkeypatch.setattr(requests, "get", http)
+    with pytest.raises(kind):
+        transcript_fetcher._download_audio(URL, "source_failure", lambda _: None)
+    http.assert_called_once()
 
 
 def test_plain_download_timeout_is_not_sign_in():
     assert not ytagent_downloader._is_youtube_blocked("ytdlp_jsless: method timed out after 240s")
+
+
+@pytest.mark.parametrize("cpu", [False, True])
+def test_cpu_segment_filter_is_opt_in(server, monkeypatch, tmp_path, cpu):
+    def run(command, **kwargs):
+        assert ("-vf" in command) is cpu
+        if cpu:
+            assert "force_original_aspect_ratio=decrease" in command[command.index("-vf") + 1]
+        Path(command[-1]).write_bytes(b"x" * 2048)
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(subprocess, "run", run)
+    server._slice_video(tmp_path / "full.mp4", tmp_path / "cut.mp4", 1, 3, cpu_segment=cpu)
+
+
+def test_cpu_query_only_for_video_segments(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOQ_CPU_SEGMENTS", "1")
+    http = MagicMock(side_effect=lambda *args, **kwargs: media_response())
+    monkeypatch.setattr(requests, "get", http)
+    for i, options in enumerate(({}, {"start": 1, "end": 5, "format_spec": loq.AUDIO_FORMAT},
+                                 {"start": 1, "end": 5})):
+        loq.download_video(URL, str(tmp_path / str(i)), **options)
+        assert ("cpu_segment" in http.call_args.kwargs["params"]) == (i == 2)
