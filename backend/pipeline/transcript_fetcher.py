@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from ..services.pipeline_metrics import timed
 from ..utils.config import TEMP_DIR, FFMPEG_PATH
-from ..utils.residential_downloader import YouTubeSignInRequired
+from ..utils.residential_downloader import VideoUnavailable, YouTubeMediaUnavailable, YouTubeSignInRequired
 
 
 _YOUTUBE_AUTH_MARKERS = (
@@ -491,7 +491,7 @@ def _download_audio(
                 "task=%s ytagent audio extraction failed rc=%s", task_id, extracted.returncode
             )
             log(f"  ytagent source audio extraction failed: {error}")
-    except YouTubeSignInRequired:
+    except (VideoUnavailable, YouTubeMediaUnavailable, YouTubeSignInRequired):
         raise
     except Exception as exc:
         logging.getLogger(__name__).warning(
@@ -524,7 +524,7 @@ def _residential_audio_fallback(
         if downloaded and residential_downloader.pipeline_role() == "premium":
             return _PremiumYouTubeAudio(downloaded)
         return downloaded
-    except YouTubeSignInRequired:
+    except (VideoUnavailable, YouTubeMediaUnavailable, YouTubeSignInRequired):
         raise
     except Exception as exc:
         log(f"  LOQ audio download failed: {str(exc)[:220]}")

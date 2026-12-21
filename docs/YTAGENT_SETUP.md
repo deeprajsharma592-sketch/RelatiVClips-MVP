@@ -15,8 +15,17 @@ policy around it.
   `ytdlp_jsless`, and `ytdlp_ios`.
 - Disabled methods: public Cobalt relays, Piped, Invidious, free SOCKS5
   proxies, GitHub Actions, audio-only salvage, and <=720p single-file salvage.
-- Fallback: RelatiV's existing residential and `web_embedded` cookie-backed
-  yt-dlp paths remain available when ytagent cannot return verified media.
+- The default yt-agent method uses an in-memory copy of the LOQ cookie jar and
+  lets yt-dlp choose authenticated clients. JS-less and iOS methods stay public.
+  An explicit challenge stops bridge retries. A media 403 or a missing format
+  takes precedence over a generic transcript probe failure. Check each method
+  in the LOQ trace before diagnosing a sign-in problem.
+- For Azure CPU workers set `AZURE_CPU_SEGMENTS=1` in the Azure Compose
+  environment and apply the RunPod overlay. This serializes clip pipelines
+  within a job and requests a maximum 1920-pixel long edge for LOQ video
+  slices. Audio, free jobs, RunPod cohorts and cached originals stay unchanged.
+  Deploy both LOQ listeners before enabling the flag. Set it to 0 and drain
+  and recreate premium workers to undo the resource limits.
 
 ## Install
 

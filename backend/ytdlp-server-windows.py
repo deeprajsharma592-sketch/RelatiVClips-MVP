@@ -47,6 +47,9 @@ FFMPEG_CMD = os.environ.get("FFMPEG_CMD", "ffmpeg")
 DOWNLOAD_TIMEOUT = max(1, min(900, int(os.getenv("RESIDENTIAL_DOWNLOAD_TIMEOUT", "240"))))
 DOWNLOAD_SLOTS = threading.BoundedSemaphore(max(1, min(8, int(os.getenv("RESIDENTIAL_MAX_DOWNLOADS", "3")))))
 
+from backend.utils.ytagent_downloader import cookie_jar_status
+from backend.utils.residential_downloader import VideoUnavailable, YouTubeMediaUnavailable
+
 try:
     import ytagent
 
@@ -135,6 +138,11 @@ def _ytagent_source(
             window = download_window_source(url, start, end, format_spec=format_spec)
             return Path(window["path"]), float(window.get("media_start") or start)
         except Exception as exc:
+            # A removed or private video will not become downloadable through
+            # the full-source path; keep the permanent classification instead
+            # of paying for another fetch attempt.
+            if type(exc).__name__ == "VideoUnavailable":
+                raise
             # The window fetch is an optimization. A challenge on the range
             # client does not mean the full source is gated, so try the normal
             # path; if that also needs sign-in it still surfaces as 422.
@@ -142,13 +150,16 @@ def _ytagent_source(
     return Path(download_high_quality_source(url)["path"]), None
 
 
-def _slice_video(source: Path, output_path: Path, start: Optional[float], end: Optional[float]) -> Path:
+def _slice_video(source: Path, output_path: Path, start: Optional[float], end: Optional[float], *, cpu_segment=False) -> Path:
     cmd = [FFMPEG_CMD, "-y", "-hide_banner", "-loglevel", "error"]
     from backend.services.loq_segments import fractional_seek_options
     before_input, after_input = fractional_seek_options(source, start)
     cmd.extend([*before_input, "-i", str(source), *after_input])
     if end is not None:
         cmd.extend(["-t", f"{end - (start or 0):.3f}"])
+    if cpu_segment:
+        # Preserve the original in cache. Never upscale or stretch the CPU working copy.
+        cmd.extend(["-vf", "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"])
     cmd.extend([
         "-map", "0:v:0", "-map", "0:a:0?",
         "-c:v", "libx264", "-preset", "veryfast", "-threads:v", "3",
@@ -172,6 +183,7 @@ def _stored_file(
     timings: dict,
     *,
     allow_window: bool = False,
+    cpu_segment: bool = False,
 ) -> tuple[Path, Optional[BackgroundTask]]:
     """Return a servable file and the cleanup to run after the response."""
     section = start is not None or end is not None
@@ -201,7 +213,7 @@ def _stored_file(
             command.extend(["-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "aac", "-b:a", "96k", str(path)])
             subprocess.run(command, capture_output=True, check=True, timeout=DOWNLOAD_TIMEOUT)
         else:
-            path = _slice_video(source, out_path, rel_start, rel_end)
+            path = _slice_video(source, out_path, rel_start, rel_end, cpu_segment=cpu_segment)
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("Empty yt-agent media slice")
         timings["slice"] = round((time.monotonic() - began) * 1000)
@@ -216,6 +228,7 @@ async def health():
     return {
         "status": "ok",
         "cookies_configured": bool(COOKIES_PATH and os.path.exists(COOKIES_PATH)),
+        "cookies": cookie_jar_status(),
         "downloader": "ytagent",
         "ytagent_available": _YTAGENT_AVAILABLE,
         "ytagent_error": _YTAGENT_IMPORT_ERROR or None,
@@ -229,8 +242,9 @@ def download_video_endpoint(
     end: Optional[float] = Query(default=None),
     format_spec: Optional[str] = Query(default=None),
     window: int = Query(default=0),
+    cpu_segment: int = Query(default=0),
 ):
-    return _serve_media(url, start, end, format_spec, "video", allow_window=window == 1)
+    return _serve_media(url, start, end, format_spec, "video", allow_window=window == 1, cpu_segment=cpu_segment == 1)
 
 
 @app.post("/segment", dependencies=[Depends(require_proxy_token)])
@@ -246,7 +260,7 @@ def download_segment_endpoint(
 
 def _serve_media(
     url: str, start: Optional[float], end: Optional[float], format_spec: Optional[str], name: str,
-    *, allow_window: bool = False,
+    *, allow_window: bool = False, cpu_segment: bool = False,
 ) -> FileResponse:
     url = _youtube_url(url)
     if any(value is not None and (not math.isfinite(value) or value < 0) for value in (start, end)):
@@ -260,7 +274,7 @@ def _serve_media(
     try:
         started = time.monotonic()
         timings = {}
-        path, cleanup = _stored_file(url, start, end, format_spec, timings, allow_window=allow_window)
+        path, cleanup = _stored_file(url, start, end, format_spec, timings, allow_window=allow_window, cpu_segment=cpu_segment)
         if PORT == 8766 and cleanup and path.name == "media.mp4":
             from backend.services.loq_segments import remember
             remember(path)
@@ -272,6 +286,12 @@ def _serve_media(
         if str(exc).startswith("YOUTUBE_AUTH_EXPIRED:"):
             raise HTTPException(422, "YouTube requested sign-in",
                                 headers={"X-RelatiV-Error": "youtube_sign_in"}) from exc
+        if isinstance(exc, YouTubeMediaUnavailable):
+            raise HTTPException(422, "Source media unavailable",
+                                headers={"X-RelatiV-Error": exc.code}) from exc
+        if isinstance(exc, VideoUnavailable):
+            raise HTTPException(422, "Video unavailable",
+                                headers={"X-RelatiV-Error": "video_unavailable"}) from exc
         raise HTTPException(502, "Residential download failed") from exc
     finally:
         DOWNLOAD_SLOTS.release()
@@ -294,6 +314,11 @@ def main():
     print("=" * 50)
     print(f"  Temp dir   : {TEMP_DIR}")
     print(f"  Cookies    : {COOKIES_PATH}")
+    jar = cookie_jar_status()
+    if jar.get("stale"):
+        age = jar.get("age_days")
+        print(f"  WARNING    : cookie jar {'missing' if not jar.get('configured') else f'{age} days old'} — "
+              "YouTube downloads may hit sign-in walls", flush=True)
     print(f"  ytagent    : {_YTAGENT_AVAILABLE}" + (f" ({_YTAGENT_IMPORT_ERROR})" if _YTAGENT_IMPORT_ERROR else ""))
     print(f"Starting server on http://{HOST}:{PORT}")
     print("=" * 50)

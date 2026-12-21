@@ -33,6 +33,16 @@ class YouTubeSignInRequired(RuntimeError):
         super().__init__("YOUTUBE_AUTH_EXPIRED: YouTube requested sign-in.")
 
 
+class YouTubeMediaUnavailable(RuntimeError):
+    codes = {"youtube_media_forbidden", "youtube_format_unavailable"}
+
+    def __init__(self, code):
+        if code not in self.codes:
+            raise ValueError("Unknown YouTube media error")
+        self.code = code
+        super().__init__(code.upper() + ": Source media unavailable.")
+
+
 class VideoUnavailable(RuntimeError):
     def __init__(self):
         super().__init__("Video unavailable or was removed.")
@@ -117,7 +127,10 @@ def _open_download(params: dict, timeout: int, deadline: float):
             return response
         with response:
             status = response.status_code
-            if status == 422 and response.headers.get("X-RelatiV-Error") == "youtube_sign_in":
+            code = response.headers.get("X-RelatiV-Error")
+            if status == 422 and code in YouTubeMediaUnavailable.codes:
+                raise YouTubeMediaUnavailable(code)
+            if status == 422 and code == "youtube_sign_in":
                 raise YouTubeSignInRequired()
             if status == 422 and response.headers.get("X-RelatiV-Error") == "video_unavailable":
                 raise VideoUnavailable()
@@ -154,6 +167,9 @@ def download_video(
             params[name] = str(value)
     if start is not None and end is not None and _window_fetch_enabled():
         params["window"] = "1"
+    if (start is not None and end is not None and format_spec != AUDIO_FORMAT
+            and pipeline_role() == "premium" and os.getenv("LOQ_CPU_SEGMENTS") == "1"):
+        params["cpu_segment"] = "1"
     timeout = download_timeout()
     deadline = time.monotonic() + timeout
     target = Path(output_path)

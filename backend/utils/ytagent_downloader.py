@@ -102,16 +102,25 @@ def _source_lock(video_id: str):
             yield
 
 
-# YouTube answers a gated video with different symptoms per client: the
-# challenge text, a bare 403, a missing format list, or "Video unavailable".
-# All of them mean the same thing here: this source needs sign-in and retrying
-# the download will not help. Keep them out of the transient 502 retry path.
-_BLOCKED_MARKERS = (
-    "sign in to confirm",
-    "not a bot",
-    "http error 403",
-    "requested format is not available",
-)
+# A CDN refusal or format miss does not prove the user needs to sign in.
+_BLOCKED_MARKERS = ("sign in to confirm", "not a bot", "youtube said: sign in")
+
+
+def _raise_source_failure(reasons: str) -> None:
+    from .residential_downloader import VideoUnavailable, YouTubeMediaUnavailable, YouTubeSignInRequired
+
+    text = reasons.lower()
+    if _is_youtube_blocked(text):
+        raise YouTubeSignInRequired()
+    # The transcript probe can say "Video unavailable" for a playable video.
+    # Prefer the actual media error over that generic probe result.
+    if "http error 403" in text:
+        raise YouTubeMediaUnavailable("youtube_media_forbidden")
+    if "requested format is not available" in text:
+        raise YouTubeMediaUnavailable("youtube_format_unavailable")
+    if _is_video_unavailable(text):
+        raise VideoUnavailable()
+
 
 # Permanent removals must not surface as a sign-in challenge.
 _UNAVAILABLE_MARKERS = (
@@ -276,12 +285,7 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
                 for attempt in result.attempts
                 if not attempt.ok
             )
-            if _is_youtube_blocked(reasons):
-                from .residential_downloader import YouTubeSignInRequired
-                raise YouTubeSignInRequired()
-            if _is_video_unavailable(reasons):
-                from .residential_downloader import VideoUnavailable
-                raise VideoUnavailable()
+            _raise_source_failure(reasons)
             raise YtAgentError(f"ytagent could not produce a verified video: {reasons[-500:]}")
 
         source = Path(result.final_path)
@@ -404,10 +408,7 @@ def download_window_source(
             "noplaylist": True,
         },
     )
-    cookies = os.getenv("COOKIES_PATH", "").strip()
-    if cookies and os.path.exists(cookies):
-        opts["cookiefile"] = cookies
-        opts["no_cookies"] = False
+    _apply_cookie_opts(opts)
 
     if log:
         log(f"ytagent: fetching window {int(start)}-{int(end)} ({'audio' if audio_only else 'video'})")
@@ -416,12 +417,7 @@ def download_window_source(
             ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
     except Exception as exc:
         shutil.rmtree(out_dir, ignore_errors=True)
-        if _is_youtube_blocked(str(exc)):
-            from .residential_downloader import YouTubeSignInRequired
-            raise YouTubeSignInRequired()
-        if _is_video_unavailable(str(exc)):
-            from .residential_downloader import VideoUnavailable
-            raise VideoUnavailable()
+        _raise_source_failure(str(exc))
         raise YtAgentError(f"window download failed: {str(exc)[-240:]}") from exc
 
     produced = next(
@@ -574,10 +570,20 @@ def status() -> dict:
 
 def _apply_cookie_opts(opts: dict) -> dict:
     """Give yt-dlp the residential cookie jar when one is configured."""
+    import io
     cookies = os.getenv("COOKIES_PATH", "").strip()
-    if cookies and os.path.exists(cookies):
-        opts["cookiefile"] = cookies
-        opts["no_cookies"] = False
+    if cookies:
+        try:
+            contents = Path(cookies).read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            return opts
+        if contents.strip():
+            # yt-dlp saves cookies on close. Never rewrite the shared jar.
+            opts["cookiefile"] = io.StringIO(contents)
+            opts["no_cookies"] = False
+            # Android VR, iOS and visionOS reject authenticated sessions.
+            # Let yt-dlp select its compatible clients for this method.
+            opts.get("extractor_args", {}).get("youtube", {}).pop("player_client", None)
     return opts
 
 
@@ -607,18 +613,12 @@ def cookie_jar_status() -> dict:
 
 
 def _install_ytagent_cookie_support() -> None:
-    """ytagent 0.3.0 builds every method's options without our cookie jar.
-
-    Without this, a YouTube sign-in challenge can exhaust every method even
-    when a valid jar exists: transport methods only honour format/proxy and
-    silently drop ``cookiefile``. Wrap ``build_opts`` once per process so
-    source verification, ranges and probes all see ``COOKIES_PATH``.
-    """
+    """Patch the bound default method, leaving the public JS-less and iOS methods intact."""
     try:
-        from ytagent.methods import _ytdlp_base
-    except Exception:
+        from ytagent.methods import ytdlp_default
+    except ImportError:
         return
-    current = _ytdlp_base.build_opts
+    current = ytdlp_default.build_opts
     if getattr(current, "_relativ_cookies", False):
         return
 
@@ -626,7 +626,7 @@ def _install_ytagent_cookie_support() -> None:
         return _apply_cookie_opts(current(*args, **kwargs))
 
     build_opts._relativ_cookies = True
-    _ytdlp_base.build_opts = build_opts
+    ytdlp_default.build_opts = build_opts
 
 
 _install_ytagent_cookie_support()

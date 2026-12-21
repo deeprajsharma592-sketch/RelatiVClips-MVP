@@ -1,3 +1,4 @@
+import os
 import json
 
 import pytest
@@ -110,8 +111,11 @@ def test_cookie_opts_use_configured_jar(tmp_path, monkeypatch):
     jar = tmp_path / "cookies.txt"
     jar.write_text("# Netscape HTTP Cookie File\n")
     monkeypatch.setenv("COOKIES_PATH", str(jar))
-    opts = yd._apply_cookie_opts({"no_cookies": True})
-    assert opts["cookiefile"] == str(jar)
+    opts = yd._apply_cookie_opts({"no_cookies": True, "extractor_args": {"youtube": {"player_client": ["android_vr"]}}})
+    assert "player_client" not in opts["extractor_args"]["youtube"]
+    assert opts["cookiefile"].read() == jar.read_text()
+    opts["cookiefile"].truncate(0)
+    assert jar.read_text() == "# Netscape HTTP Cookie File\n"
     assert opts["no_cookies"] is False
 
 
