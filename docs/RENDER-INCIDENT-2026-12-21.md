@@ -83,11 +83,15 @@ The RunPod handler kills its child at 240s. The canary proved a 44s, 3840×1920 
 
 ## Rollout
 
-1. Build `relativ-backend:strict-9e799c4c` from `fix/strict-gpu-routing`.
+1. Intended clean build `relativ-backend:strict-9e799c4c` from `fix/strict-gpu-routing`.
+   The clean build was blocked by Azure disk pressure (99% full), so the
+   production rollout used a committed hotfix image based on `go-97731d53`
+   with the four changed runtime files:
+   `relativ-backend:strict-hotfix-1cb9cc05`.
 2. Back up `deploy/azure/.env`.
 3. Set:
    ```
-   BACKEND_IMAGE=relativ-backend:strict-9e799c4c
+   BACKEND_IMAGE=relativ-backend:strict-hotfix-1cb9cc05
    RUNPOD_RENDER_ENABLED=1
    RUNPOD_RENDER_PERCENT=100
    RUNPOD_RENDER_TASK_IDS=
@@ -99,6 +103,30 @@ The RunPod handler kills its child at 240s. The canary proved a 44s, 3840×1920 
 4. Recreate both `worker-premium` replicas after draining active jobs.
 5. Verify env, image, RunPod health and a test render.
 6. Watch the next premium job for `Rendering on RunPod` and no local `[Renderer]` FFmpeg command.
+
+## Production verification — 21 December 2026
+
+- Image: `relativ-backend:strict-hotfix-1cb9cc05` on both premium workers.
+- Env: `RUNPOD_RENDER_ENABLED=1`, `RUNPOD_RENDER_PERCENT=100`, task list empty,
+  `ALLOW_LOCAL_FALLBACK=0`, `MAX_WIDTH=1920`, worker CPU 1.5.
+- RunPod endpoint `a801z91o5d0ulz`: workers ready; render jobs completed.
+- Test job `c0b04cd6-7bcc-4c54-8950-4bc2bfce2dc4` (Tharun Speaks source,
+  2 clips): **complete 2/2**. Delivered a 49.7s clip and the **88.0s** clip
+  that previously timed out. Both were rendered on RunPod; the 88s clip is the
+  case the 240s child limit was expected to break.
+- Worker log confirmed `[runpod] ... render transport: runpod` and
+  `RunPod working copy 3840x -> 1920px`.
+- RunPod execution per clip: ~45–53s after the working-copy downscale.
+- Both clips have `storage_key` and thumbnail objects in R2; `storage_url`
+  is intentionally null in the current Clip Vault schema.
+- No local `[Renderer]` final-render FFmpeg command appeared; the only local
+  FFmpeg work was the 1920-wide working copy.
+- A concurrent real customer job (`d6d74600`) also routed to RunPod and
+  completed.
+
+**Note:** the hotfix image is a local committed image, not a clean Dockerfile
+build. Rebuild and pin a clean image as soon as Azure disk headroom is restored;
+do not rely on `docker commit` for the next release.
 
 ## Rollback
 
