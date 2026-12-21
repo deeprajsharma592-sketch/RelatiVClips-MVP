@@ -546,3 +546,38 @@ def status() -> dict:
         "bgutil_home": str(YTAGENT_BGUTIL_HOME),
         "bgutil": bgutil,
     }
+
+
+def _apply_cookie_opts(opts: dict) -> dict:
+    """Give yt-dlp the residential cookie jar when one is configured."""
+    cookies = os.getenv("COOKIES_PATH", "").strip()
+    if cookies and os.path.exists(cookies):
+        opts["cookiefile"] = cookies
+        opts["no_cookies"] = False
+    return opts
+
+
+def _install_ytagent_cookie_support() -> None:
+    """ytagent 0.3.0 builds every method's options without our cookie jar.
+
+    Without this, a YouTube sign-in challenge can exhaust every method even
+    when a valid jar exists: transport methods only honour format/proxy and
+    silently drop ``cookiefile``. Wrap ``build_opts`` once per process so
+    source verification, ranges and probes all see ``COOKIES_PATH``.
+    """
+    try:
+        from ytagent.methods import _ytdlp_base
+    except Exception:
+        return
+    current = _ytdlp_base.build_opts
+    if getattr(current, "_relativ_cookies", False):
+        return
+
+    def build_opts(*args, **kwargs):
+        return _apply_cookie_opts(current(*args, **kwargs))
+
+    build_opts._relativ_cookies = True
+    _ytdlp_base.build_opts = build_opts
+
+
+_install_ytagent_cookie_support()

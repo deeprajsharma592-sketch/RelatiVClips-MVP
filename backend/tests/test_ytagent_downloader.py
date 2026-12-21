@@ -102,3 +102,23 @@ def test_partial_source_is_never_served(monkeypatch, tmp_path, suffix):
     monkeypatch.setattr(adapter, "_SOURCE_DIR", tmp_path)
     monkeypatch.setattr(adapter, "_probe_video", lambda _: pytest.fail("partial file was probed"))
     assert adapter._cached_source("abcdefghijk") is None
+
+
+def test_cookie_opts_use_configured_jar(tmp_path, monkeypatch):
+    from backend.utils import ytagent_downloader as yd
+
+    jar = tmp_path / "cookies.txt"
+    jar.write_text("# Netscape HTTP Cookie File\n")
+    monkeypatch.setenv("COOKIES_PATH", str(jar))
+    opts = yd._apply_cookie_opts({"no_cookies": True})
+    assert opts["cookiefile"] == str(jar)
+    assert opts["no_cookies"] is False
+
+
+def test_cookie_opts_ignore_missing_jar(monkeypatch):
+    from backend.utils import ytagent_downloader as yd
+
+    monkeypatch.setenv("COOKIES_PATH", "/nonexistent/cookies.txt")
+    opts = yd._apply_cookie_opts({"no_cookies": True})
+    assert "cookiefile" not in opts
+    assert opts["no_cookies"] is True
