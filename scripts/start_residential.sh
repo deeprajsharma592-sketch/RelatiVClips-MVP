@@ -27,5 +27,7 @@ export HOST="${HOST:-127.0.0.1}"
 export PORT="${PORT:-8765}"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 export PATH="$ROOT/venv/bin:/home/deeprajsharma/node22/bin:/usr/local/bin:/usr/bin:/bin"
+# 4K sources exceed the bridge wait; 1080p is enough for 9:16 crops.
+export YTAGENT_MAX_HEIGHT="${YTAGENT_MAX_HEIGHT:-1080}"
 
 exec "$ROOT/venv/bin/python" "$ROOT/backend/ytdlp-server.py"
