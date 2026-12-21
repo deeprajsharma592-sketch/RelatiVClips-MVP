@@ -403,3 +403,9 @@ copy so an 88-second clip fits the endpoint's 240-second child limit.
 Keep the render endpoint separate from WhisperX. Enable JarvisLabs Whisper only
 with the existing controller budget and retirement timer. The RunPod overlay
 turns off Jarvis rendering. Free and upload jobs stay on their existing paths.
+
+### Framing experiments
+
+Keep `FRAMING_STATIC_CROP_FAST_PATH` unset in production. Test it only on
+isolated renderer processes as described in `docs/RUNPOD-RENDER.md`. Preserve
+subpixel tracking on moving shots and the existing safety checks for stacks.

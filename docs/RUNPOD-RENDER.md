@@ -97,3 +97,32 @@ Do not promote without measuring full-job costs and checking the provider bill.
 Disable both flags and drain to return to local rendering and RunPod WhisperX.
 Remove the pilot overlay only if restoring the prior Jarvis rendering overlay
 within the authorized pilot period. Never extend the controller deadline.
+
+## Static crop experiment
+
+Set `FRAMING_STATIC_CROP_FAST_PATH=1` on an isolated render process to try
+the FFmpeg graph for fixed portrait crops and full-frame blur sections.
+Leave it unset for the reference run. Keep the same normalized input, plan,
+encoder, caption file, opening effect and thread count for both runs. Check
+`render_video` for the `ffmpeg_static_crop` marker. A moving or unsupported
+plan should retain the original framing path. Pure blur clips already have
+their own optimization.
+
+The graph uses CPU filters with the configured encoder. Compare portrait
+detail, background shading, face margins and caption placement against the
+reference, especially near cuts. Check decoded frame counts and audio and
+video timestamps at fractional frame rates. Keep this disabled until visual
+review and an isolated RunPod benchmark pass. To roll back, unset only the
+experiment flag and replace the test worker. Preserve premium GPU routing.
+
+For moving shots, benchmark `JL_OPENCV_THREADS=2` and `4` separately in the
+renderer container. Record CPU quota, throttling and simultaneous jobs before
+choosing a setting. This variable controls OpenCV, independently of the
+number of serverless workers. A local timing improvement does not establish
+an improvement on a shared RunPod host.
+
+The renderer returns `framing_qa.render_metrics` with the final framing
+encoder, path, and elapsed milliseconds for normalization, tracking,
+composition and audit. Azure logs these fields when unpacking the response.
+These stages are contained in `render_ms` and exclude queue and transport.
+Older render images can omit the metrics.

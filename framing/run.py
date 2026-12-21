@@ -10,6 +10,7 @@ import argparse
 import bisect
 import hashlib
 import json
+from time import monotonic
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -99,7 +100,10 @@ def run_pipeline(
     workdir.mkdir(parents=True, exist_ok=True)
 
     # ── Stage 1: Normalize
+    stage_ms = {}
+    started = monotonic()
     norm_result = normalize_media(clip_path, workdir, config)
+    stage_ms["normalize"] = round((monotonic() - started) * 1000)
     norm_video = norm_result["normalized_video_path"]
     audio_path = norm_result["audio_wav_path"]
     fps = norm_result["fps"]
@@ -118,12 +122,30 @@ def run_pipeline(
             json.dump(words_rebased, f, indent=2)
 
     # ── Stage 2: Shot Detection
+    shots_started = monotonic()
     shots_res = detect_shots(norm_video, workdir, config)
+    stage_ms["shots"] = round((monotonic() - shots_started) * 1000)
     shots = shots_res if isinstance(shots_res, list) else shots_res.get("shots", [])
+    # Plan frames previously carried shot_id=None whenever no edit segment
+    # covered them, so tracking drift looked like movement inside one shot and
+    # static-span grouping could never fire. Keep the detected shot id.
+    _shot_ranges = sorted(
+        (int(s.get("start_frame", 0)), int(s.get("end_frame", 0)), s.get("shot_id"))
+        for s in shots
+        if isinstance(s, dict)
+    )
+
+    def _shot_id_at(frame_idx: int):
+        for start, end, shot_id in _shot_ranges:
+            if start <= frame_idx < end:
+                return shot_id
+        return None
 
     # ── Stage 3: Face Detection & Tracking
     samples = LayoutSamples(shots, total_frames, fps)
+    started = monotonic()
     faces_res = detect_and_track_faces(norm_video, shots, workdir, config, samples)
+    stage_ms["tracking"] = round((monotonic() - started) * 1000)
     tracks = faces_res if isinstance(faces_res, list) else faces_res.get("tracks", [])
 
     if drop_secondary_track:
@@ -327,7 +349,7 @@ def run_pipeline(
                     contains_margin = zoom_margin_ok
             plan_frames.append({
                 "frame_idx": f_idx,
-                "shot_id": seg.shot_id if seg else None,
+                "shot_id": seg.shot_id if seg else _shot_id_at(f_idx),
                 "t": round(t, 6),
                 "state": "SINGLE",
                 "layout_type": "single_face",
@@ -393,7 +415,7 @@ def run_pipeline(
             faces_out.extend(scene_faces)
             plan_frames.append({
                 "frame_idx": f_idx,
-                "shot_id": seg.shot_id if seg else None,
+                "shot_id": seg.shot_id if seg else _shot_id_at(f_idx),
                 "t": round(t, 6),
                 "state": "STACK",
                 "layout_type": layout_type,
@@ -422,7 +444,7 @@ def run_pipeline(
             crop = [_cx, _cy, _cx + _cw, _cy + _ch]
             plan_frames.append({
                 "frame_idx": f_idx,
-                "shot_id": seg.shot_id if seg else None,
+                "shot_id": seg.shot_id if seg else _shot_id_at(f_idx),
                 "t": round(t, 6),
                 "state": "CONTEXT_STACK",
                 "layout_type": "facecam_stack",
@@ -455,7 +477,7 @@ def run_pipeline(
                 )
             plan_frames.append({
                 "frame_idx": f_idx,
-                "shot_id": seg.shot_id if seg else None,
+                "shot_id": seg.shot_id if seg else _shot_id_at(f_idx),
                 "t": round(t, 6),
                 "state": "FIT_BLUR",
                 "layout_type": "blur_fit",
@@ -545,6 +567,7 @@ def run_pipeline(
     has_context_stack = any(f.get("state") == "CONTEXT_STACK" or f.get("scene_height") for f in plan_frames)
     effective_layout_mode = "context" if has_context_stack else "portrait"
 
+    started = monotonic()
     render_result = render_video(
         norm_video_path=norm_video,
         plan_frames=plan_frames,
@@ -554,6 +577,7 @@ def run_pipeline(
         subtitle_path=render_subtitles,
     )
 
+    stage_ms["composition"] = round((monotonic() - started) * 1000)
     # Persist any render-time stack collapses alongside the QA report.
     with open(plan_json_path, "r", encoding="utf-8") as f:
         rendered_plan = json.load(f)
@@ -576,8 +600,16 @@ def run_pipeline(
         config=config,
     )
 
+    started = monotonic()
     audit = audit_output(output_path, plan_frames, fps, config, caption_layout,
                          context_scene_panel_height(src_w, src_h, output_w, output_h))
+    stage_ms["audit"] = round((monotonic() - started) * 1000)
+    qa_artifact["render_metrics"] = {
+        "stage_ms": stage_ms,
+        "path": render_result.get("fast_path", "opencv"),
+        "encoder": render_result.get("encoder", "unknown"),
+        "software_retry": bool(render_result.get("software_retry", False)),
+    }
     qa_artifact["output_audit"] = audit
     qa_artifact["shot_repairs"] = shot_repairs(plan_frames, audit)
     if audit.get("persistent_duplicate"):

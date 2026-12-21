@@ -620,3 +620,18 @@ def test_loq_skips_return_upload_or_retries_inline(tmp_path, monkeypatch, miss):
     result = gpu._transfer(source, {}, 2, "video", "task", ssh_host="loq")
     assert result["clip_id"] == "safe"
     assert requests == ([b"", b"original segment"] if miss else [b""])
+
+
+def test_unpack_logs_only_known_render_metrics(tmp_path, monkeypatch, caplog):
+    import io
+    from backend.utils import config
+    monkeypatch.setattr(config, "OUTPUTS_DIR", tmp_path)
+    metrics = {"stage_ms": {"composition": 125, "tracking": "private", "unlisted": 123},
+               "encoder": "h264_nvenc", "path": "ffmpeg_static_crop"}
+    result = {"clip_id": "sample", "framing_qa": {"render_metrics": metrics}}
+    header = dict(result=result, video=5, thumb=0, render_ms=160, captions={})
+    with caplog.at_level("INFO", logger=gpu.__name__):
+        gpu.unpack(io.BytesIO(json.dumps(header).encode() + b"\nmovie"), {}, "task", 1, "RunPod")
+    assert "path=ffmpeg_static_crop encoder=h264_nvenc" in caplog.text
+    assert "'composition': 125" in caplog.text
+    assert "private" not in caplog.text and "unlisted" not in caplog.text

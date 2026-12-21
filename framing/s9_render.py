@@ -6,6 +6,8 @@ renders SINGLE, STACK (1080x960 x 2), or FIT_BLUR, and pipes BGR to ffmpeg (spec
 from __future__ import annotations
 
 from functools import lru_cache
+from fractions import Fraction
+import math
 import time
 import logging
 import os
@@ -19,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from .config import get_binary_paths
 from .debug_overlay import draw_debug_overlay
 from .inset_detector import horizontal_overlap_ratio
+from .static_spans import plan_spans as _plan_static_spans
 
 
 _BEST_H264_ENCODER = None
@@ -307,6 +310,10 @@ class _EncoderFailure(RuntimeError):
     pass
 
 
+class _FastPathError(RuntimeError):
+    """A static/fit-blur FFmpeg graph fault. Never changes encoder selection."""
+
+
 def render_grid(frame, plan, width, height, config):
     from .grid import panel_rects
 
@@ -422,9 +429,25 @@ def _render_fit_blur_ffmpeg_fast(
 
     fb_cfg = config.get("fallback") or {}
     blur_sigma = max(1.5, float(fb_cfg.get("blur_sigma", 30)) / 4.0)
-    darken_alpha = float(fb_cfg.get("bg_darken_alpha", 0.56))
+    darken_alpha = max(0.0, min(1.0, float(fb_cfg.get("bg_darken_alpha", 0.56))))
     # Map darken_alpha (0.56) into FFmpeg eq brightness/contrast approximation
-    eq_brightness = round(max(-0.35, min(0.0, (darken_alpha - 1.0) * 0.40)), 3)
+    # OpenCV darkens multiplicatively then adds a radial vignette; additive
+    # eq crushed shadows and read ~31% darker than the reference.
+    darken_factor = 1.0  # OpenCV's mask is already carried by blur+overlay
+    vignette_strength = max(0.0, min(1.0, float(fb_cfg.get("bg_vignette_strength", 0.35))))
+    # Calibrated on a 44 s clip against the OpenCV mask: at strength 0.35 a
+    # 0.83 rad angle lands within ~5% of the reference backdrop luma (0.60
+    # over-brightens +60%, 1.10 crushes to -59%). Stronger strength => smaller
+    # angle (FFmpeg's vignette darkens more as the angle shrinks).
+    override_angle = fb_cfg.get("vignette_angle_override")
+    vignette_angle = (
+        f"{float(override_angle):.6f}" if override_angle is not None
+        else f"{max(0.30, min(1.20, 0.83 * (0.35 / max(0.05, vignette_strength)))):.6f}"
+    )
+    if float(vignette_angle) <= 0.0:
+        vignette_filter = ""  # explicit no-vignette baseline
+    else:
+        vignette_filter = f"vignette=angle={vignette_angle},"
     small_w = max(64, (target_w // 4) & ~1)
     small_h = max(64, (target_h // 4) & ~1)
 
@@ -440,7 +463,7 @@ def _render_fit_blur_ffmpeg_fast(
         f"[0:v]split=2[bg_in][fg_in];"
         f"[bg_in]scale={small_w}:{small_h}:force_original_aspect_ratio=increase,"
         f"crop={small_w}:{small_h},gblur=sigma={blur_sigma:.2f},"
-        f"eq=brightness={eq_brightness}:contrast=0.92,vignette=PI/3.5,"
+        f"colorchannelmixer=rr={darken_factor}:gg={darken_factor}:bb={darken_factor},{vignette_filter}"
         f"scale={target_w}:{target_h}:flags=bilinear[bg];"
         f"[fg_in]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease:flags=area[fg];"
         f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1{tail_chain}[vout]"
@@ -455,6 +478,7 @@ def _render_fit_blur_ffmpeg_fast(
         "-hide_banner", "-loglevel", "error",
         "-i", str(norm_video_path),
         "-filter_complex", filter_complex,
+        "-filter_complex_threads", _ffmpeg_thread_budget(),
         "-map", "[vout]",
         "-map", "0:a?",
         *encoder_args,
@@ -477,6 +501,325 @@ def _render_fit_blur_ffmpeg_fast(
         "total_source_frames": total_frames,
         "render_time_s": render_time_s,
         "fast_path": "ffmpeg_fit_blur",
+        "encoder": encoder_args[1],
+        "software_retry": bool(force_software),
+    }
+
+
+def _ffmpeg_thread_budget() -> str:
+    """Share the existing rendering CPU budget; 0 leaves FFmpeg's default."""
+    for name in ("JL_OPENCV_THREADS", "FRAMING_THREADS"):
+        raw = (os.getenv(name) or "").strip()
+        if raw.isdigit() and int(raw) > 0:
+            return raw
+    return "0"
+
+
+def _rational_fps_arg(fps_arg: str, fps: float) -> str:
+    """Return an exact rational frame rate for the static-crop FFmpeg graph."""
+    raw = str(fps_arg or "").strip()
+    if "/" in raw:
+        try:
+            num_s, den_s = raw.split("/", 1)
+            if float(num_s) > 0 and float(den_s) > 0:
+                return raw
+        except Exception:
+            pass
+    try:
+        value = float(raw)
+    except Exception:
+        value = float(fps)
+    if not (value > 0):
+        value = 30.0
+    frac = Fraction(value).limit_denominator(1001)
+    return f"{frac.numerator}/{frac.denominator}"
+
+
+def _bounded_duration_arg(total_frames: int, fps_arg: str) -> Optional[str]:
+    """Upper-bound audio padding at the exact video duration (rounded up to 1 µs)."""
+    try:
+        if "/" in fps_arg:
+            num_s, den_s = fps_arg.split("/", 1)
+            rate = Fraction(num_s) / Fraction(den_s)
+        else:
+            rate = Fraction(str(fps_arg))
+        if rate <= 0:
+            return None
+        micros = math.ceil(Fraction(total_frames, 1) / rate * 1_000_000)
+        return f"{micros / 1_000_000:.6f}"
+    except Exception:
+        return None
+
+
+def _static_crop_fast_path_spans(
+    norm_video_path: Path,
+    plan_frames: List[Dict[str, Any]],
+    config: Dict[str, Any],
+    *,
+    debug_overlay: bool,
+    progress_cb: Optional[Callable[[float], None]],
+    total_frames: int,
+    target_w: int,
+    target_h: int,
+    src_w: int,
+    src_h: int,
+) -> Optional[List[Dict[str, Any]]]:
+    """Return validated static spans when the opt-in fast path may run."""
+    if (os.getenv("FRAMING_STATIC_CROP_FAST_PATH") or "").strip() != "1":
+        return None
+    fb_cfg = config.get("fallback") or {}
+    if not bool(fb_cfg.get("ffmpeg_fast_path", True)):
+        return None
+    if str(fb_cfg.get("style", "blur_fit")).lower() != "blur_fit":
+        return None
+    if debug_overlay or progress_cb is not None:
+        return None
+    if not norm_video_path.is_file() or target_w < 64 or target_h < 64:
+        return None
+    if not plan_frames or total_frames <= 0 or total_frames != len(plan_frames):
+        return None
+    spans = _plan_static_spans(plan_frames, src_w, src_h)
+    if spans is None and (os.getenv("FRAMING_STATIC_CROP_DECLINE_REASON") or "0") == "1":
+        logging.getLogger(__name__).info(
+            "Static-crop fast path declined: plan is not all-static "
+            "(frames=%d, src=%dx%d)", len(plan_frames or []), src_w, src_h,
+        )
+    return spans
+
+
+def _can_use_static_crop_ffmpeg_fast_path(
+    norm_video_path: Path,
+    plan_frames: List[Dict[str, Any]],
+    config: Dict[str, Any],
+    *,
+    debug_overlay: bool,
+    progress_cb: Optional[Callable[[float], None]],
+    total_frames: int,
+    target_w: int,
+    target_h: int,
+    src_w: int,
+    src_h: int,
+) -> bool:
+    return bool(_static_crop_fast_path_spans(
+        norm_video_path, plan_frames, config,
+        debug_overlay=debug_overlay, progress_cb=progress_cb,
+        total_frames=total_frames, target_w=target_w, target_h=target_h,
+        src_w=src_w, src_h=src_h,
+    ))
+
+
+def _build_static_crop_filter_complex(
+    spans: List[Dict[str, Any]],
+    config: Dict[str, Any],
+    *,
+    target_w: int,
+    target_h: int,
+    fps_arg: str,
+    subtitle_path: Optional[str | Path],
+) -> str:
+    """Build one bounded FFmpeg graph: trim/crop spans -> concat -> global tail."""
+    from .impact import opening_filters
+
+    fb_cfg = config.get("fallback") or {}
+    blur_sigma = max(1.5, float(fb_cfg.get("blur_sigma", 30)) / 4.0)
+    darken_alpha = max(0.0, min(1.0, float(fb_cfg.get("bg_darken_alpha", 0.56))))
+    # OpenCV darkens multiplicatively then adds a radial vignette; additive
+    # eq crushed shadows and read ~31% darker than the reference.
+    darken_factor = 1.0  # OpenCV's mask is already carried by blur+overlay
+    vignette_strength = max(0.0, min(1.0, float(fb_cfg.get("bg_vignette_strength", 0.35))))
+    # Calibrated on a 44 s clip against the OpenCV mask: at strength 0.35 a
+    # 0.83 rad angle lands within ~5% of the reference backdrop luma (0.60
+    # over-brightens +60%, 1.10 crushes to -59%). Stronger strength => smaller
+    # angle (FFmpeg's vignette darkens more as the angle shrinks).
+    override_angle = fb_cfg.get("vignette_angle_override")
+    vignette_angle = (
+        f"{float(override_angle):.6f}" if override_angle is not None
+        else f"{max(0.30, min(1.20, 0.83 * (0.35 / max(0.05, vignette_strength)))):.6f}"
+    )
+    if float(vignette_angle) <= 0.0:
+        vignette_filter = ""  # explicit no-vignette baseline
+    else:
+        vignette_filter = f"vignette=angle={vignette_angle},"
+    small_w = max(64, (target_w // 4) & ~1)
+    small_h = max(64, (target_h // 4) & ~1)
+
+    span_count = len(spans)
+    parts: List[str] = []
+    if span_count == 1:
+        only = spans[0]
+        parts.append(
+            f"[0:v]trim=start_frame={only['start_frame']}:end_frame={only['end_frame']},"
+            f"setpts=PTS-STARTPTS[s0]"
+        )
+    else:
+        split_labels = "".join(f"[s{i}]" for i in range(span_count))
+        parts.append(f"[0:v]split={span_count}{split_labels}")
+        for i, span in enumerate(spans):
+            parts.append(
+                f"[s{i}]trim=start_frame={span['start_frame']}:end_frame={span['end_frame']},"
+                f"setpts=PTS-STARTPTS[t{i}]"
+            )
+
+    for i, span in enumerate(spans):
+        source_label = f"t{i}" if span_count > 1 else "s0"
+        if span["state"] == "SINGLE":
+            x1 = int(span["x1"])
+            y1 = int(span["y1"])
+            w = int(span["w"])
+            h = int(span["h"])
+            # Approximate the portrait enhancement path with conservative
+            # luminance-only sharpening; keep the geometry exact.
+            parts.append(
+                f"[{source_label}]crop={w}:{h}:{x1}:{y1},"
+                f"scale={target_w}:{target_h}:flags=lanczos,"
+                f"unsharp=5:5:0.4:5:5:0.0,setsar=1[v{i}]"
+            )
+        else:
+            parts.append(
+                f"[{source_label}]split=2[bg{i}_in][fg{i}_in];"
+                f"[bg{i}_in]scale={small_w}:{small_h}:force_original_aspect_ratio=increase,"
+                f"crop={small_w}:{small_h},gblur=sigma={blur_sigma:.2f},"
+                f"colorchannelmixer=rr={darken_factor}:gg={darken_factor}:bb={darken_factor},{vignette_filter}"
+                f"scale={target_w}:{target_h}:flags=bilinear[bg{i}];"
+                f"[fg{i}_in]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease:flags=area[fg{i}];"
+                f"[bg{i}][fg{i}]overlay=(W-w)/2:(H-h)/2,setsar=1[v{i}]"
+            )
+
+    concat_inputs = "".join(f"[v{i}]" for i in range(span_count))
+    parts.append(f"{concat_inputs}concat=n={span_count}:v=1:a=0[vcat]")
+
+    post_filters = opening_filters(config.get("render", {}).get("opening_impact", True))
+    if subtitle_path and Path(subtitle_path).exists() and Path(subtitle_path).stat().st_size > 50:
+        escaped_sub = str(Path(subtitle_path).as_posix()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        font_dir = Path(__file__).resolve().parents[1] / "backend" / "assets" / "fonts"
+        escaped_fonts = str(font_dir.as_posix()).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+        post_filters.append(f"ass='{escaped_sub}':fontsdir='{escaped_fonts}'")
+
+    tail_filters = ["setsar=1", *post_filters]
+    parts.append(f"[vcat]{','.join(tail_filters)}[vout]")
+    return ";".join(parts)
+
+
+def _probe_video_frame_count(path: Path, ffprobe_bin: str) -> Optional[int]:
+    try:
+        res = subprocess.run(
+            [
+                ffprobe_bin, "-v", "error", "-select_streams", "v:0",
+                "-count_frames", "-show_entries", "stream=nb_read_frames",
+                "-of", "default=nokey=1:noprint_wrappers=1", str(path),
+            ],
+            capture_output=True, text=True, timeout=120,
+        )
+        if res.returncode == 0:
+            for line in reversed((res.stdout or "").splitlines()):
+                token = line.strip()
+                if token.isdigit():
+                    return int(token)
+    except Exception:
+        pass
+    try:
+        cap = cv2.VideoCapture(str(path))
+        if cap.isOpened():
+            count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            cap.release()
+            if count > 0:
+                return count
+    except Exception:
+        pass
+    return None
+
+
+def _render_static_crop_ffmpeg_fast(
+    norm_video_path: Path,
+    output_path: Path,
+    config: Dict[str, Any],
+    *,
+    spans: List[Dict[str, Any]],
+    ffmpeg_bin: str,
+    ffprobe_bin: str,
+    target_w: int,
+    target_h: int,
+    total_frames: int,
+    crf: int,
+    preset: str,
+    subtitle_path: Optional[str | Path],
+    force_software: bool,
+    fps_arg: str,
+) -> Dict[str, Any]:
+    """Render static SINGLE/FIT_BLUR spans in one bounded FFmpeg graph."""
+    filter_complex = _build_static_crop_filter_complex(
+        spans, config,
+        target_w=target_w, target_h=target_h,
+        fps_arg=fps_arg, subtitle_path=subtitle_path,
+    )
+    encoder_args = (
+        ["-c:v", "libx264", "-crf", str(crf), "-preset", preset, "-pix_fmt", "yuv420p"]
+        if force_software else _get_h264_encoder_args(ffmpeg_bin, crf=crf, preset=preset)
+    )
+    # Write to a sibling temp file and atomically replace only after the frame
+    # count is validated, so a failed graph never leaves a partial output.
+    temp_output = output_path.with_name(
+        f".{output_path.stem}.static_tmp{output_path.suffix or '.mp4'}"
+    )
+    try:
+        temp_output.unlink(missing_ok=True)
+    except OSError:
+        pass
+    ffmpeg_cmd = [
+        ffmpeg_bin, "-y",
+        "-hide_banner", "-loglevel", "error",
+        "-i", str(norm_video_path),
+        "-filter_complex", filter_complex,
+        "-filter_complex_threads", _ffmpeg_thread_budget(),
+        "-map", "[vout]",
+        "-map", "0:a?",
+        *encoder_args,
+        "-c:a", "aac",
+        "-b:a", "160k",
+        "-r", fps_arg,
+    ]
+    duration_arg = _bounded_duration_arg(total_frames, fps_arg)
+    if duration_arg:
+        # Preserve the original audio timeline from t=0 but bound silence
+        # padding to the exact video duration (avoids unbounded apad).
+        ffmpeg_cmd.extend(["-af", f"apad,atrim=end={duration_arg}"])
+    else:
+        ffmpeg_cmd.extend(["-af", "apad"])
+    ffmpeg_cmd.extend([
+        "-movflags", "+faststart",
+        str(temp_output),
+    ])
+    t0 = time.time()
+    try:
+        res = subprocess.run(ffmpeg_cmd, capture_output=True, text=True, timeout=600)
+        if res.returncode != 0:
+            raise _FastPathError(
+                f"FFmpeg static-crop fast path failed (rc={res.returncode}): {(res.stderr or '')[-1000:]}"
+            )
+        actual_frames = _probe_video_frame_count(temp_output, ffprobe_bin)
+        # An unmeasurable count must not fail a render that the OpenCV path
+        # would finish; only a measured mismatch is fatal.
+        if actual_frames is not None and actual_frames != total_frames:
+            raise _FastPathError(
+                f"FFmpeg static-crop fast path frame count mismatch: "
+                f"expected {total_frames}, got {actual_frames}"
+            )
+        os.replace(temp_output, output_path)
+    except Exception:
+        try:
+            temp_output.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    render_time_s = time.time() - t0
+    return {
+        "output_path": str(output_path),
+        "frames_rendered": actual_frames if actual_frames is not None else total_frames,
+        "total_source_frames": total_frames,
+        "render_time_s": render_time_s,
+        "fast_path": "ffmpeg_static_crop",
+        "encoder": encoder_args[1],
+        "software_retry": bool(force_software),
     }
 
 
@@ -556,6 +899,53 @@ def _render_video_attempt(
                 fps_arg = str(norm_meta["fps_str"])
         except Exception:
             pass
+
+    try:
+        static_spans = _static_crop_fast_path_spans(
+            norm_video_path,
+            plan_frames,
+            config,
+            debug_overlay=debug_overlay,
+            progress_cb=progress_cb,
+            total_frames=total_frames,
+            target_w=target_w,
+            target_h=target_h,
+            src_w=src_w,
+            src_h=src_h,
+        )
+    except Exception as exc:  # malformed plans must not escape validation
+        logging.getLogger(__name__).warning(
+            "Static-crop plan validation failed (%s); using the OpenCV renderer",
+            type(exc).__name__,
+        )
+        static_spans = None
+    if static_spans:
+        cap.release()
+        try:
+            return _render_static_crop_ffmpeg_fast(
+                norm_video_path,
+                output_path,
+                config,
+                spans=static_spans,
+                ffmpeg_bin=bins["ffmpeg"],
+                ffprobe_bin=bins.get("ffprobe") or "ffprobe",
+                target_w=target_w,
+                target_h=target_h,
+                total_frames=total_frames,
+                crf=crf,
+                preset=preset,
+                subtitle_path=subtitle_path,
+                force_software=force_software,
+                fps_arg=_rational_fps_arg(fps_arg, fps),
+            )
+        except Exception as exc:  # never lose a clip to an optional fast path
+            if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                raise
+            logging.getLogger(__name__).warning(
+                "Static-crop fast path failed (%s): %s; using the OpenCV renderer",
+                type(exc).__name__, str(exc)[:300],
+            )
+            cap = cv2.VideoCapture(str(norm_video_path))
 
     # Spawn FFmpeg receiver process reading rawvideo from stdin pipe
     ffmpeg_cmd = [
@@ -863,4 +1253,6 @@ def _render_video_attempt(
         "frames_rendered": frame_idx,
         "total_source_frames": total_frames,
         "render_time_s": render_time_s,
+        "encoder": encoder_args[1],
+        "software_retry": bool(force_software),
     }

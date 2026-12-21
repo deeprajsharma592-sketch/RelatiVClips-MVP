@@ -228,6 +228,20 @@ def unpack(response, clip, task_id, clip_index, provider):
     if "render_ms" in header:
         log.info("%s task=%s clip=%s render_ms=%s", provider, task_id, clip_index, header["render_ms"])
     out = header["result"]
+    qa = out.get("framing_qa")
+    metrics = qa.get("render_metrics") if isinstance(qa, dict) else None
+    if isinstance(metrics, dict):
+        timings = metrics.get("stage_ms")
+        if isinstance(timings, dict):
+            stages = {k: timings[k] for k in ("normalize", "tracking", "composition", "audit")
+                      if type(timings.get(k)) is int}
+            path_name = metrics.get("path")
+            encoder = metrics.get("encoder")
+            log.info("%s task=%s clip=%s path=%s encoder=%s stage_ms=%s",
+                     provider, task_id, clip_index,
+                     path_name if path_name in ("opencv", "ffmpeg_fit_blur", "ffmpeg_static_crop") else "unknown",
+                     encoder if encoder in ("h264_nvenc", "libx264", "h264_videotoolbox") else "unknown",
+                     stages)
     ident = out["clip_id"]
     if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
         raise ValueError("Invalid clip identifier")
