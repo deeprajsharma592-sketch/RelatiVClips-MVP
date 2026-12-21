@@ -17,6 +17,16 @@ export type BlogPost = {
 const team = { name: "RelatiV team", handle: "@relativclips" };
 
 export const posts: BlogPost[] = [
+  {
+    slug: "relativ-tech-stack-gpu-rendering",
+    date: "2026-12-21",
+    readTime: "6 min",
+    tag: "Engineering",
+    title: "From transcript to GPU render: the stack behind a RelatiV Short",
+    dek: "FastAPI, Postgres, Cloudflare R2, WhisperX and a JarvisLabs L4. How a clip moves through RelatiV, and where the time actually goes.",
+    cover: "/blog/tech-stack-gpu.webp",
+    author: team,
+  },
   ...comparisonPosts,
   {
     slug: "relativ-2-0-launch",
@@ -76,6 +86,43 @@ export const posts: BlogPost[] = [
 export const postBodies: Record<string, React.ReactNode> = {
   ...comparisonBodies,
   ...personalizationBodies,
+  "relativ-tech-stack-gpu-rendering": (
+    <>
+      <p>Every RelatiV clip goes through the same five stages: fetch the source, turn speech into timed words, choose a moment, render it vertically, and deliver the file. The interesting part is where those stages run and what happens when one of them fails.</p>
+      <p>This is the production stack as of December 2026, including the cloud GPU path we use for premium YouTube renders.</p>
+
+      <h2>The shape of the system</h2>
+      <p>The browser app is Next.js 16 (App Router, React 19, TypeScript, Tailwind) on Vercel. It talks to a FastAPI service on Python 3.12 through a same-origin proxy. Supabase handles sign-in, Postgres stores jobs, clips, credits and the publishing calendar, and Cloudflare R2 stores source media, rendered MP4s and thumbnails. Downloads use short-lived signed tickets, not public bucket URLs.</p>
+      <p>Long work never runs inside the request. A job is admitted to Postgres with a credit reservation, claimed by a worker with a lease, and updated as it moves. If a worker dies, the lease expires and the job is recovered or refunded. That queue is deliberately boring: it has to survive deploys, GPU restarts and YouTube being YouTube.</p>
+
+      <h2>Fetching the source</h2>
+      <p>YouTube ingestion runs through yt-agent on a residential host, not from the datacenter. It verifies one full source per video, caches it, and slices sections with FFmpeg. The cache is shared across jobs, so a second clip from the same video does not hit YouTube again.</p>
+      <p>For a trimmed project we now try a range-native fetch first: yt-dlp&apos;s <code>download_ranges</code> with forced keyframes asks YouTube for only the selected window. A 10-second window comes back as roughly 120 KB instead of a multi-gigabyte source. If that range request is challenged, the worker falls back to the full source. A warm full source always wins over a new range download, and direct media downloads stay disabled in the production bridge; yt-agent is the only path.</p>
+      <p>This is also where most failures come from. YouTube occasionally answers with &ldquo;sign in to confirm you&rsquo;re not a bot&rdquo;, and no amount of retrying fixes that. We classify it as a non-retryable source error, release the reservation, and tell the creator to upload the original file instead of looping.</p>
+
+      <h2>Turning speech into time</h2>
+      <p>If the source has usable captions, we use them; that avoids downloading audio at all. Otherwise the audio goes to WhisperX Large-v3 on RunPod for aligned word timestamps and speaker labels, with a local faster-whisper fallback. Word timing is not a nice-to-have: every caption highlight, every cut boundary and every &ldquo;keep the setup, drop the tangent&rdquo; decision depends on knowing when a word was said.</p>
+      <p>The transcript is the contract between selection and rendering. It stays in absolute source time, even when only a window was transcribed, so a clip that starts at 12:04 is still 12:04 everywhere downstream.</p>
+
+      <h2>Choosing the moment</h2>
+      <p>Selection is transcript-first. The pipeline scouts candidate moments, builds narrative units, and asks a language model to pick self-contained stories, with the creator&rsquo;s taste profile as a constraint: niche, hook style, intended audience and topics to avoid. Deterministic checks run around the model: duration bounds, overlap, sentence boundaries and a reserve list.</p>
+      <p>If a chosen clip fails to render, the renderer can replace it with the next checked reserve instead of returning one clip when two were requested. The prompt is allowed to return fewer stories when the source does not contain them; we would rather return one honest clip than two padded ones.</p>
+
+      <h2>The render path</h2>
+      <p>Rendering is where the GPU matters. A clip is not just a trim: the framing engine tracks faces with YuNet, chooses a layout (single speaker, stacked speakers, screen share), keeps captions inside safe areas, and burns them in. FFmpeg handles the encode; HyperFrames edit documents handle the polished, motion-graphics cuts.</p>
+      <p>For eligible premium YouTube clips, the encode runs on a dedicated JarvisLabs L4. The API streams the segment over an authenticated SSH transport, one isolated renderer process per clip, with a small number of concurrent slots. The renderer returns the MP4 and thumbnail; the worker validates the result, runs the integrity and critic pass, and publishes to R2. Each clip reports <code>render_ms</code>, so transport time is measured separately from GPU time.</p>
+      <p>We also have an opt-in RunPod serverless transport for a small cohort. It stages input and output through signed R2 URLs, runs one clip per job, and keeps the render endpoint separate from WhisperX. Both transports fall back to the local CPU path when a GPU is unavailable; that is slower, but a job should not fail because a GPU is paused.</p>
+      <p>The critic is part of the render, not an afterthought. A deterministic decode probe catches damaged packets, frozen frames and black gaps; a second pass can re-render a clip before it reaches the Vault. Soft warnings, such as a face close to the top edge, are kept after a retry rather than blocking a playable clip.</p>
+
+      <h2>Delivery, credits and the parts that fail</h2>
+      <p>Finished media goes to R2 and is served through signed tickets. Credits are reserved at admission and settled against delivered clips: if a job returns one clip when two were requested, the unused clip is refunded automatically. Publishing is separate from rendering: a YouTube upload still needs a preview and a per-clip confirmation before anything is posted.</p>
+      <p>We measure the pipeline in three places: time to the first playable clip, per-clip render time, and source plus transcription time. The first number is the one creators feel, and it is dominated by source size and queueing, not by the encode. That is why range-scoped fetches and a warm source cache matter more than a faster encoder for long videos.</p>
+      <p>What still breaks: YouTube challenges on some sources, GPU capacity and cold resumes, and the occasional clip that fails the integrity pass. We would rather show a clear failure and refund than publish a damaged clip.</p>
+
+      <h2>What we are working on next</h2>
+      <p>Window-scoped audio and video fetches for every trimmed project, a per-task canary for GPU transports, and a cleaner separation between &ldquo;source unavailable&rdquo; and &ldquo;render failed&rdquo; in the UI. If you want to see the pipeline on your own footage, <Link href="/dashboard">start a project in Studio</Link>. If a cut looks wrong, send the timestamp; that is still the fastest way to improve it.</p>
+    </>
+  ),
   "relativ-2-0-launch": (
     <>
       <p>Today we’re opening RelatiV 2.0 to creators. Paste a YouTube link or upload a video you have permission to use. Ask for two clips and you can start reviewing the first one as soon as it’s ready.</p>

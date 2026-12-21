@@ -19,6 +19,7 @@
 
 ## Editorial guides
 - [RelatiV 2.0 Open Beta](https://www.relativclips.com/blog/relativ-2-0-launch) covers progressive clip previews, measured processing times and current limitations.
+- [RelatiV tech stack and GPU rendering](https://www.relativclips.com/blog/relativ-tech-stack-gpu-rendering): FastAPI, Postgres, Cloudflare R2, WhisperX and the JarvisLabs L4 render path behind a Short.
 - [RelatiV clipping blog](https://www.relativclips.com/blog): Editing walkthroughs, audience research and campaign guidance.
 - [Podcast to YouTube Shorts](https://www.relativclips.com/blog/podcast-to-youtube-shorts): A worked transcript edit and publishing checklist.
 - [Vertical framing and captions](https://www.relativclips.com/blog/vertical-video-framing-and-captions): Crop math and composition for 9:16.
