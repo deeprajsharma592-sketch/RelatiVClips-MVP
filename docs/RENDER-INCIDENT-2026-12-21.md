@@ -4,7 +4,7 @@
 **Job:** `d0d5c797-065d-4d43-8656-837cc8fef18c`
 **Source:** Tharun Speaks, `fnB0VncUwy0` (“7 BRUTAL Steps to Fix Your Life Before 2027”, 9:05)
 **Account:** `creator_go`, 20,400 credits after refund.
-**Status:** fixed forward; validation pending after GPU rollout.
+**Status:** fixed and verified in production on 21 December 2026.
 
 ## What the customer saw
 
