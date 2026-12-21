@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useImperativeHandle, type Ref } from "react";
+import { useEffect, useState, useRef, useImperativeHandle, type Ref } from "react";
 import {
   Upload,
   Link2,
@@ -40,6 +40,7 @@ function normalizeYouTubeUrl(value: string) {
 export interface StudioHeroHandle {
   fillSample: (url: string, configure?: boolean) => void;
   openConfig: () => void;
+  closeConfig: () => void;
 }
 
 interface StudioHeroProps {
@@ -88,10 +89,27 @@ export default function StudioHero({
   const selectedFile = useRef<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
+  const previewRequestRef = useRef(0);
+  const previewAbortRef = useRef<AbortController | null>(null);
   const normalized = normalizeYouTubeUrl(inputText);
+
+  const cancelPendingPreview = () => {
+    if (!previewAbortRef.current) return;
+    previewRequestRef.current += 1;
+    previewAbortRef.current.abort();
+    previewAbortRef.current = null;
+    setCheckingPreview(false);
+  };
+
+  useEffect(() => () => {
+    previewRequestRef.current += 1;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+  }, []);
 
   useImperativeHandle(ref, () => ({
     fillSample(url, configure = false) {
+      cancelPendingPreview();
       const source = configure && normalizeYouTubeUrl(url);
       setInputText(source || url);
       if (source && !isGenerating) {
@@ -105,9 +123,14 @@ export default function StudioHero({
     },
     openConfig() {
       if (isGenerating && !activeTaskId) return;
+      cancelPendingPreview();
       setError(null);
       setModalJob(isGenerating ? activeTaskId! : null);
       setIsConfigModalOpen(true);
+    },
+    closeConfig() {
+      cancelPendingPreview();
+      setIsConfigModalOpen(false);
     },
   }), [isGenerating, activeTaskId]);
 
@@ -140,14 +163,19 @@ export default function StudioHero({
       setIsConfigModalOpen(true);
       return;
     }
-    setCheckingPreview(true);
+    const requestId = previewRequestRef.current + 1;
+    previewRequestRef.current = requestId;
+    previewAbortRef.current?.abort();
     const controller = new AbortController();
+    previewAbortRef.current = controller;
+    setCheckingPreview(true);
     const timer = window.setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${ytId}`), {
         credentials: "include",
         signal: controller.signal,
       });
+      if (requestId !== previewRequestRef.current) return;
       if (response.status === 422) {
         setPrefetchedPreview(null);
         setError("Please paste a valid YouTube video link (e.g. youtube.com/watch?v=...)");
@@ -155,6 +183,7 @@ export default function StudioHero({
       }
       if (response.ok) {
         const data: SourcePreview = await response.json();
+        if (requestId !== previewRequestRef.current) return;
         if (Number.isSafeInteger(data.duration) && data.duration > 0) {
           setPrefetchedPreview({ url: normalized, preview: data });
           setModalJob(null);
@@ -168,12 +197,16 @@ export default function StudioHero({
       setModalJob(null);
       setIsConfigModalOpen(true);
     } catch {
+      if (requestId !== previewRequestRef.current) return;
       setPrefetchedPreview({ url: normalized, preview: null });
       setModalJob(null);
       setIsConfigModalOpen(true);
     } finally {
       window.clearTimeout(timer);
-      setCheckingPreview(false);
+      if (requestId === previewRequestRef.current) {
+        previewAbortRef.current = null;
+        setCheckingPreview(false);
+      }
     }
   };
 
@@ -191,6 +224,7 @@ export default function StudioHero({
       return;
     }
 
+    cancelPendingPreview();
     setError(null);
     setFrom("");
     setTo("");
@@ -319,11 +353,14 @@ export default function StudioHero({
                     const pasted = event.clipboardData.getData("text");
                     if (!pasted) return;
                     event.preventDefault();
-                    if (normalizeYouTubeUrl(pasted.trim())) onSourceSelected?.();
-                    setInputText(pasted.trim());
+                    const trimmed = pasted.trim();
+                    if (trimmed !== inputText) cancelPendingPreview();
+                    if (normalizeYouTubeUrl(trimmed)) onSourceSelected?.();
+                    setInputText(trimmed);
                     setError(null);
                   }}
                   onChange={(e) => {
+                    if (e.target.value !== inputText) cancelPendingPreview();
                     if (normalizeYouTubeUrl(e.target.value)) onSourceSelected?.();
                     setInputText(e.target.value);
                     if (error) setError(null);
@@ -397,6 +434,7 @@ export default function StudioHero({
             <button
               type="button"
               onClick={() => {
+                cancelPendingPreview();
                 setError(null);
                 setModalJob(isGenerating ? activeTaskId! : null);
                 setIsConfigModalOpen(true);
@@ -422,6 +460,7 @@ export default function StudioHero({
       <PreGenConfigModal
         key={isConfigModalOpen ? modalJob || inputText : "closed"}
         onRemove={() => {
+          cancelPendingPreview();
           setIsConfigModalOpen(false);
           if (!isGenerating) {
             setInputText("");

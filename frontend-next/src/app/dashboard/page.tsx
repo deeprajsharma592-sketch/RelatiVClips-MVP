@@ -905,9 +905,11 @@ function DashboardContent() {
               </button>
             </div>
           )}
-          {/* TAB 1: HOME STUDIO */}
-          {activeTab === "home" && (
-            <div className="mx-auto max-w-[1120px] space-y-6 sm:space-y-7">
+          {/* TAB 1: HOME STUDIO — stay mounted so URL input, preview checks, and uploads survive tab switches */}
+          <div
+            hidden={activeTab !== "home"}
+            className={activeTab === "home" ? "mx-auto max-w-[1120px] space-y-6 sm:space-y-7" : "hidden"}
+          >
               <h1 className={`${styles.headline} text-balance text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#141519]`}>Make a clip from any long video.</h1>
               {/* Studio Central Hero Intake Station */}
               <StudioHero
@@ -1078,8 +1080,7 @@ function DashboardContent() {
                   </div>
                 </section>
               )}
-            </div>
-          )}
+          </div>
 
           {activeTab === "projects" && (
             vaultProject ? (
@@ -1109,6 +1110,7 @@ function DashboardContent() {
                 onSelectProject={(projectId) => {
                   const chosen = folders.find((p) => p.id === projectId);
                   if (chosen && chosen.status === "processing" && chosen.taskId && (chosen.clips?.length || 0) === 0) {
+                    heroRef.current?.closeConfig();
                     setActiveTab("home");
                     router.replace(`/dashboard?taskId=${encodeURIComponent(chosen.taskId)}`);
                     return;
