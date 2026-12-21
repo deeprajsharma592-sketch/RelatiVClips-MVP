@@ -117,6 +117,7 @@ def test_cookie_opts_use_configured_jar(tmp_path, monkeypatch):
     opts["cookiefile"].truncate(0)
     assert jar.read_text() == "# Netscape HTTP Cookie File\n"
     assert opts["no_cookies"] is False
+    assert opts["nocheckcertificate"] is False
 
 
 def test_cookie_opts_ignore_missing_jar(monkeypatch):
@@ -161,3 +162,15 @@ def test_cookie_jar_status_fresh_and_stale(tmp_path, monkeypatch):
     os.utime(jar, (week_ago, week_ago))
     stale = yd.cookie_jar_status()
     assert stale["stale"] is True and stale["age_days"] > 7
+
+def test_ytagent_retry_values_work_with_python_api(monkeypatch):
+    from yt_dlp.utils import RetryManager
+    import time
+    pauses = []
+    monkeypatch.setattr(time, "sleep", pauses.append)
+    opts = {"retry_sleep_functions": {"http": "linear=5::30", "fragment": 2.0, "extractor": lambda n: n + 3}}
+    adapter._normalize_retry_delays(opts)
+    for delay in opts["retry_sleep_functions"].values():
+        RetryManager.report_retry(Exception("temporary failure"), 1, 2, sleep_func=delay,
+                                  info=lambda _: None, warn=lambda _: None)
+    assert pauses == [1.0, 2.0, 3.0]

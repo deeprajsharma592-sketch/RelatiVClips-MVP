@@ -581,6 +581,7 @@ def _apply_cookie_opts(opts: dict) -> dict:
             # yt-dlp saves cookies on close. Never rewrite the shared jar.
             opts["cookiefile"] = io.StringIO(contents)
             opts["no_cookies"] = False
+            opts["nocheckcertificate"] = False
             # Android VR, iOS and visionOS reject authenticated sessions.
             # Let yt-dlp select its compatible clients for this method.
             opts.get("extractor_args", {}).get("youtube", {}).pop("player_client", None)
@@ -612,12 +613,23 @@ def cookie_jar_status() -> dict:
     }
 
 
+def _normalize_retry_delays(opts: dict) -> None:
+    """yt-agent 0.3 passes CLI expressions to yt-dlp's numeric Python API."""
+    delays = opts.get("retry_sleep_functions")
+    if isinstance(delays, dict):
+        opts["retry_sleep_functions"] = {
+            kind: 1.0 if isinstance(delay, str) else delay for kind, delay in delays.items()
+        }
+
+
 def _install_ytagent_cookie_support() -> None:
     """Patch the bound default method, leaving the public JS-less and iOS methods intact."""
     try:
-        from ytagent.methods import ytdlp_default
+        from ytagent.methods import _ytdlp_base, ytdlp_default
     except ImportError:
         return
+    # All approved methods copy these defaults, including modules imported earlier.
+    _normalize_retry_delays(_ytdlp_base.BASE_OPTS)
     current = ytdlp_default.build_opts
     if getattr(current, "_relativ_cookies", False):
         return

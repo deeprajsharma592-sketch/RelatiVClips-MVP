@@ -16,10 +16,12 @@ policy around it.
 - Disabled methods: public Cobalt relays, Piped, Invidious, free SOCKS5
   proxies, GitHub Actions, audio-only salvage, and <=720p single-file salvage.
 - The default yt-agent method uses an in-memory copy of the LOQ cookie jar and
-  lets yt-dlp choose authenticated clients. JS-less and iOS methods stay public.
+  verifies TLS and lets yt-dlp choose authenticated clients. JS-less and iOS methods stay public.
   An explicit challenge stops bridge retries. A media 403 or a missing format
   takes precedence over a generic transcript probe failure. Check each method
   in the LOQ trace before diagnosing a sign-in problem.
+- yt-agent 0.3 CLI retry-delay strings become one-second numeric delays in
+  the Python adapter. Preserve native numeric and callable values.
 - For Azure CPU workers set `AZURE_CPU_SEGMENTS=1` in the Azure Compose
   environment and apply the RunPod overlay. This serializes clip pipelines
   within a job and requests a maximum 1920-pixel long edge for LOQ video
