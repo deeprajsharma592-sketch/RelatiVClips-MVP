@@ -228,3 +228,12 @@ Matching nominal and average rates allow rounding the partial first frame
 down at the source rate. Variable or unknown rates retain the usual seek.
 If a requested start precedes the first video timestamp, seek after input
 to keep leading audio. Test with `python -m pytest backend/tests/test_loq_slice_parallel.py`.
+
+## December 22 · Framing preflight, ONNX VAD, retry caches, and OpenCV throughput
+
+- **Silero VAD ONNX preference (`framing/s4_speech.py`):** Prefer `load_silero_vad(onnx=True)` before TorchScript/hub fallback so CPU torch images without `torch.jit.load` still use Silero cleanly while holding `_SILERO_LOCK`.
+- **Preflight framing QA (`framing/preflight.py`, `framing/run.py`, `backend/pipeline/critic.py`, `backend/pipeline/renderer.py`):** Sample representative frames and validate `generate_qa_report` + sampled geometry/blank/twin-panel checks before full `render_video()`. Disable sampling with `FRAMING_PREFLIGHT_QA=0` or disable fail-fast aborts with `FRAMING_PREFLIGHT_FAIL_FAST=0` (final retry attempts always encode a full MP4).
+- **Retry reuse (`framing/analysis_cache.py`, `backend/pipeline/render_reuse.py`):** Content-addressed per-workdir caches reuse normalization, shot boundaries, face tracks, speech attribution, verified pretrim segments, and synced/proofread captions across critic retries without changing outputs.
+- **Framing composition throughput (`framing/s9_render.py`):** `warp_crop_affine` uses subpixel `INTER_LINEAR` by default (`FRAMING_HIGH_QUALITY_CUBIC=1` restores `INTER_CUBIC`), portrait/detail band-pass contrast runs at half luminance resolution (`_apply_bandpass_contrast`), and `_render_video_attempt` overlaps decode prefetch (`decode_q`) and FFmpeg stdin writes (`write_q`) with frame transforms.
+- **Static-crop fast path in compose (`deploy/azure/docker-compose.yml`):** Azure CPU worker compose defaults `FRAMING_STATIC_CROP_FAST_PATH=1` while leaving code defaults unchanged for standalone unit tests (`test_static_spans.py`).
+- **Concurrent clip rendering (`backend/pipeline/renderer.py`, `backend/pipeline/orchestrator.py`):** `render_all_clips` and `_run_stage_8_render` honor `PIPELINE_CLIP_PARALLELISM` (capped 1..3) while CPU-constrained Azure jobs keep `PIPELINE_CLIP_PARALLELISM=1` via `worker._render_env`.

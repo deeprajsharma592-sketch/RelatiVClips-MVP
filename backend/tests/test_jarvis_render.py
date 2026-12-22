@@ -635,3 +635,31 @@ def test_unpack_logs_only_known_render_metrics(tmp_path, monkeypatch, caplog):
     assert "path=ffmpeg_static_crop encoder=h264_nvenc" in caplog.text
     assert "'composition': 125" in caplog.text
     assert "private" not in caplog.text and "unlisted" not in caplog.text
+
+
+def test_unpack_and_remote_forward_preflight_abort(tmp_path, monkeypatch):
+    import io
+    from backend.services import runpod_render
+    from backend.utils import config
+
+    monkeypatch.setattr(config, "OUTPUTS_DIR", tmp_path)
+    abort_result = {"clip_id": "c1", "preflight_aborted": True, "framing_qa": {"preflight_aborted": True}}
+    header = dict(result=abort_result, video=0, thumb=0, render_ms=42, captions={})
+    out = gpu.unpack(io.BytesIO(json.dumps(header).encode() + b"\n"), {}, "task", 1, "RunPod")
+    assert out["preflight_aborted"] is True
+    assert not (tmp_path / "c1.mp4").exists()
+
+    forwarded = []
+    monkeypatch.setattr(gpu, "_transfer", lambda *a, **kw: forwarded.append(kw.get("preflight_fail_fast")) or {"file_path": "ok.mp4"})
+    render_loq = gpu.renderer_for(object(), lambda **kw: "local")
+    monkeypatch.setenv("JL_FALLBACK_RENDER_HOST", "loq")
+    monkeypatch.setenv("JL_POOL_LOQ", "1")
+    render_loq = gpu.renderer_for(object(), lambda **kw: "local")
+    assert render_loq(video_path="v.mp4", clip={}, clip_index=2, video_id="v", task_id="t", preflight_fail_fast=True) == {"file_path": "ok.mp4"}
+    assert forwarded == [True]
+
+    rp_seen = []
+    monkeypatch.setattr(runpod_render, "remote", lambda *a, **kw: rp_seen.append(kw.get("preflight_fail_fast")) or {"file_path": "rp.mp4"})
+    render_rp = runpod_render.renderer_for(lambda **kw: "local", selected=True)
+    assert render_rp(video_path="v.mp4", clip={}, clip_index=1, video_id="v", task_id="t", preflight_fail_fast=True) == {"file_path": "rp.mp4"}
+    assert rp_seen == [True]

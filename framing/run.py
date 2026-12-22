@@ -10,11 +10,13 @@ import argparse
 import bisect
 import hashlib
 import json
+import os
 from time import monotonic
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import analysis_cache
 from .caption_layout import place_ass
 from .caption_geometry import _caption_geometry, _face_to_output, _subject_safe_subtitle
 from .output_audit import audit_output, shot_repairs
@@ -38,10 +40,12 @@ from .s8_zoom import (
 )
 from .s9_render import context_scene_panel_height, render_video
 from .s10_qa import generate_qa_report
+from . import preflight as _preflight
 
 
 def compute_source_sha256(path: str | Path) -> str:
-    """Content hash of the source clip (used by edit.json + the artefact cache)."""
+    """Streaming SHA-256 of the source clip (kept for callers/tests that hash
+    standalone; run_pipeline reuses its content fingerprint instead)."""
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
@@ -53,6 +57,43 @@ def _stable_hash(value: Any) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
 
+
+def _source_fingerprint(path: str | Path) -> str:
+    """Content identity of the trimmed input; "" disables reuse for this run."""
+    try:
+        return analysis_cache.fingerprint_file(path)
+    except OSError:
+        return ""
+
+
+def _capture_layout_samples(samples, video_path: str | Path) -> None:
+    """Populate layout thumbnails when face tracking came from the cache.
+
+    A fresh run captures these inside the tracking decode loop. Re-reading the
+    same indices here keeps ``analyze_visual_context`` and ``shot_context``
+    bit-identical on a retry without re-running detection: same frames, same
+    resize path, same inset/context sets.
+    """
+    import cv2
+
+    wanted = sorted(samples.context | samples.inset)
+    if not wanted:
+        return
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return
+    try:
+        for idx in wanted:
+            if samples.remaining <= 0:
+                break
+            # Seek like the analysis fallback does: a handful of frames, not a
+            # second full decode pass.
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(idx))
+            ok, frame = cap.read()
+            if ok and frame is not None:
+                samples.capture(int(idx), frame)
+    finally:
+        cap.release()
 
 
 def _caption_safe_subtitle(
@@ -78,6 +119,34 @@ def _caption_safe_subtitle(
                      transitions, [], (1080, 1920), seams_only=True)[0]
 
 
+def _qa_layout_decision(
+    layout_decision,
+    layout_segments: List[Dict[str, Any]],
+    plan_frames: List[Dict[str, Any]],
+    layout_mode: str,
+):
+    """Layout payload shared by the pre-encode probe and the post-render QA.
+
+    Returns ``(payload, has_context_stack, actual_mode)`` so the probe and the
+    final report describe the same clip identically.
+    """
+    has_context_stack = any(
+        f.get("state") == "CONTEXT_STACK" or f.get("scene_height") for f in plan_frames
+    )
+    actual = "context" if has_context_stack else "portrait"
+    if not has_context_stack and any(f["state"] == "STACK" for f in plan_frames):
+        actual = "conversation"
+    elif all(f["state"] == "FIT_BLUR" for f in plan_frames):
+        actual = "fit"
+    payload = {
+        **asdict(layout_decision),
+        "mode": actual,
+        "requested_mode": layout_mode,
+        "reason": ", ".join(sorted({s["reason"] for s in layout_segments})),
+    }
+    return payload, has_context_stack, actual
+
+
 def run_pipeline(
     clip_path: str | Path,
     output_path: str | Path,
@@ -93,16 +162,33 @@ def run_pipeline(
     drop_secondary_track: bool = False,
     speaker_turns=(),
     repair_shots=None,
+    preflight_fail_fast: bool = False,
 ) -> Dict[str, Any]:
     """Execute the framing pipeline end-to-end writing artifacts to workdir."""
     config = load_config(config_path)
     workdir = Path(workdir).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
 
+    # Input-only analysis (normalise, shots, faces, speech) is the expensive
+    # part and does not depend on the layout decision. QA retries reuse it from
+    # the per-clip workdir; only planning/render/QA run again. See
+    # analysis_cache for the content keys, bounds and validation.
+    source_sha = _source_fingerprint(clip_path)
+    analysis_reuse = {"normalize": False, "shots": False, "faces": False, "speech": False}
+
     # ── Stage 1: Normalize
     stage_ms = {}
     started = monotonic()
-    norm_result = normalize_media(clip_path, workdir, config)
+    norm_key = analysis_cache.stage_key("normalize", source_sha, config, {
+        "preset": os.getenv("FRAMING_FFMPEG_PRESET", os.getenv("FFMPEG_PRESET", "veryfast")),
+        "encoder": os.getenv("FFMPEG_ENCODER", ""),
+    })
+    norm_result = analysis_cache.load_normalization(workdir, norm_key)
+    if norm_result is not None:
+        analysis_reuse["normalize"] = True
+    else:
+        norm_result = normalize_media(clip_path, workdir, config)
+        analysis_cache.save_normalization(workdir, norm_key, norm_result)
     stage_ms["normalize"] = round((monotonic() - started) * 1000)
     norm_video = norm_result["normalized_video_path"]
     audio_path = norm_result["audio_wav_path"]
@@ -123,7 +209,18 @@ def run_pipeline(
 
     # ── Stage 2: Shot Detection
     shots_started = monotonic()
-    shots_res = detect_shots(norm_video, workdir, config)
+    shots_key = analysis_cache.stage_key("shots", source_sha, config, {
+        "fps": fps,
+        "duration_s": duration_s,
+        "size": [src_w, src_h],
+    })
+    shots_res = analysis_cache.load(workdir, "shots", shots_key, list)
+    if shots_res is not None:
+        analysis_reuse["shots"] = True
+    else:
+        shots_res = detect_shots(norm_video, workdir, config)
+        analysis_cache.save(workdir, "shots", shots_key,
+                            shots_res if isinstance(shots_res, list) else shots_res.get("shots", []))
     stage_ms["shots"] = round((monotonic() - shots_started) * 1000)
     shots = shots_res if isinstance(shots_res, list) else shots_res.get("shots", [])
     # Plan frames previously carried shot_id=None whenever no edit segment
@@ -144,23 +241,61 @@ def run_pipeline(
     # ── Stage 3: Face Detection & Tracking
     samples = LayoutSamples(shots, total_frames, fps)
     started = monotonic()
-    faces_res = detect_and_track_faces(norm_video, shots, workdir, config, samples)
+    faces_key = analysis_cache.stage_key("faces", source_sha, config, {
+        "fps": fps,
+        "total_frames": int(total_frames),
+        "size": [src_w, src_h],
+        "shots": [[int(s.get("shot_id", 0)), int(s.get("start_frame", 0)),
+                   int(s.get("end_frame", 0))] for s in shots],
+        "detector": getattr(_vision, "DETECTOR_VERSION", ""),
+    })
+    faces_res = analysis_cache.load(workdir, "faces", faces_key, list)
+    if faces_res is not None:
+        analysis_reuse["faces"] = True
+        tracks = faces_res
+    else:
+        faces_res = detect_and_track_faces(norm_video, shots, workdir, config, samples)
+        tracks = faces_res if isinstance(faces_res, list) else faces_res.get("tracks", [])
+        # Cache the unfiltered detections: drop_secondary_track is a layout
+        # decision and must not poison a later retry without it.
+        analysis_cache.save(workdir, "faces", faces_key, tracks)
     stage_ms["tracking"] = round((monotonic() - started) * 1000)
-    tracks = faces_res if isinstance(faces_res, list) else faces_res.get("tracks", [])
 
     if drop_secondary_track:
         tracks = [track for track in tracks if track.get("panel_label") != "P2"]
 
+    if analysis_reuse["faces"]:
+        # Keep the later visual context / inset analysis identical to a fresh
+        # run even though the tracking decode loop was skipped.
+        _capture_layout_samples(samples, norm_video)
+
     # ── Stage 4: Speech & Diarization
-    speech_data = attribute_speech_pipeline(
-        wav_path=audio_path,
-        tracks_data=tracks,
-        speaker_turns=speaker_turns,
-        total_frames=total_frames,
-        fps=fps,
-        workdir=workdir,
-        config=config,
-    )
+    # Materialise once: the digest and the attribution call must see the same
+    # turns even if a caller passed an iterable.
+    speaker_turns = list(speaker_turns or [])
+    tracks_digest = analysis_cache.structure_digest(tracks)
+    speaker_digest = analysis_cache.structure_digest(speaker_turns)
+    speech_key = analysis_cache.stage_key("speech", source_sha, config, {
+        "fps": fps,
+        "total_frames": int(total_frames),
+        "has_audio": bool(audio_path and Path(audio_path).exists()),
+        "tracks": tracks_digest,
+        "speaker_turns": speaker_digest,
+    }) if tracks_digest and speaker_digest else ""
+    speech_data = analysis_cache.load(workdir, "speech", speech_key, dict)
+    if speech_data is not None:
+        analysis_reuse["speech"] = True
+    else:
+        speech_data = attribute_speech_pipeline(
+            wav_path=audio_path,
+            tracks_data=tracks,
+            speaker_turns=speaker_turns,
+            total_frames=total_frames,
+            fps=fps,
+            workdir=workdir,
+            config=config,
+        )
+        analysis_cache.save(workdir, "speech", speech_key, speech_data)
 
     # ── Stage 5: Turns
     turns_data = compute_turns(
@@ -494,10 +629,10 @@ def run_pipeline(
             })
 
     # ── Edit document (§0.1): the single source of truth for preview + render
-    try:
-        source_sha = compute_source_sha256(clip_path)
-    except OSError:
-        source_sha = ""
+    # The reuse fingerprint is the same SHA-256 the edit document records, so
+    # the clip is read once per run instead of twice.
+    if not source_sha:
+        source_sha = _source_fingerprint(clip_path)
     edit_document = build_edit_document(
         clip_id=Path(clip_path).stem,
         fps=fps,
@@ -557,15 +692,89 @@ def run_pipeline(
             "versions": config.get("_meta", {}).get("versions"),
         }, f, indent=2)
 
+    # ── Stage 9a: cheap pre-encode preflight
+    # ``deterministic_qa`` rejects plans the framing stage can already prove are
+    # wrong (fit fallback above the critic threshold, twin panels, scoped shot
+    # repairs) — evaluating that *after* a ~200 s encode wastes the encode and
+    # then spends another one on the retry. A probe over a few decoded frames
+    # plus the provisional QA report decides whether the full render is worth
+    # starting. Fail-fast is opt-in per attempt: the critic only enables it
+    # while another attempt remains, so the last attempt always encodes a real
+    # MP4. Nothing here touches ``output_path``.
+    probe_layout, _has_context_stack, _actual_mode = _qa_layout_decision(
+        layout_decision, layout_segments, plan_frames, layout_mode,
+    )
+    fail_fast = _preflight.resolve_fail_fast(config, requested=preflight_fail_fast)
+    sampled: Dict[str, Any] = {}
+    preflight_verdict: Dict[str, Any] = {"status": "disabled", "should_abort_full_render": False}
+    if os.getenv("FRAMING_PREFLIGHT_QA", "1") == "0":
+        stage_ms["preflight"] = 0
+    else:
+        started = monotonic()
+        try:
+            sampled = _preflight.sampled_audit(
+                norm_video, plan_frames,
+                output_size=(output_w, output_h), src_size=(src_w, src_h),
+            )
+            probe_qa: Optional[Dict[str, Any]] = None
+            if fail_fast:
+                # Provisional QA. M1-M10 and the layout decision come from the
+                # plan, not from the encode. ``frames_rendered`` mirrors the
+                # plan length so M7 (a render-count metric) does not fail a
+                # plan that has not encoded yet; the full render re-checks it.
+                probe_qa = generate_qa_report(
+                    plan_frames=plan_frames,
+                    layout_segments=layout_segments,
+                    zoom_events=zoom_events,
+                    tracks=tracks,
+                    duration_s=duration_s,
+                    fps=fps,
+                    total_source_frames=total_frames,
+                    frames_rendered=len(plan_frames),
+                    render_time_s=0.0,
+                    workdir=workdir,
+                    config=config,
+                )
+                probe_qa["layout_decision"] = probe_layout
+                probe_qa["shot_repairs"] = shot_repairs(plan_frames, {})
+                probe_qa["output_audit"] = {"status": "unavailable", "reason": "preflight"}
+                probe_qa["face_audit"] = face_audit
+                probe_qa["preflight_only"] = True
+            preflight_verdict = _preflight.evaluate_preflight(
+                qa_artifact=probe_qa,
+                sampled=sampled,
+                plan_frames=plan_frames,
+                fail_fast_enabled=fail_fast,
+            )
+            stage_ms["preflight"] = round((monotonic() - started) * 1000)
+            if preflight_verdict.get("should_abort_full_render"):
+                aborted = _preflight.abort_result(
+                    verdict=preflight_verdict,
+                    qa_artifact=probe_qa or {},
+                    sampled=sampled,
+                    stage_ms=stage_ms,
+                )
+                aborted["analysis_reuse"] = dict(analysis_reuse)
+                aborted["face_audit"] = face_audit
+                with open(workdir / "qa.json", "w", encoding="utf-8") as f:
+                    json.dump(aborted["framing_qa"], f, indent=2)
+                with open(workdir / "preflight.json", "w", encoding="utf-8") as f:
+                    json.dump(preflight_verdict, f, indent=2)
+                return aborted
+            preflight_verdict["stage_ms"] = stage_ms["preflight"]
+        except Exception as exc:  # a probe must never block a render
+            stage_ms["preflight"] = round((monotonic() - started) * 1000)
+            preflight_verdict = {
+                "status": "unavailable",
+                "reason": f"{type(exc).__name__}: {exc}",
+                "should_abort_full_render": False,
+            }
+
     # ── Stage 9: Render Output
     transitions, subject_track = _caption_geometry(plan_frames, src_w, src_h, output_w, output_h)
     render_subtitles, caption_layout = _subject_safe_subtitle(
         subtitles_path, workdir, subject_track, transitions, (output_w, output_h),
     )
-    # The effective layout mode now comes from the planned frames, not from the
-    # coarse hint. Both facecam_stack and a host grid may contain the scene.
-    has_context_stack = any(f.get("state") == "CONTEXT_STACK" or f.get("scene_height") for f in plan_frames)
-    effective_layout_mode = "context" if has_context_stack else "portrait"
 
     started = monotonic()
     render_result = render_video(
@@ -610,6 +819,7 @@ def run_pipeline(
         "encoder": render_result.get("encoder", "unknown"),
         "software_retry": bool(render_result.get("software_retry", False)),
     }
+    qa_artifact["analysis_reuse"] = dict(analysis_reuse)
     qa_artifact["output_audit"] = audit
     qa_artifact["shot_repairs"] = shot_repairs(plan_frames, audit)
     if audit.get("persistent_duplicate"):
@@ -618,16 +828,10 @@ def run_pipeline(
     elif audit["status"] in {"review", "unavailable"} and qa_artifact.get("status") == "pass":
         qa_artifact["status"] = "review"
 
-    actual = effective_layout_mode
-    if not has_context_stack and any(f["state"] == "STACK" for f in plan_frames):
-        actual = "conversation"
-    elif all(f["state"] == "FIT_BLUR" for f in plan_frames):
-        actual = "fit"
-    qa_artifact["layout_decision"] = {
-        **asdict(layout_decision), "mode": actual,
-        "requested_mode": layout_mode,
-        "reason": ", ".join(sorted({s["reason"] for s in layout_segments})),
-    }
+    qa_artifact["layout_decision"] = _qa_layout_decision(
+        layout_decision, layout_segments, plan_frames, layout_mode,
+    )[0]
+    qa_artifact["preflight"] = preflight_verdict
     qa_artifact["diarized_frames"] = speech_data.get("diarized_frames", 0)
     qa_artifact["subject_track"] = subject_track
     qa_artifact["caption_layout"] = caption_layout

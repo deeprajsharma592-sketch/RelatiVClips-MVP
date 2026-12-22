@@ -16,9 +16,12 @@ import httpx
 
 from ..utils.config import FFMPEG_PATH, FFPROBE_PATH
 from . import clip_storage, jarvis_render
-from .runpod_handler import transfer
+from .runpod_handler import redact, transfer
 
 log = logging.getLogger(__name__)
+
+TERMINAL_STATUSES = {"FAILED", "CANCELLED", "TIMED_OUT", "EXPIRED"}
+ERROR_SNIPPET_CHARS = 300
 
 
 def enabled(task_id):
@@ -53,15 +56,23 @@ def submit(client, payload, timeout=360):
                 continue
             response.raise_for_status()
             body = response.json()
-            if body["status"] == "COMPLETED":
+            status = str(body.get("status") or "UNKNOWN")
+            if status == "COMPLETED":
                 terminal = True
                 log.info("Render queue_ms=%s execution_ms=%s", body.get("delayTime"), body.get("executionTime"))
                 return body["output"]["sha256"]
-            if body["status"] in {"FAILED", "CANCELLED", "TIMED_OUT", "EXPIRED"}:
+            if status in TERMINAL_STATUSES:
                 terminal = True
-                raise RuntimeError("Render failed")
+                # RunPod's error is the renderer's sanitized message. Log the job
+                # and timings so a failure can be traced without the raw body.
+                detail = redact(body.get("error"), limit=ERROR_SNIPPET_CHARS) or "no error detail"
+                log.error(
+                    "RunPod render %s job=%s delay_ms=%s execution_ms=%s error=%s",
+                    status, job, body.get("delayTime"), body.get("executionTime"), detail,
+                )
+                raise RuntimeError(f"RunPod {status} ({job}): {detail}")
             time.sleep(2)
-        raise TimeoutError("Render deadline exceeded")
+        raise TimeoutError(f"RunPod render deadline exceeded ({job}) after {timeout:g}s")
     finally:
         if not terminal:
             try:
@@ -73,7 +84,8 @@ def submit(client, payload, timeout=360):
 def _working_copy(video_path):
     """Bound the GPU decode cost without changing the clip timestamps.
 
-    The endpoint runs one 240s child. A 4K source can exceed that on a long
+    The endpoint runs one child bounded by ``RUNPOD_HANDLER_TIMEOUT``
+    (default 285s). A 4K source can exceed that on a long
     clip even when NVENC is available, so upload a 1920-wide working copy.
     The final render is 1080x1920; this preserves the pixels that survive the
     crop while cutting decode and tracking work by roughly 4x.
@@ -116,7 +128,7 @@ def _working_copy(video_path):
     return str(target), str(target)
 
 
-def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=None):
+def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=None, preflight_fail_fast: bool = False):
     endpoint = os.environ["RUNPOD_RENDER_ENDPOINT_ID"]
     if not re.fullmatch("[A-Za-z0-9_-]+", endpoint) or endpoint in {
             os.getenv("RUNPOD_WHISPERX_ENDPOINT_ID"), os.getenv("RUNPOD_WHISPER_ENDPOINT_ID")}:
@@ -137,7 +149,8 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
     upload_path, cleanup = _working_copy(video_path)
     try:
         with tempfile.TemporaryFile() as request, tempfile.TemporaryFile() as response:
-            data = dict(clip=clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
+            payload_clip = {**clip, "preflight_fail_fast": True} if preflight_fail_fast else clip
+            data = dict(clip=payload_clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
             request.write(json.dumps(data, allow_nan=False).encode() + b"\n")
             with open(upload_path, "rb") as src:
                 shutil.copyfileobj(src, request)
@@ -183,9 +196,10 @@ def renderer_for(local, *, selected):
         try:
             return remote(**kwargs)
         except Exception as exc:
+            detail = redact(f"{type(exc).__name__}: {exc}", limit=ERROR_SNIPPET_CHARS)
             if _allow_local_fallback():
-                log.warning("RunPod render unavailable (%s), using local renderer", type(exc).__name__)
+                log.warning("RunPod render unavailable (%s), using local renderer", detail)
                 return local(**kwargs)
-            log.error("RunPod render failed (%s); refusing local CPU fallback", type(exc).__name__)
+            log.error("RunPod render failed (%s); refusing local CPU fallback", detail)
             raise RuntimeError("GPU_RENDER_UNAVAILABLE: RunPod render failed") from exc
     return render

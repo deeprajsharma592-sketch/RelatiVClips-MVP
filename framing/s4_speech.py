@@ -127,29 +127,83 @@ def compute_rolling_activity(mar_series: np.ndarray, window_size: int) -> np.nda
     return activity
 
 
+def _silero_jit_available() -> bool:
+    """True only when this torch build actually ships ``torch.jit.load``.
+
+    The production CPU image pins ``torch 2.16.0+cpu`` where ``torch.jit`` has
+    no ``load``. TorchScript loading and every ``onnx=False`` Silero path raise
+    ``AttributeError: module 'torch.jit' has no attribute 'load'`` there.
+    """
+    jit = getattr(torch, "jit", None) if torch is not None else None
+    return callable(getattr(jit, "load", None))
+
+
+def _hub_silero_vad(onnx: bool):
+    """Load Silero VAD from GitHub via ``torch.hub`` and return model + util."""
+    model, utils = torch.hub.load(
+        repo_or_dir="snakers4/silero-vad",
+        model="silero_vad",
+        onnx=onnx,
+        trust_repo=True,
+    )
+    return model, utils[0]
+
+
 def _load_silero_vad():
-    """Load and cache Silero VAD (preferring the pip package over GitHub torch.hub)."""
+    """Load and cache Silero VAD, preferring the ONNX runtime build.
+
+    Order matters on the production CPU image: the TorchScript build is
+    unusable (``torch.jit.load`` is missing), so ``load_silero_vad(onnx=True)``
+    is tried first and the TorchScript variants are only attempted when ONNX is
+    unavailable. Every failure is recorded so the caller's RMS fallback can log
+    a single actionable reason.
+    """
     global _SILERO_CACHE
     with _SILERO_LOCK:
         if _SILERO_CACHE is not None:
             return _SILERO_CACHE
+
+        problems: List[str] = []
+        load_silero_vad = None
+        get_speech_timestamps = None
         try:
-            from silero_vad import load_silero_vad, get_speech_timestamps
-            _SILERO_CACHE = (load_silero_vad(), get_speech_timestamps)
-            return _SILERO_CACHE
-        except Exception:
-            pass
-        if torch is not None:
-            model, utils = torch.hub.load(
-                repo_or_dir="snakers4/silero-vad",
-                model="silero_vad",
-                onnx=False,
-                trust_repo=True,
+            from silero_vad import get_speech_timestamps as _get_speech_timestamps
+            from silero_vad import load_silero_vad as _load_silero_vad
+
+            load_silero_vad = _load_silero_vad
+            get_speech_timestamps = _get_speech_timestamps
+        except Exception as exc:  # package not installed in this image
+            problems.append(f"silero_vad package unavailable ({exc})")
+
+        attempts: List[Tuple[str, Any]] = []
+        if load_silero_vad is not None:
+            attempts.append(
+                ("silero_vad onnx", lambda: (load_silero_vad(onnx=True), get_speech_timestamps))
             )
-            get_speech_timestamps = utils[0]
-            _SILERO_CACHE = (model, get_speech_timestamps)
+            # TorchScript build: only worth a try when torch.jit can load it.
+            if _silero_jit_available():
+                attempts.append(
+                    ("silero_vad torchscript", lambda: (load_silero_vad(), get_speech_timestamps))
+                )
+        if torch is not None:
+            attempts.append(("torch.hub onnx", lambda: _hub_silero_vad(onnx=True)))
+            if _silero_jit_available():
+                attempts.append(("torch.hub torchscript", lambda: _hub_silero_vad(onnx=False)))
+
+        for label, load in attempts:
+            try:
+                model, timestamps = load()
+            except Exception as exc:
+                problems.append(f"{label} failed ({type(exc).__name__}: {exc})")
+                continue
+            if model is None or timestamps is None:
+                problems.append(f"{label} returned no usable model")
+                continue
+            _SILERO_CACHE = (model, timestamps)
             return _SILERO_CACHE
-        raise RuntimeError("Neither silero_vad nor torch is available")
+
+        detail = "; ".join(problems) if problems else "no loader available"
+        raise RuntimeError(f"Silero VAD unavailable: {detail}")
 
 
 def run_silero_vad(
@@ -178,29 +232,36 @@ def run_silero_vad(
         else:
             audio_float = audio_data.astype(np.float32)
 
+        model, get_speech_timestamps = _load_silero_vad()
+        # The ONNX wrapper (preferred loader) still expects a torch tensor;
+        # numpy is only passed through for exotic runtimes that accept arrays.
+        model_input: Any = audio_float
         if torch is not None:
-            wav_tensor = torch.from_numpy(audio_float)
-            model, get_speech_timestamps = _load_silero_vad()
-            min_speech_ms = int(min_speech_s * 1000)
-            min_silence_ms = int(min_silence_s * 1000)
-            # The cached TorchScript model is not safe to run concurrently
-            # from parallel clip threads; concurrent calls segfault libtorch.
-            with _SILERO_LOCK:
-                speech_timestamps = get_speech_timestamps(
-                    wav_tensor,
-                    model,
-                    sampling_rate=sr,
-                    threshold=threshold,
-                    min_speech_duration_ms=min_speech_ms,
-                    min_silence_duration_ms=min_silence_ms,
-                )
-            for ts in speech_timestamps:
-                start_s = ts["start"] / float(sr)
-                end_s = ts["end"] / float(sr)
-                f_start = max(0, int(round(start_s * fps)))
-                f_end = min(total_frames, int(round(end_s * fps)))
-                vad_mask[f_start:f_end] = 1.0
-            return vad_mask
+            try:
+                model_input = torch.from_numpy(np.ascontiguousarray(audio_float))
+            except Exception:
+                model_input = audio_float
+        min_speech_ms = int(min_speech_s * 1000)
+        min_silence_ms = int(min_silence_s * 1000)
+        # Silero models keep internal recurrent state and are not safe to run
+        # concurrently from parallel clip threads; concurrent calls segfault.
+        # ONNX sessions are no better once the wrapper mutates shared state.
+        with _SILERO_LOCK:
+            speech_timestamps = get_speech_timestamps(
+                model_input,
+                model,
+                sampling_rate=sr,
+                threshold=threshold,
+                min_speech_duration_ms=min_speech_ms,
+                min_silence_duration_ms=min_silence_ms,
+            )
+        for ts in speech_timestamps:
+            start_s = ts["start"] / float(sr)
+            end_s = ts["end"] / float(sr)
+            f_start = max(0, int(round(start_s * fps)))
+            f_end = min(total_frames, int(round(end_s * fps)))
+            vad_mask[f_start:f_end] = 1.0
+        return vad_mask
     except Exception as e:
         print(f"[Warning] Silero VAD failed, using RMS energy fallback: {e}")
 

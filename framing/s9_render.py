@@ -244,6 +244,38 @@ def _portrait_curve(strength: float) -> np.ndarray:
     return np.clip(np.rint(np.minimum((d - 1) * .85, (50 - d) * .4) * strength), 0, 8).astype(np.uint8)
 
 
+def _apply_bandpass_contrast(
+    tile: np.ndarray,
+    curve: np.ndarray,
+    *,
+    blur_sigma: float = 1.8,
+) -> np.ndarray:
+    """Apply symmetric half-res luminance band-pass contrast in place."""
+    h, w = tile.shape[:2]
+    if min(w, h) < 128:
+        return tile
+    half = cv2.resize(
+        cv2.cvtColor(tile, cv2.COLOR_BGR2GRAY),
+        (max(2, w // 2), max(2, h // 2)),
+        interpolation=cv2.INTER_AREA,
+    )
+    base_half = cv2.GaussianBlur(half, (3, 3), 0.44)
+    soft_half = cv2.GaussianBlur(half, (9, 9), blur_sigma)
+    pos = cv2.resize(
+        cv2.LUT(cv2.subtract(base_half, soft_half), curve),
+        (w, h),
+        interpolation=cv2.INTER_LINEAR,
+    )
+    neg = cv2.resize(
+        cv2.LUT(cv2.subtract(soft_half, base_half), curve),
+        (w, h),
+        interpolation=cv2.INTER_LINEAR,
+    )
+    cv2.add(tile, cv2.cvtColor(pos, cv2.COLOR_GRAY2BGR), dst=tile)
+    cv2.subtract(tile, cv2.cvtColor(neg, cv2.COLOR_GRAY2BGR), dst=tile)
+    return tile
+
+
 def enhance_portrait(tile: np.ndarray, scale: float, *, crop_fraction: float = 1.0) -> np.ndarray:
     """Restore mid-size edge contrast on enlarged portraits in place, before captions."""
     # A tight crop of a 4K frame may be nearly 1:1 even though the subject
@@ -252,16 +284,7 @@ def enhance_portrait(tile: np.ndarray, scale: float, *, crop_fraction: float = 1
     strength = min(1., max(crop_strength, (scale - 1.25) * 2), 2.5 / scale)
     if strength <= 0 or min(tile.shape[:2]) < 128:
         return tile
-    curve = _portrait_curve(round(strength, 2))
-    gray = cv2.cvtColor(tile, cv2.COLOR_BGR2GRAY)
-    half = cv2.resize(gray, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
-    soft = cv2.resize(cv2.GaussianBlur(half, (9, 9), 1.8), gray.shape[::-1])
-    # Band-pass instead of sharpening individual compression pixels.
-    base = cv2.GaussianBlur(gray, (5, 5), .88)
-    for op, a, b in ((cv2.add, base, soft), (cv2.subtract, soft, base)):
-        change = cv2.LUT(cv2.subtract(a, b), curve)
-        op(tile, cv2.cvtColor(change, cv2.COLOR_GRAY2BGR), dst=tile)
-    return tile
+    return _apply_bandpass_contrast(tile, _portrait_curve(round(strength, 2)), blur_sigma=1.8)
 
 
 def warp_crop_affine(
@@ -291,22 +314,20 @@ def warp_crop_affine(
 
     M = cv2.getAffineTransform(src_pts, dst_pts)
     scale = max(target_w / crop_w, target_h / crop_h)
-    interp = cv2.INTER_CUBIC if scale > 1.05 or (portrait and scale >= .85) else cv2.INTER_AREA
+    high_quality_cubic = (os.getenv("FRAMING_HIGH_QUALITY_CUBIC") or "").strip() == "1"
+    if high_quality_cubic and (scale > 1.05 or (portrait and scale >= .85)):
+        interp = cv2.INTER_CUBIC
+    else:
+        # Subpixel affine bilinear preserves smooth pan interpolation (Rule V29)
+        # while running ~4x faster than INTER_CUBIC on CPU.
+        interp = cv2.INTER_LINEAR if (scale >= 0.85 or portrait or reaction) else cv2.INTER_AREA
     tile = cv2.warpAffine(frame, M, (target_w, target_h), flags=interp, borderMode=cv2.BORDER_REFLECT101)
     if portrait:
         return enhance_portrait(tile, scale, crop_fraction=crop_w / frame.shape[1])
     if scale <= (1.05 if reaction else 1.5) or min(target_w, target_h) < 128:
         return tile
-    # Apply a bounded detail boost to luminance only. Leave weak noise
-    # and high-contrast outlines alone. Avoid amplifying heavily enlarged blocks.
-    gray = cv2.cvtColor(tile, cv2.COLOR_BGR2GRAY)
-    blur = cv2.GaussianBlur(gray, (5, 5), 1.1)
     gain = min(.45, (scale - (1.05 if reaction else 1.5)) * .9, 1.2 / scale)
-    positive = cv2.LUT(cv2.subtract(gray, blur), _detail_curve(round(gain, 2)))
-    negative = cv2.LUT(cv2.subtract(blur, gray), _detail_curve(round(gain, 2)))
-    cv2.add(tile, cv2.cvtColor(positive, cv2.COLOR_GRAY2BGR), dst=tile)
-    cv2.subtract(tile, cv2.cvtColor(negative, cv2.COLOR_GRAY2BGR), dst=tile)
-    return tile
+    return _apply_bandpass_contrast(tile, _detail_curve(round(gain, 2)), blur_sigma=1.1)
 
 
 class _EncoderFailure(RuntimeError):
@@ -1001,12 +1022,63 @@ def _render_video_attempt(
         stderr=err_file,
     )
 
+    import queue
+    import threading
+
     t0 = time.time()
     frame_idx = 0
+    decode_q: "queue.Queue[Optional[np.ndarray]]" = queue.Queue(maxsize=4)
+    write_q: "queue.Queue[Optional[np.ndarray]]" = queue.Queue(maxsize=4)
+    stop_event = threading.Event()
+    worker_errors: list[BaseException] = []
+
+    def _put_with_stop(q: "queue.Queue[Optional[np.ndarray]]", item: Optional[np.ndarray]) -> bool:
+        while not stop_event.is_set():
+            try:
+                q.put(item, timeout=0.1)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def _decode_loop() -> None:
+        try:
+            while not stop_event.is_set():
+                ret, decoded = cap.read()
+                if not ret or decoded is None:
+                    break
+                if not _put_with_stop(decode_q, decoded):
+                    break
+        except BaseException as exc:
+            worker_errors.append(exc)
+        finally:
+            try:
+                decode_q.put(None, timeout=1.0)
+            except queue.Full:
+                pass
+
+    def _write_loop() -> None:
+        try:
+            while True:
+                buf = write_q.get()
+                if buf is None:
+                    break
+                proc.stdin.write(memoryview(buf).cast("B"))
+        except BrokenPipeError:
+            stop_event.set()
+        except BaseException as exc:
+            worker_errors.append(exc)
+            stop_event.set()
+
+    reader_thread = threading.Thread(target=_decode_loop, name="framing-decode", daemon=True)
+    writer_thread = threading.Thread(target=_write_loop, name="framing-write", daemon=True)
+    reader_thread.start()
+    writer_thread.start()
+
     try:
         while True:
-            ret, frame = cap.read()
-            if not ret or frame is None:
+            frame = decode_q.get()
+            if frame is None or stop_event.is_set():
                 break
 
             plan = plan_frames[frame_idx] if frame_idx < len(plan_frames) else None
@@ -1222,15 +1294,39 @@ def _render_video_attempt(
                         fg_shadow_px=fb_shadow,
                     )
 
-            proc.stdin.write(memoryview(np.ascontiguousarray(final_frame)).cast("B"))
+            contig = np.ascontiguousarray(final_frame)
+            if not _put_with_stop(write_q, contig):
+                break
             frame_idx += 1
 
             if progress_cb and total_frames > 0 and frame_idx % 30 == 0:
                 progress_cb(frame_idx / total_frames)
 
     except BrokenPipeError:
-        pass
+        stop_event.set()
+    except BaseException:
+        stop_event.set()
+        raise
     finally:
+        if stop_event.is_set():
+            # Drain stale buffered frames so the writer thread sees None immediately.
+            while not write_q.empty():
+                try:
+                    write_q.get_nowait()
+                except queue.Empty:
+                    break
+        else:
+            reader_thread.join(timeout=5.0)
+        while writer_thread.is_alive():
+            try:
+                write_q.put(None, timeout=0.5)
+                break
+            except queue.Full:
+                if stop_event.is_set():
+                    break
+        writer_thread.join(timeout=60.0)
+        stop_event.set()
+        reader_thread.join(timeout=5.0)
         cap.release()
         if proc.stdin:
             try:
@@ -1239,6 +1335,8 @@ def _render_video_attempt(
                 pass
         err_file.close()
         proc.wait(timeout=60)
+    if worker_errors:
+        raise worker_errors[0]
 
     stderr_output = ""
     if proc.returncode != 0:

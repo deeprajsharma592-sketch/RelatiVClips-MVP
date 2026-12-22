@@ -390,9 +390,9 @@ Update this file whenever you change:
 ## December 16 launch operations
 
 LOQ serializes native renders after a libc10 crash. Keep progressive publication
-enabled. Cached Silero VAD inference is guarded by `framing/s4_speech._SILERO_LOCK`;
-keep `PIPELINE_CLIP_PARALLELISM=1` until parallel end-to-end renders are verified,
-and keep the full `framing/` package aligned with the backend checkout. Healthy
+enabled. Cached Silero VAD inference prefers ONNX (`load_silero_vad(onnx=True)`) and is guarded by `framing/s4_speech._SILERO_LOCK`;
+`PIPELINE_CLIP_PARALLELISM` gates concurrent clip renders (kept at `1` on CPU-constrained Azure jobs via `worker._render_env`),
+and keep the full `framing/` package aligned with the backend checkout. Framing retries reuse workdir caches (`framing/analysis_cache.py`), pretrim/caption caches (`backend/pipeline/render_reuse.py`), and preflight sampled QA (`framing/preflight.py`, kill switches `FRAMING_PREFLIGHT_QA=0` / `FRAMING_PREFLIGHT_FAIL_FAST=0`). `framing/s9_render.py` uses subpixel `INTER_LINEAR`, half-res contrast enhancement, and overlapped decode/write threads (`FRAMING_HIGH_QUALITY_CUBIC=1` restores `INTER_CUBIC`). Azure compose sets `FRAMING_STATIC_CROP_FAST_PATH=1`. Healthy
 overflow may use OVERFLOW_PREMIUM_DELAY_SECONDS=0 with the existing resource guards.
 The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS (default 45, launch 300).
 Preserve the budget ledger. Leave automatic retirement disabled.

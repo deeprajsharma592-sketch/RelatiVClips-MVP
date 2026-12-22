@@ -67,6 +67,8 @@ services:
   worker-premium:
     image: ${BACKEND_IMAGE:?Set a versioned backend image}
     command: ["python", "-m", "backend.worker"]
+    deploy:
+      replicas: ${WORKER_PREMIUM_REPLICAS:-1}
     init: true
     restart: unless-stopped
     env_file:
@@ -80,6 +82,7 @@ services:
       EDIT_RENDER_WORKERS: ${WORKER_EDIT_RENDER_WORKERS:-2}
       FFMPEG_PRESET: ${WORKER_FFMPEG_PRESET:-veryfast}
       FFMPEG_ENCODER: ${WORKER_FFMPEG_ENCODER:-libx264}
+      FRAMING_STATIC_CROP_FAST_PATH: ${FRAMING_STATIC_CROP_FAST_PATH:-1}
       JL_FALLBACK_RENDER_HOST: ${JL_FALLBACK_RENDER_HOST:-}
     volumes: *common-volumes
     mem_limit: ${WORKER_MEMORY_LIMIT:-4500m}

@@ -300,3 +300,85 @@ class TestOrchestratorSmoke:
         # Pipeline didn't crash and reached the end
         assert result["stages_run"][-1] == 9
         assert any(e[0] == "done" for e in events)
+
+
+class TestStage8ClipParallelism:
+    """Stage 8 uses a bounded thread pool when PIPELINE_CLIP_PARALLELISM > 1."""
+
+    def test_parallel_render_overlaps_clips_and_preserves_order(self, monkeypatch):
+        import threading
+        import time
+
+        from backend.pipeline import orchestrator
+        from backend.pipeline.orchestrator import _run_stage_8_render
+
+        monkeypatch.setenv("PIPELINE_CLIP_PARALLELISM", "2")
+        assert orchestrator.renderer_module.clip_parallelism() == 2
+
+        # Both clip workers must be inside render_clip at the same time; a
+        # serialised pool blocks here until the barrier times out.
+        barrier = threading.Barrier(2, timeout=3)
+        barrier_errors = []
+        callback_guard = threading.Lock()
+        on_clip_calls = []
+        render_threads = []
+
+        def concurrent_render(*args, **kwargs):
+            clip = kwargs["clip"]
+            render_threads.append(threading.current_thread().name)
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError as exc:  # pragma: no cover - regression signal
+                barrier_errors.append(repr(exc))
+                raise
+            # Finish out of order: the first clip is deliberately the slow one.
+            if clip["start"] == 0.0:
+                time.sleep(0.15)
+            marker = f"{clip['start']:.0f}"
+            return {
+                "clip_id": f"clip_{marker}",
+                "file_path": f"/tmp/clip_{marker}.mp4",
+                "file_size_mb": 1.25,
+            }
+
+        def on_clip(idx, item):
+            # The orchestrator serialises on_clip under its own lock: a second
+            # concurrent callback would fail to take this test lock.
+            assert callback_guard.acquire(timeout=1.0), "on_clip ran concurrently"
+            try:
+                assert item["clip_id"] == f"clip_{clips[idx]['start']:.0f}"
+                on_clip_calls.append(idx)
+            finally:
+                callback_guard.release()
+
+        clips = [
+            {"start": 0.0, "end": 10.0, "audio_path": "/tmp/seg_a.m4a"},
+            {"start": 20.0, "end": 25.5, "audio_path": "/tmp/seg_b.m4a"},
+        ]
+        events = []
+
+        with patch("backend.pipeline.orchestrator.renderer_module.render_clip", concurrent_render):
+            rendered = _run_stage_8_render(
+                clips,
+                source="https://youtube.com/watch?v=parallel",
+                video_id="parallel",
+                task_id="task_parallel",
+                progress=lambda stage, msg: events.append((stage, msg)),
+                on_clip=on_clip,
+            )
+
+        # Concurrency happened (barrier released, distinct worker threads).
+        assert barrier_errors == []
+        assert len(rendered) == 2
+        assert len(set(render_threads)) == 2
+
+        # pool.map order is preserved even though clip 2 finished first.
+        assert [c["clip_id"] for c in rendered] == ["clip_0", "clip_20"]
+        assert [c["duration_s"] for c in rendered] == [10.0, 5.5]
+        assert all(c["file_path"].startswith("/tmp/clip_") for c in rendered)
+        assert all(c["caption"] == "" and c["created_at"].endswith("Z") for c in rendered)
+
+        # on_clip fired once per clip, under lock, paired with the right index.
+        assert sorted(on_clip_calls) == [0, 1]
+        assert [stage for stage, _ in events] == ["render", "render"]
+

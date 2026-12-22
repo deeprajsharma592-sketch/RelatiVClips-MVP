@@ -1,5 +1,6 @@
 """Bounded render/critique routing against the renderer's public dict contract."""
 from dataclasses import dataclass, field, asdict
+import inspect
 import json
 import logging
 import math
@@ -365,6 +366,62 @@ def _has_hard_safety_framing_defect(clip, rendered=None) -> bool:
     return max(face_clipped, forehead_clipped) > 5.0
 
 
+def _preflight_aborted(result) -> bool:
+    """True when the framing stage rejected the plan before encoding a frame."""
+    if not isinstance(result, dict):
+        return False
+    if result.get("preflight_aborted"):
+        return True
+    qa = result.get("framing_qa")
+    return bool(isinstance(qa, dict) and qa.get("preflight_aborted"))
+
+
+def _renderer_can_fail_fast(render_fn) -> bool:
+    """True when the renderer can report a preflight abort instead of raising.
+
+    ``render_clip`` builds the framed file and raises when it is missing, so an
+    aborted preflight would fall through to solo recovery. Fail-fast is only
+    requested from a renderer that declares the option (an explicit
+    ``preflight_fail_fast`` parameter or ``**kwargs``), which is how the
+    renderer contract is extended without touching a pinned signature.
+    """
+    try:
+        parameters = inspect.signature(render_fn).parameters
+    except (TypeError, ValueError):
+        return False
+    if "preflight_fail_fast" in parameters:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+
+
+def _render_attempt(render_fn, *, fail_fast: bool, clip, **kwargs):
+    """Call the renderer with retry-scoped framing preflight fail-fast.
+
+    The flag travels three ways so a wired renderer can take whichever it
+    reads: the ``preflight_fail_fast`` keyword, the clip state (the same channel
+    as ``layout_mode`` / ``repair_shots``), and a context variable that
+    ``framing.run`` reads. All three are cleared after the attempt, and the last
+    attempt always clears them to ``False`` so one full encode is guaranteed.
+    """
+    if not _renderer_can_fail_fast(render_fn):
+        return render_fn(clip=clip, **kwargs)
+    try:
+        from framing import preflight as framing_preflight
+    except Exception:  # never lose a render to a preflight import problem
+        return render_fn(clip=clip, **kwargs)
+    request = bool(fail_fast)
+    previous = clip.get("preflight_fail_fast")
+    clip["preflight_fail_fast"] = request
+    try:
+        with framing_preflight.fail_fast(request):
+            return render_fn(preflight_fail_fast=request, clip=clip, **kwargs)
+    finally:
+        if previous is None:
+            clip.pop("preflight_fail_fast", None)
+        else:
+            clip["preflight_fail_fast"] = previous
+
+
 def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_callback=None,
                     *, render_fn=None, critique_fn=None, max_loops=None, enabled=None,
                     integrity_fn=None):
@@ -380,6 +437,9 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
     history = []
     previous_reframe = None
     tried_modes: list[str] = []
+    # A preflight the critic cannot map to a correction is not retried forever:
+    # the next attempt renders in full instead of re-planning to the same plan.
+    preflight_gate = True
     # Source offsets describe the downloaded media and must not change when recutting.
     source_start = float(clip.get("video_source_start", clip.get("start", 0)))
     source_end = float(clip.get("video_source_end", clip.get("end", 0)))
@@ -390,23 +450,48 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
         else None
     )
     for attempt in range(loops + 1):
+        # Fail-fast is only ever requested while another attempt remains: the
+        # final attempt must encode a real MP4 even if the plan is still bad.
+        retry_remains = attempt < loops
         with timed("rerender" if attempt else "initial_render"):
-            out = render_fn(video_path=video_path, clip=clip, clip_index=clip_index,
-                            video_id=video_id, task_id=task_id, progress_callback=progress_callback)
+            out = _render_attempt(
+                render_fn,
+                fail_fast=bool(retry_remains and preflight_gate),
+                clip=clip,
+                video_path=video_path, clip_index=clip_index,
+                video_id=video_id, task_id=task_id, progress_callback=progress_callback,
+            )
         if not out:
             return None
-        clip.update(out)
+
+        # The framing preflight can reject the plan before a single frame is
+        # encoded. No video exists yet, so there is nothing to probe and
+        # nothing to publish: the verdict itself carries the correction.
+        aborted = _preflight_aborted(out)
+        if aborted:
+            clip["framing_qa"] = out.get("framing_qa") or {}
+            reasons = "; ".join((out.get("preflight") or {}).get("reasons") or [])[:300]
+            log.warning(
+                "task=%s clip=%s attempt=%s/%s framing preflight rejected the plan before rendering: %s",
+                task_id, clip_index, attempt + 1, loops + 1, reasons,
+            )
+            if progress_callback:
+                progress_callback("Framing preflight rejected the layout — re-planning before the full render")
+        else:
+            clip.update(out)
 
         # Deterministic decode probe: a damaged packet, black gap or freeze is
         # invisible to six sampled stills, so it is checked before any paid
         # review and before a broken clip can reach the Vault.
-        try:
-            with timed("integrity"):
-                integrity = check_integrity(out.get("file_path"))
-        except Exception as exc:  # fail open, never block on the probe itself
-            integrity = None
-            if progress_callback:
-                progress_callback(f"Render check skipped ({type(exc).__name__})")
+        integrity = None
+        if not aborted:
+            try:
+                with timed("integrity"):
+                    integrity = check_integrity(out.get("file_path"))
+            except Exception as exc:  # fail open, never block on the probe itself
+                integrity = None
+                if progress_callback:
+                    progress_callback(f"Render check skipped ({type(exc).__name__})")
         if integrity is not None and not integrity.ok:
             log.warning("Critic task=%s clip=%s attempt=%s integrity failed: %s", task_id, clip_index, attempt, integrity.summary())
             previous_reframe = None
@@ -453,6 +538,20 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
             if m_norm in {"portrait", "conversation", "fit", "context"} and m_norm not in tried_modes:
                 tried_modes.append(m_norm)
         hard = deterministic_qa(clip, out, tried_modes=tried_modes)
+        if aborted and hard is None:
+            # The probe rejected a plan the critic cannot prove is wrong from
+            # the plan itself. Encoding the same plan again cannot help, so the
+            # retry runs in full instead of tripping the probe again.
+            preflight_gate = False
+            log.info(
+                "task=%s clip=%s attempt=%s preflight abort has no corrective layout; "
+                "disabling fail-fast for the remaining attempt(s)",
+                task_id, clip_index, attempt,
+            )
+            if not retry_remains:
+                log.warning("task=%s clip=%s preflight rejected the plan and no attempt remains", task_id, clip_index)
+                return None
+            continue
         if hard is not None:
             qa_meta = (out.get("framing_qa") or clip.get("framing_qa") or {})
             qa_metrics = {**(qa_meta.get("metrics") or {}), **qa_meta}
@@ -479,11 +578,23 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 and all("blurred filler" in r or "instead of stacking" in r for r in hard.reasons)
             )
             if unchanged or correction == previous_reframe:
-                if hard_safety:
+                if not aborted and hard_safety:
                     log.warning("task=%s clip=%s dropped after identical failed reframe: %s", task_id, clip_index, hard.reasons)
                     if progress_callback:
                         progress_callback("Framing is still wrong after the same correction — not publishing this clip.")
                     return None
+                if aborted:
+                    # Nothing was encoded, so there is no render to keep: the
+                    # plan has to be encoded in full before it can be judged.
+                    if not retry_remains:
+                        log.warning("task=%s clip=%s preflight repeatedly rejected the plan", task_id, clip_index)
+                        return None
+                    preflight_gate = False
+                    log.warning(
+                        "task=%s clip=%s preflight rejected the same framing plan twice; rendering it in full",
+                        task_id, clip_index,
+                    )
+                    continue
                 log.warning(
                     "task=%s clip=%s keeping playable render after identical QA warning: %s",
                     task_id, clip_index, hard.reasons,
@@ -514,6 +625,12 @@ def run_critic_loop(video_path, clip, clip_index, video_id, task_id, progress_ca
                 clip.pop("framed_video_path", None)
                 clip["force_reframe"] = True
                 continue
+            if aborted:
+                # No attempt produced a video, so there is nothing to keep.
+                log.warning("task=%s clip=%s preflight rejected the final framing plan", task_id, clip_index)
+                if progress_callback:
+                    progress_callback("Framing preflight kept rejecting this layout — not publishing this clip.")
+                return None
             if hard_safety:
                 log.warning("task=%s clip=%s dropped after max QA retries", task_id, clip_index)
                 if progress_callback:

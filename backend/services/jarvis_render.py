@@ -145,12 +145,13 @@ def _fallback_remote(ssh_host: str, *, opportunistic=False, **kwargs):
         return _transfer(ssh_host=ssh_host, **kwargs)
 
 
-def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback=None, ssh_host: str = "relativ-gpu"):
+def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback=None, ssh_host: str = "relativ-gpu", preflight_fail_fast: bool = False):
     from ..utils.config import OUTPUTS_DIR
     is_fallback = ssh_host != "relativ-gpu"
     if progress_callback:
         progress_callback("Rendering on LOQ GPU" if is_fallback else "Rendering on JarvisLabs")
-    payload = dict(clip=clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
+    payload_clip = {**clip, "preflight_fail_fast": True} if preflight_fail_fast else clip
+    payload = dict(clip=payload_clip, clip_index=clip_index, video_id=video_id, task_id=task_id)
     from . import loq_segments
     from .pipeline_metrics import timed, record_ms
     label = "loq" if is_fallback else "l4"
@@ -200,6 +201,8 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
             label = "LOQ GPU" if is_fallback else "JarvisLabs"
             log.info("%s task=%s clip=%s render_ms=%s", label, task_id, clip_index, header["render_ms"])
         out = header["result"]
+        if out.get("preflight_aborted"):
+            return out
         ident = out["clip_id"]
         if not re.fullmatch(r"[A-Za-z0-9_-]+", ident):
             raise ValueError("Invalid clip identifier")
@@ -228,6 +231,8 @@ def unpack(response, clip, task_id, clip_index, provider):
     if "render_ms" in header:
         log.info("%s task=%s clip=%s render_ms=%s", provider, task_id, clip_index, header["render_ms"])
     out = header["result"]
+    if out.get("preflight_aborted"):
+        return out
     qa = out.get("framing_qa")
     metrics = qa.get("render_metrics") if isinstance(qa, dict) else None
     if isinstance(metrics, dict):
@@ -330,13 +335,26 @@ def serve():
         clip["video_path"] = str(src)
         clip.pop("audio_path", None)
         started = time.monotonic()
-        out = render_clip(str(src), clip, data["clip_index"], data["video_id"], data["task_id"])
+        out = render_clip(
+            str(src),
+            clip,
+            data["clip_index"],
+            data["video_id"],
+            data["task_id"],
+            preflight_fail_fast=bool(clip.get("preflight_fail_fast", False)),
+        )
         render_ms = round((time.monotonic() - started) * 1000)
+        captions = {k: clip[k] for k in ("caption_words", "caption_style", "caption_layout", "subject_track") if k in clip}
+        if out.get("preflight_aborted"):
+            header = dict(result=out, render_ms=render_ms, video=0, thumb=0, captions=captions)
+            wire.write(json.dumps(header, allow_nan=False).encode() + b"\n")
+            wire.close()
+            return
         video = Path(out.pop("file_path"))
         thumb = video.with_name(video.stem + "_thumb.jpg")
         out.pop("framed_video_path", None)
         header = dict(result=out, render_ms=render_ms, video=video.stat().st_size, thumb=thumb.stat().st_size if thumb.exists() else 0,
-                      captions={k: clip[k] for k in ("caption_words", "caption_style", "caption_layout", "subject_track") if k in clip})
+                      captions=captions)
         wire.write(json.dumps(header, allow_nan=False).encode() + b"\n")
         for path in (video, thumb):
             if path.exists():

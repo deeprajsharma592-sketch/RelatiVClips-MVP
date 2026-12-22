@@ -59,6 +59,11 @@ def _legacy_encode_settings() -> tuple[int, str]:
     return crf, preset
 
 
+def _pretrim_probe(path: Path) -> Optional[float]:
+    """Measure a pretrim before it is reused; ``None`` keeps reuse disabled."""
+    return render_reuse.probe_media_duration(path, ffprobe=FFPROBE_PATH)
+
+
 def _run_encoded_ffmpeg(
     build_cmd: Callable[[list[str]], list[str]],
     *,
@@ -100,6 +105,7 @@ from .clip_selector import generate_ass_subtitle, generate_simple_ass
 from .captions import CAPTION_FONT_DIR, generate_viral_ass_subtitles, normalize_caption_preset
 from ..utils.vram_manager import clear_gpu
 from framing.layout_policy import batch_context_position
+from . import render_reuse
 
 _THUMB_CACHE: Dict[str, str] = {}
 log = logging.getLogger("relativ.renderer")
@@ -119,29 +125,38 @@ def _caption_font_for_clip(task_id: str, clip_index: int) -> tuple[str, str]:
     return _CURATED_CAPTION_FONTS[int.from_bytes(seed[:2], "big") % len(_CURATED_CAPTION_FONTS)]
 
 
-def _thumbnail_cta_visual_filter(duration_s: float, escaped_font: str) -> str:
+def _thumbnail_cta_visual_filter(
+    duration_s: float,
+    escaped_font: str,
+    width: int = CROP_WIDTH,
+    height: int = CROP_HEIGHT,
+) -> str:
     """Build the 9:16 outro composition without artwork/text collisions.
 
-    The source thumbnail is *contained* inside a fixed 840x472 landscape
-    frame. This handles 16:9, 4:3 and YouTube fallback artwork without ever
-    allowing the image to grow beyond the vertical canvas safe area.
+    The source thumbnail is *contained* inside a fixed landscape frame. This
+    handles 16:9, 4:3 and YouTube fallback artwork without ever allowing the
+    image to grow beyond the vertical canvas safe area. ``width``/``height``
+    come from the rendered clip so the CTA always matches it exactly; the
+    layout below is expressed as fractions of that canvas.
     """
+    width = max(2, int(width)) // 2 * 2
+    height = max(2, int(height)) // 2 * 2
     # Final layout on a 1080x1920 canvas (all values scale with the configured
     # render size, so the same composition also works at 720x1280):
     #   360..550  headline and supporting text
     #   720..1216 fixed thumbnail card
     # The 170px breathing room makes overlap impossible even with font
     # substitution, while keeping the visual group near the optical centre.
-    card_width = max(280, int(CROP_WIDTH * 0.778) // 2 * 2)
+    card_width = max(280, int(width * 0.778) // 2 * 2)
     card_height = max(158, int(card_width * 9 / 16) // 2 * 2)
-    matte = max(8, round(CROP_WIDTH * 0.011))
+    matte = max(8, round(width * 0.011))
     outer_width = card_width + (matte * 2)
     outer_height = card_height + (matte * 2)
-    card_y = round(CROP_HEIGHT * 0.375)
-    title_y = round(CROP_HEIGHT * 0.1875)
-    subtitle_y = round(CROP_HEIGHT * 0.255)
-    title_size = max(41, round(CROP_WIDTH * 0.0574))
-    subtitle_size = max(21, round(CROP_WIDTH * 0.0287))
+    card_y = round(height * 0.375)
+    title_y = round(height * 0.1875)
+    subtitle_y = round(height * 0.255)
+    title_size = max(41, round(width * 0.0574))
+    subtitle_size = max(21, round(width * 0.0287))
     entry_s = min(1.15, max(0.45, duration_s * 0.32))
     slide_y = (
         f"if(lt(t,{entry_s:.3f}),"
@@ -158,8 +173,8 @@ def _thumbnail_cta_visual_filter(duration_s: float, escaped_font: str) -> str:
 
     return (
         f"[0:v]split=2[bgsrc][cardsrc];"
-        f"[bgsrc]scale={CROP_WIDTH}:{CROP_HEIGHT}:force_original_aspect_ratio=increase,"
-        f"crop={CROP_WIDTH}:{CROP_HEIGHT},gblur=sigma=42,"
+        f"[bgsrc]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},gblur=sigma=42,"
         f"eq=brightness=-0.38:saturation=0.70[bg];"
         # Fixed thumbnail viewport. `decrease` + pad means the full artwork is
         # always visible; the outer 12px matte reads as a deliberate card.
@@ -175,25 +190,43 @@ def _thumbnail_cta_visual_filter(duration_s: float, escaped_font: str) -> str:
         f"alpha='{subtitle_alpha}',"
         f"fade=t=in:st=0:d=0.34,"
         f"fade=t=out:st={fade_out_start:.2f}:d=0.32,"
-        f"format=yuv420p[v]"
+        f"setsar=1,format=yuv420p[v]"
     )
 
 
-def _media_profile(path: str | Path) -> Dict[str, float]:
-    """Read cadence, audio rate, and stream durations for a safe CTA join."""
-    profile = {
+def _media_profile(path: str | Path) -> Dict[str, Any]:
+    """Read geometry, cadence, audio and stream durations for a safe CTA join.
+
+    Every field needed to build a concat/filtergraph against this exact file is
+    returned: pixel geometry, pixel format, sample aspect ratio, cadence,
+    whether an audio stream exists, and its rate/channel count. ``probe_ok`` is
+    False when ffprobe could not be read, so callers can stay optimistic instead
+    of treating an unreadable file as video-only.
+    """
+    profile: Dict[str, Any] = {
         "fps": 30.0,
         "audio_rate": 48000.0,
         "duration": 0.0,
         "video_duration": 0.0,
         "audio_duration": 0.0,
+        "width": 0,
+        "height": 0,
+        "has_audio": False,
+        "channels": 2,
+        "sar": "1:1",
+        "pix_fmt": "",
+        "probe_ok": False,
     }
     try:
         result = subprocess.run(
             [
                 FFPROBE_PATH,
                 "-v", "error",
-                "-show_entries", "format=duration:stream=codec_type,avg_frame_rate,sample_rate,duration",
+                "-show_entries",
+                (
+                    "format=duration:stream=codec_type,avg_frame_rate,r_frame_rate,"
+                    "sample_rate,duration,width,height,channels,sample_aspect_ratio,pix_fmt"
+                ),
                 "-of", "json",
                 str(path),
             ],
@@ -223,9 +256,89 @@ def _media_profile(path: str | Path) -> Dict[str, float]:
         profile["duration"] = float(data.get("format", {}).get("duration") or 0.0)
         profile["video_duration"] = float(video.get("duration") or 0.0)
         profile["audio_duration"] = float(audio.get("duration") or 0.0)
+        profile["width"] = int(video.get("width") or 0)
+        profile["height"] = int(video.get("height") or 0)
+        profile["has_audio"] = bool(audio)
+        channels = int(audio.get("channels") or 2)
+        profile["channels"] = channels if channels > 0 else 2
+        sar = str(video.get("sample_aspect_ratio") or "1:1")
+        if not sar or sar in {"0:1", "N/A", "none"}:
+            sar = "1:1"
+        profile["sar"] = sar
+        profile["pix_fmt"] = str(video.get("pix_fmt") or "")
+        profile["probe_ok"] = True
     except Exception:
         pass
     return profile
+
+
+def _replace_file(src: Path, dst: Path) -> None:
+    """Move ``src`` over ``dst`` atomically, surviving cross-device joins.
+
+    ``os.replace`` raises ``OSError(EXDEV)`` when the temp render dir and the
+    outputs dir live on different mounts (docker volume / tmpfs). Copying to a
+    sibling of ``dst`` first keeps the final rename atomic and on-device.
+    """
+    import errno as _errno
+    import shutil as _shutil
+
+    src_path, dst_path = Path(src), Path(dst)
+    try:
+        os.replace(src_path, dst_path)
+        return
+    except OSError as exc:
+        if getattr(exc, "errno", None) != _errno.EXDEV:
+            raise
+    staged = dst_path.with_name(f".{dst_path.name}.{os.getpid()}.tmp")
+    try:
+        _shutil.copy2(src_path, staged)
+        os.replace(staged, dst_path)
+    finally:
+        try:
+            staged.unlink()
+        except OSError:
+            pass
+    try:
+        src_path.unlink()
+    except OSError:
+        pass
+
+
+# Both CTA join segments are normalised to this audio contract so a stream copy
+# can never leak the source's 44.1 kHz mono cadence into the published clip.
+CTA_JOIN_AUDIO_RATE = 48000
+CTA_JOIN_AUDIO_LAYOUT = "stereo"
+
+
+def _cta_video_join_filter(index: int, width: int, height: int, fps: float) -> str:
+    """Normalise one concat segment to the exact output raster."""
+    return (
+        f"[{index}:v]scale={int(width)}:{int(height)},setsar=1,format=yuv420p,"
+        f"fps={fps:g},setpts=PTS-STARTPTS[v{index}]"
+    )
+
+
+def _cta_audio_join_filter(
+    index: int,
+    segment_s: float,
+    *,
+    silent: bool,
+) -> str:
+    """Normalise one concat segment's audio, synthesising silence if missing."""
+    normalise = (
+        f"aresample={CTA_JOIN_AUDIO_RATE},"
+        f"aformat=sample_fmts=fltp:channel_layouts={CTA_JOIN_AUDIO_LAYOUT},"
+        f"asetpts=PTS-STARTPTS"
+    )
+    if not silent:
+        return f"[{index}:a]{normalise}[a{index}]"
+    # A lavfi source inside the graph is infinite: trim it to the segment so
+    # concat() cannot wait on it forever.
+    padding = max(0.05, float(segment_s) if segment_s else 0.05)
+    return (
+        f"anullsrc=r={CTA_JOIN_AUDIO_RATE}:cl={CTA_JOIN_AUDIO_LAYOUT},"
+        f"{normalise},atrim=0:{padding:.3f}[a{index}]"
+    )
 
 
 def _cta_join_matches(path: str | Path, expected_s: float, tolerance_s: float = 0.35) -> bool:
@@ -265,9 +378,15 @@ def _append_thumbnail_cta(
         print(f"[Renderer] CTA skipped for clip {clip_index}: YouTube thumbnail unavailable")
         return False
 
+    # Probe the rendered clip, never the source: the CTA must match the file it
+    # is concatenated onto (raster, SAR, pixel format, cadence, audio layout).
     profile = _media_profile(output_path)
-    fps = profile["fps"]
+    fps = float(profile["fps"])
+    width = int(profile.get("width") or 0) or CROP_WIDTH
+    height = int(profile.get("height") or 0) or CROP_HEIGHT
     audio_rate = int(profile["audio_rate"])
+    main_has_audio = bool(profile.get("has_audio")) if profile.get("probe_ok") else True
+    main_channels = int(profile.get("channels") or 2) if main_has_audio else 2
     main_duration_s = float(profile.get("video_duration") or profile.get("duration") or 0.0)
     expected_duration_s = main_duration_s + float(duration_s) if main_duration_s > 0 else 0.0
     cta_path = TEMP_DIR / f"cta_{task_id}_{clip_index}.mp4"
@@ -276,37 +395,28 @@ def _append_thumbnail_cta(
     font_path = CAPTION_FONT_DIR / font_file
     escaped_font = str(font_path.as_posix()).replace(":", "\\:").replace("'", "\\'")
 
-    visual_filter = _thumbnail_cta_visual_filter(duration_s, escaped_font)
-    # Check whether source has an audio stream
-    has_audio = True
-    try:
-        probe = subprocess.run(
-            [
-                FFPROBE_PATH, "-v", "error",
-                "-select_streams", "a",
-                "-show_entries", "stream=codec_type",
-                "-of", "csv=p=0",
-                str(source_path),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if not probe.stdout.strip():
-            has_audio = False
-    except Exception:
-        has_audio = True
+    visual_filter = _thumbnail_cta_visual_filter(
+        duration_s, escaped_font, width=width, height=height
+    )
+    # The CTA audio is sliced from the *source*, so only that stream matters.
+    source_profile = _media_profile(source_path)
+    source_has_audio = (
+        bool(source_profile.get("has_audio")) if source_profile.get("probe_ok") else True
+    )
+    cta_layout = "stereo" if main_channels >= 2 else "mono"
+    cta_rate = audio_rate if audio_rate > 0 else CTA_JOIN_AUDIO_RATE
 
-    if has_audio:
+    if source_has_audio:
         audio_input = ["-ss", str(max(0.0, source_audio_start_s)), "-t", str(duration_s), "-i", str(source_path)]
         audio_filter = (
-            f"[1:a]aresample={audio_rate},apad=pad_dur={duration_s},"
-            f"atrim=0:{duration_s},asetpts=PTS-STARTPTS,"
+            f"[1:a]aresample={cta_rate},"
+            f"aformat=sample_fmts=fltp:channel_layouts={cta_layout},"
+            f"apad=pad_dur={duration_s},atrim=0:{duration_s},asetpts=PTS-STARTPTS,"
             f"afade=t=out:st={max(0.0, duration_s - 0.3):.2f}:d=0.3[a]"
         )
     else:
-        audio_input = ["-f", "lavfi", "-t", str(duration_s), "-i", f"anullsrc=r={audio_rate}:cl=stereo"]
-        audio_filter = f"[1:a]asetpts=PTS-STARTPTS[a]"
+        audio_input = ["-f", "lavfi", "-t", str(duration_s), "-i", f"anullsrc=r={cta_rate}:cl={cta_layout}"]
+        audio_filter = f"[1:a]aformat=sample_fmts=fltp:channel_layouts={cta_layout},asetpts=PTS-STARTPTS[a]"
 
     cta_cmd = [
         FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
@@ -315,54 +425,97 @@ def _append_thumbnail_cta(
         "-filter_complex", f"{visual_filter};{audio_filter}",
         "-map", "[v]", "-map", "[a]",
         "-r", str(fps), *_h264_encoder_args(crf=18, preset="fast"),
-        "-c:a", "aac", "-b:a", "160k", "-ar", str(audio_rate),
+        "-c:a", "aac", "-b:a", "160k", "-ar", str(cta_rate), "-ac", str(main_channels),
         "-t", str(duration_s), "-movflags", "+faststart", str(cta_path),
     ]
     try:
         made_cta = subprocess.run(cta_cmd, capture_output=True, text=True, timeout=90)
         if made_cta.returncode != 0 or not cta_path.exists() or cta_path.stat().st_size < 1024:
-            print(f"[Renderer] CTA generation failed: {made_cta.stderr[-500:]}")
+            print(f"[Renderer] CTA generation failed: {(made_cta.stderr or '').strip()[-500:]}")
             return False
 
         def _concat_line(path: Path) -> str:
             return "file '" + str(path.resolve()).replace("'", "'\\''") + "'"
 
-        concat_list.write_text(
-            _concat_line(output_path) + "\n" + _concat_line(cta_path) + "\n",
-            encoding="utf-8",
+        # A stream copy can only be trusted when both segments share the exact
+        # same stream contract; anything else needs the normalising re-encode.
+        forced_reencode = (
+            not main_has_audio
+            or str(profile.get("sar") or "1:1") != "1:1"
+            or str(profile.get("pix_fmt") or "") != "yuv420p"
+            or (
+                main_has_audio
+                and (
+                    int(round(float(profile.get("audio_rate") or 0))) != CTA_JOIN_AUDIO_RATE
+                    or int(profile.get("channels") or 0) < 2
+                )
+            )
         )
-        copy_cmd = [
-            FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
-            "-fflags", "+genpts",
-            "-f", "concat", "-safe", "0", "-i", str(concat_list),
-            "-c", "copy", "-movflags", "+faststart", str(joined_path),
-        ]
-        joined = subprocess.run(copy_cmd, capture_output=True, text=True, timeout=45)
-        needs_reencode = (
-            joined.returncode != 0
-            or not joined_path.exists()
-            or joined_path.stat().st_size < 1024
-            or (expected_duration_s > 0 and not _cta_join_matches(joined_path, expected_duration_s))
-        )
-        if needs_reencode:
+        joined: Optional[subprocess.CompletedProcess] = None
+        if not forced_reencode:
+            concat_list.write_text(
+                _concat_line(output_path) + "\n" + _concat_line(cta_path) + "\n",
+                encoding="utf-8",
+            )
+            copy_cmd = [
+                FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+                "-fflags", "+genpts",
+                "-f", "concat", "-safe", "0", "-i", str(concat_list),
+                "-c", "copy", "-movflags", "+faststart", str(joined_path),
+            ]
+            joined = subprocess.run(copy_cmd, capture_output=True, text=True, timeout=45)
+            needs_reencode = (
+                joined.returncode != 0
+                or not joined_path.exists()
+                or joined_path.stat().st_size < 1024
+                or (expected_duration_s > 0 and not _cta_join_matches(joined_path, expected_duration_s))
+            )
+        else:
             # A concat copy can preserve the pre-trim stream duration, which
             # shifts the CTA later and freezes the last frame in the gap.
             # Re-encode the two segments so PTS are continuous and exact.
+            needs_reencode = True
+        if needs_reencode:
+            cta_profile = _media_profile(cta_path)
+            cta_has_audio = (
+                bool(cta_profile.get("has_audio")) if cta_profile.get("probe_ok") else True
+            )
+            cta_duration_s = float(cta_profile.get("duration") or 0.0) or float(duration_s)
+            filters = [
+                _cta_video_join_filter(0, width, height, fps),
+                _cta_video_join_filter(1, width, height, fps),
+            ]
+            audio_args: List[str] = []
+            if main_has_audio or cta_has_audio:
+                # concat v=1:a=1 needs an audio stream on both sides; synthesise
+                # silence for whichever segment has none instead of letting
+                # [0:a] fail the whole graph.
+                filters.append(_cta_audio_join_filter(0, main_duration_s, silent=not main_has_audio))
+                filters.append(_cta_audio_join_filter(1, cta_duration_s, silent=not cta_has_audio))
+                filters.append("[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]")
+                audio_args = [
+                    "-map", "[a]", "-c:a", "aac", "-b:a", "160k",
+                    "-ar", str(CTA_JOIN_AUDIO_RATE), "-ac", "2",
+                ]
+            else:
+                filters.append("[v0][v1]concat=n=2:v=1:a=0[v]")
             fallback_cmd = [
                 FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
                 "-i", str(output_path), "-i", str(cta_path),
-                "-filter_complex",
-                "[0:v]setpts=PTS-STARTPTS[v0];[0:a]asetpts=PTS-STARTPTS[a0];"
-                "[1:v]setpts=PTS-STARTPTS[v1];[1:a]asetpts=PTS-STARTPTS[a1];"
-                "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
-                "-map", "[v]", "-map", "[a]", *_h264_encoder_args(crf=18, preset="veryfast"),
-                "-c:a", "aac", "-b:a", "160k",
+                "-filter_complex", ";".join(filters),
+                "-map", "[v]", *audio_args,
+                *_h264_encoder_args(crf=18, preset="veryfast"),
                 *(["-t", f"{expected_duration_s:.3f}"] if expected_duration_s > 0 else []),
                 "-movflags", "+faststart", str(joined_path),
             ]
             joined = subprocess.run(fallback_cmd, capture_output=True, text=True, timeout=180)
-        if joined.returncode != 0 or not joined_path.exists() or joined_path.stat().st_size < 1024:
-            print(f"[Renderer] CTA concatenation failed: {joined.stderr[-500:]}")
+        if joined is None or joined.returncode != 0 or not joined_path.exists() or joined_path.stat().st_size < 1024:
+            returncode = getattr(joined, "returncode", "n/a")
+            stderr = (getattr(joined, "stderr", "") or "").strip()
+            print(
+                f"[Renderer] CTA concatenation failed for clip {clip_index} "
+                f"(rc={returncode}): {stderr[-800:]}"
+            )
             return False
         if expected_duration_s > 0 and not _cta_join_matches(joined_path, expected_duration_s):
             print(
@@ -370,7 +523,8 @@ def _append_thumbnail_cta(
                 "keeping the clip without the outro"
             )
             return False
-        os.replace(joined_path, output_path)
+        # TEMP_DIR and OUTPUTS_DIR can live on different mounts.
+        _replace_file(joined_path, output_path)
         print(f"[Renderer] Added {duration_s:.1f}s thumbnail CTA to clip {clip_index}")
         return True
     except Exception as exc:
@@ -1015,14 +1169,25 @@ def _frame_trimmed_clip(clip, clip_index, start, duration, **kwargs):
             from framing.run import run_pipeline
 
             parameters = inspect.signature(run_pipeline).parameters
+            accepts_fail_fast = "preflight_fail_fast" in parameters or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+            )
             if clip.get("repair_shots"):
                 kwargs["repair_shots"] = clip["repair_shots"]
+            if accepts_fail_fast:
+                kwargs["preflight_fail_fast"] = bool(
+                    kwargs.pop("preflight_fail_fast", False) or clip.get("preflight_fail_fast", False)
+                )
+            else:
+                kwargs.pop("preflight_fail_fast", None)
             if "speaker_turns" in parameters:
                 from framing.diarization import speaker_turns
                 kwargs["speaker_turns"] = speaker_turns(clip.get("transcript"), start, duration)
             if "drop_secondary_track" in parameters:
                 kwargs["drop_secondary_track"] = bool(clip.get("drop_secondary_track", False))
             result = run_pipeline(**kwargs) or {}
+            if result.get("preflight_aborted"):
+                return result
             framed = Path(kwargs["output_path"])
             if not framed.is_file() or framed.stat().st_size <= 1024:
                 raise RuntimeError("Framing produced no usable video")
@@ -1042,7 +1207,8 @@ def render_clip(
     clip_index: int,
     video_id: str,
     task_id: str,
-    progress_callback=None
+    progress_callback=None,
+    preflight_fail_fast: bool = False,
 ) -> dict:
     """
     Render a single vertical clip with subtitles.
@@ -1143,22 +1309,60 @@ def render_clip(
     def _build_synced_subtitles(media_for_sync: str | Path, sync_start_s: float = 0.0) -> Optional[str]:
         try:
             from ..captioning.sync import sync_clip_captions_to_audio
-            sync_mode = sync_clip_captions_to_audio(
-                clip,
-                media_for_sync,
+            # A critic retry re-renders the same media window. Whisper alignment
+            # and proofreading are layout-independent, so reuse the verified
+            # clip-relative words and only rebuild the ASS layout below.
+            caption_key = render_reuse.caption_fingerprint(
                 task_id=task_id,
                 clip_index=clip_index,
-                start_s=sync_start_s,
-                duration_s=duration,
+                media_path=media_for_sync,
+                sync_start_s=sync_start_s,
+                duration=duration,
                 subtitle_offset_s=0.0,
+                clip=clip,
             )
-            from ..captioning.proofread import proofread_clip_captions
-            proofread_fixes = proofread_clip_captions(
-                clip, force=(sync_mode == "whisper_audio")
-            )
+            reused = render_reuse.load_reusable_captions(TEMP_DIR, caption_key)
+            if reused is not None:
+                render_reuse.restore_caption_state(clip, reused)
+                sync_mode = str(reused.get("sync_mode") or "reused")
+                proofread_fixes = int(reused.get("proofread_fixes") or 0)
+                print(
+                    f"[Renderer] Reusing verified synced captions ({sync_mode}, "
+                    f"proofread_fixes={proofread_fixes}) for clip {clip_index}"
+                )
+            else:
+                sync_mode = sync_clip_captions_to_audio(
+                    clip,
+                    media_for_sync,
+                    task_id=task_id,
+                    clip_index=clip_index,
+                    start_s=sync_start_s,
+                    duration_s=duration,
+                    subtitle_offset_s=0.0,
+                )
+                from ..captioning.proofread import proofread_clip_captions
+                proofread_fixes = proofread_clip_captions(
+                    clip, force=(sync_mode == "whisper_audio")
+                )
             generated = generate_viral_ass_subtitles(clip, sub_file)
             if generated and Path(generated).exists():
                 _dedupe_ass_overlaps(generated)
+                if reused is None:
+                    # Cache only an actually aligned and completed proofread;
+                    # a failed provider must be retried, not frozen forever.
+                    from ..captioning.proofread import is_proofread_enabled
+                    proofread_done = (
+                        bool(clip.get("_captions_proofread")) or not is_proofread_enabled()
+                    )
+                    snapshot = render_reuse.caption_snapshot(
+                        clip,
+                        fingerprint=caption_key,
+                        sync_mode=sync_mode,
+                        proofread_fixes=proofread_fixes,
+                        proofread_done=proofread_done,
+                    )
+                    if render_reuse.store_reusable_captions(TEMP_DIR, snapshot):
+                        print(f"[Renderer] Cached verified captions for clip {clip_index} ({sync_mode})")
                 print(
                     f"[Renderer] Audio-synced captions ({sync_mode}, proofread_fixes={proofread_fixes}): {generated}"
                 )
@@ -1263,23 +1467,44 @@ def render_clip(
                 pretrim_path = TEMP_DIR / f"pretrim_{task_id}_{clip_index}.mp4"
                 pre_coarse = max(0.0, float(rel_start) - 5.0)
                 pre_fine = max(0.0, float(rel_start) - pre_coarse)
-                trim_cmd = [
-                    FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
-                    "-ss", f"{pre_coarse:.3f}",
-                    "-i", str(video_path),
-                    "-vf", f"trim=start={pre_fine:.3f}:duration={duration:.3f},setpts=PTS-STARTPTS",
-                    "-af", f"atrim=start={pre_fine:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0",
-                    # Keep presentation time at zero. Shifting negative DTS
-                    # for B frames moves video relative to the audio timeline.
-                ]
-                trimmed = _run_encoded_ffmpeg(
-                    lambda enc: [*trim_cmd, *enc, "-c:a", "aac", str(pretrim_path)],
-                    # The next stage may magnify this intermediate by 2x.
+                # The trim depends only on the source window, never on layout or
+                # an edit correction, so a critic retry can reuse the encode.
+                pretrim_key = render_reuse.pretrim_fingerprint(
+                    task_id=task_id,
+                    clip_index=clip_index,
+                    source_path=video_path,
+                    rel_start=rel_start,
+                    duration=duration,
                     crf=14,
                     preset="veryfast",
-                    timeout=120,
                 )
-                used_pretrim = trimmed.returncode == 0 and pretrim_path.exists() and pretrim_path.stat().st_size > 1024
+                used_pretrim = render_reuse.pretrim_reusable(
+                    pretrim_path, pretrim_key, probe=_pretrim_probe
+                )
+                if used_pretrim:
+                    print(f"[Renderer] Reusing verified pretrim for clip {clip_index}")
+                else:
+                    trim_cmd = [
+                        FFMPEG_PATH, "-y", "-hide_banner", "-loglevel", "error",
+                        "-ss", f"{pre_coarse:.3f}",
+                        "-i", str(video_path),
+                        "-vf", f"trim=start={pre_fine:.3f}:duration={duration:.3f},setpts=PTS-STARTPTS",
+                        "-af", f"atrim=start={pre_fine:.3f}:duration={duration:.3f},asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0",
+                        # Keep presentation time at zero. Shifting negative DTS
+                        # for B frames moves video relative to the audio timeline.
+                    ]
+                    trimmed = _run_encoded_ffmpeg(
+                        lambda enc: [*trim_cmd, *enc, "-c:a", "aac", str(pretrim_path)],
+                        # The next stage may magnify this intermediate by 2x.
+                        crf=14,
+                        preset="veryfast",
+                        timeout=120,
+                    )
+                    used_pretrim = trimmed.returncode == 0 and pretrim_path.exists() and pretrim_path.stat().st_size > 1024
+                    if used_pretrim:
+                        render_reuse.mark_pretrim_verified(
+                            pretrim_path, pretrim_key, duration, probe=_pretrim_probe
+                        )
                 input_for_framing = str(pretrim_path) if used_pretrim else str(video_path)
                 subtitle_path = _build_synced_subtitles(
                     input_for_framing,
@@ -1294,11 +1519,20 @@ def render_clip(
                     subtitles_path=None if hyperframes_enabled else subtitle_path,
                     debug_overlay=False, layout_mode=layout_mode,
                     context_position=context_position, content_hint=content_hint,
+                    preflight_fail_fast=bool(preflight_fail_fast or clip.get("preflight_fail_fast", False)),
                 )
                 with timed("framing"):
                     framing_result = _frame_trimmed_clip(clip, clip_index, start, duration, **kwargs)
-                clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
                 clip["framing_qa"] = framing_result
+                if framing_result.get("preflight_aborted"):
+                    return {
+                        "clip_id": clip_id,
+                        "preflight_aborted": True,
+                        "preflight": framing_result.get("preflight") or {},
+                        "framing_qa": framing_result,
+                        "layout_decision": framing_result.get("layout_decision") or {},
+                    }
+                clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
                 for key in ("subject_track", "caption_layout"):
                     if framing_result.get(key):
                         clip[key] = framing_result[key]
@@ -1572,6 +1806,14 @@ def render_clip(
     return None
 
 
+def clip_parallelism() -> int:
+    """Return bounded clip concurrency; CPU-constrained workers override via env."""
+    try:
+        return max(1, min(3, int(os.getenv("PIPELINE_CLIP_PARALLELISM", "1"))))
+    except (TypeError, ValueError):
+        return 1
+
+
 def render_all_clips(
     video_path: str,
     clips: List[dict],
@@ -1579,44 +1821,45 @@ def render_all_clips(
     task_id: str,
     progress_callback=None
 ) -> List[dict]:
-    """
-    Render all clips for a video.
+    """Render all clips for a video, concurrently when PIPELINE_CLIP_PARALLELISM > 1."""
+    if not clips:
+        return []
+    workers = min(clip_parallelism(), len(clips))
+    if workers <= 1:
+        rendered_clips = []
+        for i, clip in enumerate(clips):
+            if progress_callback:
+                progress_callback(f"Starting render for clip {i+1}/{len(clips)}...")
+            result = render_clip(
+                video_path,
+                clip,
+                i + 1,
+                video_id,
+                task_id,
+                progress_callback,
+            )
+            if result:
+                rendered_clips.append(result)
+        return rendered_clips
 
-    WHY THIS BATCH FUNCTION:
-    - Sequential rendering prevents VRAM conflicts
-    - FFmpeg uses ~1.5GB VRAM for AV1 encoding
-    - If we ran 2 renders simultaneously = 3GB VRAM
-    - Sequential = safe, stable, predictable
+    from concurrent.futures import ThreadPoolExecutor
 
-    Args:
-        video_path: Source video path
-        clips: List of clip dicts from clip selector
-        video_id: YouTube video ID
-        task_id: Task identifier
-        progress_callback: Optional callback
-
-    Returns:
-        List of rendered clip metadata dicts
-    """
-    rendered_clips = []
-
-    for i, clip in enumerate(clips):
+    def _run_one(item):
+        idx, item_clip = item
         if progress_callback:
-            progress_callback(f"Starting render for clip {i+1}/{len(clips)}...")
-
-        result = render_clip(
+            progress_callback(f"Starting render for clip {idx + 1}/{len(clips)}...")
+        return render_clip(
             video_path,
-            clip,
-            i + 1,
+            item_clip,
+            idx + 1,
             video_id,
             task_id,
-            progress_callback
+            progress_callback,
         )
 
-        if result:
-            rendered_clips.append(result)
-
-    return rendered_clips
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_run_one, enumerate(clips)))
+    return [result for result in results if result]
 
 
 def cleanup_old_files(directory: Path, max_age_hours: int = FILE_RETENTION_HOURS) -> List[str]:

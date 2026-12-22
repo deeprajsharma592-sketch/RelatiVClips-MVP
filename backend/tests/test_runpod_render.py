@@ -1,9 +1,11 @@
 """RunPod premium render pilot: routing, transport guards and fallback."""
 import hashlib
+import logging
+import subprocess
 
 import pytest
 
-from backend.services import runpod_render
+from backend.services import runpod_handler, runpod_render
 
 
 @pytest.fixture
@@ -122,6 +124,49 @@ def test_submit_raises_on_failed_status():
         runpod_render.submit(client, {"input": {}}, timeout=30)
 
 
+def test_submit_failed_status_logs_job_status_and_sanitized_error(caplog):
+    signed = ("https://bucket.r2.cloudflarestorage.com/b/render-stage/" + "a" * 32
+              + "/input?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=deadbeef")
+    client = _FakeClient([{
+        "status": "FAILED", "delayTime": 321, "executionTime": 4001,
+        "error": f"RuntimeError: Renderer exited with code 137; stderr: ffmpeg at {signed}",
+    }])
+    caplog.set_level(logging.DEBUG, logger="backend.services.runpod_render")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        runpod_render.submit(client, {"input": {}}, timeout=30)
+
+    message = str(excinfo.value)
+    assert "FAILED" in message
+    assert "job_abc123" in message
+    assert "Renderer exited with code 137" in message
+    assert "X-Amz-Signature" not in message
+    assert "deadbeef" not in message
+    assert client.cancelled == 0
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "job_abc123" in logged
+    assert "FAILED" in logged
+    assert "delay_ms=321" in logged
+    assert "execution_ms=4001" in logged
+    assert "Renderer exited with code 137" in logged
+    assert "deadbeef" not in logged
+
+
+def test_submit_timed_out_status_reports_job_and_status(caplog):
+    client = _FakeClient([{"status": "TIMED_OUT", "delayTime": 5, "executionTime": 300000}])
+    caplog.set_level(logging.DEBUG, logger="backend.services.runpod_render")
+
+    with pytest.raises(RuntimeError, match=r"RunPod TIMED_OUT \(job_abc123\)"):
+        runpod_render.submit(client, {"input": {}}, timeout=30)
+
+    assert client.cancelled == 0
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "job_abc123" in logged
+    assert "TIMED_OUT" in logged
+    assert "execution_ms=300000" in logged
+
+
 def test_submit_cancels_on_deadline():
     client = _FakeClient([{"status": "IN_PROGRESS"}] * 20)
     with pytest.raises(TimeoutError):
@@ -154,6 +199,29 @@ def test_renderer_for_fails_closed_by_default(monkeypatch, pilot_env):
     with pytest.raises(RuntimeError, match="GPU_RENDER_UNAVAILABLE"):
         renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t")
     assert called == {"remote": 1, "local": 0}
+
+
+def test_renderer_for_logs_exception_detail_without_signed_urls(monkeypatch, pilot_env, caplog):
+    signed = ("https://bucket.r2.cloudflarestorage.com/b/render-stage/" + "b" * 32
+              + "/output?X-Amz-Signature=sekret123")
+
+    def fake_remote(**kwargs):
+        raise RuntimeError(f"RunPod TIMED_OUT (job_xyz789): stderr at {signed}")
+
+    monkeypatch.setattr(runpod_render, "remote", fake_remote)
+    monkeypatch.setattr(runpod_render.jarvis_render, "eligible", lambda clip: True)
+    caplog.set_level(logging.DEBUG, logger="backend.services.runpod_render")
+
+    renderer = runpod_render.renderer_for(lambda **kwargs: pytest.fail("local fallback"), selected=True)
+    with pytest.raises(RuntimeError, match="GPU_RENDER_UNAVAILABLE"):
+        renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t")
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "TIMED_OUT" in logged
+    assert "job_xyz789" in logged
+    assert "refusing local CPU fallback" in logged
+    assert "X-Amz-Signature" not in logged
+    assert "sekret123" not in logged
 
 
 def test_renderer_for_allows_explicit_local_fallback(monkeypatch, pilot_env):
@@ -235,3 +303,122 @@ def test_unpack_rejects_bad_clip_id(tmp_path, monkeypatch):
     response = io.BytesIO(json.dumps(header).encode() + b"\nX")
     with pytest.raises(ValueError):
         jarvis_render.unpack(response, {}, "task", 1, "RunPod")
+
+
+# --- runpod_handler: child timeout and sanitized failure reporting ---------
+
+_DIGEST = "f" * 64
+_CHILD_STDERR = (
+    b"Traceback (most recent call last):\n"
+    b"  File jarvis_render.py, line 42, in serve\n"
+    b"RuntimeError: ffmpeg exited 137 while reading "
+    b"https://bucket.r2.cloudflarestorage.com/b/render-stage/" + b"c" * 32
+    + b"/input?X-Amz-Signature=deadbeef\n"
+    b"Authorization: Bearer sk-live-1234567890\n"
+)
+
+_HANDLER_JOB = {"input": {"source": "https://source", "result": "https://result", "sha256": _DIGEST}}
+
+
+def _install_fake_child(monkeypatch, *, exit_code=0, timed_out=False):
+    """Replace the renderer child so failures are deterministic and offline."""
+    calls = {"timeouts": []}
+    state = {"waits": 0}
+
+    class FakeChild:
+        def __init__(self, cmd, stdin=None, stdout=None, stderr=None, **kwargs):
+            # A pid that cannot exist keeps os.killpg from signalling a real group.
+            self.pid = 4194311
+            if stderr is not None:
+                stderr.write(_CHILD_STDERR)
+                stderr.flush()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+        def wait(self, timeout=None):
+            calls["timeouts"].append(timeout)
+            state["waits"] += 1
+            if timed_out and state["waits"] == 1:
+                raise subprocess.TimeoutExpired(["renderer"], timeout)
+            return exit_code
+
+    monkeypatch.setattr(
+        runpod_handler.subprocess, "Popen", FakeChild,
+    )
+    monkeypatch.setattr(
+        runpod_handler, "transfer",
+        lambda url, file, *, upload=False: None if upload else _DIGEST,
+    )
+    return calls
+
+
+@pytest.mark.parametrize("raw,expected", [
+    (None, 285), ("", 285), ("45", 45), ("10", 30), ("99999", 3600),
+    ("abc", 285), ("60.0", 60), ("-5", 30),
+])
+def test_handler_timeout_is_configurable_and_bounded(monkeypatch, raw, expected):
+    if raw is None:
+        monkeypatch.delenv("RUNPOD_HANDLER_TIMEOUT", raising=False)
+    else:
+        monkeypatch.setenv("RUNPOD_HANDLER_TIMEOUT", raw)
+    assert runpod_handler.handler_timeout() == expected
+
+
+def test_handler_reports_timeout_with_redacted_stderr(monkeypatch):
+    monkeypatch.setenv("RUNPOD_HANDLER_TIMEOUT", "45")
+    calls = _install_fake_child(monkeypatch, timed_out=True)
+
+    error = runpod_handler.handler(_HANDLER_JOB)["error"]
+
+    assert "timed out after 45s" in error
+    assert "ffmpeg exited 137" in error
+    assert calls["timeouts"][0] == 45
+    assert "X-Amz-Signature" not in error
+    assert "deadbeef" not in error
+    assert "sk-live-1234567890" not in error
+
+
+def test_handler_reports_exit_code_with_redacted_stderr(monkeypatch, caplog):
+    monkeypatch.setenv("RUNPOD_HANDLER_TIMEOUT", "120")
+    calls = _install_fake_child(monkeypatch, exit_code=137)
+    caplog.set_level(logging.DEBUG, logger="backend.services.runpod_handler")
+
+    error = runpod_handler.handler(_HANDLER_JOB)["error"]
+
+    assert "exited with code 137" in error
+    assert "ffmpeg exited 137" in error
+    assert calls["timeouts"][0] == 120
+    assert "X-Amz-Signature" not in error
+    assert "deadbeef" not in error
+    assert "sk-live-1234567890" not in error
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "exited with code 137" in logged
+    assert "deadbeef" not in logged
+
+
+def test_handler_timeout_defaults_when_unset(monkeypatch):
+    monkeypatch.delenv("RUNPOD_HANDLER_TIMEOUT", raising=False)
+    calls = _install_fake_child(monkeypatch, exit_code=1)
+
+    runpod_handler.handler(_HANDLER_JOB)
+
+    assert calls["timeouts"][0] == runpod_handler.DEFAULT_HANDLER_TIMEOUT == 285
+
+
+def test_redact_strips_signed_queries_and_tokens():
+    text = ("failed https://bucket.r2.cloudflarestorage.com/b?X-Amz-Signature=deadbeef"
+            "&X-Amz-Credential=credentialvalue Authorization: Bearer sk-live-xyz")
+
+    cleaned = runpod_handler.redact(text)
+
+    assert "cloudflarestorage.com/b?<redacted>" in cleaned
+    assert "deadbeef" not in cleaned
+    assert "credentialvalue" not in cleaned
+    assert "sk-live-xyz" not in cleaned
+    assert len(runpod_handler.redact("x" * 5000)) <= runpod_handler.ERROR_SNIPPET_CHARS + 3
+

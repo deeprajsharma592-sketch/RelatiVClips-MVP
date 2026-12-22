@@ -539,20 +539,12 @@ def _run_stage_8_render(
     progress: ProgressCallback,
     on_clip=None,
 ) -> List[Dict]:
-    """Stage 8: render each final clip with ffmpeg.
-
-    The renderer used to take `source` (the YouTube URL) as video_path,
-    which FFmpeg can't open — YouTube URLs aren't valid FFmpeg inputs.
-    Fix: pass each clip's local `audio_path` (downloaded in stage 4
-    as a surgical audio segment) as the actual input. The renderer
-    can then either:
-      - emit an audio-only MP4 (current behavior, no video stream)
-      - or compose video from a still + the audio (future enhancement)
-    Either way, the audio_path is the right file to give FFmpeg.
-    """
+    """Stage 8: render each final clip, concurrently when configured."""
+    from concurrent.futures import ThreadPoolExecutor
     from datetime import datetime
-    rendered = []
-    for i, clip in enumerate(clips):
+    import threading
+
+    def _render_one(i: int, clip: Dict):
         _emit(progress, "render", f"Rendering clip {i+1}/{len(clips)}...")
         # Use video_path (full H.264 video) over audio_path.
         clip_input = (
@@ -570,24 +562,51 @@ def _run_stage_8_render(
                 task_id=task_id,
                 progress_callback=lambda m: _emit(progress, "render", m),
             )
-            if out:
-                # The renderer returns a NEW clip_id; rebuild the clip dict
-                # so the download endpoint can find the file by clip_id.
-                duration = round(clip.get("end", 0) - clip.get("start", 0), 2)
-                rendered.append({
-                    **clip,
-                    **out,
-                    "caption": clip.get("suggested_caption") or clip.get("caption") or "",
-                    "clip_id": out.get("clip_id"),
-                    "file_path": out.get("file_path"),  # was "output_path"
-                    "file_size_mb": out.get("file_size_mb", 0),
-                    "duration_s": duration,
-                    "created_at": datetime.utcnow().isoformat() + "Z",
-                })
-                if on_clip is not None:
-                    on_clip(len(rendered) - 1, rendered[-1])
+            if not out:
+                return None
+            # The renderer returns a NEW clip_id; rebuild the clip dict
+            # so the download endpoint can find the file by clip_id.
+            duration = round(clip.get("end", 0) - clip.get("start", 0), 2)
+            return {
+                **clip,
+                **out,
+                "caption": clip.get("suggested_caption") or clip.get("caption") or "",
+                "clip_id": out.get("clip_id"),
+                "file_path": out.get("file_path"),  # was "output_path"
+                "file_size_mb": out.get("file_size_mb", 0),
+                "duration_s": duration,
+                "created_at": datetime.utcnow().isoformat() + "Z",
+            }
         except Exception as e:
             log.error(f"render failed for clip {i}: {e}")
+            return None
+
+    workers_fn = getattr(renderer_module, "clip_parallelism", None)
+    workers = min(workers_fn() if callable(workers_fn) else 1, len(clips)) if clips else 1
+    rendered = []
+    if workers <= 1:
+        for i, clip in enumerate(clips):
+            item = _render_one(i, clip)
+            if item:
+                rendered.append(item)
+                if on_clip is not None:
+                    on_clip(len(rendered) - 1, rendered[-1])
+        return rendered
+
+    callback_lock = threading.Lock()
+
+    def _run_parallel(pair):
+        idx, item_clip = pair
+        item = _render_one(idx, item_clip)
+        if item and on_clip is not None:
+            with callback_lock:
+                on_clip(idx, item)
+        return item
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for item in pool.map(_run_parallel, enumerate(clips)):
+            if item:
+                rendered.append(item)
     return rendered
 
 
