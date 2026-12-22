@@ -252,3 +252,13 @@ Inspect the decoded output for soft enlarged faces and caption collisions.
 A clip with captions already burned into the source may need a clean master
 to reframe the text correctly. The YouTube orchestrator also passes the durable
 job ID through render selection so retries keep the same worker routing.
+
+### Borderless reaction overlays
+
+Automatic framing compares small, stable lower-corner faces across adjacent
+camera cuts using the existing inset samples. When the background changes
+and the face stays in place with matching texture, keep the original scene
+together on those shots. An explicit layout choice still takes precedence.
+Decoded panel QA also compares the interior of face crops at several scales
+to catch repeated pixels when one panel is enlarged. Test these paths with
+the collage detection and output audit tests under `tests/unit`.

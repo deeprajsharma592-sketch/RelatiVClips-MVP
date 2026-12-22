@@ -81,3 +81,44 @@ def test_preservation_is_local_to_auto_shots(monkeypatch):
     hints = shot_context("", shots, [], hint="reaction")["by_shot"]
     assert [h["preserve_collage"] for h in hints.values()] == [True, False, False]
     assert not shot_context("", shots, [], mode="portrait")["by_shot"][0]["preserve_collage"]
+
+
+@pytest.mark.parametrize("left", [True, False])
+def test_borderless_reaction_overlay_across_cuts(monkeypatch, left):
+    from framing import inset_detector
+    from framing.layout_engine import build_edit_segments
+
+    x = 85 if left else 211
+    rng = np.random.default_rng(13)
+    patch = rng.integers(0, 255, size=(30, 24, 3), dtype=np.uint8)
+    frames = []
+    shots, tracks = [], []
+    for sid, background in enumerate((35, 195, 80, 80)):
+        frame = np.full((180, 320, 3), background, np.uint8)
+        frame[120:150, x:x+24] = patch if sid < 2 else 255 - patch
+        frames.append(frame)
+        shots.append(dict(shot_id=sid, start_s=sid*2, end_s=sid*2+2))
+        tracks.append(dict(shot_id=sid, track_id=sid, identity_id=sid,
+                           samples=[dict(t=sid*2+i/8, box=[x, 120, 24, 30], score=.99)
+                                    for i in range(16)]))
+
+    def sample(cap, *, t0, **kwargs):
+        return [frames[int(t0/2)]] * 4, 320, 180
+
+    monkeypatch.setattr(inset_detector, "_sample_video_frames", sample)
+    hints = shot_context("unused.mp4", shots, tracks)
+    assert [bool(h.get("corner_overlay")) for h in hints["by_shot"].values()] == [True, True, False, False]
+    plan = build_edit_segments(tracks, shots, 320, 180, 30, {}, content_hints=hints)
+    assert all(s["reason"] == "preserve_scene" for s in plan["legacy"] if s["shot_id"] < 2)
+    explicit = shot_context("unused.mp4", shots, tracks, mode="portrait")
+    assert not any(h["preserve_collage"] for h in explicit["by_shot"].values())
+
+
+def test_normal_face_and_missing_detections_do_not_trigger_overlay():
+    from framing.inset_detector import _overlay_candidates
+    frames = [np.zeros((180, 320, 3), dtype=np.uint8)] * 2
+    assert not _overlay_candidates(frames, [face(140, 120), face(85, 30)], 320, 180)
+    bridged = face(85, 120)
+    for sample in bridged["samples"]:
+        sample["bridge"] = True
+    assert not _overlay_candidates(frames, [bridged], 320, 180)

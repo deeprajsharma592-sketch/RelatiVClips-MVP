@@ -45,6 +45,23 @@ def _regions(plan, w, h, scene_h):
     return rects
 
 
+def _same_face_pixels(one, two):
+    """Allow for slight detector drift when the same pixels are enlarged in a second row."""
+    if cv2.matchTemplate(one, two, cv2.TM_CCOEFF_NORMED)[0, 0] >= .94:
+        return True
+    # Search only a few pixels around the predicted center. Exclude the
+    # edges where the larger crop often includes captions or background.
+    for source, target in ((one, two), (two, one)):
+        patch = source[7:-7, 7:-7]
+        if patch.std() < 12:
+            continue
+        for size in (34, 32, 36, 30, 38):
+            template = cv2.resize(patch, (size, size), interpolation=cv2.INTER_AREA)
+            if cv2.matchTemplate(target, template, cv2.TM_CCOEFF_NORMED).max() >= .94:
+                return True
+    return False
+
+
 def _inspect(image, faces, regions, captions):
     h, w = image.shape[:2]
     crops = []
@@ -70,11 +87,11 @@ def _inspect(image, faces, regions, captions):
             continue
         roi = image[max(0, int(y)):min(h, int(y+fh)), max(0, int(x)):min(w, int(x+fw))]
         if roi.size:
-            gray = cv2.cvtColor(cv2.resize(roi, (32, 32)), cv2.COLOR_BGR2GRAY)
+            gray = cv2.resize(cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY), (48, 48), interpolation=cv2.INTER_AREA)
             if gray.std() > 12:
                 crops.append((panel, gray))
     for (a, one), (b, two) in combinations(crops, 2):
-        if a != b and cv2.matchTemplate(one, two, cv2.TM_CCOEFF_NORMED)[0, 0] >= .94:
+        if a != b and _same_face_pixels(one, two):
             flags.add("duplicate")
             break
     return flags
@@ -224,7 +241,7 @@ def audit_output(path, frames, fps, config, captions, scene_h):
             read += 1
             plan = frames[i]
             h, w = image.shape[:2]
-            faces = detector.detect_scaled(image, w, h, min(w, 384))
+            faces = detector.detect_scaled(image, w, h, min(w, 640 if plan["state"] == "STACK" else 384))
             faces = _foreground_faces(faces, plan, w, h, scene_h)
             detected += bool(faces)
             if plan.get("face_present"):

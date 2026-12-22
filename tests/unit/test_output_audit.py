@@ -116,3 +116,16 @@ def test_opening_grid_waits_for_participants():
     first, second = plan["legacy"]
     assert first["state"] == "FIT_BLUR" and first["t_end"] == second["t_start"] == .5
     assert second["layout_type"] == "stack_n"
+
+
+def test_repeated_panel_survives_scale_and_detector_offset():
+    rng = np.random.default_rng(101)
+    patch = rng.integers(0, 255, size=(48, 48, 3), dtype=np.uint8)
+    image = np.zeros((240, 144, 3), dtype=np.uint8)
+    image[20:68, 30:78] = patch
+    image[130:226, 20:116] = np.repeat(np.repeat(patch, 2, axis=0), 2, axis=1)
+    regions = [(0, 0, 144, 120), (0, 120, 144, 120)]
+    faces = [Detection(30, 20, 48, 48, .99), Detection(26, 134, 96, 96, .99)]
+    assert "duplicate" in _inspect(image, faces, regions, [])
+    image[130:226] = rng.integers(0, 255, size=image[130:226].shape, dtype=np.uint8)
+    assert "duplicate" not in _inspect(image, faces, regions, [])

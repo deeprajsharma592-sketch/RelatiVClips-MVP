@@ -250,6 +250,7 @@ Notes:
   `docs/YTAGENT_SETUP.md` for the Azure CPU working-copy setting.
 - **Source resolution:** YouTube downloads prefer compatible SDR streams up to 2160p, then 1440p, 1080p and 720p. Existing `YTAGENT_MAX_HEIGHT` and format overrides still apply. See [source settings](docs/YTAGENT_SETUP.md).
 - **Zoom quality:** Keep pretrim at high quality. Normalization verifies packet timing before copying compatible H.264 video. Enlarged single portraits receive bounded luminance enhancement before captioning.
+- **Reaction clips:** Preserve matching lower-corner commentary overlays across scene cuts in automatic mode. See [overlay checks](docs/ONE-PIPELINE.md#borderless-reaction-overlays).
 - **Solo framing:** Use decoded output checks and shot-specific retries for missed solo portraits and duplicated panels. Keep explicit fit and scene-preserving layouts intact. See [framing recovery](docs/ONE-PIPELINE.md#solo-framing-recovery).
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
   claimed from Postgres by pool. `PIPELINE_VERSION=2` is the 9-stage pipeline

@@ -470,6 +470,53 @@ def analyze_embedded_layout(
         cap.release()
 
 
+def _overlay_candidates(frames, tracks, width, height):
+    """Find small lower-corner faces without assuming a rectangular webcam border."""
+    if width <= height * 1.15 or len(frames) < 2:
+        return []
+    candidates = []
+    for track in tracks:
+        boxes = [s["box"] for s in track.get("samples", ())
+                 if not s.get("bridge") and s.get("box")]
+        if len(boxes) < 3:
+            continue
+        boxes = np.asarray(boxes, dtype=float) / [width, height, width, height]
+        centers = boxes[:, :2] + boxes[:, 2:] / 2
+        x, y = np.median(centers, axis=0)
+        w, h = np.median(boxes[:, 2:], axis=0)
+        if not (min(x, 1-x) < .34 and .66 < y < .94 and .055 <= h <= .25
+                and 0 < w * h <= .032 and np.max(centers.std(axis=0)) < .035):
+            continue
+        # A face pasted over changing footage keeps its texture across cuts.
+        # Compare the inner face so the changing show behind it is excluded.
+        patches = []
+        for frame in (frames[0], frames[-1]):
+            fh, fw = frame.shape[:2]
+            patch = cv2.getRectSubPix(frame, (max(4, round(.82*w*fw)), max(4, round(.82*h*fh))),
+                                      (float(x*fw), float(y*fh)))
+            patches.append(cv2.resize(cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY), (24, 24)))
+        candidates.append((x, y, h, patches))
+    return candidates
+
+
+def _overlay_continues(previous, current):
+    """Require a changing background and a matching lower face across the cut."""
+    if not previous or not current:
+        return False
+    before, left = previous
+    after, right = current
+    if cv2.absdiff(before, after).mean() < 14:
+        return False
+    for x, y, h, patches in left:
+        for nx, ny, nh, next_patches in right:
+            if abs(x-nx) > .045 or abs(y-ny) > .05 or min(h, nh) < .75 * max(h, nh):
+                continue
+            a, b = patches[-1], next_patches[0]
+            if min(a.std(), b.std()) >= 10 and cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0, 0] >= .55:
+                return True
+    return False
+
+
 def analyze_shots(video_path, shots, tracks, samples=None):
     """Use one decoder and retain only the current shot's samples."""
     groups = {}
@@ -479,14 +526,29 @@ def analyze_shots(video_path, shots, tracks, samples=None):
         return {}
     cap = cv2.VideoCapture(str(video_path))
     results = {}
+    previous = previous_id = None
     try:
         for shot in shots:
             sid = shot.get("shot_id", 0)
-            if sid in groups:
-                frames, w, h = _sample_video_frames(
-                    cap, t0=shot["start_s"], t1=shot["end_s"], max_samples=4, samples=samples,
-                )
-                results[sid] = _detect_from_sampled_frames(frames, w, h, tracks=groups[sid])
+            if sid not in groups:
+                previous = None
+                continue
+            frames, w, h = _sample_video_frames(
+                cap, t0=shot["start_s"], t1=shot["end_s"], max_samples=4, samples=samples,
+            )
+            results[sid] = _detect_from_sampled_frames(frames, w, h, tracks=groups[sid])
+            candidates = _overlay_candidates(frames, groups[sid], w, h)
+            if not candidates:
+                previous = None
+                continue
+            # Reuse the small frames already decoded for layout analysis.
+            current = (cv2.resize(frames[0], (64, 36)), candidates)
+            if _overlay_continues(previous, current):
+                for key in (previous_id, sid):
+                    results[key]["corner_overlay"] = True
+                    results[key]["preserve_collage"] = True
+            previous = (cv2.resize(frames[-1], (64, 36)), candidates)
+            previous_id = sid
     finally:
         cap.release()
     return results

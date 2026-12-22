@@ -874,7 +874,8 @@ def _plan_single_segment(
     frame_times = [t for t in frame_times if t < seg.t1 - 1e-6] or [seg.t0]
 
     if (seg.reason in {"preserve_scene", "reaction_rows"} and hint.get("preserve_collage")
-            and hint.get("reaction_box") and not hint.get("preserve_scene") and hint.get("mode", "auto") == "auto"):
+            and not hint.get("corner_overlay") and hint.get("reaction_box")
+            and not hint.get("preserve_scene") and hint.get("mode", "auto") == "auto"):
         rows = _reaction_rows(seg, tracks, frame_times, src_w, src_h, config, hint["reaction_box"])
         if rows:
             return rows
