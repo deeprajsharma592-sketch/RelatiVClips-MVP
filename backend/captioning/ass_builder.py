@@ -10,6 +10,14 @@ from .registry import FONT_DIR, merge_style
 
 STOPWORDS = {"a", "an", "the", "and", "or", "but", "is", "are", "to", "of", "in", "on", "for", "with", "hai", "ye", "yeh", "ka", "ki", "ko", "se", "ne", "mein", "toh", "aur", "bhi", "woh"}
 SIGNALS = re.compile(r"\[(?:PAUSE|SILENCE|MUSIC|LAUGH|APPLAUSE|CHAT_SPIKE|LOUD)\]", re.I)
+TITLE_STYLE = "Title"
+TITLE_START_S = 0.15
+TITLE_END_S = 4.5
+TITLE_MAX_WIDTH = 900
+TITLE_SIZE = 82
+TITLE_MIN_SIZE = 44
+TITLE_Y = 190
+TITLE_COLOR = "#FFD60A"
 
 
 def _clean(value: object) -> str:
@@ -139,6 +147,65 @@ def _fit_lines(group: dict, style: dict) -> tuple[list[list[dict]], int, tuple[i
     return lines, size, (int(min(920, longest)), int(len(lines) * size * 1.18))
 
 
+def _title_text(clip: dict) -> str:
+    """Return the clip's headline text, cleaned for a bold on-screen title card."""
+    if clip.get("title_overlay") is False:
+        return ""
+    raw = clip.get("title_overlay_text") or clip.get("viral_title") or clip.get("title") or ""
+    text = SIGNALS.sub(" ", str(raw))
+    # LLM titles occasionally leave empty bracket artifacts like "[ ]".
+    text = re.sub(r"\[\s*\]|\(\s*\)", " ", text)
+    text = re.sub(r"[*_`]+", "", text).strip().strip("\"'“”‘’")
+    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+([:;,.!?])", r"\1", text)
+    return text.upper()
+
+
+def _title_font(style: dict, text: str) -> tuple[str, Path]:
+    if re.search(r"[\u0900-\u097F]", text):
+        return "Noto Sans Devanagari Bold", FONT_DIR / "NotoSansDevanagari-Bold.ttf"
+    return str(style["font"]["family"]), FONT_DIR / style["font"]["file"]
+
+
+def _ellipsize(line: str, font_path: Path, size: int, max_width: int) -> str:
+    if _font_width(line, font_path, size) <= max_width:
+        return line
+    trimmed = line
+    while len(trimmed) > 1 and _font_width(trimmed + "…", font_path, size) > max_width:
+        trimmed = trimmed[:-1]
+    return trimmed.rstrip() + "…"
+
+
+def _fit_title(text: str, style: dict) -> tuple[list[str], int, str]:
+    """Fit the title to at most two bold lines inside the vertical safe width."""
+    family, font_path = _title_font(style, text)
+    words = text.split()
+    if not words:
+        return [], 0, family
+    for size in range(TITLE_SIZE, TITLE_MIN_SIZE - 1, -4):
+        full = " ".join(words)
+        if _font_width(full, font_path, size) <= TITLE_MAX_WIDTH:
+            return [full], size, family
+        if len(words) > 1:
+            best: tuple[float, list[str]] | None = None
+            for split in range(1, len(words)):
+                left = " ".join(words[:split])
+                right = " ".join(words[split:])
+                left_width = _font_width(left, font_path, size)
+                right_width = _font_width(right, font_path, size)
+                if left_width <= TITLE_MAX_WIDTH and right_width <= TITLE_MAX_WIDTH:
+                    score = max(left_width, right_width)
+                    if best is None or score < best[0]:
+                        best = (score, [left, right])
+            if best is not None:
+                return best[1], size, family
+    # Extreme edge case: still too wide at the minimum size. Keep two lines.
+    mid = max(1, len(words) // 2)
+    raw_lines = [" ".join(words[:mid]), " ".join(words[mid:])] if len(words) > 1 else [words[0]]
+    lines = [_ellipsize(line, font_path, TITLE_MIN_SIZE, TITLE_MAX_WIDTH) for line in raw_lines if line]
+    return lines, TITLE_MIN_SIZE, family
+
+
 def build_ass(clip: dict, output_path: Path, style_payload: object = None) -> dict:
     style_payload = style_payload or clip.get("style") or {"preset": clip.get("caption_font")}
     style = merge_style(style_payload)
@@ -161,8 +228,32 @@ def build_ass(clip: dict, output_path: Path, style_payload: object = None) -> di
         layout = [{"group_id": i, "slot": position_mode, "x": int(style["position"].get("x", 540)), "y": y, "scale": 1.0, "face_overlap": 0} for i in range(len(fitted))]
     primary, accent, accent2 = (_ass_color(style["colors"][key]) for key in ("primary", "accent", "accent2"))
     outline, shadow = _ass_color(style["colors"]["outline"]), _ass_color(style["colors"]["shadow"], "80")
-    header = f"""[Script Info]\nTitle: RelatiV Captions\nScriptType: v4.00+\nWrapStyle: 2\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Default,{style['font']['family']},{style['sizes']['normal']},{primary},{primary},{outline},{shadow},0,0,0,0,100,100,{style['letter_spacing']},0,1,{style['outline_px']},{style['shadow_px']},5,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"""
+    title_text = _title_text(clip)
+    title_lines, title_size, title_family = _fit_title(title_text, style) if title_text else ([], 0, "")
+    title_style = ""
+    if title_lines:
+        title_primary = _ass_color(TITLE_COLOR)
+        title_style = (
+            f"Style: {TITLE_STYLE},{title_family},{title_size},{title_primary},{title_primary},"
+            f"{outline},{shadow},0,0,0,0,100,100,0,0,1,9,4,8,40,40,150,1\n"
+        )
+    header = f"""[Script Info]\nTitle: RelatiV Captions\nScriptType: v4.00+\nWrapStyle: 2\nPlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\nStyle: Default,{style['font']['family']},{style['sizes']['normal']},{primary},{primary},{outline},{shadow},0,0,0,0,100,100,{style['letter_spacing']},0,1,{style['outline_px']},{style['shadow_px']},5,0,0,0,1\n{title_style}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"""
     events = []
+    if title_lines:
+        start = float(clip.get("start", 0))
+        end = float(clip.get("end", 30))
+        title_end = min(TITLE_END_S, max(0.5, end - start))
+        if title_end > TITLE_START_S + 0.05:
+            title_body = r"\N".join(_escape(line) for line in title_lines)
+            if title_family != style["font"]["family"]:
+                title_body = r"{\fn" + _escape(title_family) + "}" + title_body
+            title_prefix = (
+                rf"{{\an8\pos(540,{TITLE_Y})\fad(180,320)\fs{title_size}"
+                r"\fscx92\fscy92\t(0,160,\fscx104\fscy104)\t(160,240,\fscx100\fscy100)}"
+            )
+            events.append(
+                f"Dialogue: 1,{_ts(TITLE_START_S)},{_ts(title_end)},{TITLE_STYLE},,0,0,0,,{title_prefix}{title_body}"
+            )
     for index, group in enumerate(fitted):
         pos = layout[index]
         flat = group["words"]

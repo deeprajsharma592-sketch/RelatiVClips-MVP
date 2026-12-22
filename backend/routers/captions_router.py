@@ -63,7 +63,7 @@ async def caption_preview(
     work = TEMP_DIR / "caption_previews" / clip_id
     work.mkdir(parents=True, exist_ok=True)
     ass_path, jpeg_path = work / "preview.ass", work / "preview.jpg"
-    payload = {"start": 0, "end": clip.duration_s, "words": words, "style": edit.style, "subject_track": clip.subject_track or []}
+    payload = {"start": 0, "end": clip.duration_s, "words": words, "style": edit.style, "subject_track": clip.subject_track or [], "viral_title": clip.viral_title}
     built = build_ass(payload, ass_path, edit.style)
     clip.caption_words, clip.caption_style, clip.caption_layout = words, built["style"], built["layout"]
     await session.commit()
@@ -82,7 +82,7 @@ async def save_caption_edit(
     session: AsyncSession = Depends(get_session),
 ):
     clip = await _clip_or_404(clip_id, session)
-    payload = {"start": 0, "end": clip.duration_s, "words": edit.words or clip.caption_words or [], "style": edit.style, "subject_track": clip.subject_track or []}
+    payload = {"start": 0, "end": clip.duration_s, "words": edit.words or clip.caption_words or [], "style": edit.style, "subject_track": clip.subject_track or [], "viral_title": clip.viral_title}
     built = build_ass(payload, TEMP_DIR / "caption_edits" / f"{clip_id}.ass", edit.style)
     clip.caption_words, clip.caption_style, clip.caption_layout = built["words"], built["style"], built["layout"]
     await session.commit()

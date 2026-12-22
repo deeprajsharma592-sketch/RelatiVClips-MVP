@@ -205,6 +205,10 @@ def place_ass(source, destination, transitions, track, output_size, *, seams_onl
         if not line.startswith("Dialogue:") or len(fields) != 10:
             lines.append(line)
             continue
+        # The title card owns its fixed top-center placement and timing.
+        if fields[3].strip() == "Title":
+            lines.append(line)
+            continue
         start, end = _cs(fields[1]), _cs(fields[2])
         body = fields[9]
         visible = _TAGS.sub("", body).strip()

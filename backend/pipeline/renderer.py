@@ -702,7 +702,7 @@ def _dedupe_ass_overlaps(ass_path: str | Path | None) -> None:
     for idx, line in enumerate(lines):
         if line.startswith("Dialogue:"):
             fields = line.split(",", 9)
-            if len(fields) == 10:
+            if len(fields) == 10 and fields[3].strip() != "Title":
                 st = _parse_ts(fields[1])
                 en = _parse_ts(fields[2])
                 if st is not None and en is not None:

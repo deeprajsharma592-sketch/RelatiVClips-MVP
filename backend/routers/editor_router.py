@@ -272,7 +272,11 @@ async def remake_clip(
                 "position_mode": payload.caption_style.position,
             },
         }
-        built = build_ass({"start": 0, "end": edited_duration, "words": words, "style": style}, ass_path, style)
+        built = build_ass(
+            {"start": 0, "end": edited_duration, "words": words, "style": style, "viral_title": clip.viral_title},
+            ass_path,
+            style,
+        )
         source_path = await asyncio.to_thread(_materialize_source_clip, clip, source_download)
         await asyncio.to_thread(_make_rough_cut, source_path, kept, rough)
         await asyncio.to_thread(_render, rough, output, ass_path, payload.layout)

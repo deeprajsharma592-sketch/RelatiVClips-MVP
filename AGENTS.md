@@ -253,6 +253,7 @@ Notes:
   `docs/YTAGENT_SETUP.md` for the Azure CPU working-copy setting.
 - **Source resolution:** YouTube downloads prefer compatible SDR streams up to 2160p, then 1440p, 1080p and 720p. Existing `YTAGENT_MAX_HEIGHT` and format overrides still apply. See [source settings](docs/YTAGENT_SETUP.md).
 - **Zoom quality:** Keep pretrim at high quality. Normalization verifies packet timing before copying compatible H.264 video. Enlarged single portraits receive bounded luminance enhancement before captioning.
+- **Clip title overlay:** FFmpeg renders burn each clip's `viral_title` as a bold yellow uppercase title card at top-center for the first 4.5s (`Style: Title` in `backend/captioning/ass_builder.py`). Framing caption placement and overlap dedupe must leave `Title` style events untouched. Set `title_overlay: false` to opt out; Studio remakes and caption previews pass `viral_title` too.
 - **Reaction clips:** Preserve matching lower-corner commentary overlays across scene cuts in automatic mode. See [overlay checks](docs/ONE-PIPELINE.md#borderless-reaction-overlays).
 - **Solo framing:** Use decoded output checks and shot-specific retries for missed solo portraits and duplicated panels. Keep explicit fit and scene-preserving layouts intact. See [framing recovery](docs/ONE-PIPELINE.md#solo-framing-recovery).
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
