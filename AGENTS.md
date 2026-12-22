@@ -240,7 +240,10 @@ Notes:
   source timestamps on segments and words. Deploy API and rendering workers together for range changes.
   Verify running Azure containers against the release checkout with
   `bash scripts/check-range-deployment.sh` (no generation or credit use).
-- **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag. ytagent 0.3.0 drops extra options, so keep `COOKIES_PATH` bridged into every method's yt-dlp options; a sign-in challenge is otherwise unavoidable even with a valid jar. Refresh the jar manually; no cron does it.
+- **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag. ytagent 0.3.0 drops extra options, so keep `COOKIES_PATH` bridged into every method's yt-dlp options; a sign-in challenge is otherwise unavoidable even with a valid jar. On LOQ, the optional `relativ-yt-keeper.service` waits for an operator-provided
+  import, verifies a YouTube-specific session and runs a disposable metadata
+  probe before publishing. A rejected session requires manual intervention.
+  Never pass the live jar to a CLI. See `docs/LOQ-SESSION-SAFETY.md`.
 - **LOQ failures:** Only explicit sign-in challenges map to authentication errors.
   Use numeric or callable yt-dlp retry delays in the Python adapter.
   Keep CDN 403, unavailable formats and removed videos distinct. See

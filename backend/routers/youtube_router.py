@@ -2470,16 +2470,17 @@ router = APIRouter(prefix="/process/youtube", tags=["YouTube"])
 
 def _source_preview(video_id: str) -> dict:
     # Only return thumbnails and timing, never direct media URLs or request headers.
-    from ..utils.config import BGUTIL_POT_BASE_URL, get_cookie_args
+    from ..utils.config import BGUTIL_POT_BASE_URL, preview_cookie_args
     cmd = [
         YTDLP_PATH, "--ignore-config", "--no-playlist", "--skip-download",
         "--no-warnings", "--retries", "0", "--socket-timeout", "5", "-J",
     ]
     if BGUTIL_POT_BASE_URL:
         cmd.extend(["--extractor-args", f"youtubepot-bgutilhttp:base_url={BGUTIL_POT_BASE_URL}"])
-    cmd.extend(get_cookie_args())
-    cmd.append(f"https://www.youtube.com/watch?v={video_id}")
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=True)
+    with preview_cookie_args() as cookie_args:
+        cmd.extend(cookie_args)
+        cmd.append(f"https://www.youtube.com/watch?v={video_id}")
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=True)
     data = json.loads(result.stdout)
     duration = int(data.get("duration") or 0)
     if duration <= 0 or data.get("is_live"):

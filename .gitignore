@@ -18,6 +18,9 @@ logs/
 editor-studio/apps/web/dist/
 *.DS_Store
 cookies.txt
+cookies.txt.*
+cookies.import.txt*
+youtube_cookies_working.txt
 graphify-out/
 junk/
 outputs/

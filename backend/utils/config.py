@@ -1,4 +1,6 @@
 import os
+from contextlib import contextmanager
+import tempfile
 from pathlib import Path
 from typing import List, Optional, Dict
 
@@ -254,54 +256,20 @@ _possible_cookies = [
 ]
 COOKIES_PATH = next((p for p in _possible_cookies if p and p.exists()), BASE_DIR / "cookies.txt")
 
-_CACHED_COOKIE_ARGS: Optional[List[str]] = None
-
-def get_cookie_args() -> List[str]:
-    """Returns the yt-dlp arguments for cookies.
-    1. Checks if a known cookies.txt exists on disk.
-    2. If not found, attempts to extract from Chrome / Edge to BASE_DIR / 'cookies.txt'.
-    3. Caches the result so subsequent calls never incur disk / subprocess overhead.
-    """
-    global _CACHED_COOKIE_ARGS
-    if _CACHED_COOKIE_ARGS is not None:
-        return list(_CACHED_COOKIE_ARGS)
-
-    import subprocess
-    import shutil
-
-    for p in _possible_cookies:
-        if p and p.exists() and p.stat().st_size > 100:
-            _working = TEMP_DIR / "youtube_cookies_working.txt"
-            try:
-                shutil.copy2(str(p), str(_working))
-                _CACHED_COOKIE_ARGS = ["--cookies", str(_working)]
-                return list(_CACHED_COOKIE_ARGS)
-            except Exception:
-                _CACHED_COOKIE_ARGS = ["--cookies", str(p)]
-                return list(_CACHED_COOKIE_ARGS)
-
-    # Attempt automatic extraction into BASE_DIR / "cookies.txt"
-    target = BASE_DIR / "cookies.txt"
-    for b in ("chrome", "edge", "brave", "firefox"):
+@contextmanager
+def preview_cookie_args():
+    """Give each metadata probe a disposable jar, including across parallel calls."""
+    with tempfile.TemporaryDirectory() as directory:
+        copy = Path(directory) / "preview.txt"
+        args = []
         try:
-            cmd = [
-                YTDLP_PATH,
-                "--cookies-from-browser", b,
-                "--cookies", str(target),
-                "--skip-download",
-                "https://www.youtube.com",
-            ]
-            res = subprocess.run(cmd, capture_output=True, timeout=10)
-            if target.exists() and target.stat().st_size > 100:
-                print(f"[Cookies] Extracted YouTube cookies from {b} to {target}")
-                _CACHED_COOKIE_ARGS = ["--cookies", str(target)]
-                return list(_CACHED_COOKIE_ARGS)
-        except Exception:
-            pass
+            if COOKIES_PATH.is_file():
+                copy.write_bytes(COOKIES_PATH.read_bytes())
+                args = ["--cookies", str(copy)]
+        except OSError:
+            pass  # Never give a CLI the writable live path.
+        yield args
 
-    # If extraction is unavailable or DPAPI blocked, return empty list
-    _CACHED_COOKIE_ARGS = []
-    return []
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 VISION_ENABLED = os.getenv("VISION_ENABLED", "false").lower() == "true"
