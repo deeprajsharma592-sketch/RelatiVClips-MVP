@@ -81,7 +81,7 @@ function KeyVault({ status, onChange }: { status: OutreachKeysStatus | null; onC
 
   // Server value wins until the founder edits the field; no state-sync effect.
   const baseUrl = baseUrlDraft ?? status?.base_url ?? "https://api.deepseek.com/v1";
-  const model = modelDraft ?? status?.model ?? "deepseek-chat";
+  const model = modelDraft ?? status?.model ?? "deepseek-flash";
 
   async function save() {
     setBusy(true);

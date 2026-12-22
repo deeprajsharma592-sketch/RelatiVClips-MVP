@@ -32,6 +32,35 @@ _TRAILING_PUNCT_RE = re.compile(r"([.,!?;:]+)$")
 _LEADING_PUNCT_RE = re.compile(r"^([\"'“‘(\[]+)")
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 
+# DeepSeek V3 (`deepseek-chat` / `deepseek-reasoner`) was retired on 2026-07-24.
+# OpenRouter still serves the old slugs, so a stale env var can silently route
+# proofreading to V3. V4.1 Flash is the only approved DeepSeek family here.
+OPENROUTER_PROOFREAD_DEFAULT = "deepseek/deepseek-v4.1-flash-1017"
+NATIVE_DEEPSEEK_PROOFREAD_DEFAULT = "deepseek-flash"
+_RETIRED_DEEPSEEK_RE = re.compile(
+    r"(?:^|/)(?:deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v3)(?:$|[.\-:/])",
+    re.IGNORECASE,
+)
+
+
+def is_retired_deepseek_model(model: str) -> bool:
+    """True for V3-era DeepSeek IDs that must never be called again."""
+    return bool(_RETIRED_DEEPSEEK_RE.search((model or "").strip()))
+
+
+def resolve_proofread_model(raw: str, *, default: str, provider: str) -> str:
+    """Return a current model ID, replacing empty/retired values with ``default``."""
+    model = (raw or "").strip() or default
+    if is_retired_deepseek_model(model):
+        log.warning(
+            "Ignoring retired DeepSeek model %r for %s proofreading; using %s",
+            model,
+            provider,
+            default,
+        )
+        return default
+    return model
+
 
 def is_proofread_enabled() -> bool:
     raw = os.getenv("CAPTION_PROOFREAD_ENABLED", "1").strip().lower()
@@ -110,6 +139,7 @@ def _call_openai_compatible(
     model: str,
     prompt: str,
     timeout_s: float,
+    reasoning_effort: Optional[str] = None,
     extra_headers: Optional[dict[str, str]] = None,
 ) -> str:
     url = base_url.rstrip("/") + "/chat/completions"
@@ -131,6 +161,10 @@ def _call_openai_compatible(
         "temperature": 0.0,
         "max_tokens": 512,
     }
+    if reasoning_effort and "deepseek" in model.lower():
+        # V4.1 reasons by default; reasoning tokens count against max_tokens and
+        # can leave the visible JSON empty. Proofreading is mechanical, so disable it.
+        payload["reasoning_effort"] = reasoning_effort
     with httpx.Client(timeout=timeout_s) as client:
         resp = client.post(url, headers=headers, json=payload)
     if resp.status_code != 200:
@@ -165,8 +199,30 @@ def _call_proofread_llm(prompt: str) -> Optional[str]:
             {
                 "base_url": os.getenv("JARVISLABS_BASE_URL", "https://models.jarvislabs.net/v1").strip(),
                 "api_key": jarvis_key,
-                "model": os.getenv("JARVISLABS_MODEL", "deepseek-v4.1-flash-1017").strip(),
-                "timeout_s": 12.0,
+                "model": resolve_proofread_model(
+                    os.getenv("JARVISLABS_MODEL", ""),
+                    default="deepseek-v4.1-flash-1017",
+                    provider="jarvislabs",
+                ),
+                "timeout_s": 20.0,
+                "reasoning_effort": "none",
+            },
+        ))
+
+    deepseek_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
+    if deepseek_key:
+        providers.append((
+            "deepseek",
+            {
+                "base_url": os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1").strip(),
+                "api_key": deepseek_key,
+                "model": resolve_proofread_model(
+                    os.getenv("DEEPSEEK_MODEL", ""),
+                    default=NATIVE_DEEPSEEK_PROOFREAD_DEFAULT,
+                    provider="deepseek",
+                ),
+                "timeout_s": 20.0,
+                "reasoning_effort": "none",
             },
         ))
 
@@ -177,11 +233,14 @@ def _call_proofread_llm(prompt: str) -> Optional[str]:
             {
                 "base_url": os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip(),
                 "api_key": openrouter_key,
-                "model": (
-                    os.getenv("OPENROUTER_PROOFREAD_MODEL", "").strip()
-                    or os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-chat").strip()
+                "model": resolve_proofread_model(
+                    os.getenv("OPENROUTER_PROOFREAD_MODEL", "")
+                    or os.getenv("OPENROUTER_MODEL", ""),
+                    default=OPENROUTER_PROOFREAD_DEFAULT,
+                    provider="openrouter",
                 ),
-                "timeout_s": 12.0,
+                "timeout_s": 20.0,
+                "reasoning_effort": "none",
                 "extra_headers": {
                     "HTTP-Referer": "https://relativclips.com",
                     "X-Title": "RelatiV Caption Proofread",
@@ -195,7 +254,7 @@ def _call_proofread_llm(prompt: str) -> Optional[str]:
             if text.strip():
                 return text
         except Exception as exc:
-            log.debug("Caption proofread provider %s failed: %s", name, exc)
+            log.info("Caption proofread provider %s failed: %s", name, exc)
     return None
 
 

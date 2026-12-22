@@ -13,15 +13,53 @@ Fallback behaviour:
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
 import httpx
 
+log = logging.getLogger(__name__)
+
 DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
-DEFAULT_MODEL = "deepseek-chat"
+# DeepSeek V3 (`deepseek-chat` / `deepseek-reasoner`) was retired 2026-07-24.
+# Native DeepSeek serves V4.1 Flash as ``deepseek-flash``; OpenRouter uses the
+# namespaced slug. Never fall back to a V3 ID, even from a stale admin draft.
+NATIVE_DEFAULT_MODEL = "deepseek-flash"
+OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
+DEFAULT_MODEL = NATIVE_DEFAULT_MODEL
 KEY_TTL_SECONDS = 12 * 60 * 60
+_RETIRED_MODEL_RE = re.compile(
+    r"(?:^|/)(?:deepseek-chat|deepseek-reasoner|deepseek-r1|deepseek-v3)(?:$|[.\-:/])",
+    re.IGNORECASE,
+)
+
+
+def is_retired_model(model: str) -> bool:
+    """True for V3-era DeepSeek IDs that must never be called again."""
+    return bool(_RETIRED_MODEL_RE.search((model or "").strip()))
+
+
+def default_model_for(base_url: str) -> str:
+    return (
+        OPENROUTER_DEFAULT_MODEL
+        if "openrouter.ai" in (base_url or "").lower()
+        else NATIVE_DEFAULT_MODEL
+    )
+
+
+def resolve_model(model: Optional[str], base_url: str) -> str:
+    """Replace an empty or retired model with the current provider default."""
+    candidate = (model or "").strip()
+    if candidate and not is_retired_model(candidate):
+        return candidate
+    fallback = default_model_for(base_url)
+    if candidate:
+        log.warning("Ignoring retired outreach model %r; using %s", candidate, fallback)
+    return fallback
+
 
 _COOLDOWN_AUTH = 60 * 60
 _COOLDOWN_RATE = 60
@@ -112,7 +150,7 @@ class KeyRing:
         async with self._lock:
             self._keys = [KeyState(key=key) for key in cleaned]
             self._base_url = url
-            self._model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+            self._model = resolve_model(model, url)
             self._configured_at = time.time()
             return self._status_locked()
 

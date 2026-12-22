@@ -3,7 +3,7 @@ DeepSeek API client — cheaper alternative to Claude for taste/hook calibration
 
 Why DeepSeek:
   - ~30x cheaper than Claude Sonnet for structured output tasks
-  - DeepSeek-V3 / deepseek-chat is on par with Claude 3.5 Sonnet for JSON output
+  - DeepSeek V4.1 Flash is on par with Claude 3.5 Sonnet for JSON output
   - OpenAI-compatible API → drop-in for the Claude ICL flow
 
 Wire-compatible with `select_clips_with_claude` so the orchestrator can

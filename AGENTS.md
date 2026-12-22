@@ -342,6 +342,10 @@ Notes:
 
 - Python pins matter: `numpy<2`, `av<18`, pinned `anthropic`, `yt-dlp` and the
   bgutil PO-token provider. Don't bump them casually.
+- DeepSeek V3 (`deepseek-chat` / `deepseek-reasoner`) is retired and rejected in
+  code. Use `deepseek-flash` (native), `deepseek-v4.1-flash-1017` (JarvisLabs),
+  or `deepseek/deepseek-v4.1-flash-1017` (OpenRouter). Never reintroduce a V3
+  slug as a default or fallback.
 - HyperFrames needs **Node 22** on the backend host; Node 18 fails with
   `hyperframes_cli_unavailable`.
 - YouTube downloads may use the residential/LoQ bridge; failures there often

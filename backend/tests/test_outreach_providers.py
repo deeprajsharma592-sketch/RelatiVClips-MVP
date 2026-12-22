@@ -19,7 +19,7 @@ def _handler_factory(calls: list[str], statuses: dict[str, int]):
             200,
             json={
                 "choices": [{"message": {"content": '{"ok": true}'}}],
-                "model": "deepseek-chat",
+                "model": "deepseek-flash",
                 "usage": {"total_tokens": 12},
             },
         )
@@ -41,7 +41,7 @@ async def test_keys_fall_through_in_order_and_never_leak():
         await ring.configure(
             ["sk-first", "sk-second", "sk-third"],
             base_url="https://api.deepseek.com/v1",
-            model="deepseek-chat",
+            model="deepseek-flash",
         )
         result = await ring.chat([{"role": "user", "content": "hi"}])
         status = await ring.status()
@@ -72,3 +72,24 @@ async def test_all_failed_and_no_keys_paths():
         await ring.configure(["sk-bad"], base_url="https://api.deepseek.com/v1")
         with pytest.raises(AllProvidersFailed):
             await ring.chat([{"role": "user", "content": "hi"}])
+
+
+@pytest.mark.asyncio
+async def test_retired_v3_model_is_replaced_per_provider():
+    ring = KeyRing()
+    await ring.configure(
+        ["sk-test"],
+        base_url="https://api.deepseek.com/v1",
+        model="deepseek-chat",
+    )
+    assert (await ring.status())["model"] == "deepseek-flash"
+
+    await ring.configure(
+        ["sk-test"],
+        base_url="https://openrouter.ai/api/v1",
+        model="deepseek/deepseek-chat",
+    )
+    assert (await ring.status())["model"] == "deepseek/deepseek-v4.1-flash-1017"
+
+    await ring.configure(["sk-test"], base_url="https://openrouter.ai/api/v1")
+    assert (await ring.status())["model"] == "deepseek/deepseek-v4.1-flash-1017"

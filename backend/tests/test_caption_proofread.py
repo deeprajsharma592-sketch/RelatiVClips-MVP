@@ -121,7 +121,7 @@ def test_provider_chain_prefers_groq_then_falls_back_to_jarvislabs(monkeypatch):
 
     calls = []
 
-    def fake_call(*, base_url, api_key, model, prompt, timeout_s, extra_headers=None):
+    def fake_call(*, base_url, api_key, model, prompt, timeout_s, **kwargs):
         calls.append((base_url, api_key, model))
         if api_key == "groq-test":
             raise RuntimeError("groq 429")
@@ -134,6 +134,44 @@ def test_provider_chain_prefers_groq_then_falls_back_to_jarvislabs(monkeypatch):
     assert len(calls) == 2
     assert calls[0][1] == "groq-test"
     assert calls[1][1] == "jarvis-test"
+
+
+def test_proofread_replaces_retired_v3_model_with_v41(monkeypatch):
+    for key in ("GROQ_API_KEY", "JARVISLABS_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    monkeypatch.setenv("OPENROUTER_PROOFREAD_MODEL", "deepseek/deepseek-chat")
+    seen = {}
+
+    def fake_call(**kwargs):
+        seen.update(kwargs)
+        return '{"1": "Pereira"}'
+
+    monkeypatch.setattr(proofread, "_call_openai_compatible", fake_call)
+    assert proofread._call_proofread_llm("test prompt") == '{"1": "Pereira"}'
+    assert seen["model"] == "deepseek/deepseek-v4.1-flash-1017"
+    assert seen["reasoning_effort"] == "none"
+
+
+def test_proofread_prefers_native_v41_deepseek_before_openrouter(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("JARVISLABS_API_KEY", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "ds-test")
+    monkeypatch.setenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
+    monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-chat")  # stale V3 value
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    calls = []
+
+    def fake_call(**kwargs):
+        calls.append(kwargs)
+        return '{"1": "Pereira"}'
+
+    monkeypatch.setattr(proofread, "_call_openai_compatible", fake_call)
+    assert proofread._call_proofread_llm("test prompt") == '{"1": "Pereira"}'
+    assert len(calls) == 1
+    assert calls[0]["model"] == "deepseek-flash"
+    assert calls[0]["base_url"] == "https://api.deepseek.com/v1"
+    assert calls[0]["reasoning_effort"] == "none"
 
 
 def test_proofread_skips_duplicate_call_unless_forced():

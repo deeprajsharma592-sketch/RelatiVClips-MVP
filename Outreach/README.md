@@ -35,8 +35,11 @@ Mark replies / bounces / opt-outs as lead status
   the database, files, `.env`, or logs, and never appear in audit events.
   A backend restart clears them. Paste them again when needed.
 - Base URL is configurable (`https://api.deepseek.com/v1` default, model
-  `deepseek-chat`), so a JarvisLabs vLLM endpoint can replace DeepSeek later by
-  changing two fields in the console.
+  `deepseek-flash` = V4.1 Flash), so a JarvisLabs or OpenRouter endpoint can
+  replace DeepSeek by changing two fields in the console. OpenRouter URLs default
+  to `deepseek/deepseek-v4.1-flash-1017`. Retired V3 IDs (`deepseek-chat`,
+  `deepseek-reasoner`, `deepseek-r1`) are rejected and replaced with the current
+  default.
 
 ## Prompt
 
