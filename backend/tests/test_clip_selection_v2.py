@@ -174,7 +174,8 @@ def test_exact_payoff_trims_post_punch_spillover():
     assert error is None and result['end'] == 20
 
 
-def test_moment_pipeline_fails_honestly_when_llm_returns_truncated_json(monkeypatch, tmp_path):
+@pytest.mark.parametrize("failure", ["truncated", "timeout", "empty", "no_reserves"])
+def test_moment_pipeline_checks_reserves_on_director_failure(monkeypatch, tmp_path, failure):
     from backend.pipeline.moment_detector import Moment
     from backend.routers import youtube_router
     import backend.signals as signals_mod
@@ -189,11 +190,15 @@ def test_moment_pipeline_fails_honestly_when_llm_returns_truncated_json(monkeypa
     monkeypatch.setattr(signals_mod, "fetch_youtube_replay_signal", lambda _url: None)
     monkeypatch.setattr(selector_mod, "scout_transcript", lambda segs, **kw: [])
     monkeypatch.setattr(staged_mod, "scout_generate", lambda _prompt: '{"clips": []}')
-    monkeypatch.setattr(
-        staged_mod,
-        "director_generate",
-        lambda _prompt, provider_override=None: ('{"status":"ok","clips":[{"start_line":', "anthropic_direct_haiku_5_5"),
-    )
+    calls = []
+
+    def director(prompt, provider_override=None):
+        calls.append(prompt)
+        if failure == "timeout":
+            raise TimeoutError("private provider details")
+        return ("" if failure == "empty" else '{"status":"ok","clips":[{"start_line":', "mock")
+
+    monkeypatch.setattr(staged_mod, "director_generate", director)
     monkeypatch.setattr(cache_mod, "get_cached_segment", lambda *_a, **_kw: fake_video)
     monkeypatch.setattr(
         critic_mod,
@@ -224,19 +229,31 @@ def test_moment_pipeline_fails_honestly_when_llm_returns_truncated_json(monkeypa
         },
     }
 
-    with pytest.raises(RuntimeError, match="STORY_SELECTION_FAILED"):
-        youtube_router._run_moment_pipeline(
-            url="https://youtu.be/test123",
-            task_id="task-fallback-test",
-            moments=moments,
-            top_for_surgery=moments,
-            prompt="unused",
-            video_meta={"title": "Test talk", "duration_s": 120.0},
-            video_duration_s=120.0,
-            callback=lambda *a, **kw: None,
-            info=info,
-            target_clip_count=2,
-        )
+    kwargs = dict(
+        url="https://youtu.be/test123",
+        task_id="task-fallback-test",
+        moments=moments,
+        top_for_surgery=moments,
+        prompt="unused",
+        video_meta={"title": "Test talk", "duration_s": 120.0},
+        video_duration_s=120.0,
+        callback=lambda *a, **kw: None,
+        info=info,
+        target_clip_count=2,
+    )
+    if failure == "no_reserves":
+        import backend.segmentation.recovery as recovery
+        monkeypatch.setattr(recovery, "transcript_reserves", lambda candidates: [])
+        with pytest.raises(RuntimeError, match="NO_COMPLETE_STORIES"):
+            youtube_router._run_moment_pipeline(**kwargs)
+        assert len(calls) == 1
+        return
+
+    result = youtube_router._run_moment_pipeline(**kwargs)
+    assert len(calls) == 1
+    assert result["llm_provider"] == "fallback"
+    assert result["clips"]
+    assert result["best_effort_count"] == len(result["clips"])
 
 
 def test_parse_moment_response_recovers_complete_picks_from_truncated_json():

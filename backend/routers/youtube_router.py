@@ -1186,24 +1186,19 @@ def _run_moment_pipeline(
         pass
 
     try:
-        with timed("selection"):
-            text, provider_used = call_with_fallback(prompt, provider_override=llm_provider_preference)
-        if provider_used:
-            _bridge(
-                "taste",
-                f"Selection provider: {provider_used}",
-                step=4,
-                sub_progress=0.86,
-            )
-        else:
-            _bridge(
-                "taste",
-                "Selection provider: none — heuristic fallback "
-                "(no LLM key configured, or all providers failed)",
-                step=4,
-                sub_progress=0.86,
-            )
-        if not text:
+        try:
+            with timed("selection"):
+                text, provider_used = call_with_fallback(prompt, provider_override=llm_provider_preference)
+            # Parse once, preserving any complete picks recovered from partial JSON.
+            picks = parse_moment_response(text, transcript_segments=transcript_segs_for_prompt) if text else None
+        except Exception as exc:
+            # Keep validation and render errors outside this recovery boundary.
+            _bridge("taste", f"Director unavailable ({type(exc).__name__})", step=4, sub_progress=0.86)
+            picks = None
+
+        if picks is None:
+            provider_used = None
+            _bridge("taste", "Checking transcript reserves without a paid retry", step=4, sub_progress=0.87)
             # No director assessment. Only consider prefiltered transcript spans
             # through the same boundary, length, overlap and rights checks.
             from ..segmentation.recovery import transcript_reserves
@@ -1214,8 +1209,7 @@ def _run_moment_pipeline(
                 report=lambda msg: _bridge("taste", msg),
             )
         else:
-            # Parse once. No second paid call to repair malformed output.
-            picks = parse_moment_response(text, transcript_segments=transcript_segs_for_prompt)
+            _bridge("taste", f"Selection provider: {provider_used}", step=4, sub_progress=0.86)
             _bridge("taste", f"LLM ({provider_used}) suggested {len(picks)} candidate story arcs",
                     step=4, sub_progress=0.92)
 
@@ -1562,7 +1556,10 @@ def _run_moment_pipeline(
         final_clips = ensure_clips_social_copy(
             final_clips,
             video_meta=video_meta,
-            llm_callable=lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0],
+            llm_callable=(
+                (lambda p: call_with_fallback(p, provider_override=llm_provider_preference)[0])
+                if provider_used else None
+            ),
         )
         if reserve_clips:
             reserve_clips = ensure_clips_social_copy(reserve_clips, video_meta=video_meta)

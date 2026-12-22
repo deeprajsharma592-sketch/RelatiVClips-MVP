@@ -262,3 +262,13 @@ together on those shots. An explicit layout choice still takes precedence.
 Decoded panel QA also compares the interior of face crops at several scales
 to catch repeated pixels when one panel is enlarged. Test these paths with
 the collage detection and output audit tests under `tests/unit`.
+
+## YouTube story selection recovery
+
+When the director call fails or returns empty or unparseable text, the worker
+checks prefiltered transcript spans against the usual window, length, overlap
+and rights rules. It uses local social copy and records `llm_provider=fallback`
+and best-effort counts. Complete picks recovered from a partial reply still
+follow normal selection. If no span qualifies, the job stops before rendering
+with `NO_COMPLETE_STORIES`. For `STORY_SELECTION_FAILED`, inspect the selection
+and validation logs before rotating credentials.

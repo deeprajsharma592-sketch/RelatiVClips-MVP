@@ -240,6 +240,9 @@ Notes:
   source timestamps on segments and words. Deploy API and rendering workers together for range changes.
   Verify running Azure containers against the release checkout with
   `bash scripts/check-range-deployment.sh` (no generation or credit use).
+- **YouTube story selection:** On director errors, empty text or unparseable replies,
+  validate transcript reserves and use local social copy. Keep best-effort labels
+  and fail with `NO_COMPLETE_STORIES` if no span qualifies.
 - **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag. ytagent 0.3.0 drops extra options, so keep `COOKIES_PATH` bridged into every method's yt-dlp options; a sign-in challenge is otherwise unavoidable even with a valid jar. On LOQ, the optional `relativ-yt-keeper.service` waits for an operator-provided
   import, verifies a YouTube-specific session and runs a disposable metadata
   probe before publishing. A rejected session requires manual intervention.
