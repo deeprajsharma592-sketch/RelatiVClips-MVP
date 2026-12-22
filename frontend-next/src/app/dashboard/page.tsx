@@ -58,6 +58,7 @@ import {
   type UpdateActiveTaskOptionsPayload,
 } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
+import { isPageHidden, onPageResume } from "@/lib/pollLifecycle";
 import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
 import { createJobDeadline, estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
@@ -411,9 +412,10 @@ function DashboardContent() {
     setGenerationProgress(20);
 
     let isMounted = true;
-    let pollInterval: NodeJS.Timeout | null = null;
+    let stopActivePolling: (() => void) | null = null;
 
     const startPolling = (tid: string) => {
+      stopActivePolling?.();
       setActiveTaskId(tid);
       updateProjectTaskId(newProj.id, tid, owner);
       const persistedThumb =
@@ -443,13 +445,33 @@ function DashboardContent() {
         router.replace(`/dashboard?taskId=${encodeURIComponent(tid)}`);
       }
       const deadlineFor = createJobDeadline();
+      const pollMs = 2500;
+      let pollTimer: number | null = null;
       let polling = false;
+      let stopped = false;
+      const clearPollTimer = () => {
+        if (pollTimer !== null) {
+          window.clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+      };
+      const stopPolling = () => {
+        stopped = true;
+        clearPollTimer();
+      };
+      const schedulePoll = () => {
+        if (!isMounted || stopped || isPageHidden()) return;
+        clearPollTimer();
+        pollTimer = window.setTimeout(() => void pollOnce(), pollMs);
+      };
       const pollOnce = async () => {
-        if (!isMounted || polling) return;
+        if (!isMounted || stopped || polling) return;
+        clearPollTimer();
+        if (isPageHidden()) return;
         polling = true;
         try {
           const status = await checkProcessingStatus(tid);
-          if (!isMounted) return;
+          if (!isMounted || stopped) return;
           // The worker settles reservations before publishing a terminal status.
           if (status.status === "failed" || status.status === "complete") {
             void fetchCredits().catch(() => {
@@ -480,7 +502,7 @@ function DashboardContent() {
           if (deadline != null) setEstimatedTotalSec(deadline);
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
-            if (pollInterval) clearInterval(pollInterval);
+            stopPolling();
             setIsGenerating(false);
             setGenerationError(null);
             setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
@@ -500,7 +522,7 @@ function DashboardContent() {
             }, 3000);
             router.replace("/dashboard");
           } else if (status.status === "cancelled") {
-            if (pollInterval) clearInterval(pollInterval);
+            stopPolling();
             setIsGenerating(false);
             setActiveTaskId(null);
             setGenerationError(null);
@@ -518,7 +540,7 @@ function DashboardContent() {
             void refreshUser(true);
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
-            if (pollInterval) clearInterval(pollInterval);
+            stopPolling();
             setIsGenerating(false);
             setGenerationError(status.error || (status.status === "complete"
               ? "No clips were produced. Please retry or try a different video."
@@ -552,7 +574,7 @@ function DashboardContent() {
           if (canRetryTaskStatus(err)) {
             setCurrentStepName("Reconnecting to your job… Processing may still be running.");
           } else {
-            if (pollInterval) clearInterval(pollInterval);
+            stopPolling();
             setIsGenerating(false);
             setGenerationError(
               err instanceof Error ? err.message : "Could not retrieve job status. Please try again."
@@ -562,10 +584,19 @@ function DashboardContent() {
           }
         } finally {
           polling = false;
+          if (isMounted && !stopped) schedulePoll();
         }
       };
+      const unsubscribeResume = onPageResume(() => {
+        if (!isMounted || stopped || polling) return;
+        clearPollTimer();
+        void pollOnce();
+      });
+      stopActivePolling = () => {
+        unsubscribeResume();
+        stopPolling();
+      };
       void pollOnce();
-      pollInterval = setInterval(() => void pollOnce(), 2500);
     };
 
     if (restoredTaskId) {
@@ -634,7 +665,7 @@ function DashboardContent() {
 
     return () => {
       isMounted = false;
-      if (pollInterval) clearInterval(pollInterval);
+      stopActivePolling?.();
     };
   }, [owner, homeKey, activeJobKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 

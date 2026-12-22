@@ -47,6 +47,7 @@ import { signInWithGoogle } from "@/lib/auth";
 import { createJobDeadline, jobStartMillis } from "@/lib/timeEstimate";
 import { submitYouTubeUrl, checkProcessingStatus } from "@/lib/api";
 import { canRetryTaskStatus } from "@/lib/task-status";
+import { isPageHidden, waitForNextPoll } from "@/lib/pollLifecycle";
 import type { ProcessState, Clip, PipelineStep, StatusResponse } from "@/types";
 
 const POLL_INTERVAL_MS = 2000;
@@ -138,7 +139,11 @@ function ProcessInner() {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(initialTaskId || null);
   const startedAtRef = useRef<number>(0);
   const pollingGeneration = useRef(0);
-  useEffect(() => () => { pollingGeneration.current++; }, []);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pollingGeneration.current++;
+    pollAbortRef.current?.abort();
+  }, []);
 
   const pushEvent = useCallback((msg: string, step?: number, kind: FeedEvent["kind"] = "sub") => {
     if (msg === lastStepMsgRef.current) return; // dedupe rapid dupes
@@ -150,6 +155,9 @@ function ProcessInner() {
   const startPollingTask = useCallback(
     async (taskId: string) => {
       const generation = ++pollingGeneration.current;
+      pollAbortRef.current?.abort();
+      const abort = new AbortController();
+      pollAbortRef.current = abort;
       setError(null);
       setClips([]);
       setClipsTotal(null);
@@ -177,8 +185,9 @@ function ProcessInner() {
 
       try {
         while (generation === pollingGeneration.current) {
-          await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+          await waitForNextPoll(POLL_INTERVAL_MS, abort.signal);
           if (generation !== pollingGeneration.current) return;
+          if (isPageHidden()) continue;
           let status: StatusResponse;
           try {
             status = await checkProcessingStatus(taskId);
