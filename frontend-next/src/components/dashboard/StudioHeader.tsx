@@ -7,6 +7,7 @@ import BrandLogo from "@/components/BrandLogo";
 import { getAccountPlan } from "@/lib/account-plan";
 import { fetchCredits, type CreditSummary } from "@/lib/api";
 import { useAuth } from "@/lib/AuthContext";
+import { creditBalanceView, formatCreditBalance, scopedToAccount } from "@/lib/authSession";
 
 
 interface StudioHeaderProps { onOpenUpgrade: () => void }
@@ -92,31 +93,41 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   const bellRef = useRef<HTMLButtonElement>(null);
 
   const [creditsOpen, setCreditsOpen] = useState(false);
-  const [creditHistory, setCreditHistory] = useState<CreditSummary | null>(null);
-  const [historyError, setHistoryError] = useState<string | null>(null);
+  // Credit data is tagged with the account that produced it, so a reload into a
+  // different sign-in can never show the previous account's history.
+  const [historyByAccount, setHistoryByAccount] = useState<{ userId: string; summary: CreditSummary } | null>(null);
+  const [historyErrorByAccount, setHistoryErrorByAccount] = useState<{ userId: string; message: string } | null>(null);
   const creditsPanelId = useId();
   const creditsButtonRef = useRef<HTMLButtonElement>(null);
   const creditsPanelRef = useRef<HTMLElement>(null);
   const creditFetchInFlight = useRef(false);
   const lastSummaryBalance = useRef<number | null>(null);
 
-  const applyCreditSummary = useCallback((summary: CreditSummary) => {
+  const activeUserId = user?.id ?? null;
+  const creditHistory = scopedToAccount(historyByAccount, activeUserId)?.summary ?? null;
+  const historyError = scopedToAccount(historyErrorByAccount, activeUserId)?.message ?? null;
+
+  const applyCreditSummary = useCallback((userId: string, summary: CreditSummary) => {
     lastSummaryBalance.current = summary.balance;
-    setCreditHistory(summary);
-    setHistoryError(null);
+    setHistoryByAccount({ userId, summary });
+    setHistoryErrorByAccount(null);
   }, []);
 
   const loadCreditSummary = useCallback(async () => {
-    if (creditFetchInFlight.current) return;
+    const account = activeUserId;
+    if (!account || creditFetchInFlight.current) return;
     creditFetchInFlight.current = true;
     try {
-      applyCreditSummary(await fetchCredits());
+      applyCreditSummary(account, await fetchCredits());
     } catch (err) {
-      setHistoryError(err instanceof Error ? err.message : "Could not load credit history.");
+      setHistoryErrorByAccount({
+        userId: account,
+        message: err instanceof Error ? err.message : "Could not load credit history.",
+      });
     } finally {
       creditFetchInFlight.current = false;
     }
-  }, [applyCreditSummary]);
+  }, [activeUserId, applyCreditSummary]);
 
   useEffect(() => {
     const onCreditsUpdated = (event: Event) => {
@@ -133,24 +144,42 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   }, [userStateKey, loadCreditSummary]);
 
   useEffect(() => {
-    if (loading || !user?.id || user.profile_pending) return;
+    // Refetch as soon as an account is known — including before /auth/me
+    // resolves, so a reload shows the real balance instead of a placeholder —
+    // and again whenever the signed-in account changes.
+    if (loading || !activeUserId) return;
     let active = true;
     fetchCredits()
       .then((summary) => {
-        if (active) applyCreditSummary(summary);
+        if (active) applyCreditSummary(activeUserId, summary);
       })
       .catch((err) => {
-        if (active) setHistoryError(err instanceof Error ? err.message : "Could not load credit history.");
+        if (active) {
+          setHistoryErrorByAccount({
+            userId: activeUserId,
+            message: err instanceof Error ? err.message : "Could not load credit history.",
+          });
+        }
       });
     return () => {
       active = false;
     };
-  }, [loading, user?.id, user?.profile_pending, applyCreditSummary]);
+  }, [loading, activeUserId, applyCreditSummary]);
 
   const activeOverride = creditOverride && creditOverride.key === userStateKey ? creditOverride.balance : null;
-  const hasVerifiedBalance = Boolean(user && (!user.profile_pending || activeOverride !== null));
-  const displayedBalance = activeOverride !== null ? activeOverride : user?.credit_balance;
-  const isOffline = Boolean(user?.balance_offline && activeOverride === null);
+  const balanceView = creditBalanceView({
+    authLoading: loading,
+    userId: activeUserId,
+    creditBalance: user?.credit_balance,
+    creditsPending: user?.credits_pending ?? user?.profile_pending,
+    balanceOffline: user?.balance_offline,
+    override: activeOverride,
+    historyBalance: creditHistory?.balance ?? null,
+  });
+  // `…` while this account's credits are still syncing, `—` when unavailable.
+  const displayedBalance = formatCreditBalance(balanceView);
+  const hasVerifiedBalance = balanceView.balance !== null;
+  const isOffline = balanceView.offline;
   const usedCredits = typeof creditHistory?.used === "number" ? creditHistory.used : null;
   const clipRate = creditHistory?.credits_per_clip ?? 200;
   const polishRate = creditHistory?.edit_polish_credits ?? 50;
@@ -261,8 +290,10 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
               aria-expanded={creditsOpen}
               aria-controls={creditsPanelId}
               aria-label={
-                hasVerifiedBalance && typeof displayedBalance === "number"
-                  ? `Credits: ${displayedBalance.toLocaleString()} available${usedCredits ? `, ${usedCredits.toLocaleString()} used` : ""}${isOffline ? ", offline" : ""}`
+                balanceView.pending
+                  ? "Credits, loading"
+                  : balanceView.balance !== null
+                  ? `Credits: ${displayedBalance} available${usedCredits ? `, ${usedCredits.toLocaleString()} used` : ""}${isOffline ? ", offline" : ""}`
                   : "Credits"
               }
               onClick={() => {
@@ -281,9 +312,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
             >
               <Zap size={13} className="fill-[#F59E0B] text-[#D97706]" aria-hidden="true" />
               <span className="tabular-nums">
-                {hasVerifiedBalance && typeof displayedBalance === "number"
-                  ? displayedBalance.toLocaleString()
-                  : "—"}
+                {displayedBalance}
               </span>
               {usedCredits !== null && usedCredits > 0 && (
                 <span className="hidden items-center gap-1 md:inline-flex">
@@ -332,9 +361,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
                   <div className="rounded-lg border border-[#141519]/[0.06] bg-[#FAF8F3] px-2.5 py-2">
                     <p className="text-[10px] font-medium uppercase tracking-wider text-[#666E7D]">Available</p>
                     <p className="mt-0.5 text-base font-semibold tabular-nums text-[#141519]">
-                      {hasVerifiedBalance && typeof displayedBalance === "number"
-                        ? displayedBalance.toLocaleString()
-                        : "—"}
+                      {displayedBalance}
                     </p>
                   </div>
                   <div className="rounded-lg border border-[#141519]/[0.06] bg-[#FAF8F3] px-2.5 py-2">

@@ -228,19 +228,42 @@ async def grant_referral_eligibility(
     return True
 
 
+ADMIN_API_PREFIX = "/api/v1/admin"
+
+
+def _is_admin_api_path(request: Request) -> bool:
+    """True for the founder Control Room API, where a passkey session is the
+    credential that grants access."""
+    path = request.url.path or ""
+    return path == ADMIN_API_PREFIX or path.startswith(ADMIN_API_PREFIX + "/")
+
+
 async def get_current_user(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> UserModel:
-    """FastAPI dependency: extract the user from the session cookie. Returns
-    the UserModel or raises 401. Used by protected endpoints."""
+    """FastAPI dependency: extract the user from the session cookie or the
+    Authorization bearer. Returns the UserModel or raises 401."""
     token = get_session_cookie(request)
+
+    authorization = request.headers.get("authorization", "")
+    scheme, _, bearer_token = authorization.partition(" ")
+    has_bearer = scheme.lower() == "bearer" and bool(bearer_token.strip())
 
     # Admin passkey / recovery sessions are minted by the backend itself and
     # must keep working when Supabase is the primary identity provider. They
     # are explicitly marked with ``amr`` so ordinary legacy cookies still fail
     # closed after a Supabase migration.
-    if token:
+    #
+    # Precedence: an explicit ``Authorization: Bearer`` always wins over the
+    # cookie, because the Vercel proxy mints that bearer for the browser that is
+    # actually signed in while still forwarding any ``relativ_session`` cookie
+    # left behind by an earlier admin passkey login on another account. Letting
+    # the stale cookie win resolved Studio requests to the wrong account (the
+    # reload that showed 0 credits for someone else's job). The passkey cookie
+    # stays authoritative without a bearer token, and on the admin API, where it
+    # is the credential that opens the Control Room.
+    if token and (not has_bearer or _is_admin_api_path(request)):
         try:
             claims = decode_access_token(token)
         except HTTPException:
@@ -248,9 +271,7 @@ async def get_current_user(
         if claims and claims.get("amr") in {"passkey", "admin_recovery"}:
             return await _user_from_session_token(token, session)
 
-    authorization = request.headers.get("authorization", "")
-    scheme, _, bearer_token = authorization.partition(" ")
-    if scheme.lower() == "bearer" and bearer_token.strip():
+    if has_bearer:
         identity = await get_verified_supabase_user(bearer_token.strip())
         auth_user_id = str(identity["id"])
         email = str(identity["email"]).strip().lower()

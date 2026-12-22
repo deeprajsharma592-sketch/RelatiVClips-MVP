@@ -28,9 +28,31 @@ const LEGACY_STORAGE_KEY = "relativ_studio_projects_v2";
 const STORAGE_KEY_PREFIX = "relativ_studio_projects_v3:";
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-function storageKeyForOwner(ownerId?: string | null): string | null {
+/** Raw shape of a clip read back from storage or the Vault API. */
+type RawClip = Record<string, unknown>;
+
+function normalizeOwnerId(ownerId?: string | null): string | null {
   const clean = typeof ownerId === "string" ? ownerId.trim() : "";
-  return clean ? `${STORAGE_KEY_PREFIX}${clean}` : null;
+  return clean || null;
+}
+
+function storageKeyForOwner(ownerId?: string | null): string | null {
+  const owner = normalizeOwnerId(ownerId);
+  return owner ? `${STORAGE_KEY_PREFIX}${owner}` : null;
+}
+
+// The account the vault currently belongs to. A sync that started for another
+// account must never merge its server clips into this one.
+let verifiedVaultOwner: string | null = null;
+
+/**
+ * Declares which account owns the Clip Vault right now. Sign-out calls it with
+ * `null`. `syncVaultProjects` then refuses to merge or persist a response that
+ * comes back after the account changed, so one account's clips can never land
+ * in another account's storage.
+ */
+export function setActiveVaultOwner(ownerId?: string | null): void {
+  verifiedVaultOwner = normalizeOwnerId(ownerId);
 }
 
 export function purgeLegacyUnscopedProjects(): void {
@@ -60,7 +82,7 @@ export function getClipCloudThumbnailUrl(clip?: Clip | null): string | undefined
   return undefined;
 }
 
-export function normalizeVaultClip(raw: Record<string, any>): VaultClip {
+export function normalizeVaultClip(raw: RawClip): VaultClip {
   const storageUrl = typeof raw.storage_url === "string" && raw.storage_url.trim()
     ? raw.storage_url.trim()
     : undefined;
@@ -76,7 +98,7 @@ export function normalizeVaultClip(raw: Record<string, any>): VaultClip {
     : typeof raw.download_url === "string" && raw.download_url.trim()
     ? raw.download_url.trim()
     : raw.clip_id
-    ? `/download/${raw.clip_id}`
+    ? `/download/${String(raw.clip_id)}`
     : undefined;
 
   const thumbnailUrl = isHttpUrl(thumbStorageUrl)
@@ -84,11 +106,11 @@ export function normalizeVaultClip(raw: Record<string, any>): VaultClip {
     : typeof raw.thumbnail_url === "string" && raw.thumbnail_url.trim()
     ? raw.thumbnail_url.trim()
     : raw.clip_id
-    ? `/thumbnail/${raw.clip_id}`
+    ? `/thumbnail/${String(raw.clip_id)}`
     : undefined;
 
   return {
-    ...(raw as Clip),
+    ...(raw as unknown as Clip),
     file_path: typeof raw.file_path === "string" ? raw.file_path : "",
     ...(storageUrl ? { storage_url: storageUrl } : {}),
     ...(thumbStorageUrl ? { thumb_storage_url: thumbStorageUrl } : {}),
@@ -137,19 +159,20 @@ export function getStoredProjects(ownerId?: string | null): StoredProject[] {
 
     // Sanitize and normalize every project item
     const valid: StoredProject[] = list
-      .filter((p): p is Record<string, any> => Boolean(p && typeof p === "object"))
+      .filter((p): p is RawClip => Boolean(p && typeof p === "object"))
       .map((p) => {
         const id = typeof p.id === "string" && p.id.trim() ? p.id : `proj-${Math.random().toString(36).slice(2, 9)}`;
         const rawTitle = typeof p.title === "string" && p.title.trim() ? p.title : "Short Form Video";
         const title = normalizeProjectTitle(rawTitle);
         const createdAt = typeof p.createdAt === "number" && !isNaN(p.createdAt) ? p.createdAt : now;
         const expiresAt = typeof p.expiresAt === "number" && !isNaN(p.expiresAt) ? p.expiresAt : now + RETENTION_MS;
-        const status = p.status === "ready" || p.status === "failed" ? p.status : "processing";
+        const status: StoredProject["status"] =
+          p.status === "ready" || p.status === "failed" ? p.status : "processing";
         const progress = typeof p.progress === "number" ? p.progress : 100;
         const clips = Array.isArray(p.clips)
           ? p.clips
-              .filter((c: any) => c && typeof c === "object")
-              .map((c: Record<string, any>) => normalizeVaultClip(c))
+              .filter((c: unknown): c is RawClip => Boolean(c && typeof c === "object"))
+              .map((c) => normalizeVaultClip(c))
           : [];
 
         return {
@@ -203,7 +226,7 @@ export function saveProject(project: StoredProject, ownerId?: string | null): vo
   if (!storageKey) return;
   try {
     const normalizedClips = Array.isArray(project.clips)
-      ? project.clips.map((c) => normalizeVaultClip(c as Record<string, any>))
+      ? project.clips.map((c) => normalizeVaultClip(c as unknown as RawClip))
       : [];
     const safeProject: StoredProject = {
       ...project,
@@ -224,8 +247,26 @@ export function createNewProject(
   folderTaskId?: string,
   ownerId?: string | null,
 ): StoredProject {
+  const project = createPendingProject(title, taskId, folderTaskId);
+  saveProject(project, ownerId);
+  return project;
+}
+
+/**
+ * A project for a job this page has not confirmed yet.
+ *
+ * A `?taskId=` link is only a claim until `/status` says the job belongs to this
+ * account. Persisting it up front leaves a ghost "Uploaded Video · 0 clips ·
+ * processing" card in the Clip Vault when the API answers 404/401, so the caller
+ * keeps this object in memory and only calls `saveProject` once the API answers.
+ */
+export function createPendingProject(
+  title: string,
+  taskId?: string,
+  folderTaskId?: string,
+): StoredProject {
   const now = Date.now();
-  const project: StoredProject = {
+  return {
     id: "proj-" + Math.random().toString(36).substring(2, 9),
     title: title || "Short Form Video",
     createdAt: now,
@@ -236,8 +277,6 @@ export function createNewProject(
     folderTaskId,
     clips: [],
   };
-  saveProject(project, ownerId);
-  return project;
 }
 
 export function updateProjectTaskId(id: string, taskId: string, ownerId?: string | null): void {
@@ -284,7 +323,7 @@ export function updateProjectStatus(
       target.status = status;
       target.progress = progress;
       target.clips = Array.isArray(clips)
-        ? clips.map((c) => normalizeVaultClip(c as Record<string, any>))
+        ? clips.map((c) => normalizeVaultClip(c as unknown as RawClip))
         : [];
       saveProject(target, ownerId);
     }
@@ -593,12 +632,20 @@ export async function syncVaultProjects(
 ): Promise<StoredProject[]> {
   if (typeof window === "undefined") return [];
   purgeLegacyUnscopedProjects();
-  const storageKey = storageKeyForOwner(ownerId);
-  if (!storageKey) return [];
+  const owner = normalizeOwnerId(ownerId);
+  const storageKey = storageKeyForOwner(owner);
+  if (!owner || !storageKey) return [];
+  // Another account owns the vault now, so this request must not run at all.
+  if (verifiedVaultOwner && verifiedVaultOwner !== owner) {
+    return getStoredProjects(owner);
+  }
   const server = await fetchVaultProjects();
   // A generation may finish while the Vault request is in flight.
-  const local = getStoredProjects(ownerId);
+  const local = getStoredProjects(owner);
   if (server === null) return local;
+  // The account changed while the request was in flight (sign-out or switch):
+  // keep the caller's own local projects and never merge or persist the answer.
+  if (verifiedVaultOwner && verifiedVaultOwner !== owner) return local;
   onVaultTasks?.(new Set(server.flatMap(project => project.taskId ? [project.taskId] : [])));
 
   const merged = mergeVaultProjects(local, server);

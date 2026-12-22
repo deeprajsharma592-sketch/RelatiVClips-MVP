@@ -397,7 +397,7 @@ export async function checkProcessingStatus(
 
   if (!res.ok) {
     if (res.status === 404) {
-      throw new TaskStatusError("Task not found. It may have expired.", res.status);
+      throw new TaskStatusError("This job is unavailable in this account. Check that you’re signed in with the account that started it.", res.status);
     }
     throw new TaskStatusError(`Status check failed: ${res.status}`, res.status);
   }

@@ -5,6 +5,7 @@ import { getSupabaseBrowserClient } from "./supabase/client";
 import { GOOGLE_AUTH_NEXT_COOKIE, safeAuthDestination } from "./auth-destination";
 import { pendingReferral } from "./referrals";
 import { clearUserClientStorage, reconcileClientStorageForUser } from "./accountStorage";
+import { profileMatchesIdentity, shouldDropCachedBalance } from "./authSession";
 
 export type UserRole = "creator" | "brand" | "clipper";
 
@@ -16,6 +17,12 @@ export interface User {
   can_access_creator_workspace?: boolean;
   is_verified: boolean;
   credit_balance: number;
+  /**
+   * true until the backend confirms this account's balance. While set, the
+   * placeholder `credit_balance` must never be shown as a real 0 — use
+   * `creditBalanceView()`/`formatCreditBalance()` from `authSession`.
+   */
+  credits_pending?: boolean;
   profile_pending?: boolean;
   balance_offline?: boolean;
   subscription_notice?: string | null;
@@ -33,7 +40,7 @@ export interface AuthResponse {
 
 const VERIFIED_BALANCE_STORAGE_KEY = "relativ:verified-credit-state:v1";
 
-interface CachedVerifiedCreditState {
+export interface CachedVerifiedCreditState {
   userId: string;
   creditBalance: number;
   planTier?: string;
@@ -103,6 +110,29 @@ function clearCachedVerifiedUserState(): void {
   }
 }
 
+/**
+ * Drop a verified balance that was cached for a different account.
+ *
+ * `readCachedVerifiedUserState` ignores foreign rows, but leaving them in place
+ * means a later switch back to that account can resurrect an old balance in the
+ * header before `/auth/me` answers.
+ */
+function dropForeignCachedVerifiedState(userId: string): void {
+  if (typeof window === "undefined" || !userId) return;
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      const raw = store.getItem(VERIFIED_BALANCE_STORAGE_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as Partial<CachedVerifiedCreditState> | null;
+      if (shouldDropCachedBalance(parsed?.userId, userId)) {
+        store.removeItem(VERIFIED_BALANCE_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage access or JSON parse errors.
+    }
+  }
+}
+
 export function updateCachedCreditBalance(balance: number, userId?: string): void {
   if (typeof window === "undefined" || typeof balance !== "number" || !Number.isFinite(balance)) {
     return;
@@ -131,7 +161,14 @@ export function updateCachedCreditBalance(balance: number, userId?: string): voi
   });
 }
 
-function toAppUser(user: SupabaseUser, cached?: CachedVerifiedCreditState | null): User {
+/**
+ * Shape a Supabase identity for the app.
+ *
+ * Without a cached verified balance the account has no known credits yet, so
+ * the balance is only a placeholder and `credits_pending` stays true: the
+ * header renders `…` instead of claiming the account is empty.
+ */
+export function toAppUser(user: SupabaseUser, cached?: CachedVerifiedCreditState | null): User {
   const metadata = user.user_metadata || {};
   const hasCachedBalance = Boolean(
     cached && cached.userId === user.id && typeof cached.creditBalance === "number",
@@ -147,6 +184,7 @@ function toAppUser(user: SupabaseUser, cached?: CachedVerifiedCreditState | null
     can_access_creator_workspace: cached?.canAccessCreatorWorkspace ?? true,
     is_verified: Boolean(user.email_confirmed_at),
     credit_balance: hasCachedBalance ? cached!.creditBalance : 0,
+    credits_pending: !hasCachedBalance,
     profile_pending: !hasCachedBalance,
     balance_offline: false,
     plan_tier: cached?.planTier || "free",
@@ -184,13 +222,14 @@ export async function login(payload: { email: string; password: string }): Promi
   if (!data.user) throw new Error("Supabase did not return a signed-in user.");
 
   reconcileClientStorageForUser(data.user.id);
+  dropForeignCachedVerifiedState(data.user.id);
   const cached = readCachedVerifiedUserState(data.user.id);
   let user = toAppUser(data.user, cached);
   try {
     const profile = await fetchApplicationProfile();
-    if (profile) {
+    if (profile && profileMatchesIdentity(profile.id, data.user.id)) {
       persistVerifiedUserState(profile);
-      user = { ...profile, profile_pending: false, balance_offline: false };
+      user = { ...profile, profile_pending: false, credits_pending: false, balance_offline: false };
     }
   } catch {
     // Preserve last known verified balance while the app backend is unreachable.
@@ -307,13 +346,14 @@ export async function me(): Promise<AuthResponse | null> {
   if (!data.user) return null;
 
   reconcileClientStorageForUser(data.user.id);
+  dropForeignCachedVerifiedState(data.user.id);
   const cached = readCachedVerifiedUserState(data.user.id);
   let user = toAppUser(data.user, cached);
   try {
     const profile = await fetchApplicationProfile();
-    if (profile) {
+    if (profile && profileMatchesIdentity(profile.id, data.user.id)) {
       persistVerifiedUserState(profile);
-      user = { ...profile, profile_pending: false, balance_offline: false };
+      user = { ...profile, profile_pending: false, credits_pending: false, balance_offline: false };
     }
   } catch {
     // Preserve the verified Auth identity and last verified balance while /me retries.

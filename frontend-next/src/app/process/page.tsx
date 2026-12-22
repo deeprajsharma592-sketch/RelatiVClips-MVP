@@ -44,13 +44,45 @@ import { ActivityFeed, type FeedEvent } from "@/components/ActivityFeed";
 import VideoIntake from "@/components/VideoIntake";
 import { useAuth } from "@/lib/AuthContext";
 import { signInWithGoogle } from "@/lib/auth";
-import { createJobDeadline, jobStartMillis } from "@/lib/timeEstimate";
+import { createJobDeadline, estimateInitialGenerationSeconds, jobStartMillis } from "@/lib/timeEstimate";
 import { submitYouTubeUrl, checkProcessingStatus } from "@/lib/api";
-import { canRetryTaskStatus } from "@/lib/task-status";
+import {
+  JOB_RECONNECTING_STEP,
+  UNAUTHORIZED_JOB_MESSAGE,
+  classifyJobStatusFailure,
+  elapsedSecondsFromStatus,
+  freshJobView,
+  isCheckingJob,
+  progressFromStatus,
+  reopenedJobView,
+  resumedJobView,
+  type JobPhase,
+  type JobStartView,
+} from "@/lib/jobRestore";
 import { isPageHidden, waitForNextPoll } from "@/lib/pollLifecycle";
 import type { ProcessState, Clip, PipelineStep, StatusResponse } from "@/types";
 
 const POLL_INTERVAL_MS = 2000;
+
+/**
+ * Where a polled job came from:
+ *   reopened — a `?taskId=` link (a reload, a vault link): nothing is known yet.
+ *   fresh    — a job this page just submitted: it owns its clock from zero.
+ *   resumed  — a task this page already polls (the intake effect re-ran).
+ */
+type JobOrigin = "reopened" | "fresh" | "resumed";
+
+/**
+ * The API could not find this job for the signed-in account: 404 on
+ * `/status/<id>` (or a 401/403 session answer). Say which account is signed in
+ * and stop — never dress it up as an expiry or a failed render.
+ */
+function jobUnavailableNotice(email?: string | null): string {
+  const account = email?.trim();
+  return account
+    ? `This job isn’t available in the account you’re signed in with (${account}). Sign in with the account that started it, then reopen this link.`
+    : "This job isn’t available in the account you’re signed in with. Sign in with the account that started it, then reopen this link.";
+}
 
 // Mirrors backend PIPELINE_STEPS so the UI shows the same step names the
 // orchestrator reports. step_number is 1-indexed. The `vibe` field
@@ -137,9 +169,18 @@ function ProcessInner() {
   const lastStepMsgRef = useRef<string | null>(null);
   const eventCounterRef = useRef(0);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(initialTaskId || null);
+  // checking: a linked job the API has not confirmed yet. Only a confirmed job
+  // may publish progress, an elapsed time, an ETA or clips.
+  const [jobPhase, setJobPhase] = useState<JobPhase>(initialTaskId ? "checking" : "idle");
   const startedAtRef = useRef<number>(0);
   const pollingGeneration = useRef(0);
   const pollAbortRef = useRef<AbortController | null>(null);
+  const trackedTaskIdsRef = useRef<Set<string>>(new Set());
+  // The outage copy names the signed-in account without re-creating the poller.
+  const userEmailRef = useRef<string | null>(user?.email ?? null);
+  useEffect(() => {
+    userEmailRef.current = user?.email ?? null;
+  }, [user?.email]);
   useEffect(() => () => {
     pollingGeneration.current++;
     pollAbortRef.current?.abort();
@@ -153,17 +194,32 @@ function ProcessInner() {
   }, []);
 
   const startPollingTask = useCallback(
-    async (taskId: string) => {
+    async (taskId: string, origin: JobOrigin = "fresh") => {
       const generation = ++pollingGeneration.current;
       pollAbortRef.current?.abort();
       const abort = new AbortController();
       pollAbortRef.current = abort;
+      trackedTaskIdsRef.current.add(taskId);
+
+      const rawCount = Number(params.get("clipCount"));
+      const requestedCount = rawCount >= 1 && rawCount <= 4 ? rawCount : 2;
+      // A reopened link is only a claim until the API answers, so it starts with
+      // no progress, clock or ETA. A job submitted here owns its clock from 0.
+      const startView: JobStartView =
+        origin === "reopened"
+          ? reopenedJobView()
+          : origin === "resumed"
+          ? resumedJobView()
+          : freshJobView(estimateInitialGenerationSeconds(requestedCount));
+
       setError(null);
+      setState("processing");
+      setJobPhase(startView.phase);
       setClips([]);
-      setClipsTotal(null);
-      setProgress(0);
+      if (origin !== "resumed") setClipsTotal(origin === "fresh" ? requestedCount : null);
+      setCompletionMessage(null);
       setStepNumber(0);
-      setCurrentStepMsg("Starting…");
+      setCurrentStepMsg(startView.stepName ?? "Starting…");
       setCostUsd(null);
       setCacheHit(false);
       setCacheSavings(null);
@@ -172,35 +228,84 @@ function ProcessInner() {
       setFeed([]);
       lastStepMsgRef.current = null;
       eventCounterRef.current = 0;
-      setState("processing");
-      const deadlineFor = createJobDeadline();
-      setElapsedSec(0);
-      setEstimatedTotalSec(null);
-      startedAtRef.current = Date.now();
+      if (startView.resetNumbers) {
+        setProgress(startView.progress ?? 0);
+        setElapsedSec(startView.elapsedSeconds ?? 0);
+        setEstimatedTotalSec(startView.estimatedTotalSeconds);
+        startedAtRef.current =
+          startView.elapsedSeconds == null ? 0 : Date.now() - startView.elapsedSeconds * 1000;
+      }
       setActiveTaskId(taskId);
       if (new URLSearchParams(window.location.search).get("taskId") !== taskId) {
         window.history.replaceState(null, "", `/process?${new URLSearchParams({ taskId })}`);
       }
-      pushEvent(`Connected to pipeline · task ${taskId.slice(0, 8)}`, undefined, "info");
+      pushEvent(
+        origin === "reopened"
+          ? `Reopening task ${taskId.slice(0, 8)}…`
+          : `Connected to pipeline · task ${taskId.slice(0, 8)}`,
+        undefined,
+        "info",
+      );
+
+      const deadlineFor = createJobDeadline();
+      let confirmed = origin !== "reopened";
+      let firstPoll = true;
+      let missingChecks = 0;
 
       try {
         while (generation === pollingGeneration.current) {
-          await waitForNextPoll(POLL_INTERVAL_MS, abort.signal);
-          if (generation !== pollingGeneration.current) return;
-          if (isPageHidden()) continue;
+          if (!firstPoll) {
+            await waitForNextPoll(POLL_INTERVAL_MS, abort.signal);
+            if (generation !== pollingGeneration.current) return;
+            if (isPageHidden()) continue;
+          }
+          firstPoll = false;
           let status: StatusResponse;
           try {
             status = await checkProcessingStatus(taskId);
           } catch (err) {
             if (generation !== pollingGeneration.current) return;
-            if (!canRetryTaskStatus(err)) throw err;
-            setCurrentStepMsg("Reconnecting to your job… Processing may still be running.");
-            continue;
+            const outcome = classifyJobStatusFailure(err);
+            if (outcome.kind === "retry") {
+              setCurrentStepMsg(`${JOB_RECONNECTING_STEP} Processing may still be running.`);
+              continue;
+            }
+            if (outcome.kind === "missing" && origin !== "reopened" && missingChecks < 4) {
+              // A job submitted seconds ago can be briefly invisible while its
+              // row lands. Reconnect a few times before calling it gone.
+              missingChecks += 1;
+              setCurrentStepMsg(`${JOB_RECONNECTING_STEP} Processing may still be running.`);
+              continue;
+            }
+            // 404 / 401 / 403 is the API's ownership answer for this account.
+            // Stop honestly: name the signed-in account instead of blaming an
+            // expiry or inventing a failed render.
+            const notice =
+              outcome.kind === "missing"
+                ? jobUnavailableNotice(userEmailRef.current)
+                : outcome.message ?? UNAUTHORIZED_JOB_MESSAGE;
+            setJobPhase("missing");
+            setState("error");
+            setError(notice);
+            setActiveTaskId(null);
+            pushEvent(notice, undefined, "error");
+            return;
           }
           if (generation !== pollingGeneration.current) return;
 
-          if (typeof status.progress === "number") {
-            setProgress((prev) => Math.max(prev, Math.min(100, status.progress ?? 0)));
+          if (!confirmed) {
+            // The first real answer decides what this link actually is.
+            confirmed = true;
+            setJobPhase("live");
+          }
+
+          // Every number below comes from the server: no invented percentages.
+          const serverProgress = progressFromStatus(status);
+          if (serverProgress != null) setProgress((prev) => Math.max(prev, serverProgress));
+          const serverElapsed = elapsedSecondsFromStatus(status, Date.now());
+          if (serverElapsed != null) {
+            startedAtRef.current = jobStartMillis(Date.now(), serverElapsed);
+            setElapsedSec(serverElapsed);
           }
           if (typeof status.step_number === "number" && status.step_number > 0) {
             const newStep = status.step_number;
@@ -231,10 +336,6 @@ function ProcessInner() {
           // The batch keeps rendering in parallel; merging is keyed by clip_id
           // so a repeated status poll can never duplicate a card.
           if (status.source_thumbnail_url) setThumbnailUrl(status.source_thumbnail_url);
-          if (typeof status.time_elapsed_seconds === "number" && status.time_elapsed_seconds >= 0) {
-            startedAtRef.current = jobStartMillis(Date.now(), status.time_elapsed_seconds);
-            setElapsedSec(status.time_elapsed_seconds);
-          }
           const deadline = deadlineFor(status);
           if (deadline != null) setEstimatedTotalSec(deadline);
           if (typeof status.clips_total === "number") setClipsTotal(status.clips_total);
@@ -281,12 +382,13 @@ function ProcessInner() {
           }
         }
       } catch (err) {
+        if (generation !== pollingGeneration.current) return;
         setError(err instanceof Error ? err.message : "An unexpected error occurred");
         setState("error");
         pushEvent(err instanceof Error ? err.message : "Unexpected error", undefined, "error");
       }
     },
-    [pushEvent]
+    [params, pushEvent]
   );
 
   const startProcessing = useCallback(
@@ -297,7 +399,8 @@ function ProcessInner() {
         const clipCount = rawCount >= 1 && rawCount <= 4 ? rawCount : undefined;
         const init = await submitYouTubeUrl(targetUrl, clipCount ? { clipCount } : undefined);
         if (!init.taskId) throw new Error("The processing service did not return a clip job.");
-        await startPollingTask(init.taskId);
+        // This page submitted the job, so its clock genuinely starts at zero.
+        await startPollingTask(init.taskId, "fresh");
       } catch (err) {
         setError(err instanceof Error ? err.message : "An unexpected error occurred");
         setState("error");
@@ -314,8 +417,14 @@ function ProcessInner() {
     const timer = window.setTimeout(() => {
       if (initialized.current) return;
       initialized.current = true;
-      if (initialTaskId) void startPollingTask(initialTaskId);
-      else if (initialUrl) void startProcessing(initialUrl);
+      if (initialTaskId) {
+        // A link this page already polls keeps its numbers; anything else is an
+        // unverified claim until the API confirms it.
+        void startPollingTask(
+          initialTaskId,
+          trackedTaskIdsRef.current.has(initialTaskId) ? "resumed" : "reopened",
+        );
+      } else if (initialUrl) void startProcessing(initialUrl);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [initialTaskId, initialUrl, startPollingTask, startProcessing]);
@@ -398,6 +507,16 @@ function ProcessInner() {
                     ? "ready — the rest are still rendering"
                     : "ready"}
                 </>
+              ) : state === "error" && jobPhase === "missing" ? (
+                <>
+                  This job is{" "}
+                  <span
+                    className="font-fraunces-italic"
+                    style={{ color: "var(--color-accent)", fontWeight: 400 }}
+                  >
+                    not in this account
+                  </span>
+                </>
               ) : state === "error" ? (
                 <>
                   <span style={{ color: "var(--color-accent)" }}>Hmm,</span>{" "}
@@ -439,15 +558,29 @@ function ProcessInner() {
             <div className="mb-10">
               <VideoIntake
                 onStartProcess={(tId) => {
-                  startPollingTask(tId);
+                  // The intake submitted this job, so it owns its clock from zero.
+                  startPollingTask(tId, "fresh");
                 }}
               />
             </div>
           )}
 
+          {/* A reopened job is a claim, not a status: stay neutral until the
+              first real answer, then let the panel show server numbers. */}
+          {state === "processing" && isCheckingJob(jobPhase) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mx-auto mb-3 flex max-w-2xl items-center justify-center gap-3 rounded-xl border border-[#2546D8]/20 bg-white px-4 py-3 text-sm text-[#4B5260] shadow-[0_6px_20px_rgba(20,21,25,0.05)]"
+            >
+              <Loader2 className="size-4 shrink-0 animate-spin text-[#2546D8]" aria-hidden="true" />
+              <span>Checking your job… Your clips stay saved while we reconnect.</span>
+            </div>
+          )}
+
           {/* Processing dashboard — Zero clutter text, Thinking AI Blob on left, Green-filling thumbnail on right */}
           <AnimatePresence>
-            {state === "processing" && (
+            {state === "processing" && !isCheckingJob(jobPhase) && (
               <motion.div
                 key="processing"
                 initial={{ opacity: 0, scale: 0.98 }}
@@ -566,8 +699,18 @@ function ProcessInner() {
                   <button
                     onClick={() => {
                       window.history.replaceState(null, "", "/process");
+                      pollingGeneration.current++;
+                      pollAbortRef.current?.abort();
                       setState("idle");
+                      setJobPhase("idle");
                       setClips([]);
+                      setClipsTotal(null);
+                      setCompletionMessage(null);
+                      setProgress(0);
+                      setElapsedSec(0);
+                      setEstimatedTotalSec(null);
+                      setError(null);
+                      startedAtRef.current = 0;
                     }}
                     className="inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-[13px] font-semibold transition-all"
                     style={{

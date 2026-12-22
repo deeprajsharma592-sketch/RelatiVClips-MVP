@@ -115,11 +115,17 @@ async def admin_overview(
     )).scalar_one() or 0)
 
     active_now, queued_now = await _queue_counts(session, now)
+    clip_count = (
+        select(func.count(ClipModel.id))
+        .where(ClipModel.task_id == TaskModel.task_id)
+        .correlate(TaskModel)
+        .scalar_subquery()
+    )
     recent_result = await session.execute(
-        select(TaskModel).order_by(TaskModel.created_at.desc()).limit(8)
+        select(TaskModel, clip_count).order_by(TaskModel.created_at.desc()).limit(8)
     )
     recent_tasks = []
-    for task in recent_result.scalars().all():
+    for task, saved_count in recent_result.all():
         kind = (task.job_kind or "").strip().lower()
         source_url = (task.url or "").lower()
         is_youtube = kind == "youtube" or (
@@ -128,6 +134,8 @@ async def admin_overview(
         recent_tasks.append({
             "id": task.task_id,
             "source": "YouTube" if is_youtube else "Video job",
+            "clips_saved": int(saved_count),
+            "clips_requested": task.clips_requested,
             "status": task.status,
             "progress": task.progress,
             "attempts": int(task.attempts or 0),

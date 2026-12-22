@@ -5,6 +5,7 @@ import Link from "next/link";
 import LoadingMark from "@/components/LoadingMark";
 import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, BriefcaseBusiness, Clock3, Command, Cpu, FileText, Film, Fingerprint, Gauge, KeyRound, Layers3, LockKeyhole, LogOut, Mail, MessageSquareQuote, RefreshCw, Send, ShieldCheck, ThumbsUp, Users, WalletCards, XCircle, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
+import { jobDelivery } from "@/lib/jobDelivery";
 import { AdminApiError, fetchAdminOverview, fetchAdminPasskeyStatus, fetchAdminRecords, loginWithAdminPasskey, registerAdminPasskey, requestAdmin2faChallenge, sendSmtpTest, startAdminRecovery, verifyAdmin2faChallenge, type AdminCollection, type AdminOverview, type AdminRecords } from "@/lib/admin";
 import OutreachPanel from "./OutreachPanel";
 import styles from "./admin.module.css";
@@ -18,16 +19,74 @@ function timeLabel(value: string | null) {
   return new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+// Touch ID passkeys are bound to one founder account at registration time. The
+// broken production session had a Supabase Studio account (A) plus a passkey
+// cookie for a different founder account (B), so the Control Room silently
+// operated as B while credits and the vault belonged to A. Remember who the
+// passkey signed in as and call the difference out wherever it matters.
+const CONTROL_ROOM_ACCOUNT_KEY = "relativ:admin-control-room-account";
+
+function sameAccount(a?: string | null, b?: string | null) {
+  if (!a || !b) return true;
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+function readControlRoomAccount(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(CONTROL_ROOM_ACCOUNT_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberControlRoomAccount(email?: string | null) {
+  if (typeof window === "undefined" || !email) return;
+  try {
+    window.sessionStorage.setItem(CONTROL_ROOM_ACCOUNT_KEY, email.trim().toLowerCase());
+  } catch {
+    // Private browsing modes can refuse sessionStorage; the UI still works.
+  }
+}
+
+const identityRowStyle = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "baseline",
+  gap: "12px",
+  fontSize: "10px",
+  color: "#9aa2b0",
+} as const;
+
+const identityValueStyle = {
+  color: "#f0ede6",
+  fontWeight: 600,
+  overflowWrap: "anywhere",
+  textAlign: "right",
+} as const;
+
+const identityWarnStyle = {
+  margin: "2px 0 0",
+  padding: "10px 12px",
+  borderRadius: "8px",
+  border: "1px solid #4a432a",
+  background: "#2a2618",
+  color: "#e5c07b",
+  fontSize: "10px",
+  lineHeight: 1.55,
+} as const;
+
 function SignIn({
   onSignedIn,
   statusMessage,
 }: {
-  onSignedIn: () => Promise<void>;
+  onSignedIn: (controlRoomEmail?: string) => Promise<void>;
   statusMessage?: string;
   initialNeeds2fa?: boolean;
 }) {
   const { user: authUser, refresh: refreshAuth } = useAuth();
   const [passkeyInfo, setPasskeyInfo] = useState<{ configured: boolean; rp_id?: string; total?: number } | null>(null);
+  const [controlRoomAccount, setControlRoomAccount] = useState(() => readControlRoomAccount());
   const [mode, setMode] = useState<"passkey" | "recovery" | "recovery_code">("passkey");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,6 +96,8 @@ function SignIn({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(statusMessage || "");
   const hasPasskey = passkeyInfo ? passkeyInfo.configured : null;
+  const studioEmail = (authUser?.email || "").trim().toLowerCase();
+  const passkeyMismatch = Boolean(studioEmail && controlRoomAccount && !sameAccount(studioEmail, controlRoomAccount));
   const isSignedInAdmin = Boolean(
     authUser?.is_admin || (authUser?.email && authUser.email.toLowerCase().endsWith("@relativclips.com"))
   );
@@ -57,9 +118,11 @@ function SignIn({
     setBusy(true);
     setError("");
     try {
-      await loginWithAdminPasskey();
+      const unlocked = await loginWithAdminPasskey();
+      rememberControlRoomAccount(unlocked?.email);
+      setControlRoomAccount((unlocked?.email || "").trim().toLowerCase());
       await refreshAuth();
-      await onSignedIn();
+      await onSignedIn(unlocked?.email);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Passkey sign-in failed.";
       setError(message);
@@ -86,8 +149,11 @@ function SignIn({
               label: "Mac Touch ID",
             }
       );
+      const registeredAs = (isSignedInAdmin ? studioEmail : email.trim().toLowerCase());
+      rememberControlRoomAccount(registeredAs);
+      setControlRoomAccount(registeredAs);
       await refreshAuth();
-      await onSignedIn();
+      await onSignedIn(registeredAs);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not register passkey.");
     } finally {
@@ -118,8 +184,11 @@ function SignIn({
     setError("");
     try {
       await verifyAdmin2faChallenge(challengeId, code);
+      const unlockedAs = email.trim().toLowerCase();
+      rememberControlRoomAccount(unlockedAs);
+      setControlRoomAccount(unlockedAs);
       await refreshAuth();
-      await onSignedIn();
+      await onSignedIn(unlockedAs);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not verify the code.");
     } finally {
@@ -162,6 +231,31 @@ function SignIn({
             : "Verify your founder credentials once to bind Touch ID. Future logins use passkey only."}
         </p>
 
+        <div
+          role="group"
+          aria-label="Account identity"
+          style={{
+            display: "grid",
+            gap: "6px",
+            margin: "0 0 14px",
+            padding: "10px 12px",
+            borderRadius: "8px",
+            border: "1px solid #2a3140",
+            background: "#1e232e",
+          }}
+        >
+          <div style={identityRowStyle}>
+            <span>Studio account</span>
+            <strong style={identityValueStyle}>{studioEmail || "Not signed in"}</strong>
+          </div>
+          <div style={identityRowStyle}>
+            <span>Control room account</span>
+            <strong style={{ ...identityValueStyle, color: controlRoomAccount ? "#f0ede6" : "#9aa2b0" }}>
+              {controlRoomAccount || (hasPasskey ? "Shown after unlock" : "No passkey registered")}
+            </strong>
+          </div>
+        </div>
+
         {mode === "recovery_code" ? (
           <form className={styles.loginForm} onSubmit={handleRecoveryVerify}>
             {notice && <p className={styles.formNotice} role="status">{notice}</p>}
@@ -193,6 +287,18 @@ function SignIn({
         ) : hasPasskey ? (
           <div className={styles.loginForm}>
             {notice && <p className={styles.formNotice} role="status">{notice}</p>}
+            {passkeyMismatch && (
+              <p role="status" style={identityWarnStyle}>
+                Touch ID belongs to <b>{controlRoomAccount}</b>, which is a different account from your Studio session (<b>{studioEmail}</b>).
+                Unlocking the Control Room signs it in as {controlRoomAccount}; Studio, credits and the Clip Vault stay on {studioEmail}.
+              </p>
+            )}
+            {!passkeyMismatch && studioEmail && !isSignedInAdmin && !controlRoomAccount && (
+              <p role="status" style={identityWarnStyle}>
+                Passkeys are registered to founder accounts only. Touch ID will unlock the Control Room as the founder account that registered it,
+                while Studio, credits and the Clip Vault keep using <b>{studioEmail}</b>.
+              </p>
+            )}
             {error && <p className={styles.formError} role="alert">{error}</p>}
             <button
               className={styles.primaryButton}
@@ -203,6 +309,25 @@ function SignIn({
               <Fingerprint size={17} />
               {busy ? "Waiting for Touch ID…" : "Sign in with Passkey"}
             </button>
+            {passkeyMismatch && (
+              <button
+                className={styles.textButton}
+                type="button"
+                onClick={() => { setMode("recovery"); setEmail(studioEmail); setError(""); }}
+              >
+                <KeyRound size={14} /> Unlock as {studioEmail} instead
+              </button>
+            )}
+            {isSignedInAdmin && !passkeyMismatch && (
+              <button
+                className={styles.textButton}
+                disabled={busy}
+                type="button"
+                onClick={() => void handlePasskeySetup()}
+              >
+                <Fingerprint size={14} /> Register a passkey for {studioEmail || "this Studio account"}
+              </button>
+            )}
             <button className={styles.textButton} type="button" onClick={() => { setMode("recovery"); setError(""); }}>
               <KeyRound size={14} /> Touch ID not working? Use an email code
             </button>
@@ -465,7 +590,7 @@ function RecordsView({ collection }: { collection: AdminCollection }) {
   </section>;
 }
 
-function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeView, onView }: {
+function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeView, onView, controlRoomAccount }: {
   data: AdminOverview;
   onRefresh: () => void;
   onLogout: () => void;
@@ -473,8 +598,12 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
   updatedAt: Date;
   activeView: AdminView;
   onView: (view: AdminView) => void;
+  controlRoomAccount: string;
 }) {
+  const { user: authUser } = useAuth();
   const successRate = data.jobs.success_rate;
+  const studioEmail = (authUser?.email || "").trim().toLowerCase();
+  const accountMismatch = Boolean(studioEmail && controlRoomAccount && !sameAccount(studioEmail, controlRoomAccount));
   const activeLabel = NAV_SECTIONS.flatMap((section) => section.items).find((item) => item.id === activeView)?.label || "Overview";
   return <div className={styles.appShell}>
     <aside className={styles.sidebar}>
@@ -485,6 +614,22 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
       </div>)}
       <div className={styles.sidebarBottom}>
         <Link className={styles.studioLink} href="/dashboard"><Film size={15} />Open creator studio<ArrowUpRight size={13} /></Link>
+        <div
+          role="group"
+          aria-label="Signed-in accounts"
+          style={{
+            display: "grid",
+            gap: "5px",
+            padding: "10px 11px",
+            marginBottom: "8px",
+            borderRadius: "8px",
+            border: `1px solid ${accountMismatch ? "#4a432a" : "#2a3140"}`,
+            background: accountMismatch ? "#2a2618" : "#1e232e",
+          }}
+        >
+          <div style={identityRowStyle}><span>Studio</span><strong style={identityValueStyle}>{studioEmail || "—"}</strong></div>
+          <div style={identityRowStyle}><span>Control room</span><strong style={identityValueStyle}>{controlRoomAccount || "passkey session"}</strong></div>
+        </div>
         <div className={styles.protectedNote}><ShieldCheck size={16} /><span>Founder access<br /><b>Verified email required</b></span></div>
         <button className={styles.logoutButton} onClick={onLogout}><LogOut size={16} />Sign out</button>
       </div>
@@ -495,6 +640,16 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
         <div className={styles.breadcrumb}><Command size={15} /><span>RelatiV</span><b>/</b><strong>{activeLabel}</strong></div>
         <div className={styles.topActions}><span className={styles.updated}><span />Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><button className={styles.refreshButton} onClick={onRefresh} disabled={refreshing} aria-label="Refresh dashboard"><RefreshCw size={16} className={refreshing ? styles.spinning : ""} /></button><button className={styles.avatar} aria-label="Founder account">D</button></div>
       </header>
+
+      {accountMismatch && (
+        <div role="status" style={{ ...identityWarnStyle, margin: "16px 27px 0" }}>
+          The Control Room is signed in as <b>{controlRoomAccount}</b>, not your Studio account <b>{studioEmail}</b>.
+          Studio jobs, credits and the Clip Vault stay on {studioEmail}; platform records here belong to {controlRoomAccount}.
+          <button className={styles.textButton} type="button" onClick={onLogout} style={{ color: "#e5c07b", marginTop: "6px" }}>
+            <KeyRound size={13} /> Unlock the Control Room as {studioEmail}
+          </button>
+        </div>
+      )}
 
       {activeView === "overview" ? <div className={styles.content}>
         <section className={styles.welcomeRow}>
@@ -528,7 +683,24 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
         <section className={styles.activityPanel}>
           <div className={styles.panelHeading}><div><h2>Recent processing</h2><p>Latest jobs recorded by the platform</p></div><button className={styles.textButton} onClick={onRefresh}>Refresh <RefreshCw size={13} /></button></div>
           {data.recent_jobs.length ? <div className={styles.tableWrap}><table><thead><tr><th>Source</th><th>Task</th><th>Status</th><th>Progress</th><th>Started</th></tr></thead><tbody>
-            {data.recent_jobs.map((job) => <tr key={job.id}><td><span className={styles.sourceIcon}><Film size={14} /></span>{job.source}</td><td><code>{job.id.slice(0, 8)}</code>{job.status === "processing" && job.attempts > 1 && <small className={styles.jobRetry}>attempt {job.attempts}</small>}{job.error && <small className={styles.jobError} title={job.error}><XCircle size={12} />{job.error}</small>}</td><td><span className={`${styles.statusBadge} ${job.status === "complete" ? styles.statusComplete : job.status === "failed" ? styles.statusFailed : styles.statusActive}`}><i />{job.status === "processing" && job.attempts > 1 ? "retrying" : job.status}</span></td><td><div className={styles.progressCell}><span><i style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} /></span><small>{job.progress}%</small></div></td><td className={styles.timeCell}>{timeLabel(job.created_at)}</td></tr>)}
+            {data.recent_jobs.map((job) => {
+              const { label, count } = jobDelivery(job);
+              const tone = label === "complete" ? styles.statusComplete
+                : label === "failed" || label === "no clips" ? styles.statusFailed : styles.statusActive;
+              return (
+                <tr key={job.id}>
+                  <td><span className={styles.sourceIcon}><Film size={14} /></span>{job.source}</td>
+                  <td>
+                    <code>{job.id.slice(0, 8)}</code>
+                    {job.status === "processing" && job.attempts > 1 && <small className={styles.jobRetry}>attempt {job.attempts}</small>}
+                    {job.error && <small className={styles.jobError} title={job.error}><XCircle size={12} />{job.error}</small>}
+                  </td>
+                  <td><span className={`${styles.statusBadge} ${tone}`}><i />{label}</span></td>
+                  <td>{count ?? <div className={styles.progressCell}><span><i style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} /></span><small>{job.progress}%</small></div>}</td>
+                  <td className={styles.timeCell}>{timeLabel(job.created_at)}</td>
+                </tr>
+              );
+            })}
           </tbody></table></div> : <div className={styles.emptyState}><Film size={22} /><span>No processing jobs have been recorded yet.</span></div>}
         </section>
 
@@ -555,6 +727,7 @@ export default function AdminPage() {
   const [signedOut, setSignedOut] = useState(false);
   const [needs2fa, setNeeds2fa] = useState(false);
   const [activeView, setActiveView] = useState<AdminView>("overview");
+  const [controlRoomAccount, setControlRoomAccount] = useState(() => readControlRoomAccount());
 
   const load = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -610,7 +783,10 @@ export default function AdminPage() {
   if (loading) return <main className={styles.loadingShell}><LoadingMark size={42} /><p>Securing the control room…</p></main>;
   if (!data) {
     if (signedOut) return <main className={styles.denied}><div className={styles.deniedMark}><ShieldCheck size={23} /></div><p className={styles.eyebrow}>Access restricted</p><h1>This account can’t enter the control room.</h1><p>{accessError || "Only verified authorized accounts are permitted."}</p><button className={styles.primaryButton} onClick={signOut}>Sign out and switch account <ArrowUpRight size={17} /></button></main>;
-    return <SignIn statusMessage={accessError} initialNeeds2fa={needs2fa} onSignedIn={async () => { await load(true); }} />;
+    return <SignIn statusMessage={accessError} initialNeeds2fa={needs2fa} onSignedIn={async (controlRoomEmail) => {
+      setControlRoomAccount((controlRoomEmail || readControlRoomAccount()).trim().toLowerCase());
+      await load(true);
+    }} />;
   }
-  return <Dashboard data={data} updatedAt={updatedAt} refreshing={refreshing} onRefresh={() => void load(true)} onLogout={() => void signOut()} activeView={activeView} onView={setActiveView} />;
+  return <Dashboard data={data} updatedAt={updatedAt} refreshing={refreshing} onRefresh={() => void load(true)} onLogout={() => void signOut()} activeView={activeView} onView={setActiveView} controlRoomAccount={controlRoomAccount} />;
 }

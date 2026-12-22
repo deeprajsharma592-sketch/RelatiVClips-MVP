@@ -8,10 +8,8 @@
 
 import React, { Suspense, useState, useEffect, useRef, Component, type ErrorInfo, type ReactNode } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   Download,
-  Copy,
   CheckCircle2,
   AlertCircle,
   Video,
@@ -57,8 +55,22 @@ import {
   updateActiveTaskOptions,
   type UpdateActiveTaskOptionsPayload,
 } from "@/lib/api";
-import { canRetryTaskStatus } from "@/lib/task-status";
 import { isPageHidden, onPageResume } from "@/lib/pollLifecycle";
+import {
+  JOB_RECONNECTING_STEP,
+  classifyJobStatusFailure,
+  elapsedSecondsFromStatus,
+  freshJobView,
+  isActiveJobLimitError,
+  isCheckingJob,
+  isSettledCancelError,
+  progressFromStatus,
+  reopenedJobView,
+  releaseInflight,
+  resumedJobView,
+  shareInflight,
+  type JobPhase,
+} from "@/lib/jobRestore";
 import { cleanClipTitle, clipPostCopy } from "@/lib/clipPostCopy";
 import { getDirectMediaUrl } from "@/lib/directMedia";
 import { createJobDeadline, estimateInitialGenerationSeconds } from "@/lib/timeEstimate";
@@ -67,6 +79,8 @@ import {
   groupFolders,
   saveProject,
   createNewProject,
+  createPendingProject,
+  setActiveVaultOwner,
   updateProjectStatus,
   updateProjectTaskId,
   updateProjectSource,
@@ -83,7 +97,7 @@ import VaultSourceLink from "@/components/dashboard/VaultSourceLink";
 import { clipSourceLinks } from "@/lib/vaultSource";
 import { extractYouTubeVideoId, getYouTubeThumbnail } from "@/lib/youtube";
 import { activeJobStorageKey } from "@/lib/accountStorage";
-import type { Clip } from "@/types";
+import type { Clip, ProcessInitResponse } from "@/types";
 import styles from "./dashboard.module.css";
 
 const SAMPLE_VIDEOS = [
@@ -137,7 +151,7 @@ function DashboardContent() {
   // Modals
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [pendingDownloadClip, setPendingDownloadClip] = useState<Clip | null>(null);
+  const [pendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
   const [publishSelectProjectId, setPublishSelectProjectId] = useState<string | null>(null);
   const [publishSelectedClipId, setPublishSelectedClipId] = useState<string>("");
@@ -220,7 +234,16 @@ function DashboardContent() {
 
   const [jobNotice, setJobNotice] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(taskIdParam || null);
+  // A task ID in the URL only claims a job until the API confirms it, so the
+  // active job starts empty. Polling sets it once a real status arrives.
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [jobPhase, setJobPhase] = useState<JobPhase>("idle");
+  // The URL decides whether a job link is actually on screen; a finished job
+  // clears its params, so the phase falls back to idle without another render.
+  const activeJobPhase: JobPhase = taskIdParam || urlParam ? jobPhase : "idle";
+  // Tasks this page already polls. Its own taskId rewrite must not rewind them.
+  const trackedTaskIdsRef = useRef(new Set<string>());
+  const pendingSubmitsRef = useRef(new Map<string, Promise<ProcessInitResponse>>());
   const [generationSummary, setGenerationSummary] = useState<string | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
   const [generationTotal, setGenerationTotal] = useState<number | null>(null);
@@ -228,6 +251,7 @@ function DashboardContent() {
   const [estimatedTotalSec, setEstimatedTotalSec] = useState<number | null>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot mount detection for SSR safety
     setMounted(true);
   }, []);
 
@@ -257,14 +281,16 @@ function DashboardContent() {
   const draftKey = owner ? `relativ:publish-clip:${owner}` : null;
   const returningFromConnect = Boolean(owner && searchParams.get("connected"));
   useEffect(() => {
+    // The entry gate unmounts this tree when the session ends, so there is no
+    // stale vault state to reset here — only the vault's owner to clear.
     if (!owner) {
-      setProjects([]);
-      setHomeBatch(null);
-      setShowSamples(false);
+      setActiveVaultOwner(null);
       return;
     }
+    setActiveVaultOwner(owner);
     let active = true;
     const stored = getStoredProjects(owner);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the vault out of localStorage is an external-system sync
     setProjects(stored);
     const restore = () => {
       let raw = null;
@@ -302,6 +328,8 @@ function DashboardContent() {
     return () => {
       active = false;
       window.removeEventListener("storage", onStorage);
+      // A response that lands after sign-out must not merge into any vault.
+      setActiveVaultOwner(null);
     };
   }, [owner, draftKey, returningFromConnect, homeKey]);
 
@@ -352,12 +380,14 @@ function DashboardContent() {
 
     const existing = getStoredProjects(owner).find((project) => restoredTaskId && project.taskId === restoredTaskId);
     if (existing && existing.status === "ready" && existing.clips.length > 0) {
-      setActiveProjectId(existing.id);
+      // The job already finished, so the link has nothing left to restore: drop
+      // its saved intake and go home, where the vault rebuilds from storage.
       try {
         if (activeJobKey && savedJob?.taskId === restoredTaskId) {
           window.localStorage.removeItem(activeJobKey);
         }
       } catch {}
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- a finished job's URL is the source of truth, so restoring it is an external-system sync
       setIsGenerating(false);
       router.replace("/dashboard");
       return;
@@ -385,13 +415,35 @@ function DashboardContent() {
       ? Number(endParam) - Number(startParam) : 0;
     const initialEstimate = estimateInitialGenerationSeconds(requestedCountForEstimate, enableEditingFlag, selectedSeconds);
 
-    const newProj = existing || createNewProject(sourceName, restoredTaskId, folderTaskId, owner);
+    // A freshly submitted job is ours the moment we submit it. A reopened
+    // `?taskId=` link is only a claim until `/status` answers for this account,
+    // so its project stays in memory and is only saved once the API confirms
+    // the job — a 404/401 must not leave a ghost card in the Clip Vault.
+    const newProj: StoredProject = existing ?? (restoredTaskId
+      ? {
+          ...createPendingProject(sourceName, restoredTaskId, folderTaskId),
+          sourceThumbnailUrl: initialThumb ?? undefined,
+          sourceVideoId: initialYtId ?? undefined,
+        }
+      : createNewProject(sourceName, restoredTaskId, folderTaskId, owner));
+    let projectPersisted = Boolean(existing);
+    const persistProject = (title?: string | null, thumbnail?: string | null) => {
+      if (projectPersisted) return;
+      projectPersisted = true;
+      saveProject(
+        {
+          ...newProj,
+          title: title?.trim() || newProj.title,
+          sourceThumbnailUrl: thumbnail || newProj.sourceThumbnailUrl,
+        },
+        owner,
+      );
+      setProjects(getStoredProjects(owner));
+    };
     if ((initialThumb && !existing?.sourceThumbnailUrl) || (initialYtId && !existing?.sourceVideoId)) {
       updateProjectSource(newProj.id, existing?.title || sourceName, initialThumb, initialYtId, owner);
     }
     if (initialThumb) setProcessingThumbnailUrl(initialThumb);
-    setGenerationTotal(requestedCountForEstimate);
-    setEstimatedTotalSec(initialEstimate);
     if (initialYtId && (!existing || existing.title.includes(initialYtId))) {
       fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${initialYtId}`)
         .then((res) => (res.ok ? res.json() : null))
@@ -407,15 +459,36 @@ function DashboardContent() {
     setActiveProjectId(newProj.id);
     setGenerationSummary(null);
     setGenerationError(null);
-    setIsGenerating(true);
-    setElapsedSec(0);
-    setGenerationProgress(20);
+    // A reopened link is unverified: no progress, elapsed time, ETA or cancel
+    // target until the API answers. A fresh submit owns its clock from zero,
+    // and a task this page already polls keeps the numbers on screen.
+    const trackedTask = restoredTaskId ? trackedTaskIdsRef.current.has(restoredTaskId) : false;
+    const startView = restoredTaskId
+      ? (trackedTask ? resumedJobView() : reopenedJobView())
+      : freshJobView(initialEstimate);
+    setJobPhase(startView.phase);
+    setIsGenerating(startView.isGenerating);
+    if (startView.stepName) setCurrentStepName(startView.stepName);
+    if (startView.resetNumbers) {
+      setGenerationProgress(startView.progress ?? 0);
+      setElapsedSec(startView.elapsedSeconds ?? 0);
+      setEstimatedTotalSec(startView.estimatedTotalSeconds);
+    }
+    if (startView.phase === "checking") {
+      setGenerationTotal(null);
+    } else if (startView.resetNumbers) {
+      setGenerationTotal(requestedCountForEstimate);
+    }
 
     let isMounted = true;
     let stopActivePolling: (() => void) | null = null;
+    // Never drop clips the server already delivered for this project.
+    const storedClipsOf = (projectId: string) =>
+      getStoredProjects(owner).find((project) => project.id === projectId)?.clips ?? [];
 
     const startPolling = (tid: string) => {
       stopActivePolling?.();
+      trackedTaskIdsRef.current.add(tid);
       setActiveTaskId(tid);
       updateProjectTaskId(newProj.id, tid, owner);
       const persistedThumb =
@@ -449,6 +522,10 @@ function DashboardContent() {
       let pollTimer: number | null = null;
       let polling = false;
       let stopped = false;
+      // A reopened link shows a reconnect state until this flips on real data.
+      let confirmed = false;
+      let missingChecks = 0;
+      let knownProgress = restoredTaskId ? 0 : 20;
       const clearPollTimer = () => {
         if (pollTimer !== null) {
           window.clearTimeout(pollTimer);
@@ -472,6 +549,16 @@ function DashboardContent() {
         try {
           const status = await checkProcessingStatus(tid);
           if (!isMounted || stopped) return;
+          // The first real answer decides what this link actually is.
+          if (!confirmed) {
+            confirmed = true;
+            // The API just confirmed the job belongs to this account, so a
+            // reopened link's project may finally be written to storage with
+            // the source details the status call reported.
+            persistProject(status.source_name, status.source_thumbnail_url);
+            setJobPhase("live");
+            setIsGenerating(true);
+          }
           // The worker settles reservations before publishing a terminal status.
           if (status.status === "failed" || status.status === "complete") {
             void fetchCredits().catch(() => {
@@ -495,14 +582,16 @@ function DashboardContent() {
           }
           const requestedTotal = status.clips_requested ?? status.clips_total;
           if (typeof requestedTotal === "number") setGenerationTotal(requestedTotal);
-          if (typeof status.time_elapsed_seconds === "number" && status.time_elapsed_seconds >= 0) {
-            setElapsedSec(status.time_elapsed_seconds);
-          }
+          // Elapsed time is the server's, so a reload mid-job resumes the real
+          // clock instead of restarting at zero.
+          const serverElapsed = elapsedSecondsFromStatus(status, Date.now());
+          if (serverElapsed != null) setElapsedSec(serverElapsed);
           const deadline = deadlineFor(status);
           if (deadline != null) setEstimatedTotalSec(deadline);
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
             stopPolling();
+            trackedTaskIdsRef.current.delete(tid);
             setIsGenerating(false);
             setGenerationError(null);
             setGenerationSummary(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
@@ -523,6 +612,7 @@ function DashboardContent() {
             router.replace("/dashboard");
           } else if (status.status === "cancelled") {
             stopPolling();
+            trackedTaskIdsRef.current.delete(tid);
             setIsGenerating(false);
             setActiveTaskId(null);
             setGenerationError(null);
@@ -541,46 +631,93 @@ function DashboardContent() {
             router.replace("/dashboard");
           } else if (status.status === "failed" || status.status === "complete") {
             stopPolling();
+            trackedTaskIdsRef.current.delete(tid);
             setIsGenerating(false);
             setGenerationError(status.error || (status.status === "complete"
               ? "No clips were produced. Please retry or try a different video."
               : "Generation could not be completed."));
-            updateProjectStatus(newProj.id, "failed", [], 0, owner);
+            // Keep any clip that was already delivered for this project.
+            const kept = storedClipsOf(newProj.id);
+            updateProjectStatus(newProj.id, "failed", kept, kept.length > 0 ? 100 : 0, owner);
             setProjects(getStoredProjects(owner));
             if (activeJobKey) {
               try { window.localStorage.removeItem(activeJobKey); } catch {}
             }
             router.replace("/dashboard");
           } else {
-            const raw =
-              typeof status.progress === "number"
-                ? status.progress > 1
-                  ? status.progress
-                  : status.progress * 100
-                : 25;
-            const progress = Math.min(95, Math.max(15, raw));
-            setGenerationProgress(progress);
+            const serverProgress = progressFromStatus(status);
+            if (serverProgress != null) knownProgress = Math.min(95, serverProgress);
+            setGenerationProgress(knownProgress);
             if (status.clips?.length) {
-              updateProjectStatus(newProj.id, "processing", status.clips, progress, owner);
+              updateProjectStatus(newProj.id, "processing", status.clips, knownProgress, owner);
               setProjects(getStoredProjects(owner));
             }
             setGenerationSummary(`${status.clips_ready ?? status.clips?.length ?? 0} of ${status.clips_requested ?? status.clips_total ?? requestedCountForEstimate} requested clips ready`);
             if (status.step_name || status.current_step) {
-              setCurrentStepName(status.step_name || status.current_step || "Analyzing video stream...");
+              setCurrentStepName(status.step_name || status.current_step || JOB_RECONNECTING_STEP);
             }
           }
         } catch (err) {
           if (!isMounted) return;
-          if (canRetryTaskStatus(err)) {
-            setCurrentStepName("Reconnecting to your job… Processing may still be running.");
+          let outcome = classifyJobStatusFailure(err);
+          if (outcome.kind === "missing" && !restoredTaskId && missingChecks < 4) {
+            // A job submitted seconds ago can be briefly invisible while its
+            // row lands. Reconnect a few times before saying it is gone.
+            missingChecks += 1;
+            outcome = { kind: "retry", message: null };
+          }
+          if (outcome.kind === "retry") {
+            setCurrentStepName(`${JOB_RECONNECTING_STEP} Processing may still be running.`);
+          } else if (outcome.kind === "missing" || outcome.kind === "unauthorized") {
+            // The API cannot see this job for this account. Say so plainly and
+            // leave the vault untouched instead of faking a failure or a job.
+            stopPolling();
+            trackedTaskIdsRef.current.delete(tid);
+            setIsGenerating(false);
+            setJobPhase("missing");
+            setActiveTaskId(null);
+            if (restoredTaskId) {
+              setGenerationError(null);
+              setJobNotice(outcome.message);
+            } else {
+              setGenerationError(err instanceof Error ? err.message : outcome.message);
+            }
+            if (outcome.kind === "missing") {
+              // The job is really gone: settle the local project but keep any
+              // clip the server already delivered for it.
+              const kept = storedClipsOf(newProj.id);
+              // A reopened link may belong to another sign-in, so a 404 for this
+              // account proves nothing about the job: keep its saved project
+              // untouched (never rewrite a running job as "failed") and keep the
+              // ?taskId= notice on screen so re-signing in can restore it.
+              const unverifiedReopen = Boolean(restoredTaskId) && kept.length === 0;
+              if (!unverifiedReopen) {
+                if (kept.length > 0) {
+                  updateProjectStatus(newProj.id, "ready", kept, 100, owner);
+                } else {
+                  updateProjectStatus(newProj.id, "failed", [], 0, owner);
+                }
+                setProjects(getStoredProjects(owner));
+                if (activeJobKey) {
+                  try { window.localStorage.removeItem(activeJobKey); } catch {}
+                }
+                void fetchCredits().catch(() => {});
+                router.replace("/dashboard");
+              }
+            }
+            // A session that simply cannot see the job keeps its saved link and
+            // project, so re-signing in can restore the real state.
           } else {
             stopPolling();
+            trackedTaskIdsRef.current.delete(tid);
             setIsGenerating(false);
-            setGenerationError(
-              err instanceof Error ? err.message : "Could not retrieve job status. Please try again."
-            );
-            updateProjectStatus(newProj.id, "failed", [], 0, owner);
-            setProjects(getStoredProjects(owner));
+            setJobPhase("idle");
+            setGenerationError(outcome.message || "Could not retrieve job status. Please try again.");
+            const kept = storedClipsOf(newProj.id);
+            if (confirmed || !restoredTaskId || kept.length > 0) {
+              updateProjectStatus(newProj.id, "failed", kept, kept.length > 0 ? 100 : 0, owner);
+              setProjects(getStoredProjects(owner));
+            }
           }
         } finally {
           polling = false;
@@ -604,6 +741,16 @@ function DashboardContent() {
     } else if (urlParam) {
       let captionStyle: Record<string, unknown> | undefined;
       try { captionStyle = captionStyleParam ? JSON.parse(captionStyleParam) : undefined; } catch { captionStyle = undefined; }
+      // One submit per intake, even if this effect re-runs before it settles.
+      const submitKey = [
+        owner ?? "anon",
+        urlParam,
+        selectionKey,
+        parsedClipCount ?? "",
+        aspectRatio,
+        captionStyleParam ?? "",
+      ].join("|");
+      let pendingSubmit: Promise<ProcessInitResponse> | null = null;
       void (async () => {
         try {
           // On page reload with ?url=..., check if this job is already running
@@ -611,27 +758,35 @@ function DashboardContent() {
           // plan's active-task concurrency limit.
           const live = await getActiveProcessingTasks();
           if (!isMounted) return;
+          const sameSource = live.tasks.find((task) => task.source_name === urlParam);
+          if (sameSource) {
+            startPolling(sameSource.task_id);
+            return;
+          }
           if (live.active && live.tasks.length > 0 && !aspectRatio && !parsedClipCount && !copyrightCheck) {
             startPolling(live.tasks[0].task_id);
             return;
           }
           const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
-          const init = await submitYouTubeUrl(urlParam, {
-            clipCount: parsedClipCount,
-            copyrightCheck,
-            aspectRatio,
-            folderTaskId,
-            assetIds: assetParam?.split(","),
-            sourceRange: startParam !== null && endParam !== null
-              ? { start: Number(startParam), end: Number(endParam), percent } : undefined,
-            captionStyle,
-            tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
-            thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
-            enableEditing,
-            niche: searchParams.get("niche") || undefined,
-            enableMotionGraphics: searchParams.get("motion") !== "0",
-            enableAutoSfx: searchParams.get("sfx") !== "0",
-          });
+          pendingSubmit = shareInflight(pendingSubmitsRef.current, submitKey, () =>
+            submitYouTubeUrl(urlParam, {
+              clipCount: parsedClipCount,
+              copyrightCheck,
+              aspectRatio,
+              folderTaskId,
+              assetIds: assetParam?.split(","),
+              sourceRange: startParam !== null && endParam !== null
+                ? { start: Number(startParam), end: Number(endParam), percent } : undefined,
+              captionStyle,
+              tailBufferSeconds: tailBufferParam === "0" ? 0 : 5,
+              thumbnailOutroSeconds: thumbnailOutroParam === "0" ? 0 : 4,
+              enableEditing,
+              niche: searchParams.get("niche") || undefined,
+              enableMotionGraphics: searchParams.get("motion") !== "0",
+              enableAutoSfx: searchParams.get("sfx") !== "0",
+            })
+          );
+          const init = await pendingSubmit;
           if (!isMounted) return;
           if (init.taskId) {
             startPolling(init.taskId);
@@ -640,25 +795,30 @@ function DashboardContent() {
               if (!isMounted) return;
               setIsGenerating(false);
               setGenerationError("Backend did not return a task ID. Check backend logs.");
-              updateProjectStatus(newProj.id, "failed", [], 0, owner);
+              updateProjectStatus(newProj.id, "failed", storedClipsOf(newProj.id), 0, owner);
               setProjects(getStoredProjects(owner));
             }, 1000);
           }
         } catch (err: unknown) {
           if (!isMounted) return;
           const msg = err instanceof Error ? err.message : "Service offline";
-          if (!aspectRatio && !parsedClipCount && !copyrightCheck && msg.toLowerCase().includes("active processing task")) {
+          // The plan already has a job running: reattach to it instead of
+          // asking the user to wait or retrying the submit.
+          if (isActiveJobLimitError(err)) {
             const live = await getActiveProcessingTasks();
             if (!isMounted) return;
-            if (live.active && live.tasks.length > 0) {
-              startPolling(live.tasks[0].task_id);
+            const match = live.tasks.find((task) => task.source_name === urlParam) ?? live.tasks[0];
+            if (match) {
+              startPolling(match.task_id);
               return;
             }
           }
           setIsGenerating(false);
           setGenerationError(msg);
-          updateProjectStatus(newProj.id, "failed", [], 0, owner);
+          updateProjectStatus(newProj.id, "failed", storedClipsOf(newProj.id), 0, owner);
           setProjects(getStoredProjects(owner));
+        } finally {
+          if (pendingSubmit) releaseInflight(pendingSubmitsRef.current, submitKey, pendingSubmit);
         }
       })();
     }
@@ -669,15 +829,16 @@ function DashboardContent() {
     };
   }, [owner, homeKey, activeJobKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
 
-  // Elapsed timer only — progress and the ETA come from the
-  // backend so the UI never races ahead of the real pipeline.
+  // Elapsed timer only — progress and the ETA come from the backend so the UI
+  // never races ahead of the real pipeline. It runs only for a confirmed job,
+  // and the value is seeded from the server clock when a link is reopened.
   useEffect(() => {
-    if (!isGenerating) return;
+    if (!isGenerating || isCheckingJob(activeJobPhase)) return;
     const interval = setInterval(() => {
       setElapsedSec((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(interval);
-  }, [isGenerating]);
+  }, [isGenerating, activeJobPhase]);
 
   // Active genuine project
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
@@ -876,6 +1037,21 @@ function DashboardContent() {
       void refreshUser(true);
       router.replace("/dashboard");
     } catch (err) {
+      if (isSettledCancelError(err)) {
+        // The job finished before the cancel landed. Refresh the vault instead
+        // of reporting a cancel failure for work that already completed.
+        setIsGenerating(false);
+        setActiveTaskId(null);
+        setJobNotice("This job already finished. Your clips are in the Clip Vault.");
+        if (activeJobKey) {
+          try { window.localStorage.removeItem(activeJobKey); } catch {}
+        }
+        void syncVaultProjects(owner).then(setProjects);
+        void fetchCredits().catch(() => {});
+        void refreshUser(true);
+        router.replace("/dashboard");
+        return;
+      }
       setGenerationError(err instanceof Error ? err.message : "Could not cancel generation.");
     } finally {
       setIsCancelling(false);
@@ -971,6 +1147,18 @@ function DashboardContent() {
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />
 
+              {/* ── Reopened job: neutral until the API confirms it owns the link ── */}
+              {isCheckingJob(activeJobPhase) && !isGenerating && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-3 rounded-xl border border-[#2546D8]/20 bg-white px-4 py-3 text-sm text-[#4B5260] shadow-[0_6px_20px_rgba(20,21,25,0.05)]"
+                >
+                  <RefreshCw className="h-4 w-4 shrink-0 text-[#2546D8] motion-safe:animate-spin" aria-hidden="true" />
+                  <span>Checking your job… Your clips stay saved while we reconnect.</span>
+                </div>
+              )}
+
               {/* ── ACTIVE GENERATION / WAITING STATE (Only when actively processing and project is not ready) ── */}
               {isGenerating && (!activeProject || (activeProject.status !== "ready" && (activeProject.clips?.length || 0) === 0)) && (
                 <div className="rounded-2xl border border-[#141519]/10 bg-white p-4 sm:p-6 shadow-[0_16px_42px_rgba(20,21,25,0.07)]">
@@ -1003,7 +1191,7 @@ function DashboardContent() {
               )}
 
               {/* ── Processing projects synced from Clip Vault when not actively polling on Home ── */}
-              {!isGenerating && projects.some((p) => p.status === "processing") && (
+              {!isGenerating && !isCheckingJob(activeJobPhase) && projects.some((p) => p.status === "processing") && (
                 <div className="space-y-2.5">
                   {projects.filter((p) => p.status === "processing").map((proj) => (
                     <div
@@ -1084,7 +1272,7 @@ function DashboardContent() {
               {homeProject && renderProjectClips(homeProject, false, isGenerating && homeProject === activeProject ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
-              {showSamples && !isGenerating && !homeProject && (
+              {showSamples && !isGenerating && !isCheckingJob(activeJobPhase) && !homeProject && (
                 <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
                   <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl bg-linear-to-b from-[#9AB8FF] via-[#7566C2] to-[#202355] shadow-md">
                     <svg viewBox="0 0 54 96" className="absolute inset-0 size-full">
@@ -1306,13 +1494,15 @@ function ClipCard({
   selectionMode?: boolean;
   isSelected?: boolean;
 }) {
+  // `score` is a legacy clip field that older vault rows still carry.
+  const legacyScore = (clip as Clip & { score?: unknown }).score;
   const score =
     typeof clip.hook_score === "number" && clip.hook_score > 0
       ? clip.hook_score
       : typeof clip.story_score === "number" && clip.story_score > 0
       ? clip.story_score
-      : typeof (clip as any).score === "number" && (clip as any).score > 0
-      ? (clip as any).score
+      : typeof legacyScore === "number" && legacyScore > 0
+      ? legacyScore
       : Math.max(72, 91 - index * 5);
   const durationSec = clip.duration_s || 60;
   const mins = Math.floor(durationSec / 60);

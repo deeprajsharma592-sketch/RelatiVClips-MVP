@@ -18,6 +18,8 @@ export interface AdminOverview {
     campaign_spend_cents: number;
   };
   recent_jobs: Array<{
+    clips_saved?: number;
+    clips_requested?: number | null;
     id: string;
     source: string;
     status: string;
