@@ -49,7 +49,7 @@ MAX_ENTRY_BYTES = 32 * 1024 * 1024
 # version at the call site.
 STAGE_VERSIONS = {
     "normalize": "s1-normalize-1",
-    "shots": "s2-shots-1",
+    "shots": "s2-shots-2",
     "faces": "s3-faces-1",
     "speech": "s4-speech-1",
 }

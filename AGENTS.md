@@ -268,6 +268,10 @@ Notes:
   premium workers route renders over restricted SSH (`scripts/render_loq.sh`)
   to the LOQ GPU before falling back to Azure CPU. See `docs/JARVIS-RENDER.md`
   for the ₹2,000 cumulative pilot, ₹100 reserve, adaptive 90–300 second launch pause, fallback and rollback instructions.
+- **Opening wipes:** Keep the bounded slide-transition probe in both shot detection
+  paths, including OpenCV-only RunPod workers. Preserve short opening speakers
+  across brief end-of-shot detector gaps. Run `backend/tests/test_opening_wipe.py`
+  and see `docs/WAIT-TIME-OPTIMIZATION.md` before changing hold rules.
 - **Framing retries:** The critic and layout policy share the conversation eligibility
   check. Use the proportion of the whole clip with unnecessary blur when evaluating
   otherwise safe portraits. Keep frame sync, containment and duplicate checks active.

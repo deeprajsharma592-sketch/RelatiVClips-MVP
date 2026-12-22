@@ -3,6 +3,33 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
+## December 23 · Speaker-to-slide transitions
+
+A vertical wipe can hide a cut from adjacent-frame scene detection. On the
+19.19–58.58 s excerpt of `a3H2yuIFMCg`, the two-second hold merged the opening
+speaker into a slide. The audit requested a portrait repair, but the shot
+contained two separate tracks so the conservative solo repair left it unchanged.
+
+The shot detector now samples 80 × 48 grayscale frames over the opening
+(default 2.8 s, maximum 240 frames). It requires a moving flat band and a
+sustained light slide before splitting. PySceneDetect reuses its existing
+decode. The slim OpenCV worker decodes just that opening for the probe.
+Within a shot, a single-face run of at least 0.8 s can absorb a final
+no-face gap of at most 0.15 s. Preserve explicit fit and scene choices.
+Keep the shot cache version in sync with these decisions.
+
+On the LOQ RTX 5050, the OpenCV-only replay with NVENC and preflight took
+20.04 s plus a 10.06 s cached retry before this change. The updated pass
+took 20.88 s with no repair requested. These are single-run framing times
+excluding source trim, transcription, caption generation, storage and queue
+wait. Remote retries start fresh and can add another queue wait.
+
+Run `python3 -m pytest backend/tests/test_opening_wipe.py backend/tests/test_framing_retry_reuse.py backend/tests/test_critic_framing.py -q`.
+Check both the opening and slide, decode video and audio through EOF, and
+confirm the critic requests no additional render. Rebuild the GPU image
+alongside local workers when releasing. Roll back the detector, cache version
+and layout change together. Keep the existing output audit and safety gates.
+
 ## December 22 first-clip visibility and render startup fixes
 
 - **Progressive delivery was live; background-tab polling hid it.** For job

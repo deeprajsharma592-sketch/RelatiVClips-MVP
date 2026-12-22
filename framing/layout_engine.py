@@ -410,6 +410,15 @@ def _absorb_short_runs(
     shot_end: float,
 ) -> List[Tuple[float, float, str, List[int], str]]:
     """Absorb runs shorter than ``min_dwell`` into a neighbour, repeatedly."""
+    # A shot cut can truncate a steady close-up before the normal hold.
+    # Do not let a final detector gap replace the whole shot with blur.
+    if len(runs) == 2:
+        lead, tail = runs
+        if (lead[2] == "single_face" and lead[4] in {"one_face", "explicit_portrait"}
+                and tail[2] == "blur_fit" and tail[4] == "no_face"
+                and .8 <= lead[1] - lead[0] < min_dwell
+                and 0 < shot_end - tail[0] <= .15):
+            return [(lead[0], shot_end, *lead[2:])]
     runs = list(runs)
     for _ in range(4 * len(runs) + 8):
         if len(runs) <= 1:
