@@ -254,6 +254,8 @@ Notes:
 - **Source resolution:** YouTube downloads prefer compatible SDR streams up to 2160p, then 1440p, 1080p and 720p. Existing `YTAGENT_MAX_HEIGHT` and format overrides still apply. See [source settings](docs/YTAGENT_SETUP.md).
 - **Zoom quality:** Keep pretrim at high quality. Normalization verifies packet timing before copying compatible H.264 video. Enlarged single portraits receive bounded luminance enhancement before captioning.
 - **Clip title overlay:** FFmpeg renders burn each clip's `viral_title` as a bold yellow uppercase title card at top-center for the first 4.5s (`Style: Title` in `backend/captioning/ass_builder.py`). Framing caption placement and overlap dedupe must leave `Title` style events untouched. Set `title_overlay: false` to opt out; Studio remakes and caption previews pass `viral_title` too.
+- **Progressive delivery:** Keep `PIPELINE_PROGRESSIVE_CLIPS=1` on workers (`deploy/azure/docker-compose.yml` sets it for `worker-premium`). Status responses expose delivered `partial_clips` while processing. Frontend status loops must pause hidden polling and refresh immediately on visibility/focus/online/pageshow (`frontend-next/src/lib/pollLifecycle.ts`).
+- **Legacy FFmpeg fallback:** Cap output at 30 fps by default (`LEGACY_RENDER_FPS_MAX`) and default to `veryfast` CRF 18 (`LEGACY_RENDER_CRF`, `LEGACY_RENDER_PRESET`). Keep `FFMPEG_ENCODER` unset for auto-detection; NVENC probing uses a 256×256 yuv420p `p4` frame.
 - **Reaction clips:** Preserve matching lower-corner commentary overlays across scene cuts in automatic mode. See [overlay checks](docs/ONE-PIPELINE.md#borderless-reaction-overlays).
 - **Solo framing:** Use decoded output checks and shot-specific retries for missed solo portraits and duplicated panels. Keep explicit fit and scene-preserving layouts intact. See [framing recovery](docs/ONE-PIPELINE.md#solo-framing-recovery).
 - **Pipeline modes:** `PIPELINE_ROLE=legacy|api|free|premium`; durable jobs are
@@ -388,9 +390,12 @@ Update this file whenever you change:
 ## December 16 launch operations
 
 LOQ serializes native renders after a libc10 crash. Keep progressive publication
-enabled. Healthy overflow may use OVERFLOW_PREMIUM_DELAY_SECONDS=0 with the
-existing resource guards. The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS
-(default 45, launch 300). Preserve the budget ledger. Leave automatic retirement disabled.
+enabled. Cached Silero VAD inference is guarded by `framing/s4_speech._SILERO_LOCK`;
+keep `PIPELINE_CLIP_PARALLELISM=1` until parallel end-to-end renders are verified,
+and keep the full `framing/` package aligned with the backend checkout. Healthy
+overflow may use OVERFLOW_PREMIUM_DELAY_SECONDS=0 with the existing resource guards.
+The Jarvis controller accepts JL_IDLE_PAUSE_SECONDS (default 45, launch 300).
+Preserve the budget ledger. Leave automatic retirement disabled.
 See docs/WAIT-TIME-OPTIMIZATION.md and docs/JARVIS-RENDER.md.
 
 The live homepage uses HeroStudio. Keep its shared LaunchBadge and the two alternate heroes linked to /blog/relativ-2-0-launch during Open Beta.

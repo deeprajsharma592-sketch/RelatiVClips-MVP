@@ -183,14 +183,17 @@ def run_silero_vad(
             model, get_speech_timestamps = _load_silero_vad()
             min_speech_ms = int(min_speech_s * 1000)
             min_silence_ms = int(min_silence_s * 1000)
-            speech_timestamps = get_speech_timestamps(
-                wav_tensor,
-                model,
-                sampling_rate=sr,
-                threshold=threshold,
-                min_speech_duration_ms=min_speech_ms,
-                min_silence_duration_ms=min_silence_ms,
-            )
+            # The cached TorchScript model is not safe to run concurrently
+            # from parallel clip threads; concurrent calls segfault libtorch.
+            with _SILERO_LOCK:
+                speech_timestamps = get_speech_timestamps(
+                    wav_tensor,
+                    model,
+                    sampling_rate=sr,
+                    threshold=threshold,
+                    min_speech_duration_ms=min_speech_ms,
+                    min_silence_duration_ms=min_silence_ms,
+                )
             for ts in speech_timestamps:
                 start_s = ts["start"] / float(sr)
                 end_s = ts["end"] / float(sr)

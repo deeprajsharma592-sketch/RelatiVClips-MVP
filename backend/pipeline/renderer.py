@@ -33,6 +33,32 @@ def _h264_encoder_args(
     return ["-c:v", "libx264", "-crf", str(crf), "-preset", safe_preset, "-pix_fmt", "yuv420p"]
 
 
+def _legacy_render_fps_max() -> float:
+    """Output FPS ceiling for the emergency FFmpeg fallback (default 30)."""
+    raw = (os.getenv("LEGACY_RENDER_FPS_MAX") or "30").strip()
+    try:
+        cap = float(raw)
+    except ValueError:
+        cap = 30.0
+    return cap if 1.0 <= cap <= 60.0 else 30.0
+
+
+def _legacy_encode_settings() -> tuple[int, str]:
+    """Encode settings for the emergency path; fast enough for CPU workers."""
+    try:
+        crf = int((os.getenv("LEGACY_RENDER_CRF") or "18").strip())
+    except ValueError:
+        crf = 18
+    if not 12 <= crf <= 30:
+        crf = 18
+    preset = (
+        os.getenv("LEGACY_RENDER_PRESET")
+        or os.getenv("FFMPEG_PRESET")
+        or "veryfast"
+    ).strip() or "veryfast"
+    return crf, preset
+
+
 def _run_encoded_ffmpeg(
     build_cmd: Callable[[list[str]], list[str]],
     *,
@@ -538,9 +564,11 @@ def build_ffmpeg_command(
     ]
     # Force CFR. A source segment with a PTS gap can otherwise keep its longer
     # stream duration even after trim, so the container reports 51s for a 32s
-    # clip and players freeze on the last frame until the CTA starts.
-    if 1 <= fps <= 120:
-        filters.append(f"fps={fps:g}")
+    # clip and players freeze on the last frame until the CTA starts. Cap
+    # high-FPS sources at 30 so the fallback does not render twice the frames.
+    fps_cap = _legacy_render_fps_max()
+    target_fps = min(fps, fps_cap) if 1 <= fps <= 120 else fps_cap
+    filters.append(f"fps={target_fps:g}")
     
     if is_vertical:
         filters.append("scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2")
@@ -572,7 +600,8 @@ def build_ffmpeg_command(
 
     cmd.extend(["-vf", ",".join(filters)])
 
-    enc_args = _h264_encoder_args(crf=int(FFMPEG_CQ), preset=FFMPEG_PRESET)
+    crf, preset = _legacy_encode_settings()
+    enc_args = _h264_encoder_args(crf=crf, preset=preset)
     cmd.extend(["-movflags", "+faststart", *enc_args])
     if "-b:v" not in enc_args:
         cmd.extend(["-b:v", "8M", "-maxrate", "12M", "-bufsize", "16M"])

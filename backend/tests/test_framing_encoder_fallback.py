@@ -91,3 +91,37 @@ def test_forced_software_encoder_env(monkeypatch):
     monkeypatch.setattr(render, "_BEST_H264_ENCODER", "nvenc")
     args = render._get_h264_encoder_args("ffmpeg")
     assert args[args.index("-c:v") + 1] == "libx264"
+
+
+def test_nvenc_probe_uses_encoder_safe_frame_size(monkeypatch):
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if "-encoders" in cmd:
+            return SimpleNamespace(stdout="Encoders:\n h264_nvenc\n", returncode=0)
+        return SimpleNamespace(stdout="", returncode=0)
+
+    monkeypatch.delenv("FFMPEG_ENCODER", raising=False)
+    monkeypatch.setattr(render, "_BEST_H264_ENCODER", None)
+    monkeypatch.setattr(render.subprocess, "run", run)
+    args = render._get_h264_encoder_args("ffmpeg", crf=18, preset="veryfast")
+    assert args[args.index("-c:v") + 1] == "h264_nvenc"
+    probe = next(cmd for cmd in calls if "-i" in cmd)
+    assert "s=256x256" in probe[probe.index("-i") + 1]
+    assert probe[probe.index("-pix_fmt") + 1] == "yuv420p"
+    assert probe[probe.index("-preset") + 1] == "p4"
+
+
+def test_nvenc_probe_failure_falls_back_to_libx264(monkeypatch):
+    def run(cmd, **kwargs):
+        if "-encoders" in cmd:
+            return SimpleNamespace(stdout="Encoders:\n h264_nvenc\n", returncode=0)
+        return SimpleNamespace(stdout="", returncode=234)
+
+    monkeypatch.delenv("FFMPEG_ENCODER", raising=False)
+    monkeypatch.setattr(render, "_BEST_H264_ENCODER", None)
+    monkeypatch.setattr(render.subprocess, "run", run)
+    args = render._get_h264_encoder_args("ffmpeg", crf=18, preset="veryfast")
+    assert args[args.index("-c:v") + 1] == "libx264"
+    assert render._BEST_H264_ENCODER == "libx264"

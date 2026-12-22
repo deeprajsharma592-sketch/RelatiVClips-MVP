@@ -3,6 +3,37 @@
 Goal: cut the time users stare at “0 of N clips ready”, remove the API throttling
 caused by rendering on the same VM, and add parallel capacity without new spend.
 
+## December 22 first-clip visibility and render startup fixes
+
+- **Progressive delivery was live; background-tab polling hid it.** For job
+  `f7901195-b968-4580-802a-058303635e81`, clip 0 published at 14:20:25.42 and
+  status requests returned it immediately, but the dashboard/process poll loops
+  used ordinary timers. Hidden tabs throttled them into 24 s and 60 s gaps, so
+  the first clip looked absent until clip 1 arrived. Polling now pauses while
+  hidden and polls immediately on visibility, focus, online, or pageshow
+  (`frontend-next/src/lib/pollLifecycle.ts`). Keep this behavior when changing
+  status polling.
+- **Keep the LOQ framing checkout aligned with main.** The homelab checkout had
+  drifted from its base and was missing `framing/caption_geometry.py` and
+  `framing/solo_recovery.py`, so every native framing attempt failed and fell
+  back to the slower legacy FFmpeg path. Sync the full `framing/` package with
+  the deployed backend rather than copying individual files.
+- **NVENC detection probe.** The hardware probe now encodes a 256×256 yuv420p
+  frame with preset `p4`; NVENC rejects 128×128 as below its minimum coded
+  size. Leave `FFMPEG_ENCODER` unset for auto-detection (NVENC → VideoToolbox →
+  libx264), or set it explicitly to force a backend.
+- **Legacy FFmpeg fallback tuning.** High-FPS sources are capped at 30 fps by
+  default, and the fallback uses `veryfast` CRF 18. Override with
+  `LEGACY_RENDER_FPS_MAX`, `LEGACY_RENDER_CRF`, or `LEGACY_RENDER_PRESET`.
+- **Silero VAD serialization.** The cached TorchScript Silero model segfaults
+  when two clip threads call it concurrently. `framing/s4_speech.py` now holds
+  `_SILERO_LOCK` around inference. Keep `PIPELINE_CLIP_PARALLELISM=1` on LOQ
+  until full parallel jobs are verified end-to-end; the synthetic two-thread
+  framing run passes with the lock.
+- **Azure compose default.** `worker-premium` now sets
+  `PIPELINE_PROGRESSIVE_CLIPS=1` explicitly (`WORKER_PROGRESSIVE_CLIPS` can
+  override it).
+
 ## December 17 parallel segment preparation and transport
 
 The verified source remains shared. The LOQ bridge slices with three libx264

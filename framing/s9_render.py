@@ -50,8 +50,11 @@ def _get_h264_encoder_args(ffmpeg_bin: str, crf: int = 18, preset: str = "medium
                 probe = subprocess.run(
                     [
                         ffmpeg_bin, "-v", "error", "-f", "lavfi",
-                        "-i", "color=c=black:s=128x128:d=0.05",
-                        "-c:v", "h264_nvenc", "-f", "null", "-",
+                        # NVENC rejects 128x128 frames as below its minimum
+                        # coded size; probe at the real output scale instead.
+                        "-i", "color=c=black:s=256x256:d=0.05",
+                        "-pix_fmt", "yuv420p", "-c:v", "h264_nvenc",
+                        "-preset", "p4", "-f", "null", "-",
                     ],
                     capture_output=True,
                     text=True,
