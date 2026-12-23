@@ -37,6 +37,7 @@ import httpx
 from ..pipeline import transcription as local_transcription
 from ..utils import config
 from . import clip_storage
+from .runpod_poll import read_status
 from .entitlements import MAX_MAX_SOURCE_SECONDS
 
 log = logging.getLogger(__name__)
@@ -299,8 +300,11 @@ class RunPodWhisperProvider(TranscriptionProvider):
         deadline = time.monotonic() + self.timeout_s
         url = self._status_url(job_id)
         with httpx.Client(timeout=30) as client:
-            while (remaining := deadline - time.monotonic()) > 0:
-                response = client.get(url, headers=self._headers(), timeout=min(30, remaining))
+            while time.monotonic() < deadline:
+                response = read_status(
+                    lambda remaining: client.get(url, headers=self._headers(), timeout=min(30, remaining)),
+                    deadline, stage="transcription", clock=time,
+                )
                 body = self._response(response)
                 if time.monotonic() >= deadline:
                     break

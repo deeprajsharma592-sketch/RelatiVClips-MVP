@@ -68,7 +68,22 @@ job. Keep that sanitized detail in the worker log with its job ID; a missing
 automatic second RunPod submission within a render call. Worker crashes can
 still cause resubmission. Review provider job IDs before retrying manually.
 
+## Status recovery
+
+For both WhisperX and video rendering, retry a failed status GET on the same
+job ID for transport errors or HTTP 408, 429, 500, 502, 503 and 504. Wait 1,
+2, 4, 8 and 16 seconds between attempts. A numeric Retry-After can extend
+the delay within the original deadline. Successful reads reset the retry count.
+Never repeat the paid submission to recover a status read. Keep the private
+audio staged until polling finishes. The supervisor reports Recovering
+transcription if a retry is underway during a heartbeat. Authentication
+errors and terminal provider states stop polling immediately.
+
 ## WhisperX
+
+Production uses RunPod WhisperX. The JarvisLabs setup below is a proposed
+deployment and requires an adapter, a restricted SSH alias and a compatible
+remote handler. Setting a flag alone does not provide transcription failover.
 
 Use the existing controller and limits in JARVIS-RENDER.md. Preserve its
 retirement timer. Use a separate pinned SSH alias relativ-whisper with a

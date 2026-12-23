@@ -227,8 +227,10 @@ async def supervise(claim, directory):
             except asyncio.TimeoutError:
                 step_file = directory / "step"
                 step = int(step_file.read_text() or 0) if step_file.exists() else 0
+                label = ("Recovering transcription" if any(directory.glob("recover-transcription-*"))
+                         else STAGES[step])
                 owned = await asyncio.wait_for(dispatch.heartbeat(
-                    claim, step=step, progress=step * 10, label=STAGES[step]), timeout=30)
+                    claim, step=step, progress=step * 10, label=label), timeout=30)
                 if not owned:
                     return None
                 await _flush(claim, diagnostics)

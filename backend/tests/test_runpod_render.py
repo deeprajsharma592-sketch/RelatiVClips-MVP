@@ -96,7 +96,7 @@ class _FakeClient:
             self.cancelled += 1
         return _FakeResponse({"id": "job_abc123"})
 
-    def get(self, path):
+    def get(self, path, *, timeout):
         if self.statuses:
             self._last = self.statuses.pop(0)
         return _FakeResponse(self._last)
@@ -480,3 +480,18 @@ def test_redact_strips_signed_queries_and_tokens():
     assert "sk-live-xyz" not in cleaned
     assert len(runpod_handler.redact("x" * 5000)) <= runpod_handler.ERROR_SNIPPET_CHARS + 3
 
+
+
+def test_status_500_recovers_without_second_render(monkeypatch):
+    import httpx
+    client = _FakeClient([])
+    paths = []
+    def get(path, *, timeout):
+        paths.append(path)
+        if len(paths) == 1:
+            return httpx.Response(500)
+        return _FakeResponse({"status": "COMPLETED", "output": {"sha256": "d" * 64}})
+    monkeypatch.setattr(client, "get", get)
+    assert runpod_render.submit(client, {}, timeout=30) == "d" * 64
+    assert paths == ["status/job_abc123"] * 2
+    assert client.posts == ["run"]

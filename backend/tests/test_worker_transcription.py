@@ -500,3 +500,66 @@ def test_whisperx_provider_and_youtube_source_compat(monkeypatch, tmp_path, tran
     sent_payload = json.loads(requests[0].content)
     assert sent_payload["input"]["align_output"] is True
     assert "audio_file" in sent_payload["input"]
+
+
+@pytest.mark.parametrize("failure", [408, 429, 500, 502, 503, 504, "network"])
+def test_whisperx_recovers_same_job_without_reupload(failure, monkeypatch, tmp_path, caplog):
+    monkeypatch.setenv("RELATIV_JOB_DIR", str(tmp_path))
+    monkeypatch.setenv("RUNPOD_WHISPERX_ENDPOINT_ID", "whisperx")
+    monkeypatch.setattr(transcription.RunPodWhisperProvider, "MAX_JSON_BYTES", 2048)
+    requests = []
+    sleeps = []
+
+    def handle(request):
+        requests.append(request)
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": "original"})
+        if request.method != "GET":
+            return httpx.Response(200)
+        assert request.url.path.endswith("/status/original")
+        if len(requests) == 3:
+            if failure == "network":
+                raise httpx.ReadTimeout("mock-api-key")
+            return httpx.Response(failure, text="mock-api-key", headers={"Retry-After": "3"})
+        if len(requests) == 4:
+            return httpx.Response(200, json={"status": "IN_PROGRESS"})
+        return httpx.Response(200, json={"status": "COMPLETED", "output": {
+            "segments": [{"start": 0, "end": 1, "text": "hello"}]}})
+
+    def sleep(seconds):
+        assert bool(list(tmp_path.glob("recover-transcription-*"))) == (not sleeps)
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(transcription, "time", SimpleNamespace(sleep=sleep, monotonic=lambda: sum(sleeps)))
+    monkeypatch.setattr(httpx, "Client", functools.partial(httpx.Client, transport=httpx.MockTransport(handle)))
+    result = transcription.transcribe(str(make_wav(tmp_path)), "task")
+    assert result["segments"][0]["text"] == "hello"
+    assert sleeps == [1 if failure == "network" else 3, 1]
+    assert [r.method for r in requests] == ["PUT", "POST", "GET", "GET", "GET", "DELETE"]
+    assert "mock-api-key" not in caplog.text
+
+
+@pytest.mark.parametrize("timeout,delays,expected", [(90, [1, 2, 4, 8, 16], RuntimeError),
+                                                     (4, [1, 2, 1], TimeoutError)])
+def test_runpod_retry_budget_and_cleanup(timeout, delays, expected, monkeypatch, tmp_path, transport):
+    requests, responses = transport
+    responses["GET"] = httpx.Response(500)
+    monkeypatch.setenv("RELATIV_JOB_DIR", str(tmp_path))
+    sleeps = []
+    monkeypatch.setattr(transcription, "time", SimpleNamespace(sleep=sleeps.append, monotonic=lambda: sum(sleeps)))
+    provider = transcription.RunPodWhisperXProvider("key", "endpoint", timeout_s=timeout)
+    monkeypatch.setattr(provider, "MAX_JSON_BYTES", 2048)
+    with pytest.raises(expected):
+        provider.transcribe(str(make_wav(tmp_path)), "task")
+    assert sleeps == delays
+    assert [r.method for r in requests] == ["PUT", "POST"] + ["GET"] * (6 if timeout == 90 else 3) + ["DELETE"]
+    assert not list(tmp_path.glob("recover-transcription-*"))
+
+
+@pytest.mark.parametrize("status", ["FAILED", "CANCELLED", "TIMED_OUT"])
+def test_terminal_status_never_replayed(status, tmp_path, transport):
+    requests, responses = transport
+    responses["GET"] = httpx.Response(200, json={"status": status})
+    with pytest.raises(RuntimeError, match="did not complete"):
+        transcription.transcribe(str(make_wav(tmp_path)), "task")
+    assert [r.method for r in requests] == ["POST", "GET"]

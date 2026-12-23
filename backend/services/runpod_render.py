@@ -17,6 +17,7 @@ import httpx
 from ..utils.config import FFMPEG_PATH, FFPROBE_PATH
 from . import clip_storage, jarvis_render
 from .runpod_handler import redact, transfer
+from .runpod_poll import read_status
 
 log = logging.getLogger(__name__)
 
@@ -50,10 +51,10 @@ def submit(client, payload, timeout=360):
     terminal = False
     try:
         while time.monotonic() < deadline:
-            response = client.get("status/" + job)
-            if response.status_code in (429, 502, 503, 504):
-                time.sleep(2)
-                continue
+            response = read_status(
+                lambda remaining: client.get("status/" + job, timeout=min(15, remaining)),
+                deadline, stage="render", clock=time,
+            )
             response.raise_for_status()
             body = response.json()
             status = str(body.get("status") or "UNKNOWN")
@@ -86,7 +87,7 @@ def submit(client, payload, timeout=360):
                     status, job, body.get("delayTime"), body.get("executionTime"), detail,
                 )
                 raise RuntimeError(f"RunPod {status} ({job}): {detail}")
-            time.sleep(2)
+            time.sleep(min(2, max(0, deadline - time.monotonic())))
         raise TimeoutError(f"RunPod render deadline exceeded ({job}) after {timeout:g}s")
     finally:
         if not terminal:
