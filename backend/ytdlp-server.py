@@ -11,6 +11,7 @@ X-RelatiV-Proxy-Token (RESIDENTIAL_DOWNLOAD_TOKEN). Bind to 127.0.0.1 only.
 Fetch verified yt-agent sources and slice requested ranges locally.
 """
 
+import urllib.error
 import math
 import os
 import re
@@ -233,6 +234,24 @@ async def health():
         "ytagent_available": _YTAGENT_AVAILABLE,
         "ytagent_error": _YTAGENT_IMPORT_ERROR or None,
     }
+
+
+@app.get("/preview", dependencies=[Depends(require_proxy_token)])
+def preview(video_id: str = Query(..., pattern=r"^[A-Za-z0-9_-]{11}$")):
+    from backend.services.youtube_preview import watch_page
+
+    try:
+        data = watch_page(video_id)
+    except urllib.error.HTTPError as exc:
+        status = 503 if exc.code >= 500 or exc.code in (408, 429) else 404
+        raise HTTPException(status, "Video metadata unavailable") from None
+    except OSError:
+        raise HTTPException(503, "Metadata lookup interrupted") from None
+    except ValueError:
+        data = None
+    if not data:
+        raise HTTPException(404, "Video duration unavailable")
+    return data
 
 
 @app.get("/download", dependencies=[Depends(require_proxy_token)])

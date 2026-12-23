@@ -97,3 +97,16 @@ manager in `backend/utils/config.py` on the same revision. Every preview
 uses a new temporary file and removes it on exit, including timeouts.
 Run `python -m pytest backend/tests/test_yt_session_validation.py backend/tests/test_yt_keeper_*.py backend/tests/test_ytagent_downloader.py -q`
 with synthetic fixtures before rollout.
+
+### Studio duration lookup
+
+Deploy both matching downloader variants before the API. The existing
+authenticated bridge serves GET /preview with an 11-character video_id.
+It reads public watch-page metadata without cookies or media. Only a matching
+video ID with a positive duration is usable. The API retries transport failures
+and transient HTTP responses once after 250 ms, then uses its existing fallback
+providers. Successful previews share a 15-minute cache per API process (512
+entries). Concurrent requests for one ID share a lookup. Failures are uncached.
+A working preview does not establish browser sign-in or download availability.
+Verify the bridge rejects unauthenticated requests and check a known duration
+from the API process without submitting a generation job.

@@ -274,7 +274,7 @@ def test_standalone_windows_service_matches_loopback_service():
     assert (BACKEND / "ytdlp-server.py").read_bytes() == (BACKEND / "ytdlp-server-windows.py").read_bytes()
 
 
-@pytest.mark.parametrize("method,path", [("GET", "/health"), ("GET", "/download"), ("POST", "/segment")])
+@pytest.mark.parametrize("method,path", [("GET", "/health"), ("GET", "/preview"), ("GET", "/download"), ("POST", "/segment")])
 def test_service_fails_closed_without_auth(server, monkeypatch, method, path):
     with TestClient(server.app) as client:
         params = {"url": URL, "start": 1, "end": 2}
@@ -520,3 +520,12 @@ def test_cpu_query_only_for_video_segments(monkeypatch, tmp_path):
                                  {"start": 1, "end": 5})):
         loq.download_video(URL, str(tmp_path / str(i)), **options)
         assert ("cpu_segment" in http.call_args.kwargs["params"]) == (i == 2)
+
+
+def test_preview_only_accepts_video_id(server, monkeypatch):
+    from backend.services import youtube_preview
+    monkeypatch.setattr(youtube_preview, "watch_page", lambda vid: {"video_id": vid, "duration": 797})
+    with TestClient(server.app) as client:
+        assert client.get("/preview", params={"video_id": URL}, headers=HEADERS).status_code == 422
+        response = client.get("/preview", params={"video_id": "abcdefghijk"}, headers=HEADERS)
+        assert response.json() == {"video_id": "abcdefghijk", "duration": 797}

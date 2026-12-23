@@ -438,3 +438,7 @@ parser. Promote checked, distinct reserves after final range and format checks.
 A shortage must remain visible and refund undelivered slots. Keep diagnostics
 allowlisted and free of user text. See docs/WAIT-TIME-OPTIMIZATION.md and
 docs/LOQ-SESSION-SAFETY.md for worker and keeper checks.
+
+- Studio preview uses the authenticated LOQ bridge first. Keep the private
+  metadata handler in both downloader variants and deploy it before the API.
+  See docs/LOQ-SESSION-SAFETY.md for retry and cache behavior.
