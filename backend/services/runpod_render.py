@@ -59,8 +59,23 @@ def submit(client, payload, timeout=360):
             status = str(body.get("status") or "UNKNOWN")
             if status == "COMPLETED":
                 terminal = True
+                output = body.get("output")
+                digest = output.get("sha256") if isinstance(output, dict) else None
+                if not digest:
+                    # The handler reports renderer exceptions without failing the
+                    # platform job. Surface its sanitized message instead of
+                    # raising a bare KeyError from body["output"]["sha256"].
+                    detail = redact(
+                        body.get("error") or (output.get("error") if isinstance(output, dict) else None),
+                        limit=ERROR_SNIPPET_CHARS,
+                    ) or "no error detail"
+                    log.error(
+                        "RunPod render COMPLETED without media job=%s delay_ms=%s execution_ms=%s error=%s",
+                        job, body.get("delayTime"), body.get("executionTime"), detail,
+                    )
+                    raise RuntimeError(f"RunPod render failed ({job}): {detail}")
                 log.info("Render queue_ms=%s execution_ms=%s", body.get("delayTime"), body.get("executionTime"))
-                return body["output"]["sha256"]
+                return digest
             if status in TERMINAL_STATUSES:
                 terminal = True
                 # RunPod's error is the renderer's sanitized message. Log the job
@@ -197,6 +212,20 @@ def renderer_for(local, *, selected):
             return remote(**kwargs)
         except Exception as exc:
             detail = redact(f"{type(exc).__name__}: {exc}", limit=ERROR_SNIPPET_CHARS)
+            # The Jarvis wrapper is GPU-only when RunPod owns the route, so a
+            # RunPod outage can use the fallback GPU without touching Azure CPU.
+            if getattr(local, "via_gpu", False):
+                log.warning("RunPod render unavailable (%s); trying the fallback GPU", detail)
+                try:
+                    return local(**kwargs)
+                except Exception as fallback_exc:
+                    fallback_detail = redact(
+                        f"{type(fallback_exc).__name__}: {fallback_exc}", limit=ERROR_SNIPPET_CHARS
+                    )
+                    log.error("Fallback GPU render failed (%s)", fallback_detail)
+                    raise RuntimeError(
+                        "GPU_RENDER_UNAVAILABLE: RunPod and fallback GPU failed"
+                    ) from fallback_exc
             if _allow_local_fallback():
                 log.warning("RunPod render unavailable (%s), using local renderer", detail)
                 return local(**kwargs)

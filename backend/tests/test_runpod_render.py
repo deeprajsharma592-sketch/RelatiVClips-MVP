@@ -153,6 +153,30 @@ def test_submit_failed_status_logs_job_status_and_sanitized_error(caplog):
     assert "deadbeef" not in logged
 
 
+def test_submit_completed_without_media_surfaces_handler_error(caplog):
+    signed = ("https://bucket.r2.cloudflarestorage.com/b/render-stage/" + "c" * 32
+              + "/output?X-Amz-Signature=sekret456")
+    client = _FakeClient([{
+        "status": "COMPLETED", "delayTime": 42, "executionTime": 9000,
+        "output": {"error": f"RuntimeError: Renderer exited with code 137; stderr: ffmpeg at {signed}"},
+    }])
+    caplog.set_level(logging.DEBUG, logger="backend.services.runpod_render")
+
+    with pytest.raises(RuntimeError) as excinfo:
+        runpod_render.submit(client, {"input": {}}, timeout=30)
+
+    message = str(excinfo.value)
+    assert "job_abc123" in message
+    assert "Renderer exited with code 137" in message
+    assert "X-Amz-Signature" not in message
+    assert "sekret456" not in message
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "COMPLETED without media" in logged
+    assert "job_abc123" in logged
+    assert "execution_ms=9000" in logged
+    assert "sekret456" not in logged
+
+
 def test_submit_timed_out_status_reports_job_and_status(caplog):
     client = _FakeClient([{"status": "TIMED_OUT", "delayTime": 5, "executionTime": 300000}])
     caplog.set_level(logging.DEBUG, logger="backend.services.runpod_render")
@@ -222,6 +246,40 @@ def test_renderer_for_logs_exception_detail_without_signed_urls(monkeypatch, pil
     assert "refusing local CPU fallback" in logged
     assert "X-Amz-Signature" not in logged
     assert "sekret123" not in logged
+
+
+def test_renderer_for_tries_the_gpu_fallback_before_cpu(monkeypatch, pilot_env):
+    called = {"remote": 0, "gpu": 0}
+
+    def fake_remote(**kwargs):
+        called["remote"] += 1
+        raise RuntimeError("RunPod TIMED_OUT (job_fallback)")
+
+    def fake_gpu(**kwargs):
+        called["gpu"] += 1
+        return {"clip_id": "loq-gpu"}
+
+    fake_gpu.via_gpu = True
+    monkeypatch.setattr(runpod_render, "remote", fake_remote)
+    monkeypatch.setattr(runpod_render.jarvis_render, "eligible", lambda clip: True)
+    renderer = runpod_render.renderer_for(fake_gpu, selected=True)
+    assert renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t") == {"clip_id": "loq-gpu"}
+    assert called == {"remote": 1, "gpu": 1}
+
+
+def test_renderer_for_fails_closed_when_the_gpu_fallback_fails(monkeypatch, pilot_env):
+    def fake_remote(**kwargs):
+        raise RuntimeError("RunPod FAILED")
+
+    def fake_gpu(**kwargs):
+        raise RuntimeError("LOQ GPU offline")
+
+    fake_gpu.via_gpu = True
+    monkeypatch.setattr(runpod_render, "remote", fake_remote)
+    monkeypatch.setattr(runpod_render.jarvis_render, "eligible", lambda clip: True)
+    renderer = runpod_render.renderer_for(fake_gpu, selected=True)
+    with pytest.raises(RuntimeError, match="RunPod and fallback GPU failed"):
+        renderer(clip={}, video_path="v.mp4", clip_index=1, video_id="v", task_id="t")
 
 
 def test_renderer_for_allows_explicit_local_fallback(monkeypatch, pilot_env):

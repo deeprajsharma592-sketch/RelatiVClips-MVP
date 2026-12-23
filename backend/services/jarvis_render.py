@@ -266,43 +266,47 @@ def unpack(response, clip, task_id, clip_index, provider):
     return out
 
 
-def renderer_for(lease, local):
+def renderer_for(lease, local, *, gpu_only=False):
     fallback_host = _fallback_host()
     if lease is None and not fallback_host:
         return local
 
     def render(**kwargs):
-        if eligible(kwargs["clip"]):
-            # Offer the first ready segment to spare LOQ while L4 wakes.
-            # Nonblocking admission preserves capacity for the free worker.
-            cold = (lease is not None and hasattr(lease, "name")
-                    and not (Path(lease.name).parent / "ready").exists())
-            prefer_loq = (lease is not None and fallback_host and os.getenv("JL_POOL_LOQ") == "1"
-                          and (cold or kwargs["clip_index"] % 2 == 0))
-            if prefer_loq:
-                try:
-                    return _fallback_remote(fallback_host, opportunistic=True, **kwargs)
-                except Exception as exc:
-                    log.info("LOQ slot unavailable (%s), using JarvisLabs", type(exc).__name__)
-            if lease is not None:
-                try:
-                    return _remote(lease, **kwargs)
-                except Exception as exc:
-                    log.warning(
-                        "JarvisLabs GPU render unavailable (%s: %s), falling back",
-                        type(exc).__name__,
-                        str(exc)[:200],
-                    )
-            if fallback_host and not prefer_loq:
-                try:
-                    return _fallback_remote(fallback_host, **kwargs)
-                except Exception as exc:
-                    log.warning(
-                        "Fallback GPU render unavailable (%s: %s), retrying locally",
-                        type(exc).__name__,
-                        str(exc)[:200],
-                    )
+        if not eligible(kwargs["clip"]):
+            return local(**kwargs)
+        # Offer the first ready segment to spare LOQ while L4 wakes.
+        # Nonblocking admission preserves capacity for the free worker.
+        cold = (lease is not None and hasattr(lease, "name")
+                and not (Path(lease.name).parent / "ready").exists())
+        prefer_loq = (lease is not None and fallback_host and os.getenv("JL_POOL_LOQ") == "1"
+                      and (cold or kwargs["clip_index"] % 2 == 0))
+        if prefer_loq:
+            try:
+                return _fallback_remote(fallback_host, opportunistic=True, **kwargs)
+            except Exception as exc:
+                log.info("LOQ slot unavailable (%s), using JarvisLabs", type(exc).__name__)
+        if lease is not None:
+            try:
+                return _remote(lease, **kwargs)
+            except Exception as exc:
+                log.warning(
+                    "JarvisLabs GPU render unavailable (%s: %s), falling back",
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
+        if fallback_host and not prefer_loq:
+            try:
+                return _fallback_remote(fallback_host, **kwargs)
+            except Exception as exc:
+                log.warning(
+                    "Fallback GPU render unavailable (%s: %s), retrying locally",
+                    type(exc).__name__,
+                    str(exc)[:200],
+                )
+        if gpu_only:
+            raise RuntimeError("GPU_RENDER_UNAVAILABLE: GPU renderer failed")
         return local(**kwargs)
+    render.via_gpu = True
     return render
 
 

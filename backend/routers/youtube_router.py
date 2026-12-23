@@ -1888,7 +1888,9 @@ def _run_moment_pipeline(
                 task_id=task_id,
                 progress_callback=lambda m: _bridge("render", m),
                 render_fn=runpod_render.renderer_for(
-                    jarvis_render.renderer_for(gpu_lease, renderer_module.render_clip),
+                    jarvis_render.renderer_for(
+                        gpu_lease, renderer_module.render_clip, gpu_only=use_runpod,
+                    ),
                     selected=use_runpod,
                 ),
                 # Paid visual reviews are opt-in, outside the two-stage budget.

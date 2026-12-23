@@ -637,6 +637,22 @@ def test_unpack_logs_only_known_render_metrics(tmp_path, monkeypatch, caplog):
     assert "private" not in caplog.text and "unlisted" not in caplog.text
 
 
+def test_gpu_only_refuses_cpu_but_keeps_library_media(monkeypatch):
+    monkeypatch.setenv("JL_FALLBACK_RENDER_HOST", "relativ-gpu-fallback")
+
+    def busy(*args, **kwargs):
+        raise TimeoutError("GPU slot busy")
+
+    local = lambda **kwargs: {"local": True}
+    monkeypatch.setattr(gpu, "_fallback_remote", busy)
+    render = gpu.renderer_for(None, local, gpu_only=True)
+    assert render.via_gpu is True
+    with pytest.raises(RuntimeError, match="GPU_RENDER_UNAVAILABLE"):
+        render(video_path="v.mp4", clip={}, clip_index=1, video_id="v", task_id="t")
+    library = {"creative_options": {"library_media": True}}
+    assert render(video_path="v.mp4", clip=library, clip_index=1, video_id="v", task_id="t") == {"local": True}
+
+
 def test_unpack_and_remote_forward_preflight_abort(tmp_path, monkeypatch):
     import io
     from backend.services import runpod_render

@@ -417,10 +417,13 @@ The opt-in premium YouTube transport is documented in `docs/RUNPOD-RENDER.md`.
 Use private GHCR package `ghcr.io/deeprajsharma592-sketch/relativ-render` with pull-only RunPod access.
 Premium YouTube rendering is GPU-only in production: `RUNPOD_RENDER_ENABLED=1`,
 `RUNPOD_RENDER_PERCENT=100`, `RUNPOD_RENDER_TASK_IDS` empty and
-`RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK=0`. A GPU failure must fail fast and refund;
-never restore Azure CPU rendering as a fallback. Canary a new endpoint or image
-by task ID at 0 percent first, then return to 100. Keep the 1920-wide working
-copy so an 88-second clip fits the endpoint's 240-second child limit.
+`RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK=0`. A GPU failure may fall back once to the
+authenticated LOQ GPU and must otherwise fail fast and refund; never restore
+Azure CPU rendering as a fallback. Surface the handler's sanitized
+`output.error` instead of treating a missing `sha256` as the failure. Canary a
+new endpoint or image by task ID at 0 percent first, then return to 100. Keep
+the 1920-wide working copy so an 88-second clip fits the endpoint's 240-second
+child limit.
 Keep the render endpoint separate from WhisperX. Enable JarvisLabs Whisper only
 with the existing controller budget and retirement timer. The RunPod overlay
 turns off Jarvis rendering. Free and upload jobs stay on their existing paths.
