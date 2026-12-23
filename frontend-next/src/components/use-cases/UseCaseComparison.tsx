@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { ArrowLeftRight, ArrowRight, ArrowUpRight, Check, Minus } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Check } from "lucide-react";
+import { PRO_OFFER, STARTING_PRICE } from "@/lib/product-facts";
 import type { UseCase } from "@/lib/useCases";
 
 function CellValue({ value, primary = false }: { value: string; primary?: boolean }) {
   const isYes = value === "Yes";
-  const isCheckCurrent = value.toLowerCase().startsWith("check current");
-  const isLimited = value === "Limited";
 
   return (
     <span
@@ -18,22 +17,6 @@ function CellValue({ value, primary = false }: { value: string; primary?: boolea
           size={13}
           strokeWidth={2.5}
           className={`mt-0.5 shrink-0 ${primary ? "text-[#FFCC00]" : "text-[#8A919E]"}`}
-          aria-hidden="true"
-        />
-      )}
-      {isLimited && (
-        <Minus
-          size={13}
-          strokeWidth={2}
-          className="mt-0.5 shrink-0 text-[#8A919E]"
-          aria-hidden="true"
-        />
-      )}
-      {isCheckCurrent && (
-        <ArrowUpRight
-          size={12}
-          strokeWidth={2}
-          className="mt-0.5 shrink-0 text-[#8A919E]"
           aria-hidden="true"
         />
       )}
@@ -154,8 +137,11 @@ export default function UseCaseComparison({ useCase }: { useCase: UseCase }) {
 
       <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
         <p className="max-w-[760px] text-[12px] leading-relaxed text-[#4B5260]">
-          Based on public product information and pricing observed in December 2026.
-          Competitor features and pricing change; verify current details on their sites.
+          Go starts at {STARTING_PRICE}/month for up to 100 base clips. Pro Studio costs {PRO_OFFER}.
+          Max includes up to 1,000 base clips/month. Credits and clips measure different things.
+          {" "}Compare <Link className="underline" href="/plans">RelatiV plans</Link>,{" "}
+          <a className="underline" href="https://www.opus.pro/pricing">OpusClip pricing</a> and{" "}
+          <a className="underline" href="https://vizard.ai/pricing">Vizard pricing</a>.
         </p>
         <Link
           href="/signup"

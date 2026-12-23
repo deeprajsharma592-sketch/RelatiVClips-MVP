@@ -13,6 +13,8 @@
 - [YouTube Shorts maker](https://www.relativclips.com/tools/youtube-shorts-maker): Start with a YouTube link or upload and review a captioned vertical cut.
 
 ## Clipping tool comparisons
+- [RelatiV vs Vizard](https://www.relativclips.com/blog/relativ-vs-vizard) compares clip and minute allowances for a weekly podcast.
+- [OpusClip alternatives](https://www.relativclips.com/blog/opus-clip-alternatives) compares four workflows for YouTube Shorts.
 - [RelatiV vs OpusClip](https://www.relativclips.com/blog/relativ-vs-opusclip) compares prompt-based stream highlights with audience-guided selection.
 - [RelatiV vs Descript](https://www.relativclips.com/blog/relativ-vs-descript) compares podcast transcript editing and standalone clip selection.
 - [RelatiV vs CapCut](https://www.relativclips.com/blog/relativ-vs-capcut) examines YouTube Shorts selection, framing and caption editing.

@@ -1,4 +1,4 @@
-import { STARTING_PRICE } from "@/lib/product-facts";
+import { PRO_OFFER, SOURCE_LIMITS } from "@/lib/product-facts";
 export interface UseCaseDemo {
   /** Used by gradient placeholders. Real demos derive these from the clip. */
   title?: string;
@@ -54,12 +54,6 @@ export interface UseCase {
   };
 }
 
-const GRADIENTS = [
-  "linear-gradient(135deg, #1E3A8A 0%, #2546D8 48%, #7C3AED 100%)",
-  "linear-gradient(135deg, #0F766E 0%, #0891B2 52%, #2546D8 100%)",
-  "linear-gradient(135deg, #9A3412 0%, #E11D48 52%, #6D28D9 100%)",
-];
-
 function comparisonRows(bestFor: string): UseCaseComparisonRow[] {
   return [
     {
@@ -71,7 +65,7 @@ function comparisonRows(bestFor: string): UseCaseComparisonRow[] {
     {
       feature: "Free to start",
       relat: "2 starter clips",
-      opus: "60 min/mo, watermarked",
+      opus: "60 credits/month, watermarked",
       vizard: "60 credits/mo",
     },
     {
@@ -87,34 +81,10 @@ function comparisonRows(bestFor: string): UseCaseComparisonRow[] {
       vizard: "Yes",
     },
     {
-      feature: "Learns your taste over time",
-      relat: "Per creator + audience",
-      opus: "Limited",
-      vizard: "Limited",
-    },
-    {
-      feature: "Source length",
-      relat: "30–90 min by plan",
-      opus: "Check current limits",
-      vizard: "Check current limits",
-    },
-    {
-      feature: "Clip volume",
-      relat: "100–1,000 base clips/mo",
-      opus: "Check current plans",
-      vizard: "Check current plans",
-    },
-    {
-      feature: "Starting price",
-      relat: `${STARTING_PRICE}/mo`,
-      opus: "Check current pricing",
-      vizard: "Check current pricing",
-    },
-    {
-      feature: "Where your data lives",
-      relat: "Your workspace",
-      opus: "Per their policy",
-      vizard: "Per their policy",
+      feature: "What the allowance counts",
+      relat: "Generated base clips, plus optional polish and remakes",
+      opus: "Processing credits",
+      vizard: "1 clipping credit per uploaded minute",
     },
   ];
 }
@@ -210,12 +180,12 @@ export const USE_CASES: UseCase[] = [
     titleLead: "Clip a",
     titleAccent: "podcast.",
     description:
-      "Turn a 90-minute conversation into the moments people will actually share.",
+      "Tell RelatiV who listens to your podcast. It uses your audience and creative preferences to pick moments for captioned, vertical clips.",
     inputPlaceholder: "Paste a YouTube podcast link",
     sourceNote: "YouTube links and direct uploads. Episode source limits follow your plan.",
     demoTitle: "Episodes that travel well.",
     demoCopy:
-      "Real cuts from the demo library — a two-person interview and a celebrity panel, already framed and captioned for the feed. A solo-episode example is being sourced for the third slot.",
+      "Compare two cuts from the same interview and a panel discussion. Listen for the moment you understand the topic without hearing the full introduction.",
     demos: [
       {
         tag: "Two-person interview",
@@ -228,10 +198,9 @@ export const USE_CASES: UseCase[] = [
         clipId: "NQ6gWHMvna8_2_401s",
       },
       {
-        title: "Solo deep dive",
-        source: "Podcast VOD · 42 min",
-        tag: "Solo deep dive",
-        gradient: GRADIENTS[2],
+        tag: "Another cut from the interview",
+        sourceId: "xGoQcOIONVs",
+        clipId: "xGoQcOIONVs_2_263s",
       },
     ],
     article: {
@@ -240,35 +209,33 @@ export const USE_CASES: UseCase[] = [
         "Podcasts are full of great moments that do not survive a cold open. The clip has to carry enough context to make sense to someone who has never heard the episode.",
       sections: [
         {
-          heading: "Why generic clips feel like out-of-context quotes",
+          heading: "How do you keep an answer from starting mid-thought?",
           paragraphs: [
-            "A podcast conversation moves slowly. The setup might happen two minutes before the line that lands. A clipping tool that only looks at the transcript will often start at the punchline and leave the audience behind.",
-            "Speaker changes make it harder. The camera should follow the person speaking, not hold a wide shot of the table while the audio jumps between voices.",
+            "Play the first sentence without the episode title. If the guest starts with “That changed everything,” include the question or the line that explains what changed. Keep the example that supports the answer and stop before the host changes topics.",
+            "Watch the vertical preview on a phone. Check the crop when speakers switch, then verify names and numbers in the captions.",
           ],
         },
         {
-          heading: "What RelatiV looks for",
+          heading: "When is RelatiV a good alternative to Vizard?",
           paragraphs: [
-            "RelatiV treats the episode as a story. It looks for a hook, a turn and a payoff, then checks whether the selected range can stand on its own. Taste preferences decide whether a clip should lead with the disagreement, the insight or the funny aside.",
-            "Captions are timed to the conversation and the vertical frame keeps the active speaker readable. That makes the first export usable without a separate editing pass.",
+            "Try RelatiV if you want to describe your listener before picking clips. For a beginner audience, ask for an explanation of the problem. For experienced listeners, ask for the trade-offs behind the guest’s decision.",
+            "Compare the same interview in both tools. Vizard charges one clipping credit per uploaded minute. RelatiV counts generated clips, with extra allowance for polish and remakes.",
           ],
         },
         {
-          heading: "The volume math",
+          heading: "How many clips should I budget for a weekly podcast?",
           paragraphs: [
-            "A 60–90 minute episode typically produces 10–15 base clips. Four episodes a month puts you around 40–60 clips — enough to post daily without hollowing out the episode.",
-            "Go covers 100 base clips but caps source videos at 30 minutes. Pro handles a full 60-minute episode; Max handles up to 90 minutes and two active jobs.",
+            "If you generate ten base clips from each of four episodes, you use 40 base clips. Polishing all 40 brings the total to 50 base clip allowances before remakes. The number worth publishing depends on the conversation.",
           ],
         },
       ],
       math: [
-        { value: "~12", label: "clips from a 90-minute episode" },
-        { value: "~48", label: "clips from four episodes a month" },
-        { value: "300", label: "base clips included on Pro" },
+        { value: "4", label: "episodes in this example" },
+        { value: "40", label: "base clips at ten per episode" },
+        { value: "50", label: "allowances with polish on every clip" },
       ],
-      plan: "Pro is the natural podcast plan. Max if episodes run long.",
-      planCopy:
-        "Pro covers a full hour of source and 300 base clips a month. Max raises the source limit to 90 minutes when the conversation needs the room.",
+      plan: "Which plan fits a full podcast episode?",
+      planCopy: `${SOURCE_LIMITS} Pro Studio costs ${PRO_OFFER}.`,
     },
     comparison: {
       title: "The podcaster's clipper shortlist",
@@ -643,17 +610,17 @@ export const USE_CASES: UseCase[] = [
           ],
         },
         {
-          heading: "What RelatiV does differently",
+          heading: "When should an agency try RelatiV alongside OpusClip or Descript?",
           paragraphs: [
-            "RelatiV separates the workflow from the creative direction. The source and the taste profile change per client; the review flow stays consistent.",
-            "Timed captions and vertical framing remove the repetitive production steps, so the team can focus on the creative exceptions and the client relationship.",
+            "Try the same interview with two client briefs. For a founder’s account, ask for a decision and its business impact. For a training channel, ask for a step-by-step explanation that a beginner can follow.",
+            "Compare the cuts with your current OpusClip or Descript workflow. Track how many the client approves, how long corrections take and whether you need a separate review tool. Confirm permissions before sharing any client footage.",
           ],
         },
         {
           heading: "The volume math",
           paragraphs: [
             "Five clients with four source videos each and eight clips per video is 160 base clips a month. That fits comfortably inside a Pro allowance, with room for retakes.",
-            "If every client needs an isolated taste profile, run separate workspaces. Max adds 1,000 base clips and a second active job for the busiest production weeks.",
+            "Keep each client’s brief and approvals with their project files. Max adds 1,000 base clips and a second active job for the busiest production weeks.",
           ],
         },
       ],
@@ -664,7 +631,7 @@ export const USE_CASES: UseCase[] = [
       ],
       plan: "Pro for a small roster; Max for higher volume and concurrency.",
       planCopy:
-        "Pro covers a five-client rhythm with 300 base clips and 60-minute sources. Max adds headroom, 90-minute sources and two active jobs.",
+        `Pro Studio costs ${PRO_OFFER} and accepts 60-minute sources. Max supports 90-minute sources and two active jobs.`,
     },
     comparison: {
       title: "The agency clipper shortlist",

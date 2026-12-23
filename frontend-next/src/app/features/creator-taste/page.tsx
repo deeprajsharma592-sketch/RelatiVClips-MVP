@@ -1,3 +1,4 @@
+import { BriefExamples } from "./BriefExamples";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -22,10 +23,11 @@ export default function CreatorTastePage() {
       <nav aria-label="Breadcrumb" className="mb-8 text-sm text-zinc-500"><Link href="/" className="underline">RelatiV</Link> / Creator taste</nav>
       <h1 className="text-4xl font-semibold tracking-tight sm:text-6xl">Clip selection shaped by your taste.</h1>
       <p className="mt-6 text-lg leading-relaxed text-zinc-600 dark:text-zinc-300">RelatiV is an AI video clipper that uses your creative preferences and intended audience to guide clip selection. Your taste profile gives the selector context about what fits your channel, with captions and vertical framing to prepare your clips for posting.</p>
+      <BriefExamples />
       {sections.map(({ title, text }) => <section key={title} className="mt-12 space-y-4"><h2 className="text-2xl font-semibold">{title}</h2><p className="leading-relaxed">{text}</p></section>)}
       <p className="mt-8 leading-relaxed">Explore <Link href="/personalization" className="underline underline-offset-4">why personalization matters in AI content</Link>, with practical guides to defining your taste and learning from your audience.</p>
       <Link href="/plans" className="mt-8 inline-block font-medium underline underline-offset-4">See plans and how clip allowances work</Link>
-      <p className="mt-12 border-t border-zinc-500/20 pt-6 text-sm text-zinc-500">By the RelatiV team · Updated December 10, 2026</p>
+      <p className="mt-12 border-t border-zinc-500/20 pt-6 text-sm text-zinc-500">By the RelatiV team · Updated December 23, 2026</p>
     </article>
   );
 }

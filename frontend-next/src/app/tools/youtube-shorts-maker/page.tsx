@@ -1,3 +1,4 @@
+import { SOURCE_LIMITS } from "@/lib/product-facts";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import UseCaseHero from "@/components/use-cases/UseCaseHero";
@@ -68,7 +69,14 @@ export default function ShortsMakerPage() {
           <li>Download your Short or review and approve the individual upload to your connected YouTube channel.</li>
         </ol>
         <h2 className="mt-12 text-3xl font-semibold tracking-tight">How much of a video can I use?</h2>
-        <p className="mt-4">The source length depends on your plan. For a long interview, select the part with the exchange you want to clip. <Link href="/plans">Compare plans</Link>.</p>
+        <p className="mt-4">{SOURCE_LIMITS} For longer recordings, trim the source to the exchange you want to clip. <Link href="/plans">Compare plans</Link>.</p>
+        <h2 className="mt-12 text-3xl font-semibold tracking-tight">Can a 60-minute podcast become ten Shorts?</h2>
+        <p className="mt-4">
+          Ten is a useful target if the episode has ten distinct ideas. Start with one question per Short.
+          Play each answer on its own. If the guest opens with “it depends,” keep the question so the viewer knows what they mean.
+          Stop after the example that completes the answer. Some episodes will yield fewer than ten standalone clips.
+        </p>
+        <p className="mt-4"><Link href="/use-cases/podcasters">See podcast clips and a weekly editing budget</Link>.</p>
         <p className="mt-8"><Link href="/blog/podcast-to-youtube-shorts">Follow a podcast edit from transcript to Short</Link></p>
       </section>
     </main>

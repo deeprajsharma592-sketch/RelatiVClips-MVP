@@ -55,18 +55,18 @@ describe("use-case demo references", () => {
     }
   });
 
-  it("publishes two real clips plus one honest placeholder on podcasters", () => {
+  it("publishes two interview cuts and a panel on podcasters", () => {
     const useCase = getUseCase("podcasters");
     expect(useCase).toBeDefined();
     if (!useCase) return;
 
     const views = resolveUseCaseDemos(useCase.demos);
     expect(views).toHaveLength(3);
-    expect(views.filter((demo) => !demo.isPlaceholder)).toHaveLength(2);
-    expect(views.filter((demo) => demo.isPlaceholder)).toHaveLength(1);
+    expect(views.every((demo) => !demo.isPlaceholder)).toBe(true);
+    expect(new Set(views.map((demo) => demo.videoUrl)).size).toBe(3);
     expect(views[0].sourceId).toBe("xGoQcOIONVs");
     expect(views[1].sourceId).toBe("NQ6gWHMvna8");
-    expect(views[2].isPlaceholder).toBe(true);
+    expect(views[2].sourceId).toBe(views[0].sourceId);
   });
 
   it("publishes three real, unique clips on every other curated page", () => {

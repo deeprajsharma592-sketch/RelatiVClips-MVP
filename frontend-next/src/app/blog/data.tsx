@@ -1,3 +1,4 @@
+import { discoveryPosts, discoveryBodies } from "./discovery-posts";
 import { comparisonPosts, comparisonBodies } from "./comparison-posts";
 import Link from "next/link";
 import { personalizationPosts, personalizationBodies } from "./personalization-posts";
@@ -17,6 +18,7 @@ export type BlogPost = {
 const team = { name: "RelatiV team", handle: "@relativclips" };
 
 export const posts: BlogPost[] = [
+  ...discoveryPosts,
   {
     slug: "relativ-tech-stack-gpu-rendering",
     date: "2026-12-21",
@@ -84,6 +86,7 @@ export const posts: BlogPost[] = [
 ];
 
 export const postBodies: Record<string, React.ReactNode> = {
+  ...discoveryBodies,
   ...comparisonBodies,
   ...personalizationBodies,
   "relativ-tech-stack-gpu-rendering": (

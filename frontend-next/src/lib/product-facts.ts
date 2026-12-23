@@ -2,13 +2,30 @@ import { creatorPlans, usd } from "./creator-pricing";
 
 export const STARTING_PRICE = usd(creatorPlans.creator_go.cents);
 
+const pro = creatorPlans.creator_pro;
+export const PRO_OFFER = `${usd(pro.cents)} ${pro.monthly ? "per month" : "once"} for up to 300 base clips`;
+export const SOURCE_LIMITS =
+  "Go accepts videos up to 30 minutes, Pro Studio up to 60 minutes and Max up to 90 minutes.";
+
 export const PRODUCT_DESCRIPTION =
   "RelatiV is an AI video clipper with creator taste preferences, audience-aware clip selection, captions and vertical framing. Choose plans for up to 100, 300 or 1,000 base clips.";
 
 export const PLAN_FAQS = [
   {
+    q: "Can I try RelatiV without a credit card?",
+    a: "Yes. Make two free clips with captions and vertical framing, then keep both exports. No card is required.",
+  },
+  {
+    q: pro.monthly ? "How is Pro Studio billed?" : "Can I buy clips without a subscription?",
+    a: `Pro Studio costs ${PRO_OFFER}.${pro.monthly ? "" : " There is no automatic renewal."} Optional polish and remakes use extra allowance.`,
+  },
+  {
+    q: "Which plan can clip a full hour-long podcast?",
+    a: `Pro Studio and Max can both process a full hour in one upload. ${SOURCE_LIMITS} On Go, trim the episode to the section you want to clip first.`,
+  },
+  {
     q: "How many clips are included?",
-    a: "RelatiV Go includes up to 100 base clips, and RelatiV Max up to 1,000 per month. Pro Studio includes up to 300 base clips. See /plans for billing details. Optional polish and remakes consume additional allowance, so using them reduces the number of new clips available.",
+    a: "RelatiV Go includes up to 100 base clips, and RelatiV Max up to 1,000 per month. Pro Studio includes up to 300 base clips. Optional polish and remakes consume additional allowance, so using them reduces the number of new clips available.",
   },
   {
     q: "What counts as a base clip?",
