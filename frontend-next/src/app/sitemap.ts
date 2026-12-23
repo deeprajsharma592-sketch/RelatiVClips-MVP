@@ -1,5 +1,6 @@
 import { PUBLIC_ORIGIN } from "@/lib/public-origin";
 import type { MetadataRoute } from "next";
+import { BENCHMARK_STATUS } from "@/lib/benchmark";
 import { DEMO_SOURCES } from "@/lib/demo-clips";
 import { posts } from "./blog/data";
 import { USE_CASES } from "@/lib/useCases";
@@ -25,6 +26,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/learning-center",
     "/api-access",
     "/press",
+    ...(BENCHMARK_STATUS === "published" ? ["/benchmark"] : []),
     "/features/creator-taste",
     "/personalization",
     "/use-cases",

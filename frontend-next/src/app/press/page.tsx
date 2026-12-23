@@ -218,11 +218,54 @@ export default function PressPage() {
         </div>
       </section>
 
+      {/* Research */}
+      <section className="relative py-20 overflow-hidden" style={{ borderTop: "1px solid rgba(60, 50, 30, 0.08)" }}>
+        <div className="max-w-7xl mx-auto px-6">
+          <div className="flex items-center gap-3 mb-8">
+            <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>06</span>
+            <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
+            <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Research</span>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-5">
+            <div className="glass-card p-6">
+              <p className="text-[10px] font-mono uppercase tracking-wider mb-3" style={{ color: "var(--color-text-muted)" }}>Benchmark</p>
+              <h2 className="font-display text-2xl font-semibold tracking-tight" style={{ color: "var(--color-text-primary)" }}>
+                How we test AI video clippers
+              </h2>
+              <p className="mt-3 text-[14px] leading-7" style={{ color: "var(--color-text-secondary)" }}>
+                Ten permissioned recordings, five tools, two independent reviewers and a fixed
+                definition of usable. The method is public now; results are not published until
+                every slot is resolved.
+              </p>
+              <Link href="/benchmark" className="mt-5 inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
+                Read the protocol <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="glass-card p-6">
+              <p className="text-[10px] font-mono uppercase tracking-wider mb-3" style={{ color: "var(--color-text-muted)" }}>Review requests</p>
+              <h2 className="font-display text-2xl font-semibold tracking-tight" style={{ color: "var(--color-text-primary)" }}>
+                Test the tools yourself
+              </h2>
+              <p className="mt-3 text-[14px] leading-7" style={{ color: "var(--color-text-secondary)" }}>
+                Reviewers and newsletter editors can request the scoring sheet and a walkthrough
+                of the review process. We will disclose RelatiV&apos;s participation and publish
+                findings whether RelatiV wins or loses.
+              </p>
+              <Link href="/contact" className="mt-5 inline-flex items-center gap-2 text-[13px] font-semibold" style={{ color: "var(--color-accent)" }}>
+                Contact the team <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Final CTA */}
       <section className="relative py-32 overflow-hidden">
         <div className="max-w-3xl mx-auto px-6 text-center">
           <div className="flex items-center justify-center gap-3 mb-6">
-            <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>06</span>
+            <span className="text-[11px] font-mono" style={{ color: "var(--color-text-muted)" }}>07</span>
             <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
             <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: "var(--color-text-muted)" }}>Need more?</span>
             <span className="h-px w-12" style={{ background: "var(--color-border-strong)" }} />
