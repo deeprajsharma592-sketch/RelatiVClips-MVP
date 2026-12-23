@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import httpx
 
-from ..taste.icl import select_system_prompt
+from ..taste.icl import (
+    select_system_prompt,
+    selection_max_output_tokens_for_prompt,
+)
 from ..utils.config import OPENROUTER_API_KEY, OPENROUTER_BASE_URL
 
 
@@ -28,9 +31,16 @@ def _generate(prompt: str, *, model: str, max_tokens: int | None = None, timeout
         raise RuntimeError(f"Unapproved OpenRouter model: {model}")
     from . import cost_control
 
+    effective_max_tokens = (
+        max_tokens
+        if max_tokens is not None
+        else selection_max_output_tokens_for_prompt(
+            prompt, ceiling=cost_control.LLM_MAX_OUTPUT_TOKENS,
+        )
+    )
     payload = {
         "model": model,
-        "max_tokens": max_tokens or cost_control.LLM_MAX_OUTPUT_TOKENS,
+        "max_tokens": effective_max_tokens,
         "temperature": 0.2,
         "response_format": {"type": "json_object"},
         "messages": [

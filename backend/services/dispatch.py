@@ -15,6 +15,7 @@ from ..database import session as db
 from ..database.models import ClipModel, TaskModel, UserModel
 from ..models import ProcessResponse
 from ..utils.task_store import task_store
+from . import clip_diagnostics
 from .credits import CreditReservation, reserve_for_job, settle_cancelled_job, settle_job
 from .entitlements import concurrency_limit, effective_plan_tier, normalize_plan_key, source_limit_seconds
 from ..utils.admin_access import is_admin_email
@@ -199,6 +200,26 @@ async def heartbeat(claim, *, step, progress, label):
             updated_at=_now(), lease_until=_now() + LEASE, step_number=step,
             step_name=label, current_step=label, progress=progress).returning(TaskModel.task_id))
         return result.scalar_one_or_none() is not None
+
+
+async def record_diagnostics(claim, events) -> int:
+    """Merge bounded per-slot diagnostics while this worker still owns the lease.
+
+    Diagnostics are advisory: they never settle, refund, publish or otherwise
+    change a job, and a lost lease simply drops them.
+    """
+    rows = clip_diagnostics.summarize(events)
+    if not rows:
+        return 0
+    async with db.async_session() as session, session.begin():
+        row = await session.scalar(select(TaskModel).where(_owned(claim)).with_for_update())
+        if not row:
+            return 0
+        merged = clip_diagnostics.merge((row.job_payload or {}).get("diagnostics"), rows)
+        if merged:
+            row.job_payload = {**(row.job_payload or {}), "diagnostics": merged}
+            row.updated_at = _now()
+        return len(merged)
 
 
 async def runpod_checkpoint(claim, fingerprint, job_id=None):

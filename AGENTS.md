@@ -430,3 +430,11 @@ turns off Jarvis rendering. Free and upload jobs stay on their existing paths.
 Keep `FRAMING_STATIC_CROP_FAST_PATH` unset in production. Test it only on
 isolated renderer processes as described in `docs/RUNPOD-RENDER.md`. Preserve
 subpixel tracking on moving shots and the existing safety checks for stacks.
+
+### Clip delivery and recovery
+
+Carry the requested count through the scout, director system prompt and response
+parser. Promote checked, distinct reserves after final range and format checks.
+A shortage must remain visible and refund undelivered slots. Keep diagnostics
+allowlisted and free of user text. See docs/WAIT-TIME-OPTIMIZATION.md and
+docs/LOQ-SESSION-SAFETY.md for worker and keeper checks.

@@ -39,6 +39,7 @@ from ..database.models import (
 )
 from ..database.session import get_session
 from ..routers.auth_router import get_current_user
+from ..services import clip_diagnostics
 from ..services.email_service import OutgoingEmail, send_via_smtp, send_with_status
 from ..utils.admin_access import is_admin_email, is_allowed_admin_identity
 from ..utils.audit import record_audit_event
@@ -139,6 +140,9 @@ async def admin_overview(
             "status": task.status,
             "progress": task.progress,
             "attempts": int(task.attempts or 0),
+            # Advisory per-slot codes only: the summary is re-sanitized here so a
+            # legacy or hand-edited payload can never leak free text.
+            "diagnostics": clip_diagnostics.summarize((task.job_payload or {}).get("diagnostics")),
             "created_at": _iso(task.created_at),
             "updated_at": _iso(task.updated_at),
             "error": (task.error or "")[:180] or None,

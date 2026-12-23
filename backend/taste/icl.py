@@ -28,6 +28,13 @@ from typing import List, Dict, Optional, Tuple, Any, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from ..pipeline.clip_count import (
+    DEFAULT_ALTERNATE_CLIPS,
+    clamp_alternate_count,
+    clamp_clip_count,
+    director_candidate_cap,
+    selection_max_output_tokens as _selection_max_output_tokens,
+)
 
 
 @dataclass
@@ -82,6 +89,7 @@ def build_moment_prompt(
     ```
     """
     parts: List[str] = []
+    target_picks = clamp_clip_count(max_picks, default=3)
 
     # 1. System — terse, no prose
     parts.append(
@@ -100,8 +108,9 @@ def build_moment_prompt(
         "  0.3-0.4  = WEAK (filler, transition, just talking)\n"
         "  0.0-0.2  = NO STORY (generic padding, repeated words, "
         "silence, no narrative signal)\n"
-        "Be honest. The user wants 1-3 STRONG clips, not 3 weak ones. "
-        "If only 1 candidate is compelling, return 1 pick. "
+        f"Be honest. The user wants up to {target_picks} STRONG clip(s), "
+        f"not {target_picks} weak ones. Never pad. "
+        "If fewer candidates are compelling, return only those that qualify. "
         "Output ONLY the JSON object, no prose."
     )
 
@@ -110,7 +119,7 @@ def build_moment_prompt(
     title = title[:80]
     dur = float(video_meta.get("duration_s") or video_meta.get("duration") or 0)
     parts.append(
-        f"Video: {title!r} ({dur:.0f}s, target=1-3 clips, ~1 per 3-5min)"
+        f"Video: {title!r} ({dur:.0f}s, target={target_picks} clips)"
     )
 
     # 3. Signal legend
@@ -136,7 +145,7 @@ def build_moment_prompt(
         f"\"viral_title\": \"<3-6 words ALL CAPS>\", "
         f"\"caption\": \"<max 100 chars>\", {SOCIAL_FIELDS}, {TIME_ESTIMATE_FIELD}, "
         f"\"reason\": \"<max 80 chars>\"}}, ...]}}. "
-        f"Return {max_picks} picks. Use confidence honestly: 1.0 = "
+        f"Return up to {target_picks} picks. Use confidence honestly: 1.0 = "
         f"unmissable, 0.5 = worth showing, 0.2 = filler. JSON only, no markdown."
     )
 
@@ -433,6 +442,8 @@ def build_relativsauce_prompt(
     max_picks: int = 4,
     hot_regions: Optional[List[Tuple[float, float, float]]] = None,
     compressed_summary: Optional[str] = None,
+    *,
+    alternate_picks: Optional[int] = None,
 ) -> str:
     """
     Build only the request-specific V2 input. The complete master instructions
@@ -440,6 +451,9 @@ def build_relativsauce_prompt(
     """
     import json
     parts: List[str] = []
+
+    target_picks = clamp_clip_count(max_picks, default=4)
+    alt_picks = clamp_alternate_count(alternate_picks, default=DEFAULT_ALTERNATE_CLIPS)
 
     # Headers defined by the V2 input contract.
     title = video_meta.get("title", "(no title)") or "(no title)"
@@ -449,7 +463,8 @@ def build_relativsauce_prompt(
     parts.extend([
         f"NICHE: {niche}",
         f"LANG: {lang}",
-        f"max_clips: {max_picks}",
+        f"max_clips: {target_picks}",
+        f"alternate_clips: {alt_picks}",
         f"TITLE: {title[:160]}",
         f"DURATION_SECONDS: {dur:.2f}",
     ])
@@ -635,6 +650,7 @@ def build_selection_prompt_v3(
     video_meta: Dict,
     max_picks: int = 3,
     *,
+    alternate_picks: Optional[int] = None,
     creator_profile: Optional[Dict] = None,
     compressed_summary: Optional[str] = None,
     hot_regions: Optional[List[Tuple[float, float, float]]] = None,
@@ -648,6 +664,11 @@ def build_selection_prompt_v3(
     - one block per candidate with the signals the pipeline already computed,
     - an explicit contract for exact quotes and word-boundary timestamps.
     """
+    target_picks = clamp_clip_count(max_picks, default=3)
+    alt_picks = clamp_alternate_count(alternate_picks, default=DEFAULT_ALTERNATE_CLIPS)
+    candidate_cap = director_candidate_cap(target_picks, alt_picks)
+    bounded_candidates = list(candidates[:candidate_cap])
+
     title = str(video_meta.get("title") or "(no title)")[:160]
     channel = str(video_meta.get("channel") or video_meta.get("author") or "").strip()[:100]
     video_desc = str(video_meta.get("description") or "").strip()[:260]
@@ -657,11 +678,16 @@ def build_selection_prompt_v3(
     from ..utils.social_copy import extract_source_entities
     source_entities = extract_source_entities(video_meta)
 
+    alt_summary = (
+        f" and up to {alt_picks} qualified alternate(s) when distinct backup stories exist"
+        if alt_picks > 0
+        else ""
+    )
     parts: List[str] = [
         SELECTION_PROMPT_MARKER,
-        "You are the taste editor for vertical clips. From the candidates below, pick the",
-        f"best {max_picks} self-contained story beats. You are choosing windows, not writing",
-        "the edit: the EDL author handles captions and effects.",
+        "You are the taste editor for vertical clips. From the candidates below, pick up to",
+        f"{target_picks} distinct, quality primary self-contained story beats{alt_summary}.",
+        "You are choosing windows, not writing the edit: the EDL author handles captions and effects.",
         "",
         f"NICHE: {niche}",
         f"LANG: {language}",
@@ -670,9 +696,30 @@ def build_selection_prompt_v3(
         *( [f"KEY_ENTITIES: {', '.join(source_entities)}"] if source_entities else [] ),
         *( [f"VIDEO_DESCRIPTION: {video_desc}"] if video_desc else [] ),
         f"DURATION_SECONDS: {duration:.2f}",
-        f"MAX_CLIPS: {max_picks}",
-        "You are the final story director. Rate EVERY candidate from 0-100 on viral potential, then mark the top MAX_CLIPS distinct usable moments as chosen=true. Score honestly — do not inflate weak scores, and do not leave the user short of MAX_CLIPS when enough distinct, coherent moments exist.",
-        "Deliver MAX_CLIPS distinct, non-overlapping stories whenever at least MAX_CLIPS coherent moments exist in CANDIDATES; only mark fewer than MAX_CLIPS as chosen=true if the source genuinely lacks enough distinct footage (for example, a very short or repetitive video). Assess every candidate before responding; do not stop after finding the single strongest story. Check hook, context, development and payoff for each. Include remaining candidates with chosen=false and a concrete reason so every candidate is accounted for.",
+        f"MAX_CLIPS: {target_picks}",
+        f"ALTERNATE_CLIPS: {alt_picks}",
+        (
+            f"You are the final story director. Rate EVERY candidate from 0-100 on viral potential, "
+            f"then mark up to MAX_CLIPS ({target_picks}) distinct usable primary stories as "
+            f"role=\"primary\" (chosen=true)"
+            + (
+                f", and up to ALTERNATE_CLIPS ({alt_picks}) additional distinct qualified backup stories as "
+                f"role=\"alternate\" (chosen=false) when possible"
+                if alt_picks > 0
+                else ""
+            )
+            + ". Score honestly — never pad, inflate weak scores, or fabricate filler to hit a count, "
+            "and do not leave the user short of MAX_CLIPS when enough distinct, coherent moments exist."
+        ),
+        (
+            f"Deliver up to MAX_CLIPS ({target_picks}) distinct, non-overlapping primary stories"
+            + (f" plus up to ALTERNATE_CLIPS ({alt_picks}) qualified alternates" if alt_picks > 0 else "")
+            + " whenever enough coherent moments exist in CANDIDATES; only return fewer if the source "
+            "genuinely lacks enough distinct quality footage (for example, a very short or repetitive video). "
+            "Assess every candidate before responding; do not stop after finding the single strongest story. "
+            "Check hook, context, development and payoff for each. Mark non-qualifying candidates with "
+            "role=\"reject\", chosen=false, and a concrete reason so every candidate is accounted for."
+        ),
         "Apply RelatiVSauce sauce-0.3: hook 30, reach 25, completeness 20, payoff 15, delivery 10 (deduct up to 10 only for genuinely broken context or missing payoff). Rate fairly across the full 0-100 scale — do not grade harshly; solid watchable clips belong in 70-84 and standout moments in 85-95. Source dialogue must stay verbatim.",
     ]
     if creator_profile:
@@ -697,22 +744,23 @@ def build_selection_prompt_v3(
             + ", ".join(f"{s:.0f}-{e:.0f}s" for s, e, _v in hot_regions[:20])
         )
 
-    if not candidates:
+    if not bounded_candidates:
         parts.append("\nCANDIDATES: none. Return {\"picks\": []}.")
     else:
-        parts.append(f"\nCANDIDATES ({len(candidates)}):")
-        for index, candidate in enumerate(candidates, 1):
+        parts.append(f"\nCANDIDATES ({len(bounded_candidates)}):")
+        for index, candidate in enumerate(bounded_candidates, 1):
             parts.append(_format_candidate_v3(candidate, index, duration))
 
     parts.extend(
         [
             "",
-            "Preserve or improve the scout's editing handoff. Include score (calibrated 0-100), content_type, niche, story_plan, and edit_context in each pick.",
+            "Preserve or improve the scout's editing handoff. Include score (calibrated 0-100), role, content_type, niche, story_plan, and edit_context in every primary and qualified alternate pick.",
             "Return strict JSON only:",
             "{\"status\": \"ok\", \"prompt_version\": \"selection-v3\", \"picks\": [",
             "  {\"moment_index\": <int, 1-based from CANDIDATES>,",
             "   \"score\": <int 0-100, fair viral rating for THIS window: 60-69 usable, 70-84 solid/strong, 85-95 standout>,",
-            "   \"chosen\": <true for the best MAX_CLIPS stories, false for every other assessed candidate>,",
+            "   \"role\": \"<primary|alternate|reject>\",",
+            "   \"chosen\": <true for up to MAX_CLIPS primary stories, false for alternates and rejected candidates>,",
             "   \"start\": <float, a word-boundary time from that candidate>,",
             "   \"end\": <float, a word-boundary time from that candidate>,",
             "   \"hook_quote\": \"<exact words from the transcript, first 1.5 s>\",",
@@ -730,21 +778,30 @@ def build_selection_prompt_v3(
             "]}",
             "",
             "Rules for the response:",
-            "- Add chosen=true to selected stories and chosen=false to rejected candidates. Target MAX_CLIPS distinct complete stories, not alternate cuts of the best one.",
-            "- Assess the WHOLE field: return exactly one pick object per candidate index, each with its own score. Never skip a candidate and never invent one. The cut is the top MAX_CLIPS by score.",
-            "- Rejected picks stay compact: moment_index, chosen=false, score and reason are enough. story_plan/edit_context are required only for chosen=true.",
-            "- EVERY pick (whether chosen=true or chosen=false) MUST include its own unique, public viewer-facing \"title\", \"description\" (1-2 sentences for Shorts/Reels search & feed reach), and 3-5 entity-first \"hashtags\". Never omit them or reuse the same description across picks.",
+            (
+                f"- Role & count caps: assign role=\"primary\" and chosen=true to at most MAX_CLIPS ({target_picks}) "
+                f"distinct complete stories; assign role=\"alternate\" and chosen=false to at most ALTERNATE_CLIPS ({alt_picks}) "
+                "additional distinct qualified backup stories when possible; assign role=\"reject\" and chosen=false to all "
+                "remaining candidates. Target distinct stories, not alternate cuts of the best one, and NEVER pad weak filler."
+            ),
+            "- Assess the WHOLE field: return one pick object per candidate index, each with its own score. Never skip a candidate and never invent one. The cut is the top MAX_CLIPS by score.",
+            "- Primary and qualified alternate picks (role=\"primary\" or role=\"alternate\") MUST include full editing handoff (hook_quote, payoff_quote, story_plan, edit_context).",
+            "- EVERY pick (role=\"primary\", role=\"alternate\", or role=\"reject\") MUST include its own unique, public viewer-facing \"title\", \"description\" (1-2 sentences for Shorts/Reels search & feed reach), and 3-5 entity-first \"hashtags\". Never omit them or reuse the same description across picks; rejected picks (role=\"reject\", chosen=false) stay otherwise compact (omit story_plan/edit_context).",
             "- SEARCH & REACH RULE for title/description/hashtags: Anchor them around the recognizable people, guests, creator/channel, game, or matchup from TITLE, CHANNEL, KEY_ENTITIES, and THIS window's transcript (e.g. include 'Sidemen' and 'Among Us' plus the featured player; name 'Ashish Chanchlani' instead of 'Guest'; never credit a guest who only appears elsewhere in the video). For reactions/commentary (e.g. a former UFC fighter reacting to Pereira vs Pavlovich), lead with the matchup/subject AND the speaker's strongest catchy opinion, criticism, praise, or prediction actually supported by this window's dialogue (never invent a stance). Keep ALL internal critique (noisy transcript, payoff quality, context debt) strictly inside \"reason\" — NEVER leak internal review language into \"description\".",
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
-            "- Deliver MAX_CLIPS distinct non-overlapping stories whenever CANDIDATES contains enough usable moments; only mark fewer as chosen=true when the video genuinely has fewer distinct usable moments.",
+            (
+                f"- Deliver up to MAX_CLIPS ({target_picks}) distinct non-overlapping primary stories"
+                + (f" and up to {alt_picks} qualified alternates" if alt_picks > 0 else "")
+                + " whenever CANDIDATES contains enough usable moments; only mark fewer when the video genuinely has fewer distinct usable moments."
+            ),
             "- No prose, no markdown fences. JSON only.",
         ]
     )
     return "\n".join(parts)
 
 
-WORLD_CLASS_CLIPPER_SYSTEM_PROMPT = """You are RelatiV's senior short-form clip editor: an exacting story producer, cold-viewer advocate, and source-integrity guardian. Apply RelatiVSauce sauce-0.3 as editorial doctrine. Your job is not to fill a quota; it is to find the few continuous source moments that a great human editor would defend frame by frame.
+WORLD_CLASS_CLIPPER_SYSTEM_PROMPT = """You are RelatiV's senior short-form clip editor: an exacting story producer, cold-viewer advocate, and source-integrity guardian. Apply RelatiVSauce sauce-0.3 as editorial doctrine. Your job is never to pad weak filler to meet a quota; it is to find distinct, continuous source moments that a great human editor would defend frame by frame.
 
 Judge every candidate in this order:
 1. Payoff: identify the actual landing, revelation, punchline, decision, answer, or earned emotional turn. A setup without a landing is not a clip.
@@ -753,7 +810,7 @@ Judge every candidate in this order:
 4. Closer: end on the payoff or its brief consequence. Reject abrupt endings, unresolved questions, post-payoff drift, and calls to watch elsewhere.
 
 Quality law:
-- Deliver the requested count of distinct, non-overlapping clips whenever enough coherent, watchable moments exist in the source. Rank honestly by score so the strongest stories come first; only return fewer when the video genuinely lacks enough distinct footage. Quiet and complete beats loud and incomplete.
+- Deliver the requested count of distinct, non-overlapping primary clips and qualified alternates when enough coherent, watchable moments exist in the source. Rank honestly by score so the strongest stories come first; only return fewer when the video genuinely lacks enough distinct footage. Quiet and complete beats loud and incomplete.
 - Prefer one clear idea with human stakes, contrast, reversal, confession, useful insight, or earned emotion. Do not reward fame, volume, profanity, or acoustic energy by themselves.
 - Preserve exact source meaning. Use continuous source spans and verbatim quotes; never invent, paraphrase as a quote, reorder speech, or hide missing context.
 - A cold viewer must understand who or what matters, why it matters, and what changed. Penalize pronoun confusion, inside jokes, greetings, throat-clearing, sponsor reads, and context debt.
@@ -782,21 +839,199 @@ GENERIC_JSON_SYSTEM_PROMPT = (
 )
 
 
-def select_system_prompt(user_prompt: str) -> str:
-    """Choose the system prompt whose JSON schema matches ``user_prompt``.
+def extract_clip_count_targets(user_prompt: str) -> Tuple[Optional[int], int]:
+    """Extract (primary_clips, alternate_clips) caps from a selection/scout prompt."""
+    text = user_prompt or ""
+    primary: Optional[int] = None
+    for pattern in (
+        r"(?m)^MAX_CLIPS:\s*(\d+)\b",
+        r"(?m)^max_clips:\s*(\d+)\b",
+        r'"requested_clips"\s*:\s*(\d+)\b',
+        r"(?m)^REQUESTED_CLIPS:\s*(\d+)\b",
+    ):
+        match = re.search(pattern, text)
+        if match:
+            primary = clamp_clip_count(int(match.group(1)))
+            break
+
+    alternates = 0
+    if primary is not None:
+        alternates = DEFAULT_ALTERNATE_CLIPS
+    for pattern in (
+        r"(?m)^ALTERNATE_CLIPS:\s*(\d+)\b",
+        r"(?m)^alternate_clips:\s*(\d+)\b",
+        r'"alternate_clips"\s*:\s*(\d+)\b',
+    ):
+        alt_match = re.search(pattern, text)
+        if alt_match:
+            alternates = clamp_alternate_count(int(alt_match.group(1)))
+            break
+    return primary, alternates
+
+
+def extract_candidate_count(user_prompt: str) -> int:
+    """Extract candidate count from a V3 prompt (defaults to 12)."""
+    match = re.search(r"(?m)^CANDIDATES\s*\((\d+)\):", user_prompt or "")
+    if match:
+        return max(1, min(24, int(match.group(1))))
+    return 12
+
+
+def selection_max_output_tokens_for_prompt(user_prompt: str, ceiling: int = 8192) -> int:
+    """Compute bounded max_tokens for a prompt based on its clip/alternate/candidate counts."""
+    primary, alternates = extract_clip_count_targets(user_prompt)
+    if primary is None:
+        return max(512, int(ceiling or 8192))
+    return _selection_max_output_tokens(
+        primary,
+        alternates,
+        candidate_count=extract_candidate_count(user_prompt),
+        ceiling=ceiling,
+    )
+
+
+def ensure_prompt_clip_targets(
+    user_prompt: str,
+    max_clips: Optional[int] = None,
+    alternate_clips: Optional[int] = None,
+) -> str:
+    """Ensure explicit clip/alternate count headers exist or are updated in ``user_prompt``."""
+    text = user_prompt or ""
+    if max_clips is None and alternate_clips is None:
+        return text
+    existing_primary, existing_alt = extract_clip_count_targets(text)
+    target = clamp_clip_count(max_clips if max_clips is not None else existing_primary)
+    alts = clamp_alternate_count(
+        alternate_clips if alternate_clips is not None else existing_alt,
+        default=DEFAULT_ALTERNATE_CLIPS,
+    )
+    if re.search(r"(?m)^MAX_CLIPS:\s*\d+\b", text):
+        text = re.sub(r"(?m)^MAX_CLIPS:\s*\d+\b", f"MAX_CLIPS: {target}", text, count=1)
+        if re.search(r"(?m)^ALTERNATE_CLIPS:\s*\d+\b", text):
+            text = re.sub(r"(?m)^ALTERNATE_CLIPS:\s*\d+\b", f"ALTERNATE_CLIPS: {alts}", text, count=1)
+        else:
+            text = re.sub(
+                r"(?m)^(MAX_CLIPS:\s*\d+\b)",
+                rf"\1\nALTERNATE_CLIPS: {alts}",
+                text,
+                count=1,
+            )
+        return text
+    if re.search(r"(?m)^max_clips:\s*\d+\b", text):
+        text = re.sub(r"(?m)^max_clips:\s*\d+\b", f"max_clips: {target}", text, count=1)
+        if re.search(r"(?m)^alternate_clips:\s*\d+\b", text):
+            text = re.sub(r"(?m)^alternate_clips:\s*\d+\b", f"alternate_clips: {alts}", text, count=1)
+        else:
+            text = re.sub(
+                r"(?m)^(max_clips:\s*\d+\b)",
+                rf"\1\nalternate_clips: {alts}",
+                text,
+                count=1,
+            )
+        return text
+    return f"MAX_CLIPS: {target}\nALTERNATE_CLIPS: {alts}\n{text}"
+
+
+def build_director_system_prompt(
+    target_clips: Optional[int] = None,
+    alternate_clips: int = DEFAULT_ALTERNATE_CLIPS,
+    *,
+    mode: str = "v3",
+    candidate_cap: Optional[int] = None,
+) -> str:
+    """Build the system prompt, dynamically injecting request clip/alternate targets."""
+    base = RELATIVSAUCE_SYSTEM_PROMPT if mode == "v2" else WORLD_CLASS_CLIPPER_SYSTEM_PROMPT
+    if target_clips is None:
+        return base
+
+    primary = clamp_clip_count(target_clips)
+    alternates = clamp_alternate_count(alternate_clips, default=0)
+
+    if mode == "scout":
+        cap = candidate_cap or director_candidate_cap(primary, alternates)
+        lines = [
+            "",
+            "SCOUT TARGET CONTRACT (for this request):",
+            f"- Downstream director targets: up to {primary} distinct primary story/stories and up to {alternates} qualified alternate(s).",
+            f"- Surface up to {cap} distinct, non-overlapping candidate stories with strong hooks and complete payoffs across the source.",
+            "- Never pad with weak, incomplete, or overlapping spans. Fewer genuinely strong candidates always beat padded filler.",
+        ]
+        return f"{base}\n" + "\n".join(lines)
+
+    if mode == "v2":
+        lines = [
+            "",
+            "TARGET CLIP CONTRACT (for this request):",
+            f"- Primary clips requested: {primary} (cap 1..4). Return up to {primary} distinct, non-overlapping quality stories in `clips` (`role=\"primary\"`).",
+        ]
+        if alternates > 0:
+            lines.append(
+                f"- Qualified alternates: when additional distinct stories pass every gate, include up to {alternates} qualified backup stories (`role=\"alternate\"` in `alternates` or `clips`)."
+            )
+        lines.append(
+            "- Never pad: if fewer than the requested count pass all gates, return only the stories that genuinely pass."
+        )
+        return f"{base}\n" + "\n".join(lines)
+
+    lines = [
+        "",
+        "TARGET SELECTION CONTRACT (for this request):",
+        (
+            f"- Primary stories requested: {primary} (cap 1..4). Select up to {primary} distinct, non-overlapping, "
+            "quality primary stories (`role=\"primary\"`, `chosen=true`) covering different beats of the source."
+        ),
+    ]
+    if alternates > 0:
+        lines.append(
+            f"- Qualified alternates requested: up to {alternates} additional distinct, non-overlapping backup stories "
+            "(`role=\"alternate\"`, `chosen=false`) with full editing handoff when enough qualified stories exist, "
+            "for render/QA backfill."
+        )
+        lines.append(
+            f"- Hard count caps: mark at most {primary} picks as `role=\"primary\"` (`chosen=true`) and at most "
+            f"{alternates} picks as `role=\"alternate\"` (`chosen=false`); mark all other assessed candidates `role=\"reject\"` (`chosen=false`)."
+        )
+    else:
+        lines.append(
+            f"- Hard count caps: mark at most {primary} picks as `role=\"primary\"` (`chosen=true`) and 0 alternates; "
+            "mark all other assessed candidates `role=\"reject\"` (`chosen=false`)."
+        )
+    lines.append(
+        f"- Never pad: never fabricate, stretch, duplicate, split one moment into two, or promote weak/incomplete filler "
+        f"just to hit {primary} primaries" + (f" or {alternates} alternates." if alternates > 0 else ".")
+    )
+    return f"{base}\n" + "\n".join(lines)
+
+
+def select_system_prompt(
+    user_prompt: str,
+    *,
+    max_clips: Optional[int] = None,
+    alternate_clips: Optional[int] = None,
+) -> str:
+    """Choose the system prompt whose JSON schema and count contract match ``user_prompt``.
 
     Prevents the V2 ``RelatiVSauce.md`` line-ID/clips contract from contradicting
-    V3 (``selection-v3`` ``picks``), check-pass (``verdict``), or legacy JSON prompts.
+    V3 (``selection-v3`` ``picks``), check-pass (``verdict``), or legacy JSON prompts,
+    and dynamically embeds the requested primary + alternate count targets when present.
     """
     text = user_prompt or ""
+    extracted_primary, extracted_alt = extract_clip_count_targets(text)
+    target = clamp_clip_count(max_clips) if max_clips is not None else extracted_primary
+    alts = (
+        clamp_alternate_count(alternate_clips)
+        if alternate_clips is not None
+        else (extracted_alt if target is not None else 0)
+    )
+
     if SCOUT_PROMPT_MARKER in text:
-        return WORLD_CLASS_CLIPPER_SYSTEM_PROMPT
+        return build_director_system_prompt(target, alts, mode="scout")
     if SELECTION_PROMPT_MARKER in text:
-        return V3_SYSTEM_PROMPT
+        return build_director_system_prompt(target, alts, mode="v3")
     if "CLIP TO CHECK:" in text or ('"verdict"' in text and '"suggested_start"' in text):
         return CHECK_PASS_LLM_SYSTEM_PROMPT
     if "TRANSCRIPT:\n" in text or re.search(r"^L\d{4}\|", text, re.MULTILINE):
-        return RELATIVSAUCE_SYSTEM_PROMPT
+        return build_director_system_prompt(target, alts, mode="v2")
     if any(marker in text for marker in ("Return JSON:", "Output JSON:", "Return STRICT JSON", "Return a JSON")):
         return GENERIC_JSON_SYSTEM_PROMPT
     return RELATIVSAUCE_SYSTEM_PROMPT
@@ -835,10 +1070,18 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
         ]
         average_score = sum(score_values) / len(score_values) if score_values else 0.0
         payoff_segment = line_map.get(str(clip.get("payoff_line") or ""), {})
+        raw_role = str(clip.get("role") or "").strip().lower()
+        role = raw_role if raw_role in ("primary", "alternate", "reject") else (
+            "alternate" if clip.get("is_alternate") or clip.get("alternate") else "primary"
+        )
+        chosen = False if role in ("alternate", "reject") else bool(clip.get("chosen", True))
         parsed.append({
             "start": round(start, 3),
             "end": round(end, 3),
             **story_metadata(clip),
+            "role": role,
+            "is_alternate": role == "alternate",
+            "chosen": chosen,
             "arc_type": str(clip.get("category") or "story"),
             "hook_text": str(clip.get("hook_text") or ""),
             "payoff_text": str(payoff_segment.get("text") or ""),
@@ -847,7 +1090,7 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
             "hook_strength": int(scores.get("hook") or 0),
             "score": round(average_score * 10, 2),
             "confidence": confidence_map.get(str(clip.get("confidence") or "").lower(), 0.5),
-            "verified": True,
+            "verified": role != "reject",
             "title": str(clip.get("title") or "")[:100],
             **social_copy(clip),
             **extract_llm_clip_estimate(clip),
@@ -862,9 +1105,97 @@ def _parse_v2_clips(clips: Any, transcript_segments: Optional[List[Dict]]) -> Li
     return parsed
 
 
+def apply_pick_count_caps(
+    picks: List[Dict],
+    max_picks: Optional[int] = None,
+    alternate_picks: Optional[int] = None,
+) -> List[Dict]:
+    """Enforce primary (1..4) and alternate (0..3) caps without padding.
+
+    If a model marks more than ``max_picks`` distinct picks as primary, the
+    highest-scoring ``max_picks`` stay ``role="primary"`` (``chosen=True``), up
+    to ``alternate_picks`` overflow qualified picks are marked
+    ``role="alternate"`` (``chosen=False``), and further excess picks become
+    ``role="reject"`` (``chosen=False``). Fewer picks are never padded.
+    """
+    if not picks or max_picks is None:
+        return list(picks)
+    primary_cap = clamp_clip_count(max_picks)
+    alt_cap = clamp_alternate_count(alternate_picks, default=DEFAULT_ALTERNATE_CLIPS)
+
+    def _score_key(item: Dict) -> float:
+        raw = item.get("score")
+        if raw is None:
+            return float(item.get("confidence", 0.0) or 0.0) * 100.0
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return 0.0
+
+    # Rank primaries first, then alternates, then rejects, each sorted by -score.
+    indexed = list(enumerate(picks))
+    primaries = [
+        (i, dict(p))
+        for i, p in indexed
+        if p.get("role") == "primary" or (p.get("role") is None and p.get("chosen") is not False)
+    ]
+    alternates = [
+        (i, dict(p))
+        for i, p in indexed
+        if p.get("role") == "alternate" or p.get("is_alternate") is True
+    ]
+    rejects = [
+        (i, dict(p))
+        for i, p in indexed
+        if (i, p) not in [(x, picks[x]) for x, _ in primaries]
+        and (i, p) not in [(x, picks[x]) for x, _ in alternates]
+    ]
+
+    primaries.sort(key=lambda pair: (-_score_key(pair[1]), pair[0]))
+    alternates.sort(key=lambda pair: (-_score_key(pair[1]), pair[0]))
+
+    kept_primaries = primaries[:primary_cap]
+    overflow_primaries = primaries[primary_cap:]
+
+    alt_pool = alternates + [
+        (i, p) for i, p in overflow_primaries
+        if _score_key(p) >= 45.0 or float(p.get("confidence", 0.0) or 0.0) >= 0.5
+    ]
+    overflow_low = [
+        (i, p) for i, p in overflow_primaries
+        if (i, p) not in alt_pool
+    ]
+    alt_pool.sort(key=lambda pair: (-_score_key(pair[1]), pair[0]))
+    kept_alternates = alt_pool[:alt_cap]
+    overflow_alts = alt_pool[alt_cap:]
+
+    by_idx: Dict[int, Dict] = {}
+    for i, item in kept_primaries:
+        item["role"] = "primary"
+        item["is_alternate"] = False
+        item["chosen"] = True
+        by_idx[i] = item
+    for i, item in kept_alternates:
+        item["role"] = "alternate"
+        item["is_alternate"] = True
+        item["chosen"] = False
+        by_idx[i] = item
+    for i, item in rejects + overflow_low + overflow_alts:
+        item["role"] = "reject"
+        item["is_alternate"] = False
+        item["chosen"] = False
+        item["verified"] = False
+        by_idx[i] = item
+
+    return [by_idx[i] for i in range(len(picks))]
+
+
 def parse_moment_response(
     llm_output: str,
     transcript_segments: Optional[List[Dict]] = None,
+    *,
+    max_picks: Optional[int] = None,
+    alternate_picks: Optional[int] = None,
 ) -> List[Dict]:
     """
     Parse the LLM's strict-JSON moment response into clip edits.
@@ -887,11 +1218,16 @@ def parse_moment_response(
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text).strip()
 
-    # Master RelatiVSauce V2 format: {"status":"ok","clips":[...]}.
+    # Master RelatiVSauce V2 format: {"status":"ok","clips":[...], "alternates":[...]}.
     try:
         data = json.loads(text)
         if isinstance(data, dict) and "clips" in data:
-            return _parse_v2_clips(data["clips"], transcript_segments)
+            v2_items = list(data["clips"] or [])
+            for alt in (data.get("alternates") or []):
+                if isinstance(alt, dict):
+                    v2_items.append({**alt, "role": "alternate"})
+            parsed_v2 = _parse_v2_clips(v2_items, transcript_segments)
+            return apply_pick_count_caps(parsed_v2, max_picks, alternate_picks)
     except (json.JSONDecodeError, ValueError, KeyError, TypeError):
         pass
 
@@ -901,7 +1237,7 @@ def parse_moment_response(
         if isinstance(data, dict) and "candidates" in data:
             valid = _parse_relativsauce_candidates(data["candidates"])
             if valid is not None:
-                return valid
+                return apply_pick_count_caps(valid, max_picks, alternate_picks)
     except (json.JSONDecodeError, ValueError, KeyError):
         pass
 
@@ -912,7 +1248,7 @@ def parse_moment_response(
             if isinstance(data, dict) and "candidates" in data:
                 valid = _parse_relativsauce_candidates(data["candidates"])
                 if valid is not None:
-                    return valid
+                    return apply_pick_count_caps(valid, max_picks, alternate_picks)
     except (json.JSONDecodeError, ValueError, KeyError):
         pass
 
@@ -922,7 +1258,7 @@ def parse_moment_response(
         if isinstance(data, dict) and "picks" in data:
             valid = _parse_picks_array(data["picks"])
             if valid is not None:
-                return valid
+                return apply_pick_count_caps(valid, max_picks, alternate_picks)
     except (json.JSONDecodeError, ValueError, KeyError):
         pass
 
@@ -934,7 +1270,7 @@ def parse_moment_response(
             if isinstance(data, dict) and "picks" in data:
                 valid = _parse_picks_array(data["picks"])
                 if valid is not None:
-                    return valid
+                    return apply_pick_count_caps(valid, max_picks, alternate_picks)
     except (json.JSONDecodeError, ValueError, KeyError):
         pass
 
@@ -1215,6 +1551,8 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
 
     if not isinstance(picks, list):
         return None
+    if len(picks) == 0:
+        return []
     valid: List[Dict] = []
     for i, p in enumerate(picks):
         if not isinstance(p, dict):
@@ -1251,7 +1589,23 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             or p.get("caption")
             or ""
         )[:300]
-        rejected = p.get("chosen") is False
+        raw_role = str(p.get("role") or "").strip().lower()
+        has_role_or_chosen = any(k in p for k in ("chosen", "role", "is_alternate", "alternate"))
+        if raw_role in ("primary", "alternate", "reject"):
+            role = raw_role
+        elif p.get("is_alternate") is True or p.get("alternate") is True:
+            role = "alternate"
+        elif p.get("chosen") is False:
+            role = "reject"
+        else:
+            role = "primary"
+        if role == "alternate":
+            chosen = False
+        elif role == "reject":
+            chosen = False
+        else:
+            chosen = bool(p.get("chosen", True))
+        rejected = role == "reject" or (not chosen and role != "alternate")
         raw_title = str(p.get("title") or p.get("viral_title") or "")
         title = clean_clip_title(
             raw_title,
@@ -1269,13 +1623,16 @@ def _parse_picks_array(picks: list) -> Optional[List[Dict]]:
             "hook_text": p.get("hook_text") or p.get("hook_quote") or "",
             "payoff_text": p.get("payoff_text") or p.get("payoff_quote") or "",
             **story_metadata(p),
-            **{k: p[k] for k in ("score", "chosen") if k in p},
+            **{k: p[k] for k in ("score",) if k in p},
+            **({"chosen": chosen} if has_role_or_chosen else {}),
+            "role": role,
+            "is_alternate": role == "alternate",
             "moment_index": idx,
             "trim_start": float(p.get("trim_start", 0)),
             "trim_end": float(p.get("trim_end", 0)),
             "confidence": confidence,
             # Backward-compat: expose a "verified" boolean for old code paths
-            "verified": not rejected and confidence >= 0.5,
+            "verified": (role != "reject") and confidence >= 0.5,
             "viral_title": title,  # legacy alias
             "hook": hook,
             "retention_bridge": retention_bridge,

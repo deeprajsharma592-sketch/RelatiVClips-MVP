@@ -17,6 +17,7 @@ from sqlalchemy import select
 from .database import session as db
 from .database.models import TaskModel
 from .services import dispatch, pipeline_metrics, worker_media
+from .services import clip_diagnostics
 from .services.transcription import select_transcription_provider
 from .utils import residential_downloader
 
@@ -102,6 +103,16 @@ async def _stage(claim, clips):
     return rows
 
 
+async def _flush(claim, reader):
+    """Persist whatever the render child has written so far; never fail a job."""
+    try:
+        events = reader.drain()
+        if events:
+            await dispatch.record_diagnostics(claim, events)
+    except Exception:
+        log.warning("task=%s diagnostics unavailable", claim.task_id)
+
+
 async def render(claim, progress):
     progressive = os.getenv("PIPELINE_PROGRESSIVE_CLIPS") == "1"
     loop = asyncio.get_running_loop()
@@ -110,9 +121,17 @@ async def render(claim, progress):
 
     async def deliver(rank, clip):
         async with upload_lock:
-            row, = await _stage(claim, [clip])
+            try:
+                row, = await _stage(claim, [clip])
+            except Exception:
+                clip_diagnostics.record(rank, "storage", "STAGE_FAILED")
+                raise
             with pipeline_metrics.timed("publish_clip"):
-                return await dispatch.publish_clip(claim, rank, row)
+                try:
+                    return await dispatch.publish_clip(claim, rank, row)
+                except Exception:
+                    clip_diagnostics.record(rank, "storage", "PUBLISH_FAILED")
+                    raise
 
     def on_clip(rank, clip):
         if rank not in transfers and 0 <= rank < claim.payload["reservation"]["requested_clips"]:
@@ -130,6 +149,7 @@ async def render(claim, progress):
                     log.warning("task=%s rank=%s upload failed: %s", claim.task_id, rank, type(result).__name__)
     if transfers:
         if not any(result is True for result in results):
+            clip_diagnostics.record(clip_diagnostics.JOB_SLOT, "storage", "PUBLISH_FAILED")
             raise RuntimeError("R2 publication failed")
         return []
     if not clips:
@@ -194,6 +214,7 @@ async def supervise(claim, directory):
         stdin=asyncio.subprocess.PIPE,
         env={**os.environ, **_render_env(claim), "RELATIV_JOB_DIR": str(directory), "TMPDIR": str(directory)},
     )
+    diagnostics = clip_diagnostics.Reader(directory)
     try:
         process.stdin.write(json.dumps(asdict(claim)).encode())
         process.stdin.close()
@@ -207,7 +228,9 @@ async def supervise(claim, directory):
                     claim, step=step, progress=step * 10, label=STAGES[step]), timeout=30)
                 if not owned:
                     return None
+                await _flush(claim, diagnostics)
                 HEALTH.touch()
+        await _flush(claim, diagnostics)
         if process.returncode:
             log.error("task=%s child exit=%s", claim.task_id, process.returncode)
             return dict(error=FAILED, retry=child_retry(process.returncode))

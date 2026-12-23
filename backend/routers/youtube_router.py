@@ -35,6 +35,7 @@ from ..database.models import ClipModel, TaskModel, UserModel
 from ..database.session import get_session
 from ..database.repository import TaskRepository
 from .auth_router import get_current_user
+from ..services import clip_diagnostics
 from ..services.credits import CreditReservation, reserve_for_job, settle_job
 from ..services.entitlements import concurrency_limit, effective_plan_tier, source_limit_seconds
 from ..utils.admin_access import is_admin_email
@@ -721,7 +722,8 @@ async def run_youtube_orchestrator(
     active_moments = filtered_moments if len(filtered_moments) >= 3 else moments
     # The LLM chooses from a richer shortlist than before: the deterministic
     # pre-filter (added in _run_moment_pipeline) keeps at most 12 clean windows.
-    top_for_surgery = active_moments[:12]
+    from ..pipeline.clip_count import director_candidate_cap
+    top_for_surgery = active_moments[:director_candidate_cap(target_clip_count)]
     surgical_candidates = []
     for m in top_for_surgery:
         surgical_candidates.append({
@@ -1060,10 +1062,16 @@ def _run_moment_pipeline(
     # Start accounting before scouting, so both selection stages are included.
     from ..llm.cost_control import cost_status
     selection_cost_before = float(cost_status().get("spent_today_usd", 0.0))
+    backfill_reserves = max(0, min(3, engine_config.env_int("RENDER_BACKFILL_RESERVES", 2)))
+    max_backfills_per_slot = max(0, engine_config.env_int("RENDER_MAX_BACKFILLS_PER_SLOT", 2))
+    backfill_timeout = engine_config.env_float("RENDER_BACKFILL_TIMEOUT_SECONDS", 300)
+    if (not engine_config.env_bool("RENDER_BACKFILL_ENABLED", True)
+            or not max_backfills_per_slot or backfill_timeout <= 0):
+        backfill_reserves = 0
     with timed("selection"), timed("scout"):
         scouts = scout_candidates(
             all_orig_segs, raw_signals.get("audio_energy") or [],
-            requested_count=target_clip_count,
+            requested_count=target_clip_count, alternate_count=backfill_reserves,
             video_meta=video_meta,
             compressed_summary=compressed_summary,
             report=lambda message: _bridge("taste", message),
@@ -1128,7 +1136,8 @@ def _run_moment_pipeline(
     # shortlist with the requested count (6 candidates per clip, floor 12,
     # cap 24) so a 4-clip request can rank four strong moments out of more of
     # the video instead of choosing from whatever the top 12 happened to hold.
-    director_candidate_limit = max(12, min(24, target_clip_count * 6))
+    from ..pipeline.clip_count import director_candidate_cap
+    director_candidate_limit = director_candidate_cap(target_clip_count, backfill_reserves)
 
     filtered_candidates = prefilter_candidates(
         moment_dicts, words=prefilter_words, top_k=director_candidate_limit
@@ -1160,19 +1169,13 @@ def _run_moment_pipeline(
     prompt = build_selection_prompt_v3(
         filtered_candidates,
         video_meta,
-        max_picks=target_clip_count,
+        max_picks=target_clip_count, alternate_picks=backfill_reserves,
         compressed_summary=compressed_summary,
         hot_regions=hot_regions,
     )
 
     picks = []
     ordered_picks = []
-    backfill_reserves = max(0, min(3, engine_config.env_int("RENDER_BACKFILL_RESERVES", 2)))
-    max_backfills_per_slot = max(0, engine_config.env_int("RENDER_MAX_BACKFILLS_PER_SLOT", 2))
-    backfill_timeout = engine_config.env_float("RENDER_BACKFILL_TIMEOUT_SECONDS", 300)
-    if (not engine_config.env_bool("RENDER_BACKFILL_ENABLED", True)
-            or not max_backfills_per_slot or backfill_timeout <= 0):
-        backfill_reserves = 0
     from ..pipeline.copyright_check import BUDGET
     budget = BUDGET if (creative_options or {}).get("copyright_check") is True else None
     provider_used = None
@@ -1190,7 +1193,10 @@ def _run_moment_pipeline(
             with timed("selection"):
                 text, provider_used = call_with_fallback(prompt, provider_override=llm_provider_preference)
             # Parse once, preserving any complete picks recovered from partial JSON.
-            picks = parse_moment_response(text, transcript_segments=transcript_segs_for_prompt) if text else None
+            picks = parse_moment_response(
+                text, transcript_segments=transcript_segs_for_prompt,
+                max_picks=target_clip_count, alternate_picks=backfill_reserves,
+            ) if text else None
         except Exception as exc:
             # Keep validation and render errors outside this recovery boundary.
             _bridge("taste", f"Director unavailable ({type(exc).__name__})", step=4, sub_progress=0.86)
@@ -1316,6 +1322,7 @@ def _run_moment_pipeline(
     except Exception as e:
         _bridge("taste", f"Story selection failed: {type(e).__name__}; no automatic paid retry",
                 step=4, sub_progress=0.95)
+        clip_diagnostics.record(-1, "selection", "STORY_SELECTION_FAILED")
         raise RuntimeError("STORY_SELECTION_FAILED: Haiku could not return valid stories. No clips rendered.") from e
 
     # Compute per-run LLM cost
@@ -1347,7 +1354,7 @@ def _run_moment_pipeline(
                 p = {**story_metadata(filtered_candidates[idx]), **p}
             m = moment_by_prompt_index.get(int(p.get("moment_index", 0)))
             conf = float(p.get("confidence", 0.0))
-            is_reserve = bool(p.get("chosen") is False or p.get("best_effort"))
+            is_reserve = bool((p.get("chosen") is False and p.get("role") != "alternate") or p.get("best_effort"))
             clip_start, clip_end = p["start"], p["end"]
 
             # Find matching segment or use clip bounds
@@ -1425,7 +1432,8 @@ def _run_moment_pipeline(
     reserve_clips = all_checked_clips[target_clip_count:target_clip_count + backfill_reserves]
     # A director may return only the requested stories. Keep additional
     # transcript spans behind the same length, range and overlap checks.
-    if ordered_picks and final_clips and len(reserve_clips) < backfill_reserves:
+    reserve_goal = backfill_reserves + max(0, target_clip_count - len(final_clips))
+    if ordered_picks and final_clips and len(reserve_clips) < reserve_goal:
         from ..segmentation.recovery import unassessed_reserves
         from ..utils.social_copy import clean_clip_title
         assessed = {int(p.get("moment_index", 0)) for p in ordered_picks}
@@ -1446,7 +1454,7 @@ def _run_moment_pipeline(
                 "caption": snippet[:140], "description": snippet[:280],
                 "hashtags": "", "llm_provider": provider_used or "fallback",
             })
-            if len(reserve_clips) >= backfill_reserves:
+            if len(reserve_clips) >= reserve_goal:
                 break
     for reserve in reserve_clips:
         reserve["backfill_reserve"] = True
@@ -1462,6 +1470,7 @@ def _run_moment_pipeline(
             f"Retaining {len(reserve_clips)} qualified reserve candidate(s) for render-time backfill",
         )
     if not final_clips:
+        clip_diagnostics.record(-1, "selection", "NO_COMPLETE_STORIES")
         raise RuntimeError("NO_COMPLETE_STORIES: No candidates passed story validation; no filler clips rendered.")
     if len(final_clips) < target_clip_count:
         _bridge("taste", f"Only {len(final_clips)} complete stories met quality checks out of {target_clip_count} requested")
@@ -1541,6 +1550,7 @@ def _run_moment_pipeline(
         final_clips = [c for c in combined_adjusted if not c.get("backfill_reserve")]
         reserve_clips = [c for c in combined_adjusted if c.get("backfill_reserve")]
         if len(combined_adjusted) != adjusted_count:
+            clip_diagnostics.record(-1, "dedupe", "DUPLICATE_CLIP")
             _bridge(
                 "filter",
                 f"Removed {adjusted_count - len(combined_adjusted)} duplicate range(s) after format adjustment",
@@ -1577,12 +1587,18 @@ def _run_moment_pipeline(
     if window:
         final_clips = [c for c in final_clips if window[0] <= c["start"] < c["end"] <= window[1]]
         reserve_clips = [c for c in reserve_clips if window[0] <= c["start"] < c["end"] <= window[1]]
-        if not final_clips:
-            if reserve_clips:
-                final_clips = reserve_clips[:target_clip_count]
-                reserve_clips = reserve_clips[target_clip_count:]
-            else:
-                raise RuntimeError("No complete clips in the selected time range.")
+    # Bounds and deduplication can remove only some primaries. Fill those
+    # slots before scheduling, without consuming a GPU retry or reusing a span.
+    while len(final_clips) < target_clip_count and reserve_clips:
+        candidate = reserve_clips.pop(0)
+        if any(calculate_overlap_ratio(candidate, c) > 0.20 for c in final_clips):
+            continue
+        candidate.pop("backfill_reserve", None)
+        final_clips.append(candidate)
+    for missing in range(len(final_clips), target_clip_count):
+        clip_diagnostics.record(missing, "selection", "NO_COMPLETE_STORIES")
+    if not final_clips:
+        raise RuntimeError("No complete clips in the selected time range.")
 
     # 3b. Re-fetch VIDEO for the LLM-picked moments. The audio-only surgical
     # pass above is great for cheap LLM scoring, but the renderer needs
@@ -1687,6 +1703,17 @@ def _run_moment_pipeline(
 
     clip_failure_reasons: Dict[int, str] = {}
 
+    def record_clip_error(slot, exc):
+        from ..captioning.output_language import CaptionLanguageError
+        if isinstance(exc, CaptionLanguageError):
+            clip_diagnostics.record(slot, "translation", "CAPTION_TRANSLATION_UNAVAILABLE")
+        elif "GPU_RENDER_UNAVAILABLE" in str(exc):
+            clip_diagnostics.record(slot, "render", "GPU_RENDER_UNAVAILABLE")
+        else:
+            clip_diagnostics.record(slot, "render", "TIMEOUT" if isinstance(exc, TimeoutError) else "EXCEPTION")
+        clip_failure_reasons[slot] = f"exception:{type(exc).__name__}: {str(exc)[:160]}"
+
+
     from threading import Event
     stopped = Event()
     retries_expired = Event()
@@ -1744,6 +1771,7 @@ def _run_moment_pipeline(
 
             # 2. Render
             if not clip.get("video_path") and os.getenv("PIPELINE_ROLE") in {"premium", "free"}:
+                clip_diagnostics.record(i, "download", "DOWNLOAD_UNAVAILABLE")
                 clip_failure_reasons[i] = "download_unavailable"
                 _bridge("render", f"Video segment {i+1} unavailable")
                 return None
@@ -1753,6 +1781,7 @@ def _run_moment_pipeline(
                 or info.get("audio_path")
             )
             if not source_for_renderer or not Path(str(source_for_renderer)).exists():
+                clip_diagnostics.record(i, "download", "MEDIA_MISSING")
                 clip_failure_reasons[i] = "media_missing"
                 _bridge("render", f"  clip {i+1} failed: media file not found on disk for rendering")
                 return None
@@ -1877,9 +1906,10 @@ def _run_moment_pipeline(
                 out["source_start"] = render_clip.get("source_start")
                 out["source_end"] = render_clip.get("source_end")
                 return {**clip, **out}
+            clip_diagnostics.record(i, "qa", "CRITIC_REJECTED")
             clip_failure_reasons[i] = "critic_rejected"
         except Exception as e:
-            clip_failure_reasons[i] = f"exception:{type(e).__name__}: {str(e)[:160]}"
+            record_clip_error(i, e)
             _bridge("render", f"  clip {i+1} failed: {e}")
         return None
 
@@ -2002,7 +2032,7 @@ def _run_moment_pipeline(
                     try:
                         out = fut.result()
                     except Exception as e:
-                        clip_failure_reasons[i] = f"exception:{type(e).__name__}: {str(e)[:160]}"
+                        record_clip_error(i, e)
                         _bridge("render", f"  clip {i+1} worker crashed: {e}")
                     if out:
                         rendered_by_rank[i] = out
@@ -2081,6 +2111,7 @@ def _run_moment_pipeline(
                         sub_progress=min(1.0, completed_count / max(1, total_submitted)),
                     )
         except TimeoutError:
+            clip_diagnostics.record(-1, "render", "RENDER_TIMEOUT")
             _bridge("render", f"Render deadline reached — keeping {len(rendered_by_rank)} completed clip(s)")
             if not rendered_by_rank:
                 raise RuntimeError("All clip render tasks timed out")
@@ -2102,6 +2133,7 @@ def _run_moment_pipeline(
     rendered_count = len(rendered)
     rendered = deduplicate_preserving_order(rendered)
     if len(rendered) != rendered_count:
+        clip_diagnostics.record(-1, "dedupe", "DUPLICATE_CLIP")
         _bridge(
             "filter",
             f"Removed {rendered_count - len(rendered)} duplicate rendered output(s)",

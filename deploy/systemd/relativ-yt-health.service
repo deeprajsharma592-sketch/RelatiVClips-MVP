@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the freshness of the RelatiV YouTube browser session
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/relativ server
+ExecStart=/usr/bin/python3 scripts/yt_keeper_health.py
+TimeoutStartSec=15
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true

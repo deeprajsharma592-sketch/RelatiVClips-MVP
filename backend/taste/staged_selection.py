@@ -7,8 +7,15 @@ from __future__ import annotations
 
 import json
 import math
+from typing import Optional
 
-from .icl import SCOUT_PROMPT_MARKER
+from ..pipeline.clip_count import (
+    DEFAULT_ALTERNATE_CLIPS,
+    clamp_alternate_count,
+    clamp_clip_count,
+    director_candidate_cap,
+)
+from .icl import SCOUT_PROMPT_MARKER, ensure_prompt_clip_targets
 
 
 def scout_generate(prompt: str) -> str:
@@ -19,8 +26,19 @@ def scout_generate(prompt: str) -> str:
     return call(prompt)
 
 
-def director_generate(prompt: str, provider_override=None):
+def director_generate(
+    prompt: str,
+    provider_override=None,
+    *,
+    max_clips: Optional[int] = None,
+    alternate_clips: Optional[int] = None,
+):
     from ..llm import chain
+    effective_prompt = ensure_prompt_clip_targets(
+        prompt,
+        max_clips=max_clips,
+        alternate_clips=alternate_clips,
+    )
     providers = (
         ("anthropic_direct_haiku_5_5", chain._build_claude_callable()),
         ("openrouter_haiku_5_5", chain._build_openrouter_haiku_callable()),
@@ -30,7 +48,7 @@ def director_generate(prompt: str, provider_override=None):
     provider, call = next(((name, fn) for name, fn in providers if fn is not None), (None, None))
     if call is None:
         raise RuntimeError("Story director is not configured")
-    return call(prompt), provider
+    return call(effective_prompt), provider
 
 
 def scout_windows(segments, max_chars=60000, overlap=4):
@@ -54,6 +72,7 @@ def scout_candidates(
     audio_cues=(),
     *,
     requested_count=2,
+    alternate_count: Optional[int] = None,
     video_meta=None,
     creator_profile=None,
     compressed_summary=None,
@@ -64,6 +83,9 @@ def scout_candidates(
     generate = generate or scout_generate
     report = report or (lambda _: None)
     video_meta = video_meta if isinstance(video_meta, dict) else {}
+    target_count = clamp_clip_count(requested_count, default=2)
+    alt_count = clamp_alternate_count(alternate_count, default=DEFAULT_ALTERNATE_CLIPS)
+    scout_cap = director_candidate_cap(target_count, alt_count)
     candidates = []
     windows = list(scout_windows(segments))
     for number, window in enumerate(windows, 1):
@@ -74,6 +96,8 @@ def scout_candidates(
             "duration_seconds": float(video_meta.get("duration_s") or video_meta.get("duration") or 0),
             "niche": str(video_meta.get("niche") or "general"),
             "language": str(video_meta.get("language") or "unknown"),
+            "requested_clips": target_count,
+            "alternate_clips": alt_count,
             "window": {"number": number, "count": len(windows), "start": start, "end": end},
         }
         if creator_profile:
@@ -83,8 +107,12 @@ def scout_candidates(
 
         prompt = "\n".join([
             SCOUT_PROMPT_MARKER,
-            f"Find up to {max(12, requested_count * 6)} genuinely strong, distinct candidate stories in this window.",
-            "These are candidates for a final director, not quota-filling winners. Reject weak or incomplete material.",
+            (
+                f"Find up to {scout_cap} genuinely strong, distinct candidate stories in this window "
+                f"so the final director can select up to {target_count} quality primary stories "
+                f"and up to {alt_count} qualified alternates."
+            ),
+            "These are candidates for a final director, not quota-filling winners. Reject weak or incomplete material and never pad.",
             "Use one continuous source span per candidate. Preserve the minimum setup needed, the development, the real payoff, and a clean closer.",
             "The hook must work for a cold viewer without misleading them. Prefer human stakes, tension, reversal, specificity, insight, or earned emotion.",
             "No greetings, throat-clearing, sponsor reads, context-dependent openings, unresolved questions, or cut-off sentences.",
@@ -137,25 +165,66 @@ def scout_candidates(
     return candidates
 
 
-def recover_omitted_candidates(picks, candidates, requested_count, generate, parse, prompt, report=None):
+def recover_omitted_candidates(
+    picks,
+    candidates,
+    requested_count,
+    generate,
+    parse,
+    prompt,
+    report=None,
+    *,
+    alternate_count: int = 0,
+):
     """At most one recovery call, only for unassessed candidates, never filler.
 
     Explicit rejections count as assessed. Failed or malformed recovery leaves
     the original picks intact. Every recovered pick still passes pipeline checks.
     """
     report = report or (lambda _: None)
-    chosen = [p for p in picks if p.get("chosen") is not False]
+    target_count = 0 if int(requested_count or 0) <= 0 else clamp_clip_count(requested_count)
+    alt_target = clamp_alternate_count(alternate_count, default=0)
+    chosen = [
+        p for p in picks
+        if p.get("chosen") is not False and p.get("role") != "alternate"
+    ]
+    alternates = [
+        p for p in picks
+        if p.get("role") == "alternate" or p.get("is_alternate") is True
+    ]
     assessed = {p.get("moment_index") for p in picks}
     missing = [i for i in range(1, len(candidates) + 1) if i not in assessed]
-    if not chosen or len(chosen) >= requested_count or not missing:
+    need_primaries = max(0, target_count - len(chosen))
+    need_alternates = max(0, alt_target - len(alternates))
+    if not chosen or (need_primaries == 0 and need_alternates == 0) or not missing:
         return picks
-    report(f"Checking {len(missing)} unassessed candidates once for the requested {requested_count} stories")
-    recovery = (prompt + "\nRECOVERY: The previous response selected " + str(len(chosen))
-                + " stories. Assess only candidate indices " + str(missing)
-                + ". Return at most " + str(requested_count - len(chosen))
-                + " additional distinct complete stories. Do not repeat these selected ranges: "
-                + json.dumps([{k: p.get(k) for k in ('moment_index', 'start', 'end')} for p in chosen])
-                + ". Do not weaken any quality rule. Return an empty picks array if none qualify.")
+    report(
+        f"Checking {len(missing)} unassessed candidates once for the requested "
+        f"{target_count} primary stories"
+        + (f" (+{alt_target} alternates)" if alt_target > 0 else "")
+    )
+    existing_selected = chosen + alternates
+    alt_clause = (
+        f" and up to {need_alternates} qualified alternate(s) (role=\"alternate\", chosen=false)"
+        if need_alternates > 0
+        else ""
+    )
+    recovery = (
+        prompt
+        + "\nRECOVERY: The previous response selected "
+        + str(len(chosen))
+        + " primary stories"
+        + (f" and {len(alternates)} alternates" if alternates else "")
+        + ". Assess only candidate indices "
+        + str(missing)
+        + ". Return at most "
+        + str(need_primaries)
+        + " additional distinct complete primary stories (role=\"primary\", chosen=true)"
+        + alt_clause
+        + ". Do not repeat these selected ranges: "
+        + json.dumps([{k: p.get(k) for k in ("moment_index", "start", "end")} for p in existing_selected])
+        + ". Do not weaken any quality rule or pad. Return an empty picks array if none qualify."
+    )
     try:
         raw, _ = generate(recovery)
         extra = parse(raw)

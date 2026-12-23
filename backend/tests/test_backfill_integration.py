@@ -45,13 +45,13 @@ def render_batch(monkeypatch, tmp_path):
     monkeypatch.setattr(surgical, "surgical_download_video_youtube", lambda *a, **kw: [])
     monkeypatch.setattr("backend.captioning.proofread.proofread_clip_captions", lambda clip: 0)
 
-    def run(render, on_clip=None, *, gpu_lease=None, render_settings=None, durable_task_id=None):
+    def run(render, on_clip=None, *, count=2, gpu_lease=None, render_settings=None, durable_task_id=None):
         monkeypatch.setattr(critic, "run_critic_loop", render)
         transcript = {"segments": [dict(start=p["start"], end=p["end"], text=p["snippet"]) for p in stories]}
         return youtube_router._run_moment_pipeline(
             "https://example.invalid", "backfill-fixture", [], [], "", {}, 240,
             lambda *a, **kw: None, {"transcript": transcript, "audio_path": str(media)},
-            target_clip_count=2, enable_editing=False, on_clip=on_clip, gpu_lease=gpu_lease,
+            target_clip_count=count, explicit_clip_request=count, enable_editing=False, on_clip=on_clip, gpu_lease=gpu_lease,
             render_settings=render_settings, durable_task_id=durable_task_id,
             creative_options={"source_window": (5, 230)},
         )
@@ -271,3 +271,32 @@ def test_render_transport_uses_durable_id_when_available(monkeypatch, render_bat
     monkeypatch.setattr("backend.services.runpod_render.enabled", lambda task_id: seen.append(task_id) or False)
     render_batch(lambda **kw: {"file_path": "ok.mp4"}, durable_task_id=durable_id)
     assert seen == [durable_id or "backfill-fixture"]
+
+
+def test_four_requested_published_and_returned_in_rank_order(render_batch):
+    published = []
+    result = render_batch(lambda clip_index, **kw: {"file_path": f"{clip_index}.mp4"},
+                          lambda i, c: published.append((i, c["start"])), count=4)
+    assert sorted(published) == [(0, 10), (1, 60), (2, 120), (3, 180)]
+    assert [c["start"] for c in result["clips"]] == [10, 60, 120, 180]
+    assert result["clips_requested"] == result["clips_selected"] == len(result["clips"]) == 4
+
+
+def test_partial_format_drop_promotes_checked_reserve(monkeypatch, render_batch):
+    from backend import segmentation
+    original = segmentation.deduplicate_preserving_order
+
+    def drop_after_format(clips, **kw):
+        checked = original(clips, **kw)
+        if len(checked) == 4 and checked[0].get("_platform_adjustment"):
+            return checked[1:]
+        return checked
+
+    monkeypatch.setattr(segmentation, "deduplicate_preserving_order", drop_after_format)
+    def render(clip, clip_index, **kw):
+        assert not clip.get("backfill_reserve")
+        return {"file_path": f"{clip_index}.mp4"}
+
+    result = render_batch(render, count=3)
+    assert [c["start"] for c in result["clips"]] == [60, 120, 180]
+    assert result["backfill_count"] == 0

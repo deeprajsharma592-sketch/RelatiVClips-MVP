@@ -163,9 +163,14 @@ def _build_claude_callable() -> Optional[Callable[[str], str]]:
     def _call(prompt: str) -> str:
         from . import cost_control, model_router
         import httpx
-        max_out = cost_control.LLM_MAX_OUTPUT_TOKENS
-        # All approved providers share the exact stable calibration instructions.
-        from ..taste.icl import select_system_prompt
+        from ..taste.icl import (
+            select_system_prompt,
+            selection_max_output_tokens_for_prompt,
+        )
+        max_out = selection_max_output_tokens_for_prompt(
+            prompt, ceiling=cost_control.LLM_MAX_OUTPUT_TOKENS,
+        )
+        # All approved providers share the dynamic calibration instructions.
         system_prompt = select_system_prompt(prompt)
         candidate_models = ["claude-haiku-5-5"]
 
@@ -280,7 +285,10 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
     ) or JARVISLABS_MODEL
     if not (api_key and base_url and model):
         return None
-    from ..taste.icl import select_system_prompt
+    from ..taste.icl import (
+        select_system_prompt,
+        selection_max_output_tokens_for_prompt,
+    )
 
     endpoint = base_url.rstrip("/")
     if not endpoint.endswith("/chat/completions"):
@@ -293,7 +301,9 @@ def _build_jarvislabs_callable() -> Optional[Callable[[str], str]]:
 
         payload = {
             "model": model,
-            "max_tokens": cost_control.LLM_MAX_OUTPUT_TOKENS,
+            "max_tokens": selection_max_output_tokens_for_prompt(
+                prompt, ceiling=cost_control.LLM_MAX_OUTPUT_TOKENS,
+            ),
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
             "messages": [
@@ -365,13 +375,26 @@ def _provider_chain(provider_override: Optional[str] = None) -> List[Tuple[str, 
     return chain
 
 
-def call_with_fallback(prompt: str, provider_override: Optional[str] = None) -> Tuple[Optional[str], Optional[str]]:
+def call_with_fallback(
+    prompt: str,
+    provider_override: Optional[str] = None,
+    *,
+    max_clips: Optional[int] = None,
+    alternate_clips: Optional[int] = None,
+) -> Tuple[Optional[str], Optional[str]]:
     """Try each provider in the chain until one succeeds.
 
     Returns (response_text, provider_name_used). Both are None on total
     failure — caller must then use the energy-based fallback, and this
     function has already logged why.
     """
+    if max_clips is not None or alternate_clips is not None:
+        from ..taste.icl import ensure_prompt_clip_targets
+        prompt = ensure_prompt_clip_targets(
+            prompt,
+            max_clips=max_clips,
+            alternate_clips=alternate_clips,
+        )
     chain = _provider_chain(provider_override)
     if not chain:
         # One loud line: an unconfigured chain means the heuristic fallback is

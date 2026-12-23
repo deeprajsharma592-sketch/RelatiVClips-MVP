@@ -237,7 +237,7 @@ def test_v3_response_parses_with_quotes():
     assert picks[0]["start"] == 0.0 and picks[0]["end"] == 9.1
     assert picks[0]["hook_quote"].startswith("I found")
     assert picks[0]["payoff_quote"].startswith("But the second")
-    assert picks[0]["title"] == "SECOND PUNCHLINE"
+    assert picks[0]["title"] == "Second Punchline"  # clean_clip_title normalizes all caps
 
 
 def test_select_system_prompt_routes_each_contract():
@@ -247,12 +247,24 @@ def test_select_system_prompt_routes_each_contract():
         select_system_prompt,
     )
 
-    v3 = build_selection_prompt_v3([_candidate()], {"title": "T", "duration_s": 9.1})
-    assert select_system_prompt(v3) == V3_SYSTEM_PROMPT
-    assert "L0000" not in select_system_prompt(v3)
+    # Without explicit count headers, base system prompts remain exact.
+    assert select_system_prompt(f"{SELECTION_PROMPT_MARKER}\nCANDIDATES (1):") == V3_SYSTEM_PROMPT
+    assert select_system_prompt("TRANSCRIPT:\nL0000|0.000|A|hello") == RELATIVSAUCE_SYSTEM_PROMPT
 
-    v2 = build_relativsauce_prompt([{"start": 0.0, "end": 2.0, "text": "hello"}], [], {"title": "T", "duration_s": 10})
-    assert select_system_prompt(v2) == RELATIVSAUCE_SYSTEM_PROMPT
+    # With V3 / V2 count headers, system prompt dynamically includes the primary + alternate contract.
+    v3 = build_selection_prompt_v3([_candidate()], {"title": "T", "duration_s": 9.1}, max_picks=3, alternate_picks=2)
+    v3_sys = select_system_prompt(v3)
+    assert v3_sys.startswith(V3_SYSTEM_PROMPT)
+    assert "Primary stories requested: 3" in v3_sys
+    assert "Qualified alternates requested: up to 2" in v3_sys
+    assert "Never pad" in v3_sys
+    assert "L0000" not in v3_sys
+
+    v2 = build_relativsauce_prompt([{"start": 0.0, "end": 2.0, "text": "hello"}], [], {"title": "T", "duration_s": 10}, max_picks=4)
+    v2_sys = select_system_prompt(v2)
+    assert v2_sys.startswith(RELATIVSAUCE_SYSTEM_PROMPT)
+    assert "Primary clips requested: 4" in v2_sys
+    assert "Never pad" in v2_sys
 
     assert select_system_prompt("CLIP TO CHECK:\n- Start: 0.00s") == CHECK_PASS_LLM_SYSTEM_PROMPT
 

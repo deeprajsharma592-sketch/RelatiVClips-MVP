@@ -6,6 +6,7 @@ import LoadingMark from "@/components/LoadingMark";
 import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, BriefcaseBusiness, Clock3, Command, Cpu, FileText, Film, Fingerprint, Gauge, KeyRound, Layers3, LockKeyhole, LogOut, Mail, MessageSquareQuote, RefreshCw, Send, ShieldCheck, ThumbsUp, Users, WalletCards, XCircle, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { jobDelivery } from "@/lib/jobDelivery";
+import { diagnosticChips, hiddenDiagnosticCount } from "@/lib/jobDiagnostics";
 import { AdminApiError, fetchAdminOverview, fetchAdminPasskeyStatus, fetchAdminRecords, loginWithAdminPasskey, registerAdminPasskey, requestAdmin2faChallenge, sendSmtpTest, startAdminRecovery, verifyAdmin2faChallenge, type AdminCollection, type AdminOverview, type AdminRecords } from "@/lib/admin";
 import OutreachPanel from "./OutreachPanel";
 import styles from "./admin.module.css";
@@ -685,6 +686,8 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
           {data.recent_jobs.length ? <div className={styles.tableWrap}><table><thead><tr><th>Source</th><th>Task</th><th>Status</th><th>Progress</th><th>Started</th></tr></thead><tbody>
             {data.recent_jobs.map((job) => {
               const { label, count } = jobDelivery(job);
+              const chips = diagnosticChips(job.diagnostics);
+              const hidden = hiddenDiagnosticCount(job.diagnostics);
               const tone = label === "complete" ? styles.statusComplete
                 : label === "failed" || label === "no clips" ? styles.statusFailed : styles.statusActive;
               return (
@@ -694,6 +697,16 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
                     <code>{job.id.slice(0, 8)}</code>
                     {job.status === "processing" && job.attempts > 1 && <small className={styles.jobRetry}>attempt {job.attempts}</small>}
                     {job.error && <small className={styles.jobError} title={job.error}><XCircle size={12} />{job.error}</small>}
+                    {chips.length > 0 && (
+                      <div className={styles.jobDiagnostics} aria-label="Per-slot diagnostics">
+                        {chips.map((chip) => (
+                          <span key={chip.key} className={styles.diagnosticChip} title={chip.title}>
+                            {chip.label} <b>{chip.reason}</b>
+                          </span>
+                        ))}
+                        {hidden > 0 && <span className={styles.diagnosticMore} title={`${hidden} more in the job payload`}>+{hidden}</span>}
+                      </div>
+                    )}
                   </td>
                   <td><span className={`${styles.statusBadge} ${tone}`}><i />{label}</span></td>
                   <td>{count ?? <div className={styles.progressCell}><span><i style={{ width: `${Math.max(0, Math.min(100, job.progress))}%` }} /></span><small>{job.progress}%</small></div>}</td>

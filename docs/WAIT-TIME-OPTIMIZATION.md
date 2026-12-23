@@ -264,3 +264,21 @@ to keep leading audio. Test with `python -m pytest backend/tests/test_loq_slice_
 - **Framing composition throughput (`framing/s9_render.py`):** `warp_crop_affine` uses subpixel `INTER_LINEAR` by default (`FRAMING_HIGH_QUALITY_CUBIC=1` restores `INTER_CUBIC`), portrait/detail band-pass contrast runs at half luminance resolution (`_apply_bandpass_contrast`), and `_render_video_attempt` overlaps decode prefetch (`decode_q`) and FFmpeg stdin writes (`write_q`) with frame transforms.
 - **Static-crop fast path in compose (`deploy/azure/docker-compose.yml`):** Azure CPU worker compose defaults `FRAMING_STATIC_CROP_FAST_PATH=1` while leaving code defaults unchanged for standalone unit tests (`test_static_spans.py`).
 - **Concurrent clip rendering (`backend/pipeline/renderer.py`, `backend/pipeline/orchestrator.py`):** `render_all_clips` and `_run_stage_8_render` honor `PIPELINE_CLIP_PARALLELISM` (capped 1..3) while CPU-constrained Azure jobs keep `PIPELINE_CLIP_PARALLELISM=1` via `worker._render_env`.
+
+### Requested clips and partial delivery
+
+The director gets the Studio target (1–4) and a separate alternate budget
+(default two). Keep the recovery call limited to missing primaries. Apply
+bounds and deduplicate before promoting safe alternatives. Do not fabricate
+clips to hit a count. A partial job settles against saved clips.
+
+For partial jobs, compare requested and saved counts in Admin. Inspect the
+stage and reason for each slot. A failed attempt can later be recovered by
+a reserve, so use the saved count for the outcome. Diagnostics start with
+the updated workers and contain only fixed codes. A translation retry must
+preserve phrase timing and the selected language.
+
+On LOQ an invalid direct Anthropic credential can be disabled by setting
+ANTHROPIC_API_KEY to an empty value in a worker-only systemd drop-in after
+verifying the existing OpenRouter account and Haiku model. Remove that
+override after validating a replacement key. Restart only idle workers.

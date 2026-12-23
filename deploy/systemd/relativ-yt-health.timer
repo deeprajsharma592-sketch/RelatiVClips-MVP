@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the RelatiV YouTube session every five minutes
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

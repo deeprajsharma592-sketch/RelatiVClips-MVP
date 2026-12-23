@@ -257,8 +257,14 @@ def has_devanagari(text: str) -> bool:
     return bool(DEVANAGARI_PATTERN.search(text))
 
 
-def transliterate_devanagari_word(word: str) -> str:
-    """Fast rule-based transliterator converting a single Devanagari word to Hinglish."""
+def transliterate_devanagari_word(word: str, *, preserve_hard_words: bool = True) -> str:
+    """Fast rule-based transliterator converting a single Devanagari word to Hinglish.
+
+    ``preserve_hard_words`` keeps high-register Sanskritized terms in Devanagari
+    (the default for burned captions). Translation validation sets it to False
+    when the requested output script is Latin and leaving Devanagari in the
+    phrase would make the whole caption batch unusable.
+    """
     # Strip leading/trailing punctuation
     prefix = ""
     suffix = ""
@@ -275,7 +281,7 @@ def transliterate_devanagari_word(word: str) -> str:
         return prefix + suffix
 
     # Check hard Hindi words (leave in Devanagari if matches)
-    if word in HARD_HINDI_WORDS:
+    if preserve_hard_words and word in HARD_HINDI_WORDS:
         return prefix + word + suffix
 
     # Check loanwords
@@ -342,6 +348,34 @@ def transliterate_devanagari_word(word: str) -> str:
 
     roman = "".join(result)
     return prefix + roman + suffix
+
+
+# Devanagari digits and danda punctuation have no place in Roman Hinglish captions.
+_DEVANAGARI_PUNCT = str.maketrans({
+    "।": ".", "॥": ".", "॰": ".",
+    "०": "0", "१": "1", "२": "2", "३": "3", "४": "4",
+    "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
+    "ॐ": "om",
+})
+
+
+def romanize_devanagari_text(text: str) -> str:
+    """Romanize every Devanagari token while leaving Latin text untouched.
+
+    This is the deterministic (no-network) fallback used when a requested
+    Hinglish translation still contains Devanagari. Unlike burned caption
+    rendering it never preserves hard Hindi words in Devanagari, because the
+    caller explicitly asked for Latin script. Word order and phrase content are
+    preserved; a multi-word loanword can expand a token, so callers retime
+    within the phrase instead of assuming a strict 1-to-1 word count.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return text if isinstance(text, str) else ""
+    normalized = text.translate(_DEVANAGARI_PUNCT)
+    return " ".join(
+        transliterate_devanagari_word(token, preserve_hard_words=False)
+        for token in normalized.split()
+    )
 
 
 def _llm_hinglish_batch(words: list[str]) -> Optional[list[str]]:

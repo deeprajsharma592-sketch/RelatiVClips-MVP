@@ -37,7 +37,7 @@ class LLMProvider(ABC):
     cost_per_1k_tokens: float = 0.0
 
     @abstractmethod
-    def generate(self, prompt: str, max_tokens: int = 1024) -> str:
+    def generate(self, prompt: str, max_tokens: Optional[int] = None) -> str:
         """Send a prompt, return the raw text response. Raises on failure."""
         raise NotImplementedError
 
@@ -74,15 +74,45 @@ class ClaudeProvider(LLMProvider):
             self._client = self._anthropic.Anthropic(api_key=api_key)
         return self._client
 
-    def generate(self, prompt: str, max_tokens: int = 1024) -> str:
+    def generate(self, prompt: str, max_tokens: Optional[int] = None) -> str:
         client = self._get_client()
         if client is None:
             raise RuntimeError("anthropic SDK not installed")
-        msg = client.messages.create(
-            model=self.model,
-            max_tokens=max_tokens,
-            messages=[{"role": "user", "content": prompt}],
+        from backend.llm import cost_control
+        from backend.taste.icl import (
+            SCOUT_PROMPT_MARKER,
+            SELECTION_PROMPT_MARKER,
+            select_system_prompt,
+            selection_max_output_tokens_for_prompt,
         )
+        effective_max_tokens = (
+            int(max_tokens)
+            if max_tokens is not None
+            else selection_max_output_tokens_for_prompt(
+                prompt, ceiling=cost_control.LLM_MAX_OUTPUT_TOKENS,
+            )
+        )
+        kwargs = {
+            "model": self.model,
+            "max_tokens": effective_max_tokens,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if self.model.startswith("claude-haiku-5-5"):
+            kwargs["thinking"] = {"type": "disabled"}
+        if any(
+            marker in (prompt or "")
+            for marker in (
+                SELECTION_PROMPT_MARKER,
+                SCOUT_PROMPT_MARKER,
+                "TRANSCRIPT:\n",
+                "CLIP TO CHECK:",
+                "Return JSON:",
+                "Output JSON:",
+                "Return STRICT JSON",
+            )
+        ):
+            kwargs["system"] = select_system_prompt(prompt)
+        msg = client.messages.create(**kwargs)
         # Concatenate all text blocks
         return "".join(
             block.text for block in msg.content if getattr(block, "type", None) == "text"
@@ -102,7 +132,7 @@ class OpenRouterHaikuProvider(LLMProvider):
     cost_per_1k_tokens = 0.00010
     model = "anthropic/claude-haiku-5.5"
 
-    def generate(self, prompt: str, max_tokens: int = 1024) -> str:
+    def generate(self, prompt: str, max_tokens: Optional[int] = None) -> str:
         from backend.llm.openrouter_client import generate_haiku
         return generate_haiku(prompt, max_tokens=max_tokens)
 
@@ -115,7 +145,7 @@ class OpenRouterDeepSeekProvider(LLMProvider):
     cost_per_1k_tokens = 0.000036
     model = "deepseek/deepseek-v4.1-flash-1017"
 
-    def generate(self, prompt: str, max_tokens: int = 1024) -> str:
+    def generate(self, prompt: str, max_tokens: Optional[int] = None) -> str:
         from backend.llm.openrouter_client import generate_deepseek
         return generate_deepseek(prompt, max_tokens=max_tokens)
 

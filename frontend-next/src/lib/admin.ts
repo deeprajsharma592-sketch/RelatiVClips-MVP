@@ -25,6 +25,7 @@ export interface AdminOverview {
     status: string;
     progress: number;
     attempts: number;
+    diagnostics?: Array<{ slot: number; stage: string; reason: string }>;
     created_at: string | null;
     updated_at: string | null;
     error: string | null;

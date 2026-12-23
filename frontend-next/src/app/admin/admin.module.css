@@ -81,3 +81,7 @@
 .distroNum{font-size:9px;color:#8a93a1}
 .distroVal{font-size:8.5px;color:#c7ccd6;font-weight:650}
 .jobRetry{display:block;color:#d9a441;font-size:9px;margin-top:4px}
+.jobDiagnostics{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px;max-width:260px;white-space:normal}
+.diagnosticChip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:99px;background:#242b38;color:#9aa2b0;font-size:8.5px;line-height:1.4;white-space:nowrap}
+.diagnosticChip b{color:#c7ccd6;font-weight:650;font-family:var(--font-mono),monospace}
+.diagnosticMore{color:#7fa7e8;font-size:8.5px;font-weight:600}

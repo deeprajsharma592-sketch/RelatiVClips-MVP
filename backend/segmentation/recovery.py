@@ -143,10 +143,20 @@ def select_checked_stories(
     eligible = [p for p in picks if _eligible(p)]
     if len(eligible) < len(picks):
         report(f"Skipped {len(picks) - len(eligible)} low-confidence or low-rated stories")
-    for reserve in (False, True):
-        # Rank separately so heat or overlap dedup cannot displace a chosen
-        # story with one that the director explicitly rejected.
-        group = [p for p in eligible if (p.get("chosen") is False) == reserve]
+
+    def _selection_tier(pick):
+        if pick.get("chosen") is not False and pick.get("role") != "alternate":
+            return 0  # primary stories first
+        if pick.get("role") == "alternate" or pick.get("is_alternate") is True:
+            return 1  # qualified alternates before director rejects
+        return 2      # director-rejected reserves
+
+    for tier in (0, 1, 2):
+        # Rank each tier separately so heat or overlap dedup cannot displace a
+        # primary story with an alternate or a qualified alternate with a reject.
+        group = [p for p in eligible if _selection_tier(p) == tier]
+        if not group:
+            continue
         refined = []
         failed = []
         reasons = []
@@ -196,7 +206,7 @@ def select_checked_stories(
         ]
         fallback_pool.sort(
             key=lambda p: (
-                p.get("chosen") is False,
+                _selection_tier(p),
                 -float(p.get("score", p.get("final_score", 0.0)) or 0.0),
             )
         )

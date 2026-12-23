@@ -19,8 +19,8 @@ The older YTDLP_BIN and PROFILE_DIR overrides no longer control this service.
    A running service may be waiting for input. Only `verified` means the
    last browser check and metadata probe succeeded. It does not guarantee
    that a video can be downloaded.
-4. A challenge, expired session, missing runtime or browser error leaves
-   the existing file in place. The keeper waits for a new operator import.
+4. A rejected live session stops automatic reuse. A rejected replacement
+   preserves the prior verified file. Browser and probe errors trigger retries.
    Do not restart it repeatedly or point a diagnostic CLI at the live file.
 
 The keeper only imports YouTube-scoped cookies. Structural validation is
@@ -30,15 +30,70 @@ atomic replacement with owner read-only permissions. The owner can still
 replace files in the directory. This is protection against accidental writes,
 not a security boundary against the host administrator.
 
-The default canary interval is one hour and export interval is six hours.
-Set CANARY_INTERVAL and EXPORT_INTERVAL in seconds. Single-run mode without
-`--loop` exits unsuccessfully when no valid input is available. A first start
-or a restart following a failure requires a fresh manual import. Service
-status, browser output and metadata results must never contain cookie values.
+## Recovery and monitoring
+
+The default metadata check runs every 900 seconds. Export runs every 21600
+seconds. Check for existing CANARY_INTERVAL or EXPORT_INTERVAL overrides on
+the user service. Three attempts include the initial check, then retries
+after 30 and 60 seconds. After exhaustion, only a verified session may retry
+after a 900-second cooldown. The loop accepts a new import during waits.
+RECOVERY_ATTEMPTS, RECOVERY_BACKOFF, RECOVERY_BACKOFF_MAX and RECOVERY_COOLDOWN
+control this behavior. Single-run mode skips automatic retries.
+
+The status file records file identity for restart recovery. Replacing or
+editing the live file invalidates that identity. A first start with no
+verified state, an incomplete session, or an explicit live sign-out requires
+a new authorized import. A restart alone cannot restore missing credentials.
+
+## Staged rollout
+
+1. Run the offline tests below. On LOQ install the keeper, validator and
+   health script together. Keep the existing wrapper and runtime. Restart
+   the keeper with `systemctl --user restart relativ-yt-keeper.service`.
+2. Follow the import steps above when required. Check
+   `python3 scripts/yt_keeper_health.py` after verification and again after
+   a full check interval. Exit zero requires a verified status no older
+   than 20 minutes. Match --max-age-seconds to any custom check interval.
+3. From the LOQ repository root, install the optional user timer below.
+   The unit assumes the default LOQ checkout and status path. Override
+   WorkingDirectory and STATUS_PATH if the keeper uses custom paths.
+
+```bash
+install -Dm644 deploy/systemd/relativ-yt-health.{service,timer} -t ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now relativ-yt-health.timer
+systemctl --user start relativ-yt-health.service
+journalctl --user -u relativ-yt-health.service -n 10
+```
+
+The timer checks every five minutes and reports failures to systemd and
+the journal. External paging needs an existing alert receiver. Route repeated
+failures to operations and verify delivery before relying on it. One check
+can overlap startup. Confirm the next check before escalating a transient.
+
+## Customer handling and follow-up
+
+Keep uploads open. Studio offers the original file picker for recognized
+YouTube media errors. The worker already retries eligible transient failures.
+Never replay an explicit sign-in failure or create another paid job without
+the customer's consent. Verify reservation and refund ledger entries before
+confirming reimbursement. Collect task ID and time only, never login data.
+
+A verified metadata check cannot prove media availability. Compare actual
+yt-agent completions and failures across distinct videos. A single 403 or
+an unhealthy keeper alone must not disable submissions. Before automating
+a pause, validate multi-source detection in observation mode, confirm a
+recovery probe using an authorized source through yt-agent, and test that
+the pause occurs before credit reservation. Keep upload independent.
+
+For rollback disable the timer with
+`systemctl --user disable --now relativ-yt-health.timer`, restore the prior
+keeper and validator together, and restart the keeper. Never roll back the
+live session file from Git.
 
 To stop refreshes use `systemctl --user stop relativ-yt-keeper.service`.
 The existing jar remains available. Keep the preview router and its context
 manager in `backend/utils/config.py` on the same revision. Every preview
 uses a new temporary file and removes it on exit, including timeouts.
-Run `python -m pytest backend/tests/test_yt_session_validation.py backend/tests/test_yt_keeper_release.py backend/tests/test_ytagent_downloader.py -q`
+Run `python -m pytest backend/tests/test_yt_session_validation.py backend/tests/test_yt_keeper_*.py backend/tests/test_ytagent_downloader.py -q`
 with synthetic fixtures before rollout.
