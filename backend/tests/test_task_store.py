@@ -99,4 +99,22 @@ def test_progress_keeps_requested_count_and_explains_partial_completion(store):
     assert status['partial_completion']
     assert '1 of 3' in status['honest_message']
     assert '2 distinct complete stories' in status['honest_message']
-    assert '1 selected clip(s) could not be rendered' in status['honest_message']
+    assert '1 selected clip could not be rendered' in status['honest_message']
+
+
+def test_selection_shortage_is_not_blamed_when_renders_fail(store):
+    tid = store.create_task('source', persist=False)['task_id']
+    store.update_task(tid, clips_requested=3, clips_selected=3)
+    store.update_task(tid, status='complete', clips=[{'clip_id': 'one'}, {'clip_id': 'two'}])
+    status = store.get_task_status(tid)
+    assert (status['clips_selected'], status['clips_completed']) == (3, 2)
+    assert 'passed selection' not in status['honest_message']
+    assert '1 selected clip could not be rendered' in status['honest_message']
+
+
+def test_multiple_unrendered_selections_are_plural(store):
+    tid = store.create_task('source', persist=False)['task_id']
+    store.update_task(tid, clips_requested=4, clips_selected=3)
+    store.update_task(tid, status='complete', clips=[{'clip_id': 'one'}])
+    status = store.get_task_status(tid)
+    assert '2 selected clips could not be rendered' in status['honest_message']

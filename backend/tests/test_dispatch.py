@@ -627,6 +627,35 @@ async def test_progressive_checked_settlement_validates_persisted_clip_model(mon
     assert settled[-1]["output_clips"] == 0 and settled[-1]["failed"] is True
 
 
+@pytest.mark.asyncio
+async def test_settlement_preserves_the_selection_count(monkeypatch):
+    """A render failure must not look like a story that never passed selection."""
+    settled = []
+    monkeypatch.setattr(dispatch, "settle_job", AsyncMock(side_effect=lambda *a, **kw: settled.append(kw)))
+    persisted = [
+        ClipModel(task_id="t-selected", clip_id=f"c{i}", start=float(i * 10), end=float(i * 10 + 8),
+                  duration_s=8.0, storage_key=f"clips/t-selected/c{i}.mp4")
+        for i in range(2)
+    ]
+    row = TaskModel(
+        task_id="t-selected", user_id="u1",
+        url="https://www.youtube.com/watch?v=9PbHCVmw7nE",
+        status="processing", clips_requested=3, clips_selected=3,
+        job_payload={
+            "reservation": {"task_id": "t-selected", "user_id": "u1", "reserved": 600,
+                            "requested_clips": 3, "is_remake": False, "balance_after": 0,
+                            "enable_editing": False},
+            "options": {},
+            "delivered": {"0": {"id": "c0", "edited": False}, "1": {"id": "c1", "edited": False}},
+        },
+    )
+    session = SimpleNamespace(scalars=AsyncMock(return_value=persisted), delete=AsyncMock(), add_all=Mock())
+    await dispatch._settle(session, row, (), None)
+    assert row.status == "complete"
+    assert row.clips_selected == 3
+    assert settled[-1]["output_clips"] == 2
+
+
 @pytest.mark.parametrize("user", [
     SimpleNamespace(plan_tier="free", polar_subscription_status="none", is_admin=True, email="founder@example.com"),
     SimpleNamespace(plan_tier="free", polar_subscription_status="ended", is_admin=False, email="deeprajsharma@relativclips.com"),

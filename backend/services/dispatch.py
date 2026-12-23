@@ -269,7 +269,6 @@ async def publish_clip(claim, rank, clip):
             row.step_times = [*(row.step_times or []), {"stage": "first_clip", "duration_ms": elapsed}]
         delivered[slot] = {"id": item["clip_id"], "edited": clip.get("hyperframes_rendered") is True}
         row.job_payload = {**row.job_payload, "delivered": delivered}
-        row.clips_selected = len(delivered)
         row.updated_at = _now()
         return True
 
@@ -322,7 +321,10 @@ async def _settle(session, row, clips, error):
     row.current_step = row.step_name = "Complete" if clip_models else "Failed"
     row.progress = 100 if clip_models else 0
     row.error = None if clip_models else error or "No playable clips available."
-    row.clips_selected = len(clip_models)
+    # Selection count is recorded before rendering. Keep it so a render failure
+    # is reported as a failed clip, not as a story that never passed selection.
+    if row.clips_selected is None:
+        row.clips_selected = len(clip_models)
     if clip_models and not delivered:
         now = await session.scalar(select(_now()))
         elapsed = max(0, round((now - row.created_at).total_seconds() * 1000))
