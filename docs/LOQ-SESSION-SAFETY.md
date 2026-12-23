@@ -81,7 +81,9 @@ confirming reimbursement. Collect task ID and time only, never login data.
 
 A verified metadata check cannot prove media availability. Compare actual
 yt-agent completions and failures across distinct videos. A single 403 or
-an unhealthy keeper alone must not disable submissions. Before automating
+an unhealthy keeper alone must not disable submissions. A media CDN 403 is
+retried once at the job level after 30 seconds because it is usually a stale
+player/PO-token moment; a format-unavailable result stays terminal. Before automating
 a pause, validate multi-source detection in observation mode, confirm a
 recovery probe using an authorized source through yt-agent, and test that
 the pause occurs before credit reservation. Keep upload independent.

@@ -689,5 +689,9 @@ def test_cpu_child_settings_do_not_affect_gpu_or_free(monkeypatch):
 def test_media_errors_do_not_send_users_to_sign_in():
     for code in worker.residential_downloader.YouTubeMediaUnavailable.codes:
         result = worker.failure(worker.residential_downloader.YouTubeMediaUnavailable(code))
-        assert not result.get("retry") and "sign-in" not in result["error"]
+        assert "sign-in" not in result["error"]
         assert "Upload" in result["error"]
+    forbidden = worker.failure(worker.residential_downloader.YouTubeMediaUnavailable("youtube_media_forbidden"))
+    assert forbidden["retry"] is True
+    fmt = worker.failure(worker.residential_downloader.YouTubeMediaUnavailable("youtube_format_unavailable"))
+    assert not fmt.get("retry")

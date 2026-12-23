@@ -41,13 +41,16 @@ def failure(exc):
         return dict(error="Couldn't download YouTube audio. Please retry or upload the video.", retry=True)
     if message.startswith("Video segment download unavailable"):
         return dict(error="Couldn't download the YouTube video segment. Please retry or upload the video.", retry=True)
+    if message.startswith("YOUTUBE_MEDIA_FORBIDDEN"):
+        # A media CDN 403 is usually a stale player/PO-token moment, not a
+        # permanent removal. One delayed job retry recovers it.
+        return dict(error="YouTube refused the media download. Try again later or use Upload with the original file.", retry=True)
     for prefix, detail in (
         ("SOURCE_TOO_LONG", "This video exceeds the duration limit for your plan."),
         ("Selected timestamps exceed", "Select timestamps within the source video."),
         ("No usable moments in this range", "No usable moments in this range. Choose a longer section."),
         ("No complete clips in the selected time range", "No complete clips in the selected time range. Try a wider section."),
         ("Video duration unavailable", "Video duration unavailable. Enter exact start and end timestamps."),
-        ("YOUTUBE_MEDIA_FORBIDDEN", "YouTube refused the media download. Try again later or use Upload with the original file."),
         ("YOUTUBE_FORMAT_UNAVAILABLE", "No compatible video format was available. Use Upload with the original file."),
         ("GPU_RENDER_UNAVAILABLE", "GPU rendering is temporarily unavailable. Your credits were not used. Please retry in a few minutes."),
         ("YOUTUBE_AUTH_EXPIRED", "YouTube requires sign-in for this link. Use Upload to clip the original video file."),

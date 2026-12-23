@@ -249,7 +249,9 @@ Notes:
   Never pass the live jar to a CLI. See `docs/LOQ-SESSION-SAFETY.md`.
 - **LOQ failures:** Only explicit sign-in challenges map to authentication errors.
   Use numeric or callable yt-dlp retry delays in the Python adapter.
-  Keep CDN 403, unavailable formats and removed videos distinct. See
+  Retry a media CDN 403 once at the job level after 30 seconds; keep
+  format-unavailable terminal. Keep CDN 403, unavailable formats and removed
+  videos distinct. See
   `docs/YTAGENT_SETUP.md` for the Azure CPU working-copy setting.
 - **Source resolution:** YouTube downloads prefer compatible SDR streams up to 2160p, then 1440p, 1080p and 720p. Existing `YTAGENT_MAX_HEIGHT` and format overrides still apply. See [source settings](docs/YTAGENT_SETUP.md).
 - **Zoom quality:** Keep pretrim at high quality. Normalization verifies packet timing before copying compatible H.264 video. Enlarged single portraits receive bounded luminance enhancement before captioning.
