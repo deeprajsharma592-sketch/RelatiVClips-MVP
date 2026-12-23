@@ -4,6 +4,8 @@
 .gitignore
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
 .venv
 .venv_*
