@@ -163,6 +163,8 @@ def test_v3_prompt_and_dynamic_system_prompt_for_counts_1_to_4(clip_count):
     assert extract_clip_count_targets(prompt) == (clip_count, 2)
     sys_prompt = select_system_prompt(prompt)
     assert sys_prompt.startswith(WORLD_CLASS_CLIPPER_SYSTEM_PROMPT)
+    assert f"N = {clip_count}." in sys_prompt
+    assert f"Select exactly {clip_count} distinct" in sys_prompt
     assert f"Primary stories requested: {clip_count}" in sys_prompt
     assert "Qualified alternates requested: up to 2" in sys_prompt
     assert f"mark at most {clip_count} picks as `role=\"primary\"`" in sys_prompt
@@ -310,16 +312,17 @@ def test_scout_candidates_propagates_count_1_to_4_and_dynamic_system_prompt(monk
         {"start": float(i * 10), "end": float(i * 10 + 10), "text": f"Segment {i} with story content."}
         for i in range(6)
     ]
-    scout_candidates(segs, requested_count=4, alternate_count=2, video_meta={"title": "Demo", "duration_s": 60})
+    scout_candidates(segs, requested_count=4, alternate_count=2, max_duration=58.75, video_meta={"title": "Demo", "duration_s": 60})
     payload = recording_httpx.requests[-1]["json"]
     sys_msg = payload["messages"][0]["content"]
     user_msg = payload["messages"][1]["content"]
     assert "SCOUT TARGET CONTRACT" in sys_msg
-    assert "up to 4 distinct primary" in sys_msg
+    assert "exactly 4 distinct primary" in sys_msg
     assert "up to 2 qualified alternate" in sys_msg
     assert '"requested_clips": 4' in user_msg
     assert '"alternate_clips": 2' in user_msg
     assert "Find up to 24 genuinely strong" in user_msg
+    assert "to 58.75 seconds" in user_msg
 
 
 def test_youtube_moment_pipeline_propagates_count_4_to_actual_haiku_http_payload(monkeypatch, tmp_path, recording_httpx):
@@ -505,7 +508,7 @@ def test_recover_omitted_candidates_supports_count_4_and_alternates():
     )
     assert len(calls) == 1
     assert "indices [3, 4, 5, 6]" in calls[0]
-    assert "Return at most 2 additional distinct complete primary stories" in calls[0]
+    assert "Return exactly 2 additional distinct complete primary stories" in calls[0]
     assert "up to 2 qualified alternate(s)" in calls[0]
     assert [p["moment_index"] for p in recovered] == [1, 2, 3, 4, 5]
     assert recovered[-1]["role"] == "alternate" and recovered[-1]["chosen"] is False

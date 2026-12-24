@@ -234,6 +234,9 @@ Notes:
 - **Live Clip Settings:** Keep the dashboard and worker phase locks aligned. The API
   reads and patches owned jobs at `/api/v1/tasks/{task_id}/options`. Deploy the API
   and both worker pools together before the dashboard. See [stage cutoffs](docs/ONE-PIPELINE.md#live-clip-settings).
+- **Story selection:** The requested count N (1–4) is the primary target. Keep alternates separate.
+  Use unused whole transcript passages for shortfalls within the source window and duration limits.
+  Preserve honest partial results if no valid passage remains. See `docs/ONE-PIPELINE.md`.
 - **YouTube range limits:** For exact timestamps, check end minus start before
   reserving credits and again during processing. Keep absolute timestamps for
   clip selection. The Whisper fallback trims audio before transcription and restores

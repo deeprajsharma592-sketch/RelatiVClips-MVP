@@ -421,12 +421,13 @@ def select_youtube(monkeypatch):
 
     monkeypatch.setattr(social_copy, "ensure_clips_social_copy", capture)
 
-    def select(picks, count=2, window=(0, 95)):
+    def select(picks, count=2, window=(0, 95), extra_units=()):
+        units.extend(extra_units)
         monkeypatch.setattr(staged_selection, "director_generate",
                             lambda *a, **kw: (json.dumps({"picks": picks}), "fixture"))
         with pytest.raises(StopBeforeDownload):
             youtube_router._run_moment_pipeline(
-                "https://example.invalid", "fixture", [], [], "", {}, 95, lambda *a, **kw: None,
+                "https://example.invalid", "fixture", [], [], "", {}, units[-1].end, lambda *a, **kw: None,
                 {"transcript": {"segments": [dict(start=u.start, end=u.end, text=u.text) for u in units]}},
                 target_clip_count=count, creative_options={"source_window": window},
             )
@@ -478,3 +479,32 @@ def test_usable_reserve_cannot_displace_chosen_story_or_expose_reason(select_you
     picks[1].update(start=0, end=35, score=85)
     only, = select_youtube(picks)
     assert only["score"] == 74 and not only["best_effort"]
+
+
+def test_two_director_picks_recover_four_from_unused_source(select_youtube):
+    from backend.segmentation.units import NarrativeUnit
+
+    picks = [dict(moment_index=i, chosen=True, score=80) for i in (1, 2)]
+    extra = [
+        NarrativeUnit(4, 100, 110, "A local club needed a new place to train."),
+        NarrativeUnit(5, 110, 135, "Volunteers built a track and opened it to everyone."),
+        NarrativeUnit(6, 140, 175, "A student raised enough money for a wheelchair race and won the first medal for her school."),
+        NarrativeUnit(7, 180, 215, "A team from the next town finished first after switching to a new coach last winter."),
+    ]
+    clips = select_youtube(picks, count=4, window=(0, 215), extra_units=extra)
+    assert [(c["start"], c["end"]) for c in clips] == [(0, 35), (50, 95), (100, 135), (140, 175)]
+    assert all(c["best_effort"] and not c["verified"] for c in clips[2:])
+
+
+def test_transcript_recovery_respects_rights_window_and_incomplete_speech():
+    from backend.segmentation.recovery import unused_transcript_stories
+    from backend.segmentation.units import NarrativeUnit
+
+    text = "The club finally paid off all its debts after winning the national title for the first time."
+    units = [NarrativeUnit(0, 0, 20, text), NarrativeUnit(1, 25, 68, text),
+             NarrativeUnit(2, 70, 90, text[:-1] + " because"),
+             NarrativeUnit(3, 100, 135, text), NarrativeUnit(4, 140, 175, text)]
+    found = unused_transcript_stories(
+        units, [], missing=4, window=(10, 180), duration=180, max_duration=36,
+    )
+    assert [(p["start"], p["end"]) for p in found] == [(100, 135)]

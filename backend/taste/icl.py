@@ -645,12 +645,21 @@ def _format_candidate_v3(candidate: Any, index: int, video_duration_s: float) ->
     return "\n".join(lines)
 
 
+def story_duration_rule(max_duration=None):
+    from ..utils.config import CLIP_DURATION_HARD_MIN, CLIP_DURATION_HARD_MAX
+    limit = min(max_duration or CLIP_DURATION_HARD_MAX, CLIP_DURATION_HARD_MAX)
+    return (f"Each story must last {CLIP_DURATION_HARD_MIN:g} to {limit:g} seconds. "
+            "Use whole sentences and include relevant setup or consequences when needed. "
+            "Never add silence or unrelated material to reach the minimum.")
+
+
 def build_selection_prompt_v3(
     candidates: List[Any],
     video_meta: Dict,
     max_picks: int = 3,
     *,
     alternate_picks: Optional[int] = None,
+    max_duration: Optional[float] = None,
     creator_profile: Optional[Dict] = None,
     compressed_summary: Optional[str] = None,
     hot_regions: Optional[List[Tuple[float, float, float]]] = None,
@@ -685,7 +694,7 @@ def build_selection_prompt_v3(
     )
     parts: List[str] = [
         SELECTION_PROMPT_MARKER,
-        "You are the taste editor for vertical clips. From the candidates below, pick up to",
+        "You are the taste editor for vertical clips. From the candidates below, select exactly",
         f"{target_picks} distinct, quality primary self-contained story beats{alt_summary}.",
         "You are choosing windows, not writing the edit: the EDL author handles captions and effects.",
         "",
@@ -696,11 +705,12 @@ def build_selection_prompt_v3(
         *( [f"KEY_ENTITIES: {', '.join(source_entities)}"] if source_entities else [] ),
         *( [f"VIDEO_DESCRIPTION: {video_desc}"] if video_desc else [] ),
         f"DURATION_SECONDS: {duration:.2f}",
+        story_duration_rule(max_duration),
         f"MAX_CLIPS: {target_picks}",
         f"ALTERNATE_CLIPS: {alt_picks}",
         (
             f"You are the final story director. Rate EVERY candidate from 0-100 on viral potential, "
-            f"then mark up to MAX_CLIPS ({target_picks}) distinct usable primary stories as "
+            f"then mark exactly MAX_CLIPS ({target_picks}) distinct usable primary stories as "
             f"role=\"primary\" (chosen=true)"
             + (
                 f", and up to ALTERNATE_CLIPS ({alt_picks}) additional distinct qualified backup stories as "
@@ -712,7 +722,7 @@ def build_selection_prompt_v3(
             "and do not leave the user short of MAX_CLIPS when enough distinct, coherent moments exist."
         ),
         (
-            f"Deliver up to MAX_CLIPS ({target_picks}) distinct, non-overlapping primary stories"
+            f"Deliver exactly MAX_CLIPS ({target_picks}) distinct, non-overlapping primary stories"
             + (f" plus up to ALTERNATE_CLIPS ({alt_picks}) qualified alternates" if alt_picks > 0 else "")
             + " whenever enough coherent moments exist in CANDIDATES; only return fewer if the source "
             "genuinely lacks enough distinct quality footage (for example, a very short or repetitive video). "
@@ -760,7 +770,7 @@ def build_selection_prompt_v3(
             "  {\"moment_index\": <int, 1-based from CANDIDATES>,",
             "   \"score\": <int 0-100, fair viral rating for THIS window: 60-69 usable, 70-84 solid/strong, 85-95 standout>,",
             "   \"role\": \"<primary|alternate|reject>\",",
-            "   \"chosen\": <true for up to MAX_CLIPS primary stories, false for alternates and rejected candidates>,",
+            "   \"chosen\": <true for the MAX_CLIPS primary stories, false for alternates and rejected candidates>,",
             "   \"start\": <float, a word-boundary time from that candidate>,",
             "   \"end\": <float, a word-boundary time from that candidate>,",
             "   \"hook_quote\": \"<exact words from the transcript, first 1.5 s>\",",
@@ -791,7 +801,7 @@ def build_selection_prompt_v3(
             "- Pick only from CANDIDATES; never invent a window.",
             "- Quotes must be exact transcript words. If you cannot quote the hook, the pick is weak.",
             (
-                f"- Deliver up to MAX_CLIPS ({target_picks}) distinct non-overlapping primary stories"
+                f"- Deliver exactly MAX_CLIPS ({target_picks}) distinct non-overlapping primary stories"
                 + (f" and up to {alt_picks} qualified alternates" if alt_picks > 0 else "")
                 + " whenever CANDIDATES contains enough usable moments; only mark fewer when the video genuinely has fewer distinct usable moments."
             ),
@@ -947,12 +957,21 @@ def build_director_system_prompt(
     primary = clamp_clip_count(target_clips)
     alternates = clamp_alternate_count(alternate_clips, default=0)
 
+    base += (
+        f"\nN = {primary}. The user requested N clips. The final director must select exactly N distinct primary stories "
+        "for processing across the source. Count only primaries. In RECOVERY, count existing "
+        "primaries toward N and return only missing picks. Before returning JSON, count them "
+        "again. If short, revisit unused material for complete explanations, examples, reactions "
+        "or quieter conclusions. Promote qualified alternates first. Preserve source timestamps "
+        "and honest scores. Leave a slot empty only if no distinct valid story remains."
+    )
+
     if mode == "scout":
         cap = candidate_cap or director_candidate_cap(primary, alternates)
         lines = [
             "",
             "SCOUT TARGET CONTRACT (for this request):",
-            f"- Downstream director targets: up to {primary} distinct primary story/stories and up to {alternates} qualified alternate(s).",
+            f"- Downstream director targets: exactly {primary} distinct primary story/stories and up to {alternates} qualified alternate(s).",
             f"- Surface up to {cap} distinct, non-overlapping candidate stories with strong hooks and complete payoffs across the source.",
             "- Never pad with weak, incomplete, or overlapping spans. Fewer genuinely strong candidates always beat padded filler.",
         ]
@@ -962,7 +981,7 @@ def build_director_system_prompt(
         lines = [
             "",
             "TARGET CLIP CONTRACT (for this request):",
-            f"- Primary clips requested: {primary} (cap 1..4). Return up to {primary} distinct, non-overlapping quality stories in `clips` (`role=\"primary\"`).",
+            f"- Primary clips requested: {primary} (cap 1..4). Return exactly {primary} distinct, non-overlapping quality stories in `clips` (`role=\"primary\"`).",
         ]
         if alternates > 0:
             lines.append(
@@ -977,7 +996,7 @@ def build_director_system_prompt(
         "",
         "TARGET SELECTION CONTRACT (for this request):",
         (
-            f"- Primary stories requested: {primary} (cap 1..4). Select up to {primary} distinct, non-overlapping, "
+            f"- Primary stories requested: {primary} (cap 1..4). Select exactly {primary} distinct, non-overlapping, "
             "quality primary stories (`role=\"primary\"`, `chosen=true`) covering different beats of the source."
         ),
     ]

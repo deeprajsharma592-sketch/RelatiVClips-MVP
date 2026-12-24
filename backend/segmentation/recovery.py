@@ -269,3 +269,50 @@ def recover_story_boundaries(picks, units, *, window=None, duration=0, max_durat
                 recovered.append(checked)
                 break
     return dedup_and_rank_candidates(recovered, merge_adjacent=False)
+
+
+def unused_transcript_stories(units, occupied, *, missing, window, duration, max_duration, skip_phrases=()):
+    """Find whole, contiguous thoughts outside selected and rejected ranges without another model call."""
+    lower, upper = window or (0, duration or float("inf"))
+    upper = min(upper, duration) if duration else upper
+    limit = min(CLIP_DURATION_HARD_MAX, max_duration or CLIP_DURATION_HARD_MAX)
+    found = []
+    seen = {" ".join(str(p.get("snippet") or p.get("snapped_text") or "").lower().split())
+            for p in occupied}
+    # Earliest complete ending leaves the most unused footage for later slots.
+    start_index = 0
+    for end_index, unit in enumerate(units):
+        if len(found) >= missing:
+            break
+        if (unit.start < lower or unit.end > upper or unit.end <= unit.start
+                or not unit.text.strip()
+                or any(unit.start < p["end"] and unit.end > p["start"] for p in occupied)
+                or any(phrase in unit.text.lower() for phrase in skip_phrases)):
+            start_index = end_index + 1
+            continue
+        if end_index and unit.start - units[end_index - 1].end > 2:
+            start_index = end_index
+        while start_index <= end_index and unit.end - units[start_index].start > limit:
+            start_index += 1
+        if not unit.text.rstrip().rstrip('"”’').endswith(('.', '!', '。', '！', '।')):
+            continue
+        for first in range(start_index, end_index + 1):
+            start = round(units[first].start, 2)
+            end = round(unit.end, 2)
+            if start < lower or end > upper or (found and start < found[-1]["end"]):
+                continue
+            candidate, _ = apply_length_policy({"start": start, "end": end}, max_duration_s=limit)
+            if not candidate:
+                continue
+            text = " ".join(u.text.strip() for u in units[first:end_index + 1])
+            normalized = " ".join(text.lower().split())
+            if normalized in seen:
+                continue
+            candidate.update(snapped_text=text, best_effort=True, verified=False, chosen=False)
+            passed, checked = segmentation.run_clip_check_pass(candidate, units)
+            if passed:
+                found.append(checked)
+                seen.add(normalized)
+                start_index = end_index + 1
+                break
+    return found

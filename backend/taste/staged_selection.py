@@ -15,7 +15,7 @@ from ..pipeline.clip_count import (
     clamp_clip_count,
     director_candidate_cap,
 )
-from .icl import SCOUT_PROMPT_MARKER, ensure_prompt_clip_targets
+from .icl import SCOUT_PROMPT_MARKER, ensure_prompt_clip_targets, story_duration_rule
 
 
 def scout_generate(prompt: str) -> str:
@@ -72,6 +72,7 @@ def scout_candidates(
     audio_cues=(),
     *,
     requested_count=2,
+    max_duration=None,
     alternate_count: Optional[int] = None,
     video_meta=None,
     creator_profile=None,
@@ -107,9 +108,10 @@ def scout_candidates(
 
         prompt = "\n".join([
             SCOUT_PROMPT_MARKER,
+            story_duration_rule(max_duration),
             (
                 f"Find up to {scout_cap} genuinely strong, distinct candidate stories in this window "
-                f"so the final director can select up to {target_count} quality primary stories "
+                f"so the final director can select exactly {target_count} quality primary stories "
                 f"and up to {alt_count} qualified alternates."
             ),
             "These are candidates for a final director, not quota-filling winners. Reject weak or incomplete material and never pad.",
@@ -217,7 +219,7 @@ def recover_omitted_candidates(
         + (f" and {len(alternates)} alternates" if alternates else "")
         + ". Assess only candidate indices "
         + str(missing)
-        + ". Return at most "
+        + ". Return exactly "
         + str(need_primaries)
         + " additional distinct complete primary stories (role=\"primary\", chosen=true)"
         + alt_clause

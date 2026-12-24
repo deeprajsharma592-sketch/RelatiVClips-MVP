@@ -2,6 +2,7 @@
 YouTube Surgical Funnel Router
 Handles processing of YouTube URLs through the surgical funnel pipeline.
 """
+import logging
 import sys
 import os
 import subprocess
@@ -1068,10 +1069,12 @@ def _run_moment_pipeline(
     if (not engine_config.env_bool("RENDER_BACKFILL_ENABLED", True)
             or not max_backfills_per_slot or backfill_timeout <= 0):
         backfill_reserves = 0
+    from ..pipeline.copyright_check import BUDGET
+    budget = BUDGET if (creative_options or {}).get("copyright_check") is True else None
     with timed("selection"), timed("scout"):
         scouts = scout_candidates(
             all_orig_segs, raw_signals.get("audio_energy") or [],
-            requested_count=target_clip_count, alternate_count=backfill_reserves,
+            requested_count=target_clip_count, alternate_count=backfill_reserves, max_duration=budget,
             video_meta=video_meta,
             compressed_summary=compressed_summary,
             report=lambda message: _bridge("taste", message),
@@ -1079,7 +1082,7 @@ def _run_moment_pipeline(
     if scouts:
         moment_dicts = [{**c, "index": i + 1, "hook_score": c.get("score", .4),
                         "reason": c.get("snippet", ""), "signal_type": "narrative"}
-                       for i, c in enumerate(scouts)]
+                       for i, c in enumerate(scouts)] + moment_dicts
     _bridge("taste", f"Scout covered {len(all_orig_segs)} segments; {len(scouts)} story candidates")
 
     # 2d. Deterministic pre-filter, then the V3 selection prompt.
@@ -1171,13 +1174,11 @@ def _run_moment_pipeline(
         video_meta,
         max_picks=target_clip_count, alternate_picks=backfill_reserves,
         compressed_summary=compressed_summary,
-        hot_regions=hot_regions,
+        hot_regions=hot_regions, max_duration=budget,
     )
 
     picks = []
     ordered_picks = []
-    from ..pipeline.copyright_check import BUDGET
-    budget = BUDGET if (creative_options or {}).get("copyright_check") is True else None
     provider_used = None
     _bridge("taste", "Calling LLM with narrative micro-story prompt...", step=4, sub_progress=0.85)
 
@@ -1305,20 +1306,31 @@ def _run_moment_pipeline(
                         window=active_window, duration=dur_s, max_duration=budget,
                         report=lambda msg: _bridge("taste", msg),
                     )
-            if not picks and filtered_candidates:
-                # The director can reject every candidate for a valid transcript
-                # (short, non-English or gameplay sources). A zero-clip failure is
-                # worse than one deterministic span that still passes the local
-                # boundary/length checks; mark it best_effort and never use this
-                # path to fill extra slots when a chosen story already exists.
-                from ..segmentation.recovery import transcript_reserves
-                picks = select_checked_stories(
-                    transcript_reserves(filtered_candidates), narrative_units,
-                    target=1, window=active_window, duration=dur_s,
-                    max_duration=budget, report=lambda msg: _bridge("taste", msg),
-                )
-                if picks:
-                    _bridge("taste", "Director rejected every candidate; kept one deterministic best-effort span")
+        # The shortlist can be exhausted even when the transcript has unused stories.
+        if len(picks) < target_clip_count and narrative_units:
+            from ..segmentation.recovery import unused_transcript_stories
+            # A shortlisted window can be too long or too short. Its unused
+            # sentences remain eligible unless the director rejected that beat.
+            rejected = [p for p in ordered_picks if p.get("chosen") is False
+                        and p.get("role") != "alternate" and "start" in p and "end" in p]
+            rejected_indices = {int(p.get("moment_index") or 0) for p in rejected}
+            rejected.extend(c for i, c in enumerate(filtered_candidates, 1) if i in rejected_indices)
+            extra = unused_transcript_stories(
+                narrative_units, rejected + picks,
+                missing=target_clip_count - len(picks), window=active_window,
+                duration=dur_s, max_duration=budget, skip_phrases=INTRO_FILLER_PHRASES,
+            )
+            picks.extend(extra)
+            _bridge("taste", f"Recovered {len(extra)} unused transcript stories, "
+                             f"{len(picks)} of {target_clip_count} requested")
+        if not picks and filtered_candidates and ordered_picks:
+            # Last resort for a total miss. Never reuse a weak reject to pad a partial set.
+            from ..segmentation.recovery import transcript_reserves
+            picks = select_checked_stories(
+                transcript_reserves(filtered_candidates), narrative_units,
+                target=1, window=active_window, duration=dur_s,
+                max_duration=budget, report=lambda msg: _bridge("taste", msg),
+            )
     except Exception as e:
         _bridge("taste", f"Story selection failed: {type(e).__name__}; no automatic paid retry",
                 step=4, sub_progress=0.95)
@@ -1595,6 +1607,12 @@ def _run_moment_pipeline(
             continue
         candidate.pop("backfill_reserve", None)
         final_clips.append(candidate)
+    logging.getLogger(__name__).info(
+        "task=%s story selection requested=%d scouts=%d shortlisted=%d assessed=%d "
+        "selected=%d best_effort=%d reserves=%d",
+        task_id, target_clip_count, len(scouts), len(filtered_candidates), len(ordered_picks),
+        len(final_clips), sum(bool(c.get("best_effort")) for c in final_clips), len(reserve_clips),
+    )
     for missing in range(len(final_clips), target_clip_count):
         clip_diagnostics.record(missing, "selection", "NO_COMPLETE_STORIES")
     if not final_clips:

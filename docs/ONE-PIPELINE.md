@@ -272,3 +272,12 @@ and best-effort counts. Complete picks recovered from a partial reply still
 follow normal selection. If no span qualifies, the job stops before rendering
 with `NO_COMPLETE_STORIES`. For `STORY_SELECTION_FAILED`, inspect the selection
 and validation logs before rotating credentials.
+
+## Requested clip count
+
+The YouTube director targets exactly N primary stories (1–4). Alternates only replace
+missing or failed slots. The scout and original signal candidates share a shortlist.
+If selection falls short, the worker checks unused transcript passages locally,
+without another model call. It keeps complete endings within the selected range
+and duration budget and marks recovered clips as best effort. If the source runs
+out of usable material, keep the actual saved count and missing-slot diagnostics.
