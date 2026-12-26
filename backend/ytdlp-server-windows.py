@@ -11,6 +11,7 @@ X-RelatiV-Proxy-Token (RESIDENTIAL_DOWNLOAD_TOKEN). Bind to 127.0.0.1 only.
 Fetch verified yt-agent sources and slice requested ranges locally.
 """
 
+import asyncio
 import urllib.error
 import math
 import os
@@ -27,7 +28,7 @@ from typing import Optional
 from urllib.parse import parse_qs, urlsplit
 
 import uvicorn
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -48,8 +49,18 @@ FFMPEG_CMD = os.environ.get("FFMPEG_CMD", "ffmpeg")
 DOWNLOAD_TIMEOUT = max(1, min(900, int(os.getenv("RESIDENTIAL_DOWNLOAD_TIMEOUT", "240"))))
 DOWNLOAD_SLOTS = threading.BoundedSemaphore(max(1, min(8, int(os.getenv("RESIDENTIAL_MAX_DOWNLOADS", "3")))))
 
-from backend.utils.ytagent_downloader import cookie_jar_status
+from backend.utils.ytagent_downloader import (
+    ClientDisconnectedError,
+    YTAGENT_TIMEOUT_SECONDS,
+    cookie_jar_status,
+    run_cancellable_subprocess,
+    run_source_worker,
+)
 from backend.utils.residential_downloader import VideoUnavailable, YouTubeMediaUnavailable
+
+_ORIG_GET_CACHED_SOURCE = None
+_ORIG_DOWNLOAD_FULL = None
+_ORIG_DOWNLOAD_WINDOW = None
 
 try:
     import ytagent
@@ -63,6 +74,9 @@ try:
     from backend.utils.ytagent_downloader import YTAGENT_ENABLED
     _YTAGENT_AVAILABLE = YTAGENT_ENABLED
     _YTAGENT_IMPORT_ERROR = ""
+    _ORIG_GET_CACHED_SOURCE = get_cached_source
+    _ORIG_DOWNLOAD_FULL = download_high_quality_source
+    _ORIG_DOWNLOAD_WINDOW = download_window_source
 except Exception as exc:  # optional on non-homelab installs
     _YTAGENT_AVAILABLE = False
     _YTAGENT_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
@@ -127,11 +141,19 @@ def _ytagent_source(
     end: Optional[float] = None,
     format_spec: Optional[str] = None,
     allow_window: bool = False,
+    *,
+    cancel_event: Optional[threading.Event] = None,
 ) -> tuple[Path, Optional[float]]:
     """Return (media, media_start). media_start is set only for window fetches."""
     if not _YTAGENT_AVAILABLE:
         raise RuntimeError("yt-agent unavailable")
-    cached = get_cached_source(url)
+    if cancel_event is not None and cancel_event.is_set():
+        raise ClientDisconnectedError("Client disconnected")
+    cached = (
+        get_cached_source(url, cancel_event=cancel_event)
+        if get_cached_source is _ORIG_GET_CACHED_SOURCE
+        else get_cached_source(url)
+    )
     if cached:
         return cached, None
     if allow_window and start is not None and end is not None:
@@ -147,10 +169,24 @@ def _ytagent_source(
             )
             allow_window = False
     if allow_window and start is not None and end is not None:
+        window_timeout = max(0.1, float(os.getenv("RESIDENTIAL_WINDOW_TIMEOUT_SECONDS", "120")))
         try:
-            window = download_window_source(url, start, end, format_spec=format_spec)
+            if cancel_event is not None and download_window_source is _ORIG_DOWNLOAD_WINDOW:
+                window = run_source_worker(
+                    "window",
+                    url,
+                    start=start,
+                    end=end,
+                    format_spec=format_spec,
+                    timeout=window_timeout,
+                    cancel_event=cancel_event,
+                )
+            else:
+                window = download_window_source(url, start, end, format_spec=format_spec)
             return Path(window["path"]), float(window.get("media_start") or start)
         except Exception as exc:
+            if isinstance(exc, ClientDisconnectedError) or (cancel_event is not None and cancel_event.is_set()):
+                raise
             # A removed or private video will not become downloadable through
             # the full-source path; keep the permanent classification instead
             # of paying for another fetch attempt.
@@ -160,10 +196,23 @@ def _ytagent_source(
             # client does not mean the full source is gated, so try the normal
             # path; if that also needs sign-in it still surfaces as 422.
             print(f"[ytagent] window fetch fell back to full source ({type(exc).__name__})", flush=True)
-    return Path(download_high_quality_source(url)["path"]), None
+    if cancel_event is not None and download_high_quality_source is _ORIG_DOWNLOAD_FULL:
+        full_timeout = max(1.0, float(os.getenv("YTAGENT_TIMEOUT_SECONDS", str(max(DOWNLOAD_TIMEOUT, YTAGENT_TIMEOUT_SECONDS)))))
+        result = run_source_worker("full", url, timeout=full_timeout, cancel_event=cancel_event)
+    else:
+        result = download_high_quality_source(url)
+    return Path(result["path"]), None
 
 
-def _slice_video(source: Path, output_path: Path, start: Optional[float], end: Optional[float], *, cpu_segment=False) -> Path:
+def _slice_video(
+    source: Path,
+    output_path: Path,
+    start: Optional[float],
+    end: Optional[float],
+    *,
+    cpu_segment: bool = False,
+    cancel_event: Optional[threading.Event] = None,
+) -> Path:
     cmd = [FFMPEG_CMD, "-y", "-hide_banner", "-loglevel", "error"]
     from backend.services.loq_segments import fractional_seek_options
     before_input, after_input = fractional_seek_options(source, start)
@@ -181,7 +230,7 @@ def _slice_video(source: Path, output_path: Path, start: Optional[float], end: O
         str(output_path),
     ])
     from backend.utils.ytagent_downloader import run_video_slice
-    result = run_video_slice(cmd, text=True, timeout=DOWNLOAD_TIMEOUT)
+    result = run_video_slice(cmd, text=True, timeout=DOWNLOAD_TIMEOUT, cancel_event=cancel_event)
     if result.returncode != 0 or not output_path.exists() or output_path.stat().st_size <= 1024:
         output_path.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg could not slice source: {result.stderr[-300:]}")
@@ -197,12 +246,15 @@ def _stored_file(
     *,
     allow_window: bool = False,
     cpu_segment: bool = False,
+    cancel_event: Optional[threading.Event] = None,
 ) -> tuple[Path, Optional[BackgroundTask]]:
     """Return a servable file and the cleanup to run after the response."""
     section = start is not None or end is not None
     audio_only = format_spec == "bestaudio[ext=m4a]/bestaudio/best"
     began = time.monotonic()
-    source, media_start = _ytagent_source(url, start, end, format_spec, allow_window=allow_window)
+    source, media_start = _ytagent_source(
+        url, start, end, format_spec, allow_window=allow_window, cancel_event=cancel_event,
+    )
     timings["source"] = round((time.monotonic() - began) * 1000)
     timings["media_start"] = media_start
     if not section and not audio_only:
@@ -224,9 +276,18 @@ def _stored_file(
             if rel_end is not None:
                 command.extend(["-t", str(rel_end - rel_start)])
             command.extend(["-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "aac", "-b:a", "96k", str(path)])
-            subprocess.run(command, capture_output=True, check=True, timeout=DOWNLOAD_TIMEOUT)
+            proc = run_cancellable_subprocess(
+                command, timeout=DOWNLOAD_TIMEOUT, text=True, cancel_event=cancel_event,
+            )
+            if proc is not None and proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, command, proc.stdout, proc.stderr)
         else:
-            path = _slice_video(source, out_path, rel_start, rel_end, cpu_segment=cpu_segment)
+            path = _slice_video(
+                source, out_path, rel_start, rel_end,
+                cpu_segment=cpu_segment, cancel_event=cancel_event,
+            )
+        if cancel_event is not None and cancel_event.is_set():
+            raise ClientDisconnectedError("Client disconnected")
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("Empty yt-agent media slice")
         timings["slice"] = round((time.monotonic() - began) * 1000)
@@ -266,8 +327,58 @@ def preview(video_id: str = Query(..., pattern=r"^[A-Za-z0-9_-]{11}$")):
     return data
 
 
+async def _run_cancellable_media(
+    request: Request,
+    url: str,
+    start: Optional[float],
+    end: Optional[float],
+    format_spec: Optional[str],
+    name: str,
+    *,
+    allow_window: bool = False,
+    cpu_segment: bool = False,
+) -> FileResponse:
+    cancel_event = threading.Event()
+    done = asyncio.Event()
+
+    async def _watch_disconnect() -> None:
+        try:
+            while not done.is_set():
+                if await request.is_disconnected():
+                    cancel_event.set()
+                    return
+                await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            return
+
+    watcher = asyncio.create_task(_watch_disconnect())
+    try:
+        return await asyncio.to_thread(
+            _serve_media,
+            url,
+            start,
+            end,
+            format_spec,
+            name,
+            allow_window=allow_window,
+            cpu_segment=cpu_segment,
+            cancel_event=cancel_event,
+        )
+    except asyncio.CancelledError:
+        cancel_event.set()
+        raise
+    finally:
+        done.set()
+        watcher.cancel()
+        try:
+            await watcher
+        except asyncio.CancelledError:
+            pass
+
+
 @app.get("/download", dependencies=[Depends(require_proxy_token)])
-def download_video_endpoint(
+async def download_video_endpoint(
+    request: Request,
     url: str = Query(...),
     start: Optional[float] = Query(default=None),
     end: Optional[float] = Query(default=None),
@@ -275,23 +386,30 @@ def download_video_endpoint(
     window: int = Query(default=0),
     cpu_segment: int = Query(default=0),
 ):
-    return _serve_media(url, start, end, format_spec, "video", allow_window=window == 1, cpu_segment=cpu_segment == 1)
+    return await _run_cancellable_media(
+        request, url, start, end, format_spec, "video",
+        allow_window=window == 1, cpu_segment=cpu_segment == 1,
+    )
 
 
 @app.post("/segment", dependencies=[Depends(require_proxy_token)])
-def download_segment_endpoint(
+async def download_segment_endpoint(
+    request: Request,
     url: str,
     start: float,
     end: float,
     format_spec: Optional[str] = None,
     window: int = 0,
 ):
-    return _serve_media(url, start, end, format_spec, "segment", allow_window=window == 1)
+    return await _run_cancellable_media(
+        request, url, start, end, format_spec, "segment", allow_window=window == 1,
+    )
 
 
 def _serve_media(
     url: str, start: Optional[float], end: Optional[float], format_spec: Optional[str], name: str,
     *, allow_window: bool = False, cpu_segment: bool = False,
+    cancel_event: Optional[threading.Event] = None,
 ) -> FileResponse:
     url = _youtube_url(url)
     if any(value is not None and (not math.isfinite(value) or value < 0) for value in (start, end)):
@@ -305,15 +423,25 @@ def _serve_media(
     try:
         started = time.monotonic()
         timings = {}
-        path, cleanup = _stored_file(url, start, end, format_spec, timings, allow_window=allow_window, cpu_segment=cpu_segment)
+        path, cleanup = _stored_file(
+            url, start, end, format_spec, timings,
+            allow_window=allow_window, cpu_segment=cpu_segment, cancel_event=cancel_event,
+        )
         if PORT == 8766 and cleanup and path.name == "media.mp4":
             from backend.services.loq_segments import remember
             remember(path)
         prepared_ms = round((time.monotonic() - started) * 1000)
+    except ClientDisconnectedError as exc:
+        print(f"[ytagent] video={url.split('v=')[-1]} range={start}-{end} cancelled=client_disconnected", flush=True)
+        raise HTTPException(499, "Client disconnected") from exc
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(504, "Residential download timed out") from exc
     except Exception as exc:
-        print(f"[ytagent] video={url.split('v=')[-1]} range={start}-{end} error={type(exc).__name__}", flush=True)
+        print(
+            f"[ytagent] video={url.split('v=')[-1]} range={start}-{end} "
+            f"error={type(exc).__name__} detail={str(exc)[:180]!r}",
+            flush=True,
+        )
         if str(exc).startswith("YOUTUBE_AUTH_EXPIRED:"):
             raise HTTPException(422, "YouTube requested sign-in",
                                 headers={"X-RelatiV-Error": "youtube_sign_in"}) from exc

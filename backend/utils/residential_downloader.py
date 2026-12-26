@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -25,7 +26,16 @@ def _window_fetch_enabled() -> bool:
     """Window-only source fetch is opt-in; the LOQ server also enforces it."""
     return WINDOW_FETCH_ENABLED
 _MAX_ATTEMPTS = 3
+_MAX_BUSY_ATTEMPTS = 24
 _TRANSIENT_STATUSES = {408, 429, 502, 503, 504}
+
+
+class ResidentialDownloadError(RuntimeError):
+    """LOQ bridge transport failure carrying an optional HTTP status."""
+
+    def __init__(self, message: str, *, status_code: Optional[int] = None):
+        self.status_code = status_code
+        super().__init__(message)
 
 
 class YouTubeSignInRequired(RuntimeError):
@@ -114,11 +124,22 @@ def _missing_server_token(response, deadline: float) -> bool:
     return False
 
 
-def _open_download(params: dict, timeout: int, deadline: float):
+def _open_download(
+    params: dict,
+    timeout: int,
+    deadline: float,
+    *,
+    cancel_event: Optional[threading.Event] = None,
+):
     import requests
 
     remaining = timeout
-    for attempt in range(_MAX_ATTEMPTS):
+    attempt = 0
+    busy_attempts = 0
+    error_attempts = 0
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ResidentialDownloadError("LOQ download cancelled")
         response = requests.get(
             f"{BASE_URL}/download", params=params, headers=_headers(), stream=True,
             timeout=(min(5, remaining), remaining), allow_redirects=False,
@@ -134,17 +155,37 @@ def _open_download(params: dict, timeout: int, deadline: float):
                 raise YouTubeSignInRequired()
             if status == 422 and response.headers.get("X-RelatiV-Error") == "video_unavailable":
                 raise VideoUnavailable()
-            if status not in _TRANSIENT_STATUSES or attempt == _MAX_ATTEMPTS - 1:
-                raise RuntimeError(f"LOQ download failed: HTTP {status}")
+            if status not in _TRANSIENT_STATUSES:
+                raise ResidentialDownloadError(f"LOQ download failed: HTTP {status}", status_code=status)
             if status == 503 and _missing_server_token(response, deadline):
-                raise RuntimeError("LOQ download failed: HTTP 503")
-            delay = _retry_delay(response.headers.get("Retry-After", ""), attempt)
+                raise ResidentialDownloadError("LOQ download failed: HTTP 503", status_code=503)
+            if status == 429:
+                busy_attempts += 1
+                if busy_attempts >= _MAX_BUSY_ATTEMPTS:
+                    raise ResidentialDownloadError("LOQ download failed: HTTP 429", status_code=429)
+            else:
+                error_attempts += 1
+                if error_attempts >= _MAX_ATTEMPTS or (busy_attempts > 0 and error_attempts >= _MAX_ATTEMPTS - 1):
+                    raise ResidentialDownloadError(f"LOQ download failed: HTTP {status}", status_code=status)
+            retry_after = response.headers.get("Retry-After", "")
+            delay = _retry_delay(retry_after, attempt)
+            if status == 429 and not retry_after.strip():
+                delay = min(10.0, delay)
+            elif status != 429 and not retry_after.strip() and attempt >= _MAX_ATTEMPTS:
+                delay = min(10.0, delay)
         if delay >= deadline - time.monotonic():
-            raise RuntimeError(f"LOQ download failed: HTTP {status}")
-        time.sleep(delay)
+            raise ResidentialDownloadError(f"LOQ download failed: HTTP {status}", status_code=status)
+        if cancel_event is not None and getattr(time.sleep, "__module__", "") == "time":
+            if cancel_event.wait(delay):
+                raise ResidentialDownloadError("LOQ download cancelled")
+        else:
+            time.sleep(delay)
+        if cancel_event is not None and cancel_event.is_set():
+            raise ResidentialDownloadError("LOQ download cancelled")
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise RuntimeError(f"LOQ download timed out ({timeout}s)")
+            raise ResidentialDownloadError(f"LOQ download timed out ({timeout}s)")
+        attempt += 1
 
 
 def download_video(
@@ -154,6 +195,7 @@ def download_video(
     end: Optional[float] = None,
     format_spec: Optional[str] = None,
     meta: Optional[dict] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> str:
     """Retry temporary LOQ statuses within one deadline and publish only complete media."""
     if not is_configured():
@@ -177,7 +219,7 @@ def download_video(
         from ..services.pipeline_metrics import timed, record_ms
         kind = "audio" if format_spec == AUDIO_FORMAT else "video"
         with timed(kind + "_bridge_wait"):
-            stream = _open_download(params, timeout, deadline)
+            stream = _open_download(params, timeout, deadline, cancel_event=cancel_event)
         with stream as response, timed(kind + "_bridge_transfer"):
             for stage in ("Prepare", "Source", "Slice"):
                 value = response.headers.get(f"X-Relativ-{stage}-Ms", "")
@@ -200,6 +242,8 @@ def download_video(
                 partial = Path(directory) / "download.part"
                 with partial.open("wb") as output:
                     for chunk in response.iter_content(chunk_size=256 * 1024):
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise ResidentialDownloadError("LOQ download cancelled")
                         if time.monotonic() >= deadline:
                             raise RuntimeError(f"LOQ download timed out ({timeout}s)")
                         output.write(chunk)
@@ -220,6 +264,7 @@ def download_video(
 def download_audio(
     url: str, output_path: Path, start: Optional[float] = None, end: Optional[float] = None,
     meta: Optional[dict] = None,
+    cancel_event: Optional[threading.Event] = None,
 ) -> str:
     """Normalize LOQ media to a transcription WAV or a surgical M4A locally."""
     transcription = output_path.suffix == ".wav"
@@ -229,10 +274,13 @@ def download_audio(
     with tempfile.TemporaryDirectory(dir=output_path.parent) as directory:
         source = Path(directory) / "source.mp4"
         converted = Path(directory) / output_path.name
+        video_kwargs = {"cancel_event": cancel_event} if cancel_event is not None else {}
         if pipeline_role() == "premium" or (start is not None and end is not None):
-            download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT, meta=meta)
+            download_video(url, str(source), start=start, end=end, format_spec=AUDIO_FORMAT, meta=meta, **video_kwargs)
         else:
-            download_video(url, str(source))
+            download_video(url, str(source), **video_kwargs)
+        if cancel_event is not None and cancel_event.is_set():
+            raise ResidentialDownloadError("LOQ download cancelled")
         from ..services.pipeline_metrics import timed
         with timed("audio_normalize"):
             result = subprocess.run(

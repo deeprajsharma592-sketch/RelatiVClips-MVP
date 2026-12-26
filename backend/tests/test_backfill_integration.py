@@ -300,3 +300,227 @@ def test_partial_format_drop_promotes_checked_reserve(monkeypatch, render_batch)
     result = render_batch(render, count=3)
     assert [c["start"] for c in result["clips"]] == [60, 120, 180]
     assert result["backfill_count"] == 0
+
+
+
+def test_retryable_download_recovers_primary_slot(monkeypatch, tmp_path, render_batch):
+    from backend.pipeline import cache, surgical
+
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: None)
+    monkeypatch.setattr(cache, "save_segment_cache", lambda *a: None)
+
+    calls = {}
+
+    def download(url, candidates, task_id, **kwargs):
+        start = int(candidates[0]["start"])
+        calls[start] = calls.get(start, 0) + 1
+        if start == 10 and calls[start] == 1:
+            return [{
+                "video_path": None,
+                "source_start": start,
+                "source_end": start + 35,
+                "error_code": "RATE_LIMITED",
+                "error": "http 429 busy",
+                "retryable": True,
+            }]
+        path = tmp_path / f"seg-{start}-{calls[start]}.mp4"
+        path.write_bytes(b"mp4")
+        return [{"video_path": str(path), "source_start": start, "source_end": start + 35}]
+
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", download)
+    result = render_batch(lambda clip, clip_index, **kw: {"file_path": f"out-{clip_index}.mp4"}, count=2)
+    assert calls[10] == 2
+    assert result["backfill_count"] == 0
+    assert [c["start"] for c in result["clips"]] == [10, 60]
+
+
+def test_persistent_download_failure_records_code_and_backfills_from_recover_unused(monkeypatch, tmp_path, caplog):
+    import logging
+    from backend import segmentation, signals
+    from backend.pipeline import cache, critic, surgical
+    from backend.routers import youtube_router
+    from backend.services import clip_diagnostics, jarvis_render
+    from backend.taste import prefilter, staged_selection
+    from backend.utils import social_copy
+
+    for name, value in {
+        "PIPELINE_ROLE": "premium",
+        "PIPELINE_CLIP_PARALLELISM": "3",
+        "RENDER_BACKFILL_ENABLED": "true",
+        "RENDER_BACKFILL_RESERVES": "2",
+        "RENDER_MAX_BACKFILLS_PER_SLOT": "2",
+        "RENDER_BACKFILL_TIMEOUT_SECONDS": "30",
+        "RENDER_BATCH_TIMEOUT_SECONDS": "60",
+        "SCOUT_DOWNLOAD_AUDIO": "false",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    audio = tmp_path / "audio.m4a"
+    audio.write_bytes(b"audio")
+    picks = [
+        dict(start=s, end=s + 35, score=90 - 5 * i, chosen=True,
+             moment_index=i + 1, snippet=f"Primary story {i} setup and payoff.")
+        for i, s in enumerate((10, 60, 120))
+    ]
+    extra_unit = {
+        "start": 180.0,
+        "end": 215.0,
+        "text": "Unused strong backup story with a clear opening hook and resolution.",
+        "snapped_text": "Unused strong backup story with a clear opening hook and resolution.",
+        "word_count": 12,
+        "words": [],
+    }
+    class _Moment(dict):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.__dict__ = self
+
+    units = [
+        _Moment(start=float(p["start"]), end=float(p["end"]), text=p["snippet"], snapped_text=p["snippet"], word_count=8, words=[])
+        for p in picks
+    ] + [_Moment(**extra_unit)]
+
+    recorded = []
+    orig_record = clip_diagnostics.record
+
+    def spy_record(*args, **kwargs):
+        recorded.append(args[:3])
+        return orig_record(*args, **kwargs)
+
+    monkeypatch.setattr(clip_diagnostics, "record", spy_record)
+    monkeypatch.setattr(signals, "fetch_youtube_replay_signal", lambda url: None)
+    monkeypatch.setattr(staged_selection, "scout_candidates", lambda *a, **kw: picks)
+    monkeypatch.setattr(prefilter, "prefilter_candidates", lambda candidates, **kw: candidates)
+    monkeypatch.setattr(staged_selection, "director_generate", lambda *a, **kw: (json.dumps({"picks": picks}), "fixture"))
+    monkeypatch.setattr(segmentation, "refine_clip_candidate", lambda p, u: (p, None))
+    monkeypatch.setattr(segmentation, "run_clip_check_pass", lambda p, u: (True, p))
+    monkeypatch.setattr(social_copy, "ensure_clips_social_copy", lambda clips, **kw: clips)
+    monkeypatch.setattr(jarvis_render, "eligible", lambda clip: False)
+    monkeypatch.setattr(youtube_router.task_store, "update_task", lambda *a, **kw: None)
+    monkeypatch.setattr(youtube_router.task_store, "set_partial_clips", lambda *a: None)
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: None)
+    monkeypatch.setattr(cache, "save_segment_cache", lambda *a: None)
+    monkeypatch.setattr("backend.captioning.proofread.proofread_clip_captions", lambda clip: 0)
+    monkeypatch.setattr(critic, "run_critic_loop", lambda clip, clip_index, **kw: {"file_path": f"render-{clip_index}.mp4"})
+
+    attempts = {}
+
+    def download(url, candidates, task_id, cancel_event=None, **kwargs):
+        start = int(candidates[0]["start"])
+        attempts[start] = attempts.get(start, 0) + 1
+        if start == 10:
+            return [{
+                "video_path": None,
+                "source_start": start,
+                "source_end": start + 35,
+                "error_code": "RATE_LIMITED",
+                "error": "http 429 from LOQ",
+                "retryable": True,
+            }]
+        path = tmp_path / f"vid-{start}.mp4"
+        path.write_bytes(b"mp4")
+        return [{"video_path": str(path), "source_start": start, "source_end": start + 35}]
+
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", download)
+    transcript = {"segments": [{"start": u["start"], "end": u["end"], "text": u["text"]} for u in units]}
+    with caplog.at_level(logging.WARNING):
+        result = youtube_router._run_moment_pipeline(
+            "https://example.invalid", "a97d-repro", units, [], "", {}, 240,
+            lambda *a, **kw: None, {"transcript": transcript, "audio_path": str(audio)},
+            target_clip_count=3, explicit_clip_request=3, enable_editing=False,
+        )
+
+    assert len(result["clips"]) == 3
+    assert result["backfill_count"] == 1
+    assert any(slot == 0 and stage == "download" and reason == "RATE_LIMITED" for slot, stage, reason in recorded)
+    assert any(c["start"] >= 175 for c in result["clips"])
+    assert any("RATE_LIMITED" in rec.getMessage() for rec in caplog.records)
+
+
+def test_non_retryable_auth_expired_skips_reserve_backfill(monkeypatch, tmp_path, render_batch):
+    from backend.pipeline import cache, surgical
+    from backend.services import clip_diagnostics
+
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: None)
+    seen = []
+    diag = []
+    orig_record = clip_diagnostics.record
+    monkeypatch.setattr(
+        clip_diagnostics,
+        "record",
+        lambda *args, **kwargs: diag.append(args[:3]) or orig_record(*args, **kwargs),
+    )
+
+    def download(url, candidates, task_id, **kwargs):
+        seen.append(int(candidates[0]["start"]))
+        return [{
+            "video_path": None,
+            "source_start": candidates[0]["start"],
+            "source_end": candidates[0]["end"],
+            "error_code": "YOUTUBE_AUTH_EXPIRED",
+            "error": "sign in required",
+            "retryable": False,
+        }]
+
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", download)
+    with pytest.raises(RuntimeError, match=r"^YOUTUBE_AUTH_EXPIRED:"):
+        render_batch(lambda clip, **kw: {"file_path": "never.mp4"}, count=2)
+
+    assert sorted(seen) == [10, 60]
+    assert (0, "download", "YOUTUBE_AUTH_EXPIRED") in diag
+    assert (1, "download", "YOUTUBE_AUTH_EXPIRED") in diag
+
+
+def test_expired_retryable_backfill_download_cancels_cleanly_without_sleeping(monkeypatch, tmp_path, render_batch):
+    import time
+    from threading import Event
+    from backend.pipeline import cache, surgical
+
+    monkeypatch.setenv("RENDER_BACKFILL_TIMEOUT_SECONDS", "0.08")
+    monkeypatch.setattr(cache, "get_cached_segment", lambda *a: None)
+    monkeypatch.setattr(cache, "save_segment_cache", lambda *a: None)
+
+    backfill_started = Event()
+    backfill_cancelled = Event()
+    observed = {}
+    rendered_starts = []
+
+    def download(url, candidates, task_id, cancel_event=None, **kwargs):
+        start = int(candidates[0]["start"])
+        if start == 120:
+            observed["cancel_event"] = cancel_event
+            backfill_started.set()
+            assert cancel_event is not None
+            if cancel_event.wait(3.0):
+                backfill_cancelled.set()
+            return [{
+                "video_path": None,
+                "source_start": start,
+                "source_end": start + 35,
+                "error_code": "RATE_LIMITED",
+                "error": "busy",
+                "retryable": True,
+            }]
+        path = tmp_path / f"seg-{start}.mp4"
+        path.write_bytes(b"mp4")
+        return [{"video_path": str(path), "source_start": start, "source_end": start + 35}]
+
+    monkeypatch.setattr(surgical, "surgical_download_video_youtube", download)
+
+    def render(clip, clip_index, **kw):
+        start = int(clip["start"])
+        if start == 10:
+            return None
+        rendered_starts.append(start)
+        return {"file_path": f"{clip_index}.mp4"}
+
+    started = time.monotonic()
+    result = render_batch(render, count=2)
+    elapsed = time.monotonic() - started
+
+    assert backfill_started.is_set()
+    assert observed["cancel_event"].is_set()
+    assert backfill_cancelled.wait(1.0)
+    assert elapsed < 2.0
+    assert rendered_starts == [60]
+    assert [c["start"] for c in result["clips"]] == [60]

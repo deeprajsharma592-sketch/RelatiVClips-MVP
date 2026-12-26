@@ -11,7 +11,10 @@ import json
 from contextlib import contextmanager
 import os
 import shutil
+import signal
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -79,27 +82,69 @@ _SOURCE_DIR = CACHE_DIR / "ytagent_sources" / SOURCE_PROFILE
 _STATE_DIR = CACHE_DIR / "ytagent_state"
 _locks_guard = threading.Lock()
 _source_locks: dict[str, threading.Lock] = {}
+_window_locks: dict[str, threading.Lock] = {}
 
 
 class YtAgentError(RuntimeError):
     pass
 
 
+class ClientDisconnectedError(YtAgentError):
+    """Raised when an upstream HTTP caller drops before media preparation completes."""
+
+
 @contextmanager
-def _source_lock(video_id: str):
-    """Serialize a cold fetch across worker processes and both LOQ listeners."""
+def _locked_path(
+    lock_dir: Path,
+    lock_key: str,
+    lock_map: dict[str, threading.Lock],
+    *,
+    cancel_event: Optional[threading.Event] = None,
+):
     with _locks_guard:
-        lock = _source_locks.setdefault(video_id, threading.Lock())
-    with lock:
+        lock = lock_map.setdefault(lock_key, threading.Lock())
+    acquired = False
+    while not acquired:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ClientDisconnectedError("Client disconnected")
+        acquired = lock.acquire(timeout=0.25) if cancel_event is not None else lock.acquire()
+    try:
         if os.name != "posix":
             yield
             return
         import fcntl
-        locks = _SOURCE_DIR / ".locks"
-        locks.mkdir(parents=True, exist_ok=True)
-        with (locks / f"{video_id}.lock").open("a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            yield
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        with (lock_dir / f"{lock_key}.lock").open("a") as handle:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise ClientDisconnectedError("Client disconnected")
+                try:
+                    flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if cancel_event is not None else 0)
+                    fcntl.flock(handle, flags)
+                    break
+                except BlockingIOError:
+                    if cancel_event is not None and cancel_event.wait(0.25):
+                        raise ClientDisconnectedError("Client disconnected")
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+    finally:
+        lock.release()
+
+
+@contextmanager
+def _source_lock(video_id: str, *, cancel_event: Optional[threading.Event] = None):
+    """Serialize a cold fetch across worker processes and both LOQ listeners."""
+    with _locked_path(_SOURCE_DIR / ".locks", video_id, _source_locks, cancel_event=cancel_event):
+        yield
+
+
+@contextmanager
+def _window_lock(key: str, *, cancel_event: Optional[threading.Event] = None):
+    """Serialize identical window fetches so retries cannot clobber the temp directory."""
+    with _locked_path(_WINDOW_DIR / ".locks", key, _window_locks, cancel_event=cancel_event):
+        yield
 
 
 # A CDN refusal or format miss does not prove the user needs to sign in.
@@ -203,14 +248,14 @@ def _cached_source(video_id: str, *, discard_invalid: bool = True) -> Optional[P
     return None
 
 
-def get_cached_source(url: str) -> Optional[Path]:
+def get_cached_source(url: str, *, cancel_event: Optional[threading.Event] = None) -> Optional[Path]:
     """Return verified local media without initiating a download or changing the cache."""
     if not YTAGENT_ENABLED:
         return None
     from ytagent.utils.ids import to_video_id
 
     video_id = to_video_id(url)
-    with _source_lock(video_id):
+    with _source_lock(video_id, cancel_event=cancel_event):
         return _cached_source(video_id, discard_invalid=False)
 
 
@@ -373,81 +418,245 @@ def download_window_source(
         duration = _media_duration(path)
         return expected * 0.5 <= duration <= expected * 1.5 + 5
 
-    if out_dir.is_dir():
-        cached = next(
+    with _window_lock(key):
+        if out_dir.is_dir():
+            cached = next(
+                (p for p in sorted(out_dir.glob(f"{video_id}.*"))
+                 if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
+                None,
+            )
+            if cached and usable(cached):
+                if audio_only:
+                    meta = {}
+                else:
+                    try:
+                        meta = _probe_video(cached)
+                    except Exception:
+                        cached = None
+                        meta = {}
+                if cached:
+                    if log:
+                        log(f"ytagent: reusing window {int(start)}-{int(end)}")
+                    return {"path": str(cached), "video_id": video_id, "method": "window-cache",
+                            "media_start": start, "duration_s": _media_duration(cached), **meta}
+                shutil.rmtree(out_dir, ignore_errors=True)
+
+        opts = build_opts(
+            format=fmt,
+            player_client=["visionos", "android_vr"],
+            proxy=YT_PROXY or None,
+            outtmpl=str(out_dir / f"{video_id}.%(ext)s"),
+            use_bgutil=True,
+            extra={
+                "download_ranges": lambda info, ydl: [{"start_time": start, "end_time": end}],
+                "force_keyframes_at_cuts": True,
+                "ignoreerrors": False,
+                "noplaylist": True,
+                "socket_timeout": 20,
+            },
+        )
+        _apply_cookie_opts(opts)
+
+        if log:
+            log(f"ytagent: fetching window {int(start)}-{int(end)} ({'audio' if audio_only else 'video'})")
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+        except Exception as exc:
+            shutil.rmtree(out_dir, ignore_errors=True)
+            _raise_source_failure(str(exc))
+            raise YtAgentError(f"window download failed: {str(exc)[-240:]}") from exc
+
+        produced = next(
             (p for p in sorted(out_dir.glob(f"{video_id}.*"))
              if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
             None,
         )
-        if cached and usable(cached):
-            if audio_only:
-                meta = {}
-            else:
-                try:
-                    meta = _probe_video(cached)
-                except Exception:
-                    cached = None
-                    meta = {}
-            if cached:
-                if log:
-                    log(f"ytagent: reusing window {int(start)}-{int(end)}")
-                return {"path": str(cached), "video_id": video_id, "method": "window-cache",
-                        "media_start": start, "duration_s": _media_duration(cached), **meta}
+        if not produced or not usable(produced):
             shutil.rmtree(out_dir, ignore_errors=True)
+            raise YtAgentError("yt-dlp did not honor the requested window")
+        meta = {} if audio_only else _probe_video(produced)
+        return {"path": str(produced), "video_id": video_id, "method": "window",
+                "media_start": start, "duration_s": _media_duration(produced), **meta}
 
-    opts = build_opts(
-        format=fmt,
-        player_client=["visionos", "android_vr"],
-        proxy=YT_PROXY or None,
-        outtmpl=str(out_dir / f"{video_id}.%(ext)s"),
-        use_bgutil=True,
-        extra={
-            "download_ranges": lambda info, ydl: [{"start_time": start, "end_time": end}],
-            "force_keyframes_at_cuts": True,
-            "ignoreerrors": False,
-            "noplaylist": True,
-        },
-    )
-    _apply_cookie_opts(opts)
 
-    if log:
-        log(f"ytagent: fetching window {int(start)}-{int(end)} ({'audio' if audio_only else 'video'})")
+def _kill_process_group(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name == "posix":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
     try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
-    except Exception as exc:
-        shutil.rmtree(out_dir, ignore_errors=True)
-        _raise_source_failure(str(exc))
-        raise YtAgentError(f"window download failed: {str(exc)[-240:]}") from exc
-
-    produced = next(
-        (p for p in sorted(out_dir.glob(f"{video_id}.*"))
-         if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
-        None,
-    )
-    if not produced or not usable(produced):
-        shutil.rmtree(out_dir, ignore_errors=True)
-        raise YtAgentError("yt-dlp did not honor the requested window")
-    meta = {} if audio_only else _probe_video(produced)
-    return {"path": str(produced), "video_id": video_id, "method": "window",
-            "media_start": start, "duration_s": _media_duration(produced), **meta}
+        proc.kill()
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.SubprocessError:
+        pass
 
 
-def run_video_slice(command: list[str], *, timeout: int, text: bool = False):
+def run_cancellable_subprocess(
+    command: list[str],
+    *,
+    timeout: float,
+    text: bool = False,
+    cancel_event: Optional[threading.Event] = None,
+):
+    """Run a subprocess in its own process group so client disconnect or timeout kills it cleanly."""
+    if (
+        cancel_event is None
+        or getattr(subprocess.run, "__module__", "") != "subprocess"
+        or getattr(subprocess.run, "__name__", "") != "run"
+    ):
+        return subprocess.run(command, capture_output=True, text=text, timeout=timeout)
+
+    if cancel_event.is_set():
+        raise ClientDisconnectedError("Client disconnected")
+    deadline = time.monotonic() + max(0.1, float(timeout))
+    with tempfile.TemporaryFile(mode="w+b") as err_file:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=err_file,
+            start_new_session=(os.name == "posix"),
+        )
+        try:
+            while True:
+                if cancel_event.is_set():
+                    _kill_process_group(proc)
+                    raise ClientDisconnectedError("Client disconnected")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _kill_process_group(proc)
+                    err_file.seek(0)
+                    raw_err = err_file.read()
+                    err_out = raw_err.decode("utf-8", errors="replace") if text else raw_err
+                    raise subprocess.TimeoutExpired(command, timeout, stderr=err_out)
+                try:
+                    returncode = proc.wait(timeout=min(0.25, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            _kill_process_group(proc)
+            raise
+        err_file.seek(0)
+        raw_err = err_file.read()
+        err_out = raw_err.decode("utf-8", errors="replace") if text else raw_err
+        return subprocess.CompletedProcess(
+            command,
+            returncode,
+            stdout="" if text else b"",
+            stderr=err_out,
+        )
+
+
+def run_source_worker(
+    mode: str,
+    url: str,
+    *,
+    start: Optional[float] = None,
+    end: Optional[float] = None,
+    format_spec: Optional[str] = None,
+    timeout: float,
+    cancel_event: Optional[threading.Event] = None,
+) -> dict:
+    """Run a cold ytagent download in a killable child process group."""
+    if mode not in {"window", "full"}:
+        raise ValueError(f"Unsupported worker mode: {mode}")
+    if cancel_event is not None and cancel_event.is_set():
+        raise ClientDisconnectedError("Client disconnected")
+
+    repo_root = str(Path(__file__).resolve().parents[2])
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else repo_root
+
+    with tempfile.TemporaryDirectory(prefix="ytagent_worker_") as tmpdir:
+        result_path = Path(tmpdir) / "result.json"
+        cmd = [
+            sys.executable, "-m", "backend.utils.ytagent_downloader",
+            "--worker", mode,
+            "--url", url,
+            "--result-file", str(result_path),
+        ]
+        if start is not None:
+            cmd.extend(["--start", str(start)])
+        if end is not None:
+            cmd.extend(["--end", str(end)])
+        if format_spec:
+            cmd.extend(["--format-spec", format_spec])
+
+        deadline = time.monotonic() + max(1.0, float(timeout))
+        proc = subprocess.Popen(
+            cmd,
+            env=env,
+            start_new_session=(os.name == "posix"),
+        )
+        try:
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    _kill_process_group(proc)
+                    raise ClientDisconnectedError("Client disconnected")
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _kill_process_group(proc)
+                    if mode == "window":
+                        raise YtAgentError(f"window download timed out after {timeout:.0f}s")
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                try:
+                    rc = proc.wait(timeout=min(0.25, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            _kill_process_group(proc)
+            raise
+
+        if not result_path.is_file():
+            raise YtAgentError(f"ytagent worker exited with code {rc} without result")
+        payload = json.loads(result_path.read_text(encoding="utf-8"))
+        if payload.get("ok"):
+            return payload["result"]
+        error_type = payload.get("error_type")
+        code = payload.get("code")
+        message = payload.get("message") or "ytagent worker failed"
+        from .residential_downloader import VideoUnavailable, YouTubeMediaUnavailable, YouTubeSignInRequired
+        if error_type == "YouTubeSignInRequired":
+            raise YouTubeSignInRequired()
+        if error_type == "YouTubeMediaUnavailable" and code in YouTubeMediaUnavailable.codes:
+            raise YouTubeMediaUnavailable(code)
+        if error_type == "VideoUnavailable":
+            raise VideoUnavailable()
+        raise YtAgentError(message)
+
+
+def run_video_slice(
+    command: list[str],
+    *,
+    timeout: int,
+    text: bool = False,
+    cancel_event: Optional[threading.Event] = None,
+):
     """Retry only a local AV1 decoder failure, within the original time budget."""
     started = time.monotonic()
-    result = subprocess.run(command, capture_output=True, text=text, timeout=timeout)
+    result = run_cancellable_subprocess(command, timeout=timeout, text=text, cancel_event=cancel_event)
     if result.returncode == 0:
         return result
     error = str(result.stderr or "").lower()
     remaining = timeout - (time.monotonic() - started)
     if "[av1 @" not in error or remaining < 1:
         return result
+    if cancel_event is not None and cancel_event.is_set():
+        raise ClientDisconnectedError("Client disconnected")
     # Some FFmpeg builds default to a hardware-only AV1 decoder on machines
     # without AV1 hardware. libaom is a software alternative on those builds.
     index = command.index("-i")
     retry = [*command[:index], "-c:v", "libaom-av1", *command[index:]]
-    return subprocess.run(retry, capture_output=True, text=text, timeout=remaining)
+    return run_cancellable_subprocess(retry, timeout=remaining, text=text, cancel_event=cancel_event)
 
 
 def download_segment(
@@ -645,3 +854,40 @@ def _install_ytagent_cookie_support() -> None:
 
 
 _install_ytagent_cookie_support()
+
+
+def _worker_main(argv: Optional[list[str]] = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Isolated ytagent download worker")
+    parser.add_argument("--worker", choices=("window", "full"), required=True)
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--result-file", required=True)
+    parser.add_argument("--start", type=float, default=None)
+    parser.add_argument("--end", type=float, default=None)
+    parser.add_argument("--format-spec", default=None)
+    args = parser.parse_args(argv)
+
+    result_path = Path(args.result_file)
+    try:
+        if args.worker == "window":
+            if args.start is None or args.end is None:
+                raise YtAgentError("window worker requires --start and --end")
+            res = download_window_source(args.url, args.start, args.end, format_spec=args.format_spec)
+        else:
+            res = download_high_quality_source(args.url)
+        result_path.write_text(json.dumps({"ok": True, "result": res}), encoding="utf-8")
+        return 0
+    except Exception as exc:
+        payload = {
+            "ok": False,
+            "error_type": type(exc).__name__,
+            "code": getattr(exc, "code", None),
+            "message": str(exc)[:300],
+        }
+        result_path.write_text(json.dumps(payload), encoding="utf-8")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(_worker_main())

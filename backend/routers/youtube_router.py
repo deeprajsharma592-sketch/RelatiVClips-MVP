@@ -1618,6 +1618,34 @@ def _run_moment_pipeline(
             continue
         candidate.pop("backfill_reserve", None)
         final_clips.append(candidate)
+
+    reserve_gap = backfill_reserves - len(reserve_clips)
+    recover_fn = locals().get("recover_unused")
+    apply_bounds = locals().get("_apply_format_bounds")
+    selected_picks = locals().get("picks") or []
+    adjusted_picks = locals().get("combined_adjusted") or []
+    if reserve_gap > 0 and final_clips and recover_fn is not None and narrative_units:
+        from ..utils.social_copy import clean_clip_title
+        occupied = list(selected_picks) + list(adjusted_picks) + list(final_clips) + list(reserve_clips)
+        for candidate in recover_fn(occupied, reserve_gap):
+            if any(calculate_overlap_ratio(candidate, c) > 0.20 for c in final_clips + reserve_clips):
+                continue
+            snippet = candidate["snapped_text"]
+            candidate.update(
+                backfill_reserve=True, confidence=0.0, llm_provider="fallback",
+                viral_title=clean_clip_title("", hook=snippet, fallback=snippet),
+                caption=snippet[:140], description=snippet[:280], hashtags="",
+            )
+            bounded = apply_bounds([candidate]) if apply_bounds is not None else [candidate]
+            for item in bounded:
+                if any(calculate_overlap_ratio(item, c) > 0.20 for c in final_clips + reserve_clips):
+                    continue
+                item["backfill_reserve"] = True
+                reserve_clips.append(item)
+                if len(reserve_clips) >= backfill_reserves:
+                    break
+            if len(reserve_clips) >= backfill_reserves:
+                break
     logging.getLogger(__name__).info(
         "task=%s story selection requested=%d scouts=%d shortlisted=%d assessed=%d "
         "selected=%d best_effort=%d reserves=%d",
@@ -1731,6 +1759,7 @@ def _run_moment_pipeline(
             _bridge("render", "Channel unavailable. Applying conservative review.")
 
     clip_failure_reasons: Dict[int, str] = {}
+    clip_download_codes: Dict[int, str] = {}
 
     def record_clip_error(slot, exc):
         from ..captioning.output_language import CaptionLanguageError
@@ -1743,33 +1772,85 @@ def _run_moment_pipeline(
         clip_failure_reasons[slot] = f"exception:{type(exc).__name__}: {str(exc)[:160]}"
 
 
-    from threading import Event
+    from threading import Event, Semaphore
     stopped = Event()
     retries_expired = Event()
+    backfill_cancel = Event()
+    download_slots: Optional[Semaphore] = None
 
     def _cancelled(clip):
         return stopped.is_set() or (retries_expired.is_set() and bool(clip.get("backfilled")))
+
+    def _acquire_download_slot(clip) -> bool:
+        slots = download_slots
+        if slots is None:
+            return not _cancelled(clip)
+        wait_step = 0.05 if clip.get("backfilled") else 0.25
+        while not _cancelled(clip):
+            if slots.acquire(timeout=wait_step):
+                if _cancelled(clip):
+                    slots.release()
+                    return False
+                return True
+        return False
 
     def _download_clip(clip, rank):
         if _cancelled(clip):
             return
         if clip.get("_needs_video_download") or not clip.get("video_path"):
+            if not _acquire_download_slot(clip):
+                return
             cand = {"start": clip.get("start", clip.get("source_start")),
                     "end": clip.get("end", clip.get("source_end"))}
-            with timed("download"), timed("video_download"), timed(f"segment_{rank + 1}"):
-                dl_result = surgical_stage.surgical_download_video_youtube(
-                    url, [cand], task_id,
-                    log_fn=_bridge,
-                    on_segment_done=_on_vid_done,
-                )
-            if dl_result and dl_result[0].get("video_path"):
-                clip["video_path"] = dl_result[0]["video_path"]
-                clip["video_source_start"] = dl_result[0].get("source_start")
-                clip["video_source_end"] = dl_result[0].get("source_end")
-                from ..pipeline.cache import save_segment_cache
-                seg_path = Path(clip["video_path"])
-                if seg_path.exists():
-                    save_segment_cache(url, cand["start"], cand["end"], seg_path)
+            cancel_token = backfill_cancel if clip.get("backfilled") else stopped
+            try:
+                dl_result = None
+                with timed("download"), timed("video_download"), timed(f"segment_{rank + 1}"):
+                    dl_result = surgical_stage.surgical_download_video_youtube(
+                        url, [cand], task_id,
+                        log_fn=_bridge,
+                        on_segment_done=_on_vid_done,
+                        cancel_event=cancel_token,
+                    )
+                    err_info = dl_result[0] if dl_result else {}
+                    if (
+                        not (dl_result and dl_result[0].get("video_path"))
+                        and err_info.get("retryable")
+                        and not _cancelled(clip)
+                    ):
+                        err_code = err_info.get("error_code") or "DOWNLOAD_FAILED"
+                        _bridge("render", f"Clip {rank + 1} download ({err_code}) — retrying once...")
+                        if not cancel_token.wait(2.0) and not _cancelled(clip):
+                            dl_result = surgical_stage.surgical_download_video_youtube(
+                                url, [cand], task_id,
+                                log_fn=_bridge,
+                                on_segment_done=_on_vid_done,
+                                cancel_event=cancel_token,
+                            )
+                if dl_result and dl_result[0].get("video_path"):
+                    clip.pop("_download_error_code", None)
+                    clip.pop("_download_error", None)
+                    clip["video_path"] = dl_result[0]["video_path"]
+                    clip["video_source_start"] = dl_result[0].get("source_start")
+                    clip["video_source_end"] = dl_result[0].get("source_end")
+                    from ..pipeline.cache import save_segment_cache
+                    seg_path = Path(clip["video_path"])
+                    if seg_path.exists():
+                        save_segment_cache(url, cand["start"], cand["end"], seg_path)
+                else:
+                    import logging as _logging
+                    err_info = dl_result[0] if dl_result else {}
+                    err_code = err_info.get("error_code") or "DOWNLOAD_UNAVAILABLE"
+                    err_detail = err_info.get("error") or ""
+                    clip["_download_error_code"] = err_code
+                    clip["_download_error"] = err_detail
+                    _logging.getLogger(__name__).warning(
+                        "task=%s clip_download failed rank=%d code=%s retryable=%s err=%s",
+                        task_id, rank + 1, err_code, bool(err_info.get("retryable")), err_detail or "unavailable",
+                    )
+            finally:
+                if download_slots is not None:
+                    download_slots.release()
 
     # Freeze one caption/framing snapshot for parallel clips and all retries.
     settings_lock = threading.Lock()
@@ -1800,9 +1881,29 @@ def _run_moment_pipeline(
 
             # 2. Render
             if not clip.get("video_path") and os.getenv("PIPELINE_ROLE") in {"premium", "free"}:
-                clip_diagnostics.record(i, "download", "DOWNLOAD_UNAVAILABLE")
-                clip_failure_reasons[i] = "download_unavailable"
-                _bridge("render", f"Video segment {i+1} unavailable")
+                raw_code = str(
+                    clip.get("_download_error_code")
+                    or ("CANCELLED" if _cancelled(clip) else "DOWNLOAD_UNAVAILABLE")
+                )
+                valid_codes = {
+                    "DOWNLOAD_FAILED",
+                    "DOWNLOAD_UNAVAILABLE",
+                    "SEGMENT_UNAVAILABLE",
+                    "MEDIA_MISSING",
+                    "VIDEO_UNAVAILABLE",
+                    "YOUTUBE_AUTH_EXPIRED",
+                    "YOUTUBE_MEDIA_FORBIDDEN",
+                    "YOUTUBE_FORMAT_UNAVAILABLE",
+                    "RATE_LIMITED",
+                    "TIMEOUT",
+                    "CANCELLED",
+                }
+                err_code = raw_code if raw_code in valid_codes else "DOWNLOAD_UNAVAILABLE"
+                clip_download_codes[i] = err_code
+                clip_diagnostics.record(i, "download", err_code)
+                clip_failure_reasons[i] = err_code.lower()
+                err_detail = clip.get("_download_error") or "unavailable"
+                _bridge("render", f"Video segment {i+1} failed ({err_code}): {str(err_detail)[:120]}")
                 return None
             source_for_renderer = (
                 clip.get("video_path")
@@ -2005,6 +2106,7 @@ def _run_moment_pipeline(
             gpu_lease = jarvis_render.acquire(through_publication=False)
         # Prepare queued clips while all render threads are occupied. Each
         # consumer waits only for its own complete segment.
+        download_slots = Semaphore(max(1, parallel))
         if len(final_clips) > parallel:
             prefetch = ThreadPoolExecutor(max_workers=parallel, thread_name_prefix="segment")
             downloads = [prefetch.submit(_download_clip, clip, i) for i, clip in enumerate(final_clips)]
@@ -2041,6 +2143,7 @@ def _run_moment_pipeline(
                     retry_remaining = backfill_deadline - time.monotonic()
                     if retry_remaining <= 0:
                         retries_expired.set()
+                        backfill_cancel.set()
                         pending_reserves.clear()
                         for future, (_, candidate) in list(active_futures.items()):
                             if candidate.get("backfilled") and not future.done():
@@ -2099,6 +2202,11 @@ def _run_moment_pipeline(
                     elif (
                         len(rendered_by_rank) + len(active_futures) < target_clip_count
                         and slot_backfills.get(i, 0) < max_backfills_per_slot
+                        and clip_download_codes.get(i) not in {
+                            "YOUTUBE_AUTH_EXPIRED",
+                            "VIDEO_UNAVAILABLE",
+                            "YOUTUBE_FORMAT_UNAVAILABLE",
+                        }
                     ):
                         replacement = _pop_next_reserve(i)
                         if replacement is not None:
@@ -2149,6 +2257,7 @@ def _run_moment_pipeline(
 
     finally:
         stopped.set()
+        backfill_cancel.set()
         pool.shutdown(wait=False, cancel_futures=True)
         if prefetch:
             prefetch.shutdown(wait=False, cancel_futures=True)
@@ -2178,7 +2287,17 @@ def _run_moment_pipeline(
             raise CaptionLanguageError()
         if any("GPU_RENDER_UNAVAILABLE" in reason for reason in reasons):
             raise RuntimeError("GPU_RENDER_UNAVAILABLE: GPU rendering unavailable")
-        if reasons and all(r == "download_unavailable" for r in reasons):
+        codes = set(clip_download_codes.values())
+        for code, msg in (
+            ("YOUTUBE_AUTH_EXPIRED", "YouTube session expired while fetching video segments"),
+            ("VIDEO_UNAVAILABLE", "Video became unavailable while fetching video segments"),
+            ("YOUTUBE_FORMAT_UNAVAILABLE", "Requested video format is unavailable"),
+            ("YOUTUBE_MEDIA_FORBIDDEN", "YouTube rejected segment media requests"),
+        ):
+            if code in codes:
+                raise RuntimeError(f"{code}: {msg} ({reason_summary})")
+        download_fail_reasons = {"download_unavailable", "download_failed", "rate_limited", "timeout", "cancelled"}
+        if reasons and all(r in download_fail_reasons for r in reasons):
             raise RuntimeError(
                 f"Video segment download unavailable ({reason_summary})."
             )

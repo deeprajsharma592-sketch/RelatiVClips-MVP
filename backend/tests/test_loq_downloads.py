@@ -1,6 +1,8 @@
 import importlib.util
 import subprocess
 import threading
+
+_REAL_SUBPROCESS_RUN = subprocess.run
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -553,3 +555,294 @@ def test_preview_only_accepts_video_id(server, monkeypatch):
         assert client.get("/preview", params={"video_id": URL}, headers=HEADERS).status_code == 422
         response = client.get("/preview", params={"video_id": "abcdefghijk"}, headers=HEADERS)
         assert response.json() == {"video_id": "abcdefghijk", "duration": 797}
+
+
+
+def test_run_cancellable_subprocess_kills_child_on_cancel(monkeypatch):
+    import sys
+    import threading
+    import time
+    import pytest
+    from backend.utils import ytagent_downloader as ytd
+
+    monkeypatch.setattr(subprocess, "run", _REAL_SUBPROCESS_RUN)
+    cancel_event = threading.Event()
+    timer = threading.Timer(0.1, cancel_event.set)
+    timer.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(ytd.ClientDisconnectedError):
+            ytd.run_cancellable_subprocess(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                timeout=10.0,
+                cancel_event=cancel_event,
+            )
+    finally:
+        timer.cancel()
+
+    assert time.monotonic() - started < 3.0
+
+
+def test_ytdlp_server_disconnect_cancels_and_releases_slot(monkeypatch, tmp_path):
+    import asyncio
+    import importlib.util
+    import threading
+    from pathlib import Path
+    from fastapi import HTTPException
+    from backend.utils import ytagent_downloader as ytd
+
+    server_path = Path(__file__).resolve().parents[1] / "ytdlp-server.py"
+    spec = importlib.util.spec_from_file_location("ytdlp_server_disconnect_test", server_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    observed = {}
+    slot_sem = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(mod, "DOWNLOAD_SLOTS", slot_sem)
+    monkeypatch.setattr(mod, "_YTAGENT_AVAILABLE", True)
+    full_sentinel = object()
+    cached_sentinel = object()
+    monkeypatch.setattr(mod, "_ORIG_GET_CACHED_SOURCE", cached_sentinel)
+    monkeypatch.setattr(mod, "_ORIG_DOWNLOAD_FULL", full_sentinel)
+    monkeypatch.setattr(mod, "download_high_quality_source", full_sentinel, raising=False)
+    monkeypatch.setattr(mod, "get_cached_source", lambda url, cancel_event=None: None, raising=False)
+
+    def _fake_worker(mode, url, *, start=None, end=None, format_spec=None, timeout=60, cancel_event=None):
+        observed["cancel_event"] = cancel_event
+        observed["slot_held_inside"] = not slot_sem.acquire(blocking=False)
+        assert cancel_event is not None
+        assert cancel_event.wait(3.0)
+        raise ytd.ClientDisconnectedError("client disconnected")
+
+    monkeypatch.setattr(mod, "run_source_worker", _fake_worker)
+    monkeypatch.setattr(ytd, "run_source_worker", _fake_worker)
+
+    checks = {"count": 0}
+
+    class _FakeRequest:
+        async def is_disconnected(self):
+            checks["count"] += 1
+            return checks["count"] >= 2
+
+    async def _call():
+        try:
+            await mod._run_cancellable_media(
+                _FakeRequest(),
+                "https://youtube.com/watch?v=dQw4w9WgXcQ",
+                10.0,
+                20.0,
+                "bestvideo+bestaudio",
+                "video",
+            )
+            return None
+        except HTTPException as exc:
+            return exc.status_code
+
+    status_code = asyncio.run(_call())
+    assert status_code == 499
+    assert observed["slot_held_inside"] is True
+    assert observed["cancel_event"].is_set()
+    assert slot_sem.acquire(blocking=False)
+    slot_sem.release()
+
+
+def test_ytdlp_server_window_timeout_falls_back_to_full_source(monkeypatch, tmp_path):
+    import importlib.util
+    import subprocess
+    import threading
+    from pathlib import Path
+    from backend.utils import ytagent_downloader as ytd
+
+    server_path = Path(__file__).resolve().parents[1] / "ytdlp-server.py"
+    spec = importlib.util.spec_from_file_location("ytdlp_server_window_fallback_test", server_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    full_file = tmp_path / "full.mp4"
+    full_file.write_bytes(b"full-source")
+    calls = []
+
+    def _fake_worker(mode, url, *, start=None, end=None, format_spec=None, timeout=60, cancel_event=None):
+        calls.append((mode, timeout))
+        if mode == "window":
+            raise subprocess.TimeoutExpired(["window"], timeout)
+        return {"path": str(full_file)}
+
+    win_sentinel = object()
+    full_sentinel = object()
+    monkeypatch.setenv("RESIDENTIAL_WINDOW_TIMEOUT_SECONDS", "0.1")
+    monkeypatch.setattr(mod, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(mod, "_ORIG_DOWNLOAD_WINDOW", win_sentinel)
+    monkeypatch.setattr(mod, "download_window_source", win_sentinel, raising=False)
+    monkeypatch.setattr(mod, "_ORIG_DOWNLOAD_FULL", full_sentinel)
+    monkeypatch.setattr(mod, "download_high_quality_source", full_sentinel, raising=False)
+    monkeypatch.setattr(mod, "get_cached_source", lambda url, cancel_event=None: None, raising=False)
+    monkeypatch.setattr(mod, "run_source_worker", _fake_worker)
+    monkeypatch.setattr(ytd, "run_source_worker", _fake_worker)
+
+    source, media_start = mod._ytagent_source(
+        "https://youtube.com/watch?v=dQw4w9WgXcQ",
+        10.0,
+        40.0,
+        "bestvideo+bestaudio",
+        allow_window=True,
+        cancel_event=threading.Event(),
+    )
+    assert Path(source) == full_file
+    assert media_start is None
+    assert calls[0] == ("window", 0.1)
+    assert calls[1][0] == "full"
+
+
+def test_residential_downloader_waits_through_many_429_and_surfaces_status(monkeypatch, tmp_path):
+    import requests
+    import pytest
+    from backend.utils import residential_downloader as rd
+
+    monkeypatch.setenv("RESIDENTIAL_BASE_URL", "http://127.0.0.1:8766")
+    monkeypatch.setenv("RESIDENTIAL_PROXY_TOKEN", "tok")
+    monkeypatch.setattr(rd.time, "sleep", lambda s: None)
+
+    class _FakeResp:
+        def __init__(self, status_code, headers=None, chunks=None, text=""):
+            self.status_code = status_code
+            self.headers = headers or {}
+            self._chunks = chunks or [b"video-bytes"]
+            self.text = text
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def iter_content(self, chunk_size=65536):
+            return iter(self._chunks)
+
+        def close(self):
+            pass
+
+    attempts = {"count": 0}
+
+    def _fake_request(self, method, url, **kwargs):
+        attempts["count"] += 1
+        if attempts["count"] <= 6:
+            return _FakeResp(429, headers={"Retry-After": "1"}, text="busy")
+        return _FakeResp(200, headers={"X-Relativ-Source-Kind": "full"}, chunks=[b"ok-mp4"])
+
+    monkeypatch.setattr(requests.Session, "request", _fake_request)
+    out = tmp_path / "clip.mp4"
+    meta = {}
+    res = rd.download_video(
+        "https://youtube.com/watch?v=dQw4w9WgXcQ",
+        str(out),
+        start=5.0,
+        end=25.0,
+        meta=meta,
+    )
+    assert res == str(out)
+    assert out.read_bytes() == b"ok-mp4"
+    assert attempts["count"] == 7
+
+    calls = {"n": 0}
+
+    def _always_429(self, method, url, **kwargs):
+        calls["n"] += 1
+        return _FakeResp(429, headers={"Retry-After": "0"}, text="busy")
+
+    monkeypatch.setattr(requests.Session, "request", _always_429)
+    with pytest.raises(rd.ResidentialDownloadError) as exc_info:
+        rd.download_video(
+            "https://youtube.com/watch?v=dQw4w9WgXcQ",
+            str(tmp_path / "busy.mp4"),
+            start=5.0,
+            end=25.0,
+        )
+    assert exc_info.value.status_code == 429
+    assert calls["n"] == rd._MAX_BUSY_ATTEMPTS
+
+
+def test_residential_downloader_429_wait_aborts_promptly_on_cancel(monkeypatch, tmp_path):
+    import threading
+    import time
+    import requests
+    import pytest
+    from backend.utils import residential_downloader as rd
+
+    monkeypatch.setenv("RESIDENTIAL_BASE_URL", "http://127.0.0.1:8766")
+    monkeypatch.setenv("RESIDENTIAL_PROXY_TOKEN", "tok")
+
+    class _FakeResp:
+        def __init__(self, status_code, headers=None, text=""):
+            self.status_code = status_code
+            self.headers = headers or {}
+            self.text = text
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def close(self):
+            pass
+
+    cancel_event = threading.Event()
+    monkeypatch.setattr(
+        requests.Session,
+        "request",
+        lambda self, method, url, **kwargs: _FakeResp(429, headers={"Retry-After": "30"}, text="busy"),
+    )
+    timer = threading.Timer(0.05, cancel_event.set)
+    timer.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(rd.ResidentialDownloadError, match="cancel"):
+            rd.download_video(
+                "https://youtube.com/watch?v=dQw4w9WgXcQ",
+                str(tmp_path / "cancelled.mp4"),
+                start=5.0,
+                end=25.0,
+                cancel_event=cancel_event,
+            )
+    finally:
+        timer.cancel()
+    assert time.monotonic() - started < 2.0
+
+
+def test_surgical_video_preserves_error_codes_and_logs_warning(monkeypatch, tmp_path, caplog):
+    import logging
+    from backend.pipeline import surgical
+    from backend.utils import residential_downloader as rd
+
+    monkeypatch.setenv("PIPELINE_ROLE", "premium")
+    monkeypatch.setattr(surgical, "TEMP_DIR", tmp_path)
+
+    cases = [
+        (rd.ResidentialDownloadError("http 429 busy", status_code=429), "RATE_LIMITED", True),
+        (TimeoutError("read timed out"), "TIMEOUT", True),
+        (rd.YouTubeSignInRequired(), "YOUTUBE_AUTH_EXPIRED", False),
+        (rd.VideoUnavailable(), "VIDEO_UNAVAILABLE", False),
+    ]
+
+    for exc, expected_code, expected_retryable in cases:
+        caplog.clear()
+
+        def _raise(*args, _exc=exc, **kwargs):
+            raise _exc
+
+        monkeypatch.setattr(rd, "download_video", _raise)
+        with caplog.at_level(logging.WARNING, logger="backend.pipeline.surgical"):
+            res = surgical.surgical_download_video_youtube(
+                "https://youtube.com/watch?v=dQw4w9WgXcQ",
+                [{"start": 10.0, "end": 30.0}],
+                task_id="task-err-code",
+            )
+        assert len(res) == 1
+        assert res[0]["video_path"] is None
+        assert res[0]["error_code"] == expected_code
+        assert res[0]["retryable"] is expected_retryable
+        assert any(
+            rec.levelno == logging.WARNING and expected_code in rec.getMessage() and "task-err-code" in rec.getMessage()
+            for rec in caplog.records
+        )
