@@ -135,6 +135,18 @@ def _ytagent_source(
     if cached:
         return cached, None
     if allow_window and start is not None and end is not None:
+        window_s = end - start
+        max_window = float(os.getenv("RESIDENTIAL_WINDOW_MAX_SECONDS", "600"))
+        if window_s > max_window:
+            # Long HLS windows crawl on the residential link and hold a download
+            # slot for many minutes. The verified full source is much faster.
+            print(
+                f"[ytagent] skipping {window_s / 60:.1f} min window "
+                f"(>{max_window / 60:.1f} min); using full source",
+                flush=True,
+            )
+            allow_window = False
+    if allow_window and start is not None and end is not None:
         try:
             window = download_window_source(url, start, end, format_spec=format_spec)
             return Path(window["path"]), float(window.get("media_start") or start)

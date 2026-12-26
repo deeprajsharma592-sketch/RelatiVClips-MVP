@@ -324,6 +324,30 @@ def test_cold_request_fetches_verified_source_then_slices(server, monkeypatch, t
     assert list(tmp_path.iterdir()) == [source]
 
 
+def test_long_window_uses_full_source(server, monkeypatch, tmp_path):
+    source = tmp_path / "verified.mp4"
+    source.write_bytes(b"original")
+    full = MagicMock(return_value={"path": str(source)})
+    window = MagicMock(side_effect=AssertionError("long window must not fetch a window"))
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda _: None, raising=False)
+    monkeypatch.setattr(server, "download_high_quality_source", full, raising=False)
+    monkeypatch.setattr(server, "download_window_source", window, raising=False)
+
+    def run(command, **kwargs):
+        Path(command[-1]).write_bytes(b"a" * 2048)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get(
+            "/download", params={"url": URL, "start": 10, "end": 1000, "window": 1},
+        )
+        assert response.status_code == 200
+    window.assert_not_called()
+    full.assert_called_once_with(CANONICAL)
+
+
 def test_service_fails_closed_without_ytagent(server, tmp_path):
     with TestClient(server.app, headers=HEADERS) as client:
         assert client.get("/download", params={"url": URL}).status_code == 502
