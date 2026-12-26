@@ -108,13 +108,9 @@ class YouTubeSurgicalFunnel:
         self.video_id = self._extract_video_id(url)
 
     def _extract_video_id(self, url: str) -> str:
-        if "watch?v=" in url:
-            return url.split("watch?v=")[-1].split("&")[0]
-        elif "youtu.be/" in url:
-            return url.split("youtu.be/")[-1].split("?")[0]
-        elif "shorts/" in url:
-            return url.split("shorts/")[-1].split("?")[0]
-        return "unknown"
+        from ..utils.youtube_urls import extract_loose_youtube_id
+
+        return extract_loose_youtube_id(url) or "unknown"
 
     def log(self, message: str):
         print(f"[SurgicalFunnel:{self.task_id}] {message}")
@@ -2485,10 +2481,7 @@ import re
 import urllib.request
 import json
 
-YOUTUBE_URL_REGEX = re.compile(
-    r'^(https?://)?(www\.)?(youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/|youtube\.com/embed/)[A-Za-z0-9_-]{11}',
-    re.IGNORECASE
-)
+from ..utils.youtube_urls import YOUTUBE_URL_REGEX, is_valid_youtube_url
 
 
 def _hyperframes_quota_enabled(position_1based: int) -> bool:
@@ -2635,7 +2628,7 @@ async def process_youtube_url(
     url = (request.get("url") or "").strip()
     if not url:
         raise HTTPException(status_code=400, detail="URL is required")
-    if not YOUTUBE_URL_REGEX.match(url):
+    if not is_valid_youtube_url(url):
         raise HTTPException(status_code=400, detail="Invalid YouTube URL format. Must be a valid youtube.com or youtu.be link.")
     # SIMPLIFIED 2026-06-15: `platform` is now cosmetic/analytics-only.
     # Output size is controlled by aspect_ratio, independently of platform. We keep the param for downstream analytics/logging, but no longer

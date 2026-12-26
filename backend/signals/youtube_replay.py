@@ -15,20 +15,9 @@ from ..utils.config import ENABLE_YT_REPLAY
 
 def extract_youtube_video_id(url_or_id: str) -> Optional[str]:
     """Extract standard 11-char YouTube video ID from various URL formats."""
-    if not url_or_id:
-        return None
-    url_or_id = url_or_id.strip()
-    if len(url_or_id) == 11 and re.match(r"^[A-Za-z0-9_-]{11}$", url_or_id):
-        return url_or_id
-    patterns = [
-        r"(?:v=|\/v\/|youtu\.be\/|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{11})",
-        r"[?&]v=([A-Za-z0-9_-]{11})",
-    ]
-    for p in patterns:
-        m = re.search(p, url_or_id)
-        if m:
-            return m.group(1)
-    return None
+    from ..utils.youtube_urls import search_youtube_id
+
+    return search_youtube_id(url_or_id, allow_bare_id=True)
 
 
 def _fetch_yt_replay_raw(video_id: str) -> Optional[TimeSeries]:

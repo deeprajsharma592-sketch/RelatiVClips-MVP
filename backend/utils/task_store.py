@@ -273,12 +273,8 @@ class TaskStore:
                 ) / 1000,
             }, elapsed_seconds)
 
-            yt_match = re.search(
-                r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})",
-                task.url or "",
-                re.IGNORECASE,
-            )
-            yt_id = yt_match.group(1) if yt_match else None
+            from .youtube_urls import search_youtube_id
+            yt_id = search_youtube_id(task.url or "")
             first_cloud_thumb = next(
                 (c.get("thumb_storage_url") for c in serialized_clips if c.get("thumb_storage_url")),
                 None,

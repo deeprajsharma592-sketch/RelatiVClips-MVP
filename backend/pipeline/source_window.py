@@ -3,9 +3,11 @@ from dataclasses import replace
 import re
 
 
+from ..utils.youtube_urls import search_youtube_id
+
+
 def youtube_id(source: str) -> str | None:
-    match = re.search(r"(?:[?&]v=|youtu\.be/|/(?:shorts|embed|live|v)/)([\w-]{11})(?![\w-])", source or "", re.ASCII)
-    return match[1] if match else None
+    return search_youtube_id(source)
 
 
 def parse_percent(request: dict) -> tuple[int, int] | None:

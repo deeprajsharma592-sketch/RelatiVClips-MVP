@@ -12,8 +12,7 @@ import { ArrowRight, Link2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import VideoIntake from "./VideoIntake";
-
-const URL_REGEX = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/.+/i;
+import { isValidYouTubeUrl } from "@/lib/youtube";
 
 function HeroInput() {
   const router = useRouter();
@@ -23,7 +22,7 @@ function HeroInput() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = url.trim();
-    if (!URL_REGEX.test(trimmed)) return;
+    if (!isValidYouTubeUrl(trimmed)) return;
     setSubmitting(true);
     router.push(`/dashboard?url=${encodeURIComponent(trimmed)}`);
   };
@@ -59,7 +58,7 @@ function HeroInput() {
       />
       <button
         type="submit"
-        disabled={!url.trim() || !URL_REGEX.test(url.trim()) || submitting}
+        disabled={!isValidYouTubeUrl(url) || submitting}
         className="m-1.5 inline-flex items-center gap-2 rounded-xl px-6 py-2.5 text-[13px] font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
           background: "linear-gradient(135deg, #3B82F6 0%, #06B6D4 100%)",

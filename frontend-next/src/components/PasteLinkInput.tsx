@@ -21,14 +21,13 @@ import { useState, useCallback, FormEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Link2, Sparkles, Check, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { isValidYouTubeUrl } from "@/lib/youtube";
 
 interface PasteLinkInputProps {
   variant?: "hero" | "sticky";
   className?: string;
   autoFocus?: boolean;
 }
-
-const URL_REGEX = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/.+/i;
 
 export default function PasteLinkInput({
   variant = "hero",
@@ -41,7 +40,7 @@ export default function PasteLinkInput({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const valid = url.trim().length === 0 || URL_REGEX.test(url.trim());
+  const valid = url.trim().length === 0 || isValidYouTubeUrl(url);
 
   const handleSubmit = useCallback(
     async (e?: FormEvent) => {
@@ -51,7 +50,7 @@ export default function PasteLinkInput({
         setTouched(true);
         return;
       }
-      if (!URL_REGEX.test(trimmed)) {
+      if (!isValidYouTubeUrl(trimmed)) {
         setError("That doesn't look like a YouTube link.");
         return;
       }

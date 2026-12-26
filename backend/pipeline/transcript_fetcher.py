@@ -39,13 +39,9 @@ def _is_non_retryable_youtube_error(message: str) -> bool:
 
 
 def _extract_video_id(url: str) -> str:
-    if "watch?v=" in url:
-        return url.split("watch?v=")[-1].split("&")[0]
-    elif "youtu.be/" in url:
-        return url.split("youtu.be/")[-1].split("?")[0]
-    elif "shorts/" in url:
-        return url.split("shorts/")[-1].split("?")[0]
-    return ""
+    from ..utils.youtube_urls import extract_loose_youtube_id
+
+    return extract_loose_youtube_id(url)
 
 
 def _parse_vtt(vtt_path: str) -> list:

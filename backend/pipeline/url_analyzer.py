@@ -14,24 +14,17 @@ from pathlib import Path
 from typing import Optional
 
 from ..utils.config import YTDLP_PATH, FFPROBE_PATH
+from ..utils.youtube_urls import search_youtube_id
 
 
 def _looks_like_youtube(source: str) -> bool:
-    return "youtube.com" in source or "youtu.be" in source
+    low = (source or "").lower()
+    return any(domain in low for domain in ("youtube.com", "youtu.be", "youtube-nocookie.com"))
 
 
 def _extract_video_id(source: str) -> Optional[str]:
     """Best-effort video ID extraction (11-char YouTube ID)."""
-    if "v=" in source:
-        vid = source.split("v=")[-1].split("&")[0]
-        return vid[:11] if len(vid) >= 11 else vid
-    if "youtu.be/" in source:
-        vid = source.split("youtu.be/")[-1].split("?")[0]
-        return vid[:11] if len(vid) >= 11 else vid
-    if "shorts/" in source:
-        vid = source.split("shorts/")[-1].split("?")[0]
-        return vid[:11] if len(vid) >= 11 else vid
-    return None
+    return search_youtube_id(source)
 
 
 def analyze_url(source: str, timeout: int = 30) -> dict:

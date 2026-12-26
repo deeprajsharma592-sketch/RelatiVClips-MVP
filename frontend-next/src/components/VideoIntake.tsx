@@ -19,8 +19,7 @@ import {
 import { uploadVideoFile, submitLocalVideo, submitYouTubeUrl } from "@/lib/api";
 import SickLoadingTransition from "./SickLoadingTransition";
 import { getDashDashboardUrl } from "@/lib/domain";
-
-const URL_REGEX = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/.+/i;
+import { isValidYouTubeUrl } from "@/lib/youtube";
 
 interface VideoIntakeProps {
   className?: string;
@@ -104,7 +103,7 @@ export default function VideoIntake({
     e.preventDefault();
     const trimmed = youtubeUrl.trim();
     if (!trimmed || isTransitioning) return;
-    if (!URL_REGEX.test(trimmed)) {
+    if (!isValidYouTubeUrl(trimmed)) {
       setError("Please enter a valid YouTube URL (youtube.com or youtu.be)");
       return;
     }

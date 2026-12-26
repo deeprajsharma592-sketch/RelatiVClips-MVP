@@ -1138,10 +1138,7 @@ def stream_video_file(
     )
 
 
-_VAULT_YT_ID_RE = re.compile(
-    r"(?:watch\?v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})",
-    re.IGNORECASE,
-)
+from .utils.youtube_urls import YOUTUBE_ID_SEARCH_REGEX as _VAULT_YT_ID_RE
 
 
 @app.get("/api/v1/vault")

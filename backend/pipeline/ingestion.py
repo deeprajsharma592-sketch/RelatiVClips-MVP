@@ -28,14 +28,12 @@ def extract_video_id(url: str) -> str:
     - Consistent naming: {video_id}_{clip_number}_{start}s.mp4
     - Example: dQw4w9WgXcQ_1_45s.mp4
     """
-    if "watch?v=" in url:
-        return url.split("watch?v=")[-1].split("&")[0]
-    elif "youtu.be/" in url:
-        return url.split("youtu.be/")[-1].split("?")[0]
-    elif "shorts/" in url:
-        return url.split("shorts/")[-1].split("?")[0]
-    else:
+    from ..utils.youtube_urls import extract_loose_youtube_id
+
+    video_id = extract_loose_youtube_id(url)
+    if not video_id:
         raise ValueError(f"Could not extract video ID from URL: {url}")
+    return video_id
 
 
 def download_video(url: str, task_id: str, progress_callback: Optional[callable] = None) -> dict:

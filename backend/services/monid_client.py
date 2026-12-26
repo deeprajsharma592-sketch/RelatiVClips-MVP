@@ -44,11 +44,9 @@ def _timeout() -> float:
 
 
 def _extract_video_id(value: str) -> Optional[str]:
-    value = (value or "").strip()
-    if re.fullmatch(r"[A-Za-z0-9_-]{11}", value):
-        return value
-    match = re.search(r"(?:v=|youtu\.be/|shorts/|embed/)([A-Za-z0-9_-]{11})", value)
-    return match.group(1) if match else None
+    from ..utils.youtube_urls import search_youtube_id
+
+    return search_youtube_id(value, allow_bare_id=True)
 
 
 def run_free(endpoint: str, body: dict[str, Any]) -> Optional[dict]:

@@ -17,13 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .models import VideoCacheModel
 from ..utils.config import OUTPUTS_DIR, FILE_RETENTION_HOURS, RENDER_VERSION
+from ..utils.youtube_urls import extract_youtube_video_id
 
 log = logging.getLogger("relativ.caching.service")
 
 # Regex to extract 11-char video ID from all YouTube formats
 _YOUTUBE_ID_REGEX = re.compile(
-    r'(?:v=|\/shorts\/|\/embed\/|youtu\.be\/|\/v\/)([A-Za-z0-9_-]{11})',
-    re.IGNORECASE
+    r'(?:[?&]v=|/shorts/|/live/|/embed/|youtu\.be/|/v/)([A-Za-z0-9_-]{11})',
+    re.IGNORECASE,
 )
 
 
@@ -35,15 +36,24 @@ def canonicalize_youtube_url(url: str) -> Tuple[str, Optional[str]]:
     Examples:
       - https://youtu.be/dQw4w9WgXcQ?si=xyz -> (https://www.youtube.com/watch?v=dQw4w9WgXcQ, dQw4w9WgXcQ)
       - https://www.youtube.com/shorts/dQw4w9WgXcQ -> (https://www.youtube.com/watch?v=dQw4w9WgXcQ, dQw4w9WgXcQ)
+      - https://www.youtube.com/live/dQw4w9WgXcQ -> (https://www.youtube.com/watch?v=dQw4w9WgXcQ, dQw4w9WgXcQ)
       - https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s -> (https://www.youtube.com/watch?v=dQw4w9WgXcQ, dQw4w9WgXcQ)
     """
     clean_url = (url or "").strip()
-    match = _YOUTUBE_ID_REGEX.search(clean_url)
-    if match:
-        video_id = match.group(1)
+    video_id = extract_youtube_video_id(clean_url)
+    if not video_id and clean_url:
+        from urllib.parse import urlsplit
+        parsed = urlsplit(clean_url if "://" in clean_url else f"https://{clean_url}")
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if host in {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                    "youtu.be", "www.youtu.be", "youtube-nocookie.com", "www.youtube-nocookie.com"}:
+            match = _YOUTUBE_ID_REGEX.search(clean_url)
+            if match:
+                video_id = match.group(1)
+    if video_id:
         canonical_url = f"https://www.youtube.com/watch?v={video_id}"
         return canonical_url, video_id
-    
+
     # Non-standard or fallback
     return clean_url, None
 

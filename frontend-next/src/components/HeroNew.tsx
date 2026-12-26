@@ -25,10 +25,7 @@ import {
   Play,
 } from "lucide-react";
 import BentoGrid from "@/components/BentoGrid";
-
-// ─── URL validation ────────────────────────────────────────────────────────
-const URL_REGEX =
-  /^(https?:\/\/)?(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/)[\w-]{11}/;
+import { isValidYouTubeUrl } from "@/lib/youtube";
 
 // ─── Trust badges ─────────────────────────────────────────────────────────
 const TRUST = [
@@ -102,7 +99,7 @@ function HeroInput() {
   const router = useRouter();
   const [url, setUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const valid = URL_REGEX.test(url.trim());
+  const valid = isValidYouTubeUrl(url);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

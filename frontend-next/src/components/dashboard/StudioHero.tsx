@@ -14,28 +14,9 @@ import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
 import { type SourcePreview } from "./SourceSelection";
 import { apiPath } from "@/lib/apiBase";
 import { uploadVideoFile, submitLocalVideo, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
-import { extractYouTubeVideoId } from "@/lib/youtube";
+import { extractYouTubeVideoId, normalizeYouTubeUrl } from "@/lib/youtube";
 import { formatSelection, formatTime, readTime, validRange } from "@/lib/sourceRange";
 import styles from "@/app/dashboard/dashboard.module.css";
-
-function normalizeYouTubeUrl(value: string) {
-  const candidate = value.trim();
-  if (!candidate) return null;
-
-  try {
-    const parsed = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
-    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    const shortLink = hostname === "youtu.be";
-    if (!shortLink && hostname !== "youtube.com" && !hostname.endsWith(".youtube.com")) return null;
-    const path = parsed.pathname.replace(/\/$/, "");
-    const videoId = shortLink ? path.slice(1)
-      : path === "/watch" ? parsed.searchParams.get("v")
-      : path.match(/^\/(?:shorts|live|embed|v)\/([^/]+)$/)?.[1];
-    return videoId && /^[\w-]{11}$/.test(videoId) ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-}
 
 export interface StudioHeroHandle {
   fillSample: (url: string, configure?: boolean) => void;
@@ -435,6 +416,9 @@ export default function StudioHero({
               type="button"
               onClick={() => {
                 cancelPendingPreview();
+                if (!isGenerating && normalized) {
+                  setInputText(normalized);
+                }
                 setError(null);
                 setModalJob(isGenerating ? activeTaskId! : null);
                 setIsConfigModalOpen(true);

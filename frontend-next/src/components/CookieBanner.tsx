@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Link2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-
-const URL_REGEX = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/.+/i;
+import { isValidYouTubeUrl } from "@/lib/youtube";
 
 export default function CookieBanner() {
   const [visible, setVisible] = useState(false);
@@ -16,13 +15,16 @@ export default function CookieBanner() {
 
   useEffect(() => {
     // Show once per session (persists across page navs)
-    const dismissed = sessionStorage.getItem("url-banner-dismissed");
-    if (!dismissed) setVisible(true);
+    const timer = window.setTimeout(() => {
+      const dismissed = sessionStorage.getItem("url-banner-dismissed");
+      if (!dismissed) setVisible(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!URL_REGEX.test(url.trim())) {
+    if (!isValidYouTubeUrl(url)) {
       setError(true);
       setTimeout(() => setError(false), 1500);
       return;
