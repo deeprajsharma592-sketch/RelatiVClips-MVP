@@ -118,6 +118,24 @@ def test_cookie_opts_use_configured_jar(tmp_path, monkeypatch):
     assert jar.read_text() == "# Netscape HTTP Cookie File\n"
     assert opts["no_cookies"] is False
     assert opts["nocheckcertificate"] is False
+    assert opts["js_runtimes"] == {"node": {}}
+
+
+def test_node_runtime_only_on_authenticated_method(tmp_path, monkeypatch):
+    import yt_dlp
+    from ytagent.methods import ytdlp_default, ytdlp_ios, ytdlp_jsless
+
+    jar = tmp_path / "cookies.txt"
+    jar.write_text("# Netscape HTTP Cookie File\n")
+    monkeypatch.setenv("COOKIES_PATH", str(jar))
+    opts = ytdlp_default.build_opts(player_client=["android_vr"], use_bgutil=False)
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        assert ydl.params["js_runtimes"] == {"node": {}}
+        assert "player_client" not in ydl.params["extractor_args"]["youtube"]
+    for method in (ytdlp_jsless, ytdlp_ios):
+        public = method.build_opts(use_bgutil=False)
+        assert not public.get("cookiefile")
+        assert "node" not in public.get("js_runtimes", {})
 
 
 def test_cookie_opts_ignore_missing_jar(monkeypatch):
@@ -127,6 +145,7 @@ def test_cookie_opts_ignore_missing_jar(monkeypatch):
     opts = yd._apply_cookie_opts({"no_cookies": True})
     assert "cookiefile" not in opts
     assert opts["no_cookies"] is True
+    assert "js_runtimes" not in opts
 
 
 def test_unavailable_videos_are_not_sign_in_challenges():

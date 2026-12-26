@@ -40,20 +40,23 @@ python -m pip install -r backend/requirements.txt
 The Windows startup scripts automatically reinstall requirements if the
 `ytagent` import is missing.
 
-The Linux/Docker runtime also needs `ffmpeg`, `ffprobe`, Node.js, Git, and
+The Linux/Docker runtime also needs `ffmpeg`, `ffprobe`, Node.js 22, Git, and
 `libmagic1`. The backend Dockerfile installs these system dependencies.
 
 On the current bare Linux backend, install and bootstrap with:
 
 ```bash
 cd "/home/deeprajsharma/relativ server"
-backend/venv/bin/python -m pip install ytagent-cli==0.3.0
-sudo apt-get update && sudo apt-get install -y nodejs npm git libmagic1
-YTAGENT_BGUTIL_HOME="$PWD/cache/bgutil-ytdlp-pot-provider" backend/venv/bin/ytagent setup
+venv/bin/python -m pip install -r backend/requirements.txt
+export PATH="$HOME/node22/bin:$PATH"
+node --version
+YTAGENT_BGUTIL_HOME="$PWD/cache/bgutil-ytdlp-pot-provider" venv/bin/ytagent setup
 ```
 
 After the one-time setup, RelatiV restarts the compiled BGutil service on
-demand when the backend process restarts.
+demand when the backend process restarts. See the [LOQ media runtime
+checks](LOQ-SESSION-SAFETY.md#media-runtime-on-loq) for the matching EJS
+package and listener verification.
 
 ## Configure
 

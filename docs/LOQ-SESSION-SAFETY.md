@@ -30,6 +30,29 @@ atomic replacement with owner read-only permissions. The owner can still
 replace files in the directory. This is protection against accidental writes,
 not a security boundary against the host administrator.
 
+## Media runtime on LOQ
+
+The keeper checks metadata with its own runtime. Both residential listeners
+import yt-agent from the repository's `venv`. In that environment, pair
+`yt-dlp==2026.12.12` with `yt-dlp-ejs==0.9.0` as pinned in
+`backend/requirements.txt`. Keep Node 22 on the listener PATH in
+`scripts/start_residential.sh`. The adapter passes `js_runtimes={"node": {}}`
+to yt-dlp for authenticated full-source and window requests. JS-less and
+iOS methods stay unauthenticated.
+
+If the keeper is healthy but only storyboards appear or the n challenge
+fails, check the listener environment before replacing the session.
+
+```bash
+venv/bin/python -m pip show yt-dlp yt-dlp-ejs | grep -E '^(Name|Version):'
+PATH="$PWD/venv/bin:$HOME/node22/bin:/usr/local/bin:/usr/bin:/bin" node --version
+```
+
+After updating dependencies, restart each idle listener. Check authenticated
+`/health` on both ports, then use `download_segment` on an uncached authorized
+source and request a five-second range through the Azure bridge. Verify H.264
+and AAC with ffprobe. A cache hit alone does not exercise challenge solving.
+
 ## Recovery and monitoring
 
 The default metadata check runs every 900 seconds. Export runs every 21600

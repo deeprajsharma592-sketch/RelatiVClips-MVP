@@ -582,6 +582,9 @@ def _apply_cookie_opts(opts: dict) -> dict:
             opts["cookiefile"] = io.StringIO(contents)
             opts["no_cookies"] = False
             opts["nocheckcertificate"] = False
+            # Authenticated web clients need EJS for YouTube's n challenge.
+            # The Python API takes a runtime-to-config mapping, unlike the CLI.
+            opts["js_runtimes"] = {"node": {}}
             # Android VR, iOS and visionOS reject authenticated sessions.
             # Let yt-dlp select its compatible clients for this method.
             opts.get("extractor_args", {}).get("youtube", {}).pop("player_client", None)
