@@ -1306,8 +1306,7 @@ def _run_moment_pipeline(
                         window=active_window, duration=dur_s, max_duration=budget,
                         report=lambda msg: _bridge("taste", msg),
                     )
-        # The shortlist can be exhausted even when the transcript has unused stories.
-        if len(picks) < target_clip_count and narrative_units:
+        def recover_unused(occupied, missing):
             from ..segmentation.recovery import unused_transcript_stories
             # A shortlisted window can be too long or too short. Its unused
             # sentences remain eligible unless the director rejected that beat.
@@ -1315,11 +1314,13 @@ def _run_moment_pipeline(
                         and p.get("role") != "alternate" and "start" in p and "end" in p]
             rejected_indices = {int(p.get("moment_index") or 0) for p in rejected}
             rejected.extend(c for i, c in enumerate(filtered_candidates, 1) if i in rejected_indices)
-            extra = unused_transcript_stories(
-                narrative_units, rejected + picks,
-                missing=target_clip_count - len(picks), window=active_window,
+            return unused_transcript_stories(
+                narrative_units, rejected + occupied, missing=missing, window=active_window,
                 duration=dur_s, max_duration=budget, skip_phrases=INTRO_FILLER_PHRASES,
             )
+
+        if len(picks) < target_clip_count and narrative_units:
+            extra = recover_unused(picks, target_clip_count - len(picks))
             picks.extend(extra)
             _bridge("taste", f"Recovered {len(extra)} unused transcript stories, "
                              f"{len(picks)} of {target_clip_count} requested")
@@ -1567,6 +1568,20 @@ def _run_moment_pipeline(
                 "filter",
                 f"Removed {adjusted_count - len(combined_adjusted)} duplicate range(s) after format adjustment",
             )
+
+        # Bounds and final deduplication can still lose slots after selection.
+        # Keep existing reserves first and avoid resurrecting a discarded range.
+        missing = target_clip_count - len(final_clips) - len(reserve_clips)
+        if missing > 0 and narrative_units:
+            from ..utils.social_copy import clean_clip_title
+            for candidate in recover_unused(picks + combined_adjusted, missing):
+                snippet = candidate["snapped_text"]
+                candidate.update(
+                    backfill_reserve=True, confidence=0.0, llm_provider="fallback",
+                    viral_title=clean_clip_title("", hook=snippet, fallback=snippet),
+                    caption=snippet[:140], description=snippet[:280], hashtags="",
+                )
+                reserve_clips.extend(_apply_format_bounds([candidate]))
 
         final_durations = [round(c["duration_s"], 1) for c in final_clips]
         _bridge("platform", f"Final clips approved for render: {len(final_clips)} (+{len(reserve_clips)} reserve) | Durations: {final_durations}")

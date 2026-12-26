@@ -416,12 +416,13 @@ def select_youtube(monkeypatch):
     captured = []
 
     def capture(clips, **kwargs):
-        captured[:] = clips
+        captured.extend(clips)
         return clips
 
     monkeypatch.setattr(social_copy, "ensure_clips_social_copy", capture)
 
     def select(picks, count=2, window=(0, 95), extra_units=()):
+        captured.clear()
         units.extend(extra_units)
         monkeypatch.setattr(staged_selection, "director_generate",
                             lambda *a, **kw: (json.dumps({"picks": picks}), "fixture"))
@@ -431,7 +432,7 @@ def select_youtube(monkeypatch):
                 {"transcript": {"segments": [dict(start=u.start, end=u.end, text=u.text) for u in units]}},
                 target_clip_count=count, creative_options={"source_window": window},
             )
-        return list(captured)
+        return [c for c in captured if not c.get("backfill_reserve")]
     return select
 
 
@@ -508,3 +509,21 @@ def test_transcript_recovery_respects_rights_window_and_incomplete_speech():
         units, [], missing=4, window=(10, 180), duration=180, max_duration=36,
     )
     assert [(p["start"], p["end"]) for p in found] == [(100, 135)]
+
+
+def test_final_format_loss_recovers_unused_story_without_reserves(monkeypatch, select_youtube):
+    from backend import segmentation
+    from backend.segmentation.units import NarrativeUnit
+
+    original = segmentation.deduplicate_preserving_order
+
+    def drop_after_format(clips, **kw):
+        checked = original(clips, **kw)
+        return checked[:1] if checked and checked[0].get("_platform_adjustment") else checked
+
+    monkeypatch.setattr(segmentation, "deduplicate_preserving_order", drop_after_format)
+    monkeypatch.setenv("RENDER_BACKFILL_ENABLED", "false")
+    extra = [NarrativeUnit(4, 100, 135, "A local club finally opened its new track after volunteers spent all summer building it together.")]
+    picks = [dict(moment_index=i, chosen=True, score=80) for i in (1, 2)]
+    clips = select_youtube(picks, window=(0, 135), extra_units=extra)
+    assert [(c["start"], c["end"]) for c in clips] == [(0, 35), (100, 135)]
