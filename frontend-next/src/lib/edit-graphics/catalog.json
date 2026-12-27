@@ -1,0 +1,1354 @@
+{
+  "classes": {
+    "backdrop": {
+      "count": 6,
+      "ids": [
+        "bd_brand_wash",
+        "bd_chapter_plate",
+        "bd_focus_dim",
+        "bd_gradient_field",
+        "bd_pattern_field",
+        "bd_word_behind"
+      ],
+      "kind": "backdrop",
+      "specs": {
+        "bd_brand_wash": {
+          "alsoIntents": [
+            "end_card",
+            "logo_sting"
+          ],
+          "copyZones": [],
+          "durationClass": "sustained",
+          "durationSec": {
+            "maxSec": 90,
+            "minSec": 5
+          },
+          "edgeContrastMin": 0.16,
+          "headZone": {
+            "box": {
+              "h": 0.58,
+              "w": 0.8,
+              "x": 0.1,
+              "y": 0.14
+            },
+            "copyExclusion": true,
+            "luma": {
+              "max": 0.86,
+              "min": 0.74
+            },
+            "maxPlateLuma": 0.9
+          },
+          "id": "bd_brand_wash",
+          "intent": "hook",
+          "kind": "backdrop",
+          "label": "Brand wash",
+          "motion": {
+            "in": {
+              "anim": "fade_in",
+              "durationMs": 420,
+              "easing": "ease_out"
+            },
+            "maxInMs": 420,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 320,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "note": "Paper ground with an ink foot. The upper third stays flat and slightly warm so a face separates from it without a halo.",
+          "plate": {
+            "desaturate": 0,
+            "dim": 0,
+            "fill": "paper_ink_gradient",
+            "patternCyclesBehindHead": 0,
+            "sourceOpacity": 1,
+            "tones": [
+              "paper",
+              "ink"
+            ],
+            "vignette": "corners"
+          },
+          "requiresMatte": true,
+          "slots": []
+        },
+        "bd_chapter_plate": {
+          "alsoIntents": [
+            "transition"
+          ],
+          "copyZones": [
+            {
+              "align": "left",
+              "anchor": "bottom",
+              "id": "number",
+              "rect": {
+                "h": 0.1,
+                "w": 0.22,
+                "x": 0.06,
+                "y": 0.66
+              },
+              "role": "supporting"
+            },
+            {
+              "align": "left",
+              "anchor": "bottom",
+              "id": "title",
+              "rect": {
+                "h": 0.12,
+                "w": 0.76,
+                "x": 0.06,
+                "y": 0.77
+              },
+              "role": "supporting"
+            }
+          ],
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 6,
+            "minSec": 3
+          },
+          "edgeContrastMin": 0.24,
+          "headZone": {
+            "box": {
+              "h": 0.5,
+              "w": 0.72,
+              "x": 0.14,
+              "y": 0.1
+            },
+            "copyExclusion": true,
+            "luma": {
+              "max": 0.18,
+              "min": 0.05
+            },
+            "maxPlateLuma": 0.22
+          },
+          "id": "bd_chapter_plate",
+          "intent": "chapter",
+          "kind": "backdrop",
+          "label": "Chapter plate",
+          "motion": {
+            "in": {
+              "anim": "wipe_reveal",
+              "durationMs": 360,
+              "easing": "ease_in_out"
+            },
+            "maxInMs": 420,
+            "out": {
+              "anim": "wipe_out",
+              "durationMs": 300,
+              "easing": "ease_in_out"
+            },
+            "staggerMs": 60,
+            "staggerPer": "line"
+          },
+          "note": "Full-bleed low-luminance plate for chapter breaks. Number and title live in the bottom band, never behind the head box.",
+          "plate": {
+            "desaturate": 0,
+            "dim": 0,
+            "fill": "chapter_band",
+            "patternCyclesBehindHead": 0,
+            "sourceOpacity": 1,
+            "tones": [
+              "ink",
+              "accent"
+            ],
+            "vignette": "corners"
+          },
+          "requiresMatte": true,
+          "slots": [
+            {
+              "id": "number",
+              "kind": "numeric",
+              "maxChars": 3,
+              "maxLines": 1,
+              "placeholder": "02",
+              "required": true
+            },
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 28,
+              "maxLines": 2,
+              "placeholder": "the pricing mistake",
+              "required": true
+            }
+          ]
+        },
+        "bd_focus_dim": {
+          "alsoIntents": [
+            "lower_third",
+            "name_tag"
+          ],
+          "copyZones": [],
+          "durationClass": "sustained",
+          "durationSec": {
+            "maxSec": 90,
+            "minSec": 6
+          },
+          "edgeContrastMin": 0.1,
+          "headZone": {
+            "box": {
+              "h": 0.62,
+              "w": 0.8,
+              "x": 0.1,
+              "y": 0.12
+            },
+            "copyExclusion": true,
+            "luma": {
+              "max": 0.55,
+              "min": 0
+            },
+            "maxPlateLuma": 0.55
+          },
+          "id": "bd_focus_dim",
+          "intent": "callout",
+          "kind": "backdrop",
+          "label": "Focus dim",
+          "motion": {
+            "in": {
+              "anim": "fade_in",
+              "durationMs": 600,
+              "easing": "ease_out"
+            },
+            "maxInMs": 600,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 420,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "note": "The source itself, dimmed and desaturated below the cutout. Cheapest way to separate a speaker on any footage; needs the tightest luminance band of the six.",
+          "plate": {
+            "desaturate": 0.9,
+            "dim": 0.55,
+            "fill": "source_filter",
+            "patternCyclesBehindHead": 0,
+            "sourceOpacity": 1,
+            "tones": [
+              "ink"
+            ],
+            "vignette": "head_anchor"
+          },
+          "requiresMatte": true,
+          "slots": []
+        },
+        "bd_gradient_field": {
+          "alsoIntents": [
+            "progress"
+          ],
+          "copyZones": [],
+          "durationClass": "sustained",
+          "durationSec": {
+            "maxSec": 90,
+            "minSec": 4
+          },
+          "edgeContrastMin": 0.22,
+          "headZone": {
+            "box": {
+              "h": 0.56,
+              "w": 0.76,
+              "x": 0.12,
+              "y": 0.16
+            },
+            "copyExclusion": true,
+            "luma": {
+              "max": 0.34,
+              "min": 0.1
+            },
+            "maxPlateLuma": 0.38
+          },
+          "id": "bd_gradient_field",
+          "intent": "stat",
+          "kind": "backdrop",
+          "label": "Gradient field",
+          "motion": {
+            "in": {
+              "anim": "fade_in",
+              "durationMs": 500,
+              "easing": "ease_out"
+            },
+            "maxInMs": 500,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 360,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "note": "Accent swell anchoring to the head: the vignette darkens exactly where the face sits so the cutout edge reads against a lit rim.",
+          "plate": {
+            "desaturate": 0,
+            "dim": 0,
+            "fill": "accent_gradient",
+            "patternCyclesBehindHead": 0,
+            "sourceOpacity": 1,
+            "tones": [
+              "accent",
+              "ink"
+            ],
+            "vignette": "head_anchor"
+          },
+          "requiresMatte": true,
+          "slots": []
+        },
+        "bd_pattern_field": {
+          "alsoIntents": [
+            "quote"
+          ],
+          "copyZones": [],
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 7,
+            "minSec": 3
+          },
+          "edgeContrastMin": 0.18,
+          "headZone": {
+            "box": {
+              "h": 0.56,
+              "w": 0.76,
+              "x": 0.12,
+              "y": 0.14
+            },
+            "copyExclusion": true,
+            "luma": {
+              "max": 0.7,
+              "min": 0.44
+            },
+            "maxPlateLuma": 0.74
+          },
+          "id": "bd_pattern_field",
+          "intent": "list",
+          "kind": "backdrop",
+          "label": "Pattern field",
+          "motion": {
+            "in": {
+              "anim": "wipe_reveal",
+              "durationMs": 480,
+              "easing": "ease_in_out"
+            },
+            "maxInMs": 480,
+            "out": {
+              "anim": "wipe_out",
+              "durationMs": 360,
+              "easing": "ease_in_out"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "note": "Two big soft marks per canvas width. Deliberately under the three-cycle cap: anything tighter beats against skin texture and reads as moiré.",
+          "plate": {
+            "desaturate": 0,
+            "dim": 0,
+            "fill": "repeated_mark",
+            "patternCyclesBehindHead": 2,
+            "sourceOpacity": 1,
+            "tones": [
+              "paper_alt",
+              "ink"
+            ],
+            "vignette": "none"
+          },
+          "requiresMatte": true,
+          "slots": []
+        },
+        "bd_word_behind": {
+          "alsoIntents": [
+            "hook",
+            "end_card"
+          ],
+          "copyZones": [
+            {
+              "align": "center",
+              "anchor": "bottom",
+              "id": "word",
+              "rect": {
+                "h": 0.24,
+                "w": 0.88,
+                "x": 0.06,
+                "y": 0.62
+              },
+              "role": "display"
+            }
+          ],
+          "durationClass": "short",
+          "durationSec": {
+            "maxSec": 4,
+            "minSec": 2.4
+          },
+          "edgeContrastMin": 0.26,
+          "headZone": {
+            "box": {
+              "h": 0.5,
+              "w": 0.6,
+              "x": 0.2,
+              "y": 0.1
+            },
+            "copyExclusion": true,
+            "luma": {
+              "max": 0.22,
+              "min": 0.06
+            },
+            "maxPlateLuma": 0.26
+          },
+          "id": "bd_word_behind",
+          "intent": "quote",
+          "kind": "backdrop",
+          "label": "Word behind",
+          "motion": {
+            "in": {
+              "anim": "type_on",
+              "durationMs": 520,
+              "easing": "ease_out"
+            },
+            "maxInMs": 700,
+            "out": {
+              "anim": "swipe_up",
+              "durationMs": 400,
+              "easing": "ease_in"
+            },
+            "staggerMs": 90,
+            "staggerPer": "char"
+          },
+          "note": "One huge word in the bottom negative space. The plate is near-ink so the word can be paper and the cutout edge is guaranteed to clear contrast.",
+          "plate": {
+            "desaturate": 0,
+            "dim": 0,
+            "fill": "type",
+            "patternCyclesBehindHead": 0,
+            "sourceOpacity": 1,
+            "tones": [
+              "ink"
+            ],
+            "vignette": "none"
+          },
+          "requiresMatte": true,
+          "slots": [
+            {
+              "id": "word",
+              "kind": "text",
+              "maxChars": 18,
+              "maxLines": 1,
+              "placeholder": "DISTRIBUTION",
+              "required": true
+            }
+          ]
+        }
+      }
+    },
+    "overlay": {
+      "count": 12,
+      "ids": [
+        "gfx_callout_arrow",
+        "gfx_chapter_card",
+        "gfx_end_card",
+        "gfx_hook_card",
+        "gfx_kinetic_stat",
+        "gfx_list_reveal",
+        "gfx_logo_sting",
+        "gfx_lower_third",
+        "gfx_name_tag",
+        "gfx_progress_bar",
+        "gfx_quote_card",
+        "gfx_transition_wipe"
+      ],
+      "kind": "overlay",
+      "specs": {
+        "gfx_callout_arrow": {
+          "durationClass": "beat",
+          "durationSec": {
+            "maxSec": 2.4,
+            "minSec": 1
+          },
+          "id": "gfx_callout_arrow",
+          "intent": "callout",
+          "kind": "overlay",
+          "label": "Callout arrow",
+          "motion": {
+            "in": {
+              "anim": "swipe_right",
+              "durationMs": 200,
+              "easing": "ease_out"
+            },
+            "maxInMs": 300,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 120,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "placement": {
+            "align": "right",
+            "alternates": [
+              "top",
+              "bottom"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 0,
+            "faceClearancePct": 4,
+            "heightPct": 8,
+            "maxWidthPct": 38,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "label",
+              "kind": "text",
+              "maxChars": 18,
+              "maxLines": 1,
+              "placeholder": "this part",
+              "required": true
+            }
+          ],
+          "style": {
+            "accentRule": false,
+            "align": "right",
+            "cornerRadiusPx": 4,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1,
+            "surface": "none",
+            "textTone": "accent",
+            "tone": "accent",
+            "trackingEm": 0.01
+          }
+        },
+        "gfx_chapter_card": {
+          "durationClass": "short",
+          "durationSec": {
+            "maxSec": 4,
+            "minSec": 2
+          },
+          "id": "gfx_chapter_card",
+          "intent": "chapter",
+          "kind": "overlay",
+          "label": "Chapter card",
+          "motion": {
+            "in": {
+              "anim": "wipe_reveal",
+              "durationMs": 300,
+              "easing": "ease_in_out"
+            },
+            "maxInMs": 600,
+            "out": {
+              "anim": "wipe_out",
+              "durationMs": 220,
+              "easing": "ease_in_out"
+            },
+            "staggerMs": 60,
+            "staggerPer": "line"
+          },
+          "placement": {
+            "align": "left",
+            "alternates": [
+              "center"
+            ],
+            "anchor": "top",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 4,
+            "faceClearancePct": 2,
+            "heightPct": 16,
+            "maxWidthPct": 78,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "number",
+              "kind": "numeric",
+              "maxChars": 3,
+              "maxLines": 1,
+              "placeholder": "02",
+              "required": true
+            },
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 26,
+              "maxLines": 2,
+              "placeholder": "the pricing mistake",
+              "required": true
+            },
+            {
+              "id": "subtitle",
+              "kind": "text",
+              "maxChars": 40,
+              "maxLines": 2,
+              "placeholder": "what we changed after launch",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": false,
+            "align": "left",
+            "cornerRadiusPx": 0,
+            "fontRole": "display",
+            "fontWeight": 700,
+            "lineHeight": 1.1,
+            "surface": "band",
+            "textTone": "paper",
+            "tone": "accent",
+            "trackingEm": 0.02
+          }
+        },
+        "gfx_end_card": {
+          "alsoIntents": [
+            "logo_sting"
+          ],
+          "durationClass": "sustained",
+          "durationSec": {
+            "maxSec": 10,
+            "minSec": 3
+          },
+          "id": "gfx_end_card",
+          "intent": "end_card",
+          "kind": "overlay",
+          "label": "End card",
+          "motion": {
+            "in": {
+              "anim": "bounce_scale",
+              "durationMs": 300,
+              "easing": "ease_out"
+            },
+            "maxInMs": 700,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 220,
+              "easing": "ease_in"
+            },
+            "staggerMs": 90,
+            "staggerPer": "line"
+          },
+          "placement": {
+            "align": "center",
+            "alternates": [
+              "bottom",
+              "top"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 0,
+            "faceClearancePct": 2,
+            "heightPct": 30,
+            "maxWidthPct": 84,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 30,
+              "maxLines": 2,
+              "placeholder": "full episode in the description",
+              "required": true
+            },
+            {
+              "id": "subtitle",
+              "kind": "text",
+              "maxChars": 44,
+              "maxLines": 2,
+              "placeholder": "new drops every tuesday",
+              "required": false
+            },
+            {
+              "id": "cta",
+              "kind": "text",
+              "maxChars": 24,
+              "maxLines": 1,
+              "placeholder": "follow for part two",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "center",
+            "cornerRadiusPx": 12,
+            "fontRole": "display",
+            "fontWeight": 700,
+            "lineHeight": 1.15,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper",
+            "trackingEm": -0.01
+          }
+        },
+        "gfx_hook_card": {
+          "durationClass": "beat",
+          "durationSec": {
+            "maxSec": 2.8,
+            "minSec": 1.2
+          },
+          "id": "gfx_hook_card",
+          "intent": "hook",
+          "kind": "overlay",
+          "label": "Hook card",
+          "motion": {
+            "in": {
+              "anim": "slam_scale",
+              "durationMs": 280,
+              "easing": "ease_out"
+            },
+            "maxInMs": 700,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 160,
+              "easing": "ease_in"
+            },
+            "staggerMs": 80,
+            "staggerPer": "line"
+          },
+          "placement": {
+            "align": "center",
+            "alternates": [
+              "center"
+            ],
+            "anchor": "top",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 4,
+            "faceClearancePct": 2,
+            "heightPct": 20,
+            "maxWidthPct": 88,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "kicker",
+              "kind": "text",
+              "maxChars": 22,
+              "maxLines": 1,
+              "placeholder": "cold open",
+              "required": false
+            },
+            {
+              "id": "headline",
+              "kind": "text",
+              "maxChars": 34,
+              "maxLines": 2,
+              "placeholder": "nobody talks about this",
+              "required": true
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "center",
+            "cornerRadiusPx": 10,
+            "fontRole": "display",
+            "fontWeight": 700,
+            "lineHeight": 1.05,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper",
+            "trackingEm": -0.02
+          }
+        },
+        "gfx_kinetic_stat": {
+          "durationClass": "short",
+          "durationSec": {
+            "maxSec": 4,
+            "minSec": 2
+          },
+          "id": "gfx_kinetic_stat",
+          "intent": "stat",
+          "kind": "overlay",
+          "label": "Kinetic stat",
+          "motion": {
+            "in": {
+              "anim": "count_up",
+              "durationMs": 700,
+              "easing": "ease_out"
+            },
+            "maxInMs": 1200,
+            "out": {
+              "anim": "swipe_down",
+              "durationMs": 200,
+              "easing": "ease_in"
+            },
+            "staggerMs": 90,
+            "staggerPer": "item"
+          },
+          "placement": {
+            "align": "center",
+            "alternates": [
+              "center",
+              "top"
+            ],
+            "anchor": "bottom",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 6,
+            "faceClearancePct": 2,
+            "heightPct": 18,
+            "maxWidthPct": 72,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "value",
+              "kind": "numeric",
+              "maxChars": 7,
+              "maxLines": 1,
+              "placeholder": "92%",
+              "required": true
+            },
+            {
+              "id": "label",
+              "kind": "text",
+              "maxChars": 28,
+              "maxLines": 2,
+              "placeholder": "of creators quit in month one",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": false,
+            "align": "center",
+            "cornerRadiusPx": 0,
+            "fontRole": "numeric",
+            "fontWeight": 800,
+            "lineHeight": 1,
+            "surface": "none",
+            "textTone": "accent",
+            "tone": "accent",
+            "trackingEm": -0.01
+          }
+        },
+        "gfx_list_reveal": {
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 7,
+            "minSec": 3
+          },
+          "id": "gfx_list_reveal",
+          "intent": "list",
+          "items": {
+            "max": 3,
+            "maxChars": 42,
+            "min": 2,
+            "slotIdPrefix": "item"
+          },
+          "kind": "overlay",
+          "label": "List reveal",
+          "motion": {
+            "in": {
+              "anim": "swipe_left",
+              "durationMs": 240,
+              "easing": "ease_out"
+            },
+            "maxInMs": 900,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 180,
+              "easing": "ease_in"
+            },
+            "staggerMs": 140,
+            "staggerPer": "item"
+          },
+          "placement": {
+            "align": "left",
+            "alternates": [
+              "top",
+              "bottom"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 0,
+            "faceClearancePct": 2,
+            "heightPct": 42,
+            "maxWidthPct": 86,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 30,
+              "maxLines": 1,
+              "placeholder": "three things",
+              "required": false
+            },
+            {
+              "id": "item_1",
+              "kind": "text",
+              "maxChars": 42,
+              "maxLines": 1,
+              "placeholder": "ship the ugly version",
+              "required": true
+            },
+            {
+              "id": "item_2",
+              "kind": "text",
+              "maxChars": 42,
+              "maxLines": 1,
+              "placeholder": "cut the second idea",
+              "required": true
+            },
+            {
+              "id": "item_3",
+              "kind": "text",
+              "maxChars": 42,
+              "maxLines": 1,
+              "placeholder": "ask for the money",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "left",
+            "cornerRadiusPx": 10,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1.25,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper",
+            "trackingEm": 0
+          }
+        },
+        "gfx_logo_sting": {
+          "durationClass": "flash",
+          "durationSec": {
+            "maxSec": 1.2,
+            "minSec": 0.5
+          },
+          "id": "gfx_logo_sting",
+          "intent": "logo_sting",
+          "kind": "overlay",
+          "label": "Logo sting",
+          "motion": {
+            "in": {
+              "anim": "pop",
+              "durationMs": 180,
+              "easing": "ease_out"
+            },
+            "maxInMs": 200,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 200,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "placement": {
+            "align": "right",
+            "alternates": [
+              "bottom"
+            ],
+            "anchor": "top",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 3,
+            "faceClearancePct": 2,
+            "heightPct": 6,
+            "maxWidthPct": 24,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "brand",
+              "kind": "text",
+              "maxChars": 16,
+              "maxLines": 1,
+              "placeholder": "northfield",
+              "required": false
+            },
+            {
+              "id": "mark",
+              "kind": "asset",
+              "maxChars": 0,
+              "maxLines": 1,
+              "placeholder": "brand mark",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": false,
+            "align": "right",
+            "cornerRadiusPx": 0,
+            "fontRole": "ui",
+            "fontWeight": 700,
+            "lineHeight": 1,
+            "surface": "none",
+            "textTone": "ink",
+            "tone": "ink",
+            "trackingEm": 0
+          }
+        },
+        "gfx_lower_third": {
+          "alsoIntents": [
+            "name_tag"
+          ],
+          "durationClass": "sustained",
+          "durationSec": {
+            "maxSec": 12,
+            "minSec": 5
+          },
+          "id": "gfx_lower_third",
+          "intent": "lower_third",
+          "kind": "overlay",
+          "label": "Lower third",
+          "motion": {
+            "in": {
+              "anim": "swipe_up",
+              "durationMs": 260,
+              "easing": "ease_out"
+            },
+            "maxInMs": 500,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 200,
+              "easing": "ease_in"
+            },
+            "staggerMs": 60,
+            "staggerPer": "line"
+          },
+          "placement": {
+            "align": "left",
+            "alternates": [
+              "top"
+            ],
+            "anchor": "bottom",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 3,
+            "faceClearancePct": 2,
+            "heightPct": 13,
+            "maxWidthPct": 76,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "name",
+              "kind": "text",
+              "maxChars": 28,
+              "maxLines": 1,
+              "placeholder": "Dana Whitfield",
+              "required": true
+            },
+            {
+              "id": "role",
+              "kind": "text",
+              "maxChars": 44,
+              "maxLines": 1,
+              "placeholder": "founder, northfield studio",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "left",
+            "cornerRadiusPx": 6,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1.15,
+            "surface": "panel",
+            "textTone": "paper",
+            "tone": "ink",
+            "trackingEm": 0
+          }
+        },
+        "gfx_name_tag": {
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 6,
+            "minSec": 2.5
+          },
+          "id": "gfx_name_tag",
+          "intent": "name_tag",
+          "kind": "overlay",
+          "label": "Name tag",
+          "motion": {
+            "in": {
+              "anim": "pop",
+              "durationMs": 200,
+              "easing": "ease_out"
+            },
+            "maxInMs": 300,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 160,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "placement": {
+            "align": "right",
+            "alternates": [
+              "top"
+            ],
+            "anchor": "bottom",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 4,
+            "faceClearancePct": 2,
+            "heightPct": 7,
+            "maxWidthPct": 46,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "name",
+              "kind": "text",
+              "maxChars": 22,
+              "maxLines": 1,
+              "placeholder": "Dana",
+              "required": true
+            }
+          ],
+          "style": {
+            "accentRule": false,
+            "align": "right",
+            "cornerRadiusPx": 48,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1,
+            "surface": "pill",
+            "textTone": "paper",
+            "tone": "accent",
+            "trackingEm": 0
+          }
+        },
+        "gfx_progress_bar": {
+          "durationClass": "sustained",
+          "durationSec": {
+            "maxSec": 90,
+            "minSec": 6
+          },
+          "id": "gfx_progress_bar",
+          "intent": "progress",
+          "kind": "overlay",
+          "label": "Progress bar",
+          "motion": {
+            "in": {
+              "anim": "fade_in",
+              "durationMs": 240,
+              "easing": "ease_out"
+            },
+            "maxInMs": 240,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 240,
+              "easing": "ease_in"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "placement": {
+            "align": "center",
+            "alternates": [],
+            "anchor": "bottom",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 4,
+            "faceClearancePct": 2,
+            "heightPct": 2,
+            "maxWidthPct": 92,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "label",
+              "kind": "text",
+              "maxChars": 18,
+              "maxLines": 1,
+              "placeholder": "step 3 of 5",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": false,
+            "align": "center",
+            "cornerRadiusPx": 2,
+            "fontRole": "ui",
+            "fontWeight": 500,
+            "lineHeight": 1,
+            "surface": "bar",
+            "textTone": "ink",
+            "tone": "accent",
+            "trackingEm": 0
+          }
+        },
+        "gfx_quote_card": {
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 6.5,
+            "minSec": 3
+          },
+          "id": "gfx_quote_card",
+          "intent": "quote",
+          "kind": "overlay",
+          "label": "Quote card",
+          "motion": {
+            "in": {
+              "anim": "blur_scale",
+              "durationMs": 320,
+              "easing": "ease_out"
+            },
+            "maxInMs": 900,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 200,
+              "easing": "ease_in"
+            },
+            "staggerMs": 120,
+            "staggerPer": "line"
+          },
+          "placement": {
+            "align": "center",
+            "alternates": [
+              "bottom",
+              "top"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 0,
+            "faceClearancePct": 2,
+            "heightPct": 30,
+            "maxWidthPct": 80,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "quote",
+              "kind": "text",
+              "maxChars": 96,
+              "maxLines": 3,
+              "placeholder": "you do not have a distribution problem",
+              "required": true
+            },
+            {
+              "id": "attribution",
+              "kind": "text",
+              "maxChars": 32,
+              "maxLines": 1,
+              "placeholder": "— Dana, ep. 12",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "center",
+            "cornerRadiusPx": 12,
+            "fontRole": "display",
+            "fontWeight": 500,
+            "lineHeight": 1.2,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper_alt",
+            "trackingEm": -0.01
+          }
+        },
+        "gfx_transition_wipe": {
+          "durationClass": "flash",
+          "durationSec": {
+            "maxSec": 1.4,
+            "minSec": 0.6
+          },
+          "id": "gfx_transition_wipe",
+          "intent": "transition",
+          "kind": "overlay",
+          "label": "Transition wipe card",
+          "motion": {
+            "in": {
+              "anim": "wipe_reveal",
+              "durationMs": 220,
+              "easing": "ease_in_out"
+            },
+            "maxInMs": 240,
+            "out": {
+              "anim": "wipe_out",
+              "durationMs": 200,
+              "easing": "ease_in_out"
+            },
+            "staggerMs": 0,
+            "staggerPer": "none"
+          },
+          "placement": {
+            "align": "center",
+            "alternates": [
+              "bottom",
+              "top"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 0,
+            "faceClearancePct": 2,
+            "heightPct": 18,
+            "maxWidthPct": 100,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 24,
+              "maxLines": 1,
+              "placeholder": "meanwhile",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "center",
+            "cornerRadiusPx": 0,
+            "fontRole": "display",
+            "fontWeight": 800,
+            "lineHeight": 1,
+            "surface": "band",
+            "textTone": "paper",
+            "tone": "ink",
+            "trackingEm": 0.02
+          }
+        }
+      }
+    }
+  },
+  "ids": [
+    "bd_brand_wash",
+    "bd_chapter_plate",
+    "bd_focus_dim",
+    "bd_gradient_field",
+    "bd_pattern_field",
+    "bd_word_behind",
+    "gfx_callout_arrow",
+    "gfx_chapter_card",
+    "gfx_end_card",
+    "gfx_hook_card",
+    "gfx_kinetic_stat",
+    "gfx_list_reveal",
+    "gfx_logo_sting",
+    "gfx_lower_third",
+    "gfx_name_tag",
+    "gfx_progress_bar",
+    "gfx_quote_card",
+    "gfx_transition_wipe"
+  ],
+  "intents": [
+    "hook",
+    "stat",
+    "quote",
+    "list",
+    "chapter",
+    "callout",
+    "lower_third",
+    "name_tag",
+    "progress",
+    "logo_sting",
+    "transition",
+    "end_card"
+  ],
+  "maxPatternCyclesBehindHead": 3,
+  "maxPlateLuma": 0.92,
+  "nominalSafeArea": {
+    "h": 0.8,
+    "w": 0.88,
+    "x": 0.06,
+    "y": 0.1
+  },
+  "reference": {
+    "height": 1920,
+    "width": 1080
+  },
+  "schema": 1
+}

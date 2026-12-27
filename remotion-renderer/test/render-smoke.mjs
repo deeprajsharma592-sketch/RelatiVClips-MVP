@@ -1,0 +1,71 @@
+// Opt-in integration check. Uses local Chromium, ffmpeg and synthetic fixtures only.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", ...args]);
+
+test("renders A-roll audio, alpha matte, SFX and a staged B-roll cutaway", (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "relativ-render-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "source.mp4");
+  const broll = join(dir, "library_fixture.video");
+  const matte = join(dir, "cutout.webm");
+  const cue = join(dir, "cue.wav");
+  const props = join(dir, "input.json");
+  const output = join(dir, "final.mp4");
+
+  ffmpeg("-f", "lavfi", "-i", "color=blue:s=270x480:r=10:d=1.2",
+    "-f", "lavfi", "-i", "sine=frequency=350:duration=1.2",
+    "-c:v", "libx264", "-c:a", "aac", source);
+  ffmpeg("-f", "lavfi", "-i", "color=red:s=270x480:r=10:d=1.2",
+    "-c:v", "libx264", "-f", "mp4", broll);
+  ffmpeg("-f", "lavfi", "-i", "color=green@0:s=270x480:r=10:d=0.4,format=yuva420p," +
+    "drawbox=x=0:y=0:w=50:h=100:color=green@1:t=fill:replace=1", "-c:v", "libvpx-vp9", matte);
+  ffmpeg("-f", "lavfi", "-i", "sine=frequency=1200:duration=0.2", cue);
+  writeFileSync(props, JSON.stringify({
+    sourceSrc: source, sfxUrls: { cue }, matteUrls: { "cutout.webm": matte },
+    brollUrls: { asset: broll },
+    doc: {
+      clip_id: "fixture", fps: 10, duration: 1.2, size: [1080, 1920],
+      layout_segments: [{ type: "single_face", t0: 0, t1: 1.2, crops: [
+        { track_id: 0, keyframes: [{ t: 0, x: 0, y: 0, w: 1, h: 1 }] },
+      ] }],
+      sfx: [{ id: "cue", t: 0.5 }],
+      hero_text: [{ t0: 0, t1: 0.4, word: "Hello", anim: "slam_scale" }],
+      matte_ranges: [{ t0: 0, t1: 0.4, enabled: true, qc: { accepted: true },
+        cutout_path: "cutout.webm", proxy_path: "/api/v1/edit/matte/fixture/proxy.webm" }],
+      meta: { style_overrides: { broll_cutaways: [
+        { src: "asset", t0: 0.4, t1: 1, muted: true, mode: "fullscreen" },
+      ] } },
+    },
+  }));
+  execFileSync(process.execPath, ["scripts/render.mjs", "--props", props, "--out", output],
+    { timeout: 120000 });
+  const { streams } = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_streams", "-of", "json", output]));
+  const video = streams.find((s) => s.codec_name === "h264");
+  assert.deepEqual([video.width, video.height, Number(video.nb_frames)], [1080, 1920, 12]);
+  assert.ok(streams.some((s) => s.codec_name === "aac"));
+  const frames = ffmpeg("-i", output, "-vf", "scale=54:96", "-f", "rawvideo", "-pix_fmt", "rgb24", "-");
+  const pixel = (i, x, y, channel) => frames[3 * (i * 54 * 96 + y * 54 + x) + channel];
+  assert.ok(pixel(2, 2, 2, 1) > 90, "matte foreground");
+  assert.ok(pixel(2, 39, 76, 2) > 200, "transparent matte over A-roll");
+  assert.ok(pixel(7, 39, 76, 0) > 200, "cutaway");
+  assert.ok(pixel(11, 39, 76, 2) > 200, "back to A-roll");
+  const pcm = ffmpeg("-i", output, "-ac", "1", "-ar", "8000", "-f", "s16le", "-");
+  function amplitude(start, hz) {
+    let x = 0, y = 0;
+    for (let i = 0; i < 800; i++) {
+      const v = pcm.readInt16LE(2 * (start * 8000 + i));
+      const phase = i * hz * Math.PI / 4000;
+      x += v * Math.cos(phase);
+      y += v * Math.sin(phase);
+    }
+    return Math.hypot(x, y) / 800;
+  }
+  assert.ok(amplitude(0.6, 350) > 100, "A-roll audio under cutaway");
+  assert.ok(amplitude(0.55, 1200) > amplitude(0.2, 1200) + 100, "timed SFX");
+});

@@ -127,9 +127,25 @@ RUN npm ci --prefix /app/hyperframes \
     && npm install -g hyperframes@0.9.104 \
     && chown -R relativ:relativ /app/hyperframes
 
+# Remotion renderer: the Remotion equivalent of the HyperFrames edit document.
+# Dependencies and the prebundled Remotion project are built into the image so
+# an approved render never reaches the network or a missing module.
+COPY --chown=relativ:relativ remotion-renderer/package.json remotion-renderer/package-lock.json ./remotion-renderer/
+RUN npm ci --prefix /app/remotion-renderer \
+    && chown -R relativ:relativ /app/remotion-renderer
+COPY --chown=relativ:relativ remotion-renderer/ ./remotion-renderer/
+RUN npm run build --prefix /app/remotion-renderer \
+    && chown -R relativ:relativ /app/remotion-renderer
+
 # Use the pinned local HyperFrames CLI and system Chromium directly (avoids npx network fetches).
 ENV EDIT_HYPERFRAMES_CLI=/app/hyperframes/node_modules/.bin/hyperframes \
-    HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium
+    HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium \
+    REMOTION_RENDERER_DIR=/app/remotion-renderer \
+    REMOTION_BUNDLE_DIR=/app/remotion-renderer/.bundle \
+    REMOTION_BROWSER_PATH=/usr/bin/chromium \
+    REMOTION_CONCURRENCY=2 \
+    REMOTION_CRF=18 \
+    REMOTION_RENDER_TIMEOUT=1800
 
 # YouTube anti-bot infrastructure: bgutil-ytdlp-pot-provider
 # The pip plugin (auto-discovered by yt-dlp) calls a local HTTP server

@@ -22,7 +22,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from .render_policy import edit_render_engine, remotion_enabled
+
 log = logging.getLogger("relativ.edit_render")
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,12 @@ def get_last_render_telemetry() -> EditRenderResult | None:
 RENDER_CACHE_VERSION = "edit-render-v2"
 
 
+def _cache_version(engine: str) -> str:
+    # One cache namespace per engine: a HyperFrames MP4 must never satisfy a
+    # Remotion request (and vice versa).
+    return f"{RENDER_CACHE_VERSION}:{engine}"
+
+
 def _render_cache_dir() -> Path:
     return Path(os.environ.get("EDIT_RENDER_CACHE_DIR") or "cache/edit_render")
 
@@ -55,9 +65,14 @@ def _render_cache_path(
     source_path: Path,
     start: float,
     end: float,
+    *,
+    engine: str | None = None,
 ) -> Path:
+    if engine is None:
+        has_brief = bool(_brief_cutaways(document))
+        engine = "remotion" if remotion_enabled(has_brief) else edit_render_engine()
     payload = {
-        "version": RENDER_CACHE_VERSION,
+        "version": _cache_version(engine),
         "document": document,
         "source": str(source_path.resolve()),
         "start": round(float(start), 4),
@@ -181,7 +196,7 @@ def _render_with_edit_document(
     duration = max(0.1, float(document.get("duration") or (end - start)))
     workdir = Path(tempfile.mkdtemp(prefix=f"edit_render_{run_id[:12]}_"))
     try:
-        window = _trim_window(source_path, start, duration, workdir)
+        window = _trim_window(source_path.resolve(), start, duration, workdir)
         doc = dict(document)
         source = dict(doc.get("source") or {})
         source["path"] = str(window)
@@ -204,6 +219,243 @@ def _render_with_edit_document(
             raise RuntimeError(f"Hyperframes render failed: {rendered.error}")
         if not output.is_file() or output.stat().st_size <= 1024:
             raise RuntimeError("Hyperframes render produced no usable MP4")
+        return output
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _remotion_paths() -> tuple[Path, str] | tuple[None, str]:
+    """Return (renderer_dir, node_binary) or (None, reason)."""
+    renderer_dir = Path(
+        os.environ.get("REMOTION_RENDERER_DIR") or (REPO_ROOT / "remotion-renderer")
+    ).expanduser()
+    script = renderer_dir / "scripts" / "render.mjs"
+    if not script.is_file():
+        return None, f"remotion_renderer_missing: {script}"
+    node = os.environ.get("REMOTION_NODE_PATH") or shutil.which("node")
+    if not node or not Path(node).exists():
+        return None, "remotion_node_missing"
+    bundle_dir = Path(os.environ.get("REMOTION_BUNDLE_DIR") or (renderer_dir / ".bundle"))
+    node_modules = renderer_dir / "node_modules"
+    if not bundle_dir.is_dir() and not node_modules.is_dir():
+        return None, "remotion_dependencies_missing"
+    return renderer_dir, node
+
+
+def _resolve_sfx_paths(document: Mapping[str, Any]) -> dict[str, str]:
+    """Map edit.json sfx ids to local files for the Remotion <Audio> layer."""
+    cues = document.get("sfx")
+    if not isinstance(cues, list):
+        return {}
+    wanted = []
+    for cue in cues:
+        if isinstance(cue, Mapping) and isinstance(cue.get("id"), str) and cue["id"]:
+            if cue["id"] not in wanted:
+                wanted.append(cue["id"])
+    if not wanted:
+        return {}
+
+    registry: dict[str, Path] = {}
+    try:
+        data = json.loads((REPO_ROOT / "blocks" / "premium_registry.json").read_text("utf-8"))
+        for group in data.values():
+            if not isinstance(group, Mapping):
+                continue
+            for effect_id, entry in group.items():
+                rel = entry.get("sfx") if isinstance(entry, Mapping) else None
+                if not isinstance(rel, str) or not rel:
+                    continue
+                path = REPO_ROOT / "assets" / "sfx" / rel
+                if path.is_file():
+                    registry[effect_id] = path
+                    registry[Path(rel).stem] = path
+                    registry[rel] = path
+    except Exception as error:  # registry is optional telemetry, never fatal
+        log.debug("premium sfx registry unreadable: %s", error)
+
+    library = None
+    try:
+        from composer.assets import AssetLibrary
+
+        library = AssetLibrary.load()
+    except Exception as error:
+        log.debug("sfx asset library unavailable: %s", error)
+
+    resolved: dict[str, str] = {}
+    for cue_id in wanted:
+        path: Path | None = None
+        if library is not None:
+            asset = library.get(cue_id, "sfx")
+            if asset is not None:
+                candidate = asset.path(library.root)
+                if candidate.is_file():
+                    path = candidate
+            if path is None and cue_id in registry:
+                path = registry[cue_id]
+            if path is None:
+                asset = library.fallback("sfx", cue_id)
+                if asset is not None:
+                    candidate = asset.path(library.root)
+                    if candidate.is_file():
+                        path = candidate
+        elif cue_id in registry:
+            path = registry[cue_id]
+        if path is not None:
+            resolved[cue_id] = str(path)
+    return resolved
+
+
+def _resolve_matte_paths(document: Mapping[str, Any]) -> dict[str, str]:
+    """Map the matte keys Remotion reads (proxy/cutout raw value) to real files."""
+    ranges = document.get("matte_ranges")
+    if not isinstance(ranges, list):
+        return {}
+    from .edit_cache import edit_cache
+
+    cache = edit_cache()
+    resolved: dict[str, str] = {}
+    for item in ranges:
+        if not isinstance(item, Mapping) or item.get("enabled") is False:
+            continue
+        key = item.get("cutout_path") or item.get("proxy_path")
+        if not isinstance(key, str) or not key:
+            continue
+        path: Path | None = None
+        content_hash = str(item.get("content_hash") or "")
+        if len(content_hash) == 64 and all(c in "0123456789abcdef" for c in content_hash):
+            path = cache.get_file("matte", content_hash, Path(key).name)
+            if path is None and item.get("proxy_path"):
+                path = cache.get_file("matte", content_hash, Path(item["proxy_path"]).name)
+        if path is None:
+            for field in ("cutout_path", "proxy_path"):
+                candidate = Path(str(item.get(field) or ""))
+                if candidate.is_file():
+                    path = candidate
+                    break
+        if path is not None:
+            resolved[key] = str(path)
+    return resolved
+
+
+def _brief_cutaways(document: Mapping[str, Any]) -> list[dict[str, Any]]:
+    meta = document.get("meta") if isinstance(document.get("meta"), Mapping) else {}
+    overrides = meta.get("style_overrides") if isinstance(meta.get("style_overrides"), Mapping) else {}
+    raw = overrides.get("broll_cutaways") if isinstance(overrides, Mapping) else None
+    return [dict(item) for item in raw if isinstance(item, Mapping)] if isinstance(raw, list) else []
+
+
+def _remotion_props(
+    document: Mapping[str, Any],
+    *,
+    window: Path,
+    duration: float,
+    asset_paths: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Build the exact props object ``remotion-renderer/scripts/render.mjs`` reads."""
+    doc = dict(document)
+    source = dict(doc.get("source") or {})
+    source["path"] = str(window)
+    doc["source"] = source
+    doc["duration"] = duration
+
+    cutaways = _brief_cutaways(doc)
+    broll_urls: dict[str, str] = {}
+    kept_cutaways: list[dict[str, Any]] = []
+    provided = asset_paths if isinstance(asset_paths, Mapping) else {}
+    for cutaway in cutaways:
+        key = str(cutaway.get("src") or cutaway.get("id") or "")
+        candidate = Path(str(provided.get(key) or ""))
+        if key and candidate.is_file():
+            broll_urls[key] = str(candidate)
+            kept_cutaways.append(cutaway)
+        else:
+            log.warning("b-roll cutaway %s dropped: asset not resolved for this render", key or "?")
+    if cutaways:
+        meta = dict(doc.get("meta") or {})
+        overrides = dict(meta.get("style_overrides") or {})
+        if kept_cutaways:
+            overrides["broll_cutaways"] = kept_cutaways
+        else:
+            overrides.pop("broll_cutaways", None)
+        meta["style_overrides"] = overrides
+        doc["meta"] = meta
+
+    return {
+        "doc": doc,
+        "sourceSrc": str(window),
+        "sfxUrls": _resolve_sfx_paths(doc),
+        "matteUrls": _resolve_matte_paths(doc),
+        "brollUrls": broll_urls,
+        "muted": False,
+    }
+
+
+def _render_with_remotion(
+    document: Mapping[str, Any],
+    *,
+    source_path: Path,
+    start: float,
+    end: float,
+    output: Path,
+    run_id: str,
+    asset_paths: Mapping[str, Any] | None = None,
+) -> Path:
+    """Render the edit document with the Remotion CLI.
+
+    The source window is trimmed exactly like the HyperFrames path so captions,
+    crops and cutaway times stay clip-relative. Assets are passed as local paths
+    in props.json; the renderer serves them from a scoped loopback server, so no
+    path or URL from the client is ever trusted.
+    """
+    renderer_dir, node_or_reason = _remotion_paths()
+    if renderer_dir is None:
+        raise RuntimeError(node_or_reason)
+    node = node_or_reason
+
+    duration = max(0.1, float(document.get("duration") or (end - start)))
+    workdir = Path(tempfile.mkdtemp(prefix=f"remotion_{run_id[:12]}_"))
+    try:
+        window = _trim_window(source_path.resolve(), start, duration, workdir)
+        props = _remotion_props(
+            document, window=window, duration=duration, asset_paths=asset_paths
+        )
+        props_path = workdir / "props.json"
+        props_path.write_text(json.dumps(props, default=str), encoding="utf-8")
+
+        command = [
+            str(node),
+            str(renderer_dir / "scripts" / "render.mjs"),
+            "--props",
+            str(props_path),
+            "--out",
+            str(output.resolve()),
+        ]
+        browser = (
+            os.environ.get("REMOTION_BROWSER_PATH")
+            or os.environ.get("HYPERFRAMES_BROWSER_PATH")
+            or ""
+        ).strip()
+        if browser:
+            command.extend(["--browser", browser])
+        env = dict(os.environ)
+        env.setdefault("REMOTION_CONCURRENCY", os.environ.get("EDIT_REMOTION_CONCURRENCY", "2"))
+        timeout = float(os.environ.get("REMOTION_RENDER_TIMEOUT", "1800") or 1800)
+        try:
+            result = subprocess.run(
+                command,
+                cwd=str(renderer_dir),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=env,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"Remotion render timed out after {timeout:.0f}s") from None
+        if result.returncode != 0:
+            tail = (result.stderr or result.stdout or "").strip()[-800:]
+            raise RuntimeError(f"Remotion render failed (exit {result.returncode}): {tail}")
+        if not output.is_file() or output.stat().st_size <= 1024:
+            raise RuntimeError("Remotion render produced no usable MP4")
         return output
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -268,9 +520,13 @@ def _render_with_legacy_renderer(
         "video_source_end": float(end),
         "caption": "",
         "viral_title": "",
-        # The legacy path must not double-apply captions: edit.json already
-        # carries the caption groups, and Hyperframes owns them on the primary
-        # path. This is only a safety net.
+        "enable_hyperframes": False,
+        "words": [
+            {"word": word["w"], "start": start + word["t0"], "end": start + word["t1"]}
+            for group in document.get("captions") or []
+            for word in group.get("words") or []
+            if word.get("w") and "t0" in word and "t1" in word
+        ],
         "edl_override": None,
     }
     rendered = render_clip(
@@ -296,6 +552,18 @@ def _allow_fallback(allow_fallback: bool | None) -> bool:
     return os.environ.get("EDIT_ALLOW_RENDER_FALLBACK", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
+def _document_brief(document: Mapping[str, Any], has_brief: bool | None) -> bool:
+    if has_brief is not None:
+        return bool(has_brief)
+    return bool(_brief_cutaways(document))
+
+
+def _effective_engine(has_brief: bool) -> str:
+    if remotion_enabled(has_brief):
+        return "remotion"
+    return edit_render_engine()
+
+
 def render_final_mp4_with_result(
     document: Mapping[str, Any],
     *,
@@ -307,21 +575,28 @@ def render_final_mp4_with_result(
     workers: int | None = None,
     use_cache: bool = True,
     allow_fallback: bool | None = None,
+    has_brief: bool | None = None,
+    asset_paths: Mapping[str, Any] | None = None,
+    force_remotion: bool = False,
 ) -> EditRenderResult:
     """Render the approved ``edit.json`` once to ``output_path`` with telemetry.
 
-    Primary: shared edit document -> Hyperframes (one paused timeline).
-    Fallbacks (when ``allow_fallback`` is enabled): legacy product renderer,
-    then a plain ffmpeg 9:16 encode. Any HyperFrames failure is logged at
-    ERROR level and recorded in ``render_path`` / ``fallback_reason`` so
-    degradation is never silent.
+    Engine order follows ``EDIT_RENDER_ENGINE`` (see
+    :mod:`backend.pipeline.render_policy`): Remotion for a briefed creative
+    render, otherwise HyperFrames, otherwise plain ffmpeg. Fallbacks (when
+    ``allow_fallback`` is enabled): the other motion engine when it is enabled,
+    then the legacy product renderer, then a plain ffmpeg 9:16 encode. Any
+    failure is logged at ERROR level and recorded in ``render_path`` /
+    ``fallback_reason`` so degradation is never silent.
     """
     global _LAST_RENDER_TELEMETRY
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     source = Path(source_path)
-    cache_path = _render_cache_path(document, source, start, end)
+    briefed = _document_brief(document, has_brief)
+    engine = "remotion" if force_remotion else _effective_engine(briefed)
+    cache_path = _render_cache_path(document, source, start, end, engine=engine)
     cache_enabled = use_cache and os.environ.get("EDIT_RENDER_CACHE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
     if cache_enabled and _cache_lookup(cache_path):
@@ -336,41 +611,66 @@ def render_final_mp4_with_result(
         log.info("render cache hit: path=%s render_path=%s", cache_path, telemetry.render_path)
         return telemetry
 
+    fallback_allowed = False if force_remotion else _allow_fallback(allow_fallback)
     resolved_workers = max(1, int(workers if workers is not None else os.environ.get("EDIT_FINAL_RENDER_WORKERS", "1")))
-    fallback_allowed = _allow_fallback(allow_fallback)
-    hf_error_reason: str | None = None
 
-    try:
-        result = _render_with_edit_document(
-            document,
-            source_path=source,
-            start=float(start),
-            end=float(end),
-            output=output,
-            run_id=run_id,
-            workers=resolved_workers,
-        )
-        if cache_enabled:
-            _cache_store(result, cache_path)
-        telemetry = EditRenderResult(
-            output_path=result,
-            render_path="hyperframes",
-            fallback_reason=None,
-            cache_hit=False,
-        )
-        _LAST_RENDER_TELEMETRY = telemetry
-        log.info("render_final_mp4 succeeded: render_path=hyperframes output=%s", result)
-        return telemetry
-    except Exception as error:
-        hf_error_reason = f"hyperframes_failed: {error}"
-        log.error(
-            "Hyperframes edit.json render failed (allow_fallback=%s): %s",
-            fallback_allowed,
-            error,
-            exc_info=True,
-        )
-        if not fallback_allowed:
-            raise RuntimeError(f"Hyperframes render failed (strict mode): {error}") from error
+    motion_engines: list[str] = []
+    if force_remotion:
+        motion_engines.append("remotion")
+    else:
+        if engine == "remotion":
+            motion_engines.append("remotion")
+        if edit_render_engine() == "hyperframes":
+            motion_engines.append("hyperframes")
+    motion_error_reason: str | None = None
+    for motion_engine in motion_engines:
+        try:
+            if motion_engine == "remotion":
+                result = _render_with_remotion(
+                    document,
+                    source_path=source,
+                    start=float(start),
+                    end=float(end),
+                    output=output,
+                    run_id=run_id,
+                    asset_paths=asset_paths,
+                )
+            else:
+                result = _render_with_edit_document(
+                    document,
+                    source_path=source,
+                    start=float(start),
+                    end=float(end),
+                    output=output,
+                    run_id=run_id,
+                    workers=resolved_workers,
+                )
+            if cache_enabled and motion_engine == engine:
+                _cache_store(result, cache_path)
+            telemetry = EditRenderResult(
+                output_path=result,
+                render_path=motion_engine,
+                fallback_reason=motion_error_reason,
+                cache_hit=False,
+            )
+            _LAST_RENDER_TELEMETRY = telemetry
+            log.info("render_final_mp4 succeeded: render_path=%s output=%s", motion_engine, result)
+            return telemetry
+        except Exception as error:
+            motion_error_reason = f"{motion_engine}_failed: {error}"
+            log.error(
+                "%s edit.json render failed (allow_fallback=%s): %s",
+                motion_engine,
+                fallback_allowed,
+                error,
+                exc_info=True,
+            )
+            if not fallback_allowed:
+                label = "Remotion" if motion_engine == "remotion" else "Hyperframes"
+                raise RuntimeError(f"{label} render failed (strict mode): {error}") from error
+
+    if not motion_error_reason:
+        motion_error_reason = "hyperframes_disabled"
 
     legacy_error_reason: str | None = None
     try:
@@ -382,12 +682,12 @@ def render_final_mp4_with_result(
             output=output,
             run_id=run_id,
         )
-        if cache_enabled:
+        if cache_enabled and engine == "ffmpeg":
             _cache_store(result, cache_path)
         telemetry = EditRenderResult(
             output_path=result,
             render_path="legacy_renderer",
-            fallback_reason=hf_error_reason,
+            fallback_reason=motion_error_reason,
             cache_hit=False,
         )
         _LAST_RENDER_TELEMETRY = telemetry
@@ -402,9 +702,9 @@ def render_final_mp4_with_result(
         log.error("legacy renderer failed (%s); falling back to plain ffmpeg", error, exc_info=True)
 
     result = _fallback_ffmpeg(str(source), float(start), float(end), output)
-    if cache_enabled:
+    if cache_enabled and engine == "ffmpeg":
         _cache_store(result, cache_path)
-    combined_reason = "; ".join(r for r in (hf_error_reason, legacy_error_reason) if r)
+    combined_reason = "; ".join(r for r in (motion_error_reason, legacy_error_reason) if r)
     telemetry = EditRenderResult(
         output_path=result,
         render_path="ffmpeg_fallback",
@@ -431,6 +731,9 @@ def render_final_mp4(
     workers: int | None = None,
     use_cache: bool = True,
     allow_fallback: bool | None = None,
+    has_brief: bool | None = None,
+    asset_paths: Mapping[str, Any] | None = None,
+    force_remotion: bool = False,
 ) -> Path:
     """Render the approved ``edit.json`` once to ``output_path``.
 
@@ -447,7 +750,39 @@ def render_final_mp4(
         workers=workers,
         use_cache=use_cache,
         allow_fallback=allow_fallback,
+        has_brief=has_brief,
+        asset_paths=asset_paths,
+        force_remotion=force_remotion,
     ).output_path
+
+
+def render_window_with_remotion(
+    document: Mapping[str, Any],
+    *,
+    source_path: str | Path,
+    start: float = 0.0,
+    end: float | None = None,
+    output_path: str | Path,
+    run_id: str = "edit",
+    asset_paths: Mapping[str, Any] | None = None,
+) -> Path:
+    """Render one window directly with Remotion (used by ``renderer.render_clip``).
+
+    ``source_path`` may already be the framed clip window; in that case pass
+    ``start=0`` and the clip duration as ``end``.
+    """
+    source = Path(source_path)
+    duration = float(document.get("duration") or 0.0)
+    resolved_end = float(end if end is not None else start + duration)
+    return _render_with_remotion(
+        document,
+        source_path=source,
+        start=float(start),
+        end=resolved_end,
+        output=Path(output_path),
+        run_id=run_id,
+        asset_paths=asset_paths,
+    )
 
 
 __all__ = [
@@ -455,4 +790,5 @@ __all__ = [
     "get_last_render_telemetry",
     "render_final_mp4",
     "render_final_mp4_with_result",
+    "render_window_with_remotion",
 ]

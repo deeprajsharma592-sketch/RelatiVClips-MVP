@@ -10,6 +10,23 @@ export const creatorPlans = {
 
 export type CreatorPlan = keyof typeof creatorPlans;
 
+export const BASE_CREDITS_PER_CLIP = 200;
+// AI polish on a clip (backend ENTITLEMENTS EDIT_POLISH_CREDITS).
+export const POLISH_CREDITS_PER_CLIP = 50;
+
+// Mirror backend/services/entitlements.py for pre-submit checks and plan cards.
+export const planLimits = {
+  free: { minutes: 10, jobs: 1, credits: 400 },
+  go: { minutes: 30, jobs: 1, credits: 20000 },
+  pro: { minutes: 60, jobs: 1, credits: 60000 },
+  max: { minutes: 90, jobs: 2, credits: 200000 },
+} as const;
+
+export function limitsFor(tier?: string | null) {
+  const key = tier?.trim().toLowerCase().replace(/^creator_/, "");
+  return planLimits[key === "go" || key === "pro" || key === "max" ? key : "free"];
+}
+
 export const christmas = {
   code: "XmasRelativ",
   percent: 40,
@@ -38,6 +55,7 @@ export function quote(
   const period = months === 1 ? "first month" : `first ${months} months`;
   return {
     monthly,
+    centsPerBaseClip: price / (limitsFor(plan).credits / BASE_CREDITS_PER_CLIP),
     base: usd(cents),
     price: usd(price),
     terms: !monthly

@@ -906,9 +906,25 @@ async def get_status(task_id: str, request: Request):
         clean_clips = []
         for c in sanitized["clips"]:
             c_dict = dict(c)
-            c_dict.pop("file_path", None)
-            c_dict.pop("video_path", None)
-            c_dict.pop("audio_path", None)
+            for secret_field in (
+                "file_path",
+                "video_path",
+                "audio_path",
+                "framed_video_path",
+                "hyperframes_project_dir",
+                "_edit_document_video_src",
+                "edit_document",
+                "edit_document_result",
+                "face_data",
+                "transcript",
+            ):
+                c_dict.pop(secret_field, None)
+            if isinstance(c_dict.get("creative_options"), dict):
+                c_dict["creative_options"] = {
+                    key: value
+                    for key, value in c_dict["creative_options"].items()
+                    if key not in ("library_media", "broll_assets")
+                }
             if c_dict.get("storage_url"):
                 c_dict["download_url"] = c_dict["storage_url"]
             elif "clip_id" in c_dict and not c_dict.get("download_url"):

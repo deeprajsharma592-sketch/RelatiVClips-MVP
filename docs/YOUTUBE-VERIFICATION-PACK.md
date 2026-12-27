@@ -682,7 +682,7 @@ URL: <https://console.cloud.google.com/auth/audience?project=relativ-youtube-pro
 |---|---|---|
 | **User type** | `External` | Internal requires a Workspace organization; Personal is only the creator. Neither fits a public product. |
 | **Publishing status** | `Testing` -> `In production` | Click **Publish app** only after Phase 0 and the pre-publish checklist pass. |
-| **Test users** | `deeprajsharma780@gmail.com`, `siddharthc050505@gmail.com`, `testclipsdeepraj@gmail.com` | Add **before** publishing. After publishing, the test-user list is no longer editable. Test authorizations expire after 7 days. |
+| **Test users** | `deeprajsharma780@gmail.com`, `siddharthc0505c@gmail.com`, `testclipsdeepraj@gmail.com` | Add **before** publishing. After publishing, the test-user list is no longer editable. Test authorizations expire after 7 days. |
 
 ### 5.3 Clients page
 

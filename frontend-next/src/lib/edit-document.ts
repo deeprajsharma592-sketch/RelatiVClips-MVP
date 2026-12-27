@@ -44,12 +44,23 @@ export interface EditGradeOverrides {
   tone?: string;
 }
 
+export interface BrollCutaway {
+  id?: string;
+  src: string;
+  t0: number;
+  t1: number;
+  label?: string;
+  mode?: "fullscreen" | "pip";
+  muted?: boolean;
+}
+
 export interface EditStyleOverrides {
   style?: PrimaryStyleId;
   zoom_every_sec?: number[];
   punch_scale?: number;
   caption_anim?: string;
   grade?: EditGradeOverrides;
+  broll_cutaways?: BrollCutaway[];
   zoom?: {
     every_sec?: [number, number] | number[];
     punch_scale?: number;
@@ -116,6 +127,8 @@ export interface EditCaption {
   emphasis: number[];
   anim: CaptionAnim;
   style?: string;
+  y_pct?: number;
+  pill_bg?: boolean;
 }
 
 export interface EditMatteQC {
@@ -183,6 +196,7 @@ export interface EditMeta {
   niche?: string;
   style_reason?: string;
   style_overrides?: EditStyleOverrides;
+  baked_layers?: EditLayer[] | Partial<Record<EditLayer, boolean>>;
   [key: string]: unknown;
 }
 
@@ -387,6 +401,8 @@ export function normalizeCaption(raw: unknown, warnings: string[]): EditCaption 
     : [];
   const anim = CAPTION_ANIMS.includes(raw.anim as CaptionAnim) ? (raw.anim as CaptionAnim) : "pop";
   const style = asString(raw.style).trim();
+  const yPct = num(raw.y_pct, NaN);
+  const pillBg = typeof raw.pill_bg === "boolean" ? raw.pill_bg : undefined;
   return {
     t0: round(t0),
     t1: round(t1),
@@ -394,6 +410,8 @@ export function normalizeCaption(raw: unknown, warnings: string[]): EditCaption 
     emphasis,
     anim,
     ...(style ? { style } : {}),
+    ...(Number.isFinite(yPct) ? { y_pct: clamp(round(yPct, 2), 5, 95) } : {}),
+    ...(pillBg !== undefined ? { pill_bg: pillBg } : {}),
   };
 }
 

@@ -109,6 +109,66 @@ def _estimate_segment_words(
     return words
 
 
+def _segment_words_with_interpolation(
+    raw_words: list,
+    seg_start: float,
+    seg_end: float,
+    clip_start: float,
+    duration: float,
+) -> List[dict]:
+    """Resolve word dicts in a segment, interpolating any missing WhisperX timestamps."""
+    parsed: List[dict] = []
+    for word in raw_words:
+        if not isinstance(word, dict):
+            continue
+        text = str(word.get("word") or word.get("w") or "").replace("\ufffd", "").strip()
+        if not text:
+            continue
+        s_raw = word.get("start")
+        e_raw = word.get("end")
+        valid = (
+            isinstance(s_raw, (int, float))
+            and isinstance(e_raw, (int, float))
+            and not isinstance(s_raw, bool)
+            and not isinstance(e_raw, bool)
+            and float(e_raw) >= float(s_raw) >= 0.0
+        )
+        parsed.append({
+            "word": text,
+            "start": float(s_raw) if valid else None,
+            "end": float(e_raw) if valid else None,
+        })
+    i = 0
+    while i < len(parsed):
+        if parsed[i]["start"] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(parsed) and parsed[j]["start"] is None:
+            j += 1
+        left_t = parsed[i - 1]["end"] if i > 0 and parsed[i - 1]["end"] is not None else seg_start
+        right_t = parsed[j]["start"] if j < len(parsed) and parsed[j]["start"] is not None else max(left_t + 0.1 * (j - i), seg_end)
+        if right_t <= left_t:
+            right_t = left_t + 0.12 * (j - i)
+        span = right_t - left_t
+        weights = [max(2, len(parsed[k]["word"])) for k in range(i, j)]
+        total_w = float(sum(weights)) or 1.0
+        cursor = left_t
+        for k, weight in zip(range(i, j), weights):
+            wd = span * (weight / total_w)
+            parsed[k]["start"] = cursor
+            parsed[k]["end"] = min(right_t, max(cursor + 0.05, cursor + wd))
+            cursor = parsed[k]["end"]
+        i = j
+
+    out: List[dict] = []
+    for item in parsed:
+        clamped = _clamp_word(item, clip_start, duration)
+        if clamped:
+            out.append(clamped)
+    return out
+
+
 def build_edit_engine_payload(
     clip: dict,
     info: dict,
@@ -118,8 +178,8 @@ def build_edit_engine_payload(
     """Translate a product clip into the payload the edit-engine bridge reads.
 
     Returns ``None`` only when the clip is too short for the bridge or carries no
-    usable text at all. Caption-only transcripts get estimated word timings
-    (logged) so the Hyperframes bridge can engage on the common captions path.
+    usable text at all. Caption-only or unaligned segments get estimated word
+    timings (logged) so the Hyperframes bridge never drops spoken intervals.
     """
     clip_start, duration = _clip_window(clip)
     if duration < MIN_BRIDGE_DURATION_S:
@@ -133,40 +193,53 @@ def build_edit_engine_payload(
     clip_end = clip_start + duration
 
     words: List[dict] = []
+    from_transcript_words = 0
+    estimated = 0
+    estimated_segs = 0
     for seg in segments:
-        for word in seg.get("words") or []:
-            if not isinstance(word, dict):
-                continue
+        try:
+            seg_start = float(seg.get("start", clip_start))
+            seg_end = float(seg.get("end", seg_start + 0.1))
+        except (TypeError, ValueError):
+            seg_start, seg_end = clip_start, clip_end
+        if seg_end <= clip_start or seg_start >= clip_end:
+            continue
+
+        raw_words = seg.get("words") or []
+        seg_words = (
+            _segment_words_with_interpolation(raw_words, seg_start, seg_end, clip_start, duration)
+            if isinstance(raw_words, list) and raw_words
+            else []
+        )
+        if seg_words:
+            words.extend(seg_words)
+            from_transcript_words += len(seg_words)
+            continue
+
+        text = str(seg.get("text") or "").replace("\ufffd", "").strip()
+        if not text:
+            continue
+        for word in _estimate_segment_words(text, seg_start, seg_end, clip_start, clip_end):
             clamped = _clamp_word(word, clip_start, duration)
             if clamped:
                 words.append(clamped)
-    timing_source = WORD_TIMING_TRANSCRIPT
+                estimated += 1
+        estimated_segs += 1
 
-    if not words:
-        estimated = 0
-        for seg in segments:
-            text = str(seg.get("text") or "").strip()
-            if not text:
-                continue
-            try:
-                seg_start = float(seg.get("start", clip_start))
-                seg_end = float(seg.get("end", seg_start + 0.1))
-            except (TypeError, ValueError):
-                continue
-            if seg_end <= clip_start or seg_start >= clip_end:
-                continue
-            for word in _estimate_segment_words(text, seg_start, seg_end, clip_start, clip_end):
-                clamped = _clamp_word(word, clip_start, duration)
-                if clamped:
-                    words.append(clamped)
-                    estimated += 1
-        if words:
-            timing_source = WORD_TIMING_ESTIMATED
+    if estimated and not from_transcript_words:
+        timing_source = WORD_TIMING_ESTIMATED
+        log.warning(
+            "edit payload clip %s: transcript has no word-level timings "
+            "(captions path); estimated %d word timings from %d caption segments "
+            "for the Hyperframes bridge",
+            clip_index, estimated, len(segments),
+        )
+    else:
+        timing_source = WORD_TIMING_TRANSCRIPT
+        if estimated:
             log.warning(
-                "edit payload clip %s: transcript has no word-level timings "
-                "(captions path); estimated %d word timings from %d caption segments "
-                "for the Hyperframes bridge",
-                clip_index, estimated, len(segments),
+                "edit payload clip %s: estimated %d word timings for %d unaligned segment(s)",
+                clip_index, estimated, estimated_segs,
             )
 
     if not words:

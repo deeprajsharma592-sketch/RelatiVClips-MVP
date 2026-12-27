@@ -353,16 +353,34 @@ def render_cache_key(
     """Content key for the final MP4: source + full edit document + encode params."""
     source = document.get("source") if isinstance(document.get("source"), Mapping) else {}
     source_sha = str(source.get("sha256") or "")
+    source_path = str(source.get("path") or "") or None
+    clip_id = str(document.get("clip_id") or "") or None
+    from .render_policy import edit_render_engine, remotion_enabled
+
+    overrides = (
+        (document.get("meta") or {}).get("style_overrides")
+        if isinstance(document.get("meta"), Mapping)
+        else None
+    )
+    has_brief = bool(
+        isinstance(overrides, Mapping) and overrides.get("broll_cutaways")
+    )
+    engine = "remotion" if (
+        (render_params or {}).get("require_remotion") or remotion_enabled(has_brief)
+    ) else edit_render_engine()
     params = {
         "fps": document.get("fps"),
         "size": document.get("size"),
         "codec": "h264",
         "crf": 18,
         "preset": "fast",
+        "engine": engine,
         **dict(render_params or {}),
     }
     return cache.key(
         "render",
+        source=None if source_sha else source_path,
+        source_id=None if source_sha else clip_id,
         source_sha=source_sha,
         start=0.0,
         end=float(document.get("duration") or 0.0),

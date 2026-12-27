@@ -57,6 +57,51 @@ async def stage_asset(file: UploadFile, owner: str) -> str:
     return token
 
 
+ASSET_TOKEN = re.compile(r"[0-9a-f]{32}\.(audio|image|video)")
+
+
+def asset_path(owner: str, token: str) -> Path | None:
+    """Owner-checked absolute path for a staged asset token.
+
+    ``None`` means "not yours or not staged", never a different user's file.
+    """
+    if not isinstance(token, str) or not ASSET_TOKEN.fullmatch(token):
+        return None
+    path = TEMP_DIR / _name(owner, token)
+    return path if path.is_file() else None
+
+
+def resolve_brief_assets(owner: str, brief: dict | None) -> tuple[dict, dict[str, str]]:
+    """Drop b-roll entries this owner cannot resolve; return their local paths.
+
+    Client-supplied paths and URLs never reach the renderer: the sanitized brief
+    only carries ``asset_id`` tokens, and this is the single place that turns a
+    token into a server-generated file path after an ownership check.
+    """
+    if not isinstance(brief, dict):
+        return {}, {}
+    entries = brief.get("broll")
+    if not isinstance(entries, list):
+        return brief, {}
+    kept: list[dict] = []
+    paths: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        token = entry.get("asset_id")
+        path = asset_path(owner, str(token or ""))
+        if path is None:
+            continue
+        kept.append(dict(entry))
+        paths[str(token)] = str(path)
+    clean = dict(brief)
+    if kept:
+        clean["broll"] = kept
+    else:
+        clean.pop("broll", None)
+    return clean, paths
+
+
 def resolve_assets(owner: str, tokens: list[str]) -> list[str]:
     if not isinstance(tokens, list):
         raise HTTPException(422, "Invalid asset selection.")

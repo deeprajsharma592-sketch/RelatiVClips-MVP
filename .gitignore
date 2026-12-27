@@ -71,3 +71,6 @@ niches/*.examples.json
 .envnanano
 .residential_token
 editor-studio/apps/web/dist/
+
+# Remotion prebundle is built inside the backend image, not committed.
+remotion-renderer/.bundle/

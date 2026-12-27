@@ -154,3 +154,146 @@ vision code, never by the model.
 | `WHISPER_VAD` | `0` | opt-in; bundled VAD returned 0 segments on real speech |
 | `WHISPER_LOCAL_ONLY` | `0` | skip the 1.3 s HF Hub check when the model is baked in |
 | `EDIT_RENDER_WORKERS` | `1` | the queue still enforces one concurrent render |
+
+## Edit workspace: access, tiers and briefs
+
+The `/edit` product surface is separate from the clip pipeline. During the
+five-user test it is gated by email, not by plan.
+
+### `GET /api/v1/edit/access`
+
+Authenticated. Returns the caller's beta state, the tiers that are actually
+enabled, and the resolved model profiles (never keys):
+
+```json
+{
+  "allowed": true,
+  "gate_enabled": true,
+  "default_tier": "go",
+  "tiers": [
+    {"id": "go", "label": "Edit Go", "available": true, "model_hint": "DeepSeek V4.1 Flash"},
+    {"id": "pro", "label": "Edit Pro", "available": false, "model_hint": "Claude Opus 5.6"}
+  ],
+  "models": [
+    {"tier": "go", "label": "Edit Go", "provider": "openai",
+     "model": "deepseek-v4.1-flash-1017", "max_tokens": 8192, "available": true}
+  ],
+  "brief_max_chars": 2000
+}
+```
+
+`EDIT_BETA_GATE=1` (default) allows admins plus `EDIT_BETA_EMAILS`.
+`EDIT_PRO_ENABLED=1` is required before Pro appears as available. A request for
+Pro while it is disabled resolves to Go, server-side; the client never decides.
+
+### `GET /api/v1/edit/briefs?limit=20`
+
+Newest-first briefs for the caller (`limit` is capped at 50). Beta-gated.
+
+### `POST /api/v1/edit/briefs` → 201
+
+```json
+{
+  "prompt": "Tight 40-second cut. Keep the laugh at 0:12, no intro.",
+  "tier": "go",
+  "effort": "medium",
+  "source_url": "https://www.youtube.com/watch?v=...",
+  "reference_url": "https://www.youtube.com/watch?v=...",
+  "project_id": null,
+  "clip_id": null
+}
+```
+
+The server normalises whitespace, caps the prompt at 2000 characters, requires
+`https` links, resolves the tier and appends one JSONL row under
+`TEMP_DIR/edit_briefs.jsonl`. This is a beta store, not the long-term schema.
+
+The same brief travels with a render as `brief` on `POST /api/v1/process/youtube`
+(or `POST /api/v1/process/local`). Only `prompt`, `tier`, `effort` and
+`reference_url` are forwarded; a non-empty brief disables the shared video cache
+for that submission.
+
+### Model profiles
+
+`backend/pipeline/edit_profiles.py` is the only place that maps a tier to a
+model. `EDIT_GO_*` and `EDIT_PRO_*` override model, endpoint, key, token budget,
+timeout and attempt count. `EditModelProfile.request_fn()` is what the JSON edit
+loop calls, so a model swap stays a config change.
+
+| tier | default model | provider | notes |
+|---|---|---|---|
+| `go` | `EDIT_GO_MODEL` → `EDIT_LLM_MODEL` → `deepseek-v4.1-flash-1214` | OpenAI-compatible (JarvisLabs) | 2 attempts, 8192 tokens, effort scales the budget |
+| `pro` | `EDIT_PRO_MODEL` → `claude-opus-5-6` | Anthropic Messages | 2 attempts, 16384 tokens; temperature off unless `EDIT_PRO_TEMPERATURE` is set |
+
+## Correction ledger and taste rules
+
+Every saved change is a typed correction event. The pure diff/extract/apply
+logic is `backend/services/edit_taste.py`; storage is
+`backend/services/edit_taste_store.py`. Both endpoints are beta-gated to the
+Edit allowlist.
+
+### `POST /api/v1/edit/{clip_id}/corrections` → 201
+
+Send either two saved documents (the server diffs them) or explicit events:
+
+```json
+{
+  "before": { "clip_id": "clip_1", "captions": ["…"] },
+  "after":  { "clip_id": "clip_1", "captions": ["…"] },
+  "actor": "user",
+  "run_id": "edit_ab12cd34ef56"
+}
+```
+
+```json
+{
+  "events": [
+    {
+      "kind": "caption_move",
+      "scene_ref": {"kind": "caption", "index": 0},
+      "before": {"y_pct": 78.0},
+      "after": {"y_pct": 88.0},
+      "t_on_timeline": 1.0
+    }
+  ]
+}
+```
+
+`kind` is closed to the 21 values in `CORRECTION_KINDS`; an unknown kind is a
+422, never a silently dropped row. Documents are capped at 2 MB and a batch at
+500 events. The response is a count plus per-kind counts:
+
+```json
+{"success": true, "clip_id": "clip_1", "count": 1, "kinds": {"caption_move": 1}}
+```
+
+Rows land in `edit_correction_events`, append-only, scoped to the caller.
+
+### `GET /api/v1/edit/{clip_id}/corrections?limit=100`
+
+Newest-first rows with `before`, `after`, `actor`, `model_id`, doc hashes and
+`created_at`. Capped at 500.
+
+### `GET /api/v1/edit/taste/rules`
+
+The caller's rules, highest support first. Each rule carries `predicate`,
+`support`, `confidence`, `basis`, `human_text` and `version` (see
+`RULE_VERSION`; currently `2.0.0`).
+
+### `POST /api/v1/edit/taste/rules/extract`
+
+`{"min_support": 3}` (1–20). Folds the ledger into deterministic rules keyed by
+`sha256(creator_id + predicate)`; re-extraction updates support in
+`edit_taste_rules` instead of duplicating a preference. A rule that keys on
+absolute seconds cannot be emitted.
+
+### `POST /api/v1/edit/taste/rules/apply`
+
+`{"document": {…}}` returns the document with the caller's rules applied.
+Additive and idempotent: it fills an unset value (for example `y_pct: null`) and
+never overwrites a choice the new document already made.
+
+### `DELETE /api/v1/edit/taste/rules/{rule_id}`
+
+Lets a creator reject a learned preference. Only the rule row is removed; the
+correction evidence stays in the ledger.

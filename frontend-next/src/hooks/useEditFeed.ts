@@ -26,7 +26,7 @@ import {
   type EditLayer,
   type StageName,
 } from "@/lib/edit-document";
-import { fetchEditDocument } from "@/lib/edit-api";
+import { fetchEditDocument, resolveEditCleanSource } from "@/lib/edit-api";
 import {
   canonicalStage,
   mergeObservedStep,
@@ -43,6 +43,9 @@ export interface EditFeed {
   doc: EditDocument;
   /** True once any payload came from the backend. */
   serverDoc: boolean;
+  /** Playable clean (unbaked) video URL from GET /api/v1/edit/{clip_id} or /source. */
+  cleanSourceUrl: string | null;
+  sfxUrls?: Record<string, string>;
   transport: FeedTransport;
   stages: StageSample[];
   observed: ObservedStep[];
@@ -55,6 +58,9 @@ export interface EditFeed {
 interface FeedSnapshot {
   doc: EditDocument;
   serverDoc: boolean;
+  cleanSourceUrl: string | null;
+  sfxUrls?: Record<string, string>;
+  receivedLayers: EditLayer[];
   transport: FeedTransport;
   stages: StageSample[];
   observed: ObservedStep[];
@@ -82,8 +88,10 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
   const enabled = options.enabled ?? true;
   const draft = useRef<EditDocument>(buildDraftEditDocument(clip, { sourceUrl: options.sourceUrl }));
   const [snapshot, setSnapshot] = useState<FeedSnapshot>(() => ({
-    doc: draft.current,
+    doc: buildDraftEditDocument(clip, { sourceUrl: options.sourceUrl }),
     serverDoc: false,
+    cleanSourceUrl: null,
+    receivedLayers: [],
     transport: "connecting",
     stages: [],
     observed: [],
@@ -91,8 +99,8 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
   }));
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const receivedLayers = useRef<Set<EditLayer>>(new Set());
   const serverStarted = useRef(false);
+  const cleanSourceRef = useRef<string | null>(null);
 
   const refetch = useCallback(() => setReloadKey((value) => value + 1), []);
 
@@ -105,12 +113,12 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
       const base = serverStarted.current ? previous.doc : withoutLayers(previous.doc);
       serverStarted.current = true;
       const patched = applyEditPatch(base, payload, stage);
-      const payloadLayers = documentLayers(patched);
-      for (const layer of payloadLayers) receivedLayers.current.add(layer);
+      const mergedLayers = Array.from(new Set([...previous.receivedLayers, ...documentLayers(patched)]));
       return {
         ...previous,
         doc: patched,
         serverDoc: true,
+        receivedLayers: mergedLayers,
         stages: mergeStageSample(previous.stages, { name: stage, at, source: "sse" }),
         transport: "sse",
       };
@@ -141,16 +149,23 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
         if (cancelled) return;
         if (result.ok) {
           const read = readEditDocument(result.doc, clip.clip_id);
+          const resolvedClean =
+            cleanSourceRef.current ?? (await resolveEditCleanSource(clip.clip_id, result, read.doc));
+          if (cancelled) return;
+          if (resolvedClean) cleanSourceRef.current = resolvedClean;
           setSnapshot((previous) => {
             // A poll returns the full document: it is server truth for every
             // layer present in the payload.
             const layers = documentLayers(read.doc);
-            layers.forEach((layer) => receivedLayers.current.add(layer));
+            const mergedLayers = Array.from(new Set([...previous.receivedLayers, ...layers]));
             serverStarted.current = true;
             return {
               ...previous,
               doc: read.doc,
               serverDoc: true,
+              cleanSourceUrl: result.sourceAvailable === false ? null : resolvedClean,
+              sfxUrls: result.sfxUrls,
+              receivedLayers: mergedLayers,
               transport: sseFailed ? "polling" : previous.transport,
               warnings: read.warnings,
               stages: (result.stages || []).reduce((stages, item) => {
@@ -263,13 +278,19 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
       if (cancelled) return;
       if (initial.ok) {
         const read = readEditDocument(initial.doc, clip.clip_id);
+        const resolvedClean =
+          cleanSourceRef.current ?? (await resolveEditCleanSource(clip.clip_id, initial, read.doc));
+        if (cancelled) return;
+        if (resolvedClean) cleanSourceRef.current = resolvedClean;
         const layers = documentLayers(read.doc);
-        layers.forEach((layer) => receivedLayers.current.add(layer));
         serverStarted.current = true;
         setSnapshot((previous) => ({
           ...previous,
           doc: read.doc,
           serverDoc: true,
+          cleanSourceUrl: initial.sourceAvailable === false ? null : resolvedClean,
+          sfxUrls: initial.sfxUrls,
+          receivedLayers: Array.from(new Set([...previous.receivedLayers, ...layers])),
           warnings: read.warnings,
           stages: (initial.stages || []).reduce((stages, item) => {
             const name = stageFromPayloadName(item.name || item.stage);
@@ -302,13 +323,17 @@ export function useEditFeed(clip: Clip, options: { sourceUrl: string | null; ena
 
   // Reset counters when the clip changes.
   useEffect(() => {
-    receivedLayers.current = new Set();
     serverStarted.current = false;
+    cleanSourceRef.current = null;
+    queueMicrotask(() => {
+      setSnapshot((previous) => ({ ...previous, receivedLayers: [], cleanSourceUrl: null, sfxUrls: undefined }));
+    });
   }, [clip.clip_id]);
 
+  const receivedSet = new Set(snapshot.receivedLayers);
   const layerStatus = (["layout", "captions", "hero", "fx", "sfx"] as EditLayer[]).reduce(
     (acc, layer) => {
-      if (receivedLayers.current.has(layer)) acc[layer] = "live";
+      if (receivedSet.has(layer)) acc[layer] = "live";
       else if (
         (layer === "layout" && snapshot.doc.layout_segments.length > 0) ||
         (layer === "captions" && snapshot.doc.captions.length > 0) ||

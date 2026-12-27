@@ -295,6 +295,17 @@ def build_context_packet_from_clip(
         provenance["content_type"] = str(ctx["content_type"])
     if explicit_skills:
         provenance["explicit_skills"] = ",".join(dict.fromkeys(explicit_skills))
+    # The creator's direction travels as one short, quoted field. It is the
+    # only user-authored text the director treats as an instruction; everything
+    # else in the packet stays data.
+    brief = ctx.get("brief")
+    if isinstance(brief, Mapping):
+        direction = " ".join(str(brief.get("prompt") or "").split())
+        if direction:
+            provenance["creative_brief"] = direction[:800]
+        tier = str(brief.get("tier") or "").strip().lower()
+        if tier in {"go", "pro"}:
+            provenance["edit_tier"] = tier
 
     resolved_text = str(base.transcript_text or transcript_text or "").strip()
     resolved_wc = base.word_count or (len(resolved_text.split()) if resolved_text else 0)

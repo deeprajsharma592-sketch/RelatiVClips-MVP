@@ -226,8 +226,22 @@ def direct_production_edit(
         field: copy.deepcopy(document.get(field))
         for field in ("source", "duration", "fps", "size", "clip_id", "layout_segments", "captions")
     }
+    resolved_gateway = gateway
+    if resolved_gateway is None:
+        brief = clip_context.get("brief")
+        if isinstance(brief, Mapping) and brief.get("tier"):
+            from .edit_profiles import resolve_profile
+
+            profile = resolve_profile(
+                str(brief.get("tier") or ""),
+                str(brief.get("effort") or "medium"),
+            )
+            if profile.available:
+                resolved_gateway = profile.gateway()
+        if resolved_gateway is None:
+            resolved_gateway = build_creative_director_gateway()
     agent = _CaptionLockedAgent(
-        gateway=gateway or build_creative_director_gateway(),
+        gateway=resolved_gateway,
         max_steps=max_steps, tool_names=AUTHORING_TOOLS, clip_context=context,
         locked_fields=locked_fields, fps=int(document.get("fps") or 30),
     )

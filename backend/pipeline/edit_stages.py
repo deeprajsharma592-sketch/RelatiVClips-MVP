@@ -58,6 +58,79 @@ CaptionsProvider = Callable[["ClipWindow", Mapping[str, Any], str], list[dict[st
 HeroTextProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], list[dict[str, Any]]]
 FxProvider = Callable[["ClipWindow", Mapping[str, Any], Sequence[Mapping[str, Any]], str], dict[str, Any]]
 
+
+def brief_cutaways(brief: Mapping[str, Any] | None, duration: float) -> list[dict[str, Any]]:
+    """Turn the brief's b-roll entries into renderer cutaways.
+
+    The renderer contract is ``{id, src, label, mode, t0, t1, muted}`` where
+    ``src`` (and ``id``) is the Asset Library asset id, never a client path.
+    Untimed entries occupy separate slots, leaving the opening and closing visible.
+    """
+    if not isinstance(brief, Mapping):
+        return []
+    entries = brief.get("broll")
+    if not isinstance(entries, list):
+        return []
+    limit = max(0.1, float(duration or 0.0))
+    cutaways: list[dict[str, Any]] = []
+    slot = limit / max(1, len(entries))
+    span = min(3.0, slot * 0.6)
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, Mapping):
+            continue
+        asset_id = str(entry.get("asset_id") or "").strip().lower()
+        if not asset_id:
+            continue
+        try:
+            center = (index + 0.5) * slot
+            start = float(entry["t0"]) if "t0" in entry else None
+            end = float(entry["t1"]) if "t1" in entry else None
+            if start is None:
+                start = end - span if end is not None else center - span / 2
+            t0 = max(0.0, start)
+            t1 = min(limit, end if end is not None else t0 + span)
+        except (TypeError, ValueError):
+            continue
+        if t1 <= t0 or t1 - t0 < 0.2:
+            continue
+        mode = str(entry.get("mode") or "fullscreen").strip().lower()
+        cutaway: dict[str, Any] = {
+            "id": asset_id,
+            "src": asset_id,
+            "mode": mode if mode in {"fullscreen", "pip"} else "fullscreen",
+            "t0": round(t0, 3),
+            "t1": round(t1, 3),
+            "muted": True,
+        }
+        label = " ".join(str(entry.get("label") or "").split())[:60]
+        if label:
+            cutaway["label"] = label
+        cutaways.append(cutaway)
+    return cutaways
+
+
+def apply_brief_cutaways(
+    document: Mapping[str, Any],
+    clip_context: Mapping[str, Any] | None,
+    duration: float,
+) -> dict[str, Any]:
+    """Copy b-roll cutaways into ``meta.style_overrides.broll_cutaways``.
+
+    Called both when the document is first built and after an LLM director
+    rewrites it, so authored output cannot silently drop the creator's b-roll.
+    """
+    brief = (clip_context or {}).get("brief") if isinstance(clip_context, Mapping) else None
+    cutaways = brief_cutaways(brief, duration)
+    if not cutaways:
+        return dict(document)
+    updated = dict(document)
+    meta = dict(updated.get("meta") or {})
+    overrides = dict(meta.get("style_overrides") or {})
+    overrides["broll_cutaways"] = cutaways
+    meta["style_overrides"] = overrides
+    updated["meta"] = meta
+    return updated
+
 PIPELINE_VERSION = "edit-v2-curated"
 MIN_CAPTION_DISPLAY_S = 0.25
 MAX_CAPTION_WORDS = 3
@@ -240,31 +313,63 @@ def _transcript_words(transcript: Mapping[str, Any]) -> list[dict[str, Any]]:
             if not isinstance(segment, Mapping):
                 continue
             raw_words = segment.get("words") or []
+            seg_start = float(segment.get("start", 0.0) or 0.0)
+            seg_end = float(segment.get("end", seg_start) or seg_start)
             if raw_words:
+                parsed: list[dict[str, Any]] = []
                 for word in raw_words:
-                    text = str(word.get("word") or word.get("w") or "").strip()
+                    text = str(word.get("word") or word.get("w") or "").replace("\ufffd", "").strip()
                     if not text:
                         continue
-                    words.append(
-                        {
-                            "w": text,
-                            "t0": float(word.get("start", word.get("t0", 0.0)) or 0.0),
-                            "t1": float(word.get("end", word.get("t1", 0.0)) or 0.0),
-                        }
+                    s_val = word.get("start", word.get("t0"))
+                    e_val = word.get("end", word.get("t1"))
+                    valid = (
+                        isinstance(s_val, (int, float))
+                        and isinstance(e_val, (int, float))
+                        and not isinstance(s_val, bool)
+                        and not isinstance(e_val, bool)
+                        and float(e_val) >= float(s_val) >= 0.0
                     )
+                    parsed.append({
+                        "w": text,
+                        "t0": float(s_val) if valid else None,
+                        "t1": float(e_val) if valid else None,
+                    })
+                i = 0
+                while i < len(parsed):
+                    if parsed[i]["t0"] is not None:
+                        i += 1
+                        continue
+                    j = i
+                    while j < len(parsed) and parsed[j]["t0"] is None:
+                        j += 1
+                    left_t = float(parsed[i - 1]["t1"]) if i > 0 and parsed[i - 1]["t1"] is not None else seg_start
+                    right_t = float(parsed[j]["t0"]) if j < len(parsed) and parsed[j]["t0"] is not None else max(left_t + 0.1 * (j - i), seg_end)
+                    if right_t <= left_t:
+                        right_t = left_t + 0.12 * (j - i)
+                    span = right_t - left_t
+                    weights = [max(2, len(parsed[k]["w"])) for k in range(i, j)]
+                    total_w = float(sum(weights)) or 1.0
+                    cursor = left_t
+                    for k, weight in zip(range(i, j), weights):
+                        step = span * (weight / total_w)
+                        parsed[k]["t0"] = cursor
+                        parsed[k]["t1"] = min(right_t, max(cursor + 0.04, cursor + step))
+                        cursor = float(parsed[k]["t1"])
+                    i = j
+                for item in parsed:
+                    words.append({"w": item["w"], "t0": float(item["t0"]), "t1": float(item["t1"])})
             elif segment.get("text"):
                 # Caption-only transcript: distribute the cue text across its cue.
-                tokens = str(segment["text"]).split()
+                tokens = str(segment["text"]).replace("\ufffd", "").split()
                 if not tokens:
                     continue
-                start = float(segment.get("start", 0.0) or 0.0)
-                end = float(segment.get("end", start) or start)
-                span = max(0.1, end - start)
+                span = max(0.1, seg_end - seg_start)
                 weight = sum(max(2, len(token)) for token in tokens) or 1
-                cursor = start
+                cursor = seg_start
                 for token in tokens:
                     step = span * max(2, len(token)) / weight
-                    words.append({"w": token, "t0": cursor, "t1": min(end, cursor + step)})
+                    words.append({"w": token, "t0": cursor, "t1": min(seg_end, cursor + step)})
                     cursor += step
     raw = transcript.get("words")
     if isinstance(raw, list) and raw and not words:
@@ -520,8 +625,8 @@ def ensure_proxy(clip: ClipWindow, cache: EditCache, *, target_height: int = 540
     key = cache.key(
         "proxy",
         source_sha=source_sha,
-        start=0.0,
-        end=clip.duration or 0.0,
+        start=clip.start,
+        end=clip.end,
         params={"height": target_height, "codec": "h264", "crf": 28, "preset": "veryfast"},
     )
     cached = cache.get_file("proxy", key, "proxy.mp4")
@@ -536,6 +641,7 @@ def ensure_proxy(clip: ClipWindow, cache: EditCache, *, target_height: int = 540
         "error",
         "-i",
         clip.source_path,
+        "-ss", str(clip.start), "-t", str(clip.duration),
         "-vf",
         f"scale=-2:'min({target_height},ih)'",
         "-c:v",
@@ -888,14 +994,17 @@ def run_edit_stages(
             pass
         return fn(transcript, segments)
 
+    style_params: dict[str, Any] = {
+        "selector": "curated-director-v3",
+        "skills": skill_names,
+        "niche": str(clip_ctx.get("niche") or ""),
+        "content_type": str(clip_ctx.get("content_type") or ""),
+    }
+    if clip_ctx.get("brief"):
+        style_params["brief"] = sha256_json(clip_ctx["brief"])
     selection_key = cache.key(
         "style", source_sha=sha, start=clip.start, end=clip.end,
-        params={
-            "selector": "curated-director-v3",
-            "skills": skill_names,
-            "niche": str(clip_ctx.get("niche") or ""),
-            "content_type": str(clip_ctx.get("content_type") or ""),
-        },
+        params=style_params,
         deps={"transcript": transcript_key, "layout": layout_key},
         pipeline_version=pipeline_version,
     )
@@ -1042,12 +1151,20 @@ def run_edit_stages(
 
     # ---------------------------------------------------------------- fx_ready
     started = time.perf_counter()
+    fx_params: dict[str, Any] = {
+        "style": style,
+        "seed": "clip",
+        "fx_version": "director-v3",
+        "style_overrides": style_overrides,
+    }
+    if clip_ctx.get("brief"):
+        fx_params["brief"] = sha256_json(clip_ctx["brief"])
     fx_key = cache.key(
         "fx",
         source_sha=sha,
         start=clip.start,
         end=clip.end,
-        params={"style": style, "seed": "clip", "fx_version": "director-v3", "style_overrides": style_overrides},
+        params=fx_params,
         deps={"layout": layout_key, "captions": captions_key},
         pipeline_version=pipeline_version,
     )
@@ -1180,6 +1297,12 @@ def run_edit_stages(
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
     resolved_overrides = dict(style_overrides) if style_overrides else {}
+    brief = clip_ctx.get("brief")
+    cutaways = brief_cutaways(brief, clip.duration)
+    if cutaways:
+        # The single place a document carries b-roll: the renderer reads this
+        # key (Remotion) and other engines simply ignore it.
+        resolved_overrides["broll_cutaways"] = cutaways
     if skill_names and "director_skills" not in resolved_overrides:
         resolved_overrides["director_skills"] = list(skill_names)
     if "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
@@ -1282,6 +1405,9 @@ def run_edit_stages(
     result.hashes["preview"] = preview_key
     timing = _timed("preview_ready", started, cached=hit, key=preview_key, note="proxy+edit.json")
     result.timings.append(timing)
+    from .render_policy import edit_render_engine, remotion_enabled
+
+    engine = "remotion" if remotion_enabled(bool(brief)) else edit_render_engine()
     publish(
         "preview_ready",
         {
@@ -1294,6 +1420,8 @@ def run_edit_stages(
             "captions": len(captions),
             "hero_text": sum(1 for item in hero_text if item.get("enabled")),
             "fx": len(document["fx"]),
+            "render_engine": engine,
+            "broll_cutaways": len(cutaways),
             "seconds": round(timing.seconds, 4),
         },
     )
@@ -1312,6 +1440,8 @@ __all__ = [
     "EditStageError",
     "Providers",
     "StageTiming",
+    "apply_brief_cutaways",
+    "brief_cutaways",
     "default_captions_provider",
     "default_fx_provider",
     "default_layout_provider",

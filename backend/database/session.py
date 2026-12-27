@@ -195,6 +195,9 @@ async def init_db():
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS storage_url TEXT"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS thumb_storage_url TEXT"))
         await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS storage_key VARCHAR(500)"))
+        # The Edit workspace stores the frozen edit document on the clip. Added
+        # after the clips table shipped, so create_all() cannot supply it.
+        await conn.execute(text("ALTER TABLE clips ADD COLUMN IF NOT EXISTS edit_document JSONB"))
         await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS feedback_consent BOOLEAN NOT NULL DEFAULT true"))
         await conn.execute(text(
             "ALTER TABLE admin_passkeys ADD COLUMN IF NOT EXISTS rp_id VARCHAR(255) NOT NULL DEFAULT 'relativclips.com'"

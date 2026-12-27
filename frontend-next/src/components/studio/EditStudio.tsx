@@ -31,6 +31,7 @@ import { apiPath } from "@/lib/apiBase";
 import { useDirectMediaUrl } from "@/lib/directMedia";
 import {
   gradeFilterForDocument,
+  resolvePreviewLayersForSource,
   resolveStyleMeta,
   timelineBands,
   type TimelineBand,
@@ -42,7 +43,17 @@ import {
   type EditLayer,
   type EditStyleId,
 } from "@/lib/edit-document";
-import { exportEditRender, idempotencyKeyFor } from "@/lib/edit-api";
+import {
+  editRenderDownloadUrl,
+  exportEditRender,
+  watchEditRender,
+  idempotencyKeyFor,
+  isEditRenderComplete,
+  isEditRenderFailed,
+  recordEditCorrections,
+  recordEditSignal,
+  type EditRenderStatus,
+} from "@/lib/edit-api";
 import { useEditFeed, type LayerStatus } from "@/hooks/useEditFeed";
 import {
   enqueuePreference,
@@ -54,7 +65,7 @@ import CopyFormatModal, {
   COPIED_FORMAT_STORAGE_PREFIX,
   type CopiedFormatAppliedResult,
 } from "@/components/CopyFormatModal";
-import CompositionPreview, { type CompositionHandle } from "./CompositionPreview";
+import RemotionEditPreview, { type CompositionHandle } from "./RemotionEditPreview";
 
 const LAYER_COPY: Record<EditLayer, { title: string; body: string }> = {
   layout: { title: "Layout", body: "Crop, stack and blur-fit panels" },
@@ -133,12 +144,14 @@ export default function EditStudio({
   const isDemo = Boolean(demoDoc);
   const directUrl = useDirectMediaUrl(isDemo ? null : clip.clip_id);
   const proxyUrl = normalizeAssetUrl(clip.download_url) || (clip.clip_id ? apiPath(`/download/${clip.clip_id}`) : null);
-  const sourceUrl = isDemo ? demoSource || null : directUrl || proxyUrl;
+  const fallbackSourceUrl = isDemo ? demoSource || null : directUrl || proxyUrl;
   const feedClip = useMemo(
     () => (isDemo && demoDoc ? { ...clip, clip_id: demoDoc.clip_id, duration_s: demoDoc.duration } : clip),
     [clip, demoDoc, isDemo],
   );
-  const feed = useEditFeed(feedClip, { sourceUrl, enabled: !isDemo });
+  const feed = useEditFeed(feedClip, { sourceUrl: fallbackSourceUrl, enabled: !isDemo });
+  const sourceUrl = isDemo ? demoSource || null : feed.cleanSourceUrl || directUrl || proxyUrl;
+  const hasCleanSource = Boolean(isDemo || feed.cleanSourceUrl);
   const [demoEdit, setDemoEdit] = useState<EditDocument | null>(demoDoc || null);
   const liveDoc = (isDemo ? demoEdit : feed.doc) as EditDocument;
 
@@ -158,8 +171,10 @@ export default function EditStudio({
   const [preferenceCount, setPreferenceCount] = useState(0);
   const [queued, setQueued] = useState(false);
   const [exportRecord, setExportRecord] = useState<ExportRecord | null>(null);
+  const [exportStatus, setExportStatus] = useState<EditRenderStatus | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [editorMode, setEditorMode] = useState<"studio" | "preview">("studio");
+  const [editBriefNote, setEditBriefNote] = useState<{ prompt: string; tier?: string; referenceLabel?: string | null } | null>(null);
   const previewRef = useRef<CompositionHandle>(null);
   const didSeekInitial = useRef(false);
 
@@ -188,16 +203,31 @@ export default function EditStudio({
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
+      const briefRaw = window.sessionStorage.getItem(`relativ:edit-brief:${clip.clip_id}`);
+      if (briefRaw) {
+        const parsedBrief = JSON.parse(briefRaw) as { prompt?: string; tier?: string; referenceLabel?: string | null };
+        if (parsedBrief?.prompt) {
+          queueMicrotask(() =>
+            setEditBriefNote({
+              prompt: parsedBrief.prompt!,
+              tier: parsedBrief.tier,
+              referenceLabel: parsedBrief.referenceLabel,
+            }),
+          );
+        }
+      }
       const raw = window.sessionStorage.getItem(`${COPIED_FORMAT_STORAGE_PREFIX}${clip.clip_id}`);
       if (!raw) return;
       const parsed = JSON.parse(raw) as CopiedFormatAppliedResult;
       if (parsed && parsed.style && parsed.styleOverrides) {
-        setFormatOverride({
-          mode: "applied",
-          style: parsed.style,
-          styleOverrides: parsed.styleOverrides,
-          doc: parsed.document,
-        });
+        queueMicrotask(() =>
+          setFormatOverride({
+            mode: "applied",
+            style: parsed.style,
+            styleOverrides: parsed.styleOverrides,
+            doc: parsed.document,
+          }),
+        );
       }
     } catch {
       // Ignore invalid stored handoff state.
@@ -241,6 +271,18 @@ export default function EditStudio({
     };
   }, [formatOverride, layers.hero, liveDoc]);
 
+  const previewLayerResolution = useMemo(
+    () =>
+      displayDoc
+        ? resolvePreviewLayersForSource(displayDoc, {
+            hasCleanSource,
+            isDemo,
+            requestedLayers: layers,
+          })
+        : { layers, bakedLayersDisabled: false },
+    [displayDoc, hasCleanSource, isDemo, layers],
+  );
+
   const activeStyle =
     displayDoc?.meta?.style_overrides?.style ||
     displayDoc?.style ||
@@ -254,15 +296,20 @@ export default function EditStudio({
   const bandList = useMemo(() => (displayDoc ? timelineBands(displayDoc) : []), [displayDoc]);
   const effectiveDuration = Math.max(0.5, duration || displayDoc?.duration || 1);
 
-  useEffect(() => {
-    if (!displayDoc) return;
-    setDuration(Math.max(0.5, displayDoc.duration));
-    setCurrentTime(0);
-    previewRef.current?.seek(0);
-  }, [displayDoc?.clip_id]);
+  const displayClipId = displayDoc?.clip_id;
+  const displayDuration = displayDoc?.duration;
 
   useEffect(() => {
-    setPreferenceCount(readPreferenceQueue().length);
+    if (!displayClipId || displayDuration === undefined) return;
+    queueMicrotask(() => {
+      setDuration(Math.max(0.5, displayDuration));
+      setCurrentTime(0);
+      previewRef.current?.seek(0);
+    });
+  }, [displayClipId, displayDuration]);
+
+  useEffect(() => {
+    queueMicrotask(() => setPreferenceCount(readPreferenceQueue().length));
     void flushPreferenceQueue().then((result) => setPreferenceCount(result.remaining));
     const onOnline = () => void flushPreferenceQueue().then((result) => setPreferenceCount(result.remaining));
     window.addEventListener("online", onOnline);
@@ -270,8 +317,16 @@ export default function EditStudio({
   }, []);
 
   useEffect(() => {
-    setExportRecord(readStoredExport(clip.clip_id));
+    queueMicrotask(() => {
+      setExportRecord(readStoredExport(clip.clip_id));
+      setExportStatus(null);
+    });
   }, [clip.clip_id]);
+
+  useEffect(() => {
+    if (!exportRecord || exportRecord.fallback || exportRecord.endpoint !== "edit/render") return;
+    return watchEditRender(exportRecord.jobId, setExportStatus);
+  }, [exportRecord]);
 
   useEffect(() => {
     if (didSeekInitial.current || !displayDoc || initialTime <= 0) return;
@@ -334,10 +389,12 @@ export default function EditStudio({
     [clip.clip_id, layers, logPreference],
   );
 
+  const liveDocStyle = liveDoc?.style;
+
   const handleCopyFormatApplied = useCallback(
     (result: CopiedFormatAppliedResult) => {
-      if (!baseAiStyleRef.current && liveDoc?.style) {
-        baseAiStyleRef.current = liveDoc.style;
+      if (!baseAiStyleRef.current && liveDocStyle) {
+        baseAiStyleRef.current = liveDocStyle;
       }
       setFormatOverride({
         mode: "applied",
@@ -361,6 +418,21 @@ export default function EditStudio({
         });
       } else {
         feed.refetch();
+        // The ledger is the product's memory: record the diff on the same save
+        // that changes the document. Failures never block the editor.
+        const after = {
+          ...displayDoc,
+          ...(result.document || {}),
+          style: result.style,
+          meta: {
+            ...(displayDoc.meta || {}),
+            style_overrides: result.styleOverrides,
+          },
+        };
+        void recordEditCorrections(clip.clip_id, {
+          before: displayDoc,
+          after,
+        }).catch(() => {});
       }
       logPreference({
         clip_id: clip.clip_id,
@@ -372,7 +444,7 @@ export default function EditStudio({
         if (previewRef.current) previewRef.current.seek(previewRef.current.getTime());
       }, 0);
     },
-    [clip.clip_id, feed, isDemo, liveDoc?.style, logPreference],
+    [clip.clip_id, displayDoc, feed, isDemo, liveDocStyle, logPreference],
   );
 
   const handleResetToAiStyle = useCallback(() => {
@@ -430,15 +502,19 @@ export default function EditStudio({
       if (typeof window !== "undefined") {
         window.localStorage.setItem(`relativ:edit-export:${clip.clip_id}`, JSON.stringify(record));
       }
+      if (!isDemo) {
+        void recordEditSignal(clip.clip_id, "export").catch(() => {});
+      }
     } catch (error) {
       setExportError(error instanceof Error ? error.message : "The final render could not be queued.");
     } finally {
       setQueued(false);
     }
-  }, [activeStyle, clip, displayDoc, exportRecord, queued]);
+  }, [activeStyle, clip, displayDoc, exportRecord, isDemo, queued]);
 
   const resetExport = useCallback(() => {
     setExportRecord(null);
+    setExportStatus(null);
     setExportError(null);
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(`relativ:edit-export:${clip.clip_id}`);
@@ -461,9 +537,9 @@ export default function EditStudio({
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0A0B0E]/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
           <Link
-            href="/dashboard"
+            href={editBriefNote ? "/edit" : "/dashboard"}
             className="grid size-9 place-items-center rounded-lg border border-white/10 text-[#9A9CA3] transition hover:bg-white/5 hover:text-white"
-            aria-label="Back to dashboard"
+            aria-label={editBriefNote ? "Back to Edit" : "Back to dashboard"}
           >
             <ArrowLeft className="size-4" />
           </Link>
@@ -472,6 +548,16 @@ export default function EditStudio({
               <h1 className="truncate text-sm font-semibold sm:text-base">
                 {clip.viral_title || `Clip ${clip.clip_id}`}
               </h1>
+              {editBriefNote && (
+                <Link
+                  href="/edit"
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-400/15"
+                  title={editBriefNote.prompt}
+                >
+                  <Sparkles className="size-3 shrink-0" />
+                  <span className="max-w-[240px] truncate">{editBriefNote.prompt}</span>
+                </Link>
+              )}
             </div>
           </div>
           <div className="hidden items-center rounded-lg border border-white/10 bg-white/[0.03] p-0.5 sm:flex">
@@ -526,13 +612,14 @@ export default function EditStudio({
             />
             <div className="relative">
               {displayDoc ? (
-                <CompositionPreview
+                <RemotionEditPreview
                   ref={previewRef}
                   doc={displayDoc}
                   sourceUrl={sourceUrl}
                   posterUrl={posterUrl}
                   styleId={activeStyle}
-                  layers={layers}
+                  layers={previewLayerResolution.layers}
+                  sfxUrls={feed.sfxUrls}
                   autoPlay={!initialPaused && initialTime <= 0}
                   onTimeUpdate={setCurrentTime}
                   onPlayingChange={setPlaying}
@@ -540,6 +627,11 @@ export default function EditStudio({
                 />
               ) : (
                 <div className="mx-auto aspect-[9/16] w-full max-w-[420px] animate-pulse rounded-[20px] border border-white/10 bg-white/[0.03]" />
+              )}
+              {previewLayerResolution.bakedLayersDisabled && (
+                <p className="mx-auto mt-2 max-w-[420px] text-center font-mono text-[10px] text-amber-200/80">
+                  Showing the finished clip. Its captions and framing are already applied.
+                </p>
               )}
             </div>
 
@@ -623,15 +715,15 @@ export default function EditStudio({
             </summary>
             <div className="mt-3 space-y-2 leading-5">
               <p>
-                The stage is a browser composition driven by the same <code className="text-amber-200">edit.json</code>:
-                1080×1920, crop windows from <code>layout_segments</code>, captions in the bottom safe zone, and one
-                paused GSAP timeline for caption presets and FX. No server render is used for preview.
+                The stage is a live <code className="text-amber-200">@remotion/player</code> composition driven by the
+                same <code className="text-amber-200">edit.json</code>: 1080×1920, crop windows from{" "}
+                <code>layout_segments</code>, B-roll cutaways, hero matte cutouts, captions in the bottom safe zone,
+                and camera FX. No server render is used for preview.
               </p>
               <p>
-                Parity gap: the Python composer remains the renderer of record. The browser builder replicates its
-                caption block timing, seeded shake amplitudes and punch-zoom curve, but it is not the same HTML file.
-                Fonts are local (<code>Montserrat ExtraBold</code>, <code>Inter ExtraBold</code>); SFX assets are not
-                served to the browser, so the SFX layer shows cue markers instead of playing the final mix.
+                When you approve an export, the Remotion renderer compiles the same composition into the final MP4.
+                SFX cues are previewed when served to the browser, and baked-clip fallbacks automatically suppress
+                duplicate overlays.
               </p>
               {displayDoc?.source?.proxy_path ? (
                 <p className="font-mono text-[10px] text-[#71737B]">source: {displayDoc.source.proxy_path}</p>
@@ -830,8 +922,25 @@ export default function EditStudio({
             </div>
             {exportRecord ? (
               <div className="mt-3 space-y-1.5">
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-300">queued</p>
+                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-emerald-300">
+                  {exportStatus?.status || "queued"}
+                </p>
                 <p className="break-all font-mono text-[11px] text-[#E8E6DF]">job {exportRecord.jobId}</p>
+                {exportStatus && isEditRenderComplete(exportStatus.status) && (
+                  <a
+                    href={editRenderDownloadUrl(exportRecord.jobId, exportStatus.download_url)}
+                    download
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#E7B84B] px-3 py-1.5 text-xs font-bold text-black no-underline hover:bg-[#F0C96A]"
+                  >
+                    <Download className="size-3.5" />
+                    Download MP4
+                  </a>
+                )}
+                {exportStatus && isEditRenderFailed(exportStatus.status) && (
+                  <p className="text-[11px] text-rose-300">
+                    {exportStatus.error || "Render failed. Click render again to retry."}
+                  </p>
+                )}
                 <p className="text-[10px] leading-4 text-[#71737B]">
                   endpoint <span className="font-mono">{exportRecord.endpoint}</span>
                   {exportRecord.fallback

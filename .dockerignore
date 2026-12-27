@@ -33,3 +33,5 @@ cookies.txt
 test_dl.mp4
 .claude
 .agents
+remotion-renderer/node_modules
+remotion-renderer/.bundle

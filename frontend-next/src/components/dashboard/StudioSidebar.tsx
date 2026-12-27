@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
-  Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound,
+  Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound, Wand2,
 } from "lucide-react";
 import ReferralDialog from "./ReferralDialog";
 import { getAccountPlan } from "@/lib/account-plan";
@@ -31,13 +31,30 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
   const group = (label: string, items: NavItem[]) => (
     <section className="space-y-1">
       <p className={collapsed ? "sr-only" : "px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"}>{label}</p>
-      {items.map(({ id, label: itemLabel, icon: Icon }) => {
-        const selected = activeTab === id;
+      {items.map(({ id, label: itemLabel, icon: Icon, comingSoon }) => {
+        const selected = !comingSoon && activeTab === id;
         return (
-          <button key={id} type="button" onClick={() => onSelectTab(id)} title={collapsed ? itemLabel : undefined}
+          <button
+            key={id}
+            type="button"
+            disabled={comingSoon}
+            aria-disabled={comingSoon ? "true" : undefined}
+            onClick={() => {
+              if (!comingSoon) onSelectTab(id);
+            }}
+            title={comingSoon ? `${itemLabel} is coming soon` : collapsed ? itemLabel : undefined}
             aria-current={selected ? "page" : undefined}
-            className={`group flex h-9 w-full cursor-pointer items-center rounded-lg text-[14px] font-semibold ${collapsed ? "justify-center" : "px-3"} transition-colors ${selected ? "bg-(image:--dashboard-primary) text-white shadow-[0_6px_16px_rgba(37,70,216,0.22)]" : "text-[#323741] hover:bg-[#141519]/[0.05] hover:text-[#141519]"}`}>
-            <span className="flex items-center gap-2.5"><Icon size={15} className={selected ? "text-white" : "text-[#666E7D] group-hover:text-[#141519]"} /><span className={collapsed ? "sr-only" : undefined}>{itemLabel}</span></span>
+            className={`group flex h-9 w-full items-center rounded-lg font-semibold ${collapsed ? "justify-center text-[14px]" : "justify-between gap-1.5 px-2.5"} ${comingSoon ? "cursor-not-allowed text-[#525A69] opacity-60 text-[13px]" : "cursor-pointer text-[14px]"} transition-colors ${selected ? "bg-(image:--dashboard-primary) text-white shadow-[0_6px_16px_rgba(37,70,216,0.22)]" : comingSoon ? "" : "text-[#323741] hover:bg-[#141519]/[0.05] hover:text-[#141519]"}`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Icon size={15} className={`shrink-0 ${selected ? "text-white" : comingSoon ? "text-[#666E7D]" : "text-[#666E7D] group-hover:text-[#141519]"}`} />
+              <span className={collapsed ? "sr-only" : "truncate"}>{itemLabel}</span>
+            </span>
+            {comingSoon && !collapsed && (
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[9.5px] font-bold text-[#666E7D]">
+                Coming soon
+              </span>
+            )}
           </button>
         );
       })}
@@ -72,6 +89,24 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
 
       <nav id="studio-desktop-navigation" aria-label="Studio navigation" className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
         {group("Create", CREATE)}
+        <section className="space-y-1">
+          <p className={collapsed ? "sr-only" : "px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"}>Edit</p>
+          <Link
+            href="/edit"
+            title={collapsed ? "Edit Studio" : "Drop a clip and say how you want it cut"}
+            className={`group flex h-9 w-full items-center rounded-lg font-semibold text-[14px] text-[#323741] transition-colors hover:bg-[#141519]/[0.05] hover:text-[#141519] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${collapsed ? "justify-center" : "justify-between gap-1.5 px-2.5"}`}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Wand2 size={15} className="shrink-0 text-[#666E7D] group-hover:text-[#2546D8]" aria-hidden="true" />
+              <span className={collapsed ? "sr-only" : "truncate"}>Edit Studio</span>
+            </span>
+            {!collapsed && (
+              <span className="shrink-0 rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[9.5px] font-bold text-[#666E7D]">
+                Beta
+              </span>
+            )}
+          </Link>
+        </section>
         {group("Publish", PUBLISH)}
       </nav>
 
@@ -125,8 +160,22 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
       </div>
     </aside>
     <nav className="fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-xl border border-[#141519]/12 bg-white/95 px-2 shadow-[0_12px_32px_rgba(20,21,25,0.12)] backdrop-blur-xl lg:hidden">
-      {[...CREATE.slice(0, 2), ...PUBLISH.slice(0, 2)].map(({ id, label, icon: Icon }) => (
-        <button key={id} onClick={() => onSelectTab(id)} className={`flex flex-col items-center gap-1 text-[11px] font-semibold ${activeTab === id ? "text-[#2546D8]" : "text-[#525A69] hover:text-[#141519]"}`}><Icon size={16} /><span>{label.replace("My ", "")}</span></button>
+      {[...CREATE.slice(0, 2), ...PUBLISH.slice(0, 2)].map(({ id, label, icon: Icon, comingSoon }) => (
+        <button
+          key={id}
+          type="button"
+          disabled={comingSoon}
+          aria-disabled={comingSoon ? "true" : undefined}
+          title={comingSoon ? `${label} is coming soon` : undefined}
+          onClick={() => {
+            if (!comingSoon) onSelectTab(id);
+          }}
+          className={`flex min-w-16 flex-col items-center gap-0.5 text-[11px] font-semibold ${comingSoon ? "cursor-not-allowed text-[#666E7D] opacity-60" : activeTab === id ? "text-[#2546D8]" : "text-[#525A69] hover:text-[#141519]"}`}
+        >
+          <Icon size={16} />
+          <span>{label.replace("My ", "")}</span>
+          {comingSoon && <span className="text-[8.5px] font-bold leading-none text-[#666E7D]">Coming soon</span>}
+        </button>
       ))}
       {user && (
         <button type="button" aria-label="Get Free Credits" aria-haspopup="dialog" onClick={() => setInviting(true)}

@@ -175,6 +175,23 @@ async function extractApiError(res: Response): Promise<string> {
 }
 
 
+export interface EditBrollBriefItem {
+  asset_id: string;
+  label: string;
+  mode: "fullscreen" | "pip";
+  t0?: number;
+  t1?: number;
+}
+
+export interface EditSubmissionBrief {
+  prompt: string;
+  tier?: "go" | "pro";
+  effort?: "low" | "medium" | "high";
+  source_url?: string | null;
+  reference_url?: string | null;
+  broll?: EditBrollBriefItem[];
+}
+
 export async function submitYouTubeUrl(
   url: string,
   options?: {
@@ -192,6 +209,7 @@ export async function submitYouTubeUrl(
     niche?: string;
     enableMotionGraphics?: boolean;
     enableAutoSfx?: boolean;
+    brief?: EditSubmissionBrief | null;
   }
 ): Promise<ProcessInitResponse> {
   const enableEditing = options?.enableEditing ?? true;
@@ -212,6 +230,7 @@ export async function submitYouTubeUrl(
       enable_motion_graphics: options?.enableMotionGraphics,
       enable_auto_sfx: options?.enableAutoSfx,
       ...(options?.copyrightCheck ? { copyright_check: true } : {}),
+      ...(options?.brief ? { brief: options.brief } : {}),
       ...(options?.clipCount ? { clip_count: options.clipCount } : {}),
       ...(options?.isRemake ? { is_remake: true } : {}),
       caption_style: options?.captionStyle ?? { overrides: { language: "en" } },
@@ -369,11 +388,26 @@ export async function uploadVideoFile(
   });
 }
 
-export async function submitLocalVideo(filePath: string, fileName?: string, range?: { start: number; end: number }, captionLanguage: "en" | "hi" | "hinglish" = "en"): Promise<ProcessInitResponse> {
+export async function submitLocalVideo(
+  filePath: string,
+  fileName?: string,
+  range?: { start: number; end: number },
+  captionLanguage: "en" | "hi" | "hinglish" = "en",
+  options?: {
+    brief?: EditSubmissionBrief | null;
+  }
+): Promise<ProcessInitResponse> {
   const res = await fetch(apiPath("/api/v1/process/local"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file_path: filePath, file_name: fileName, caption_language: captionLanguage, start_sec: range?.start, end_sec: range?.end }),
+    body: JSON.stringify({
+      file_path: filePath,
+      file_name: fileName,
+      caption_language: captionLanguage,
+      start_sec: range?.start,
+      end_sec: range?.end,
+      ...(options?.brief ? { brief: options.brief } : {}),
+    }),
   });
 
   if (!res.ok) {

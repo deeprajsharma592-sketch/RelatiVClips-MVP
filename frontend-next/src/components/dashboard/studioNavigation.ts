@@ -2,7 +2,7 @@ import { BarChart2, Calendar, FolderOpen, Home, Layers, Share2, type LucideIcon 
 
 export type StudioTab = "home" | "projects" | "brand-kit" | "assets" | "analyse" | "socials" | "calendar";
 
-export type NavItem = { id: StudioTab; label: string; icon: LucideIcon };
+export type NavItem = { id: StudioTab; label: string; icon: LucideIcon; comingSoon?: boolean };
 
 export const CREATE: NavItem[] = [
   { id: "home", label: "Home", icon: Home },
