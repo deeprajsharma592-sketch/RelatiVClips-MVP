@@ -108,10 +108,10 @@ _LAYOUT_CSS = """
     pointer-events: none; will-change: transform, opacity;
   }
   .hf-gfx-card {
-    width: 100%; height: 100%; box-sizing: border-box;
-    display: flex; flex-direction: column; justify-content: center; gap: 14px;
+    width: 100%; height: auto; max-height: 100%; box-sizing: border-box;
+    display: flex; flex-direction: column; justify-content: flex-start; gap: 14px;
     padding: 28px 34px; border-radius: 18px;
-    background: rgba(248, 246, 240, 0.96); color: #141519;
+    background: #F8F6F0; color: #141519;
     border-left: 10px solid #E7B84B;
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
     font-family: ${FONT_FAMILY}, Inter, sans-serif; overflow: hidden;
@@ -141,7 +141,7 @@ _LAYOUT_CSS = """
   .hf-gfx-generic-title { font-size: 40px; font-weight: 800; line-height: 1.1; }
   .hf-gfx-generic-sub { font-size: 28px; font-weight: 600; line-height: 1.2; opacity: 0.75; }
   .hf-gfx-quiet {
-    padding: 20px 26px; border-radius: 14px; background: rgba(248, 246, 240, 0.92);
+    padding: 20px 26px; border-radius: 14px; background: #F8F6F0;
     border-left-width: 6px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
   }
   .hf-gfx-compare-row { display: flex; align-items: stretch; gap: 18px; }
@@ -1213,7 +1213,8 @@ def _graphics_html_and_js(
 
         body_class = "hf-gfx-card hf-gfx-quiet" if quiet else "hf-gfx-card"
         parts.append(
-            f'<div id="{gid}" class="hf-gfx-stage" data-spec="{_esc(spec_id)}" '
+            f'<div id="{gid}" class="clip hf-gfx-stage" data-spec="{_esc(spec_id)}" '
+            f'data-start="{_num(t0)}" data-duration="{_num(max(0.05, t1 - t0))}" '
             f'data-treatment="{treatment}" style="{stage_style}">'
             f'<div id="{body_id}" class="{body_class}" style="border-left-color:{_esc(accent)};">'
             f'{inner}</div></div>'

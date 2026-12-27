@@ -38,7 +38,11 @@ def framing_layout_provider(clip: Any, transcript: Mapping[str, Any], progress: 
     if (getattr(clip, "clip_context", None) or {}).get("preframed"):
         return {"layout_segments": full_frame_layout(clip.duration), "provenance": "preframed"}
     from framing.config import load_config
-    from framing.layout_policy import shot_context
+    try:
+        from framing.layout_policy import shot_context
+    except ImportError:  # older framing branch has no semantic shot hints
+        def shot_context(*_args, **_kwargs):
+            return None
     from framing.layout_engine import build_edit_segments, edit_json_segments
     from framing.s2_shots import detect_shots
     from framing.vision import detect_and_track
@@ -74,7 +78,7 @@ def framing_layout_provider(clip: Any, transcript: Mapping[str, Any], progress: 
             fps=fps,
             config=config,
             speech_frames=(),
-            content_hints=shot_context(window, shots, tracks, hint=(getattr(clip, "clip_context", None) or {}).get("niche")),
+            content_hints=shot_context(window, shots, tracks, hint=(getattr(clip, "clip_context", None) or {}).get("niche")) or None,
         )
         planned = plan_result.get("planned") or []
         segments = edit_json_segments(planned)

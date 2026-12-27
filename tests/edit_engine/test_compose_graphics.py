@@ -65,6 +65,11 @@ def test_composer_emits_graphics_dom_and_word_anchored_reveals(tmp_path: Path):
     assert built.ok, built.errors
     html = (out / "index.html").read_text(encoding="utf-8")
     assert 'id="gfx-0"' in html
+    # HyperFrames only compiles timed .clip elements; without class/data-start the
+    # catalog graphics disappear from the final render even though the page
+    # shows them in a plain browser.
+    assert 'class="clip hf-gfx-stage"' in html
+    assert f'data-start="{cue["t0"]}"' in html
     assert 'data-spec="gfx_list_reveal"' in html
     assert "mark the claim" in html and "find the proof" in html and "cut the rest" in html
     # Each item reveals at its word-anchored timestamp from the cue.
