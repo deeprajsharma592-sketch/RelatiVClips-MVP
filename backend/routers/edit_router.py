@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import threading
 import uuid
 import re
@@ -70,6 +71,7 @@ class AnalyzeRequest(BaseModel):
     detections: Any | None = None
     proxy_path: str | None = None
     brief: dict[str, Any] | None = None
+    use_saved_look: bool = False
 
     @model_validator(mode="after")
     def _window(self):
@@ -81,6 +83,7 @@ class AnalyzeRequest(BaseModel):
 class ApproveRequest(BaseModel):
     trigger: Literal["approve", "download"] = "approve"
     require_remotion: bool = False
+    require_evidence: bool | None = None
 
 
 class ClipRenderRequest(BaseModel):
@@ -94,6 +97,7 @@ class ClipRenderRequest(BaseModel):
     end: float | None = Field(default=None, gt=0)
     trigger: Literal["approve", "download"] = "approve"
     require_remotion: bool = False
+    require_evidence: bool | None = None
 
 
 class EditBriefRequest(BaseModel):
@@ -380,6 +384,27 @@ class IngestSidecarRequest(BaseModel):
     sidecar: dict[str, Any]
 
 
+class SaveLookRequest(BaseModel):
+    document: dict[str, Any]
+    name: str = Field(default="Custom Look", max_length=80)
+    look_version: str = Field(default="1.0.0", max_length=32)
+
+
+class ApplyLookRequest(BaseModel):
+    document: dict[str, Any]
+
+
+class ReferenceStyleRequest(BaseModel):
+    reference: dict[str, Any] | None = None
+
+
+class SoundCuesRequest(BaseModel):
+    events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    fps: int = Field(default=30, ge=1, le=120)
+    lufs: float = Field(default=-18.0, ge=-40.0, le=-12.0)
+    quiet: bool = False
+
+
 def _serialize_project(project: Any) -> dict[str, Any]:
     return {
         "id": project.id,
@@ -649,6 +674,108 @@ async def undo_edit_revision(
     }
 
 
+@router.get("/preferences")
+async def get_edit_preferences(
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return the caller's owner-scoped Edit preferences (content-free Look, reference, cues)."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    return {
+        "success": True,
+        "preferences": await edit_preferences.load_preferences(session, user_id=user.id),
+    }
+
+
+@router.post("/preferences/look")
+async def save_edit_look(
+    request: SaveLookRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Extract and persist a content-free Look from an approved document."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    _assert_document_size("document", request.document)
+    try:
+        look = await edit_preferences.save_look_snapshot(
+            session,
+            user_id=user.id,
+            document=request.document,
+            name=request.name,
+            look_version=request.look_version,
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "look": look}
+
+
+@router.post("/preferences/look/apply")
+async def apply_saved_edit_look(
+    request: ApplyLookRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Apply the caller's saved Look to a new document without overwriting content."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    _assert_document_size("document", request.document)
+    try:
+        document, applied = await edit_preferences.apply_saved_look(
+            session, user_id=user.id, document=request.document
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "applied": applied, "document": document}
+
+
+@router.post("/preferences/reference")
+async def save_edit_reference_style(
+    request: ReferenceStyleRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Persist bounded reference-derived style parameters for this owner."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    try:
+        reference_style = await edit_preferences.save_reference_style(
+            session, user_id=user.id, reference=request.reference
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "reference_style": reference_style}
+
+
+@router.post("/preferences/sound-cues")
+async def derive_edit_sound_cues(
+    request: SoundCuesRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Derive frame-aligned sound cues from approved events and persist the settings."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    try:
+        sound_cues = await edit_preferences.save_sound_cues(
+            session,
+            user_id=user.id,
+            events=request.events,
+            fps=request.fps,
+            lufs=request.lufs,
+            quiet=request.quiet,
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "cues": sound_cues["cues"], "sound_cues": sound_cues}
+
+
 # Nominal Edit analysis events in emission order. ``stages`` in run/clip
 # payloads is a static contract shape, not proof every stage ran: use
 # ``result.timings`` or the event stream/snapshot for actual completion.
@@ -669,6 +796,8 @@ class RunState:
     cancel_event: threading.Event = field(default_factory=threading.Event)
     brief: dict[str, Any] | None = None
     broll_assets: dict[str, str] = field(default_factory=dict)
+    taste_rules: list[dict[str, Any]] = field(default_factory=list)
+    saved_look: dict[str, Any] | None = None
 
 
 _RUNS: dict[str, RunState] = {}
@@ -715,7 +844,11 @@ def _execute(run: RunState) -> None:
             }
 
         providers.layout = layout_provider
-    clip_context = {"brief": run.brief} if run.brief else None
+    clip_context: dict[str, Any] = {}
+    if run.brief:
+        clip_context["brief"] = run.brief
+    if run.saved_look:
+        clip_context["saved_look"] = run.saved_look
     try:
         result = run_edit_stages(
             ClipWindow(
@@ -732,6 +865,7 @@ def _execute(run: RunState) -> None:
             style=request.style,
             style_overrides=request.style_overrides,
             cancel_token=run.cancel_event,
+            taste_rules=run.taste_rules or None,
         )
         with run.lock:
             run.result = result
@@ -767,6 +901,28 @@ def _run_payload(run: RunState) -> dict[str, Any]:
             "result": run.result.as_dict() if run.result else None,
             "stages": list(_STAGE_NAMES),
         }
+
+
+def _resolve_require_evidence(requested: bool | None) -> bool:
+    """Explicit request flag wins; otherwise the EDIT_REQUIRE_EVIDENCE env knob."""
+    if requested is not None:
+        return bool(requested)
+    raw = os.getenv("EDIT_REQUIRE_EVIDENCE")
+    if raw is None:
+        return False
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _asset_versions(paths: Mapping[str, str] | None) -> dict[str, str]:
+    """Stable versions for owner-resolved assets, used to scope render caches."""
+    versions: dict[str, str] = {}
+    for key, raw in (paths or {}).items():
+        try:
+            stat = Path(str(raw)).stat()
+            versions[str(key)] = f"{stat.st_size}:{stat.st_mtime_ns}"
+        except OSError:
+            continue
+    return versions
 
 
 def _remember_job(job, user_id: str) -> None:
@@ -1413,6 +1569,7 @@ async def _resolve_clip_render_inputs(
 async def start_run(
     request: AnalyzeRequest,
     user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
 ):
     from ..pipeline.library_media import resolve_brief_assets
 
@@ -1420,6 +1577,24 @@ async def start_run(
     # The document may include b-roll cutaways, but a brief only carries opaque
     # asset ids. Resolve them against this owner's staged uploads now.
     brief, broll_assets = resolve_brief_assets(user.id, sanitize_brief(request.brief))
+    # Load the caller's learned taste rules so a second upload actually uses
+    # them. A missing/offline table must never block a preview run.
+    taste_rules: list[dict[str, Any]] = []
+    saved_look: dict[str, Any] | None = None
+    if session is not None:
+        try:
+            taste_rules = await edit_taste_store.load_rules(session, user_id=str(user.id))
+        except Exception:
+            taste_rules = []
+        if request.use_saved_look:
+            try:
+                from ..services import edit_preferences
+
+                prefs = await edit_preferences.load_preferences(session, user_id=str(user.id))
+                if isinstance(prefs.get("look"), Mapping):
+                    saved_look = dict(prefs["look"])
+            except Exception:
+                saved_look = None
     run_id = f"edit_{uuid.uuid4().hex[:12]}"
     run = RunState(
         run_id=run_id,
@@ -1428,6 +1603,8 @@ async def start_run(
         user_id=str(user.id),
         brief=brief or None,
         broll_assets=broll_assets,
+        taste_rules=taste_rules,
+        saved_look=saved_look,
     )
     thread = threading.Thread(target=_execute, args=(run,), name=run_id, daemon=True)
     run.thread = thread
@@ -1493,6 +1670,8 @@ async def approve_render(
         raise HTTPException(status_code=409, detail=run.error or "document is not ready")
     document = result.document
     output = Path(OUTPUTS_DIR) / f"edit_{run_id}_{document['clip_id'][:24]}.mp4"
+    asset_versions = _asset_versions(run.broll_assets)
+    require_evidence = _resolve_require_evidence(request.require_evidence)
 
     def factory() -> Path:
         return render_final_mp4(
@@ -1505,13 +1684,16 @@ async def approve_render(
             has_brief=bool(run.brief),
             asset_paths=run.broll_assets or None,
             force_remotion=bool(request.require_remotion),
+            owner_id=str(user.id),
+            asset_versions=asset_versions,
+            require_evidence=require_evidence,
         )
 
-    render_params = (
-        {"engine": "remotion", "require_remotion": True}
-        if request.require_remotion
-        else None
-    )
+    render_params: dict[str, Any] = {}
+    if request.require_remotion:
+        render_params.update({"engine": "remotion", "require_remotion": True})
+    if require_evidence:
+        render_params["require_evidence"] = True
     job = final_render_queue().submit_edit_render(
         document,
         factory,
@@ -1700,6 +1882,9 @@ async def render_clip_edit(
     suffix = re.sub(r"[^A-Za-z0-9._-]+", "_", request.idempotency_key or uuid.uuid4().hex[:12])[:24]
     output = Path(OUTPUTS_DIR) / f"edit_{safe_clip_id}_{suffix}.mp4"
 
+    asset_versions = _asset_versions(broll_assets)
+    require_evidence = _resolve_require_evidence(request.require_evidence)
+
     def factory() -> Path:
         resolved = source_path or str(_materialize_remote_clip(clip_id, str(remote_url or "")))
         return render_final_mp4(
@@ -1712,6 +1897,9 @@ async def render_clip_edit(
             has_brief=has_brief,
             asset_paths=broll_assets or None,
             force_remotion=bool(request.require_remotion),
+            owner_id=str(user.id),
+            asset_versions=asset_versions,
+            require_evidence=require_evidence,
         )
 
     render_params: dict[str, Any] = {}
@@ -1720,6 +1908,8 @@ async def render_clip_edit(
     if request.require_remotion:
         render_params["engine"] = "remotion"
         render_params["require_remotion"] = True
+    if require_evidence:
+        render_params["require_evidence"] = True
     job = final_render_queue().submit_edit_render(
         document,
         factory,

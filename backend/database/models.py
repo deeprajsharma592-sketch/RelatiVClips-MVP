@@ -817,3 +817,28 @@ class EditRevisionModel(Base):
     qc_report_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     actor: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class EditPreferenceModel(Base):
+    """Owner-scoped Edit preferences: content-free Look, reference style, sound cues.
+
+    One row per creator. The Look snapshot intentionally stores style/timing
+    parameters only (never transcript content, claims, paths or asset ids).
+    """
+
+    __tablename__ = "edit_preferences"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_edit_preferences_user"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    look_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reference_style_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sound_cues_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )

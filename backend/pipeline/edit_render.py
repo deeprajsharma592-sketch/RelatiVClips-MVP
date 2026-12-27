@@ -779,6 +779,9 @@ def render_final_mp4(
     has_brief: bool | None = None,
     asset_paths: Mapping[str, Any] | None = None,
     force_remotion: bool = False,
+    owner_id: str | None = None,
+    asset_versions: Mapping[str, str] | None = None,
+    require_evidence: bool = False,
 ) -> Path:
     """Render the approved ``edit.json`` once to ``output_path``.
 
@@ -798,6 +801,9 @@ def render_final_mp4(
         has_brief=has_brief,
         asset_paths=asset_paths,
         force_remotion=force_remotion,
+        owner_id=owner_id,
+        asset_versions=asset_versions,
+        require_evidence=require_evidence,
     ).output_path
 
 

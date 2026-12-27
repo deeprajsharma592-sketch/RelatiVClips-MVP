@@ -14,8 +14,11 @@ its snapshot endpoint. Treat run ids and task ids as sensitive capabilities.
 Implemented routes under `/api/v1/edit`: `/access`, `/briefs` (GET/POST),
 `/{clip_id}/corrections` (GET/POST), `/taste/rules` (GET),
 `/taste/rules/extract` (POST), `/taste/rules/apply` (POST),
-`/taste/rules/{rule_key}` (DELETE), `/projects` (POST),
-`/projects/{project_id}` (GET), `/projects/{project_id}/revisions` (GET/POST),
+`/taste/rules/{rule_key}` (DELETE), `/preferences` (GET),
+`/preferences/look` (POST), `/preferences/look/apply` (POST),
+`/preferences/reference` (POST), `/preferences/sound-cues` (POST),
+`/projects` (POST), `/projects/{project_id}` (GET),
+`/projects/{project_id}/revisions` (GET/POST),
 `/projects/{project_id}/patches` (POST), `/projects/{project_id}/undo` (POST),
 `/projects/{project_id}/revisions/{revision_id}/sidecar` (POST),
 `/runs` (POST), `/runs/{run_id}` (GET), `/runs/{run_id}/cancel` (POST),
@@ -34,25 +37,32 @@ Known gaps and limitations:
   `/api/v1/events/{run_id}` (a render queue task uses its own task id), with
   `/snapshot` and `/stages`; the hook falls back to polling
   `GET /api/v1/edit/{clip_id}`.
-- Runs, render jobs and ownership maps are in-process only. A restart drops
-  the run lookup even though the cache directory survives. There is no
-  persisted project, revision, patch or cancel endpoint yet.
-- Sidecar measurements are accepted by the local QC CLI (`scripts/edit_qc.py
-  --evidence`), not ingested or persisted by an API route. There is no
-  stored approval record and no renderer-to-API sidecar upload yet.
+- Runs, render jobs and the `_JOB_OWNERS` map are in-process only. A restart
+  drops a run or render lookup even though the content cache survives.
+  D1–D4 project revisions, sidecar QC verdicts, correction ledger, taste
+  rules and owner preferences are persisted in Postgres. Cancel only sets an
+  in-process run event; it does not delete a persisted revision.
+- Sidecar evidence is accepted by `POST /projects/{project_id}/revisions/
+  {revision_id}/sidecar` (persisted verdict/report) and by the render bridge
+  when a sibling `<output>.mp4.sidecar.json` exists. Final approval enforces a
+  valid sidecar only when the request sets `require_evidence: true` or the
+  server sets `EDIT_REQUIRE_EVIDENCE=1`; the default stays permissive until the
+  Remotion exporter emits measured sidecars. There is no separate stored
+  approval record.
 - Node 22 is required for Remotion and HyperFrames; Node 18 fails. Python 3.12
   is the supported backend runtime. `.nvmrc`, package `engines` and Edit CI
   pin Node 22.
 - The renderer does not yet implement every Python/contract ruling: V2 layer
   ordering still derives a 4-band order from `(track.kind, node.kind)`,
   `edit-math.ts` has no `matteCovering`, captions reserve a different bottom
-  margin, and V1 cutaways fade for 160 ms instead of hard-cutting. See
+  margin, and V1 cutaways fade for 160 ms instead of hard-cutting. The
+  Remotion composition does not yet render `director_overlays`/backdrop
+  decisions either; the Python composer does render `director_overlays`. See
   "Document, V2 and renderer rulings" below for the handoff list.
 
-Use synthetic fixtures for local Player development. No new project,
-revision, patch, cancel or sidecar endpoint is implied by the proposed
-Wave 0 fixtures. Live provider compatibility, persistence across restarts
-and measured export quality require separate verification.
+Use synthetic fixtures for local Player development. Live provider
+compatibility, restart-safe run/job persistence and measured export quality
+require separate verification.
 
 ## Flow
 
@@ -63,7 +73,8 @@ GET  /api/v1/events/{run_id}/snapshot  -> JSON history (polling fallback)
 GET  /api/v1/events/stages             -> closed event name contract
 GET  /api/v1/edit/runs/{run_id}        -> run status + timings + edit.json
 GET  /api/v1/edit/runs/{run_id}/document
-POST /api/v1/edit/runs/{run_id}/approve   {trigger: "approve"|"download", require_remotion?}
+POST /api/v1/edit/runs/{run_id}/cancel
+POST /api/v1/edit/runs/{run_id}/approve   {trigger: "approve"|"download", require_remotion?, require_evidence?}
 GET  /api/v1/edit/renders/{job_id}
 GET  /api/v1/edit/renders/{job_id}/download
 GET  /api/v1/edit/cache/stats
@@ -90,7 +101,8 @@ button does. Analysis never renders.
   "detections": null,          // optional raw detections for meta.hashes
   "proxy_path": null,
   "style_overrides": null,
-  "brief": {"prompt":"Keep the example.", "tier":"go", "effort":"medium"}
+  "brief": {"prompt":"Keep the example.", "tier":"go", "effort":"medium"},
+  "use_saved_look": false
 }
 ```
 
@@ -101,7 +113,12 @@ window must exceed 0.1 seconds. `style` defaults to `auto` and accepts `auto`,
 `p1`, `p2`, `p3`, `hormozi`, `clean`, `karaoke` or `text-behind`. The `brief`
 is sanitized by `sanitize_brief` and each b-roll `asset_id` is resolved against
 the caller's staged uploads before analysis; entries the caller does not own
-are dropped. The response includes the following fields.
+are dropped. `use_saved_look: true` applies the caller's persisted content-free
+Look snapshot (`POST /preferences/look`) to the prepared document. Every run
+calls the Go story-beat director (DeepSeek V4.1 Flash when configured) after
+style selection and applies the caller's learned taste rules; see
+"Director, projects, revisions and preferences" below. The response includes
+the following fields.
 
 ```json
 {
@@ -218,19 +235,23 @@ exist.
 ## Approve / render
 
 `POST /api/v1/edit/runs/{run_id}/approve` accepts
-`{"trigger":"download"|"approve","require_remotion":false}`. The `trigger`
-defaults to `"approve"`; `require_remotion` defaults to false. Only this
-route and the clip-level render route can enqueue a final MP4. Both return
-HTTP 202 with a job. A run that is missing returns 404, another user's run
-returns 403, and a run without a ready document returns 409. The caller's
-b-roll assets are resolved from the run/source before rendering.
+`{"trigger":"download"|"approve","require_remotion":false,"require_evidence":null}`.
+The `trigger` defaults to `"approve"`; `require_remotion` defaults to false.
+`require_evidence` defaults to the `EDIT_REQUIRE_EVIDENCE` env flag (false
+unless set); when true, a missing or mismatched sibling sidecar fails the
+render instead of being silently accepted. Only this route and the
+clip-level render route can enqueue a final MP4. Both return HTTP 202 with a
+job. A run that is missing returns 404, another user's run returns 403, and a
+run without a ready document returns 409. The caller's b-roll assets are
+resolved from the run/source before rendering; render caches are scoped by
+owner and by the resolved asset versions.
 
 `POST /api/v1/edit/{clip_id}/render` takes a required `edit` object with
 optional `idempotency_key` (up to 160 characters), `schema_version` (default
-`"1.0.0"`), `source_path`, `start` (default 0), `end`, `trigger` and
-`require_remotion`. It resolves the latest owned run or a persisted generated
-clip (task store, then database fallback) and returns `status_url` in addition
-to the shared job fields.
+`"1.0.0"`), `source_path`, `start` (default 0), `end`, `trigger`,
+`require_remotion` and `require_evidence`. It resolves the latest owned run or
+a persisted generated clip (task store, then database fallback) and returns
+`status_url` in addition to the shared job fields.
 
 ```json
 {
@@ -357,6 +378,7 @@ Analysis and cache:
 |---|---|---|
 | `EDIT_CACHE_DIR` | `cache/edit` | content-hash cache root |
 | `EDIT_PIPELINE_VERSION` | `edit-v2-curated` | bump invalidates every stage key; `edit_stages.PIPELINE_VERSION` imports `edit_cache.DEFAULT_PIPELINE_VERSION`, and `edit_cache._pipeline_version()` reads this env override |
+| `EDIT_REQUIRE_EVIDENCE` | `0` | `1/true/yes/on` makes final approval fail closed unless a valid renderer sidecar exists (request `require_evidence` overrides) |
 | `WHISPER_MODEL` | `turbo` | transcription model for Edit analysis (`base` used for the timing run) |
 | `WHISPER_LANGUAGE` | `en` | empty string = auto-detect |
 | `WHISPER_VAD` | `0` | opt-in; bundled VAD returned 0 segments on real speech |
@@ -409,7 +431,10 @@ the same knobs):
 GLM 5.4 stays unverified and disabled for Pro until its provider id, endpoint,
 request fields and response parsing are mock-verified; Pro currently uses the
 Anthropic adapter and cannot be switched to GLM by changing `EDIT_PRO_MODEL`
-alone. Avoid automatic paid fallback.
+alone. Avoid automatic paid fallback. The internal `glm_trial_profile` is
+opt-in only with `EDIT_GLM_TRIAL_ENABLED=1` plus `EDIT_GLM_API_KEY` (or the
+fallback key), uses the OpenAI-compatible adapter with model `glm-5.4` (override
+`EDIT_GLM_MODEL`), and falls back to Go instead of Claude when disabled.
 
 ## Edit workspace: access, tiers and briefs
 
@@ -564,6 +589,85 @@ never overwrites a choice the new document already made.
 Lets a creator reject a learned preference. Only the rule row is removed; the
 correction evidence stays in the ledger.
 
+## Director, projects, revisions and preferences
+
+### Story-beat director (D2)
+
+`run_edit_stages` is the real Edit path for both `POST /runs` and the local
+clip renderer. Before building the preview document it:
+
+1. selects a curated style (Go profile request when credentials are configured;
+   deterministic heuristic when offline);
+2. extracts ordered story beats from the transcript;
+3. calls `direct_edit_v2` with the Go profile (`EDIT_GO_MODEL`, default
+   `deepseek-v4.1-flash-1214`) when online, or an injected request function in
+   tests;
+4. validates each decision for evidence, units, negated claims, word anchors,
+   asset ownership, mouth clearance and whole-span matte coverage; attempts one
+   local repair, then simplifies to plain `"speaker"` footage;
+5. applies the caller's learned taste rules and persists the model receipt.
+
+The result is cached by source/transcript/layout/captions/fx/hero/matte/brief/
+model/taste-rule hashes, so warm auditions and repeated previews make no second
+paid call. `meta.style_overrides` carries `director_decisions`,
+`director_receipt`, `director_overlays` (composer-compatible hook/stat/beat
+cards) and optional `director_backdrops`. A provider failure falls back to the
+heuristic path and still returns a valid A-roll document. `POST /runs` records
+the caller's taste rules and supports `use_saved_look`.
+
+### `POST /api/v1/edit/runs/{run_id}/cancel`
+
+Marks an in-process preview run cancelled, sets its cancel token and returns
+`{success, run_id, status, charges: 0}`. `run_edit_stages` checks the token
+between stages, so stale previews stop before later heavy work; final renders
+are never started by analysis. A newer `POST /runs` for the same owner and
+`clip_id` automatically cancels an older still-running preview.
+
+### Projects, revisions, patches, undo and sidecar
+
+- `POST /api/v1/edit/projects` → 201 `{success, project, revision?}`. Body:
+  `clip_id`, optional `title`, `look_version`, `operation_id`, `actor` and an
+  optional initial `document` validated against V1/V2 rules.
+- `GET /api/v1/edit/projects/{project_id}` and
+  `GET /api/v1/edit/projects/{project_id}/revisions?limit=50` are owner-scoped.
+- `POST /api/v1/edit/projects/{project_id}/revisions` → 201 with `replayed`,
+  `correction_count` and the new revision. Repeating an `operation_id` replays
+  the stored revision; a stale `base_revision_id` returns 409; foreign callers
+  get 403. The previous/next document diff is appended to
+  `edit_correction_events` through `edit_taste_store.record_document_diff`.
+- `POST /api/v1/edit/projects/{project_id}/patches` → 201. Body:
+  `{op: {kind, target_id, params?}, base_revision_id, operation_id, actor?}`.
+  Supported ops include `move_caption`, `simplify_to_speaker`,
+  `replace_graphic`, `update_node`, `lock_target` and `unlock_target`.
+  Locked targets return 423; invalid targets return 422; retries replay by
+  `operation_id`; unrelated scene hashes are reported and preserved.
+- `POST /api/v1/edit/projects/{project_id}/undo` → 201. Body:
+  `{base_revision_id, operation_id, target_revision_id?}`. Reverts to the
+  parent (or an explicit target) as a new append-only revision.
+- `POST /api/v1/edit/projects/{project_id}/revisions/{revision_id}/sidecar`
+  → 200 `{success, verdict, report, revision}`. Body: `{sidecar: {...}}`.
+  `validate_sidecar_payload` checks `document_hash`, `canvas`, `frame_count`,
+  optional bounds/face/matte evidence and the deterministic QC rubric; the
+  verdict/report are persisted on the revision. Invalid evidence never passes.
+
+### `GET /api/v1/edit/preferences` and writes
+
+All are owner-scoped and beta-gated:
+
+- `GET /preferences` → `{success, preferences: {look, reference_style, sound_cues, updated_at}}`.
+- `POST /preferences/look` `{document, name?, look_version?}` extracts and saves
+  a content-free Look (style, caption animation/y, density, LUFS, accent; no
+  transcript, claims, paths or asset ids).
+- `POST /preferences/look/apply` `{document}` explicitly reuses the saved Look
+  on a new document (`overwrite: true`): style/caption appearance/overrides
+  change, content words stay untouched. If no Look is saved it returns the
+  same document with `applied: false`.
+- `POST /preferences/reference` `{reference}` stores bounded reference style
+  values: `caption_y_pct` 55–88, `pacing_ms` 200–1500 and density in
+  `{quiet, balanced, illustrated}`.
+- `POST /preferences/sound-cues` `{events, fps?, lufs?, quiet?}` derives
+  frame-aligned cues from approved events and persists the cue settings.
+
 ## CI and verification
 
 `.github/workflows/edit.yml` defines the Wave 0 checks:
@@ -571,7 +675,8 @@ correction evidence stays in the ledger.
 - **Edit Python 3.12** installs `requirements-edit-engine.txt` (the lightweight
   Edit dependency set, not the full `backend/requirements.txt`), ensures FFmpeg
   is available, and runs the focused Edit contract, workspace, taste, catalog,
-  render and event suites with `RELATIV_EDIT_OFFLINE=1`.
+  render, event and D1–D4 revision/patch/director/preference suites with
+  `RELATIV_EDIT_OFFLINE=1`.
 - **Remotion Node 22** reads the version from `.nvmrc` (`22`), verifies the
   major version, then runs `npm ci`, `npm run typecheck`, `npm test` and
   `npm run build` in `remotion-renderer/`.

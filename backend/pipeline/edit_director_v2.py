@@ -32,16 +32,43 @@ from .graphics_catalog import (
     validate_graphic_choice,
 )
 
-_NUMBER_RE = re.compile(r"(?<![A-Za-z0-9_])([+-]?\d+(?:[.,]\d+)?)\s*(%|x|k|m|b|ms|s|min|hr|hrs|\$|usd)?", re.IGNORECASE)
+_NUMBER_RE = re.compile(
+    r"(?<![A-Za-z0-9_])([+-]?\d+(?:[.,]\d+)?)\s*"
+    r"(%|per\s*cent\b|percent\b|dollars?\b|usd\b|\$|x\b|k\b|m\b|b\b|ms\b|"
+    r"seconds?\b|secs?\b|s\b|minutes?\b|mins?\b|min\b|hours?\b|hrs?\b)?",
+    re.IGNORECASE,
+)
+_UNIT_ALIASES = {
+    "percent": "%",
+    "per cent": "%",
+    "dollar": "$",
+    "dollars": "$",
+    "usd": "$",
+    "second": "s",
+    "seconds": "s",
+    "sec": "s",
+    "secs": "s",
+    "minute": "min",
+    "minutes": "min",
+    "mins": "min",
+    "hour": "hr",
+    "hours": "hr",
+    "hrs": "hr",
+}
 _NEGATION_RE = re.compile(r"\b(not|never|no\s+longer|don't|doesn't|didn't|isn't|aren't|won't|can't|cannot|zero|without)\b", re.IGNORECASE)
 _NON_REPAIRABLE = frozenset({"missing_evidence", "unit_mismatch", "negated_claim", "foreign_asset"})
+
+
+def _normalize_unit(raw: Any) -> str:
+    unit = " ".join(str(raw or "").lower().split())
+    return _UNIT_ALIASES.get(unit, unit)
 
 
 def _extract_numbers_and_units(text: str) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for match in _NUMBER_RE.finditer(text or ""):
         num = match.group(1).replace(",", "")
-        unit = (match.group(2) or "").lower()
+        unit = _normalize_unit(match.group(2) or "")
         found.append((num, unit))
     return found
 
@@ -154,7 +181,7 @@ def validate_beat_decision(
 
     # 2. Evidence & units
     stat_val = decision.get("stat_value")
-    stat_unit = str(decision.get("stat_unit") or "").lower()
+    stat_unit = _normalize_unit(decision.get("stat_unit"))
     beat_numbers = _extract_numbers_and_units(str(beat.get("text") or ""))
     if stat_val is not None:
         val_norm = str(stat_val).replace(",", "").strip()
@@ -296,15 +323,133 @@ def _heuristic_beat_proposals(beats: Sequence[Mapping[str, Any]]) -> list[dict[s
     return proposals
 
 
-def _build_d2_prompt(beats: Sequence[Mapping[str, Any]], available_specs: Sequence[str]) -> str:
-    return (
+def _build_d2_prompt(
+    beats: Sequence[Mapping[str, Any]],
+    available_specs: Sequence[str],
+    brief: Mapping[str, Any] | None = None,
+) -> str:
+    lines = [
         "You are the RelatiV Edit director. Given story beats, choose feasible graphics "
-        "or plain 'speaker' footage. Never invent numbers, units, or foreign assets.\n"
-        f"Allowed spec_ids: {json.dumps(list(available_specs))}\n"
-        f"Beats: {json.dumps(list(beats), ensure_ascii=False)}\n"
+        "or plain 'speaker' footage. Never invent numbers, units, or foreign assets.",
+        f"Allowed spec_ids: {json.dumps(list(available_specs))}",
+        f"Beats: {json.dumps(list(beats), ensure_ascii=False)}",
+    ]
+    if isinstance(brief, Mapping):
+        direction = " ".join(str(brief.get("prompt") or "").split())[:800]
+        if direction:
+            lines.append(
+                "Creator direction (follow unless it breaks the evidence or safety rules): "
+                + direction
+            )
+        reference = brief.get("reference_url")
+        if isinstance(reference, str) and reference.strip():
+            lines.append("Reference cut to match in energy and pacing: " + reference.strip()[:300])
+    lines.append(
         "Return a JSON array of objects with beat_id, kind ('speaker'|'overlay'|'backdrop'), "
-        "spec_id (or null), anchor ('top'|'bottom'), anchor_word_id, stat_value, stat_unit, text."
+        "spec_id (or null), anchor ('top'|'bottom'), anchor_word_id, stat_value, stat_unit, text. "
+        "Prefer plain 'speaker' over an unsupported or uncertain graphic."
     )
+    return "\n".join(lines)
+
+
+def decision_overlays(
+    decisions: Sequence[Mapping[str, Any]],
+    beats: Sequence[Mapping[str, Any]],
+    *,
+    base_overlays: Sequence[Mapping[str, Any]] = (),
+    hero_windows: Sequence[tuple[float, float]] = (),
+    duration: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Map validated D2 overlay decisions to ``director_overlays`` document entries.
+
+    Hook titles from the deterministic style planner are preserved; beat
+    callouts are replaced by the decisions so a ``speaker`` choice removes a
+    callout instead of leaving the heuristic one behind. If no decisions were
+    produced at all (e.g. no transcript), the legacy planner output is kept.
+    Backdrop decisions are intentionally not forced into V1 overlays; the
+    caller keeps them in the director receipt/decisions for renderer support.
+    """
+    hooks = [
+        dict(item)
+        for item in base_overlays
+        if isinstance(item, Mapping) and str(item.get("kind") or "") == "hook_title"
+    ]
+    if not decisions:
+        return [dict(item) for item in base_overlays if isinstance(item, Mapping)]
+    by_beat = {
+        str(item.get("beat_id") or ""): item
+        for item in beats
+        if isinstance(item, Mapping)
+    }
+    limit = float(duration or 0.0)
+    overlays: list[dict[str, Any]] = list(hooks)
+    windows: list[tuple[float, float]] = [
+        (float(item.get("t0", 0.0)), float(item.get("t1", 0.0))) for item in overlays
+    ]
+    windows.extend((float(a), float(b)) for a, b in hero_windows)
+    accents = ["#FFE600", "#38BDF8"]
+
+    for decision in decisions:
+        if not isinstance(decision, Mapping):
+            continue
+        if str(decision.get("kind") or "") != "overlay":
+            continue
+        spec_id = str(decision.get("spec_id") or "").strip()
+        if not spec_id:
+            continue
+        beat_id = str(decision.get("beat_id") or "")
+        beat = by_beat.get(beat_id) or {}
+        try:
+            t0 = float(decision.get("t0", beat.get("t0", 0.0)) or 0.0)
+            t1 = float(decision.get("t1", beat.get("t1", t0)) or t0)
+        except (TypeError, ValueError):
+            continue
+        t0 = max(0.0, t0)
+        if limit > 0:
+            if t0 >= limit - 0.15:
+                continue
+            t1 = min(limit, max(t1, t0 + 1.2))
+        if t1 - t0 < 0.45:
+            t1 = min(limit, t0 + 1.2) if limit > 0 else t0 + 1.2
+            if t1 - t0 < 0.45:
+                continue
+        if any(t0 < w1 + 0.15 and w0 - 0.15 < t1 for w0, w1 in windows):
+            continue
+
+        is_stat = "stat" in spec_id
+        anchor = str(decision.get("anchor") or "bottom").strip().lower()
+        if anchor not in {"top", "bottom"}:
+            anchor = "bottom"
+        text = str(decision.get("text") or "").strip()
+        if not text and is_stat and decision.get("stat_value") is not None:
+            text = f"{decision.get('stat_value')}{decision.get('stat_unit') or ''}"
+        if not text:
+            text = " ".join(str(beat.get("text") or "").split()[:5])
+        text = text.upper()[:48]
+        if len(text) < 2:
+            continue
+
+        index = len(overlays)
+        overlays.append(
+            {
+                "kind": "stat_callout" if is_stat else "beat_callout",
+                "text": text,
+                "t0": round(t0, 3),
+                "t1": round(t1, 3),
+                "y_pct": 16.0 if anchor == "top" else 26.0,
+                "anim": "pop" if is_stat else ("swipe_up" if anchor == "top" else "swipe_down"),
+                "accent_color": accents[index % len(accents)],
+                "theme": "solid_accent" if is_stat else "dark_glass",
+                "font_size": 74 if is_stat else 58,
+                "spec_id": spec_id,
+                "beat_id": beat_id,
+                "anchor": anchor,
+            }
+        )
+        windows.append((t0, t1))
+
+    overlays.sort(key=lambda item: float(item.get("t0", 0.0)))
+    return overlays
 
 
 def direct_edit_v2(
@@ -318,6 +463,7 @@ def direct_edit_v2(
     tier: str = "go",
     effort: str = "medium",
     request_fn: Callable[[str], str] | None = None,
+    brief: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Run two-stage D2 direction: beats -> DeepSeek/heuristic -> validate/repair -> taste rules."""
     doc = copy.deepcopy(dict(document))
@@ -340,16 +486,21 @@ def direct_edit_v2(
     if caller is not None and beats:
         if model_used == "heuristic":
             model_used = resolve_profile(tier, effort).model
+        attempted_model = model_used
         try:
-            raw = caller(_build_d2_prompt(beats, available_specs))
+            raw = caller(_build_d2_prompt(beats, available_specs, brief=brief))
             cleaned = raw.strip()
             if cleaned.startswith("```"):
                 cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.DOTALL).strip()
             parsed = json.loads(cleaned)
             if isinstance(parsed, list):
                 proposals = [item for item in parsed if isinstance(item, dict)]
+            else:
+                proposals = None
         except Exception:
             proposals = None
+        if proposals is None:
+            model_used = f"{attempted_model}:fallback_heuristic"
 
     if proposals is None:
         proposals = _heuristic_beat_proposals(beats)

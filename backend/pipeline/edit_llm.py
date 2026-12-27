@@ -500,6 +500,14 @@ def select_clip_style(
             for k in ("niche", "content_type", "arc_type", "hook_text", "payoff_text")
             if clip_context.get(k)
         }
+        brief = clip_context.get("brief")
+        if isinstance(brief, Mapping):
+            direction = " ".join(str(brief.get("prompt") or "").split())[:800]
+            if direction:
+                prompt_payload["creator_direction"] = direction
+            reference = brief.get("reference_url")
+            if isinstance(reference, str) and reference.strip():
+                prompt_payload["reference_url"] = reference.strip()[:300]
     prompt = "\n".join([
         "Return STRICT JSON for the visual style of this short clip.",
         'Return exactly {"style":"p1|p2|p3","niche":"short niche","style_reason":"one sentence"}.',

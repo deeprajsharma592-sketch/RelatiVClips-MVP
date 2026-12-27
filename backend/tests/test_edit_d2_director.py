@@ -249,3 +249,228 @@ def test_cancel_token_and_cancel_endpoint(tmp_path):
     finally:
         with edit_router._RUNS_LOCK:
             edit_router._RUNS.pop(run.run_id, None)
+
+
+# --------------------------------------------------------------------------- #
+# D2 wiring into run_edit_stages (real Edit path + cache + taste rules)
+# --------------------------------------------------------------------------- #
+
+
+def _stage_transcript() -> dict[str, Any]:
+    # The numeric proof starts after the opening hook window so both the hook
+    # title and the model-selected stat callout can coexist.
+    return {
+        "language": "en",
+        "duration_s": 6.0,
+        "segments": [
+            {
+                "start": 3.0,
+                "end": 4.7,
+                "text": "Revenue grew 40%.",
+                "words": [
+                    {"word": "Revenue", "start": 3.0, "end": 3.5},
+                    {"word": "grew", "start": 3.5, "end": 4.0},
+                    {"word": "40%.", "start": 4.0, "end": 4.7},
+                ],
+            }
+        ],
+    }
+
+
+def _stage_layout(clip: ClipWindow, transcript: dict, progress) -> dict[str, Any]:
+    return {
+        "layout_segments": [
+            {
+                "t0": 0.0,
+                "t1": clip.duration,
+                "type": "single_face",
+                "crops": [
+                    {
+                        "track_id": 0,
+                        "keyframes": [{"t": 0.0, "x": 0.2, "y": 0.05, "w": 0.6, "h": 0.9}],
+                    }
+                ],
+            }
+        ],
+        "detections": [],
+        "provenance": "test",
+    }
+
+
+def test_run_edit_stages_wires_go_director_caches_and_applies_taste_rules(tmp_path):
+    from backend.pipeline.edit_cache import EditCache
+    from backend.pipeline.edit_stages import run_edit_stages
+    from schemas.edit import validate_edit_document
+
+    src = tmp_path / "source.mp4"
+    src.write_bytes(b"fake-video")
+    calls: list[str] = []
+
+    def fake_director(prompt: str) -> str:
+        calls.append(prompt)
+        return json.dumps([
+            {
+                "beat_id": "beat_0",
+                "kind": "overlay",
+                "spec_id": "gfx_kinetic_stat",
+                "stat_value": "40",
+                "stat_unit": "%",
+                "anchor": "top",
+                "anchor_word_id": "w_0_2",
+                "text": "40%",
+            }
+        ])
+
+    events = [
+        {
+            "kind": "caption_move",
+            "scene_ref": {"kind": "caption", "index": 0},
+            "before": {"y_pct": 78.0},
+            "after": {"y_pct": 86.0},
+            "t_on_timeline": 0.5,
+        }
+        for _ in range(3)
+    ]
+    rules = extract_rules(events, creator_id="creator-1", min_support=3)
+    clip = ClipWindow(
+        clip_id="d2_wired",
+        source_path=str(src),
+        start=0.0,
+        end=6.0,
+        proxy_path=str(src),
+        clip_context={
+            "brief": {"prompt": "Punchy tech edit", "tier": "go", "effort": "medium"},
+        },
+    )
+    providers = Providers(
+        transcript=lambda c, p: _stage_transcript(),
+        layout=_stage_layout,
+        director_request_fn=fake_director,
+    )
+    cache = EditCache(tmp_path / "cache")
+    first = run_edit_stages(
+        clip,
+        cache=cache,
+        providers=providers,
+        style="p1",
+        emit=False,
+        taste_rules=rules,
+    )
+    assert first.ok is True, first.errors
+    assert len(calls) == 1
+    assert "Punchy tech edit" in calls[0]
+    assert validate_edit_document(first.document) == []
+
+    overrides = first.document["meta"]["style_overrides"]
+    overlays = overrides["director_overlays"]
+    assert any(o.get("spec_id") == "gfx_kinetic_stat" and o.get("text") == "40%" for o in overlays)
+    receipt = overrides["director_receipt"]
+    assert receipt["model"] == DEFAULT_GO_MODEL
+    assert receipt["tier"] == "go"
+    assert receipt["beat_count"] == 1
+    # Learned taste rule from the first upload is applied in the real run.
+    assert first.document["captions"][0]["y_pct"] == 86.0
+
+    # Warm cache: no second paid DeepSeek call and byte-identical document.
+    second = run_edit_stages(
+        clip,
+        cache=cache,
+        providers=providers,
+        style="p1",
+        emit=False,
+        taste_rules=rules,
+    )
+    assert second.ok is True
+    assert len(calls) == 1
+    assert second.document == first.document
+
+
+def test_run_edit_stages_falls_back_when_director_request_fails(tmp_path):
+    from backend.pipeline.edit_cache import EditCache
+    from backend.pipeline.edit_stages import run_edit_stages
+    from schemas.edit import validate_edit_document
+
+    src = tmp_path / "source.mp4"
+    src.write_bytes(b"fake-video")
+
+    def failing_director(prompt: str) -> str:
+        raise RuntimeError("provider timeout")
+
+    clip = ClipWindow(
+        clip_id="d2_failure",
+        source_path=str(src),
+        start=0.0,
+        end=6.0,
+        proxy_path=str(src),
+        clip_context={"brief": {"prompt": "Keep the point", "tier": "go"}},
+    )
+    providers = Providers(
+        transcript=lambda c, p: _stage_transcript(),
+        layout=_stage_layout,
+        director_request_fn=failing_director,
+    )
+    result = run_edit_stages(
+        clip,
+        cache=EditCache(tmp_path / "cache"),
+        providers=providers,
+        style="p1",
+        emit=False,
+    )
+    assert result.ok is True, result.errors
+    assert validate_edit_document(result.document) == []
+    receipt = result.document["meta"]["style_overrides"]["director_receipt"]
+    assert receipt["model"].endswith(":fallback_heuristic")
+
+
+def test_decision_overlays_drops_speaker_callouts_and_keeps_hook():
+    from backend.pipeline.edit_director_v2 import decision_overlays
+
+    base = [
+        {"kind": "hook_title", "text": "OPENING", "t0": 0.12, "t1": 2.0},
+        {"kind": "beat_callout", "text": "HEURISTIC", "t0": 4.0, "t1": 5.5},
+    ]
+    beats = [{"beat_id": "beat_0", "t0": 4.0, "t1": 5.5, "text": "plain words"}]
+    overlays = decision_overlays(
+        [{"beat_id": "beat_0", "kind": "speaker"}],
+        beats,
+        base_overlays=base,
+        duration=8.0,
+    )
+    assert [item["kind"] for item in overlays] == ["hook_title"]
+
+
+def test_cancel_token_stops_at_stage_boundary(tmp_path):
+    from backend.pipeline.edit_cache import EditCache
+    from backend.pipeline.edit_stages import run_edit_stages
+
+    src = tmp_path / "source.mp4"
+    src.write_bytes(b"fake-video")
+    token = threading.Event()
+    layout_called = {"value": False}
+
+    def transcript_then_cancel(clip, progress):
+        token.set()
+        return _stage_transcript()
+
+    def layout_must_not_run(clip, transcript, progress):
+        layout_called["value"] = True
+        return _stage_layout(clip, transcript, progress)
+
+    clip = ClipWindow(
+        clip_id="d2_cancel_mid",
+        source_path=str(src),
+        start=0.0,
+        end=4.0,
+        proxy_path=str(src),
+    )
+    res = run_edit_stages(
+        clip,
+        cache=EditCache(tmp_path / "cache"),
+        providers=Providers(transcript=transcript_then_cancel, layout=layout_must_not_run),
+        style="p1",
+        emit=False,
+        cancel_token=token,
+    )
+    assert not res.ok
+    assert any("cancelled" in err for err in res.errors)
+    assert layout_called["value"] is False

@@ -65,6 +65,10 @@ jobs:
             backend/tests/test_edit_workspace.py \
             backend/tests/test_edit_taste.py \
             backend/tests/test_edit_taste_api.py \
+            backend/tests/test_edit_d1_revisions.py \
+            backend/tests/test_edit_d2_director.py \
+            backend/tests/test_edit_d3_patches.py \
+            backend/tests/test_edit_d4_preferences_glm.py \
             backend/tests/test_graphics_catalog.py \
             backend/tests/test_production_director.py \
             backend/tests/test_remotion_render.py \
