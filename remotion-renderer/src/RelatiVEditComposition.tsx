@@ -1,0 +1,421 @@
+import React from "react";
+import {
+  AbsoluteFill,
+  Audio,
+  OffthreadVideo,
+  Sequence,
+  Video,
+  useCurrentFrame,
+  useRemotionEnvironment,
+  useVideoConfig,
+} from "remotion";
+import {
+  CAPTION_BOTTOM_PX,
+  CAPTION_SIDE_PX,
+  STAGE_H,
+  STAGE_W,
+  activeSegment,
+  captionStyleFor,
+  clamp,
+  cropForTrack,
+  effectiveLayersForDocument,
+  evaluateCaptionTransform,
+  evaluateHeroTransform,
+  evaluateStageFx,
+  gradeFilterForDocument,
+  heroFontSizePx,
+  heroParallaxScale,
+  heroStyleFor,
+  isLayerBaked,
+  lufsToGain,
+  matchingMatteForHero,
+  panelCropStyle,
+  panelsForSegment,
+  resolveCutaways,
+} from "./edit-math";
+import type { RelatiVEditProps } from "./types";
+
+export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
+  doc,
+  sourceSrc,
+  posterSrc,
+  styleId,
+  layers,
+  sfxUrls,
+  matteUrls,
+  brollUrls,
+  brollCutaways,
+  muted = false,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const env = useRemotionEnvironment();
+  const MediaVideo = env.isRendering ? OffthreadVideo : Video;
+
+  const t = frame / Math.max(1, fps);
+  const effectiveLayers = effectiveLayersForDocument(doc, layers);
+  const showLayout = effectiveLayers.layout;
+  const showCaptions = effectiveLayers.captions;
+  const showHero = effectiveLayers.hero;
+  const showFx = effectiveLayers.fx;
+  const showSfx = effectiveLayers.sfx;
+
+  const effectiveStyleId =
+    styleId || (doc.meta?.style_overrides?.style as string | undefined) || doc.style || "hormozi";
+  const heroCfg = heroStyleFor(effectiveStyleId);
+
+  const segment = activeSegment(doc, t);
+  const panels = showLayout
+    ? panelsForSegment(segment)
+    : [
+        {
+          slot: 0,
+          x: 0,
+          y: 0,
+          width: STAGE_W,
+          height: STAGE_H,
+          cropTrack: 0,
+          mode: "contain" as const,
+          fullFrame: true,
+        },
+      ];
+  const activeGrade = showLayout ? gradeFilterForDocument(doc) : undefined;
+  const stageFx = showFx ? evaluateStageFx(doc.fx || [], t) : { scale: 1, x: 0, y: 0, rotation: 0 };
+  const parallax = showHero ? heroParallaxScale(doc, t, heroCfg) : 1;
+  const stageScale = stageFx.scale * parallax;
+
+  const cutaways =
+    layers?.layout === false || isLayerBaked(doc, "broll")
+      ? []
+      : resolveCutaways(doc, brollCutaways);
+  const activeCaptions = showCaptions
+    ? (doc.captions || []).filter((c) => t >= c.t0 - 0.001 && t < c.t1)
+    : [];
+  const activeHeroes = showHero
+    ? (doc.hero_text || []).filter(
+        (h) => h.enabled !== false && t >= h.t0 - 0.001 && t < h.t1,
+      )
+    : [];
+
+  return (
+    <AbsoluteFill
+      style={{
+        width: STAGE_W,
+        height: STAGE_H,
+        overflow: "hidden",
+        background:
+          "radial-gradient(circle at 50% 45%, #1c2232 0%, #10131c 62%, #0b0e15 100%)",
+      }}
+    >
+      {/* Master camera stage (crop panels + FX + hero/cutout layers) */}
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          transformOrigin: "50% 50%",
+          transform: `translate3d(${stageFx.x.toFixed(2)}px, ${stageFx.y.toFixed(2)}px, 0) scale(${stageScale.toFixed(4)}) rotate(${stageFx.rotation.toFixed(3)}deg)`,
+        }}
+      >
+        {/* Layout Video Panels */}
+        {panels.map((panel, index) => {
+            const crop = panel.fullFrame
+              ? { x: 0, y: 0, w: 1, h: 1 }
+              : cropForTrack(segment?.crops?.[panel.cropTrack], t, segment ?? undefined);
+            const pStyle = panelCropStyle(panel, crop);
+            const combinedFilter = pStyle.filter
+              ? activeGrade
+                ? `${pStyle.filter} ${activeGrade}`
+                : pStyle.filter
+              : activeGrade;
+            const audiblePanel = index === 0 && !muted;
+
+            return (
+              <div
+                key={`panel-${index}-${panel.slot}-${panel.mode}`}
+                style={{
+                  position: "absolute",
+                  left: panel.x,
+                  top: panel.y,
+                  width: panel.width,
+                  height: panel.height,
+                  overflow: "hidden",
+                  zIndex: panel.mode === "cover-blur" ? 1 : 2,
+                }}
+              >
+                {sourceSrc ? (
+                  <MediaVideo
+                    src={sourceSrc}
+                    muted={!audiblePanel}
+                    volume={audiblePanel ? 1 : 0}
+                    style={{
+                      position: "absolute",
+                      left: pStyle.left,
+                      top: pStyle.top,
+                      width: pStyle.width,
+                      height: pStyle.height,
+                      maxWidth: "none",
+                      maxHeight: "none",
+                      objectFit: pStyle.objectFit,
+                      filter: combinedFilter,
+                      opacity: pStyle.opacity ?? 1,
+                    }}
+                  />
+                ) : posterSrc ? (
+                  <img
+                    src={posterSrc}
+                    alt=""
+                    style={{
+                      position: "absolute",
+                      left: pStyle.left,
+                      top: pStyle.top,
+                      width: pStyle.width,
+                      height: pStyle.height,
+                      maxWidth: "none",
+                      maxHeight: "none",
+                      objectFit: pStyle.objectFit,
+                      filter: combinedFilter,
+                    }}
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+
+        {/* B-roll cutaway overlays (keep A-roll voice track continuous) */}
+        {cutaways.map((cutaway, idx) => {
+          // The document contains asset identifiers. Only the backend's resolved
+          // map can authorize a media URL for the headless browser.
+          const resolvedSrc = brollUrls?.[cutaway.src] || brollUrls?.[cutaway.id || ""];
+          if (!resolvedSrc) return null;
+          const fromFrame = Math.max(0, Math.round(cutaway.t0 * fps));
+          const spanSec = Math.max(0.2, cutaway.t1 - cutaway.t0);
+          const durationFrames = Math.max(1, Math.round(spanSec * fps));
+          const localT = t - cutaway.t0;
+          const fadeSec = Math.min(0.16, spanSec * 0.25);
+          const alpha =
+            localT < 0 || t >= cutaway.t1
+              ? 0
+              : Math.min(
+                  clamp(localT / Math.max(0.04, fadeSec), 0, 1),
+                  clamp((cutaway.t1 - t) / Math.max(0.04, fadeSec), 0, 1),
+                );
+          const isPip = cutaway.mode === "pip";
+
+          return (
+            <Sequence
+              key={`broll-${idx}-${cutaway.t0}`}
+              from={fromFrame}
+              durationInFrames={durationFrames}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: isPip ? 68 : 0,
+                  top: isPip ? 160 : 0,
+                  width: isPip ? STAGE_W - 136 : STAGE_W,
+                  height: isPip ? 640 : STAGE_H,
+                  borderRadius: isPip ? 28 : 0,
+                  overflow: "hidden",
+                  opacity: alpha,
+                  zIndex: 8,
+                  boxShadow: isPip ? "0 24px 60px rgba(0,0,0,0.55)" : undefined,
+                  border: isPip ? "2px solid rgba(255,255,255,0.18)" : undefined,
+                  backgroundColor: "#000",
+                }}
+              >
+                <MediaVideo
+                  src={resolvedSrc}
+                  muted={cutaway.muted ?? true}
+                  volume={cutaway.muted === false && !muted ? 0.65 : 0}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    filter: activeGrade,
+                  }}
+                />
+              </div>
+            </Sequence>
+          );
+        })}
+
+        {/* Hero text behind subject */}
+        {activeHeroes.map((hero, idx) => {
+          const span = Math.max(0.1, hero.t1 - hero.t0);
+          const motion = evaluateHeroTransform(hero.anim, t - hero.t0, span, heroCfg);
+          const text = heroCfg.uppercase ? hero.word.toUpperCase() : hero.word;
+          const color = heroCfg.fill[(hero.color_idx ?? 0) % heroCfg.fill.length] || "#FFE600";
+          const fontSize = heroFontSizePx(text, hero.width_pct ?? 90, heroCfg.maxFontSize);
+          return (
+            <div
+              key={`hero-${idx}-${hero.t0}`}
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 10,
+                pointerEvents: "none",
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  left: `${hero.x_pct ?? 50}%`,
+                  top: `${hero.y_pct ?? 35}%`,
+                  transform: `translate(-50%, -50%) translate3d(${motion.x.toFixed(1)}px, ${motion.y.toFixed(1)}px, 0) scale(${motion.scale.toFixed(4)})`,
+                  opacity: motion.opacity,
+                  filter: motion.blurPx > 0.1 ? `blur(${motion.blurPx.toFixed(1)}px)` : undefined,
+                  fontFamily: heroCfg.fontFamily,
+                  fontWeight: heroCfg.fontWeight,
+                  fontSize,
+                  lineHeight: 0.85,
+                  whiteSpace: "nowrap",
+                  color,
+                  textShadow: heroCfg.glow,
+                  WebkitTextStroke:
+                    heroCfg.outlineWidth > 0
+                      ? `${heroCfg.outlineWidth}px ${heroCfg.outline}`
+                      : undefined,
+                }}
+              >
+                {text}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Subject cutout layer sitting ABOVE hero text for occlusion */}
+        {activeHeroes.map((hero, idx) => {
+          const matte = matchingMatteForHero(doc, hero);
+          if (!matte) return null;
+          const matteSrc = matteUrls?.[matte.cutout_path || ""] ||
+            matteUrls?.[matte.proxy_path || ""] || matteUrls?.[matte.content_hash || ""];
+          if (!matteSrc) return null;
+          const fromFrame = Math.max(0, Math.round(matte.t0 * fps));
+          const durationFrames = Math.max(1, Math.round((matte.t1 - matte.t0) * fps));
+          return (
+            <Sequence
+              key={`matte-${idx}-${matte.t0}`}
+              from={fromFrame}
+              durationInFrames={durationFrames}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  zIndex: 20,
+                  pointerEvents: "none",
+                }}
+              >
+                <OffthreadVideo
+                  src={matteSrc}
+                  transparent
+                  muted
+                  volume={0}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "fill",
+                    filter: `drop-shadow(${heroCfg.subjectShadow})`,
+                  }}
+                />
+              </div>
+            </Sequence>
+          );
+        })}
+      </div>
+
+      {/* Captions safe zone (unshaken so typography stays razor-sharp) */}
+      {showCaptions &&
+        activeCaptions.map((caption, cIdx) => {
+          const style = captionStyleFor(caption, effectiveStyleId);
+          const span = Math.max(0.1, caption.t1 - caption.t0);
+          const motion = evaluateCaptionTransform(caption.anim, t - caption.t0, span);
+          const topStyle =
+            caption.y_pct !== undefined
+              ? { top: `${caption.y_pct}%`, transform: "translateY(-50%)" }
+              : { bottom: CAPTION_BOTTOM_PX };
+
+          return (
+            <div
+              key={`cap-${cIdx}-${caption.t0}`}
+              style={{
+                position: "absolute",
+                left: CAPTION_SIDE_PX,
+                right: CAPTION_SIDE_PX,
+                zIndex: 30,
+                display: "flex",
+                justifyContent: "center",
+                pointerEvents: "none",
+                ...topStyle,
+              }}
+            >
+              <div
+                style={{
+                  display: "inline-flex",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                  alignItems: "baseline",
+                  gap: "10px 18px",
+                  maxWidth: STAGE_W - CAPTION_SIDE_PX * 2,
+                  padding: caption.pill_bg ? "14px 26px" : "4px 8px",
+                  borderRadius: caption.pill_bg ? 20 : 0,
+                  background: caption.pill_bg ? "rgba(8, 10, 14, 0.78)" : "transparent",
+                  opacity: motion.opacity,
+                  filter: motion.blurPx > 0.1 ? `blur(${motion.blurPx.toFixed(1)}px)` : undefined,
+                  transform: `translate3d(${motion.x.toFixed(1)}px, ${motion.y.toFixed(1)}px, 0) scale(${motion.scale.toFixed(4)})`,
+                  textAlign: "center",
+                }}
+              >
+                {caption.words.map((word, wIdx) => {
+                  const isEmphasis = (caption.emphasis || []).includes(wIdx);
+                  const isActiveWord = t >= word.t0 - 0.02 && t <= word.t1 + 0.04;
+                  const label = style.uppercase ? word.w.toUpperCase() : word.w;
+                  const wordScale = isActiveWord ? 1.08 : 1;
+
+                  return (
+                    <span
+                      key={`w-${wIdx}-${word.w}`}
+                      style={{
+                        display: "inline-block",
+                        fontFamily: style.fontFamily,
+                        fontWeight: style.fontWeight,
+                        fontSize: style.fontSize,
+                        lineHeight: 1.06,
+                        letterSpacing: "-0.02em",
+                        color: isEmphasis
+                          ? style.emphasisColor
+                          : isActiveWord
+                            ? style.emphasisColor
+                            : style.color,
+                        WebkitTextStroke: style.stroke,
+                        paintOrder: "stroke fill",
+                        textShadow: style.textShadow,
+                        transform: `scale(${wordScale})`,
+                      }}
+                    >
+                      {label}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+
+      {/* SFX Audio Track */}
+      {showSfx &&
+        !muted &&
+        (doc.sfx || []).map((cue, idx) => {
+          const url = sfxUrls?.[cue.id];
+          if (!url) return null;
+          const fromFrame = Math.max(0, Math.round(cue.t * fps));
+          return (
+            <Sequence key={`sfx-${idx}-${cue.id}-${cue.t}`} from={fromFrame} durationInFrames={fps * 2}>
+              <Audio src={url} volume={lufsToGain(cue.lufs ?? -16)} />
+            </Sequence>
+          );
+        })}
+    </AbsoluteFill>
+  );
+};

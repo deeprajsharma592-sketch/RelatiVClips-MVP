@@ -37,8 +37,13 @@ CACHE_SCHEMA_VERSION = "1.0.0"
 MANIFEST_NAME = "manifest.json"
 
 
+#: Keep in lockstep with ``edit_stages.PIPELINE_VERSION``. Stage callers pass
+#: their pipeline version explicitly; this default covers preview/render keys.
+DEFAULT_PIPELINE_VERSION = "edit-v2-curated"
+
+
 def _pipeline_version() -> str:
-    return engine_config.env("EDIT_PIPELINE_VERSION", default="edit-v1")
+    return engine_config.env("EDIT_PIPELINE_VERSION", default=DEFAULT_PIPELINE_VERSION)
 
 
 def default_cache_root() -> Path:

@@ -1,0 +1,31 @@
+{
+  "name": "relativ-remotion-renderer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0 <23"
+  },
+  "scripts": {
+    "build": "node scripts/prebundle.mjs",
+    "render": "node scripts/render.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "test:render": "node --test test/render-smoke.mjs"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/media-utils": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "esbuild": "0.28.1",
+    "typescript": "^5.6.3"
+  }
+}

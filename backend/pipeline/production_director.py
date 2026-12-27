@@ -30,12 +30,12 @@ AUTHORING_TOOLS = (
     "request_clip_context", "list_editing_skills", "select_editing_skills",
 )
 
-# V2 owns the render contract; V1-only additions (matte cutouts, hero words,
-# layout diagnostics) are intentionally dropped when an auto-curated document
-# moves onto the scene-graph contract.
+# V2 is a superset of V1 (docs/EDIT-PIVOT.md §3.2): matte cutouts and hero
+# words travel with the measured base. Only V1 layout diagnostics have no V2
+# counterpart and are dropped.
 _V2_BASE_FIELDS = (
     "style", "clip_id", "fps", "size", "duration", "source",
-    "layout_segments", "captions", "fx", "sfx",
+    "layout_segments", "captions", "matte_ranges", "hero_text", "fx", "sfx",
 )
 _V2_META_FIELDS = (
     "hashes", "niche", "style_reason", "style_overrides", "producer", "source_size",
@@ -175,10 +175,9 @@ class _CaptionLockedAgent(CreativeDirectorAgent):
 def _to_v2_base(document: Mapping[str, Any]) -> dict[str, Any]:
     """Promote a real edit_stages document onto the V2 scene-graph contract.
 
-    ``edit_stages`` still emits V1 text-behind fields (``matte_ranges`` and
-    ``hero_text``); the strict V2 model rejects them. Keep every field the V2
-    render contract understands and drop the rest rather than leaking legacy
-    keys into a validated document.
+    V2 carries the V1 superset unchanged, including the measured text-behind
+    fields (``matte_ranges`` and ``hero_text``). Diagnostics without a V2
+    contract (``layout_diagnostics``) are dropped.
     """
     promoted = {
         key: copy.deepcopy(document[key])
@@ -201,6 +200,14 @@ def _to_v2_base(document: Mapping[str, Any]) -> dict[str, Any]:
     segments = promoted.get("layout_segments") or []
     if segments and isinstance(segments[-1], dict):
         segments[-1]["t1"] = promoted["duration"]
+    # Keep carried V1 text-behind ranges inside a snapped-down duration without
+    # snapping their own (V1, non-grid) timestamps.
+    for item in promoted.get("matte_ranges") or []:
+        if isinstance(item, dict) and isinstance(item.get("t1"), (int, float)):
+            item["t1"] = min(item["t1"], promoted["duration"])
+    for item in promoted.get("hero_text") or []:
+        if isinstance(item, dict) and isinstance(item.get("t1"), (int, float)):
+            item["t1"] = min(item["t1"], promoted["duration"])
     _snap_v2_times(promoted, fps)
     return promoted
 
@@ -226,8 +233,22 @@ def direct_production_edit(
         field: copy.deepcopy(document.get(field))
         for field in ("source", "duration", "fps", "size", "clip_id", "layout_segments", "captions")
     }
+    resolved_gateway = gateway
+    if resolved_gateway is None:
+        brief = clip_context.get("brief")
+        if isinstance(brief, Mapping) and brief.get("tier"):
+            from .edit_profiles import resolve_profile
+
+            profile = resolve_profile(
+                str(brief.get("tier") or ""),
+                str(brief.get("effort") or "medium"),
+            )
+            if profile.available:
+                resolved_gateway = profile.gateway()
+        if resolved_gateway is None:
+            resolved_gateway = build_creative_director_gateway()
     agent = _CaptionLockedAgent(
-        gateway=gateway or build_creative_director_gateway(),
+        gateway=resolved_gateway,
         max_steps=max_steps, tool_names=AUTHORING_TOOLS, clip_context=context,
         locked_fields=locked_fields, fps=int(document.get("fps") or 30),
     )

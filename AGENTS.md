@@ -1,7 +1,7 @@
 # AGENTS.md — RelatiV agent guide
 
 Canonical instructions for AI coding agents working in this repository.
-Last reviewed: 2026-12-15.
+Last reviewed: 2026-12-28.
 
 Deep-dive references live in `docs/`, `OPERATIONS.md`, and `deploy/`. When code,
 commands, or deployment change, update this file in the same commit.
@@ -34,6 +34,12 @@ billing, an admin console, and marketing pages.
 | `backend/services/` | Credits, dispatch/queue, publishing, storage, transcription, auth |
 | `backend/taste/` | Taste/preference prompting and clip selection |
 | `composer/`, `hyperframes/` | HyperFrames edit-document composer and renderer |
+| `schemas/edit.py`, `schemas/json/edit_document.schema.json` | EditDocument V1 contract, V2 model and semantic validators |
+| `backend/pipeline/edit_*`, `render_qc.py`, `graphics_catalog.py` | Edit analysis stages, model profiles, cache, render caller, QC and graphic catalog |
+| `backend/routers/edit_router.py`, `events_router.py` | `/api/v1/edit` routes and `/api/v1/events/{task_id}` SSE |
+| `remotion-renderer/` | Remotion 4.0.551 preview/export renderer (Node 22) |
+| `tests/fixtures/relativ-edit/` | Wave 0 shared Edit fixture (`edit.json`, `expected.json`, `cases.json`, `materialize.py`) |
+| `docs/EDIT_API.md`, `docs/EDIT-PIVOT.md`, `docs/edit-plan/`, `docs/edit-qc/` | Edit API contract, charter, delivery plan and QC rubric |
 | `deploy/` | Homelab systemd units, Azure candidate, AWS notes |
 | `scripts/` | Deploy, healthcheck, quality gate, demos, maintenance |
 | `docs/` | Architecture, launch, E2E, security and remediation runbooks |
@@ -53,7 +59,10 @@ billing, an admin console, and marketing pages.
 - **Storage:** Cloudflare R2 is the primary clip/media store; Supabase Storage
   is the fallback. Downloads use short-lived signed tickets.
 - **Media / AI:** FFmpeg, faster-whisper, RunPod serverless Whisper, YOLO,
-  Claude / OpenRouter / JarvisLabs models, HyperFrames rendering.
+  Claude / OpenRouter / JarvisLabs models, HyperFrames and Remotion rendering.
+- **Node version:** **Node 22** is required for Remotion and HyperFrames; Node 18
+  fails. It is pinned in `.nvmrc`, package `engines` (`remotion-renderer/`,
+  `hyperframes/`, `frontend-next/`) and `.github/workflows/edit.yml`.
 - **Infra:** Vercel hosts the frontend. As of 2026-12-15 the **public API origin
   is Azure** (`relativ-candidate`, Docker Compose backend) exposed through a
   dedicated Cloudflare Tunnel (`relativ-azure-api`, 4e61ad4c-…): `api.relativclips.com`
@@ -86,6 +95,20 @@ backend/.venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 9000
 Do **not** run uvicorn with `--reload` on a worker that may be processing jobs;
 the reload supervisor kills in-flight renders.
 
+Edit-only Python checks use the much lighter `requirements-edit-engine.txt`:
+
+```bash
+python3.12 -m venv .venv_edit
+.venv_edit/bin/pip install -r requirements-edit-engine.txt
+```
+
+Remotion checks use Node 22 from `.nvmrc`:
+
+```bash
+nvm use 22
+cd remotion-renderer && npm ci && npm run build
+```
+
 Frontend API calls: use `apiPath()` / `apiBase()` from `frontend-next/src/lib/apiBase.ts`.
 `NEXT_PUBLIC_API_URL` is for SSR only. Browser requests go through `/api/proxy`.
 
@@ -102,6 +125,30 @@ npm run build
 # Backend
 backend/.venv/bin/python -m pytest backend/tests -q
 
+# Edit focused suite (also run by .github/workflows/edit.yml on Python 3.12)
+.venv_edit/bin/python -m pytest -q \
+  backend/tests/test_edit_contract_rulings.py \
+  backend/tests/test_edit_contract_fixture.py \
+  backend/tests/test_edit_workspace.py \
+  backend/tests/test_edit_taste.py \
+  backend/tests/test_edit_taste_api.py \
+  backend/tests/test_graphics_catalog.py \
+  backend/tests/test_production_director.py \
+  backend/tests/test_remotion_render.py \
+  backend/tests/test_render_qc.py \
+  tests/edit_engine/test_remotion_integration.py \
+  tests/edit_engine/test_edit_events.py \
+  tests/edit_engine/test_edit_stages.py \
+  tests/edit_engine/test_events_router.py \
+  tests/edit_engine/test_render_queue.py
+
+# Remotion (Node 22)
+cd remotion-renderer
+npm ci
+npm run typecheck
+npm test
+npm run build
+
 # Both, CI-style
 bash scripts/quality-gate.sh
 ```
@@ -113,6 +160,12 @@ Notes:
   `test_claude_live.py`, LLM/RunPod tests). Skip them for ordinary changes.
 - The backend suite is large; run the focused file first, then the suite when
   the change touches shared pipeline/credit/social code.
+- `.github/workflows/edit.yml` runs the focused Edit suite on Python 3.12 with
+  `requirements-edit-engine.txt` and FFmpeg, plus Remotion typecheck/test/build
+  on Node 22.
+- Shared Edit fixture commands live in `tests/fixtures/relativ-edit/README.md`;
+  `scripts/edit_qc.py --doc … --video … [--evidence …]` runs the deterministic
+  QC gate.
 
 ## Where to change what
 
@@ -126,6 +179,9 @@ Notes:
 | Auth | `backend/services/supabase_auth.py`, `backend/routers/auth_router.py`, `frontend-next/src/lib/auth.ts`, `AuthContext.tsx` |
 | Taste / feedback | `backend/taste/*`, `backend/feedback/*`, `backend/routers/taste_router.py`, `feedback_router.py` |
 | Editor / HyperFrames | `composer/*`, `hyperframes/*`, `backend/routers/editor_router.py`, `frontend-next/src/app/editor`, `frontend-next/src/lib/edit-*` |
+| Edit product / API | `backend/routers/edit_router.py`, `events_router.py`, `backend/pipeline/edit_*`, `edit_render.py`, `render_policy.py`, `graphics_catalog.py`, `render_qc.py`, `schemas/edit.py`, `docs/EDIT_API.md` |
+| Edit workspace / Player | `frontend-next/src/app/edit/`, `frontend-next/src/components/edit-workspace/`, `frontend-next/src/lib/edit-*`, `remotion-renderer/` |
+| Edit fixtures / QC | `tests/fixtures/relativ-edit/`, `scripts/edit_qc.py`, `docs/edit-qc/RUBRIC.md` |
 | Campaigns / clippers | `backend/routers/campaigns_router.py`, `claims_router.py`, `dashboard_router.py`, `frontend-next/src/app/campaigns`, `frontend-next/src/app/clippers` |
 | Admin / outreach | `backend/routers/admin_router.py`, `outreach_router.py`, `frontend-next/src/app/admin`, `frontend-next/src/lib/admin.ts` |
 | Billing | `backend/routers/billing_router.py` (Polar), `razorpay_router.py`, `frontend-next/src/lib/polar.ts` |
@@ -176,6 +232,32 @@ Notes:
 - **Workers:** `backend/worker.py` claims one leased job at a time and keeps
   rendering in a killable process group. Premium/free worker hosts are split in
   current deployments; do not assume every server renders.
+- **RelatiV Edit:** separate upload-first talking-head editor, not Clips. Beta
+  gated by email (`EDIT_BETA_GATE`, `EDIT_BETA_EMAILS`; admins always pass).
+  `docs/EDIT_API.md` is the route/stage/env contract. SSE lives at
+  `/api/v1/events/{task_id}`; there is no `/api/v1/edit/{clip_id}/events` route
+  (`useEditFeed.ts` falls back to polling). Runs, render jobs and ownership are
+  in-process only and there is no sidecar ingestion route yet. A response
+  `stages` list is nominal `EDIT_STAGE_SEQUENCE` order, not completion proof —
+  use `result.timings` or events.
+- **Edit models and render:** Go defaults to `deepseek-v4.1-flash-1214`
+  (`EDIT_GO_MODEL → EDIT_LLM_MODEL → JARVISLABS_MODEL → 1214`; `.env.example`
+  keeps `JARVISLABS_MODEL=deepseek-v4.1-flash-1017` for clip selection). Pro is
+  disabled by default (`EDIT_PRO_ENABLED=0`) and uses the Anthropic Messages
+  adapter (`claude-opus-5-6`); changing its model string does not switch
+  providers and GLM 5.4 stays unverified/disabled. `EDIT_PRO_TEMPERATURE` stays
+  unset for Opus snapshots. `EDIT_RENDER_ENGINE=remotion|hyperframes|ffmpeg`
+  wins when explicit; production defaults to FFmpeg and Remotion needs Node 22.
+  Final MP4s render only through explicit approve/clip-render calls.
+- **Edit contract rulings:** `EditDocumentV2` is a V1 superset carrying
+  `matte_ranges` and `hero_text`; fps is bounded 1–120; `Track.band` is explicit
+  (legacy defaults by track kind only); backdrop matte requires whole-span
+  accepted range coverage via `matte_covering`; B-roll cutaways stay V1 at
+  z=8. `edit_cache.DEFAULT_PIPELINE_VERSION` and `edit_stages.PIPELINE_VERSION`
+  are both `edit-v2-curated` (`EDIT_PIPELINE_VERSION` overrides). Open renderer
+  parity items are listed in `docs/EDIT_API.md` (4-band order, no
+  `matteCovering`, caption 250 px vs 22% bottom safe margin, V1 cutaway 160 ms
+  fade instead of a hard cut).
 
 ## Agent working rules
 
@@ -235,8 +317,9 @@ Notes:
 
 - Python pins matter: `numpy<2`, `av<18`, pinned `anthropic`, `yt-dlp` and the
   bgutil PO-token provider. Don't bump them casually.
-- HyperFrames needs **Node 22** on the backend host; Node 18 fails with
-  `hyperframes_cli_unavailable`.
+- HyperFrames and Remotion need **Node 22**; Node 18 fails with
+  `hyperframes_cli_unavailable`. Use `.nvmrc` (`nvm use`) and CI's Node 22 job.
+  Do not trust a green run on Node 26 for renderer work before checking Node 22.
 - YouTube downloads may use the residential/LoQ bridge; failures there often
   show up as generic download errors. Check `RESIDENTIAL_*`/`YTAGENT_*` config.
 - Supabase auth failures usually mean the proxy is missing the bearer token or

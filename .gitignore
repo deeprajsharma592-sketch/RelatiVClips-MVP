@@ -68,3 +68,5 @@ niches/*.examples.json
 .envnanano
 .residential_token
 editor-studio/apps/web/dist/
+
+remotion-renderer/.bundle/

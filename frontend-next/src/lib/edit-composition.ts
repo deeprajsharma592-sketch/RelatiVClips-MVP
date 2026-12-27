@@ -8,7 +8,9 @@
  * plan is unit-testable and identical between calls.
  */
 
+import { apiPath } from "./apiBase";
 import type {
+  BrollCutaway,
   CaptionAnim,
   EditCaption,
   EditCrop,
@@ -17,6 +19,7 @@ import type {
   EditGradeOverrides,
   EditHeroText,
   EditKeyframe,
+  EditLayer,
   EditLayoutSegment,
   EditMatteRange,
   HeroAnim,
@@ -37,8 +40,8 @@ export interface CropRect {
 }
 
 export interface PanelSpec {
-  /** Video element slot. Slot 0 is the audible master; slots 1-2 are muted. */
-  slot: 0 | 1 | 2;
+  /** Video element slot. Slot 0 is the audible master; the other slots are muted. */
+  slot: number;
   x: number;
   y: number;
   width: number;
@@ -305,7 +308,7 @@ export function matchingMatteForHero(doc: EditDocument, hero: EditHeroText): Edi
       (range) =>
         range.enabled &&
         range.qc.accepted &&
-        Boolean(range.proxy_path) &&
+        Boolean(range.proxy_path || range.cutout_path) &&
         Math.abs(range.t0 - hero.t0) <= tol,
     ) || null
   );
@@ -429,6 +432,27 @@ export function activeSegment(doc: EditDocument, t: number): EditLayoutSegment |
 export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[] {
   if (!segment) return [{ slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "contain" }];
   const type: LayoutType = segment.type;
+  if (type === "stack_n") {
+    // Match framing/grid.py, including the shorter first row for odd counts.
+    const count = Math.min(9, segment.crops.length);
+    const columns = count <= 6 ? 2 : 3;
+    const rows = Math.ceil(count / columns);
+    const sceneH = segment.scene ? Math.round(STAGE_H * (segment.scene.height_frac ?? 0.3164)) : 0;
+    const offset = segment.scene?.position === "bottom" ? 0 : sceneH;
+    const panels: PanelSpec[] = [];
+    for (let row = 0; row < rows; row++) {
+      const cols = Math.min(columns, count - (rows - row - 1) * columns);
+      const y = offset + Math.floor((STAGE_H - sceneH) * row / rows);
+      const bottom = offset + Math.floor((STAGE_H - sceneH) * (row + 1) / rows);
+      for (let col = 0; col < cols; col++) {
+        panels.push({ slot: panels.length, x: col * STAGE_W / cols, y, width: STAGE_W / cols,
+          height: bottom - y, cropTrack: panels.length, mode: "crop" });
+      }
+    }
+    if (sceneH) panels.push({ slot: count, x: 0, y: offset ? 0 : STAGE_H - sceneH,
+      width: STAGE_W, height: sceneH, cropTrack: 0, mode: "contain", fullFrame: true });
+    return panels;
+  }
   if (type === "stack_2") {
     return [
       { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
@@ -445,9 +469,10 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
     // Agent 1 emits one tracked facecrop + `scene`; draw the scene as the
     // other half. Default: scene on top, facecam below.
     const facecamTop = segment.scene?.position === "bottom";
+    const sceneH = Math.round(STAGE_H * (segment.scene?.height_frac ?? 0.5));
     return [
-      { slot: 0, x: 0, y: facecamTop ? STAGE_H / 2 : 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "contain", fullFrame: true },
-      { slot: 1, x: 0, y: facecamTop ? 0 : STAGE_H / 2, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
+      { slot: 0, x: 0, y: facecamTop ? STAGE_H - sceneH : 0, width: STAGE_W, height: sceneH, cropTrack: 0, mode: "contain", fullFrame: true },
+      { slot: 1, x: 0, y: facecamTop ? 0 : sceneH, width: STAGE_W, height: STAGE_H - sceneH, cropTrack: 0, mode: "crop" },
     ];
   }
   if (type === "blur_fit") {
@@ -492,6 +517,22 @@ export function panelCropStyle(panel: PanelSpec, crop: CropRect): PanelStyle {
     width: panel.width / w,
     height: panel.height / h,
     objectFit: "cover",
+  };
+}
+
+/**
+ * Panel-local crop coordinates for compositions that wrap each panel inside
+ * an overflow:hidden container positioned at (panel.x, panel.y).
+ */
+export function panelInnerCropStyle(panel: PanelSpec, crop: CropRect): PanelStyle {
+  const style = panelCropStyle(panel, crop);
+  if (panel.mode === "contain" || panel.mode === "cover-blur") {
+    return { ...style, left: 0, top: 0 };
+  }
+  return {
+    ...style,
+    left: style.left - panel.x,
+    top: style.top - panel.y,
   };
 }
 
@@ -720,4 +761,270 @@ export function buildCompositionScene(
 /** Stage px -> CSS px scaling for a responsive preview. */
 export function stageScale(containerWidth: number): number {
   return Math.max(0.05, Math.min(1, containerWidth / STAGE_W));
+}
+
+export function clamp(val: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, val));
+}
+
+export function easeOutCubic(p: number): number {
+  const t = clamp(p, 0, 1);
+  return 1 - Math.pow(1 - t, 3);
+}
+
+export function easeOutBack(p: number, overshoot = 1.4): number {
+  const t = clamp(p, 0, 1);
+  const c1 = overshoot;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+export function evaluateCaptionTransform(
+  anim: CaptionAnim,
+  elapsed: number,
+  groupDuration: number,
+): { opacity: number; x: number; y: number; scale: number; blurPx: number } {
+  const span = Math.max(0.1, groupDuration);
+  const inDur = Math.min(0.32, Math.max(0.12, span * 0.4));
+  const outDur = Math.min(0.14, Math.max(0.06, span * 0.2));
+  const inP = clamp(elapsed / inDur, 0, 1);
+  const outRemain = span - elapsed;
+  const outAlpha = outRemain < outDur ? clamp(outRemain / outDur, 0, 1) : 1;
+  const eased = easeOutCubic(inP);
+  const opacity = Math.min(eased, outAlpha);
+
+  switch (anim) {
+    case "swipe_up":
+      return { opacity, x: 0, y: 48 * (1 - eased), scale: 1, blurPx: 0 };
+    case "swipe_down":
+      return { opacity, x: 0, y: -48 * (1 - eased), scale: 1, blurPx: 0 };
+    case "swipe_left":
+      return { opacity, x: 64 * (1 - eased), y: 0, scale: 1, blurPx: 0 };
+    case "swipe_right":
+      return { opacity, x: -64 * (1 - eased), y: 0, scale: 1, blurPx: 0 };
+    case "bounce_scale":
+      return { opacity, x: 0, y: 0, scale: 0.76 + 0.24 * easeOutBack(inP, 1.4), blurPx: 0 };
+    case "blur_scale":
+      return { opacity, x: 0, y: 0, scale: 0.88 + 0.12 * eased, blurPx: 8 * (1 - eased) };
+    case "pop":
+    default:
+      return {
+        opacity,
+        x: 0,
+        y: 12 * (1 - easeOutBack(inP, 1.7)),
+        scale: 0.86 + 0.14 * easeOutBack(inP, 1.7),
+        blurPx: 0,
+      };
+  }
+}
+
+export function evaluateHeroTransform(
+  anim: HeroAnim,
+  elapsed: number,
+  span: number,
+  style: HeroStyleConfig,
+): { opacity: number; x: number; y: number; scale: number; blurPx: number } {
+  const safeSpan = Math.max(0.1, span);
+  const inDur = Math.min(style.inDur, safeSpan * 0.45);
+  const outDur = Math.min(style.exitDur, safeSpan * 0.25);
+  const inP = clamp(elapsed / Math.max(0.04, inDur), 0, 1);
+  const outRemain = safeSpan - elapsed;
+  const outP = outRemain < outDur ? clamp(outRemain / Math.max(0.04, outDur), 0, 1) : 1;
+  const eased = easeOutCubic(inP);
+  const opacity = Math.min(eased, outP);
+
+  let x = 0;
+  let y = 0;
+  let scale = 1;
+  let inBlur = 0;
+  switch (anim) {
+    case "swipe_up":
+      y = 64 * (1 - eased);
+      break;
+    case "swipe_down":
+      y = -64 * (1 - eased);
+      break;
+    case "swipe_left":
+      x = 72 * (1 - eased);
+      break;
+    case "swipe_right":
+      x = -72 * (1 - eased);
+      break;
+    case "bounce_scale":
+      scale = 0.7 + 0.3 * easeOutBack(inP, 2.2);
+      break;
+    case "blur_scale":
+      scale = 0.9 + 0.1 * eased;
+      inBlur = 10 * (1 - eased);
+      break;
+    case "slam_scale":
+    default:
+      scale = 1.4 - 0.4 * eased;
+      inBlur = 14 * (1 - eased);
+      break;
+  }
+  const outBlur = outP < 1 ? (anim === "slam_scale" ? 8 : 4) * (1 - outP) : 0;
+  return { opacity, x, y, scale, blurPx: Math.max(inBlur, outBlur) };
+}
+
+export function evaluateStageFx(
+  effects: EditFx[],
+  t: number,
+): { scale: number; x: number; y: number; rotation: number } {
+  let scale = 1;
+  let x = 0;
+  let y = 0;
+  let rotation = 0;
+
+  for (const fx of effects) {
+    if (t < fx.t || t >= fx.t + fx.dur) continue;
+    const dur = Math.max(0.08, fx.dur);
+    const local = t - fx.t;
+    if (fx.type === "punch_zoom") {
+      const peak = 1 + clamp(fx.intensity, 0, 1) * 0.16;
+      const inDur = Math.min(0.14, dur * 0.35);
+      if (local <= inDur) {
+        scale = Math.max(scale, 1 + (peak - 1) * easeOutCubic(local / Math.max(0.02, inDur)));
+      } else {
+        const outP = (local - inDur) / Math.max(0.02, dur - inDur);
+        scale = Math.max(scale, peak - (peak - 1) * easeOutCubic(outP));
+      }
+    } else if (fx.type === "shake") {
+      let seed = (fx.seed || 1) >>> 0;
+      const nextRand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967295;
+      };
+      const steps = Math.max(2, Math.round(dur * 12));
+      const stepIdx = Math.min(steps - 1, Math.floor((local / dur) * steps));
+      for (let i = 0; i <= stepIdx; i += 1) {
+        const falloff = Math.pow(1 - i / steps, 1.2);
+        const sx = (nextRand() * 2 - 1) * fx.intensity * 34 * falloff;
+        const sy = (nextRand() * 2 - 1) * fx.intensity * 26 * falloff;
+        const sr = (nextRand() * 2 - 1) * 0.6 * fx.intensity * falloff;
+        if (i === stepIdx) {
+          x += sx;
+          y += sy;
+          rotation += sr;
+        }
+      }
+    }
+  }
+  return { scale, x, y, rotation };
+}
+
+export function lufsToGain(lufs = -16): number {
+  const dbDiff = clamp(lufs, -60, 0) - -14;
+  return clamp(Math.pow(10, dbDiff / 20), 0.05, 1.2);
+}
+
+export function resolveCutaways(
+  doc: Pick<EditDocument, "duration" | "meta">,
+  explicit?: BrollCutaway[],
+): BrollCutaway[] {
+  const raw = explicit ?? doc.meta?.style_overrides?.broll_cutaways;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item) => Boolean(item && item.src && Number(item.t1) > Number(item.t0)))
+    .map((item) => ({
+      ...item,
+      t0: Math.max(0, Number(item.t0)),
+      t1: Math.min(doc.duration, Number(item.t1)),
+    }))
+    .filter((item) => item.t1 - item.t0 >= 0.2);
+}
+
+function normalizeProxyAssetPath(raw: string, pathResolver: (path: string) => string = apiPath): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^(https?:|blob:|data:)/i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/api/proxy/")) return trimmed;
+  if (trimmed.startsWith("/api/")) return pathResolver(trimmed);
+  if (trimmed.startsWith("/")) return trimmed;
+  return "";
+}
+
+/**
+ * Resolve a B-roll cutaway source into a browser-playable URL.
+ * Supports explicit overrides, full URLs, `/api/...` paths, and bare `asset_id`s
+ * served via the authenticated `/api/v1/edit/broll/{asset_id}` endpoint.
+ */
+export function resolveBrollSrc(
+  cutaway: Pick<BrollCutaway, "id" | "src">,
+  brollUrls?: Record<string, string>,
+  pathResolver: (path: string) => string = apiPath,
+): string {
+  const bySrc = cutaway.src ? brollUrls?.[cutaway.src] : undefined;
+  if (bySrc) return bySrc;
+  const byId = cutaway.id ? brollUrls?.[cutaway.id] : undefined;
+  if (byId) return byId;
+
+  const raw = (cutaway.src || cutaway.id || "").trim();
+  if (!raw) return "";
+  const direct = normalizeProxyAssetPath(raw, pathResolver);
+  if (direct) return direct;
+  return pathResolver(`/api/v1/edit/broll/${encodeURIComponent(raw)}`);
+}
+
+export function resolveMatteSrc(
+  matte: Pick<EditMatteRange, "proxy_path" | "cutout_path">,
+  matteUrls?: Record<string, string>,
+  pathResolver: (path: string) => string = apiPath,
+): string {
+  const rawKey = (matte.proxy_path || matte.cutout_path || "").trim();
+  if (!rawKey) return "";
+  if (matteUrls?.[rawKey]) return matteUrls[rawKey];
+  const normalized = normalizeProxyAssetPath(rawKey, pathResolver);
+  if (normalized) return normalized;
+  return pathResolver(rawKey.startsWith("/") ? rawKey : `/${rawKey}`);
+}
+
+/**
+ * Prevent double-applying overlays onto already-rendered clips.
+ * When only a baked clip URL is available (`hasCleanSource === false`), layout,
+ * captions, hero, fx, and sfx are suppressed so Remotion does not re-crop or
+ * draw duplicate captions over burned-in ones.
+ */
+export function resolvePreviewLayersForSource(
+  doc: Pick<EditDocument, "meta">,
+  options: {
+    hasCleanSource: boolean;
+    isDemo?: boolean;
+    requestedLayers?: Partial<Record<EditLayer, boolean>>;
+  },
+): { layers: Record<EditLayer, boolean>; bakedLayersDisabled: boolean } {
+  const base: Record<EditLayer, boolean> = {
+    layout: options.requestedLayers?.layout ?? true,
+    captions: options.requestedLayers?.captions ?? true,
+    hero: options.requestedLayers?.hero ?? true,
+    fx: options.requestedLayers?.fx ?? true,
+    sfx: options.requestedLayers?.sfx ?? true,
+  };
+
+  if (!options.hasCleanSource && !options.isDemo) {
+    return {
+      layers: { layout: false, captions: false, hero: false, fx: false, sfx: false },
+      bakedLayersDisabled: true,
+    };
+  }
+
+  const bakedMeta = doc.meta?.baked_layers;
+  let disabledAny = false;
+  if (Array.isArray(bakedMeta)) {
+    for (const key of bakedMeta) {
+      if (key in base && base[key]) {
+        base[key] = false;
+        disabledAny = true;
+      }
+    }
+  } else if (bakedMeta && typeof bakedMeta === "object") {
+    for (const key of ["layout", "captions", "hero", "fx", "sfx"] as EditLayer[]) {
+      if (bakedMeta[key] && base[key]) {
+        base[key] = false;
+        disabledAny = true;
+      }
+    }
+  }
+
+  return { layers: base, bakedLayersDisabled: disabledAny };
 }

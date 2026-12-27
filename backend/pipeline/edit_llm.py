@@ -94,10 +94,25 @@ def build_edit_prompt(context: Mapping[str, Any], *, repair_errors: Sequence[str
         json.dumps(transcript, ensure_ascii=False)[:12000],
         "",
         "Style direction: " + str(context.get("style") or "hormozi"),
-        "Rules: captions must not overlap and each lasts >= 0.25s; emphasis indexes",
-        "must point at existing words; shake only in the first 2s with a non-zero seed;",
-        "two heavy camera moves must not overlap.",
     ]
+    brief = context.get("brief") if isinstance(context.get("brief"), Mapping) else None
+    if not brief and isinstance(base, Mapping):
+        meta = base.get("meta") if isinstance(base.get("meta"), Mapping) else {}
+        brief = meta.get("brief") if isinstance(meta.get("brief"), Mapping) else None
+    if isinstance(brief, Mapping):
+        direction = " ".join(str(brief.get("prompt") or "").split())
+        if direction:
+            lines.append("Creator direction (follow unless it breaks the rules above): " + direction[:800])
+        reference = brief.get("reference_url")
+        if isinstance(reference, str) and reference.strip():
+            lines.append("Reference cut to match in energy and pacing: " + reference.strip()[:300])
+    lines.extend(
+        [
+            "Rules: captions must not overlap and each lasts >= 0.25s; emphasis indexes",
+            "must point at existing words; shake only in the first 2s with a non-zero seed;",
+            "two heavy camera moves must not overlap.",
+        ]
+    )
     if repair_errors:
         lines.extend(
             [

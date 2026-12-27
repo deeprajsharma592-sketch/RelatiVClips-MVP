@@ -43,7 +43,7 @@ def _legacy_document() -> dict:
         ],
         "captions": [],
         "matte_ranges": [{"t0": 0.0, "t1": 1.0, "enabled": False}],
-        "hero_text": [{"t0": 0.0, "t1": 1.0, "word": "HI"}],
+        "hero_text": [{"t0": 0.0, "t1": 1.0, "word": "HI", "anim": "slam_scale"}],
         "fx": [],
         "sfx": [],
         "layout_diagnostics": {"dwell": "measured"},
@@ -105,7 +105,7 @@ def test_gateway_honours_explicit_overrides(monkeypatch):
     assert gateway.config.model == "claude-haiku-5-5"
 
 
-def test_to_v2_base_drops_v1_only_fields_and_keeps_measured_media():
+def test_to_v2_base_preserves_v1_superset_and_keeps_measured_media():
     promoted = _to_v2_base(_legacy_document())
 
     assert promoted["meta"]["schema_version"] == "2.0.0"
@@ -113,8 +113,10 @@ def test_to_v2_base_drops_v1_only_fields_and_keeps_measured_media():
     assert promoted["meta"]["style_overrides"] == {
         "director_skills": ["editorial_explainer"]
     }
-    assert "matte_ranges" not in promoted
-    assert "hero_text" not in promoted
+    # V2 is a superset of V1: text-behind fields travel unchanged.
+    assert promoted["matte_ranges"] == _legacy_document()["matte_ranges"]
+    assert promoted["hero_text"] == _legacy_document()["hero_text"]
+    # Layout diagnostics are V1-only and dropped.
     assert "layout_diagnostics" not in promoted
 
     parsed = parse_edit_document(promoted)
@@ -123,6 +125,11 @@ def test_to_v2_base_drops_v1_only_fields_and_keeps_measured_media():
     assert dumped["clip_id"] == "legacy_clip"
     assert dumped["duration"] == 10.0
     assert dumped["layout_segments"] == _legacy_document()["layout_segments"]
+    assert dumped["matte_ranges"][0]["t0"] == 0.0
+    assert dumped["matte_ranges"][0]["t1"] == 1.0
+    assert dumped["matte_ranges"][0]["enabled"] is False
+    assert dumped["hero_text"][0]["word"] == "HI"
+    assert dumped["hero_text"][0]["anim"] == "slam_scale"
     assert dumped["scene"] == []
 
 

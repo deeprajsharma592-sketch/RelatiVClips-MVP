@@ -101,6 +101,23 @@ async function extractApiError(res: Response): Promise<string> {
 }
 
 
+export interface EditBrollBriefItem {
+  asset_id: string;
+  label: string;
+  mode: "fullscreen" | "pip";
+  t0?: number;
+  t1?: number;
+}
+
+export interface EditSubmissionBrief {
+  prompt: string;
+  tier?: "go" | "pro";
+  effort?: "low" | "medium" | "high";
+  source_url?: string | null;
+  reference_url?: string | null;
+  broll?: EditBrollBriefItem[];
+}
+
 export async function submitYouTubeUrl(
   url: string,
   options?: {
@@ -117,6 +134,7 @@ export async function submitYouTubeUrl(
     niche?: string;
     enableMotionGraphics?: boolean;
     enableAutoSfx?: boolean;
+    brief?: EditSubmissionBrief | null;
   }
 ): Promise<ProcessInitResponse> {
   const enableEditing = options?.enableEditing ?? true;
@@ -135,6 +153,7 @@ export async function submitYouTubeUrl(
       niche: options?.niche,
       enable_motion_graphics: options?.enableMotionGraphics,
       enable_auto_sfx: options?.enableAutoSfx,
+      ...(options?.brief ? { brief: options.brief } : {}),
       ...(options?.clipCount ? { clip_count: options.clipCount } : {}),
       ...(options?.isRemake ? { is_remake: true } : {}),
       ...(options?.captionStyle ? { caption_style: options.captionStyle, caption_font: options.captionStyle.preset } : {}),
@@ -291,11 +310,21 @@ export async function uploadVideoFile(
   });
 }
 
-export async function submitLocalVideo(filePath: string, fileName?: string): Promise<ProcessInitResponse> {
+export async function submitLocalVideo(
+  filePath: string,
+  fileName?: string,
+  options?: {
+    brief?: EditSubmissionBrief | null;
+  }
+): Promise<ProcessInitResponse> {
   const res = await fetch(apiPath("/api/v1/process/local"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ file_path: filePath, file_name: fileName }),
+    body: JSON.stringify({
+      file_path: filePath,
+      file_name: fileName,
+      ...(options?.brief ? { brief: options.brief } : {}),
+    }),
   });
 
   if (!res.ok) {

@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Float, Integer, DateTime, JSON, Text, Boolean, Enum as SAEnum, ForeignKey, Index
+from sqlalchemy import Column, String, Float, Integer, DateTime, JSON, Text, Boolean, Enum as SAEnum, ForeignKey, Index, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from typing import Optional, List
 import enum
@@ -89,6 +89,7 @@ class ClipModel(Base):
     caption_style: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     caption_layout: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     subject_track: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    edit_document: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     task = relationship("TaskModel", back_populates="clips")
@@ -700,3 +701,66 @@ class UserFeedbackRequestModel(Base):
     comments: Mapped[str] = mapped_column(Text, default="")
     context: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class EditCorrectionModel(Base):
+    """One typed edit correction (see ``backend/services/edit_taste.py``).
+
+    A row is the *minimal changed subtree* for one kind, not a whole document
+    snapshot: captions, cuts, graphics, transitions, zoom, b-roll, audio cues,
+    mattes and hero text each get their own row. The table is append-only by
+    policy; replay and rule extraction read it, nothing rewrites history.
+    """
+
+    __tablename__ = "edit_correction_events"
+    __table_args__ = (
+        Index("ix_edit_correction_user_clip", "user_id", "clip_id"),
+        Index("ix_edit_correction_user_kind", "user_id", "kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    clip_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    run_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    actor: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
+    model_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    scene_ref: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    before: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    after: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    t_on_timeline: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    doc_hash_before: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    doc_hash_after: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class EditTasteRuleModel(Base):
+    """A durable, content-relative preference derived from corrections.
+
+    ``rule_key`` is ``extract_rules``' deterministic id (creator + predicate),
+    so re-extraction updates support instead of creating duplicate rules. The
+    canonical JSON lives in ``rule_json``; ``kind``/``support``/``version`` are
+    denormalised only so the workspace can list and filter rules cheaply.
+    """
+
+    __tablename__ = "edit_taste_rules"
+    __table_args__ = (
+        UniqueConstraint("user_id", "rule_key", name="uq_edit_taste_rule_user_key"),
+        Index("ix_edit_taste_rule_user_kind", "user_id", "kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    rule_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    support: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    version: Mapped[str] = mapped_column(String(16), default="", nullable=False)
+    rule_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )

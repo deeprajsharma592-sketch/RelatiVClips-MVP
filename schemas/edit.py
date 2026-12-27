@@ -30,13 +30,13 @@ import math
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Sequence
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 EDIT_SCHEMA_VERSION = "1.0.0"
 PRODUCT_SIZE: tuple[int, int] = (1080, 1920)
 DEFAULT_FPS = 30
 
-LayoutType = Literal["single_face", "blur_fit", "stack_2", "facecam_stack"]
+LayoutType = Literal["single_face", "blur_fit", "stack_2", "stack_n", "facecam_stack"]
 CaptionAnim = Literal[
     "swipe_up",
     "swipe_down",
@@ -61,6 +61,7 @@ LAYOUT_TYPES: tuple[str, ...] = (
     "single_face",
     "blur_fit",
     "stack_2",
+    "stack_n",
     "facecam_stack",
 )
 CAPTION_ANIMS: tuple[str, ...] = (
@@ -131,6 +132,7 @@ class ScenePanel(EditModel):
     Absent means the scene sits on top; the tracked facecam sits below.
     """
 
+    height_frac: Optional[float] = Field(default=None, gt=0, lt=1)
     panel: Literal["fit"] = Field(default="fit")
     position: Literal["top", "bottom"] = Field(default="top")
     crop: Optional[Keyframe] = Field(
@@ -267,7 +269,7 @@ class EditDocument(EditModel):
 
     style: Optional[Literal["p1", "p2", "p3", "hormozi", "clean", "karaoke", "text-behind"]] = None
     clip_id: str = Field(min_length=1)
-    fps: int = Field(default=DEFAULT_FPS, ge=1, le=240)
+    fps: int = Field(default=DEFAULT_FPS, ge=1, le=120)
     size: List[int] = Field(default_factory=lambda: list(PRODUCT_SIZE), min_length=2, max_length=2)
     duration: float = Field(gt=0)
     source: Source
@@ -320,6 +322,23 @@ ID_PATTERN = r"^[A-Za-z0-9_.-]+$"
 EASINGS: tuple[str, ...] = ("linear", "ease_in", "ease_out", "ease_in_out", "hold")
 SCENE_NODE_KINDS: tuple[str, ...] = ("video", "image", "text", "shape", "group")
 TRACK_KINDS: tuple[str, ...] = ("video", "overlay", "text", "audio")
+TRACK_BANDS: tuple[str, ...] = (
+    "background",
+    "graphics",
+    "person",
+    "text",
+    "overlay",
+    "captions",
+)
+# Legacy V2 tracks predate the explicit band. Default by track kind alone;
+# never inspect the node kind (an overlay track may legitimately hold a video
+# or image node). Explicit `band` always wins.
+_LEGACY_TRACK_BAND: dict[str, str] = {
+    "video": "background",
+    "overlay": "graphics",
+    "text": "captions",
+    "audio": "graphics",
+}
 TRANSITION_TYPES: tuple[str, ...] = (
     "cut",
     "cross_dissolve",
@@ -335,6 +354,7 @@ AUDIO_CUE_KINDS: tuple[str, ...] = ("sfx", "music", "voiceover")
 EasingName = Literal["linear", "ease_in", "ease_out", "ease_in_out", "hold"]
 SceneNodeKind = Literal["video", "image", "text", "shape", "group"]
 TrackKind = Literal["video", "overlay", "text", "audio"]
+TrackBand = Literal["background", "graphics", "person", "text", "overlay", "captions"]
 TransitionType = Literal[
     "cut",
     "cross_dissolve",
@@ -392,14 +412,37 @@ class TrackClip(EditModel):
 
 
 class Track(EditModel):
-    """One timeline layer. List order is draw order: index 0 renders first."""
+    """One timeline layer.
+
+    ``band`` is the semantic draw band (§3.2): band rank wins over list order
+    across bands, while array order then ``Transform2D.z`` order layers within
+    one band. Legacy V2 documents that omit ``band`` default by ``kind`` alone
+    (video -> background, overlay -> graphics, text -> captions, audio ->
+    graphics); the node kind is never inspected. Explicit values always win.
+    """
 
     id: str = Field(min_length=1, max_length=64, pattern=ID_PATTERN)
     kind: TrackKind
+    band: TrackBand = Field(
+        default="graphics",
+        description=(
+            "Semantic draw band. Legacy documents default by track kind: "
+            "video=background, overlay=graphics, text=captions, audio=graphics."
+        ),
+    )
     name: Optional[str] = None
     hidden: bool = False
     muted: bool = False
     clips: List[TrackClip] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_band_default(cls, data: Any) -> Any:
+        if isinstance(data, Mapping) and "band" not in data:
+            kind = data.get("kind")
+            if isinstance(kind, str) and kind in _LEGACY_TRACK_BAND:
+                return {**data, "band": _LEGACY_TRACK_BAND[kind]}
+        return data
 
 
 class Transition(EditModel):
@@ -447,7 +490,8 @@ class EditDocumentV2(EditModel):
     """V2 edit contract: scene graph, tracks, transitions and audio cues.
 
     V1 surfaces a document carries over (``layout_segments``, ``captions``,
-    ``fx``, ``sfx``) keep the V1 rules verbatim. A V2 document must place its
+    ``matte_ranges``, ``hero_text``, ``fx``, ``sfx``) keep the V1 rules
+    verbatim; V2 is a superset of V1 (§3.2). A V2 document must place its
     visuals with ``layout_segments`` or with visible video-track clips that
     cover ``[0, duration]``. V2-owned timestamps (tracks, scene nodes,
     transitions, audio cues and ``duration`` itself) must sit on the fps frame
@@ -463,7 +507,7 @@ class EditDocumentV2(EditModel):
 
     style: Optional[Literal["p1", "p2", "p3", "hormozi", "clean", "karaoke", "text-behind"]] = None
     clip_id: str = Field(min_length=1)
-    fps: int = Field(default=DEFAULT_FPS, ge=1, le=240)
+    fps: int = Field(default=DEFAULT_FPS, ge=1, le=120)
     size: List[int] = Field(default_factory=lambda: list(PRODUCT_SIZE), min_length=2, max_length=2)
     duration: float = Field(gt=0, description="Seconds; must sit on the fps frame grid.")
     source: Source
@@ -473,6 +517,8 @@ class EditDocumentV2(EditModel):
     transitions: List[Transition] = Field(default_factory=list)
     audio_cues: List[AudioCue] = Field(default_factory=list)
     captions: List[Caption] = Field(default_factory=list)
+    matte_ranges: List[MatteRange] = Field(default_factory=list)
+    hero_text: List[HeroText] = Field(default_factory=list)
     fx: List[Fx] = Field(default_factory=list)
     sfx: List[Sfx] = Field(default_factory=list)
     meta: MetaV2 = Field(default_factory=MetaV2)
@@ -680,6 +726,10 @@ def _crop_errors(segment: Mapping[str, Any], index: int, errors: list[str]) -> N
     if not isinstance(crops, list):
         return
     expected = {"single_face": 1, "stack_2": 2}.get(str(kind))
+    if kind == "stack_n":
+        minimum = 2 if segment.get("scene") else 3
+        if not minimum <= len(crops) <= 9:
+            errors.append(f"{base}.crops: stack_n needs {minimum} to 9 panels")
     if kind == "facecam_stack":
         # Agent 1 emits one tracked facecrop plus `scene`; legacy documents
         # emitted two crops (scene + corner overlay). Both are valid.
@@ -1282,6 +1332,7 @@ def edit_v2_semantic_errors(doc: Mapping[str, Any]) -> list[str]:
             if isinstance(segment, Mapping):
                 _crop_errors(segment, index, errors)
     _caption_errors(doc, errors)
+    _text_behind_errors(doc, errors)
     _fx_errors(doc, errors)
     _sfx_errors(doc, errors)
     # V2-owned structures: scene graph, tracks, transitions, audio cues.
@@ -1508,9 +1559,11 @@ __all__ = [
     "SceneNodeKind",
     "Sfx",
     "Source",
+    "TRACK_BANDS",
     "TRACK_KINDS",
     "TRANSITION_TYPES",
     "Track",
+    "TrackBand",
     "TrackClip",
     "TrackKind",
     "Transition",

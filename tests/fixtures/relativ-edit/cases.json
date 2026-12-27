@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "cut": {
+    "fps": [30000, 1001],
+    "keep_ms": [[0, 1000], [2000, 122000]],
+    "words": [
+      {"id": "first", "text": "build", "source_ms": 300, "frame": 9},
+      {"id": "deleted", "text": "build", "source_ms": 1000, "frame": null},
+      {"id": "second", "text": "build", "source_ms": 2000, "frame": 30},
+      {"id": "third", "text": "build", "source_ms": 121000, "frame": 3596}
+    ],
+    "anchor": "second",
+    "expected_reveal": 30
+  },
+  "backdrop": {
+    "spec_id": "bd_word_behind",
+    "frames": [60, 180],
+    "cases": [
+      {"accepted": [[60,100],[100,180]], "faces": 1, "hand": false, "allow": true},
+      {"accepted": [[60,179]], "faces": 1, "hand": false, "allow": false},
+      {"accepted": [[60,180]], "faces": 1, "hand": true, "allow": false},
+      {"accepted": [[60,180]], "faces": 2, "hand": false, "allow": false}
+    ]
+  },
+  "typography": {
+    "canvases": [[1080,1920],[1920,1080]],
+    "labels": ["अब proof दिखाएँ", "Chandrasekhar Venkataraman Subramanian"],
+    "expected": {"missing_glyphs": 0, "mouth_intersections": 0, "clipped_frames": 0}
+  },
+  "evidence": [
+    {"intent": "stat", "value": null, "expected": "speaker"},
+    {"intent": "proof", "asset_owner": "owner-2", "expected": "reject"},
+    {"intent": "unsupported_chart", "expected": "speaker"}
+  ],
+  "operations": [
+    {"id": "op1", "base": "revision-1", "scene": "list", "actor": "owner-1", "expected": "revision-2"},
+    {"id": "op1", "base": "revision-1", "scene": "list", "actor": "owner-1", "expected": "replay"},
+    {"id": "op2", "base": "revision-1", "scene": "list", "actor": "owner-1", "expected": "conflict"},
+    {"id": "op3", "base": "revision-2", "scene": "list", "actor": "owner-2", "expected": "reject"},
+    {"id": "op4", "base": "revision-2", "scene": "intro", "actor": "owner-1", "expected": "locked"}
+  ],
+  "failures": [
+    {"event": "cancel_preview", "publish": false, "charges": 0},
+    {"event": "malformed_json", "response": "{", "max_repairs": 1, "fallback": "speaker"},
+    {"event": "timeout", "fallback": "speaker"},
+    {"event": "missing_sidecar", "approve": false}
+  ]
+}

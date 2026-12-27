@@ -11,6 +11,7 @@ from pathlib import Path
 import asyncio
 import traceback
 import uuid
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
@@ -54,6 +55,7 @@ class LocalProcessRequest(BaseModel):
     file_path: str
     file_name: str | None = None
     idempotency_key: str | None = None
+    brief: dict[str, Any] | None = None
 
 
 def _create_source_thumbnail(task_id: str, file_path: str) -> None:
@@ -95,7 +97,13 @@ def create_progress_callback(task_id: str):
     return callback
 
 
-async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None):
+async def run_local_orchestrator(
+    task_id: str,
+    file_path: str,
+    callback,
+    on_clip=None,
+    creative_options: dict[str, Any] | None = None,
+):
     """New 9-stage pipeline path (PIPELINE_VERSION=2) for local uploads.
 
     The orchestrator handles URL analysis (stage 1 detects local file),
@@ -122,6 +130,7 @@ async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip
             audio_path=file_path,  # full file is available for local
             progress=_bridge,
             task_id=task_id,
+            creative_options=creative_options,
             on_clip=on_clip,
         ),
     )
@@ -132,6 +141,7 @@ async def run_local_pipeline(
     file_path: str,
     reservation: CreditReservation | None = None,
     user_id: str | None = None,
+    creative_options: dict[str, Any] | None = None,
 ):
     callback = create_progress_callback(task_id)
 
@@ -144,7 +154,9 @@ async def run_local_pipeline(
 
     if PIPELINE_VERSION == 2:
         try:
-            result = await run_local_orchestrator(task_id, file_path, callback)
+            result = await run_local_orchestrator(
+                task_id, file_path, callback, creative_options=creative_options
+            )
             clips = result.get("clips", [])
             task_store.update_task(
                 task_id,
@@ -429,7 +441,17 @@ async def process_local_video(
     )
     if limit_s and duration_s > limit_s:
         raise HTTPException(413, f"This plan accepts source videos up to {limit_s // 60} minutes.")
+    from ..services.edit_access import sanitize_brief
+    from ..pipeline.library_media import resolve_brief_assets
     from ..services.dispatch import admit, role
+
+    # The brief only carries opaque asset ids. Resolve them to owner-staged
+    # files here, on the host that holds the uploads, and keep the paths out of
+    # the document/brief that travels to a renderer.
+    brief, broll_assets = resolve_brief_assets(user.id, sanitize_brief(request.brief))
+    creative_options = {"brief": brief} if brief else None
+    if broll_assets:
+        creative_options["broll_assets"] = broll_assets
     if role() == "api":
         from ..services.worker_media import stage_source
 
@@ -442,7 +464,8 @@ async def process_local_video(
             raise HTTPException(503, "Upload storage is unavailable. Please retry.") from exc
         try:
             response = await admit(
-                session, user_id, kind="local", source=f"Local: {resolved_path.name}", options={},
+                session, user_id, kind="local", source=f"Local: {resolved_path.name}",
+                options={"creative_options": creative_options} if creative_options else {},
                 clip_count=2, task_id=task_id, source_key=key, duration_s=duration_s,
                 submission_key=request.idempotency_key,
             )
@@ -496,7 +519,13 @@ async def process_local_video(
     await fcfs_queue.enqueue(
         task["task_id"],
         task["created_at"],
-        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id),
+        lambda: run_local_pipeline(
+            task["task_id"],
+            str(resolved_path),
+            reservation,
+            user.id,
+            creative_options=creative_options,
+        ),
     )
 
     return ProcessResponse(

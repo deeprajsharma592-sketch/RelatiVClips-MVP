@@ -44,12 +44,23 @@ export interface EditGradeOverrides {
   tone?: string;
 }
 
+export interface BrollCutaway {
+  id?: string;
+  src: string;
+  t0: number;
+  t1: number;
+  label?: string;
+  mode?: "fullscreen" | "pip";
+  muted?: boolean;
+}
+
 export interface EditStyleOverrides {
   style?: PrimaryStyleId;
   zoom_every_sec?: number[];
   punch_scale?: number;
   caption_anim?: string;
   grade?: EditGradeOverrides;
+  broll_cutaways?: BrollCutaway[];
   zoom?: {
     every_sec?: [number, number] | number[];
     punch_scale?: number;
@@ -60,7 +71,7 @@ export interface EditStyleOverrides {
   };
 }
 
-export type LayoutType = "single_face" | "blur_fit" | "stack_2" | "facecam_stack";
+export type LayoutType = "single_face" | "blur_fit" | "stack_2" | "stack_n" | "facecam_stack";
 export type FxType = "shake" | "punch_zoom";
 export type CaptionAnim =
   | "swipe_up"
@@ -100,7 +111,7 @@ export interface EditLayoutSegment {
   type: LayoutType;
   crops: EditCrop[];
   /** Additive: facecam_stack scene placement (Agent 1). Default top. */
-  scene?: { panel: "fit"; position: "top" | "bottom" };
+  scene?: { panel: "fit"; position: "top" | "bottom"; height_frac?: number };
 }
 
 export interface EditWord {
@@ -116,6 +127,8 @@ export interface EditCaption {
   emphasis: number[];
   anim: CaptionAnim;
   style?: string;
+  y_pct?: number;
+  pill_bg?: boolean;
 }
 
 export interface EditMatteQC {
@@ -183,6 +196,7 @@ export interface EditMeta {
   niche?: string;
   style_reason?: string;
   style_overrides?: EditStyleOverrides;
+  baked_layers?: EditLayer[] | Partial<Record<EditLayer, boolean>>;
   [key: string]: unknown;
 }
 
@@ -206,7 +220,7 @@ export interface EditDocument {
 
 export type EditLayer = "layout" | "captions" | "hero" | "fx" | "sfx";
 
-export const LAYOUT_TYPES: LayoutType[] = ["single_face", "blur_fit", "stack_2", "facecam_stack"];
+export const LAYOUT_TYPES: LayoutType[] = ["single_face", "blur_fit", "stack_2", "stack_n", "facecam_stack"];
 export const CAPTION_ANIMS: CaptionAnim[] = [
   "swipe_up",
   "swipe_down",
@@ -307,8 +321,8 @@ export function normalizeKeyframe(raw: unknown, warnings: string[]): EditKeyfram
     warnings.push("layout: dropped a crop keyframe with non-numeric coordinates");
     return null;
   }
-  let nx = clamp(x, 0, 1);
-  let ny = clamp(y, 0, 1);
+  const nx = clamp(x, 0, 1);
+  const ny = clamp(y, 0, 1);
   let nw = clamp(w, 0, 1);
   let nh = clamp(h, 0, 1);
   if (nw <= 0 || nh <= 0) {
@@ -350,7 +364,12 @@ export function normalizeSegment(raw: unknown, warnings: string[]): EditLayoutSe
     ? raw.crops.map((crop) => normalizeCrop(crop, warnings)).filter((crop): crop is EditCrop => crop !== null)
     : [];
   const scene = isRecord(raw.scene)
-    ? { panel: "fit" as const, position: raw.scene.position === "bottom" ? ("bottom" as const) : ("top" as const) }
+    ? {
+        panel: "fit" as const,
+        position: raw.scene.position === "bottom" ? ("bottom" as const) : ("top" as const),
+        ...(typeof raw.scene.height_frac === "number" && raw.scene.height_frac > 0 && raw.scene.height_frac < 1
+          ? { height_frac: raw.scene.height_frac } : {}),
+      }
     : undefined;
   return { t0: round(t0), t1: round(t1), type, crops, ...(scene ? { scene } : {}) };
 }
@@ -382,6 +401,8 @@ export function normalizeCaption(raw: unknown, warnings: string[]): EditCaption 
     : [];
   const anim = CAPTION_ANIMS.includes(raw.anim as CaptionAnim) ? (raw.anim as CaptionAnim) : "pop";
   const style = asString(raw.style).trim();
+  const yPct = num(raw.y_pct, NaN);
+  const pillBg = typeof raw.pill_bg === "boolean" ? raw.pill_bg : undefined;
   return {
     t0: round(t0),
     t1: round(t1),
@@ -389,6 +410,8 @@ export function normalizeCaption(raw: unknown, warnings: string[]): EditCaption 
     emphasis,
     anim,
     ...(style ? { style } : {}),
+    ...(Number.isFinite(yPct) ? { y_pct: clamp(round(yPct, 2), 5, 95) } : {}),
+    ...(pillBg !== undefined ? { pill_bg: pillBg } : {}),
   };
 }
 

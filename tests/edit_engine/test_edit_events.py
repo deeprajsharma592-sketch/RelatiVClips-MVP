@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from backend.pipeline.events import ERROR_EVENT, STAGE_NAMES, EventBus
+from backend.pipeline.events import (
+    EDIT_STAGE_SEQUENCE,
+    ERROR_EVENT,
+    EVENT_NAMES,
+    HERO_EVENT_NAMES,
+    STAGE_NAMES,
+    EventBus,
+)
 
 
 def test_stage_contract_is_closed():
@@ -15,8 +22,23 @@ def test_stage_contract_is_closed():
         "captions_ready",
         "fx_ready",
         "preview_ready",
+        "clip_ready",
         "render_done",
     )
+    assert HERO_EVENT_NAMES == ("hero_text_ready", "matte_started", "matte_ready")
+    assert EVENT_NAMES == STAGE_NAMES + HERO_EVENT_NAMES + (ERROR_EVENT,)
+    assert EDIT_STAGE_SEQUENCE == (
+        "clip_selected",
+        "transcribed",
+        "layout_ready",
+        "hero_text_ready",
+        "matte_started",
+        "captions_ready",
+        "fx_ready",
+        "matte_ready",
+        "preview_ready",
+    )
+    assert set(EDIT_STAGE_SEQUENCE) <= set(EVENT_NAMES)
 
 
 def test_emit_history_and_replay():

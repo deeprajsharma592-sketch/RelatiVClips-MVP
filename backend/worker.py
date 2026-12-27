@@ -60,10 +60,20 @@ async def _orchestrate(claim, progress, on_clip):
                                                 **claim.payload["options"])
     elif claim.kind == "local":
         from .routers.local_router import run_local_orchestrator
+        options = claim.payload.get("options") or {}
+        creative_options = options.get("creative_options")
+        if not creative_options and options.get("brief"):
+            creative_options = {"brief": options["brief"]}
         with pipeline_metrics.timed("download"):
             source = await asyncio.to_thread(worker_media.hydrate_source, claim.task_id, claim.payload["source_key"])
         try:
-            result = await run_local_orchestrator(execution_id, source, progress, on_clip=on_clip)
+            result = await run_local_orchestrator(
+                execution_id,
+                source,
+                progress,
+                on_clip=on_clip,
+                creative_options=creative_options,
+            )
         finally:
             Path(source).unlink(missing_ok=True)
     else:
@@ -76,6 +86,8 @@ async def _stage(claim, clips):
         rows = await asyncio.to_thread(worker_media.stage_clips, claim.task_id, claim.token, clips)
     for row, clip in zip(rows, clips, strict=True):
         row["hyperframes_rendered"] = clip.get("hyperframes_rendered") is True
+        if clip.get("remotion_rendered") is True:
+            row["remotion_rendered"] = True
     return rows
 
 

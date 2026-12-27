@@ -5,16 +5,25 @@ import {
   CAPTION_STYLES,
   captionMotion,
   captionStyleFor,
+  evaluateCaptionTransform,
+  evaluateHeroTransform,
+  evaluateStageFx,
   gradeFilter,
   gradeFilterForDocument,
   HERO_STYLE_DEFAULTS,
   heroStyleFor,
   interpolateCrop,
+  lufsToGain,
   panelCropStyle,
+  panelInnerCropStyle,
   panelsForSegment,
   PRIMARY_STYLE_IDS,
   PRIMARY_STYLE_META,
   punchZoomScale,
+  resolveBrollSrc,
+  resolveCutaways,
+  resolveMatteSrc,
+  resolvePreviewLayersForSource,
   resolveStyleMeta,
   shakeSteps,
   timelineBands,
@@ -65,6 +74,17 @@ describe("crop keyframes", () => {
     const foreground = panelCropStyle(panels[1], { x: 0, y: 0, w: 1, h: 1 });
     expect(foreground.objectFit).toBe("contain");
     expect(foreground.width).toBe(1080);
+  });
+
+  it("keeps each host and the entire screen in separate grid slots", () => {
+    const panels = panelsForSegment({
+      t0: 0, t1: 3, type: "stack_n",
+      crops: [1, 2, 3, 4].map(track_id => ({ track_id, keyframes: [] })),
+      scene: { panel: "fit", position: "bottom", height_frac: 0.32 },
+    });
+    expect(panels.map(panel => panel.slot)).toEqual([0, 1, 2, 3, 4]);
+    expect(panels[4]).toMatchObject({ y: 1306, height: 614, mode: "contain" });
+    expect(panels[3]).toMatchObject({ x: 540, y: 653, height: 653 });
   });
 
   it("stacks a one-crop facecam with its scene panel", () => {
@@ -189,7 +209,7 @@ describe("flagship p1/p2/p3 styles and legacy aliases", () => {
     const base: EditDocument = {
       ...DEMO_SINGLE_FACE,
       style: "p3",
-      captions: DEMO_SINGLE_FACE.captions.map(({ style: _unused, ...rest }) => rest),
+      captions: DEMO_SINGLE_FACE.captions.map(caption => ({ ...caption, style: undefined })),
     };
     const aiScene = buildCompositionScene(base, 1.3);
     expect(aiScene.captions[0].style.id).toBe("p3");
@@ -248,5 +268,110 @@ describe("gradeFilter extraction", () => {
     expect(scene.panels[0].style.filter).toContain("blur(32px)");
     expect(scene.panels[0].style.filter).toContain("brightness(1.04) contrast(1.08) saturate(1.12)");
     expect(scene.panels[1].style.filter).toBe("brightness(1.04) contrast(1.08) saturate(1.12)");
+  });
+});
+
+describe("Remotion deterministic composition helpers", () => {
+  it("evaluates caption and hero transforms deterministically across in/hold/out", () => {
+    const capStart = evaluateCaptionTransform("pop", 0, 1.0);
+    const capMid = evaluateCaptionTransform("pop", 0.5, 1.0);
+    const capEnd = evaluateCaptionTransform("pop", 0.99, 1.0);
+    expect(capStart.opacity).toBe(0);
+    expect(capMid.opacity).toBeCloseTo(1);
+    expect(capMid.scale).toBeCloseTo(1);
+    expect(capEnd.opacity).toBeLessThan(0.2);
+
+    const heroCfg = heroStyleFor("p1");
+    const heroStart = evaluateHeroTransform("slam_scale", 0, 1.0, heroCfg);
+    const heroMid = evaluateHeroTransform("slam_scale", 0.5, 1.0, heroCfg);
+    expect(heroStart.scale).toBeCloseTo(1.4);
+    expect(heroStart.blurPx).toBeCloseTo(14);
+    expect(heroMid.opacity).toBeCloseTo(1);
+    expect(heroMid.scale).toBeCloseTo(1);
+  });
+
+  it("evaluates stage punch_zoom and seeded shake deterministically", () => {
+    const zoomMid = evaluateStageFx(
+      [{ t: 1.0, type: "punch_zoom", intensity: 1, dur: 0.5, seed: 1 }],
+      1.14,
+    );
+    expect(zoomMid.scale).toBeCloseTo(1.16);
+
+    const s1 = evaluateStageFx([{ t: 0.2, type: "shake", intensity: 0.8, dur: 0.5, seed: 7 }], 0.35);
+    const s2 = evaluateStageFx([{ t: 0.2, type: "shake", intensity: 0.8, dur: 0.5, seed: 7 }], 0.35);
+    expect(s1).toEqual(s2);
+    expect(Math.abs(s1.x)).toBeGreaterThan(0);
+  });
+
+  it("computes lufsToGain within clamped bounds", () => {
+    expect(lufsToGain(-14)).toBeCloseTo(1);
+    expect(lufsToGain(-20)).toBeCloseTo(Math.pow(10, -6 / 20));
+    expect(lufsToGain(-80)).toBe(0.05);
+    expect(lufsToGain(10)).toBe(1.2);
+  });
+
+  it("converts stack panel crop coordinates to panel-local coordinates", () => {
+    const panels = panelsForSegment(DEMO_STACK.layout_segments[0]);
+    const lower = panelInnerCropStyle(panels[1], { x: 0.1, y: 0.2, w: 0.5, h: 0.5 });
+    expect(lower.left).toBeCloseTo(-0.1 * (1080 / 0.5));
+    expect(lower.top).toBeCloseTo(-0.2 * (960 / 0.5));
+  });
+
+  it("resolves broll_cutaways clamped to doc duration and filters too-short cutaways", () => {
+    const docWithBroll: EditDocument = {
+      ...DEMO_SINGLE_FACE,
+      meta: {
+        style_overrides: {
+          broll_cutaways: [
+            { id: "asset_a", src: "asset_a", label: "B-roll A", mode: "pip", t0: -0.5, t1: 2.5, muted: true },
+            { id: "asset_short", src: "asset_short", t0: 1.0, t1: 1.1 },
+            { id: "asset_b", src: "asset_b", mode: "fullscreen", t0: 3.0, t1: 99 },
+          ],
+        },
+      },
+    };
+    const cutaways = resolveCutaways(docWithBroll);
+    expect(cutaways).toHaveLength(2);
+    expect(cutaways[0]).toMatchObject({ id: "asset_a", t0: 0, t1: 2.5, mode: "pip" });
+    expect(cutaways[1]).toMatchObject({ id: "asset_b", t0: 3.0, t1: DEMO_SINGLE_FACE.duration, mode: "fullscreen" });
+  });
+
+  it("resolves B-roll and matte URLs through overrides or authenticated proxy paths", () => {
+    expect(resolveBrollSrc({ id: "ast_1", src: "ast_1" })).toBe("/api/v1/edit/broll/ast_1");
+    expect(resolveBrollSrc({ id: "ast_1", src: "ast_1" }, undefined, (p) => `/api/proxy${p}`)).toBe(
+      "/api/proxy/api/v1/edit/broll/ast_1",
+    );
+    expect(resolveBrollSrc({ id: "ast_1", src: "ast_1" }, { ast_1: "blob:http://localhost/123" })).toBe(
+      "blob:http://localhost/123",
+    );
+    expect(resolveBrollSrc({ src: "https://cdn.example.com/broll.mp4" })).toBe(
+      "https://cdn.example.com/broll.mp4",
+    );
+    expect(
+      resolveMatteSrc({ proxy_path: "/api/v1/edit/matte/abc/cutout_0_proxy.webm" }, undefined, (p) => `/api/proxy${p}`),
+    ).toBe("/api/proxy/api/v1/edit/matte/abc/cutout_0_proxy.webm");
+  });
+
+  it("suppresses baked overlay layers when only a rendered fallback clip is available", () => {
+    const clean = resolvePreviewLayersForSource(DEMO_SINGLE_FACE, {
+      hasCleanSource: true,
+      requestedLayers: { layout: true, captions: true, hero: true, fx: true, sfx: false },
+    });
+    expect(clean.bakedLayersDisabled).toBe(false);
+    expect(clean.layers).toEqual({ layout: true, captions: true, hero: true, fx: true, sfx: false });
+
+    const baked = resolvePreviewLayersForSource(DEMO_SINGLE_FACE, {
+      hasCleanSource: false,
+      requestedLayers: { layout: true, captions: true, hero: true, fx: true, sfx: true },
+    });
+    expect(baked.bakedLayersDisabled).toBe(true);
+    expect(baked.layers).toEqual({ layout: false, captions: false, hero: false, fx: false, sfx: false });
+
+    const partialMeta = resolvePreviewLayersForSource(
+      { meta: { baked_layers: ["captions", "fx"] } },
+      { hasCleanSource: true },
+    );
+    expect(partialMeta.bakedLayersDisabled).toBe(true);
+    expect(partialMeta.layers).toEqual({ layout: true, captions: false, hero: true, fx: false, sfx: true });
   });
 });

@@ -47,7 +47,7 @@ from composer.style import font_file, load_style
 
 FPS_DEFAULT = 30
 CLIP_NAME = "source.mp4"
-TRANSITION_TYPES = ("single_face", "blur_fit", "stack_2", "facecam_stack")
+TRANSITION_TYPES = ("single_face", "blur_fit", "stack_2", "stack_n", "facecam_stack")
 
 _LAYOUT_CSS = """
   html, body {
@@ -431,13 +431,17 @@ def _panel_html(
     style: Mapping[str, Any],
     fallback: Sequence[float],
     role: str = "main",
+    rect: tuple[int, int, int, int] | None = None,
     video_duration: float = 0.0,
     video_start: float = 0.0,
     src_w: float = CANVAS_W,
     src_h: float = CANVAS_H,
 ) -> str:
     ident = f"seg-{seg_index}-p{panel_index}"
-    if role == "corner":
+    if rect:
+        x, y, w, h = rect
+        panel_style = f"left:{x}px; top:{y}px; width:{w}px; height:{h}px;"
+    elif role == "corner":
         panel_style = "right:4.4%; bottom:26%; width:33%; height:26%; border-radius:16px; box-shadow:0 18px 48px rgba(0,0,0,.55);"
     elif role in {"scene_top", "scene_bottom", "scene_top_crop", "scene_bottom_crop", "facecam_top", "facecam_bottom"}:
         top = "0" if role.startswith("scene_top") or role.endswith("_top") else "50%"
@@ -471,7 +475,7 @@ def _panel_html(
             fg_w_s, fg_h_s = dims.split("x", 1)
             base_pw, base_ph = float(fg_w_s), float(fg_h_s)
         else:
-            base_pw, base_ph = _panel_dims(kind, panel_index, role)
+            base_pw, base_ph = rect[2:] if rect else _panel_dims(kind, panel_index, role)
         k0 = _panel_scale(base_pw, base_ph, src_w, src_h, base)
         video_style = f' style="width:{_num(src_w * k0)}px;height:{_num(src_h * k0)}px"'
     if video_src:
@@ -525,7 +529,18 @@ def _layout_segment_html(
     panels: list[str] = []
     panel_meta: list[dict[str, Any]] = []
 
-    if kind == "stack_2":
+    rects = []
+    if kind == "stack_n":
+        from framing.grid import panel_rects
+        scene = seg.get("scene") or {}
+        height = round(CANVAS_H * (scene.get("height_frac") or 0.3164)) if scene else 0
+        pos = scene.get("position", "top")
+        rects = panel_rects(len(crops), CANVAS_W, CANVAS_H, height, pos)
+        specs = [(crop, "main", (0.0, 0.0, 1.0, 1.0)) for crop in crops]
+        if scene:
+            rects.append((0, 0 if pos == "top" else CANVAS_H - height, CANVAS_W, height))
+            specs.append(({"keyframes": [_full_crop()]}, "scene_" + pos, (0.0, 0.0, 1.0, 1.0)))
+    elif kind == "stack_2":
         specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "main", (0.0, 0.0, 1.0, 1.0))]
     elif kind == "facecam_stack":
         # Agent 1 emits one tracked facecrop plus a scene panel, with the
@@ -541,6 +556,10 @@ def _layout_segment_html(
         full = {"keyframes": [dict(scene_crop_kf)]} if has_tight_scene else {"keyframes": [_full_crop()]}
         scene_role_top = "scene_top_crop" if has_tight_scene else "scene_top"
         scene_role_bot = "scene_bottom_crop" if has_tight_scene else "scene_bottom"
+        if len(crops) == 1 and scene_cfg.get("height_frac"):
+            height = round(CANVAS_H * scene_cfg["height_frac"])
+            first_h = CANVAS_H - height if scene_position == "bottom" else height
+            rects = [(0, 0, CANVAS_W, first_h), (0, first_h, CANVAS_W, CANVAS_H - first_h)]
         if len(crops) >= 2:
             specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0)), (crop1, "corner", (0.63, 0.07, 0.30, 0.30))]
         elif scene_position == "bottom":
@@ -585,9 +604,10 @@ def _layout_segment_html(
         specs = [(crop0, "main", (0.0, 0.0, 1.0, 1.0))]
 
     for panel_index, (crop, role, fallback) in enumerate(specs):
+        rect = rects[panel_index] if rects else None
         panels.append(
             _panel_html(
-                seg_index=index, panel_index=panel_index, crop=crop, kind=kind,
+                seg_index=index, panel_index=panel_index, crop=crop, kind=kind, rect=rect,
                 video_src=video_src, style=style, fallback=fallback, role=role, video_duration=clip_duration, video_start=t0, src_w=src_w, src_h=src_h,
             )
         )
@@ -596,8 +616,8 @@ def _layout_segment_html(
                 "id": f"seg-{index}-p{panel_index}-in",
                 "panel": panel_index,
                 "keyframes": _keyframes(crop, fallback),
-                "w": _panel_dims(kind, panel_index, role)[0],
-                "h": _panel_dims(kind, panel_index, role)[1],
+                "w": rect[2] if rect else _panel_dims(kind, panel_index, role)[0],
+                "h": rect[3] if rect else _panel_dims(kind, panel_index, role)[1],
                 "src_w": src_w,
                 "src_h": src_h,
                 "base": _keyframes(crop, fallback)[0],
@@ -1043,7 +1063,7 @@ def build_edit_project(
 
     segments, seg_warnings = _normalise_segments(edit, duration)
     warnings.extend(seg_warnings)
-    stacked_layout = any(seg.get("type") in {"stack_2", "facecam_stack"} for seg in segments)
+    stacked_layout = any(seg.get("type") in {"stack_2", "stack_n", "facecam_stack"} for seg in segments)
     layout_style = resolved_style.get("layout") or {}
     fade = float(layout_style.get("fade_dur", 0.28))
 
@@ -1100,7 +1120,7 @@ def build_edit_project(
         caption_y_pct = (
             float(explicit_y_pct)
             if explicit_y_pct is not None
-            else (50.0 if active_seg and active_seg.get("type") in {"stack_2", "facecam_stack"} else None)
+            else (50.0 if active_seg and active_seg.get("type") in {"stack_2", "stack_n", "facecam_stack"} else None)
         )
         part, meta = _caption_html(
             index, caption, style=resolved_style, emphasis_color=color,

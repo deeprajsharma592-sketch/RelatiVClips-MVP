@@ -609,6 +609,7 @@ def run_new_pipeline(
     stages: Optional[List[int]] = None,
     task_id: Optional[str] = None,
     precomputed_transcript: Optional[Dict] = None,
+    creative_options: Optional[Dict] = None,
     on_clip=None,
 ) -> Dict:
     """Run the 9-stage pipeline. Returns a result dict.
@@ -841,6 +842,13 @@ def run_new_pipeline(
     # video+audio (e.g. with a still image), this becomes the audio
     # input; for now it just verifies the audio path is reachable.
     rendered_clips: List[Dict] = []
+    if creative_options:
+        for clip in final_clips:
+            existing = clip.get("creative_options")
+            clip["creative_options"] = {
+                **(dict(existing) if isinstance(existing, dict) else {}),
+                **dict(creative_options),
+            }
     if 8 in run_set and final_clips:
         rendered_clips = _run_stage_8_render(
             final_clips, source, video_meta.get("video_id") or "local",

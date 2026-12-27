@@ -558,6 +558,13 @@ def _build_clip_context(clip: Mapping[str, Any]) -> dict[str, Any]:
             ctx[key] = val
     if not ctx.get("content_type") and clip.get("archetype"):
         ctx["content_type"] = clip["archetype"]
+    brief = clip.get("brief")
+    if not isinstance(brief, Mapping):
+        creative_opts = clip.get("creative_options")
+        if isinstance(creative_opts, Mapping):
+            brief = creative_opts.get("brief")
+    if isinstance(brief, Mapping) and brief:
+        ctx["brief"] = dict(brief)
     payload = clip.get("edit_engine")
     if isinstance(payload, Mapping):
         if payload.get("niche") and not ctx.get("niche"):
@@ -633,6 +640,8 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
 
         style_arg = str(clip.get("style_name") or (clip.get("style") or {}).get("motion_style") or "auto").strip() or "auto"
         clip_context = _build_clip_context(clip)
+        preframed = str(src) == str(clip.get("framed_video_path"))
+        clip_context["preframed"] = preframed
         res = run_edit_stages(
             ClipWindow(
                 clip_id=clip_id,
@@ -659,6 +668,14 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
                 print(f"[Renderer] LLM2_Creative_Director ready: {receipt['steps']} turns, skills={receipt['skills']}")
             else:
                 clip["director_skills"] = list(res.director_skills or [])
+            if preframed:
+                from .framing_layout import full_frame_layout
+                document["layout_segments"] = full_frame_layout(duration)
+            from .edit_stages import apply_brief_cutaways
+
+            # The LLM director may rewrite meta; the creator's b-roll is not its
+            # to drop, so it is re-applied after authoring.
+            document = apply_brief_cutaways(document, clip_context, float(duration))
             clip["edit_document"] = document
             clip["style_name"] = document.get("style") or style_arg
             clip["_edit_document_video_src"] = str(src.resolve())
@@ -717,6 +734,29 @@ def _enrich_legacy_edl_pacing(
             )
 
     return candidate
+
+
+def _render_framed_remotion(clip, clip_id, duration, framed_path, output_path, project_dir=None):
+    """Render the clip's edit document with Remotion on the framed window."""
+    from .edit_render import render_window_with_remotion
+
+    document = clip.get("edit_document") or clip.get("edit_json")
+    if not isinstance(document, dict) or not document:
+        raise RuntimeError("Remotion engine needs an edit document")
+    creative_options = clip.get("creative_options") or {}
+    asset_paths = creative_options.get("broll_assets") if isinstance(creative_options, dict) else None
+    render_window_with_remotion(
+        document,
+        source_path=framed_path,
+        start=0.0,
+        end=float(duration),
+        output_path=output_path,
+        run_id=str(clip_id),
+        asset_paths=asset_paths if isinstance(asset_paths, dict) else None,
+    )
+    clip["remotion_rendered"] = True
+    clip["render_path"] = "remotion"
+    clip["fallback_reason"] = None
 
 
 def _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path, project_dir):
@@ -938,7 +978,9 @@ def render_clip(
         clip_id += f"_{width}x{height}"
     # Different runs of the same moment must never overwrite an earlier export.
     library_media = (clip.get("creative_options") or {}).get("library_media")
-    if window or ratio or library_media or (clip.get("creative_options") or {}).get("folder_task_id"):
+    if window or ratio or library_media or any(
+        (clip.get("creative_options") or {}).get(key) for key in ("folder_task_id", "brief")
+    ):
         import uuid
         clip_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id}/{clip_id}"))
     output_filename = f"{clip_id}.mp4"
@@ -1043,52 +1085,57 @@ def render_clip(
     context_position = str(
         clip.get("context_position") or batch_context_position(clip_index, task_id)
     ).lower()
-    content_hint = next(
-        (
-            str(clip.get(key))
-            for key in ("content_type", "archetype", "niche", "category")
-            if clip.get(key)
-        ),
-        None,
-    )
+    content_hint = " ".join(str(clip[key]) for key in ("content_type", "archetype", "niche", "category")
+                            if clip.get(key)) or None
     valid_video_file = (
         video_path
         and isinstance(video_path, (str, Path))
         and not str(video_path).startswith("http")
         and Path(str(video_path)).exists()
     )
-    env_hyperframes_enabled = (
-        os.getenv("HYPERFRAMES_ENABLED", "true").strip().lower() not in {"0", "false", "no", "off"}
-        and bool(clip.get("enable_hyperframes", True))
+    from .render_policy import (
+        edit_render_engine,
+        remotion_enabled as allow_remotion,
     )
+    clip_brief = _build_clip_context(clip).get("brief")
     editing_enabled = clip.get("enable_editing", True) is not False
+    remotion_route = editing_enabled and not used_still_audio and allow_remotion(bool(clip_brief))
+    env_hyperframes_enabled = (
+        edit_render_engine() == "hyperframes"
+        and bool(clip.get("enable_hyperframes", True))
+        and not remotion_route
+    )
     hyperframes_enabled = env_hyperframes_enabled and editing_enabled
-    strict_hyperframes = (
+    motion_render_enabled = editing_enabled and (remotion_route or hyperframes_enabled)
+    strict_motion = motion_render_enabled and (
         bool(clip.get("strict_hyperframes"))
         or os.getenv("EDIT_STRICT_RENDER", "0").strip().lower() in {"1", "true", "yes", "on"}
         or os.getenv("HYPERFRAMES_STRICT", "0").strip().lower() in {"1", "true", "yes", "on"}
     )
     clip["hyperframes_rendered"] = False
+    clip["remotion_rendered"] = False
     clip["hyperframes_project_dir"] = None
+    clip["render_engine"] = "remotion" if remotion_route else edit_render_engine()
     clip["render_path"] = "ffmpeg_still_audio" if used_still_audio else "ffmpeg_legacy"
     clip["fallback_reason"] = None
     if not editing_enabled:
         clip["fallback_reason"] = "editing_disabled"
         log.info("Editing skipped for clip %s: %s", clip_index, clip["fallback_reason"])
         print(f"[Renderer] Editing skipped for clip {clip_index}: enable_editing=False")
-    elif not env_hyperframes_enabled:
+    elif not motion_render_enabled:
         clip["fallback_reason"] = "hyperframes_disabled"
         log.warning("Hyperframes skipped for clip %s: %s", clip_index, clip["fallback_reason"])
         print(f"[Renderer] Hyperframes skipped for clip {clip_index}: HYPERFRAMES_ENABLED disabled")
     else:
-        cli_problem = _hyperframes_cli_problem()
+        cli_problem = _hyperframes_cli_problem() if hyperframes_enabled else None
         if cli_problem:
             clip["fallback_reason"] = f"hyperframes_cli_unavailable: {cli_problem}"
             log.error("Hyperframes CLI unavailable for clip %s: %s", clip_index, cli_problem)
             print(f"[Renderer] Hyperframes skipped for clip {clip_index}: hyperframes CLI unavailable ({cli_problem})")
-            if strict_hyperframes:
+            if strict_motion:
                 raise RuntimeError(clip["fallback_reason"])
             hyperframes_enabled = False
+            motion_render_enabled = remotion_route
     framed_path = TEMP_DIR / f"framed_{task_id}_{clip_index}.mp4"
     cached_frame = clip.get("framed_video_path")
     reuse_frame = bool(cached_frame and Path(cached_frame).is_file() and not clip.get("force_reframe"))
@@ -1127,7 +1174,7 @@ def render_clip(
                     clip_path=input_for_framing,
                     output_path=str(framed_path),
                     workdir=TEMP_DIR / f"framing_{task_id}_{clip_index}",
-                    subtitles_path=None if hyperframes_enabled else subtitle_path,
+                    subtitles_path=None if motion_render_enabled else subtitle_path,
                     debug_overlay=False, layout_mode=layout_mode,
                     context_position=context_position, content_hint=content_hint,
                 )
@@ -1136,7 +1183,7 @@ def render_clip(
                 from ..services.pipeline_metrics import timed
                 with timed("framing"):
                     framing_result = run_pipeline(**kwargs) or {}
-                clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
+                clip["framed_has_subtitles"] = bool(not motion_render_enabled and subtitle_path)
                 clip["framing_qa"] = framing_result
                 for key in ("subject_track", "caption_layout"):
                     if framing_result.get(key):
@@ -1147,32 +1194,59 @@ def render_clip(
             decision = (clip.get("framing_qa") or {}).get("layout_decision", {})
             resolved_layout_mode = str(decision.get("mode") or layout_mode)
             context_position = str(decision.get("context_position") or context_position)
-            if hyperframes_enabled and not clip.get("framed_has_subtitles"):
+            if motion_render_enabled and not clip.get("framed_has_subtitles"):
                 try:
                     _maybe_build_curated_edit_document(
                         clip,
                         clip_id,
                         duration,
-                        pretrim_path if (not reuse_frame and "used_pretrim" in locals() and used_pretrim) else framed_path,
+                        framed_path,
                     )
-                    _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
-                                              TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")
+                    if remotion_route:
+                        try:
+                            _render_framed_remotion(
+                                clip, clip_id, duration, framed_path, output_path,
+                                TEMP_DIR / f"remotion_{task_id}_{clip_index}",
+                            )
+                        except Exception as remotion_error:
+                            if not (
+                                clip.get("edit_document")
+                                and not strict_motion
+                                and edit_render_engine() == "hyperframes"
+                                and bool(clip.get("enable_hyperframes", True))
+                            ):
+                                raise
+                            clip["fallback_reason"] = f"remotion_failed: {remotion_error}"
+                            log.error(
+                                "Remotion render failed for clip %s; using HyperFrames: %s",
+                                clip_index, remotion_error, exc_info=True,
+                            )
+                            _render_framed_hyperframes(
+                                clip, clip_id, duration, framed_path, output_path,
+                                TEMP_DIR / f"hyperframes_{task_id}_{clip_index}",
+                            )
+                            clip["render_path"] = "hyperframes_fallback"
+                    else:
+                        _render_framed_hyperframes(clip, clip_id, duration, framed_path, output_path,
+                                                  TEMP_DIR / f"hyperframes_{task_id}_{clip_index}")
                 except Exception as exc:
-                    clip["fallback_reason"] = f"hyperframes_failed: {exc}"
+                    engine_label = "remotion" if remotion_route else "hyperframes"
+                    clip["fallback_reason"] = f"{engine_label}_failed: {exc}"
                     log.error(
-                        "HyperFrames render failed for clip %s (strict=%s): %s",
+                        "%s render failed for clip %s (strict=%s): %s",
+                        engine_label,
                         clip_index,
-                        strict_hyperframes,
+                        strict_motion,
                         exc,
                         exc_info=True,
                     )
-                    print(f"[Renderer] HyperFrames fallback: {exc}")
-                    if strict_hyperframes:
+                    print(f"[Renderer] {engine_label} fallback: {exc}")
+                    if strict_motion:
                         raise
-            if not clip["hyperframes_rendered"]:
+            if not (clip["hyperframes_rendered"] or clip.get("remotion_rendered")):
                 clip["render_path"] = "framed_ass" if (subtitle_path and not clip.get("framed_has_subtitles")) else "framed_passthrough"
                 if not clip.get("fallback_reason"):
-                    clip["fallback_reason"] = "hyperframes_not_rendered"
+                    clip["fallback_reason"] = "motion_render_not_rendered"
                 log.warning(
                     "Clip %s degraded render_path=%s fallback_reason=%s",
                     clip_index,
@@ -1194,7 +1268,7 @@ def render_clip(
                     shutil.copyfile(framed_path, output_path)
             dynamic_rendered = True
         except Exception as exc:
-            if strict_hyperframes and clip.get("fallback_reason", "").startswith("hyperframes_"):
+            if strict_motion and clip.get("fallback_reason", "").startswith(("hyperframes_", "remotion_")):
                 raise
             clip["render_path"] = "ffmpeg_legacy"
             if not clip.get("fallback_reason"):
@@ -1387,10 +1461,15 @@ def render_clip(
             "caption_font_family": clip.get("caption_font_family"),
             **{key: clip.get(key) for key in (
                 "framed_video_path", "framing_qa", "edl", "hyperframes_rendered",
+                "remotion_rendered", "render_engine",
                 "hyperframes_project_dir", "story_plan", "framed_has_subtitles",
                 "render_path", "fallback_reason", "director_skills", "style_name",
                 "creative_director",
             )},
+            **({"edit_document": clip["edit_document"]}
+               if (clip_brief or clip.get("remotion_rendered") or clip.get("hyperframes_rendered"))
+               and clip.get("edit_document")
+               and not clip.get("framed_has_subtitles") else {}),
             "render_version": RENDER_VERSION,
             "created_at": datetime.now().isoformat()
         }

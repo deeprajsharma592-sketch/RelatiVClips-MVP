@@ -142,8 +142,14 @@ async def claim_next(pool, *, minimum_age=0, portable_only=False):
         eligible = or_(and_(TaskModel.status == "queued", or_(TaskModel.available_at.is_(None), TaskModel.available_at <= _now())),
                        and_(TaskModel.status == "processing", TaskModel.lease_until <= _now()))
         if portable_only:
-            assets = TaskModel.job_payload["options"]["creative_options"]["library_media"]
-            eligible = and_(eligible, assets.as_string().is_(None))
+            options = TaskModel.job_payload["options"]["creative_options"]
+            # Both host-local asset maps pin a job to the machine that holds the
+            # uploads; never hand them to a portable/serverless worker.
+            eligible = and_(
+                eligible,
+                options["library_media"].as_string().is_(None),
+                options["broll_assets"].as_string().is_(None),
+            )
         row = await session.scalar(select(TaskModel).where(TaskModel.worker_pool == pool, eligible,
                                                           TaskModel.created_at <= _now() - timedelta(seconds=minimum_age),
                                                           TaskModel.created_at > _queue_cutoff(),

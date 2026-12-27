@@ -219,7 +219,7 @@ def build_context_packet_from_clip(
     multi_dur = sum(
         max(0.0, float(s.get("t1", 0.0)) - float(s.get("t0", 0.0)))
         for s in segs
-        if s.get("type") in {"stack_2", "facecam_stack"}
+        if s.get("type") in {"stack_2", "stack_n", "facecam_stack"}
     )
     if total_layout > 0:
         if single_dur / total_layout >= 0.75:
@@ -234,13 +234,15 @@ def build_context_packet_from_clip(
             t0 = max(0.0, float(seg.get("t0", 0.0)))
             t1 = max(t0 + 0.05, float(seg.get("t1", t0 + 0.5)))
             ltype = str(seg.get("type") or "single_face")
-            subj_count = 2 if ltype in {"stack_2", "facecam_stack"} else (1 if ltype == "single_face" else 0)
+            subj_count = 2 if ltype in {"stack_2", "stack_n", "facecam_stack"} else (1 if ltype == "single_face" else 0)
+            if ltype == "stack_n":
+                subj_count = len(seg.get("crops") or [])
             visual_scenes.append(
                 VisualSceneDescriptor(
                     scene_id=f"seg_{idx}",
                     t0=t0,
                     t1=t1,
-                    layout_type=ltype if ltype in {"single_face", "stack_2", "blur_fit", "facecam_stack"} else "unknown",
+                    layout_type=ltype if ltype in {"single_face", "stack_2", "stack_n", "blur_fit", "facecam_stack"} else "unknown",
                     shot_index=idx,
                     subject_count=subj_count,
                     motion_intensity=0.25 if ltype == "single_face" else 0.45,
@@ -293,6 +295,17 @@ def build_context_packet_from_clip(
         provenance["content_type"] = str(ctx["content_type"])
     if explicit_skills:
         provenance["explicit_skills"] = ",".join(dict.fromkeys(explicit_skills))
+    # The creator's direction travels as one short, quoted field. It is the
+    # only user-authored text the director treats as an instruction; everything
+    # else in the packet stays data.
+    brief = ctx.get("brief")
+    if isinstance(brief, Mapping):
+        direction = " ".join(str(brief.get("prompt") or "").split())
+        if direction:
+            provenance["creative_brief"] = direction[:800]
+        tier = str(brief.get("tier") or "").strip().lower()
+        if tier in {"go", "pro"}:
+            provenance["edit_tier"] = tier
 
     resolved_text = str(base.transcript_text or transcript_text or "").strip()
     resolved_wc = base.word_count or (len(resolved_text.split()) if resolved_text else 0)
@@ -445,7 +458,7 @@ def plan_director_overlays(
     # Stacked footage already has a narrow seam that belongs to captions. Big
     # callout cards over a facecam/panel look cheap, so keep those layouts clean
     # and let the refined caption band carry the typography.
-    if any(str(segment.get("type")) in {"stack_2", "facecam_stack"} for segment in layout_segments):
+    if any(str(segment.get("type")) in {"stack_2", "stack_n", "facecam_stack"} for segment in layout_segments):
         return []
 
     skill_names = [s.name for s in skills]

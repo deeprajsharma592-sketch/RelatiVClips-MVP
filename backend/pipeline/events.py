@@ -1,9 +1,14 @@
 """In-process stage event bus for SSE (polling keeps working unchanged).
 
-Only the stage names in ``STAGE_NAMES`` are emitted. There are no synthetic
-percentages and no fake progress: a subscriber learns that a real stage
-finished, plus the cache hash it produced. ``error`` is the single non-stage
-event and carries the stage that failed.
+Only the names in ``EVENT_NAMES`` are accepted: the core ``STAGE_NAMES``
+(analysis stages plus the Clips ``clip_ready`` and approved-render
+``render_done``), the interleaved Edit ``HERO_EVENT_NAMES``, and the single
+``error`` event. There are no synthetic percentages and no fake progress: a
+subscriber learns that a real stage finished, plus the cache hash it produced.
+
+``EDIT_STAGE_SEQUENCE`` is the emission order of Edit analysis events:
+``hero_text_ready`` and ``matte_started`` fire before captions/FX while the
+matte worker runs concurrently, and ``matte_ready`` joins before the preview.
 
 ``emit`` is safe to call from worker threads. An asyncio subscriber is handed a
 loop at construction time and events are marshalled with
@@ -36,6 +41,20 @@ HERO_EVENT_NAMES: tuple[str, ...] = (
     "hero_text_ready",
     "matte_started",
     "matte_ready",
+)
+#: Edit analysis events in the order ``run_edit_stages`` emits them. Each entry
+#: is a closed event name from ``EVENT_NAMES``; ``matte_started`` is a progress
+#: notification, not a timed stage.
+EDIT_STAGE_SEQUENCE: tuple[str, ...] = (
+    "clip_selected",
+    "transcribed",
+    "layout_ready",
+    "hero_text_ready",
+    "matte_started",
+    "captions_ready",
+    "fx_ready",
+    "matte_ready",
+    "preview_ready",
 )
 ERROR_EVENT = "error"
 EVENT_NAMES: tuple[str, ...] = STAGE_NAMES + HERO_EVENT_NAMES + (ERROR_EVENT,)
@@ -266,9 +285,11 @@ def emit_error(task_id: str, stage: str, message: str, **payload: Any) -> StageE
 
 
 __all__ = [
+    "EDIT_STAGE_SEQUENCE",
     "ERROR_EVENT",
     "EVENT_NAMES",
     "EventBus",
+    "HERO_EVENT_NAMES",
     "STAGE_NAMES",
     "StageEvent",
     "Subscription",

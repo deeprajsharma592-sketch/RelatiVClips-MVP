@@ -10,6 +10,10 @@ export const creatorPlans = {
 
 export type CreatorPlan = keyof typeof creatorPlans;
 
+// Mirrors backend/services/entitlements.py for Edit submission estimates.
+export const BASE_CREDITS_PER_CLIP = 200;
+export const POLISH_CREDITS_PER_CLIP = 50;
+
 export const christmas = {
   code: "XmasRelativ",
   percent: 40,
