@@ -1,11 +1,12 @@
 # Sound Sync
 
-- Audio master target is -14 LUFS integrated with -1.5 dBTP true peak.
-- Sfx palette is closed: hit, whoosh, pop.
-- Opening hook_flash gets one hit at t=0 (-16 LUFS); never stack multiple hits.
-- Each motion cue gets one whoosh at cue start (-18 LUFS).
-- Item reveals get one pop at each reveal time (-18 LUFS); do not duplicate pops at the same time.
-- Sentence punch zooms add one whoosh at -22 LUFS; skip if a whoosh already sits at that time.
-- Avoid sfx within 0.02s of an existing cue with the same id; keep sfx sorted by time.
-- Do not invent music beds or voice processing in the cue layer; keep it deterministic and additive.
-- Respect blueprint mute_decorative_sfx when a creator explicitly disables decorative sound.
+- Master target -14 LUFS integrated, -1.5 dBTP true peak.
+- Sfx palette closed: hit, whoosh, pop. Opening hook_flash gets one hit at t=0 (-16 LUFS).
+- Each motion cue gets one whoosh at cue start (-18 LUFS); scene_transition uses it as the paper-sweep sound.
+- Item reveals get one pop each (-18 LUFS); never duplicate pops at the same time.
+- Annotation shapes and brand_sting get one pop at their reveal anchor, not a second whoosh.
+- progress_rail and identity_plate stay quiet: cue-entry whoosh only, no ticks/loops.
+- Behind-head cues use the standard whoosh only; never alter the voice.
+- Sentence punch zooms add one whoosh at -22 LUFS; skip if a whoosh already sits within 0.02s.
+- Keep sfx sorted, deterministic and additive; no invented music or voice processing.
+- Respect mute_decorative_sfx when the creator disables decorative sound.

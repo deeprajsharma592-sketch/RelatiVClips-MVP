@@ -98,6 +98,27 @@ Two fonts, three core colours, fixed type scale and motion rules.
 7. `quote_tagline` — oversized quote glyph, line-mask reveal, attribution slot.
 8. `end_card_cta` — final clean lockup/CTA card.
 
+### Visual Addon v3 shapes (same tokens, same renderer)
+
+9. `behind_head` — matte-gated giant Anton word/value + marker slab + kicker.
+   Placement `behind_head` renders inside the camera stage below the speaker
+   cutout; without a covering accepted matte it degrades to a full-screen
+   typographic hero (works on faceless / B-roll canvases).
+10. `callout_annotation` — marker ring, underline swipe, curved pointer arrow,
+    paper tag; focus card with corner brackets, label + detail for magnifier notes.
+11. `identity_plate` — paper nameplate with accent rail, masked name + role line.
+12. `progress_rail` — top-lane progress rail parsing literal `step 3 of 5` / `42%`
+    into tick nodes or accent fill.
+13. `scene_transition` — in-between paper/ink wipe bumper with trailing accent
+    strip, masked title and tick markers.
+14. `brand_sting` — compact paper label with accent play-mark tile.
+
+Placement modes: `overlay` (above stage, below captions), `fullscreen`
+(takeover), `behind_head` (inside stage, below cutout, requires accepted matte).
+Faceless/audio-led documents set `motion_design.faceless = true` and
+`canvas = "paper"`; the renderer draws the token paper canvas with dot grid and
+accent geometry underneath explainer scenes and has no matte dependency.
+
 All templates use only the design tokens. Remotion is the canonical renderer for
 `motion_cues`; HyperFrames remains the legacy fallback when no `motion_cues`
 exist.
@@ -170,6 +191,13 @@ def apply_motion_design(document: Mapping, *, transcript=None, beats=None,
 | `gfx_quote_card` | `quote_tagline` |
 | `gfx_hook_card` | `hook_flash` |
 | `gfx_chapter_card` / other | `fullscreen_scene` |
+| `gfx_callout_arrow` / `gfx_screen_magnifier` | `callout_annotation` |
+| `gfx_lower_third` / `gfx_name_tag` | `identity_plate` |
+| `gfx_progress_bar` | `progress_rail` |
+| `gfx_transition_wipe` | `scene_transition` |
+| `gfx_logo_sting` | `brand_sting` |
+| `gfx_end_card` | `end_card_cta` |
+| `bd_word_behind` | `behind_head` (behind-head placement when matte covers ≥60% of cue, else fullscreen) |
 
 Legacy `director_overlays` `hook_title` → opening `hook_flash` cue (t0=0,
 flash + zoom); use supplied hook text or existing overlay text.
@@ -180,6 +208,14 @@ flash + zoom); use supplied hook text or existing overlay text.
   `remotion-renderer/src/templates/` components, applies `motion_design.grade`
   (filter + vignette/grain), opening flash + zoom, upgraded caption template,
   and ignores legacy `EditGraphicsLayer` when `motion_cues` present.
+- Remotion token resolution accepts the backend snapshot shape
+  (`motion_design.tokens.*` plus top-level `grade`/`opening`/`caption`/`audio`)
+  as well as flat tokens. `motion_design.faceless`/`canvas` select the paper
+  faceless canvas. `behind_head` cues render in the camera stage under the
+  speaker cutout when an accepted matte covers `t`; otherwise they fall back to
+  the full-screen typographic hero in the overlay layer.
+- See `docs/VISUAL-ADDON-V3.md` for the RelatiV visual language, shapes,
+  faceless/behind-head rules and marketable positioning.
 - Final renderer (`backend/pipeline/edit_render.py`): prefer Remotion when
   `meta.style_overrides.motion_cues` exists and Remotion is available (explicit
   `EDIT_RENDER_ENGINE` still wins except default); normalize final audio to

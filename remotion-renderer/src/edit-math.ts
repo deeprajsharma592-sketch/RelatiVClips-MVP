@@ -482,6 +482,37 @@ export function matchingMatteForHero(doc: EditDocumentInput, hero: EditHeroText)
   );
 }
 
+/** Accepted, enabled matte range covering `t` (used by behind-head backdrops). */
+export function activeMatteRangeForTime(
+  doc: EditDocumentInput,
+  t: number,
+): EditMatteRange | null {
+  const tol = 1 / Math.max(1, doc.fps || 30) + 0.001;
+  return (
+    (doc.matte_ranges || []).find(
+      (range) =>
+        range.enabled &&
+        Boolean(range.qc?.accepted) &&
+        Boolean(range.cutout_path || range.proxy_path || range.content_hash) &&
+        t >= range.t0 - tol &&
+        t < range.t1 + tol,
+    ) || null
+  );
+}
+
+export function matteSourceForRange(
+  range: EditMatteRange | null | undefined,
+  matteUrls?: Record<string, string>,
+): string | null {
+  if (!range || !matteUrls) return null;
+  return (
+    matteUrls[range.cutout_path || ""] ||
+    matteUrls[range.proxy_path || ""] ||
+    matteUrls[range.content_hash || ""] ||
+    null
+  );
+}
+
 export function evaluateCaptionTransform(
   anim: CaptionAnim,
   elapsed: number,

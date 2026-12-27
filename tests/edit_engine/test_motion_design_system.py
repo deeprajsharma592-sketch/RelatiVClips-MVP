@@ -183,7 +183,19 @@ def test_design_skill_digest_is_compact_markdown_with_rules():
     assert isinstance(digest, str)
     assert digest.startswith("# RelatiV Motion Design System v2")
     assert 200 < len(digest) < 12000
-    for needle in ("Anton", "Inter", "#FFD233", "78%", "hook_flash", "list_reveal", "comparison_fullscreen"):
+    for needle in (
+        "Anton",
+        "Inter",
+        "#FFD233",
+        "78%",
+        "hook_flash",
+        "list_reveal",
+        "comparison_fullscreen",
+        "behind_head",
+        "callout_annotation",
+        "scene_transition",
+        "faceless",
+    ):
         assert needle in digest
     assert digest == design_skill_digest()
     skill_dir = Path(__file__).resolve().parents[2] / "backend" / "pipeline" / "design_skills"
@@ -210,7 +222,7 @@ def test_build_motion_cues_maps_all_catalog_specs_and_opening():
         "quote_tagline",
         "hook_flash",
         "fullscreen_scene",
-        "fullscreen_scene",
+        "callout_annotation",
     ]
     graphics = []
     for index, (spec, template) in enumerate(zip(specs, expected)):
@@ -306,6 +318,138 @@ def test_build_motion_cues_maps_all_catalog_specs_and_opening():
     assert [item["label"] for item in list_cue["items"]] == ["first", "second", "third"]
     assert [item["emphasis"] for item in list_cue["items"]] == [False, False, True]
     assert list_cue["emphasis_word_ids"] == ["w2"]
+
+
+def test_visual_addon_v3_maps_all_remaining_catalog_shapes():
+    duration = 36.0
+    specs = [
+        ("gfx_callout_arrow", {"label": "this part"}),
+        ("gfx_screen_magnifier", {"label": "the publish button", "detail": "stays visible in the corner"}),
+        ("gfx_lower_third", {"name": "Dana Whitfield", "role": "founder, northfield studio"}),
+        ("gfx_name_tag", {"name": "Dana"}),
+        ("gfx_progress_bar", {"label": "step 3 of 5"}),
+        ("gfx_transition_wipe", {"title": "meanwhile"}),
+        ("gfx_logo_sting", {"brand": "northfield"}),
+        ("gfx_end_card", {"title": "full episode in the description", "subtitle": "new drops every tuesday", "cta": "follow for part two"}),
+    ]
+    expected = {
+        "gfx_callout_arrow": "callout_annotation",
+        "gfx_screen_magnifier": "callout_annotation",
+        "gfx_lower_third": "identity_plate",
+        "gfx_name_tag": "identity_plate",
+        "gfx_progress_bar": "progress_rail",
+        "gfx_transition_wipe": "scene_transition",
+        "gfx_logo_sting": "brand_sting",
+        "gfx_end_card": "end_card_cta",
+    }
+    graphics = []
+    for index, (spec, slots) in enumerate(specs):
+        t0 = round(1.0 + index * 3.0, 3)
+        graphics.append(
+            {
+                "id": f"gfx_{index}",
+                "spec_id": spec,
+                "kind": "overlay",
+                "t0": t0,
+                "t1": round(t0 + 2.2, 3),
+                "anchor": "center",
+                "slots": slots,
+                "reveals": [],
+                "reason": f"reason {index}",
+            }
+        )
+    document = _base_document(duration=duration, overrides={"graphics": graphics})
+    cues = build_motion_cues(document, hook_text="Why this works")[1:]
+    assert [cue["template"] for cue in cues] == [expected[spec] for spec, _ in specs]
+    by_template = {cue["template"]: cue for cue in cues}
+    assert by_template["progress_rail"]["placement"] == "overlay"
+    assert by_template["progress_rail"]["anchor"] == "top_lane"
+    assert by_template["scene_transition"]["placement"] == "fullscreen"
+    assert by_template["scene_transition"]["anchor"] == "fullscreen"
+    assert by_template["end_card_cta"]["placement"] == "fullscreen"
+    assert by_template["identity_plate"]["placement"] == "overlay"
+    assert by_template["callout_annotation"]["placement"] == "overlay"
+    assert all(cue["items"] == [] for cue in cues)
+    assert by_template["end_card_cta"]["slots"]["cta"] == "follow for part two"
+    assert by_template["callout_annotation"]["slots"]["detail"].startswith("stays visible")
+
+
+def test_behind_head_requires_covering_matte_and_degrades_to_fullscreen():
+    word_cue = {
+        "id": "gfx_word",
+        "spec_id": "bd_word_behind",
+        "kind": "backdrop",
+        "t0": 2.0,
+        "t1": 4.5,
+        "anchor": "center",
+        "slots": {"word": "DISTRIBUTION"},
+        "reveals": [],
+        "reason": "word behind the speaker",
+    }
+    no_matte = _base_document(duration=10.0, overrides={"graphics": [word_cue]})
+    fallback = build_motion_cues(no_matte, hook_text="Hook")[1]
+    assert fallback["template"] == "behind_head"
+    assert fallback["placement"] == "fullscreen"
+    assert fallback["anchor"] == "fullscreen"
+
+    covered = _base_document(duration=10.0, overrides={"graphics": [word_cue]})
+    covered["matte_ranges"] = [
+        {
+            "t0": 1.8,
+            "t1": 4.8,
+            "enabled": True,
+            "qc": {"accepted": True},
+            "cutout_path": "cutout.webm",
+        }
+    ]
+    placed = build_motion_cues(covered, hook_text="Hook")[1]
+    assert placed["template"] == "behind_head"
+    assert placed["placement"] == "behind_head"
+    assert placed["anchor"] == "behind_head"
+
+    partial = _base_document(duration=10.0, overrides={"graphics": [word_cue]})
+    partial["matte_ranges"] = [
+        {
+            "t0": 2.0,
+            "t1": 2.4,
+            "enabled": True,
+            "qc": {"accepted": True},
+            "cutout_path": "cutout.webm",
+        },
+        {
+            "t0": 2.0,
+            "t1": 9.0,
+            "enabled": False,
+            "qc": {"accepted": True},
+            "cutout_path": "cutout.webm",
+        },
+    ]
+    rejected = build_motion_cues(partial, hook_text="Hook")[1]
+    assert rejected["placement"] == "fullscreen"
+
+
+def test_faceless_documents_are_flagged_in_motion_design():
+    captions = _simple_captions(["Faceless", "edits", "need", "beats"], start=0.2, step=0.35)
+    raw = _base_document(
+        duration=8.0,
+        captions=captions,
+        overrides={"content_type": "faceless_explainer"},
+    )
+    result = apply_motion_design(raw, captions=captions, style="p3", hook_text="No face needed")
+    design = result["meta"]["style_overrides"]["motion_design"]
+    assert design["faceless"] is True
+    assert design["canvas"] == "paper"
+    assert design["visual_addon"] == "relativ-visual-v3"
+
+    normal = apply_motion_design(
+        _base_document(duration=8.0, captions=captions),
+        captions=captions,
+        style="p3",
+        hook_text="Talking head",
+    )
+    normal_design = normal["meta"]["style_overrides"]["motion_design"]
+    assert normal_design["faceless"] is False
+    assert normal_design["canvas"] == "video"
 
 
 def test_opening_hook_text_fallbacks():

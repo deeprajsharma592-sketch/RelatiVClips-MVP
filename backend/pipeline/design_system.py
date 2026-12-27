@@ -22,6 +22,54 @@ TEMPLATE_IDS: tuple[str, ...] = (
     "fullscreen_scene",
     "quote_tagline",
     "end_card_cta",
+    # Visual Addon v3 — RelatiV shapes, layers and in-between beats
+    "behind_head",
+    "callout_annotation",
+    "identity_plate",
+    "progress_rail",
+    "scene_transition",
+    "brand_sting",
+)
+VISUAL_ADDON_VERSION = "relativ-visual-v3"
+FULLSCREEN_TEMPLATES: frozenset[str] = frozenset(
+    {
+        "hook_flash",
+        "comparison_fullscreen",
+        "fullscreen_scene",
+        "quote_tagline",
+        "end_card_cta",
+        "scene_transition",
+    }
+)
+ITEMLESS_TEMPLATES: frozenset[str] = frozenset(
+    {
+        "hook_flash",
+        "caption_kinetic",
+        "big_number",
+        "quote_tagline",
+        "end_card_cta",
+        "behind_head",
+        "callout_annotation",
+        "identity_plate",
+        "progress_rail",
+        "scene_transition",
+        "brand_sting",
+    }
+)
+FACELESS_MARKERS: tuple[str, ...] = (
+    "faceless",
+    "voiceover",
+    "voice_over",
+    "voice-over",
+    "narrated",
+    "narration",
+    "audio_only",
+    "audio-led",
+    "audio_led",
+    "broll_only",
+    "b_roll_only",
+    "animated_explainer",
+    "animation_explainer",
 )
 DESIGN_TEMPLATE_IDS: tuple[str, ...] = (
     "editorial_paper",
@@ -40,6 +88,17 @@ GFX_TEMPLATE_MAP: dict[str, str] = {
     "gfx_quote_card": "quote_tagline",
     "gfx_hook_card": "hook_flash",
     "gfx_chapter_card": "fullscreen_scene",
+    # Visual Addon v3: every catalog graphic gets a designed RelatiV shape
+    "gfx_callout_arrow": "callout_annotation",
+    "gfx_screen_magnifier": "callout_annotation",
+    "gfx_lower_third": "identity_plate",
+    "gfx_name_tag": "identity_plate",
+    "gfx_progress_bar": "progress_rail",
+    "gfx_transition_wipe": "scene_transition",
+    "gfx_logo_sting": "brand_sting",
+    "gfx_end_card": "end_card_cta",
+    "bd_word_behind": "behind_head",
+    "bd_chapter_plate": "fullscreen_scene",
 }
 
 MIN_CAPTION_DISPLAY_S = 0.25
@@ -448,6 +507,72 @@ def _normalise_slots(raw: Any) -> dict[str, str]:
     return slots
 
 
+def _accepted_matte_ranges(document: Mapping[str, Any]) -> list[tuple[float, float]]:
+    """Accepted, enabled matte windows available for behind-the-speaker layers."""
+    windows: list[tuple[float, float]] = []
+    ranges = document.get("matte_ranges")
+    if not isinstance(ranges, Sequence) or isinstance(ranges, (str, bytes)):
+        return windows
+    for raw in ranges:
+        if not isinstance(raw, Mapping):
+            continue
+        if not raw.get("enabled"):
+            continue
+        qc = raw.get("qc")
+        if not isinstance(qc, Mapping) or not qc.get("accepted"):
+            continue
+        if not (raw.get("cutout_path") or raw.get("proxy_path") or raw.get("content_hash")):
+            continue
+        r_t0 = _num(raw.get("t0"))
+        r_t1 = _num(raw.get("t1"))
+        if r_t0 is None or r_t1 is None or r_t1 <= r_t0:
+            continue
+        windows.append((float(r_t0), float(r_t1)))
+    return sorted(windows)
+
+
+def _has_matte_for_window(windows: Sequence[tuple[float, float]], t0: float, t1: float) -> bool:
+    span = max(0.0, t1 - t0)
+    if span <= 0:
+        return False
+    for r_t0, r_t1 in windows:
+        overlap = max(0.0, min(t1, r_t1) - max(t0, r_t0))
+        if overlap >= max(0.18, span * 0.6):
+            return True
+    return False
+
+
+def _is_faceless_document(document: Mapping[str, Any]) -> bool:
+    """True when the edit is explicitly audio-led / faceless / B-roll only."""
+    meta = document.get("meta") if isinstance(document.get("meta"), Mapping) else {}
+    overrides = meta.get("style_overrides") if isinstance(meta.get("style_overrides"), Mapping) else {}
+    blueprint = overrides.get("style_blueprint") if isinstance(overrides.get("style_blueprint"), Mapping) else {}
+    for source in (meta, overrides, blueprint):
+        value = source.get("faceless")
+        if value is True:
+            return True
+        if isinstance(value, str) and value.strip().lower() in {"1", "true", "yes", "faceless"}:
+            return True
+    for key in ("content_type", "video_type", "source_kind", "format", "style_kind"):
+        raw = overrides.get(key) or meta.get(key)
+        text = str(raw or "").strip().lower()
+        if text and any(marker in text for marker in FACELESS_MARKERS):
+            return True
+    brief = overrides.get("brief") or meta.get("brief")
+    if isinstance(brief, str):
+        text = brief.lower()
+        if any(marker in text for marker in FACELESS_MARKERS):
+            return True
+    elif isinstance(brief, Mapping):
+        for key in ("content_type", "video_type", "source_kind", "format", "style_kind", "prompt"):
+            text = str(brief.get(key) or "").lower()
+            if any(marker in text for marker in FACELESS_MARKERS):
+                return True
+        if brief.get("faceless") is True:
+            return True
+    return False
+
+
 def _build_items(
     template: str,
     slots: Mapping[str, str],
@@ -457,6 +582,8 @@ def _build_items(
     t1: float,
     stagger_s: float,
 ) -> list[dict[str, Any]]:
+    if template in ITEMLESS_TEMPLATES:
+        return []
     items: list[dict[str, Any]] = []
     if reveals:
         seen_slots: set[str] = set()
@@ -513,6 +640,7 @@ def _cue_from_graphic(
     variant: str,
     tokens: Mapping[str, Any],
     word_times: Mapping[str, float],
+    matte_ranges: Sequence[tuple[float, float]] = (),
 ) -> dict[str, Any] | None:
     spec_id = str(cue.get("spec_id") or cue.get("graphic") or "").strip()
     template = GFX_TEMPLATE_MAP.get(spec_id, "fullscreen_scene")
@@ -560,13 +688,33 @@ def _cue_from_graphic(
         else:
             emphasis_ids = []
 
-    if template == "comparison_fullscreen":
+    if template == "behind_head":
+        if _has_matte_for_window(matte_ranges, t0, t1):
+            placement = "behind_head"
+            anchor = "behind_head"
+        else:
+            placement = "fullscreen"
+            anchor = "fullscreen"
+    elif template in FULLSCREEN_TEMPLATES:
+        placement = "fullscreen"
         anchor = "fullscreen"
-    elif template in {"fullscreen_scene", "quote_tagline", "hook_flash"}:
-        anchor = "fullscreen"
+    elif template == "progress_rail":
+        placement = "overlay"
+        anchor = "top_lane"
+    elif template == "identity_plate":
+        placement = "overlay"
+        anchor = str(cue.get("anchor") or "bottom")
+    elif template == "brand_sting":
+        placement = "overlay"
+        anchor = str(cue.get("anchor") or "top")
+    elif template == "callout_annotation":
+        placement = "overlay"
+        anchor = str(cue.get("anchor") or "center")
     elif template == "list_reveal":
+        placement = "overlay"
         anchor = str(cue.get("anchor") or "top")
     else:
+        placement = "overlay"
         anchor = str(cue.get("anchor") or "fullscreen")
 
     motion = _cue_motion(cue.get("motion"), tokens)
@@ -595,6 +743,7 @@ def _cue_from_graphic(
         "t0": round(t0, 3),
         "t1": round(t1, 3),
         "anchor": anchor,
+        "placement": placement,
         "slots": slots,
         "items": items,
         "reveals": reveals,
@@ -653,6 +802,7 @@ def build_motion_cues(
     _design_template, variant, tokens = _token_context(doc, style=doc.get("style"))
     caps = list(captions) if captions is not None else list(doc.get("captions") or [])
     word_times = _word_time_map(transcript, caps, duration)
+    matte_ranges = _accepted_matte_ranges(doc)
 
     cues: list[dict[str, Any]] = []
     graphics = overrides.get("graphics")
@@ -666,6 +816,7 @@ def build_motion_cues(
                 variant=variant,
                 tokens=tokens,
                 word_times=word_times,
+                matte_ranges=matte_ranges,
             )
             if built is not None:
                 cues.append(built)
@@ -699,6 +850,7 @@ def build_motion_cues(
             "t0": 0.0,
             "t1": opening_t1,
             "anchor": "fullscreen",
+            "placement": "fullscreen",
             "slots": {"kicker": kicker, "headline": hook},
             "items": [],
             "reveals": [],
@@ -1130,10 +1282,19 @@ def apply_motion_design(
     doc["fx"] = new_fx
     doc["sfx"] = new_sfx
 
+    faceless = _is_faceless_document(doc)
+    canvas_raw = str(overrides.get("canvas") or meta.get("canvas") or "").strip().lower()
+    if canvas_raw not in {"paper", "video", "broll"}:
+        canvas_raw = "paper" if faceless else "video"
+    if canvas_raw == "paper":
+        faceless = True
     overrides["motion_design"] = {
         "version": DESIGN_SYSTEM_VERSION,
+        "visual_addon": VISUAL_ADDON_VERSION,
         "template": design_template,
         "variant": variant,
+        "faceless": faceless,
+        "canvas": canvas_raw,
         "tokens": copy.deepcopy(tokens),
         "grade": copy.deepcopy(tokens["grade"]),
         "opening": copy.deepcopy(tokens["opening"]),

@@ -49,11 +49,12 @@ export const CaptionKinetic: React.FC<{
   const exit = exitAlpha(t, end, exitS, exitEase);
   const alpha = Math.min(enter, exit);
   const yPct = clamp(
-    safeNumber(caption.y_pct, design.layout.caption_center_y_pct),
+    safeNumber(caption.y_pct, design.caption.y_pct ?? design.layout.caption_center_y_pct),
     20,
     92,
   );
-  const accent = design.colors.accent;
+  const accent = design.caption.accent || design.colors.accent;
+  const plateOn = design.caption.plate !== false;
   const baseColor = design.colors.surface;
   const emphasisSet = new Set<number>(
     Array.isArray(caption.emphasis) ? caption.emphasis.map((value) => Number(value)) : [],
@@ -85,12 +86,13 @@ export const CaptionKinetic: React.FC<{
           alignItems: "baseline",
           gap: "4px 18px",
           maxWidth: design.layout.width - design.layout.margin_x * 2,
-          padding: "22px 34px 24px",
-          borderRadius: 28,
-          background: "rgba(10, 10, 14, 0.86)",
-          border: "1.5px solid rgba(255, 255, 255, 0.14)",
-          boxShadow:
-            "0 22px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08)",
+          padding: plateOn ? "22px 34px 24px" : "6px 10px",
+          borderRadius: plateOn ? 28 : 0,
+          background: plateOn ? "rgba(10, 10, 14, 0.86)" : "transparent",
+          border: plateOn ? "1.5px solid rgba(255, 255, 255, 0.14)" : "none",
+          boxShadow: plateOn
+            ? "0 22px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08)"
+            : undefined,
           boxSizing: "border-box",
           textAlign: "center",
           opacity: alpha,

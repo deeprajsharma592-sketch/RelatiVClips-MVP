@@ -87,6 +87,15 @@ export interface ResolvedMotionDesign {
   version: string;
   template: string;
   variant: string;
+  faceless: boolean;
+  canvas: string;
+  caption: {
+    font_size: number;
+    y_pct: number;
+    max_words: number;
+    plate: boolean;
+    accent: string;
+  };
   fonts: {
     display: string;
     text: string;
@@ -167,15 +176,26 @@ function parseEasingTuple(raw: unknown, fallback: EasingTuple): EasingTuple {
 
 export function resolveMotionDesign(design?: EditMotionDesign | null): ResolvedMotionDesign {
   const d = (design || {}) as EditMotionDesign;
-  const fonts = (d.fonts || {}) as Record<string, unknown>;
-  const colors = (d.colors || {}) as Record<string, unknown>;
-  const type = (d.type || {}) as Record<string, unknown>;
-  const layout = (d.layout || {}) as Record<string, unknown>;
-  const motion = (d.motion || {}) as Record<string, unknown>;
+  const nested = (
+    d.tokens && typeof d.tokens === "object" ? d.tokens : {}
+  ) as Record<string, unknown>;
+  const mergeObj = (key: string): Record<string, unknown> => ({
+    ...((nested[key] && typeof nested[key] === "object" ? nested[key] : {}) as Record<string, unknown>),
+    ...(((d as Record<string, unknown>)[key] &&
+    typeof (d as Record<string, unknown>)[key] === "object"
+      ? (d as Record<string, unknown>)[key]
+      : {}) as Record<string, unknown>),
+  });
+  const fonts = mergeObj("fonts");
+  const colors = mergeObj("colors");
+  const type = mergeObj("type");
+  const layout = mergeObj("layout");
+  const motion = mergeObj("motion");
   const easingRaw = (motion.easing || {}) as EditMotionEasing | Record<string, unknown>;
-  const grade = (d.grade || {}) as Record<string, unknown>;
-  const opening = (d.opening || {}) as Record<string, unknown>;
-  const audio = (d.audio || {}) as Record<string, unknown>;
+  const grade = mergeObj("grade");
+  const opening = mergeObj("opening");
+  const audio = mergeObj("audio");
+  const captionRaw = mergeObj("caption");
 
   const easing: Record<string, EasingTuple> = { ...MOTION_EASING_DEFAULTS };
   for (const key of Object.keys(MOTION_EASING_DEFAULTS)) {
@@ -195,10 +215,33 @@ export function resolveMotionDesign(design?: EditMotionDesign | null): ResolvedM
     ? sfxPaletteRaw.map((item) => String(item)).filter(Boolean)
     : [...MOTION_AUDIO_DEFAULTS.sfx_palette];
 
+  const faceless = Boolean(
+    (d as Record<string, unknown>).faceless ?? nested.faceless ?? false,
+  );
+  const canvas = pickString(
+    (d as Record<string, unknown>).canvas ?? nested.canvas,
+    "auto",
+  );
+  const captionFont = pickNumber(captionRaw.font_size, MOTION_TYPE_DEFAULTS.caption, 28, 140);
+
   return {
-    version: pickString(d.version, "relativ-motion-v2"),
-    template: pickString(d.template, "editorial_paper"),
-    variant: pickString(d.variant, "vivid"),
+    version: pickString(d.version ?? nested.version, "relativ-motion-v2"),
+    template: pickString(d.template ?? nested.template, "editorial_paper"),
+    variant: pickString(d.variant ?? nested.variant, "vivid"),
+    faceless,
+    canvas,
+    caption: {
+      font_size: captionFont,
+      y_pct: pickNumber(
+        captionRaw.y_pct,
+        MOTION_LAYOUT_DEFAULTS.caption_center_y_pct,
+        30,
+        94,
+      ),
+      max_words: pickNumber(captionRaw.max_words, 4, 1, 6),
+      plate: captionRaw.plate === undefined ? true : Boolean(captionRaw.plate),
+      accent: pickString(captionRaw.accent, MOTION_COLOR_DEFAULTS.accent),
+    },
     fonts: {
       display: pickString(fonts.display, MOTION_FONT_DEFAULTS.display),
       text: pickString(fonts.text, MOTION_FONT_DEFAULTS.text),
@@ -219,7 +262,7 @@ export function resolveMotionDesign(design?: EditMotionDesign | null): ResolvedM
       headline: pickNumber(type.headline, MOTION_TYPE_DEFAULTS.headline, 36, 220),
       title: pickNumber(type.title, MOTION_TYPE_DEFAULTS.title, 28, 180),
       body: pickNumber(type.body, MOTION_TYPE_DEFAULTS.body, 20, 120),
-      caption: pickNumber(type.caption, MOTION_TYPE_DEFAULTS.caption, 28, 140),
+      caption: captionFont,
       label: pickNumber(type.label, MOTION_TYPE_DEFAULTS.label, 14, 80),
       overline: pickNumber(type.overline, MOTION_TYPE_DEFAULTS.overline, 12, 72),
     },

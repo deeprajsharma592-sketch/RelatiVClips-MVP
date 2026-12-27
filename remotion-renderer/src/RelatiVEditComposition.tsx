@@ -14,6 +14,7 @@ import {
   CAPTION_SIDE_PX,
   STAGE_H,
   STAGE_W,
+  activeMatteRangeForTime,
   activeSegment,
   captionStyleFor,
   clamp,
@@ -29,6 +30,7 @@ import {
   isLayerBaked,
   lufsToGain,
   matchingMatteForHero,
+  matteSourceForRange,
   panelCropStyle,
   panelsForSegment,
   resolveCutaways,
@@ -36,6 +38,7 @@ import {
 import { EditGraphicsLayer } from "./EditGraphicsLayer";
 import {
   CaptionKinetic,
+  FacelessCanvas,
   GradeOverlay,
   MotionTemplatesLayer,
   OpeningEffect,
@@ -87,22 +90,32 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
     styleId || (doc.meta?.style_overrides?.style as string | undefined) || doc.style || "hormozi";
   const heroCfg = heroStyleFor(effectiveStyleId);
 
+  const facelessFlag =
+    Boolean((styleOverrides as Record<string, unknown> | undefined)?.faceless) ||
+    motionDesign.faceless ||
+    motionDesign.canvas === "paper";
+  const facelessMode =
+    hasMotionDesign && (facelessFlag || (!sourceSrc && !posterSrc));
+  const hideBaseVideo = facelessMode && motionDesign.canvas === "paper";
+
   const segment = activeSegment(doc, t);
-  const panels = showLayout
+  const panels = showLayout && !hideBaseVideo
     ? panelsForSegment(segment)
-    : [
-        {
-          slot: 0,
-          x: 0,
-          y: 0,
-          width: STAGE_W,
-          height: STAGE_H,
-          cropTrack: 0,
-          mode: "contain" as const,
-          fullFrame: true,
-        },
-      ];
-  const activeGrade = showLayout ? gradeFilterForDocument(doc) : undefined;
+    : !showLayout && !hideBaseVideo
+      ? [
+          {
+            slot: 0,
+            x: 0,
+            y: 0,
+            width: STAGE_W,
+            height: STAGE_H,
+            cropTrack: 0,
+            mode: "contain" as const,
+            fullFrame: true,
+          },
+        ]
+      : [];
+  const activeGrade = showLayout && !hideBaseVideo ? gradeFilterForDocument(doc) : undefined;
   const stageFx = showFx ? evaluateStageFx(doc.fx || [], t) : { scale: 1, x: 0, y: 0, rotation: 0 };
   const parallax = showHero ? heroParallaxScale(doc, t, heroCfg) : 1;
   const openingZoom = hasMotionDesign ? openingZoomAt(motionDesign, t) : 1;
@@ -121,16 +134,46 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
       )
     : [];
 
+  const behindCues = motionCues.filter(
+    (cue) =>
+      cue.template === "behind_head" &&
+      String(cue.placement || "") === "behind_head",
+  );
+  const behindActiveNow = behindCues.some(
+    (cue) => t >= Number(cue.t0) - 0.001 && t < Number(cue.t1) + 0.001,
+  );
+  const activeMatteRange = behindActiveNow ? activeMatteRangeForTime(doc, t) : null;
+  const activeMatteSrc = matteSourceForRange(activeMatteRange, matteUrls);
+  const behindStageActive = Boolean(behindActiveNow && activeMatteRange && activeMatteSrc);
+  const overlayCues = behindStageActive
+    ? motionCues.filter((cue) => !behindCues.includes(cue))
+    : motionCues;
+  const behindMatteCoveredByHero = behindStageActive
+    ? activeHeroes.some((hero) => {
+        const heroMatte = matchingMatteForHero(doc, hero);
+        return Boolean(
+          heroMatte &&
+            activeMatteRange &&
+            Math.abs(heroMatte.t0 - activeMatteRange.t0) < 0.001 &&
+            (heroMatte.content_hash || "") === (activeMatteRange.content_hash || ""),
+        );
+      })
+    : false;
+
   return (
     <AbsoluteFill
       style={{
         width: STAGE_W,
         height: STAGE_H,
         overflow: "hidden",
-        background:
-          "radial-gradient(circle at 50% 45%, #1c2232 0%, #10131c 62%, #0b0e15 100%)",
+        background: facelessMode
+          ? `linear-gradient(145deg, ${motionDesign.colors.surface} 0%, ${motionDesign.colors.paper} 58%, #EDE6D7 100%)`
+          : "radial-gradient(circle at 50% 45%, #1c2232 0%, #10131c 62%, #0b0e15 100%)",
       }}
     >
+      {facelessMode ? (
+        <FacelessCanvas design={motionDesign} t={t} frame={frame} />
+      ) : null}
       {/* Master camera stage (crop panels + FX + hero/cutout layers) */}
       <div
         style={{
@@ -264,6 +307,17 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
           );
         })}
 
+        {/* Motion v3 matte-gated backdrop layer: plays behind the speaker */}
+        {behindStageActive ? (
+          <MotionTemplatesLayer
+            cues={behindCues}
+            design={motionDesign}
+            t={t}
+            fps={fps}
+            mode="stage"
+          />
+        ) : null}
+
         {/* Hero text behind subject */}
         {activeHeroes.map((hero, idx) => {
           const span = Math.max(0.1, hero.t1 - hero.t0);
@@ -347,10 +401,44 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
             </Sequence>
           );
         })}
+
+        {/* Speaker cutout for behind_head backdrops when no hero already draws it */}
+        {behindStageActive && activeMatteRange && activeMatteSrc && !behindMatteCoveredByHero ? (
+          <Sequence
+            key={`behind-matte-${activeMatteRange.t0}`}
+            from={Math.max(0, Math.round(activeMatteRange.t0 * fps))}
+            durationInFrames={Math.max(
+              1,
+              Math.round((activeMatteRange.t1 - activeMatteRange.t0) * fps),
+            )}
+          >
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                zIndex: 20,
+                pointerEvents: "none",
+              }}
+            >
+              <OffthreadVideo
+                src={activeMatteSrc}
+                transparent
+                muted
+                volume={0}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "fill",
+                  filter: `drop-shadow(${heroCfg.subjectShadow})`,
+                }}
+              />
+            </div>
+          </Sequence>
+        ) : null}
       </div>
 
-      {/* Motion v2 film finish: subtle vignette + grain over the footage */}
-      {hasMotionDesign && showLayout ? (
+      {/* Motion film finish: subtle vignette + grain over the footage / canvas */}
+      {hasMotionDesign && (showLayout || facelessMode) ? (
         <GradeOverlay design={motionDesign} frame={frame} />
       ) : null}
 
@@ -360,9 +448,9 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
         <EditGraphicsLayer doc={doc} t={t} styleId={effectiveStyleId} />
       )}
 
-      {/* Motion v2 hidden templates (hook flash, big number, list, comparison, …) */}
-      {hasMotionCues ? (
-        <MotionTemplatesLayer cues={motionCues} design={motionDesign} t={t} fps={fps} />
+      {/* Motion hidden templates (hook flash, big number, list, comparison, …) */}
+      {hasMotionCues && overlayCues.length > 0 ? (
+        <MotionTemplatesLayer cues={overlayCues} design={motionDesign} t={t} fps={fps} />
       ) : null}
 
       {/* Motion v2 continuous caption lane */}

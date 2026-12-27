@@ -267,6 +267,11 @@ export interface EditMotionDesign {
   version?: string;
   template?: string;
   variant?: string;
+  /** Backend snapshot nests resolved tokens here; top-level fields also accepted. */
+  tokens?: Record<string, unknown>;
+  /** True for audio-led / B-roll-only / faceless edits (paper canvas base). */
+  faceless?: boolean;
+  canvas?: string;
   fonts?: EditMotionFonts;
   colors?: EditMotionColors;
   type?: EditMotionType;
@@ -295,6 +300,8 @@ export interface EditMotionCue {
   t0: number;
   t1: number;
   anchor?: string;
+  /** `overlay`, `fullscreen`, or `behind_head` (matte-gated stage layer). */
+  placement?: string;
   slots?: Record<string, unknown>;
   items?: EditMotionItem[];
   reveals?: EditGraphicReveal[];
