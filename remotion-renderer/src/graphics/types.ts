@@ -178,6 +178,20 @@ export interface GraphicStyle {
   cornerRadiusPx: number;
 }
 
+/** Treatment intensity for explanatory primitives: quiet or expressive. */
+export type GraphicTreatmentName = "quiet" | "expressive";
+
+export interface GraphicTreatmentSpec {
+  /** Treatment-specific motion envelope; never wider than the spec itself. */
+  motion: MotionSpec;
+  /** Visual emphasis 0..1 (accent rule, scale, arrows, highlights). */
+  emphasis: number;
+  /** Whether secondary detail copy is drawn in this treatment. */
+  showDetail: boolean;
+  /** Optional note carried into renderer/prompt provenance. */
+  note?: string;
+}
+
 /** One entry of the closed catalog. */
 export interface GraphicSpec {
   /** Stable id; also the `SceneNode.id` of the graphic's root node. */
@@ -200,6 +214,10 @@ export interface GraphicSpec {
   placement: PlacementConstraints;
   style: GraphicStyle;
   motion: MotionSpec;
+  /** Quiet and expressive treatments for primitives that explain an idea. */
+  treatments?: Partial<Record<GraphicTreatmentName, GraphicTreatmentSpec>>;
+  /** Designer note carried in the snapshot for docs and QA. */
+  note?: string;
 }
 
 /** Why a placement was rejected. */

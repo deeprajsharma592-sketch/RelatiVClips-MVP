@@ -125,10 +125,64 @@ export interface BrollCutaway {
   muted?: boolean;
 }
 
+export interface EditGraphicReveal {
+  slot: string;
+  word_id?: string;
+  t: number;
+}
+
+export interface EditGraphicMotion {
+  in?: string;
+  in_ms?: number;
+  out?: string;
+  out_ms?: number;
+  stagger_ms?: number;
+  stagger_per?: string;
+  ease?: string;
+  gsap_ease?: string;
+  settle_s?: number;
+  [key: string]: unknown;
+}
+
+export interface EditGraphicRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface EditGraphicCue {
+  id: string;
+  spec_id: string;
+  kind?: string;
+  intent?: string;
+  t0: number;
+  t1: number;
+  anchor?: string;
+  box: EditGraphicRect;
+  slots: Record<string, string>;
+  reveals?: EditGraphicReveal[];
+  motion?: EditGraphicMotion;
+  treatment?: "quiet" | "expressive" | string;
+  asset?: string;
+  region?: EditGraphicRect;
+  control?: EditGraphicRect;
+  magnifier?: {
+    asset?: string;
+    src?: string;
+    region?: EditGraphicRect;
+    control?: EditGraphicRect;
+  };
+  reason?: string;
+  source?: string;
+}
+
 export interface EditStyleOverrides {
   style?: PrimaryStyleId | string;
   grade?: EditGradeOverrides;
   broll_cutaways?: BrollCutaway[];
+  /** Catalog graphic cues produced by the word-anchored direction pass. */
+  graphics?: EditGraphicCue[];
   [key: string]: unknown;
 }
 

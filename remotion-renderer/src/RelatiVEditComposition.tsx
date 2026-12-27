@@ -33,6 +33,7 @@ import {
   panelsForSegment,
   resolveCutaways,
 } from "./edit-math";
+import { EditGraphicsLayer } from "./EditGraphicsLayer";
 import type { RelatiVEditProps } from "./types";
 
 export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
@@ -324,6 +325,11 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
           );
         })}
       </div>
+
+      {/* Catalog graphic cues: above the person, below captions, outside camera FX */}
+      {!isLayerBaked(doc, "graphics") && (
+        <EditGraphicsLayer doc={doc} t={t} styleId={effectiveStyleId} />
+      )}
 
       {/* Captions safe zone (unshaken so typography stays razor-sharp) */}
       {showCaptions &&

@@ -103,6 +103,120 @@ _LAYOUT_CSS = """
     display: block; margin-top: 8px; font-weight: 700;
     line-height: 1.15; opacity: 0.94;
   }
+  .hf-gfx-stage {
+    position: absolute; box-sizing: border-box; opacity: 0;
+    pointer-events: none; will-change: transform, opacity;
+  }
+  .hf-gfx-card {
+    width: 100%; height: 100%; box-sizing: border-box;
+    display: flex; flex-direction: column; justify-content: center; gap: 14px;
+    padding: 28px 34px; border-radius: 18px;
+    background: rgba(248, 246, 240, 0.96); color: #141519;
+    border-left: 10px solid #E7B84B;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
+    font-family: ${FONT_FAMILY}, Inter, sans-serif; overflow: hidden;
+    will-change: transform, opacity;
+  }
+  .hf-gfx-title {
+    font-size: 26px; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; opacity: 0.62; line-height: 1.1;
+  }
+  .hf-gfx-item {
+    display: flex; align-items: baseline; gap: 16px;
+    font-size: 38px; font-weight: 700; line-height: 1.18; opacity: 0;
+    will-change: transform, opacity;
+  }
+  .hf-gfx-num {
+    font-size: 24px; opacity: 0.45; min-width: 34px;
+    font-variant-numeric: tabular-nums;
+  }
+  .hf-gfx-stat-value {
+    font-size: 88px; font-weight: 900; line-height: 0.95;
+    letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+  }
+  .hf-gfx-stat-label { font-size: 30px; font-weight: 700; line-height: 1.15; opacity: 0.78; }
+  .hf-gfx-chapter-num { font-size: 26px; font-weight: 800; letter-spacing: 0.14em; opacity: 0.5; }
+  .hf-gfx-chapter-title { font-size: 44px; font-weight: 800; line-height: 1.08; }
+  .hf-gfx-chapter-sub { font-size: 26px; font-weight: 600; line-height: 1.2; opacity: 0.7; }
+  .hf-gfx-generic-title { font-size: 40px; font-weight: 800; line-height: 1.1; }
+  .hf-gfx-generic-sub { font-size: 28px; font-weight: 600; line-height: 1.2; opacity: 0.75; }
+  .hf-gfx-quiet {
+    padding: 20px 26px; border-radius: 14px; background: rgba(248, 246, 240, 0.92);
+    border-left-width: 6px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  }
+  .hf-gfx-compare-row { display: flex; align-items: stretch; gap: 18px; }
+  .hf-gfx-quiet .hf-gfx-compare-row { gap: 12px; }
+  .hf-gfx-compare-side {
+    flex: 1; min-width: 0; padding: 16px 18px; border-radius: 10px;
+    background: rgba(20, 21, 25, 0.06); will-change: transform, opacity;
+  }
+  .hf-gfx-quiet .hf-gfx-compare-side { padding: 12px 14px; }
+  .hf-gfx-compare-side-right { background: rgba(20, 21, 25, 0.04); box-shadow: inset 0 0 0 2px #E7B84B; }
+  .hf-gfx-quiet .hf-gfx-compare-side-right { box-shadow: inset 0 0 0 1px #E7B84B; }
+  .hf-gfx-compare-label {
+    font-size: 18px; font-weight: 700; letter-spacing: 0.08em;
+    text-transform: uppercase; opacity: 0.55; line-height: 1.1;
+  }
+  .hf-gfx-compare-value { font-size: 30px; font-weight: 800; line-height: 1.14; margin-top: 6px; }
+  .hf-gfx-quiet .hf-gfx-compare-value { font-size: 26px; }
+  .hf-gfx-compare-divider {
+    align-self: stretch; display: flex; align-items: center; justify-content: center;
+    width: 34px; color: #E7B84B; font-size: 34px; font-weight: 900;
+  }
+  .hf-gfx-quiet .hf-gfx-compare-divider {
+    width: 4px; border-radius: 4px; background: rgba(20, 21, 25, 0.18);
+  }
+  .hf-gfx-path { position: relative; display: flex; flex-direction: column; gap: 14px; padding-left: 8px; }
+  .hf-gfx-quiet .hf-gfx-path { gap: 10px; padding-left: 4px; }
+  .hf-gfx-path::before {
+    content: ""; position: absolute; left: 25px; top: 18px; bottom: 18px;
+    width: 3px; border-radius: 2px; background: rgba(20, 21, 25, 0.16);
+  }
+  .hf-gfx-quiet .hf-gfx-path::before { display: none; }
+  .hf-gfx-step {
+    display: flex; align-items: center; gap: 14px; opacity: 0;
+    will-change: transform, opacity; position: relative; z-index: 1;
+  }
+  .hf-gfx-step-node {
+    display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: #E7B84B; color: #141519; font-size: 19px; font-weight: 800;
+    font-variant-numeric: tabular-nums; flex-shrink: 0;
+  }
+  .hf-gfx-quiet .hf-gfx-step-node { width: 28px; height: 28px; font-size: 16px; }
+  .hf-gfx-step-label { font-size: 36px; font-weight: 700; line-height: 1.16; }
+  .hf-gfx-quiet .hf-gfx-step-label { font-size: 30px; }
+  .hf-gfx-magnifier { display: flex; align-items: center; gap: 20px; width: 100%; }
+  .hf-gfx-quiet .hf-gfx-magnifier { gap: 14px; }
+  .hf-gfx-magnifier-lens {
+    position: relative; flex: 0 0 44%; align-self: stretch; min-height: 150px;
+    border-radius: 12px; overflow: hidden; background: #10131c;
+    box-shadow: inset 0 0 0 4px #E7B84B; will-change: transform, opacity;
+  }
+  .hf-gfx-quiet .hf-gfx-magnifier-lens { box-shadow: inset 0 0 0 2px #E7B84B; }
+  .hf-gfx-magnifier-img { position: absolute; object-fit: cover; max-width: none; }
+  .hf-gfx-magnifier-cross {
+    position: absolute; inset: 12px; border: 2px solid #E7B84B; border-radius: 8px; opacity: 0.85;
+    background:
+      linear-gradient(#E7B84B, #E7B84B) center / 2px 100% no-repeat,
+      linear-gradient(#E7B84B, #E7B84B) center / 100% 2px no-repeat;
+  }
+  .hf-gfx-magnifier-tag {
+    position: absolute; top: 8px; left: 10px; padding: 3px 7px; border-radius: 4px;
+    background: rgba(16, 19, 28, 0.78); color: #FAF8F3; font-size: 13px;
+    font-weight: 800; letter-spacing: 0.1em;
+  }
+  .hf-gfx-magnifier-copy { flex: 1; min-width: 0; }
+  .hf-gfx-magnifier-kicker {
+    font-size: 15px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; opacity: 0.52; line-height: 1.1;
+  }
+  .hf-gfx-magnifier-label { font-size: 30px; font-weight: 800; line-height: 1.12; margin-top: 6px; }
+  .hf-gfx-quiet .hf-gfx-magnifier-label { font-size: 26px; }
+  .hf-gfx-magnifier-detail {
+    font-size: 24px; font-weight: 600; line-height: 1.2; opacity: 0.74; margin-top: 6px;
+  }
+  .hf-gfx-quiet .hf-gfx-magnifier-detail { font-size: 21px; opacity: 0.62; }
   .hero-word { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; }
   .hero-word-in { position: absolute; display: flex; justify-content: center; transform-origin: 50% 50%; will-change: transform, opacity, filter; }
   .hero-word-text { display: block; white-space: nowrap; line-height: .82; text-align: center; will-change: transform; }
@@ -720,11 +834,12 @@ def _overlay_html_and_js(
     resolved_style: Mapping[str, Any],
     duration: float,
     hero_windows: Sequence[tuple[float, float]],
+    occupied_windows: Sequence[tuple[float, float]] = (),
 ) -> tuple[list[str], list[str], list[tuple[float, float]]]:
     """Render safe, non-overlapping motion-graphic hook/callout cards into #overlay-layer."""
     parts: list[str] = []
     tweens: list[str] = []
-    accepted_windows: list[tuple[float, float]] = []
+    accepted_windows: list[tuple[float, float]] = list(occupied_windows)
     colors = list((resolved_style.get("emphasis") or {}).get("colors") or ["#FFE600", "#38BDF8"])
     font_family = str((resolved_style.get("font") or {}).get("family", "Montserrat"))
     font_weight = int((resolved_style.get("font") or {}).get("weight", 800))
@@ -800,6 +915,335 @@ def _overlay_html_and_js(
         accepted_windows.append((t0, t1))
 
     return parts, tweens, accepted_windows
+
+
+def _normalise_graphic_rect(
+    raw: Any, fallback: tuple[float, float, float, float]
+) -> tuple[float, float, float, float]:
+    if not isinstance(raw, Mapping):
+        return fallback
+    try:
+        x = max(0.0, min(1.0, float(raw.get("x", fallback[0]))))
+        y = max(0.0, min(1.0, float(raw.get("y", fallback[1]))))
+        w = max(0.02, min(1.0 - x, float(raw.get("w", fallback[2]))))
+        h = max(0.02, min(1.0 - y, float(raw.get("h", fallback[3]))))
+    except (TypeError, ValueError):
+        return fallback
+    return (x, y, w, h)
+
+
+def _rect_overlap_area(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    ox = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    oy = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    return ox * oy
+
+
+def _magnifier_geometry(
+    box: tuple[float, float, float, float], raw: Mapping[str, Any], slots: Mapping[str, Any]
+) -> tuple[tuple[float, float, float, float], str, tuple[float, float, float, float], bool]:
+    """Return (box, asset, region, avoids_control) for gfx_screen_magnifier.
+
+    Mirrors ``graphicMagnifierLayout`` in the browser/Remotion renderers so the
+    lens frame never covers the demonstrated control.
+    """
+    nested = raw.get("magnifier") if isinstance(raw.get("magnifier"), Mapping) else {}
+    control_raw = raw.get("control") if isinstance(raw.get("control"), Mapping) else nested.get("control")
+    region_raw = raw.get("region") if isinstance(raw.get("region"), Mapping) else nested.get("region")
+    region = _normalise_graphic_rect(region_raw, (0.1, 0.1, 0.8, 0.8))
+    asset = str(
+        raw.get("asset")
+        or nested.get("asset")
+        or nested.get("src")
+        or slots.get("source")
+        or ""
+    ).strip()
+    if not isinstance(control_raw, Mapping):
+        return box, asset, region, True
+    control = _normalise_graphic_rect(control_raw, (0.0, 0.0, 0.0, 0.0))
+    if _rect_overlap_area(box, control) <= 1e-9:
+        return box, asset, region, True
+    bx, by, bw, bh = box
+    candidates = [
+        (bx, 0.10 + 0.01, bw, bh),
+        (bx, 0.10 + 0.80 - bh - 0.01, bw, bh),
+        (0.06, by, bw, bh),
+        (0.06 + 0.88 - bw, by, bw, bh),
+    ]
+    best = candidates[0]
+    best_overlap = _rect_overlap_area(best, control)
+    for candidate in candidates[1:]:
+        overlap = _rect_overlap_area(candidate, control)
+        if overlap < best_overlap - 1e-9:
+            best, best_overlap = candidate, overlap
+    return best, asset, region, best_overlap <= 1e-9
+
+
+def _graphics_html_and_js(
+    graphics: Sequence[Mapping[str, Any]],
+    *,
+    resolved_style: Mapping[str, Any],
+    duration: float,
+    hero_windows: Sequence[tuple[float, float]] = (),
+    occupied_windows: Sequence[tuple[float, float]] = (),
+) -> tuple[list[str], list[str], list[tuple[float, float]]]:
+    """Render catalog graphic cues into ``#overlay-layer`` with word-anchored reveals.
+
+    Cues come from ``meta.style_overrides.graphics`` (produced by
+    ``backend.pipeline.graphic_direction``). Geometry (``box``), resolved reveal
+    times and motion timings are code-owned; this function never invents them.
+    """
+    parts: list[str] = []
+    js: list[str] = []
+    windows: list[tuple[float, float]] = []
+    colors = list((resolved_style.get("emphasis") or {}).get("colors") or ["#E7B84B"])
+    items = sorted(
+        [
+            cue for cue in graphics
+            if isinstance(cue, Mapping) and str(cue.get("spec_id") or "").strip()
+        ],
+        key=lambda cue: float(cue.get("t0", 0.0)),
+    )
+    for raw in items:
+        try:
+            t0 = max(0.0, float(raw.get("t0", 0.0)))
+            t1 = min(float(duration), float(raw.get("t1", t0 + 1.0)))
+        except (TypeError, ValueError):
+            continue
+        if t1 - t0 < 0.4:
+            continue
+        if any(t0 < h_end and h_start < t1 for h_start, h_end in hero_windows):
+            continue
+        if any(t0 < w_end + 0.12 and w_start - 0.12 < t1 for w_start, w_end in windows):
+            continue
+        if any(t0 < o_end + 0.10 and o_start - 0.10 < t1 for o_start, o_end in occupied_windows):
+            continue
+        box_raw = raw.get("box") if isinstance(raw.get("box"), Mapping) else {}
+        try:
+            bx = max(0.0, min(1.0, float(box_raw.get("x", 0.06))))
+            by = max(0.0, min(1.0, float(box_raw.get("y", 0.10))))
+            bw = max(0.05, min(1.0 - bx, float(box_raw.get("w", 0.88))))
+            bh = max(0.04, min(1.0 - by, float(box_raw.get("h", 0.20))))
+        except (TypeError, ValueError):
+            continue
+        spec_id = str(raw.get("spec_id") or "")
+        slots = raw.get("slots") if isinstance(raw.get("slots"), Mapping) else {}
+        reveals = raw.get("reveals") if isinstance(raw.get("reveals"), list) else []
+        reveal_by_slot: dict[str, float] = {}
+        for reveal in reveals:
+            if not isinstance(reveal, Mapping) or reveal.get("slot") is None:
+                continue
+            try:
+                reveal_t = float(reveal.get("t", t0))
+            except (TypeError, ValueError):
+                continue
+            reveal_by_slot[str(reveal["slot"])] = max(t0, min(t1, reveal_t))
+        motion = raw.get("motion") if isinstance(raw.get("motion"), Mapping) else {}
+        try:
+            in_s = max(0.08, min(1.2, float(motion.get("in_ms", 240) or 240) / 1000.0))
+            out_s = max(0.06, min(0.6, float(motion.get("out_ms", 180) or 180) / 1000.0))
+        except (TypeError, ValueError):
+            in_s, out_s = 0.24, 0.18
+        ease = str(motion.get("gsap_ease") or "power3.out")
+        treatment_raw = raw.get("treatment") or motion.get("treatment") or "expressive"
+        treatment = "quiet" if str(treatment_raw).strip().lower() == "quiet" else "expressive"
+        quiet = treatment == "quiet"
+        if quiet:
+            in_s = min(in_s, 0.2)
+            out_s = min(out_s, 0.16)
+            ease = "power2.out"
+        accent = str(colors[len(parts) % len(colors)] or "#E7B84B")
+
+        idx = len(parts)
+        gid = f"gfx-{idx}"
+        body_id = f"{gid}-body"
+        magnifier_asset = ""
+        magnifier_region = (0.1, 0.1, 0.8, 0.8)
+        magnifier_avoids = True
+        if spec_id == "gfx_screen_magnifier":
+            (bx, by, bw, bh), magnifier_asset, magnifier_region, magnifier_avoids = _magnifier_geometry(
+                (bx, by, bw, bh), raw, slots
+            )
+        stage_style = (
+            f"left:{round(bx * CANVAS_W)}px;top:{round(by * CANVAS_H)}px;"
+            f"width:{round(bw * CANVAS_W)}px;height:{round(bh * CANVAS_H)}px;"
+        )
+        inner = ""
+        if spec_id == "gfx_list_reveal":
+            title = str(slots.get("title") or "").strip()
+            if title:
+                inner += f'<div class="hf-gfx-title">{_esc(title)}</div>'
+            for i in range(1, 4):
+                label = str(slots.get(f"item_{i}") or "").strip()
+                if not label:
+                    continue
+                item_id = f"{gid}-item-{i}"
+                inner += (
+                    f'<div id="{item_id}" class="hf-gfx-item">'
+                    f'<span class="hf-gfx-num">{i:02d}</span>'
+                    f'<span>{_esc(label)}</span></div>'
+                )
+                reveal_t = reveal_by_slot.get(f"item_{i}", t0)
+                js.append(
+                    f"tl.fromTo('#{item_id}', {{opacity:0, x:-26}}, "
+                    f"{{opacity:1, x:0, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                    f"immediateRender:false}}, {_num(reveal_t)});"
+                )
+        elif spec_id == "gfx_kinetic_stat":
+            value = str(slots.get("value") or "").strip()
+            label = str(slots.get("label") or "").strip()
+            inner += f'<div class="hf-gfx-stat-value">{_esc(value)}</div>'
+            if label:
+                inner += f'<div class="hf-gfx-stat-label">{_esc(label)}</div>'
+        elif spec_id == "gfx_chapter_card":
+            number = str(slots.get("number") or "").strip()
+            title = str(slots.get("title") or "").strip()
+            subtitle = str(slots.get("subtitle") or "").strip()
+            if number:
+                inner += f'<div class="hf-gfx-chapter-num">{_esc(number)}</div>'
+            inner += f'<div class="hf-gfx-chapter-title">{_esc(title)}</div>'
+            if subtitle:
+                inner += f'<div class="hf-gfx-chapter-sub">{_esc(subtitle)}</div>'
+        elif spec_id == "gfx_two_state_compare":
+            title = str(slots.get("title") or "").strip()
+            left_label = str(slots.get("left_label") or "").strip()
+            left_value = str(slots.get("left_value") or "").strip()
+            right_label = str(slots.get("right_label") or "").strip()
+            right_value = str(slots.get("right_value") or "").strip()
+            if not (left_label or left_value or right_label or right_value):
+                continue
+            if title:
+                inner += f'<div class="hf-gfx-title">{_esc(title)}</div>'
+            divider = "" if quiet else "→"
+            inner += (
+                '<div class="hf-gfx-compare-row">'
+                f'<div id="{gid}-left" class="hf-gfx-compare-side">'
+                f'<div class="hf-gfx-compare-label">{_esc(left_label)}</div>'
+                f'<div class="hf-gfx-compare-value">{_esc(left_value)}</div></div>'
+                f'<div id="{gid}-divider" class="hf-gfx-compare-divider">{divider}</div>'
+                f'<div id="{gid}-right" class="hf-gfx-compare-side hf-gfx-compare-side-right">'
+                f'<div class="hf-gfx-compare-label">{_esc(right_label)}</div>'
+                f'<div class="hf-gfx-compare-value">{_esc(right_value)}</div></div>'
+                '</div>'
+            )
+            stagger_s = 0.0 if quiet else max(0.0, min(0.24, float(motion.get("stagger_ms", 0) or 0) / 1000.0))
+            left_reveal = reveal_by_slot.get("left_label", reveal_by_slot.get("left_value", t0))
+            right_reveal = reveal_by_slot.get(
+                "right_label",
+                reveal_by_slot.get("right_value", max(t0, min(t1, t0 + stagger_s))),
+            )
+            left_dx = -8 if quiet else -26
+            right_dx = 8 if quiet else 26
+            js.append(
+                f"tl.fromTo('#{gid}-left', {{opacity:0, x:{left_dx}}}, "
+                f"{{opacity:1, x:0, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                f"immediateRender:false}}, {_num(left_reveal)});"
+            )
+            js.append(
+                f"tl.fromTo('#{gid}-right', {{opacity:0, x:{right_dx}}}, "
+                f"{{opacity:1, x:0, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                f"immediateRender:false}}, {_num(right_reveal)});"
+            )
+        elif spec_id == "gfx_path_steps":
+            title = str(slots.get("title") or "").strip()
+            if title:
+                inner += f'<div class="hf-gfx-title">{_esc(title)}</div>'
+            step_parts: list[str] = []
+            for i in range(1, 5):
+                label = str(slots.get(f"item_{i}") or "").strip()
+                if not label:
+                    continue
+                item_id = f"{gid}-item-{i}"
+                step_parts.append(
+                    f'<div id="{item_id}" class="hf-gfx-step">'
+                    f'<span class="hf-gfx-step-node">{i}</span>'
+                    f'<span class="hf-gfx-step-label">{_esc(label)}</span></div>'
+                )
+                reveal_t = reveal_by_slot.get(f"item_{i}", t0)
+                dx = 0 if quiet else -18
+                dy = 6 if quiet else 18
+                scale_from = 1 if quiet else 0.96
+                js.append(
+                    f"tl.fromTo('#{item_id}', {{opacity:0, x:{dx}, y:{dy}, scale:{scale_from}}}, "
+                    f"{{opacity:1, x:0, y:0, scale:1, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                    f"immediateRender:false}}, {_num(reveal_t)});"
+                )
+            if not step_parts:
+                continue
+            inner += f'<div class="hf-gfx-path">{"".join(step_parts)}</div>'
+        elif spec_id == "gfx_screen_magnifier":
+            label = str(slots.get("label") or "").strip()
+            detail = str(slots.get("detail") or "").strip()
+            if not (label or detail or magnifier_asset):
+                continue
+            rx, ry, rw, rh = magnifier_region
+            img = ""
+            if magnifier_asset:
+                img = (
+                    f'<img class="hf-gfx-magnifier-img" src="{_esc(magnifier_asset)}" alt="" '
+                    f'style="width:{_num(100.0 / rw, 1)}%;height:{_num(100.0 / rh, 1)}%;'
+                    f'left:{_num((-rx / rw) * 100.0, 1)}%;top:{_num((-ry / rh) * 100.0, 1)}%;" />'
+                )
+            inner += (
+                '<div class="hf-gfx-magnifier">'
+                f'<div id="{gid}-lens" class="hf-gfx-magnifier-lens" '
+                f'data-avoids-control="{"true" if magnifier_avoids else "false"}">'
+                f'{img}<div class="hf-gfx-magnifier-cross"></div>'
+                '<span class="hf-gfx-magnifier-tag">ZOOM</span></div>'
+                '<div class="hf-gfx-magnifier-copy">'
+                '<div class="hf-gfx-magnifier-kicker">Detail</div>'
+                f'<div class="hf-gfx-magnifier-label">{_esc(label)}</div>'
+            )
+            if detail:
+                inner += f'<div class="hf-gfx-magnifier-detail">{_esc(detail)}</div>'
+            inner += '</div></div>'
+            scale_from = 1.02 if quiet else 1.12
+            js.append(
+                f"tl.fromTo('#{gid}-lens', {{opacity:0, scale:{scale_from}}}, "
+                f"{{opacity:1, scale:1, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                f"immediateRender:false}}, {_num(t0)});"
+            )
+        else:
+            values = [str(value).strip() for value in slots.values() if str(value).strip()]
+            if values:
+                inner += f'<div class="hf-gfx-generic-title">{_esc(values[0])}</div>'
+            for extra in values[1:3]:
+                inner += f'<div class="hf-gfx-generic-sub">{_esc(extra)}</div>'
+        if not inner:
+            continue
+
+        body_class = "hf-gfx-card hf-gfx-quiet" if quiet else "hf-gfx-card"
+        parts.append(
+            f'<div id="{gid}" class="hf-gfx-stage" data-spec="{_esc(spec_id)}" '
+            f'data-treatment="{treatment}" style="{stage_style}">'
+            f'<div id="{body_id}" class="{body_class}" style="border-left-color:{_esc(accent)};">'
+            f'{inner}</div></div>'
+        )
+        js.append(f"tl.set('#{gid}', {{opacity:1}}, {_num(t0)});")
+        if spec_id == "gfx_kinetic_stat":
+            js.append(
+                f"tl.fromTo('#{body_id}', {{opacity:0, scale:0.92}}, "
+                f"{{opacity:1, scale:1, duration:{_num(in_s)}, ease:'back.out(1.6)', "
+                f"immediateRender:false}}, {_num(t0)});"
+            )
+        elif spec_id == "gfx_list_reveal":
+            js.append(
+                f"tl.fromTo('#{body_id}', {{opacity:0, y:14}}, "
+                f"{{opacity:1, y:0, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                f"immediateRender:false}}, {_num(t0)});"
+            )
+        else:
+            js.append(
+                f"tl.fromTo('#{body_id}', {{opacity:0, y:12}}, "
+                f"{{opacity:1, y:0, duration:{_num(in_s)}, ease:{json.dumps(ease)}, "
+                f"immediateRender:false}}, {_num(t0)});"
+            )
+        js.append(
+            f"tl.to('#{gid}', {{opacity:0, duration:{_num(out_s)}, ease:'power2.in'}}, "
+            f"{_num(max(t0 + in_s, t1 - out_s))});"
+        )
+        js.append(f"tl.set('#{gid}', {{opacity:0}}, {_num(min(float(duration), t1 + 0.005))});")
+        windows.append((t0, t1))
+    return parts, js, windows
 
 
 def _caption_html(
@@ -1408,13 +1852,36 @@ def build_edit_project(
             if not nsrc.is_absolute() and not nsrc.is_file():
                 warnings.append(f"scene[{node.get('id', '?')}]: asset not found: {node['src']}")
 
+    raw_graphics = (
+        []
+        if stacked_layout
+        else [g for g in _as_list(overrides.get("graphics")) if isinstance(g, Mapping)]
+    )
+    graphic_parts, graphic_js, graphic_windows = _graphics_html_and_js(
+        raw_graphics,
+        resolved_style=resolved_style,
+        duration=duration,
+        hero_windows=hero_windows,
+    )
+    if graphic_windows:
+        raw_overlays = [
+            o for o in raw_overlays
+            if not any(
+                float(o.get("t0", 0.0)) < w_end + 0.12
+                and w_start - 0.12 < float(o.get("t1", duration))
+                for w_start, w_end in graphic_windows
+            )
+        ]
     overlay_parts, overlay_js, overlay_windows = _overlay_html_and_js(
         raw_overlays,
         resolved_style=resolved_style,
         duration=duration,
         hero_windows=hero_windows,
+        occupied_windows=graphic_windows,
     )
+    js.extend(graphic_js)
     js.extend(overlay_js)
+    overlay_parts = [*graphic_parts, *overlay_parts]
 
     from blocks.editorial import editorial_callouts
     blocked_windows = list(hero_windows) + list(overlay_windows)

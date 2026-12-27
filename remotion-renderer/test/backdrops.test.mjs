@@ -65,7 +65,7 @@ function runSnapshot() {
 
 test("ships exactly six backdrops with ids disjoint from the overlays", () => {
   assert.equal(BACKDROPS.length, 6);
-  assert.equal(g.CATALOG.length, 12);
+  assert.equal(g.CATALOG.length, 15);
 
   const issues = g.backdropCatalogIssues();
   assert.deepEqual(issues, [], `backdrop issues:\n${issues.join("\n")}`);
@@ -280,7 +280,7 @@ test("the JSON snapshot is byte-identical across two invocations", () => {
 
   const snapshot = JSON.parse(first);
   assert.equal(snapshot.schema, 1);
-  assert.equal(snapshot.classes.overlay.count, 12);
+  assert.equal(snapshot.classes.overlay.count, 15);
   assert.equal(snapshot.classes.backdrop.count, 6);
   assert.deepEqual(
     snapshot.ids,
@@ -314,6 +314,6 @@ test("the JSON snapshot is byte-identical across two invocations", () => {
     cwd: rendererDir,
     encoding: "utf8",
   });
-  assert.match(checked, /12 overlays \+ 6 backdrops/);
+  assert.match(checked, /15 overlays \+ 6 backdrops/);
   assert.equal(readFileSync(snapshotPath, "utf8"), first);
 });

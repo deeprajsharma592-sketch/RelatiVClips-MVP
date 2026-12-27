@@ -370,6 +370,47 @@ document and expected-frame target. `scripts/edit_qc.py --doc … --video …
 [--evidence …]` runs the deterministic QC gate; missing measurements fail
 closed and are never replaced by model guesses.
 
+### Word-anchored graphics (`meta.style_overrides.graphics`)
+
+The stage runner runs a two-pass direction step (`backend/pipeline/story_beats.py`
+→ `backend/pipeline/graphic_direction.py`) and stores the accepted catalog cues
+under `meta.style_overrides.graphics` (no frozen field was added):
+
+```jsonc
+{
+  "id": "gfx_0",
+  "spec_id": "gfx_list_reveal",
+  "kind": "overlay",
+  "intent": "list",
+  "t0": 3.2,
+  "t1": 6.65,
+  "anchor": "top",
+  "box": {"x": 0.06, "y": 0.10, "w": 0.7568, "h": 0.336},
+  "slots": {"item_1": "mark the claim", "item_2": "find the proof", "item_3": "cut the rest"},
+  "reveals": [
+    {"slot": "item_1", "word_id": "w10", "t": 3.2},
+    {"slot": "item_2", "word_id": "w13", "t": 4.16}
+  ],
+  "motion": {"in": "swipe_left", "in_ms": 240, "gsap_ease": "power3.out", "out": "fade_out", "out_ms": 180, "settle_s": 0.97},
+  "reason": "The viewer can follow the spoken actions in order.",
+  "source": "heuristic"
+}
+```
+
+- `meta.style_overrides.story_beats` carries the Pass 1 beat provenance
+  (`intent`, `hold_on_speaker`, `evidence_word_ids`, `reason`).
+- `meta.style_overrides.graphics_source` is `llm` (DeepSeek V4.1 Flash 1214 via
+  the Edit Go profile, with one repair turn) or `heuristic` (deterministic
+  fallback). `EDIT_GRAPHIC_LLM=0` disables the model pass.
+- Geometry (`box`, `anchor`), word-anchored reveal times and durations are
+  code-owned; the model only chooses a catalog `spec_id`, grounded slot text and
+  word IDs. Placement respects the catalog mouth-box gate and the caption band;
+  a cue with no legal placement is dropped so the speaker stays visible.
+- Remotion (`remotion-renderer/src/EditGraphicsLayer.tsx`), the browser preview
+  (`frontend-next/src/components/studio/EditGraphicsLayer.tsx`) and HyperFrames
+  (`composer/edit_document.py::_graphics_html_and_js`) render the same cues.
+  `preview_ready` reports `graphics` and `story_beats` counts.
+
 ## Env knobs that change the numbers
 
 Analysis and cache:

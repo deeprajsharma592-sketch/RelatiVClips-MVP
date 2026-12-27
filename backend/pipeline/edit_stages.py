@@ -229,6 +229,10 @@ class Providers:
     # Injected prompt->text function for the D2 story-beat director. Tests use
     # this; production leaves it None so the live Go profile below is used.
     director_request_fn: Callable[[str], str] | None = None
+    # Optional catalog graphic direction override. Receives the Pass 1 context
+    # (numbered words, beats, duration, layout, brief, density) and returns a
+    # plan dict shaped like ``graphic_direction.plan_graphics_for_clip``.
+    graphics: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
 
 
 def _edit_offline() -> bool:
@@ -1444,6 +1448,128 @@ def run_edit_stages(
         if item.get("enabled", True)
     ]
     planned_overlays: list[dict[str, Any]] = []
+
+    # Two-pass story -> word-anchored catalog graphic direction. The heuristic
+    # and the DeepSeek 1214 pass share one deterministic validator, so the
+    # cached payload and warm runs are identical.
+    graphics_payload: dict[str, Any] = {
+        "source": "skipped",
+        "beats": [],
+        "graphics": [],
+        "skipped": [],
+        "errors": [],
+    }
+    graphics_key: str | None = None
+    if clip_ctx.get("enable_editing") is not False:
+        from .graphic_direction import (
+            GRAPHIC_DIRECTION_VERSION,
+            build_direction_context,
+            plan_graphics_for_clip,
+            resolve_direction_request_fn,
+        )
+        from .story_beats import build_story_beats, numbered_words
+
+        brief_raw = clip_ctx.get("brief") if isinstance(clip_ctx.get("brief"), Mapping) else None
+        density = resolved_overrides.get("graphics_density")
+        graphics_params: dict[str, Any] = {
+            "version": GRAPHIC_DIRECTION_VERSION,
+            "selector": "provider" if providers.graphics is not None else "story-direction",
+            "style": style,
+            "density": density,
+        }
+        if brief_raw:
+            graphics_params["brief"] = sha256_json(brief_raw)
+        graphics_key = cache.key(
+            "graphics",
+            source_sha=sha,
+            start=clip.start,
+            end=clip.end,
+            params=graphics_params,
+            deps={
+                "transcript": transcript_key,
+                "layout": layout_key,
+                "captions": captions_key,
+            },
+            pipeline_version=pipeline_version,
+        )
+        try:
+            cached_graphics, graphics_hit = cache.get_json("graphics", graphics_key)
+        except Exception:
+            cached_graphics, graphics_hit = None, False
+        if not graphics_hit or not isinstance(cached_graphics, Mapping):
+            graphics_started = time.perf_counter()
+            try:
+                hero_windows_for_graphics = [
+                    (float(item.get("t0", 0.0)), float(item.get("t1", 0.0)))
+                    for item in hero_text
+                    if item.get("enabled", True)
+                ]
+                if providers.graphics is not None:
+                    words = numbered_words(transcript, captions, duration=clip.duration)
+                    beats = build_story_beats(words, clip.duration)
+                    graphics_context = build_direction_context(
+                        words=words,
+                        beats=beats,
+                        duration=clip.duration,
+                        layout_segments=segments,
+                        brief=brief_raw,
+                        hero_windows=hero_windows_for_graphics,
+                        density=density,
+                    )
+                    raw_plan = providers.graphics(graphics_context)
+                    if not isinstance(raw_plan, Mapping):
+                        raise TypeError("graphics provider must return a mapping")
+                    cached_graphics = {
+                        "version": str(raw_plan.get("version") or GRAPHIC_DIRECTION_VERSION),
+                        "source": str(raw_plan.get("source") or "provider"),
+                        "beats": list(raw_plan.get("beats") or []),
+                        "graphics": list(raw_plan.get("graphics") or []),
+                        "skipped": list(raw_plan.get("skipped") or []),
+                        "errors": list(raw_plan.get("errors") or []),
+                    }
+                else:
+                    cached_graphics = plan_graphics_for_clip(
+                        transcript,
+                        captions=captions,
+                        layout_segments=segments,
+                        duration=clip.duration,
+                        brief=brief_raw,
+                        request_fn=resolve_direction_request_fn(clip_ctx),
+                        hero_windows=hero_windows_for_graphics,
+                        density=density,
+                    )
+                cache.put_json(
+                    "graphics",
+                    graphics_key,
+                    dict(cached_graphics),
+                    elapsed_s=time.perf_counter() - graphics_started,
+                    meta={
+                        "source_sha256": sha,
+                        "range": [clip.start, clip.end],
+                        "extra": {
+                            "clip_id": clip.clip_id,
+                            "source": cached_graphics.get("source"),
+                            "cues": len(cached_graphics.get("graphics") or []),
+                        },
+                    },
+                )
+            except Exception as graphics_error:  # direction must never fail the edit
+                log.warning("%s: graphic direction skipped (%s)", run_id, graphics_error)
+                cached_graphics = {
+                    "source": "error",
+                    "beats": [],
+                    "graphics": [],
+                    "skipped": [],
+                    "errors": [f"{type(graphics_error).__name__}: {graphics_error}"],
+                }
+        graphics_payload = dict(cached_graphics or {})
+        result.hashes["graphics"] = graphics_key
+        if graphics_payload.get("beats"):
+            resolved_overrides["story_beats"] = list(graphics_payload["beats"])
+        if graphics_payload.get("graphics"):
+            resolved_overrides["graphics"] = list(graphics_payload["graphics"])
+            resolved_overrides["graphics_source"] = str(graphics_payload.get("source") or "heuristic")
+
     if "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
         try:
             from composer.style import load_style as _load_style_cfg
@@ -1735,6 +1861,9 @@ def run_edit_stages(
             "captions": len(captions),
             "hero_text": sum(1 for item in hero_text if item.get("enabled")),
             "fx": len(document["fx"]),
+            "graphics": len(graphics_payload.get("graphics") or []),
+            "story_beats": len(graphics_payload.get("beats") or []),
+            "graphics_source": graphics_payload.get("source"),
             "render_engine": engine,
             "broll_cutaways": len(cutaways),
             "seconds": round(timing.seconds, 4),

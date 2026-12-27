@@ -36,6 +36,13 @@ from ..pipeline.edit_stages import (
     run_edit_stages,
 )
 from ..pipeline.events import EDIT_STAGE_SEQUENCE
+from ..pipeline.look_audition import (
+    LOOK_ORDER,
+    apply_range_edit,
+    build_audition_variants,
+    edit_run_history,
+    select_audition_passage,
+)
 from ..pipeline.render_queue import final_render_queue, render_cache_key
 from ..services.clip_storage import resolve_clip_urls
 from ..services import edit_taste_store
@@ -84,6 +91,40 @@ class ApproveRequest(BaseModel):
     trigger: Literal["approve", "download"] = "approve"
     require_remotion: bool = False
     require_evidence: bool | None = None
+
+
+class AuditionRequest(BaseModel):
+    """Optional explicit passage; otherwise the 10–15 s selector runs."""
+
+    t0: float | None = Field(default=None, ge=0)
+    t1: float | None = Field(default=None, gt=0)
+    looks: list[Literal["original", "quiet", "illustrated"]] | None = None
+
+    @model_validator(mode="after")
+    def _range(self):
+        if (self.t0 is None) != (self.t1 is None):
+            raise ValueError("t0 and t1 must be sent together")
+        if self.t0 is not None and self.t1 is not None and self.t1 <= self.t0 + 0.1:
+            raise ValueError("t1 must be greater than t0 by at least 0.1s")
+        return self
+
+
+class RangeEditRequest(BaseModel):
+    t0: float = Field(ge=0)
+    t1: float = Field(gt=0)
+    transcript: dict[str, Any] | None = None
+    cut_map: Any | None = None
+    locks: list[Any] | None = None
+    density: float | None = Field(default=None, ge=0, le=1)
+    look: Literal["original", "quiet", "illustrated"] | None = None
+    push_history: bool = True
+    label: str = Field(default="", max_length=160)
+
+    @model_validator(mode="after")
+    def _range(self):
+        if self.t1 <= self.t0 + 0.1:
+            raise ValueError("t1 must be greater than t0 by at least 0.1s")
+        return self
 
 
 class ClipRenderRequest(BaseModel):
@@ -1655,6 +1696,169 @@ async def get_document(run_id: str, user: UserModel = Depends(get_current_user))
         if run.result is None or not run.result.ok or run.result.document is None:
             raise HTTPException(status_code=409, detail=run.error or "document is not ready")
         return JSONResponse(run.result.document)
+
+
+@router.post("/runs/{run_id}/audition")
+async def audition_run(
+    run_id: str,
+    request: AuditionRequest | None = None,
+    user: UserModel = Depends(get_current_user),
+):
+    """Return original / quiet / illustrated variants on one 10–15 s passage."""
+    run = _get_run(run_id, user_id=str(user.id))
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        document = copy.deepcopy(run.result.document)
+    duration = float(
+        document.get("duration")
+        or max(0.0, float(run.request.end) - float(run.request.start))
+    )
+    passage = None
+    if request is not None and request.t0 is not None and request.t1 is not None:
+        passage = {
+            "t0": round(float(request.t0), 3),
+            "t1": round(float(request.t1), 3),
+            "duration": round(float(request.t1) - float(request.t0), 3),
+            "band": "explicit",
+            "beat_ids": [],
+            "beats": [],
+            "has_claim": False,
+            "has_example": False,
+            "has_pause": False,
+            "reason": "Explicit audition passage supplied by the caller.",
+        }
+    looks = list(request.looks) if request is not None and request.looks else list(LOOK_ORDER)
+    try:
+        result = build_audition_variants(
+            document,
+            transcript=run.request.transcript,
+            captions=document.get("captions") or [],
+            layout_segments=document.get("layout_segments") or [],
+            duration=duration,
+            passage=passage,
+            looks=looks,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    for variant in result["variants"]:
+        variant["document"] = _public_edit_document(variant["document"])
+    result.update(
+        {
+            "success": True,
+            "run_id": run_id,
+            "clip_id": run.request.clip_id,
+            "proxy_audio_url": f"/api/v1/edit/{quote(run.request.clip_id, safe='')}/source",
+        }
+    )
+    return result
+
+
+@router.post("/runs/{run_id}/range-edit")
+async def range_edit_run(
+    run_id: str,
+    request: RangeEditRequest,
+    user: UserModel = Depends(get_current_user),
+):
+    """Rebuild only unlocked decisions intersecting ``[t0, t1]``."""
+    from schemas.edit import EditValidationError
+
+    run = _get_run(run_id, user_id=str(user.id))
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        current = copy.deepcopy(run.result.document)
+    try:
+        updated = apply_range_edit(
+            current,
+            t0=request.t0,
+            t1=request.t1,
+            updated_transcript=request.transcript,
+            cut_map=request.cut_map,
+            locked_spans=request.locks,
+            density=request.density,
+            look=request.look,
+        )
+    except (ValueError, EditValidationError) as error:
+        detail = str(error) if isinstance(error, ValueError) else "; ".join(error.errors)
+        raise HTTPException(status_code=422, detail=detail) from None
+    snapshot = None
+    with run.lock:
+        if request.push_history:
+            if not edit_run_history.list_snapshots(run_id, include_document=False):
+                edit_run_history.push_snapshot(
+                    run_id,
+                    current,
+                    label="initial",
+                    action="run",
+                )
+            snapshot = edit_run_history.push_snapshot(
+                run_id,
+                updated,
+                label=request.label or "range edit",
+                action="range_edit",
+                metadata={"t0": request.t0, "t1": request.t1},
+            )
+        run.result.document = updated
+    snapshots = edit_run_history.list_snapshots(run_id, include_document=False)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "range": {"t0": request.t0, "t1": request.t1},
+        "document": _public_edit_document(updated),
+        "snapshot": (
+            {key: value for key, value in snapshot.items() if key != "document"}
+            if snapshot
+            else None
+        ),
+        "snapshots": snapshots,
+    }
+
+
+@router.post("/runs/{run_id}/undo")
+async def undo_run(
+    run_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    """Restore the previous accepted document snapshot for this run."""
+    run = _get_run(run_id, user_id=str(user.id))
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        if not edit_run_history.list_snapshots(run_id, include_document=False):
+            edit_run_history.push_snapshot(
+                run_id,
+                run.result.document,
+                label="initial",
+                action="run",
+            )
+        restored = edit_run_history.undo_snapshot(run_id)
+        if restored is None:
+            raise HTTPException(status_code=409, detail="no snapshot available to undo")
+        run.result.document = copy.deepcopy(restored["document"])
+    snapshots = edit_run_history.list_snapshots(run_id, include_document=False)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "restored": {key: value for key, value in restored.items() if key != "document"},
+        "document": _public_edit_document(run.result.document),
+        "snapshots": snapshots,
+    }
+
+
+@router.get("/runs/{run_id}/history")
+async def get_run_history(
+    run_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    run = _get_run(run_id, user_id=str(user.id))
+    snapshots = edit_run_history.list_snapshots(run_id, include_document=False)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "snapshots": snapshots,
+        "count": len(snapshots),
+    }
 
 
 @router.post("/runs/{run_id}/approve", status_code=202)

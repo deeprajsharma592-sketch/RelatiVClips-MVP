@@ -440,7 +440,7 @@
       }
     },
     "overlay": {
-      "count": 12,
+      "count": 15,
       "ids": [
         "gfx_callout_arrow",
         "gfx_chapter_card",
@@ -451,9 +451,12 @@
         "gfx_logo_sting",
         "gfx_lower_third",
         "gfx_name_tag",
+        "gfx_path_steps",
         "gfx_progress_bar",
         "gfx_quote_card",
-        "gfx_transition_wipe"
+        "gfx_screen_magnifier",
+        "gfx_transition_wipe",
+        "gfx_two_state_compare"
       ],
       "kind": "overlay",
       "specs": {
@@ -1110,6 +1113,153 @@
             "trackingEm": 0
           }
         },
+        "gfx_path_steps": {
+          "alsoIntents": [
+            "chapter",
+            "progress"
+          ],
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 7,
+            "minSec": 3
+          },
+          "id": "gfx_path_steps",
+          "intent": "list",
+          "items": {
+            "max": 4,
+            "maxChars": 36,
+            "min": 2,
+            "slotIdPrefix": "item"
+          },
+          "kind": "overlay",
+          "label": "Path steps",
+          "motion": {
+            "in": {
+              "anim": "swipe_up",
+              "durationMs": 240,
+              "easing": "ease_out"
+            },
+            "maxInMs": 800,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 180,
+              "easing": "ease_in"
+            },
+            "staggerMs": 140,
+            "staggerPer": "item"
+          },
+          "note": "Stepped path with word-anchored reveal states; earlier steps stay visible while the next one lands.",
+          "placement": {
+            "align": "left",
+            "alternates": [
+              "top",
+              "bottom"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 0,
+            "faceClearancePct": 2,
+            "heightPct": 40,
+            "maxWidthPct": 86,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 28,
+              "maxLines": 1,
+              "placeholder": "the path",
+              "required": false
+            },
+            {
+              "id": "item_1",
+              "kind": "text",
+              "maxChars": 36,
+              "maxLines": 1,
+              "placeholder": "pick the moment",
+              "required": true
+            },
+            {
+              "id": "item_2",
+              "kind": "text",
+              "maxChars": 36,
+              "maxLines": 1,
+              "placeholder": "cut the filler",
+              "required": true
+            },
+            {
+              "id": "item_3",
+              "kind": "text",
+              "maxChars": 36,
+              "maxLines": 1,
+              "placeholder": "publish the clip",
+              "required": false
+            },
+            {
+              "id": "item_4",
+              "kind": "text",
+              "maxChars": 36,
+              "maxLines": 1,
+              "placeholder": "double down",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "left",
+            "cornerRadiusPx": 12,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1.22,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper_alt",
+            "trackingEm": 0
+          },
+          "treatments": {
+            "expressive": {
+              "emphasis": 1,
+              "motion": {
+                "in": {
+                  "anim": "swipe_up",
+                  "durationMs": 240,
+                  "easing": "ease_out"
+                },
+                "maxInMs": 800,
+                "out": {
+                  "anim": "fade_out",
+                  "durationMs": 180,
+                  "easing": "ease_in"
+                },
+                "staggerMs": 140,
+                "staggerPer": "item"
+              },
+              "note": "Each node pops and slides up from the rail as its word is spoken.",
+              "showDetail": true
+            },
+            "quiet": {
+              "emphasis": 0.35,
+              "motion": {
+                "in": {
+                  "anim": "fade_in",
+                  "durationMs": 180,
+                  "easing": "ease_out"
+                },
+                "maxInMs": 180,
+                "out": {
+                  "anim": "fade_out",
+                  "durationMs": 160,
+                  "easing": "ease_in"
+                },
+                "staggerMs": 0,
+                "staggerPer": "none"
+              },
+              "note": "Steps fade in place on a single steady rail.",
+              "showDetail": false
+            }
+          }
+        },
         "gfx_progress_bar": {
           "durationClass": "sustained",
           "durationSec": {
@@ -1239,6 +1389,122 @@
             "trackingEm": -0.01
           }
         },
+        "gfx_screen_magnifier": {
+          "alsoIntents": [
+            "stat"
+          ],
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 6.5,
+            "minSec": 3
+          },
+          "id": "gfx_screen_magnifier",
+          "intent": "callout",
+          "kind": "overlay",
+          "label": "Screen magnifier",
+          "motion": {
+            "in": {
+              "anim": "blur_scale",
+              "durationMs": 260,
+              "easing": "ease_out"
+            },
+            "maxInMs": 500,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 180,
+              "easing": "ease_in"
+            },
+            "staggerMs": 90,
+            "staggerPer": "line"
+          },
+          "note": "Callout/zoom frame for a real uploaded screenshot region. Placement is nudged away from the demonstrated control so it never covers the thing it explains.",
+          "placement": {
+            "align": "right",
+            "alternates": [
+              "top",
+              "bottom"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 3,
+            "faceClearancePct": 3,
+            "heightPct": 28,
+            "maxWidthPct": 62,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "label",
+              "kind": "text",
+              "maxChars": 26,
+              "maxLines": 1,
+              "placeholder": "the publish button",
+              "required": true
+            },
+            {
+              "id": "detail",
+              "kind": "text",
+              "maxChars": 44,
+              "maxLines": 2,
+              "placeholder": "stays visible in the corner",
+              "required": false
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "left",
+            "cornerRadiusPx": 14,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1.2,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper",
+            "trackingEm": 0
+          },
+          "treatments": {
+            "expressive": {
+              "emphasis": 1,
+              "motion": {
+                "in": {
+                  "anim": "blur_scale",
+                  "durationMs": 260,
+                  "easing": "ease_out"
+                },
+                "maxInMs": 500,
+                "out": {
+                  "anim": "fade_out",
+                  "durationMs": 180,
+                  "easing": "ease_in"
+                },
+                "staggerMs": 90,
+                "staggerPer": "line"
+              },
+              "note": "The lens settles in with a short blur-scale and accent ring.",
+              "showDetail": true
+            },
+            "quiet": {
+              "emphasis": 0.35,
+              "motion": {
+                "in": {
+                  "anim": "fade_in",
+                  "durationMs": 180,
+                  "easing": "ease_out"
+                },
+                "maxInMs": 180,
+                "out": {
+                  "anim": "fade_out",
+                  "durationMs": 160,
+                  "easing": "ease_in"
+                },
+                "staggerMs": 0,
+                "staggerPer": "none"
+              },
+              "note": "A steady callout frame with no zoom pulse.",
+              "showDetail": false
+            }
+          }
+        },
         "gfx_transition_wipe": {
           "durationClass": "flash",
           "durationSec": {
@@ -1300,6 +1566,146 @@
             "tone": "ink",
             "trackingEm": 0.02
           }
+        },
+        "gfx_two_state_compare": {
+          "alsoIntents": [
+            "stat"
+          ],
+          "durationClass": "medium",
+          "durationSec": {
+            "maxSec": 7,
+            "minSec": 3
+          },
+          "id": "gfx_two_state_compare",
+          "intent": "callout",
+          "kind": "overlay",
+          "label": "Two-state compare",
+          "motion": {
+            "in": {
+              "anim": "swipe_left",
+              "durationMs": 260,
+              "easing": "ease_out"
+            },
+            "maxInMs": 700,
+            "out": {
+              "anim": "fade_out",
+              "durationMs": 180,
+              "easing": "ease_in"
+            },
+            "staggerMs": 120,
+            "staggerPer": "item"
+          },
+          "note": "Opposing before/after panels. The right state can be word-anchored so the contrast lands when it is spoken.",
+          "placement": {
+            "align": "center",
+            "alternates": [
+              "bottom",
+              "top"
+            ],
+            "anchor": "center",
+            "avoidMouthBox": true,
+            "edgeInsetPct": 2,
+            "faceClearancePct": 2,
+            "heightPct": 34,
+            "maxWidthPct": 88,
+            "respectSafeArea": true
+          },
+          "slots": [
+            {
+              "id": "title",
+              "kind": "text",
+              "maxChars": 30,
+              "maxLines": 1,
+              "placeholder": "before and after",
+              "required": false
+            },
+            {
+              "id": "left_label",
+              "kind": "text",
+              "maxChars": 18,
+              "maxLines": 1,
+              "placeholder": "before",
+              "required": true
+            },
+            {
+              "id": "left_value",
+              "kind": "text",
+              "maxChars": 32,
+              "maxLines": 2,
+              "placeholder": "guessing at clips",
+              "required": true
+            },
+            {
+              "id": "right_label",
+              "kind": "text",
+              "maxChars": 18,
+              "maxLines": 1,
+              "placeholder": "after",
+              "required": true
+            },
+            {
+              "id": "right_value",
+              "kind": "text",
+              "maxChars": 32,
+              "maxLines": 2,
+              "placeholder": "one clear hook",
+              "required": true
+            }
+          ],
+          "style": {
+            "accentRule": true,
+            "align": "center",
+            "cornerRadiusPx": 12,
+            "fontRole": "ui",
+            "fontWeight": 600,
+            "lineHeight": 1.2,
+            "surface": "panel",
+            "textTone": "ink",
+            "tone": "paper",
+            "trackingEm": 0
+          },
+          "treatments": {
+            "expressive": {
+              "emphasis": 1,
+              "motion": {
+                "in": {
+                  "anim": "swipe_left",
+                  "durationMs": 260,
+                  "easing": "ease_out"
+                },
+                "maxInMs": 700,
+                "out": {
+                  "anim": "fade_out",
+                  "durationMs": 180,
+                  "easing": "ease_in"
+                },
+                "staggerMs": 120,
+                "staggerPer": "item"
+              },
+              "note": "Slides the states in from opposite sides with an accent divider.",
+              "showDetail": true
+            },
+            "quiet": {
+              "emphasis": 0.35,
+              "motion": {
+                "in": {
+                  "anim": "fade_in",
+                  "durationMs": 200,
+                  "easing": "ease_out"
+                },
+                "maxInMs": 200,
+                "out": {
+                  "anim": "fade_out",
+                  "durationMs": 160,
+                  "easing": "ease_in"
+                },
+                "staggerMs": 0,
+                "staggerPer": "none"
+              },
+              "note": "Fades both states in place, no slide or arrow punch.",
+              "showDetail": false
+            }
+          }
         }
       }
     }
@@ -1320,9 +1726,12 @@
     "gfx_logo_sting",
     "gfx_lower_third",
     "gfx_name_tag",
+    "gfx_path_steps",
     "gfx_progress_bar",
     "gfx_quote_card",
-    "gfx_transition_wipe"
+    "gfx_screen_magnifier",
+    "gfx_transition_wipe",
+    "gfx_two_state_compare"
   ],
   "intents": [
     "hook",

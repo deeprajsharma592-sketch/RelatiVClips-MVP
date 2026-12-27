@@ -62,9 +62,9 @@ def test_snapshot_loads_and_validates():
 
     overlay = snapshot["classes"][OVERLAY_KIND]
     backdrop = snapshot["classes"][BACKDROP_KIND]
-    assert overlay["count"] == 12
+    assert overlay["count"] == 15
     assert backdrop["count"] == 6
-    assert len(overlay["ids"]) == 12
+    assert len(overlay["ids"]) == 15
     assert len(backdrop["ids"]) == 6
 
     # Stable order and one id grammar across both classes.
@@ -100,7 +100,7 @@ def test_unknown_id_is_a_hard_error_naming_valid_ids():
     # The error has to be actionable: it lists what may be chosen instead.
     assert "gfx_hook_card" in message
     assert "bd_brand_wash" in message
-    assert len(spec_ids()) == 18
+    assert len(spec_ids()) == 21
 
 
 def test_overlay_choice_is_rejected_over_the_mouth_box():

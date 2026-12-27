@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeGraphics,
   activeSegment,
   buildCompositionScene,
+  graphicItemState,
+  graphicPanelState,
   CAPTION_STYLES,
   captionMotion,
   captionStyleFor,
@@ -375,3 +378,65 @@ describe("Remotion deterministic composition helpers", () => {
     expect(partialMeta.layers).toEqual({ layout: true, captions: false, hero: true, fx: false, sfx: true });
   });
 });
+
+describe("catalog graphic cues", () => {
+  const cue = {
+    id: "gfx_0",
+    spec_id: "gfx_list_reveal",
+    kind: "overlay",
+    intent: "list",
+    t0: 3.0,
+    t1: 6.0,
+    box: { x: 0.06, y: 0.1, w: 0.76, h: 0.34 },
+    slots: { item_1: "mark the claim", item_2: "find the proof" },
+    reveals: [
+      { slot: "item_1", word_id: "w2", t: 3.0 },
+      { slot: "item_2", word_id: "w5", t: 4.0 },
+    ],
+    motion: { in_ms: 240, out_ms: 180, settle_s: 1.0 },
+  };
+  const doc: EditDocument = {
+    ...DEMO_SINGLE_FACE,
+    meta: {
+      ...(DEMO_SINGLE_FACE.meta || {}),
+      style_overrides: {
+        ...(DEMO_SINGLE_FACE.meta?.style_overrides || {}),
+        graphics: [cue],
+      },
+    },
+  };
+
+  it("only activates cues inside their time window", () => {
+    expect(activeGraphics(doc, 2.9)).toHaveLength(0);
+    expect(activeGraphics(doc, 3.0)).toHaveLength(1);
+    expect(activeGraphics(doc, 5.95)).toHaveLength(1);
+    expect(activeGraphics(doc, 6.1)).toHaveLength(0);
+  });
+
+  it("releases list items at their word anchors and keeps earlier items visible", () => {
+    const firstAtStart = graphicItemState(cue, "item_1", 3.0);
+    expect(firstAtStart.visible).toBe(true);
+    expect(firstAtStart.opacity).toBe(0);
+    const firstSettled = graphicItemState(cue, "item_1", 3.4);
+    expect(firstSettled.opacity).toBeCloseTo(1, 3);
+    expect(firstSettled.x).toBeCloseTo(0, 3);
+
+    const secondBefore = graphicItemState(cue, "item_2", 3.9);
+    expect(secondBefore.visible).toBe(false);
+    expect(secondBefore.opacity).toBe(0);
+    const secondSettled = graphicItemState(cue, "item_2", 4.4);
+    expect(secondSettled.opacity).toBeCloseTo(1, 3);
+    // Item 1 stays readable while item 2 enters and holds through the settle window.
+    expect(graphicItemState(cue, "item_1", 4.4).opacity).toBeCloseTo(1, 3);
+    expect(graphicItemState(cue, "item_2", 5.5).opacity).toBeCloseTo(1, 3);
+  });
+
+  it("enters, settles and exits the panel around the cue bounds", () => {
+    expect(graphicPanelState(cue, 3.0).opacity).toBe(0);
+    const settled = graphicPanelState(cue, 3.5);
+    expect(settled.opacity).toBeCloseTo(1, 3);
+    expect(settled.y).toBeCloseTo(0, 3);
+    expect(graphicPanelState(cue, 5.98).opacity).toBeLessThan(0.2);
+  });
+});
+

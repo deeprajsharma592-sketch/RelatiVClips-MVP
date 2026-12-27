@@ -61,6 +61,7 @@ import {
   readPreferenceQueue,
 } from "@/lib/preferences";
 import { transportLabel } from "@/lib/stage-events";
+import { EditLookControls } from "./EditLookControls";
 import CopyFormatModal, {
   COPIED_FORMAT_STORAGE_PREFIX,
   type CopiedFormatAppliedResult,
@@ -157,6 +158,7 @@ export default function EditStudio({
 
   const [copyFormatOpen, setCopyFormatOpen] = useState(false);
   const [formatOverride, setFormatOverride] = useState<FormatOverrideState>(null);
+  const [lookDocOverride, setLookDocOverride] = useState<EditDocument | null>(null);
   const baseAiStyleRef = useRef<EditStyleId | undefined>(undefined);
   const [layers, setLayers] = useState<Record<EditLayer, boolean>>({
     layout: true,
@@ -263,13 +265,26 @@ export default function EditStudio({
           : {}),
       };
     }
+    const effectiveDoc = lookDocOverride ?? nextDoc;
     return {
-      ...nextDoc,
+      ...effectiveDoc,
       // The effect switch changes edit JSON only. Preview updates instantly;
       // the final MP4 is still rendered once, on approve/download.
-      hero_text: nextDoc.hero_text.map((hero) => ({ ...hero, enabled: layers.hero && hero.enabled })),
+      hero_text: effectiveDoc.hero_text.map((hero) => ({ ...hero, enabled: layers.hero && hero.enabled })),
     };
-  }, [formatOverride, layers.hero, liveDoc]);
+  }, [formatOverride, layers.hero, liveDoc, lookDocOverride]);
+
+  const previewLayerResolution = useMemo(
+    () =>
+      displayDoc
+        ? resolvePreviewLayersForSource(displayDoc, {
+            hasCleanSource,
+            isDemo,
+            requestedLayers: layers,
+          })
+        : { layers, bakedLayersDisabled: false },
+    [displayDoc, hasCleanSource, isDemo, layers],
+  );
 
   const previewLayerResolution = useMemo(
     () =>
@@ -791,6 +806,14 @@ export default function EditStudio({
             </div>
           </section>
 
+          <EditLookControls
+            runId={clip.task_id || clip.clip_id}
+            isDemo={isDemo}
+            doc={displayDoc}
+            onApplyDoc={setLookDocOverride}
+            onSeekTo={(t) => previewRef.current?.seek(t)}
+          />
+
           <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
             <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
               <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#C9CAD0]">
@@ -851,6 +874,14 @@ export default function EditStudio({
               )}
             </div>
           </section>
+
+          <EditLookControls
+            runId={clip.task_id || clip.clip_id}
+            isDemo={isDemo}
+            doc={displayDoc}
+            onApplyDoc={setLookDocOverride}
+            onSeekTo={(t) => previewRef.current?.seek(t)}
+          />
 
           <section className="rounded-xl border border-white/[0.08] bg-[#0E0F13]">
             <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">

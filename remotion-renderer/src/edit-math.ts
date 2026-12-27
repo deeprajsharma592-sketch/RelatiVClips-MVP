@@ -640,7 +640,7 @@ export function resolveCutaways(doc: EditDocumentInput, explicit?: BrollCutaway[
 
 export function isLayerBaked(
   doc: EditDocumentInput,
-  layer: keyof LayerVisibility | "broll",
+  layer: keyof LayerVisibility | "broll" | "graphics",
 ): boolean {
   const baked = doc.meta?.baked_layers;
   if (Array.isArray(baked)) {

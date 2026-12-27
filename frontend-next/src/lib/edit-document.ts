@@ -54,6 +54,60 @@ export interface BrollCutaway {
   muted?: boolean;
 }
 
+export interface EditGraphicReveal {
+  slot: string;
+  word_id?: string;
+  t: number;
+}
+
+export interface EditGraphicMotion {
+  in?: string;
+  in_ms?: number;
+  out?: string;
+  out_ms?: number;
+  stagger_ms?: number;
+  stagger_per?: string;
+  ease?: string;
+  gsap_ease?: string;
+  settle_s?: number;
+  [key: string]: unknown;
+}
+
+export interface EditGraphicRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface EditGraphicCue {
+  id: string;
+  spec_id: string;
+  kind?: "overlay" | "backdrop" | string;
+  intent?: string;
+  t0: number;
+  t1: number;
+  anchor?: string;
+  box: EditGraphicRect;
+  slots: Record<string, string>;
+  reveals?: EditGraphicReveal[];
+  motion?: EditGraphicMotion;
+  /** Optional treatment selection for explanatory primitives. */
+  treatment?: "quiet" | "expressive" | string;
+  /** Optional screenshot source/region/control for gfx_screen_magnifier. */
+  asset?: string;
+  region?: EditGraphicRect;
+  control?: EditGraphicRect;
+  magnifier?: {
+    asset?: string;
+    src?: string;
+    region?: EditGraphicRect;
+    control?: EditGraphicRect;
+  };
+  reason?: string;
+  source?: string;
+}
+
 export interface EditStyleOverrides {
   style?: PrimaryStyleId;
   zoom_every_sec?: number[];
@@ -61,6 +115,14 @@ export interface EditStyleOverrides {
   caption_anim?: string;
   grade?: EditGradeOverrides;
   broll_cutaways?: BrollCutaway[];
+  /** Catalog graphic cues produced by the word-anchored direction pass. */
+  graphics?: EditGraphicCue[];
+  story_beats?: Record<string, unknown>[];
+  graphics_source?: string;
+  look?: string;
+  density?: number;
+  reduced_motion?: boolean;
+  mute_decorative_sfx?: boolean;
   zoom?: {
     every_sec?: [number, number] | number[];
     punch_scale?: number;
