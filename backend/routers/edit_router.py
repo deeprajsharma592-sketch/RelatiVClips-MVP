@@ -581,6 +581,7 @@ class RunState:
     error: str = ""
     thread: threading.Thread | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    cancel_event: threading.Event = field(default_factory=threading.Event)
     brief: dict[str, Any] | None = None
     broll_assets: dict[str, str] = field(default_factory=dict)
 
@@ -645,11 +646,16 @@ def _execute(run: RunState) -> None:
             providers=providers,
             style=request.style,
             style_overrides=request.style_overrides,
+            cancel_token=run.cancel_event,
         )
         with run.lock:
             run.result = result
-            run.status = "done" if result.ok else "failed"
-            run.error = "; ".join(result.errors)
+            if run.cancel_event.is_set():
+                run.status = "cancelled"
+                run.error = "preview cancelled"
+            else:
+                run.status = "done" if result.ok else "failed"
+                run.error = "; ".join(result.errors)
     except Exception as error:  # defensive: the stage runner normally returns errors
         with run.lock:
             run.status = "failed"
@@ -1341,6 +1347,16 @@ async def start_run(
     thread = threading.Thread(target=_execute, args=(run,), name=run_id, daemon=True)
     run.thread = thread
     with _RUNS_LOCK:
+        for older in _RUNS.values():
+            if (
+                older.user_id == str(user.id)
+                and older.request.clip_id == request.clip_id
+                and older.status == "running"
+            ):
+                older.cancel_event.set()
+                with older.lock:
+                    older.status = "cancelled"
+                    older.error = "superseded by newer preview"
         _RUNS[run_id] = run
     thread.start()
     return {
@@ -1355,6 +1371,19 @@ async def start_run(
 @router.get("/runs/{run_id}")
 async def get_run(run_id: str, user: UserModel = Depends(get_current_user)):
     return _run_payload(_get_run(run_id, user_id=str(user.id)))
+
+
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run(run_id: str, user: UserModel = Depends(get_current_user)):
+    """Cancel an in-flight preview run without charging credits or publishing."""
+    run = _get_run(run_id, user_id=str(user.id))
+    run.cancel_event.set()
+    with run.lock:
+        if run.status == "running":
+            run.status = "cancelled"
+            run.error = "preview cancelled"
+        status = run.status
+    return {"success": True, "run_id": run_id, "status": status, "charges": 0}
 
 
 @router.get("/runs/{run_id}/document")

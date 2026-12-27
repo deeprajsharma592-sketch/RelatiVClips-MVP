@@ -743,6 +743,7 @@ def run_edit_stages(
     pipeline_version: str = PIPELINE_VERSION,
     emit: bool = True,
     raise_on_error: bool = False,
+    cancel_token: threading.Event | None = None,
 ) -> EditRunResult:
     cache = cache or edit_cache()
     bus = bus or event_bus()
@@ -779,6 +780,8 @@ def run_edit_stages(
         return result
 
     # ---------------------------------------------------------- clip_selected
+    if cancel_token is not None and cancel_token.is_set():
+        return fail("cancelled", "preview cancelled")
     started = time.perf_counter()
     try:
         if not Path(clip.source_path).is_file():
