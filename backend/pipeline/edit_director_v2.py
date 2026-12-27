@@ -347,6 +347,7 @@ def _build_d2_prompt(
     lines.append(
         "Return a JSON array of objects with beat_id, kind ('speaker'|'overlay'|'backdrop'), "
         "spec_id (or null), anchor ('top'|'bottom'), anchor_word_id, stat_value, stat_unit, text. "
+        "Keep overlay text to 1-5 words (the exact statistic for stat specs). "
         "Prefer plain 'speaker' over an unsupported or uncertain graphic."
     )
     return "\n".join(lines)
@@ -420,12 +421,19 @@ def decision_overlays(
         anchor = str(decision.get("anchor") or "bottom").strip().lower()
         if anchor not in {"top", "bottom"}:
             anchor = "bottom"
-        text = str(decision.get("text") or "").strip()
-        if not text and is_stat and decision.get("stat_value") is not None:
-            text = f"{decision.get('stat_value')}{decision.get('stat_unit') or ''}"
-        if not text:
-            text = " ".join(str(beat.get("text") or "").split()[:5])
-        text = text.upper()[:48]
+        if is_stat and decision.get("stat_value") is not None:
+            # A stat card is always the validated number/unit, never the model's
+            # full sentence.
+            text = f"{decision.get('stat_value')}{_normalize_unit(decision.get('stat_unit'))}"
+        else:
+            text = str(decision.get("text") or "").strip()
+            if not text:
+                text = str(beat.get("text") or "").strip()
+            words = text.split()
+            text = " ".join(words[:5])
+            if len(text) > 32:
+                text = text[:32].rstrip()
+        text = text.upper()
         if len(text) < 2:
             continue
 
