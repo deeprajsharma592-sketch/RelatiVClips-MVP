@@ -36,12 +36,12 @@ export interface ActiveProcessingTask {
   created_at?: string | null;
 }
 
-export async function getActiveProcessingTasks(): Promise<{
+export async function getActiveProcessingTasks(product: "edit" | "clips" = "clips"): Promise<{
   active: boolean;
   tasks: ActiveProcessingTask[];
 }> {
   try {
-    const res = await fetch(apiPath("/api/v1/process/active"), {
+    const res = await fetch(apiPath(product === "edit" ? "/api/v1/process/active?product=edit" : "/api/v1/process/active"), {
       credentials: "include",
       cache: "no-store",
     });
@@ -397,7 +397,7 @@ export async function submitLocalVideo(
     brief?: EditSubmissionBrief | null;
   }
 ): Promise<ProcessInitResponse> {
-  const res = await fetch(apiPath("/api/v1/process/local"), {
+  const res = await fetch(apiPath(options?.brief ? "/api/v1/edit/jobs" : "/api/v1/process/local"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

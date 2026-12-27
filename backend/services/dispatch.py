@@ -73,7 +73,7 @@ def _response(row):
 async def admit(session, user_id, *, kind, source, options, clip_count, submission_key=None,
                 task_id=None, source_key=None, duration_s=None):
     """A single transaction serializes each user's balance and each pool's capacity."""
-    if role() != "api" or kind not in ("youtube", "local") or (kind == "local" and not source_key):
+    if role() != "api" or kind not in ("youtube", "local", "edit") or (kind == "local" and not source_key):
         raise ValueError("Invalid dispatch configuration")
     if submission_key is not None and (not isinstance(submission_key, str) or not 1 <= len(submission_key) <= 128):
         raise HTTPException(422, "Invalid idempotency key")
@@ -96,7 +96,9 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
     plan = effective_plan_tier(user) if pool == "premium" else "free"
     # Only Azure has the Edit renderer and provider configuration. Keep the
     # account's real plan for duration, credits and concurrency checks.
-    if (settings.get("creative_options") or {}).get("brief"):
+    if kind == "edit":
+        if not (settings.get("creative_options") or {}).get("brief") or clip_count != 1:
+            raise HTTPException(422, "Edit requires one recording and a brief.")
         from .edit_access import is_edit_beta_user
         if not is_edit_beta_user(user.email, is_admin=bool(user.is_admin)):
             raise HTTPException(403, "Edit is invite-only.")
@@ -116,6 +118,8 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
     if os.getenv("PIPELINE_PAUSED", "0") == "1" or os.getenv(f"PIPELINE_{pool.upper()}_PAUSED", "0") == "1":
         raise HTTPException(503, "Processing is temporarily paused. Please retry later.", headers={"Retry-After": "60"})
     maximum = source_limit_seconds(plan, is_admin=user.is_admin or is_admin_email(user.email))
+    if kind == "edit":
+        settings["max_source_duration_s"] = maximum
     if maximum and duration_s and duration_s > maximum:
         raise HTTPException(413, f"This plan accepts videos up to {maximum // 60} minutes.")
     active = select(func.count()).select_from(TaskModel).where(TaskModel.status.in_(ACTIVE))
@@ -323,7 +327,7 @@ async def _settle(session, row, clips, error):
             raise ValueError("Missing durable clip")
         clip_models = [ClipModel(**{**item, "file_path": ""}) for item in clip_rows]
         session.add_all(clip_models)
-        edited = sum(clip.get("hyperframes_rendered") is True for clip in clips)
+        edited = sum(clip.get("hyperframes_rendered") is True or clip.get("remotion_rendered") is True for clip in clips)
     row.status = "complete" if clip_models else "failed"
     row.current_step = row.step_name = "Complete" if clip_models else "Failed"
     row.progress = 100 if clip_models else 0
@@ -493,7 +497,7 @@ async def consume_settings(claim, phase):
 
 
 def settings_phase(row):
-    if row.status not in ACTIVE or row.job_kind == "local" or (row.job_payload or {}).get("delivered"):
+    if row.status not in ACTIVE or row.job_kind in ("local", "edit") or (row.job_payload or {}).get("delivered"):
         return "locked"
     if row.status == "queued":
         return "queued"

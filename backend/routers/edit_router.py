@@ -140,6 +140,20 @@ async def edit_access(user: UserModel = Depends(get_current_user)):
     return payload
 
 
+class TakeRequest(BaseModel):
+    file_path: str
+    brief: dict
+    idempotency_key: str | None = None
+
+
+@router.post("/jobs")
+async def edit_recording(request: TakeRequest, user: UserModel = Depends(get_current_user),
+                         session: AsyncSession = Depends(get_session)):
+    from ..services.edit_jobs import submit_edit
+    _require_edit_beta(user)
+    return await submit_edit(request.model_dump(exclude_none=True), user, session)
+
+
 @router.get("/briefs")
 async def get_briefs(
     user: UserModel = Depends(get_current_user),

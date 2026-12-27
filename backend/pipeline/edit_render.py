@@ -300,6 +300,10 @@ def _resolve_sfx_paths(document: Mapping[str, Any]) -> dict[str, str]:
                         path = candidate
         elif cue_id in registry:
             path = registry[cue_id]
+        if path is None and cue_id in {"hit", "whoosh"}:
+            bundled = Path(__file__).with_name(f"edit-{cue_id}.m4a")
+            if bundled.is_file():
+                path = bundled
         if path is not None:
             resolved[cue_id] = str(path)
     return resolved

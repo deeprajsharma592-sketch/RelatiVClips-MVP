@@ -949,12 +949,19 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
                 from .production_director import direct_production_edit
 
                 print(f"[Renderer] LLM2_Creative_Director authoring {clip_id}")
-                document, receipt = direct_production_edit(
-                    document, clip_context=clip_context, transcript=transcript,
-                )
-                clip["creative_director"] = receipt
-                clip["director_skills"] = receipt["skills"]
-                print(f"[Renderer] LLM2_Creative_Director ready: {receipt['steps']} turns, skills={receipt['skills']}")
+                try:
+                    document, receipt = direct_production_edit(
+                        document, clip_context=clip_context, transcript=transcript,
+                    )
+                except Exception as error:
+                    if not clip_context.get("brief"):
+                        raise
+                    # The timed captions and preset motion remain valid on a provider failure.
+                    log.warning("Edit director unavailable (%s), using timed preset", type(error).__name__)
+                    clip["director_skills"] = list(res.director_skills or [])
+                else:
+                    clip["creative_director"] = receipt
+                    clip["director_skills"] = receipt["skills"]
             else:
                 clip["director_skills"] = list(res.director_skills or [])
             if preframed:
@@ -1579,7 +1586,7 @@ def render_clip(
                         "framing_qa": framing_result,
                         "layout_decision": framing_result.get("layout_decision") or {},
                     }
-                clip["framed_has_subtitles"] = bool(not hyperframes_enabled and subtitle_path)
+                clip["framed_has_subtitles"] = bool(not motion_render_enabled and subtitle_path)
                 for key in ("subject_track", "caption_layout"):
                     if framing_result.get(key):
                         clip[key] = framing_result[key]

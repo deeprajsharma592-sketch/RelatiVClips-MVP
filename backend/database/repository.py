@@ -122,12 +122,13 @@ class TaskRepository:
         """Return recent tasks and eagerly loaded clips for a user's Clip Vault."""
         # Limit folders, not batches, so a recent append includes its older parent.
         folder = func.coalesce(TaskModel.folder_task_id, TaskModel.task_id)
-        recent = (select(folder).where(TaskModel.user_id == user_id)
+        is_clip = TaskModel.job_kind.is_distinct_from("edit")
+        recent = (select(folder).where(TaskModel.user_id == user_id, is_clip)
                   .group_by(folder).order_by(func.max(TaskModel.created_at).desc()).limit(limit))
         result = await session.execute(
             select(TaskModel)
             .options(selectinload(TaskModel.clips))
-            .where(TaskModel.user_id == user_id, folder.in_(recent))
+            .where(TaskModel.user_id == user_id, is_clip, folder.in_(recent))
             .order_by(TaskModel.created_at.desc())
         )
         return list(result.scalars().all())

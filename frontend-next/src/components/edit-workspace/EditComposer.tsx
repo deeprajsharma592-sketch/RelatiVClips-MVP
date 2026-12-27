@@ -488,7 +488,7 @@ export default function EditComposer({
               void onSubmit();
             }
           }}
-          placeholder="Drop a clip and say what you want..."
+          placeholder="Describe the pacing, graphics, or music you want…"
           aria-label="Describe how you want your video edited"
           className={styles.composerTextarea}
         />

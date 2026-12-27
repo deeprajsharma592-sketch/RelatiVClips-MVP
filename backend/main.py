@@ -845,6 +845,8 @@ async def get_active_processing_tasks(request: Request):
             select(TaskModel)
             .where(
                 TaskModel.user_id == user.id,
+                (TaskModel.job_kind == "edit" if request.query_params.get("product") == "edit"
+                 else TaskModel.job_kind.is_distinct_from("edit")),
                 TaskModel.status.in_(["queued", "processing"]),
             )
             .order_by(TaskModel.created_at.asc())

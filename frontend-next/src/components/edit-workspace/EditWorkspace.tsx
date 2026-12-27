@@ -130,7 +130,7 @@ interface ActiveEditJob {
   error?: string | null;
 }
 
-const ACTIVE_TASK_KEY_PREFIX = "relativ:edit-active-task:";
+const ACTIVE_TASK_KEY_PREFIX = "relativ:edit-take-v1:";
 
 function saveEditorHandoff(
   clipId: string,
@@ -267,7 +267,7 @@ export default function EditWorkspace() {
       })
       .catch(() => {});
 
-    getActiveProcessingTasks()
+    getActiveProcessingTasks("edit")
       .then((res) => {
         if (!active || !res.active || !res.tasks.length) return;
         const first = res.tasks[0];
@@ -277,7 +277,7 @@ export default function EditWorkspace() {
             label: first.source_name || "Active video job",
             status: (first.status as TaskStatus) || "processing",
             progress: typeof first.progress === "number" ? first.progress : 15,
-            step: "Processing in studio…",
+            step: "Editing your recording…",
             clips: [],
           },
         );
@@ -326,7 +326,7 @@ export default function EditWorkspace() {
             prev && prev.taskId === activeJob.taskId
               ? {
                   ...prev,
-                  label: status.source_name || prev.label,
+                  label: prev.label,
                   status: status.status,
                   progress: typeof status.progress === "number" ? status.progress : prev.progress,
                   step: status.current_step || status.step_name || prev.step,
@@ -654,7 +654,7 @@ export default function EditWorkspace() {
         ...(brollBrief.length > 0 ? { broll: brollBrief } : {}),
       };
 
-      const selectedProject = projects.find((project) => project.id === selectedProjectId);
+
 
       if (source?.kind === "file" && source.file) {
         const uploaded = await uploadVideoFile(source.file, (pct) => setUploadProgress(pct));
@@ -685,8 +685,7 @@ export default function EditWorkspace() {
       if (source?.kind === "youtube" && source.url) {
         const init = await submitYouTubeUrl(source.url, {
           enableEditing: true,
-          clipCount: 1,
-          folderTaskId: selectedProject?.taskId,
+
           brief: briefPayload,
         });
         updateLocalBrief(saved.id, { status: "queued" });
@@ -1361,7 +1360,7 @@ export default function EditWorkspace() {
                 <div className={styles.greetingBlock}>
                   <h1 className={styles.greetingTitle}>{greeting}</h1>
                   <p className={styles.greetingSub}>
-                    Drop a clip and say what you want. Lazy is fine.
+                    Add a recording. We’ll trim pauses and retakes into one finished reel.
                   </p>
                 </div>
 
@@ -1440,7 +1439,7 @@ export default function EditWorkspace() {
                     )}
 
                     {activeJob.clips.length > 0 && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                      <div className="grid grid-cols-1 gap-3 pt-1">
                         {activeJob.clips.map((clip) => (
                           <ActiveJobClipCard
                             key={clip.clip_id}
@@ -1669,7 +1668,7 @@ export default function EditWorkspace() {
 
                   {recentRows.briefRows.length === 0 && recentRows.videoRows.length === 0 && (
                     <div className="rounded-xl border border-white/10 bg-[#141717] px-4 py-6 text-center text-sm text-[#6c7672]">
-                      Drop a clip or speak an edit direction above — your saved briefs and live posts appear here.
+                      Add a recording or speak an edit direction above — your saved briefs and live posts appear here.
                     </div>
                   )}
                 </section>

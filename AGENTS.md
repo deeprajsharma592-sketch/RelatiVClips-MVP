@@ -462,4 +462,6 @@ docs/LOQ-SESSION-SAFETY.md for worker and keeper checks.
 
 Edit composer dictation uses browser speech recognition. Keep provisional words editable on stop and preserve typed direction across successive results.
 
-Invited Edit submissions carry a sanitized brief through the shared submission routes. Reserve one output and use the Azure premium workers for Edit while preserving account limits and credits. Local Edit uploads bypass highlight selection. Keep unbriefed Clips on their existing worker pools and FFmpeg/HyperFrames paths.
+Edit is a separate product. Use POST /api/v1/edit/jobs for uploads. Existing briefed source routes are compatibility adapters to job_kind=edit. Run backend/pipeline/take_edit.py on Azure premium workers for one complete recording, with actual account limits and credits. Never send Edit through highlight selection. Keep Edit out of Clip Vault and filter active tasks by product. Deploy workers before enabling the API.
+
+Azure Edit uses REMOTION_CONCURRENCY=1. A plain FFmpeg fallback is not a completed Edit.

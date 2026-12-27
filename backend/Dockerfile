@@ -145,7 +145,7 @@ ENV EDIT_HYPERFRAMES_CLI=/app/hyperframes/node_modules/.bin/hyperframes \
     REMOTION_RENDERER_DIR=/app/remotion-renderer \
     REMOTION_BUNDLE_DIR=/app/remotion-renderer/.bundle \
     REMOTION_BROWSER_PATH=/usr/bin/chromium \
-    REMOTION_CONCURRENCY=2 \
+    REMOTION_CONCURRENCY=1 \
     REMOTION_CRF=18 \
     REMOTION_RENDER_TIMEOUT=1800
 

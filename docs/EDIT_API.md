@@ -300,6 +300,10 @@ correction evidence stays in the ledger.
 
 Edit dictation uses browser speech recognition with microphone permission. Stop keeps the latest partial phrase for review. No audio is uploaded to the RelatiV API. Browser speech services may process audio remotely.
 
-### Briefed processing
+### Recording edits
 
-Both processing routes validate the beta identity before reserving one output. The API resolves B-roll from owner-scoped IDs. Azure premium workers run briefed jobs for invited accounts with their existing plan limits. Local Edit uses the entire selected take. YouTube Edit still selects one highlight before applying direction. Edit Go uses EDIT_GO_MODEL and the selected effort budget. Unbriefed automatic Clips bypass Remotion. Roll workers before the API because old workers cannot accept local creative_options.
+POST /api/v1/edit/jobs accepts an owner-uploaded file_path and brief. The existing YouTube submission endpoint routes requests carrying a brief directly to Edit intake. The API checks beta access and resolves B-roll by owner. Each edit reserves one output with editing enabled. Both sources use job_kind=edit on Azure premium workers. Shared worker infrastructure handles leases, credits and storage. Deploy the worker before the API and then release the UI. Filter /process/active with product=edit. Edit outputs stay out of Clip Vault.
+
+The worker transcribes the recording with word timestamps. Edit Go uses EDIT_GO_MODEL (deepseek-v4.1-flash-1214) to suggest word ranges to remove in groups of up to 3,000 words. Invalid or excessive deletions are rejected. Simple repeated phrases and introductory mic checks have deterministic cleanup. Gaps of 850 ms or longer are shortened to roughly 300 ms. The worker retimes captions, mixes an original instrumental bed and hands one chronological video to framing and Remotion. Use “no music” or “keep pauses” to opt out of music or dialogue cleanup respectively. Missing model responses leave the deterministic cut and preset effects available. The timed effects include bundled original hit and whoosh sounds. Test with backend/tests/test_take_edit.py.
+
+Use REMOTION_CONCURRENCY=1 on the Azure workers. A failed motion render fails the Edit job so an incomplete video is not published.

@@ -73,6 +73,16 @@ def failure(exc):
 
 async def _orchestrate(claim, progress, on_clip):
     execution_id = str(uuid.uuid4())
+    if claim.kind == "edit":
+        from .pipeline.take_edit import run_edit
+        key = claim.payload.get("source_key")
+        source = (await asyncio.to_thread(worker_media.hydrate_source, claim.task_id, key)
+                  if key else claim.source)
+        try:
+            return [await asyncio.to_thread(run_edit, execution_id, source, claim.payload["options"], progress)]
+        finally:
+            if key:
+                Path(source).unlink(missing_ok=True)
     if claim.kind == "youtube":
         from .routers.youtube_router import run_youtube_orchestrator
         options = dict(claim.payload["options"])
@@ -102,6 +112,7 @@ async def _stage(claim, clips):
     with pipeline_metrics.timed("storage"):
         rows = await asyncio.to_thread(worker_media.stage_clips, claim.task_id, claim.token, clips)
     for row, clip in zip(rows, clips, strict=True):
+        row["remotion_rendered"] = clip.get("remotion_rendered") is True
         row["hyperframes_rendered"] = clip.get("hyperframes_rendered") is True
     return rows
 
@@ -228,7 +239,10 @@ async def supervise(claim, directory):
                 step_file = directory / "step"
                 step = int(step_file.read_text() or 0) if step_file.exists() else 0
                 label = ("Recovering transcription" if any(directory.glob("recover-transcription-*"))
-                         else STAGES[step])
+                         else {1: "Loading recording", 3: "Transcribing full recording",
+                               5: "Editing pauses and retakes", 7: "Rendering finished video",
+                               9: "Saving video"}.get(step, "Preparing Edit")
+                         if claim.kind == "edit" else STAGES[step])
                 owned = await asyncio.wait_for(dispatch.heartbeat(
                     claim, step=step, progress=step * 10, label=label), timeout=30)
                 if not owned:
@@ -266,7 +280,7 @@ async def execute(claim):
     status = await dispatch.finish(claim, **outcome)
     log.info("task=%s timings=%s", claim.task_id, timings)
     log.info("task=%s status=%s", claim.task_id, status)
-    if claim.kind == "local" and status in {"complete", "failed"}:
+    if claim.kind in ("local", "edit") and claim.payload.get("source_key") and status in {"complete", "failed"}:
         try:
             await asyncio.to_thread(worker_media.delete_source, claim.task_id, claim.payload["source_key"])
         except Exception:

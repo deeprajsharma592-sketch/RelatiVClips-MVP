@@ -100,7 +100,7 @@ def create_progress_callback(task_id: str):
     return callback
 
 
-async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None, source_window=None, caption_language=None, creative_options=None):
+async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip=None, source_window=None, caption_language=None):
     """New 9-stage pipeline path (PIPELINE_VERSION=2) for local uploads.
 
     The orchestrator handles URL analysis (stage 1 detects local file),
@@ -127,7 +127,6 @@ async def run_local_orchestrator(task_id: str, file_path: str, callback, on_clip
             audio_path=file_path,
             source_window=source_window,
             caption_language=caption_language,
-            creative_options=creative_options,
             progress=_bridge,
             task_id=task_id,
             on_clip=on_clip,
@@ -142,7 +141,6 @@ async def run_local_pipeline(
     user_id: str | None = None,
     source_window=None,
     caption_language=None,
-    creative_options=None,
 ):
     callback = create_progress_callback(task_id)
 
@@ -153,9 +151,9 @@ async def run_local_pipeline(
         async with async_session() as credit_session:
             await settle_job(credit_session, reservation, output_clips=output_clips, failed=failed)
 
-    if PIPELINE_VERSION == 2 or source_window or caption_language or creative_options:
+    if PIPELINE_VERSION == 2 or source_window or caption_language:
         try:
-            result = await run_local_orchestrator(task_id, file_path, callback, source_window=source_window, caption_language=caption_language, creative_options=creative_options)
+            result = await run_local_orchestrator(task_id, file_path, callback, source_window=source_window, caption_language=caption_language)
             clips = result.get("clips", [])
             task_store.update_task(
                 task_id,
@@ -415,6 +413,9 @@ async def process_local_video(
     user: UserModel = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    if request.brief is not None:
+        from ..services.edit_jobs import submit_edit
+        return await submit_edit(request.model_dump(exclude_none=True), user, session)
     if not request.file_path or not Path(request.file_path).exists():
         raise HTTPException(status_code=400, detail="Invalid file path")
 
@@ -449,9 +450,6 @@ async def process_local_video(
     )
     if limit_s and duration_s > limit_s:
         raise HTTPException(413, f"This plan accepts source videos up to {limit_s // 60} minutes.")
-    from ..services.edit_access import submission_options
-    creative = submission_options(user, request.brief)
-    count = 1 if creative else 2
     from ..services.dispatch import admit, role
     if role() == "api":
         from ..services.worker_media import stage_source
@@ -466,10 +464,9 @@ async def process_local_video(
         try:
             response = await admit(
                 session, user_id, kind="local", source=f"Local: {resolved_path.name}",
-                options={**({"creative_options": creative} if creative else {}),
-                         **({"source_window": window} if window else {}),
+                options={**({"source_window": window} if window else {}),
                          **({"caption_language": request.caption_language} if request.caption_language else {})},
-                clip_count=count, task_id=task_id, source_key=key, duration_s=duration_s,
+                clip_count=2, task_id=task_id, source_key=key, duration_s=duration_s,
                 submission_key=request.idempotency_key,
             )
         except HTTPException:
@@ -493,12 +490,12 @@ async def process_local_video(
     )
 
     from ..utils.time_estimate import estimate_initial_task_seconds
-    initial_estimate_s = estimate_initial_task_seconds(count, video_duration_s=duration_s, is_local=True)
+    initial_estimate_s = estimate_initial_task_seconds(2, video_duration_s=duration_s, is_local=True)
     task = task_store.create_task(f"Local: {Path(request.file_path).name}", user_id=user.id, persist=False)
     task_store.update_task(
         task["task_id"],
         persist=False,
-        clips_requested=count,
+        clips_requested=2,
         enable_editing=True,
         source_duration_s=float(duration_s or 0),
         base_estimate_seconds=initial_estimate_s,
@@ -511,7 +508,7 @@ async def process_local_video(
         session,
         task=task,
         user_id=user.id,
-        clips_requested=count,
+        clips_requested=2,
         is_remake=False,
         enable_editing=True,
         conflict_detail=conflict_detail,
@@ -522,7 +519,7 @@ async def process_local_video(
     await fcfs_queue.enqueue(
         task["task_id"],
         task["created_at"],
-        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id, window, request.caption_language, creative),
+        lambda: run_local_pipeline(task["task_id"], str(resolved_path), reservation, user.id, window, request.caption_language),
     )
 
     return ProcessResponse(
