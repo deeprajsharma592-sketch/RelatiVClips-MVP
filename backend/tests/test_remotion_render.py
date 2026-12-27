@@ -37,7 +37,7 @@ def _clean_engine_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def _user(user_id: str = "user_1", email: str = "owner@example.com") -> UserModel:
+def _user(user_id: str = "user_1", email: str = "deeprajsharma592@gmail.com") -> UserModel:
     return UserModel(
         id=user_id,
         auth_user_id=user_id,
@@ -492,7 +492,7 @@ def test_clip_document_exposes_clean_source_and_owner_only(
     assert media.status_code == 200
     assert media.content == b"clean-source"
 
-    other = _user("other-2", email="other@example.com")
+    other = _user("other-2", email="siddharthc0505c@gmail.com")
     other_client = _edit_app(other)
     assert other_client.get("/api/v1/edit/clip_owned").status_code == 404
     assert other_client.get("/api/v1/edit/clip_owned/source").status_code == 404
@@ -512,7 +512,7 @@ def test_broll_preview_is_owner_checked(
     assert preview.headers["content-type"].startswith("video/")
     assert preview.content.startswith(b"\x00\x00\x00\x18ftyp")
 
-    stranger = _edit_app(_user("other-2", email="other@example.com"))
+    stranger = _edit_app(_user("other-2", email="siddharthc0505c@gmail.com"))
     assert stranger.get(f"/api/v1/edit/broll/{ASSET_TOKEN}").status_code == 404
     assert owner_client.get("/api/v1/edit/broll/not-a-token").status_code == 404
 
@@ -561,7 +561,7 @@ def test_render_status_is_json_and_download_is_owner_checked_mp4(
     assert download.headers["content-type"] == "video/mp4"
     assert download.content == b"mp4-bytes"
 
-    stranger = _edit_app(_user("other-2", email="other@example.com"))
+    stranger = _edit_app(_user("other-2", email="siddharthc0505c@gmail.com"))
     assert stranger.get("/api/v1/edit/renders/job_1").status_code == 403
     assert stranger.get("/api/v1/edit/renders/job_1/download").status_code == 403
 
@@ -674,7 +674,7 @@ def test_generated_clip_from_task_store_supports_preview_source_broll_and_requir
         assert src_res.content == b"framed-clean-video"
 
         # Foreign user is forbidden
-        stranger_client = _edit_app(_user("other-2", email="other@example.com"))
+        stranger_client = _edit_app(_user("other-2", email="siddharthc0505c@gmail.com"))
         assert stranger_client.get("/api/v1/edit/clip_gen_1").status_code == 403
         assert stranger_client.get("/api/v1/edit/clip_gen_1/source").status_code == 403
 

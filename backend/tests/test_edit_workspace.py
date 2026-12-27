@@ -463,6 +463,21 @@ def test_edit_access_endpoint_gate_and_no_secret_leak(monkeypatch: pytest.Monkey
     assert "super-secret-pro-api-key" not in resp.text
     assert all("api_key" not in model for model in data["models"])
 
+    # Every Edit route except /access rejects a signed-in non-tester: the gate
+    # is enforced server-side, not just by hiding the workspace UI.
+    assert non_tester_client.get("/api/v1/edit/cache/stats").status_code == 403
+    assert non_tester_client.get("/api/v1/edit/runs/edit_x").status_code == 403
+    assert non_tester_client.get("/api/v1/edit/clip_x").status_code == 403
+    assert non_tester_client.get("/api/v1/edit/sfx/chime.wav").status_code == 403
+    assert non_tester_client.post(
+        "/api/v1/edit/runs",
+        json={"clip_id": "c1", "source_path": "/tmp/x.mp4", "start": 0, "end": 4},
+    ).status_code == 403
+    assert non_tester_client.post(
+        "/api/v1/edit/clip_x/render",
+        json={"edit": {"clip_id": "clip_x"}},
+    ).status_code == 403
+
 
 def test_edit_briefs_endpoints_gate_validation_and_persistence(
     monkeypatch: pytest.MonkeyPatch, tmp_path

@@ -99,6 +99,23 @@ RUN apt-get update && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - 
     && node --version && npm --version \
     && rm -rf /var/lib/apt/lists/*
 
+# Node toolchains (HyperFrames CLI + Remotion renderer) are built before the
+# Python source copy so app-only changes reuse these expensive layers.
+COPY --chown=relativ:relativ hyperframes/package.json hyperframes/package-lock.json ./hyperframes/
+RUN npm ci --prefix /app/hyperframes \
+    && npm install -g hyperframes@0.9.104 \
+    && chown -R relativ:relativ /app/hyperframes
+
+# Remotion renderer: the Remotion equivalent of the HyperFrames edit document.
+# Dependencies and the prebundled Remotion project are built into the image so
+# an approved render never reaches the network or a missing module.
+COPY --chown=relativ:relativ remotion-renderer/package.json remotion-renderer/package-lock.json ./remotion-renderer/
+RUN npm ci --prefix /app/remotion-renderer \
+    && chown -R relativ:relativ /app/remotion-renderer
+COPY --chown=relativ:relativ remotion-renderer/ ./remotion-renderer/
+RUN npm run build --prefix /app/remotion-renderer \
+    && chown -R relativ:relativ /app/remotion-renderer
+
 # Copy application code into /app/backend/ so `from .X import Y` in
 # main.py resolves as `backend.X` (loaded as the `backend.main` module).
 # Also copy repo-root composer/, blocks/, and engine_config.py required by
@@ -122,21 +139,6 @@ COPY --chown=relativ:relativ editor/ ./editor/
 COPY --chown=relativ:relativ templates/ ./templates/
 COPY --chown=relativ:relativ assets/ ./assets/
 COPY --chown=relativ:relativ engine_config.py ./engine_config.py
-COPY --chown=relativ:relativ hyperframes/package.json hyperframes/package-lock.json ./hyperframes/
-RUN npm ci --prefix /app/hyperframes \
-    && npm install -g hyperframes@0.9.104 \
-    && chown -R relativ:relativ /app/hyperframes
-
-# Remotion renderer: the Remotion equivalent of the HyperFrames edit document.
-# Dependencies and the prebundled Remotion project are built into the image so
-# an approved render never reaches the network or a missing module.
-COPY --chown=relativ:relativ remotion-renderer/package.json remotion-renderer/package-lock.json ./remotion-renderer/
-RUN npm ci --prefix /app/remotion-renderer \
-    && chown -R relativ:relativ /app/remotion-renderer
-COPY --chown=relativ:relativ remotion-renderer/ ./remotion-renderer/
-RUN npm run build --prefix /app/remotion-renderer \
-    && chown -R relativ:relativ /app/remotion-renderer
-
 # Use the pinned local HyperFrames CLI and system Chromium directly (avoids npx network fetches).
 ENV EDIT_HYPERFRAMES_CLI=/app/hyperframes/node_modules/.bin/hyperframes \
     HYPERFRAMES_BROWSER_PATH=/usr/bin/chromium \

@@ -1123,6 +1123,7 @@ async def start_run(
     request: AnalyzeRequest,
     user: UserModel = Depends(get_current_user),
 ):
+    _require_edit_beta(user)
     from ..pipeline.library_media import resolve_brief_assets
 
     source = _validated_source(request.source_path)
@@ -1154,11 +1155,13 @@ async def start_run(
 
 @router.get("/runs/{run_id}")
 async def get_run(run_id: str, user: UserModel = Depends(get_current_user)):
+    _require_edit_beta(user)
     return _run_payload(_get_run(run_id, user_id=str(user.id)))
 
 
 @router.get("/runs/{run_id}/document")
 async def get_document(run_id: str, user: UserModel = Depends(get_current_user)):
+    _require_edit_beta(user)
     run = _get_run(run_id, user_id=str(user.id))
     with run.lock:
         if run.result is None or not run.result.ok or run.result.document is None:
@@ -1172,6 +1175,7 @@ async def approve_render(
     request: ApproveRequest,
     user: UserModel = Depends(get_current_user),
 ):
+    _require_edit_beta(user)
     run = _get_run(run_id, user_id=str(user.id))
     with run.lock:
         result = run.result
@@ -1217,6 +1221,7 @@ async def approve_render(
 
 @router.get("/renders/{job_id}")
 async def get_render(job_id: str, user: UserModel = Depends(get_current_user)):
+    _require_edit_beta(user)
     job = _job_for_user(job_id, user)
     payload = _public_render_job(job.as_dict())
     payload["download_url"] = f"/api/v1/edit/renders/{job.job_id}"
@@ -1228,6 +1233,7 @@ async def get_render(job_id: str, user: UserModel = Depends(get_current_user)):
 @router.get("/renders/{job_id}/download")
 async def download_render(job_id: str, user: UserModel = Depends(get_current_user)):
     """Serve the finished MP4 to its owner only, once the queue reports done."""
+    _require_edit_beta(user)
     job = _job_for_user(job_id, user)
     if job.status != "done":
         raise HTTPException(status_code=409, detail=f"render is not ready (status={job.status})")
@@ -1245,6 +1251,7 @@ async def download_render(job_id: str, user: UserModel = Depends(get_current_use
 
 @router.get("/cache/stats")
 async def cache_stats(user: UserModel = Depends(get_current_user)):
+    _require_edit_beta(user)
     return {
         **edit_cache().stats(),
         "render_queue": final_render_queue().stats(),
@@ -1257,6 +1264,7 @@ async def get_matte_asset(
     filename: str,
     user: UserModel = Depends(get_current_user),
 ):
+    _require_edit_beta(user)
     if len(content_hash) != 64 or not all(ch in "0123456789abcdef" for ch in content_hash.lower()):
         raise HTTPException(status_code=404, detail="matte asset not found")
     if Path(filename).name != filename or re.fullmatch(r"cutout_\d+_proxy\.webm", filename) is None:
@@ -1274,6 +1282,7 @@ async def get_broll_asset(
     user: UserModel = Depends(get_current_user),
 ):
     """Preview a staged b-roll asset the signed-in owner uploaded."""
+    _require_edit_beta(user)
     from ..pipeline.library_media import asset_path
 
     path = asset_path(user.id, asset_id)
@@ -1292,6 +1301,7 @@ async def get_broll_asset(
 @router.get("/sfx/{sfx_id}")
 async def get_sfx_asset(sfx_id: str, user: UserModel = Depends(get_current_user)):
     """Serve a manifest-resolved sound cue for browser Remotion preview playback."""
+    _require_edit_beta(user)
     if ".." in sfx_id or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", sfx_id):
         raise HTTPException(status_code=404, detail="sfx asset not found")
     resolved = _resolve_sfx_paths({"sfx": [{"id": sfx_id}]})
@@ -1309,6 +1319,7 @@ async def get_sfx_asset(sfx_id: str, user: UserModel = Depends(get_current_user)
 @router.get("/{clip_id}")
 async def get_clip_edit(clip_id: str, user: UserModel = Depends(get_current_user)):
     """Clip-level edit document lookup for in-memory runs and persisted generated clips."""
+    _require_edit_beta(user)
     run = _find_latest_run_for_clip(clip_id, user_id=str(user.id))
     if run is not None:
         with run.lock:
@@ -1348,6 +1359,7 @@ async def get_clip_source(
     user: UserModel = Depends(get_current_user),
 ):
     """Serve the clean (unrendered) source window file for an owned clip."""
+    _require_edit_beta(user)
     source: Path | None = None
     run = _find_latest_run_for_clip(clip_id, user_id=str(user.id))
     if run is not None:
@@ -1379,6 +1391,7 @@ async def render_clip_edit(
     user: UserModel = Depends(get_current_user),
 ):
     """Backward-compatible clip-level render endpoint for ``edit-api.ts``."""
+    _require_edit_beta(user)
     document, source_path, remote_url, start, end, task_id, has_brief, broll_assets = (
         await _resolve_clip_render_inputs(clip_id, request, user=user)
     )
