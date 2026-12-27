@@ -631,6 +631,7 @@ def run_new_pipeline(
     on_clip=None,
     source_window=None,
     caption_language=None,
+    creative_options=None,
 ) -> Dict:
     """Run the 9-stage pipeline. Returns a result dict.
 
@@ -719,7 +720,16 @@ def run_new_pipeline(
     # the hook detector will run a transcript-only scoring pass.
     hook_candidates: List[Dict] = []
     effective_transcript = precomputed_transcript
-    if 3 in run_set:
+    editing_take = bool((creative_options or {}).get("brief"))
+    if 3 in run_set and editing_take:
+        start, end = source_window or (0, video_duration_s or video_meta.get("duration_s"))
+        if not end or end <= start:
+            raise ValueError("Missing duration for Edit upload")
+        hook_candidates = [{"start": start, "end": end, "duration": end - start,
+                            "creative_options": creative_options, "enable_editing": True}]
+        result["hooks"] = hook_candidates
+        result["stages_run"].append(3)
+    elif 3 in run_set:
         if peaks is None and not effective_transcript:
             log.warning("Stage 3 needs peaks or precomputed_transcript; skipping")
         else:
@@ -797,12 +807,12 @@ def run_new_pipeline(
     # Stage 6: Taste/Niche select (LLM or fallback)
     final_clips: List[Dict] = []
     if 6 in run_set and hook_candidates:
-        final_clips = _run_stage_6_taste_select(
+        final_clips = hook_candidates if editing_take else _run_stage_6_taste_select(
             hook_candidates, result.get("transcript"),
             creator_id, video_meta, progress, llm_callable=llm_callable,
             audio_features=peaks,  # NEW 2026-06-15: pass stage 2 peaks
         )
-        if source_window:
+        if source_window and not editing_take:
             from .source_window import local_candidates
             final_clips = local_candidates(final_clips, source_window)
             for clip in final_clips:

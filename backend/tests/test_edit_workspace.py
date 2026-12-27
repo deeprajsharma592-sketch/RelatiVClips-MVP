@@ -792,3 +792,32 @@ def test_go_profile_sends_reasoning_effort_without_overriding_model(monkeypatch:
     )
     assert payload["model"] == "deepseek-v4.1-flash-1214"
     assert payload["reasoning_effort"] == "none"
+
+
+def test_shared_admission_checks_invitation_and_resolves_tier(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setenv("EDIT_BETA_GATE", "1")
+    monkeypatch.setenv("EDIT_BETA_EMAILS", "tester@example.com")
+    user = UserModel(id="owner", email="other@example.com", is_admin=False)
+    assert edit_access.submission_options(user, None) == {}
+    with pytest.raises(HTTPException) as error:
+        edit_access.submission_options(user, {"prompt": "zoom"})
+    assert error.value.status_code == 403
+    user.email = "tester@example.com"
+    options = edit_access.submission_options(user, {"prompt": " zoom ", "tier": "pro", "path": "/private"})
+    assert options == {"brief": {"prompt": "zoom", "tier": "go"}}
+
+
+@pytest.mark.parametrize("duration", [8, 125])
+def test_edit_upload_keeps_one_complete_take(monkeypatch, tmp_path, duration):
+    from backend.pipeline import orchestrator as pipeline
+    monkeypatch.setattr(pipeline.rag_store, "init_rag_store", lambda: None)
+    monkeypatch.setattr(pipeline, "_run_stage_8_render", lambda clips, *args: clips)
+    monkeypatch.setattr(pipeline, "_prepare_render_languages", lambda clips, *args: clips)
+    source = tmp_path / "take.mp4"
+    source.touch()
+    opts = {"brief": {"prompt": "zoom", "tier": "go"}}
+    result = pipeline.run_new_pipeline(str(source), video_duration_s=duration,
+                                      creative_options=opts, stages=[3, 6, 8])
+    clip, = result["clips"]
+    assert (clip["start"], clip["end"], clip["creative_options"]) == (0, duration, opts)

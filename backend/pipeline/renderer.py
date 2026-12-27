@@ -1463,7 +1463,7 @@ def render_clip(
     )
     clip_brief = _build_clip_context(clip).get("brief")
     editing_enabled = clip.get("enable_editing", True) is not False
-    remotion_route = editing_enabled and not used_still_audio and allow_remotion(bool(clip_brief))
+    remotion_route = editing_enabled and not used_still_audio and bool(clip_brief) and allow_remotion(True)
     env_hyperframes_enabled = (
         edit_render_engine() == "hyperframes"
         and bool(clip.get("enable_hyperframes", True))
@@ -1479,7 +1479,7 @@ def render_clip(
     clip["hyperframes_rendered"] = False
     clip["remotion_rendered"] = False
     clip["hyperframes_project_dir"] = None
-    clip["render_engine"] = "remotion" if remotion_route else edit_render_engine()
+    clip["render_engine"] = "remotion" if remotion_route else ("hyperframes" if hyperframes_enabled else "ffmpeg")
     clip["render_path"] = "ffmpeg_still_audio" if used_still_audio else "ffmpeg_legacy"
     clip["fallback_reason"] = None
     if not editing_enabled:

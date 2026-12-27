@@ -81,13 +81,13 @@ class EditModelProfile:
             "available": self.available,
         }
 
-    def gateway(self) -> DirectorModelGateway:
+    def gateway(self, effort: str = "medium") -> DirectorModelGateway:
         config = DirectorModelConfig(
             provider=self.provider,
             model=self.model,
             api_key=self.api_key or None,
             base_url=self.base_url or None,
-            max_tokens=self.max_tokens,
+            max_tokens=self.tokens_for(effort),
             temperature=self.temperature,
             timeout=self.timeout,
             send_temperature=self.send_temperature,

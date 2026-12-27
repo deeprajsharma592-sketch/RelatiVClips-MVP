@@ -1943,6 +1943,8 @@ def _run_moment_pipeline(
             for key in ("aspect_ratio", "enable_motion_graphics", "enable_auto_sfx"):
                 if key in updates:
                     clip["creative_options"][key] = updates[key]
+            if creative_options and creative_options.get("brief"):
+                clip["creative_options"] = {**(clip.get("creative_options") or {}), **creative_options}
             render_clip = {**clip, **story_metadata(clip)}
             render_clip["caption_font"] = batch_options.get("caption_font", caption_font)
             render_clip["style"] = batch_options.get("caption_style", caption_style) or {
@@ -2777,6 +2779,8 @@ async def process_youtube_url(
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="Finishing durations must be numeric") from None
     creative_options = {"niche": str(request.get("niche") or "general")[:80]}
+    from ..services.edit_access import submission_options
+    creative_options.update(submission_options(user, request.get("brief")))
     if not isinstance(request.get("copyright_check", False), bool):
         raise HTTPException(422, "copyright_check must be a boolean")
     if request.get("copyright_check"):
@@ -2831,6 +2835,9 @@ async def process_youtube_url(
         if requested_clip_count < 1 or requested_clip_count > 4:
             raise HTTPException(status_code=422, detail="clip_count must be between 1 and 4")
 
+    if creative_options.get("brief"):
+        requested_clip_count = 1
+        enable_editing = True
     if creative_options.get("copyright_check"):
         from ..services.rights_review import source_context
         creative_options["rights_context"] = await source_context(session, user.id, url)

@@ -237,7 +237,7 @@ def direct_production_edit(
                 str(brief.get("effort") or "medium"),
             )
             if profile.available:
-                resolved_gateway = profile.gateway()
+                resolved_gateway = profile.gateway(str(brief.get("effort") or "medium"))
         if resolved_gateway is None:
             resolved_gateway = build_creative_director_gateway()
     agent = _CaptionLockedAgent(

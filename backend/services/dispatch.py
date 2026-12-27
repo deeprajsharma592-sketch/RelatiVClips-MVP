@@ -94,6 +94,13 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
                                   .execution_options(populate_existing=True).with_for_update())).scalar_one()
     pool = pool_for(user)
     plan = effective_plan_tier(user) if pool == "premium" else "free"
+    # Only Azure has the Edit renderer and provider configuration. Keep the
+    # account's real plan for duration, credits and concurrency checks.
+    if (settings.get("creative_options") or {}).get("brief"):
+        from .edit_access import is_edit_beta_user
+        if not is_edit_beta_user(user.email, is_admin=bool(user.is_admin)):
+            raise HTTPException(403, "Edit is invite-only.")
+        pool = "premium"
     existing = select(TaskModel).where(TaskModel.user_id == user_id, TaskModel.worker_pool.is_not(None))
     if submission_key:
         existing = existing.where(TaskModel.submission_key == submission_key)

@@ -461,3 +461,5 @@ docs/LOQ-SESSION-SAFETY.md for worker and keeper checks.
   See docs/LOQ-SESSION-SAFETY.md for retry and cache behavior.
 
 Edit composer dictation uses browser speech recognition. Keep provisional words editable on stop and preserve typed direction across successive results.
+
+Invited Edit submissions carry a sanitized brief through the shared submission routes. Reserve one output and use the Azure premium workers for Edit while preserving account limits and credits. Local Edit uploads bypass highlight selection. Keep unbriefed Clips on their existing worker pools and FFmpeg/HyperFrames paths.

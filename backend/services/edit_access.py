@@ -201,3 +201,19 @@ __all__ = [
     "sanitize_brief",
     "sanitize_broll",
 ]
+
+
+def submission_options(user, raw):
+    """Gate shared processing routes before admission or credit reservation."""
+    from fastapi import HTTPException
+    from ..pipeline.library_media import resolve_brief_assets
+
+    if raw is None:
+        return {}
+    if not is_edit_beta_user(user.email, is_admin=bool(user.is_admin)):
+        raise HTTPException(403, "Edit is invite-only.")
+    brief, assets = resolve_brief_assets(user.id, sanitize_brief(raw))
+    if not brief.get("prompt") and not brief.get("broll"):
+        raise HTTPException(422, "Provide an edit direction or an available B-roll asset.")
+    brief["tier"] = resolve_tier(brief.get("tier"))
+    return {"brief": brief, **({"broll_assets": assets} if assets else {})}

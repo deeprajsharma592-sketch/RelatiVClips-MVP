@@ -299,3 +299,7 @@ Lets a creator reject a learned preference. Only the rule row is removed; the
 correction evidence stays in the ledger.
 
 Edit dictation uses browser speech recognition with microphone permission. Stop keeps the latest partial phrase for review. No audio is uploaded to the RelatiV API. Browser speech services may process audio remotely.
+
+### Briefed processing
+
+Both processing routes validate the beta identity before reserving one output. The API resolves B-roll from owner-scoped IDs. Azure premium workers run briefed jobs for invited accounts with their existing plan limits. Local Edit uses the entire selected take. YouTube Edit still selects one highlight before applying direction. Edit Go uses EDIT_GO_MODEL and the selected effort budget. Unbriefed automatic Clips bypass Remotion. Roll workers before the API because old workers cannot accept local creative_options.

@@ -182,7 +182,7 @@ def stage_clips(task_id: str, claim_token: str, clips: list[dict]) -> list[dict]
             row.pop("file_path")
             row["viral_title"] = (row["viral_title"] or "")[:200]
             row["hashtags"] = row["hashtags"][:500]
-            for field in ("caption_words", "caption_style", "caption_layout", "subject_track"):
+            for field in ("caption_words", "caption_style", "caption_layout", "subject_track", "edit_document"):
                 row[field] = _portable_metadata(row[field])
             row.update(clip_id=clip_id, storage_key=key, storage_url=None, thumb_storage_url=None)
             if thumb and thumb.stat().st_size:
