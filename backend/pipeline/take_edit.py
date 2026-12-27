@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from ..utils.config import FFMPEG_PATH
+from .take_selection import TakeSelectionConfig, build_take_plan
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +67,143 @@ def plan(words, brief, review=None):
     return [i for i in range(len(words)) if i not in drop]
 
 
+def _drop_words_from_ranges(ranges, word_count):
+    drop = set()
+    for pair in ranges or []:
+        try:
+            a, b = int(pair[0]), int(pair[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if 0 <= a <= b < word_count:
+            drop.update(range(a, b + 1))
+    return drop
+
+
+def _shadow_diff(legacy_keep, selection_plan, word_count):
+    legacy_kept = {int(i) for i in legacy_keep if isinstance(i, int)}
+    legacy_dropped = {i for i in range(word_count) if i not in legacy_kept}
+    v2_dropped = _drop_words_from_ranges(selection_plan.get("drop_ranges"), word_count)
+    changed_groups = 0
+    for group in selection_plan.get("groups") or []:
+        group_words = set(group.get("word_indices") or [])
+        legacy_in_group = legacy_dropped & group_words
+        v2_in_group = set()
+        if group.get("action") == "keep_one" and group.get("kept"):
+            for take in group.get("takes") or []:
+                if take.get("id") == group.get("kept"):
+                    continue
+                indices = take.get("word_indices")
+                if indices is None:
+                    first = take.get("first_word")
+                    last = take.get("last_word")
+                    if isinstance(first, int) and isinstance(last, int) and last >= first:
+                        indices = range(first, last + 1)
+                    else:
+                        indices = ()
+                v2_in_group.update(indices)
+        if v2_in_group != legacy_in_group:
+            changed_groups += 1
+    return {
+        "legacy_dropped_words": len(legacy_dropped),
+        "v2_dropped_words": len(v2_dropped),
+        "extra_dropped_vs_legacy": len(v2_dropped - legacy_dropped),
+        "restored_vs_legacy": len(legacy_dropped - v2_dropped),
+        "changed_groups": changed_groups,
+    }
+
+
+def _log_selection_plan(selection_plan, words, duration_s):
+    try:
+        stats = selection_plan.get("stats") or {}
+        record = {
+            "take_selection_version": selection_plan.get("version"),
+            "mode": selection_plan.get("mode"),
+            "duration_s": round(float(duration_s or 0.0), 3),
+            "words": len(words),
+            "groups": int(stats.get("groups") or 0),
+            "blocks": int(stats.get("blocks") or 0),
+            "kept_one": int(stats.get("kept_one") or 0),
+            "keep_all": int(stats.get("kept_all") or 0),
+            "fallback_groups": int(stats.get("fallback_groups") or 0),
+            "dropped_words": int(stats.get("dropped_words") or 0),
+            "llm_latency_ms": selection_plan.get("llm_latency_ms", 0.0),
+            "llm_calls": int(selection_plan.get("llm_calls") or 0),
+            "llm_validation_errors": int(selection_plan.get("llm_validation_errors") or 0),
+            "stage_timings_ms": selection_plan.get("stage_timings_ms") or {},
+            "audio_degraded": bool(selection_plan.get("audio_degraded")),
+            "visual_degraded": bool(selection_plan.get("visual_degraded")),
+            "reasons": sorted({
+                str(group.get("reason_code"))
+                for group in selection_plan.get("groups") or []
+                if group.get("reason_code")
+            }),
+        }
+        log.info("TAKE_SELECTION %s", json.dumps(record, sort_keys=True))
+    except Exception:
+        pass
+
+
+def _record_take_diagnostics(selection_plan=None, *, exception=False):
+    try:
+        from ..services import clip_diagnostics
+
+        slot = clip_diagnostics.JOB_SLOT
+        if exception:
+            clip_diagnostics.record(slot, "take", "TAKE_V2_EXCEPTION")
+        if not selection_plan:
+            return
+        stats = selection_plan.get("stats") or {}
+        if int(stats.get("groups") or 0) == 0:
+            clip_diagnostics.record(slot, "take", "TAKE_NO_GROUPS")
+        if int(stats.get("fallback_groups") or 0) > 0:
+            clip_diagnostics.record(slot, "take", "TAKE_LLM_FALLBACK")
+        if int(selection_plan.get("llm_validation_errors") or 0) > 0:
+            clip_diagnostics.record(slot, "take", "TAKE_LLM_INVALID")
+        if selection_plan.get("audio_degraded"):
+            clip_diagnostics.record(slot, "take", "TAKE_AUDIO_FALLBACK")
+        if selection_plan.get("visual_degraded"):
+            clip_diagnostics.record(slot, "take", "TAKE_VISUAL_FALLBACK")
+        groups = selection_plan.get("groups") or []
+        if any(group.get("reason_code") == "all_incomplete" for group in groups):
+            clip_diagnostics.record(slot, "take", "TAKE_ALL_INCOMPLETE")
+        if int(stats.get("kept_all") or 0) > 0:
+            clip_diagnostics.record(slot, "take", "TAKE_KEEP_ALL")
+    except Exception:
+        pass
+
+
+def select_words(words, brief, *, audio_path=None, duration_s=0.0):
+    """Return ``(keep_indices, v2_plan_or_None)`` for the configured rollout mode."""
+    config = TakeSelectionConfig.from_env()
+    if config.mode == "off":
+        return plan(words, brief), None
+    if config.mode == "shadow":
+        selection_plan = None
+        try:
+            selection_plan = build_take_plan(words, brief, audio_path=audio_path)
+        except Exception as exc:
+            log.warning("TAKE_V2_EXCEPTION (%s)", type(exc).__name__)
+            _record_take_diagnostics(exception=True)
+        legacy_keep = plan(words, brief)
+        if selection_plan is not None:
+            _log_selection_plan(selection_plan, words, duration_s)
+            _record_take_diagnostics(selection_plan)
+            diff = _shadow_diff(legacy_keep, selection_plan, len(words))
+            log.info("TAKE_SHADOW_DIFF %s", json.dumps(diff, sort_keys=True))
+        return legacy_keep, selection_plan
+    try:
+        selection_plan = build_take_plan(words, brief, audio_path=audio_path)
+        drop = _drop_words_from_ranges(selection_plan.get("drop_ranges"), len(words))
+        keep = [i for i in range(len(words)) if i not in drop]
+        _log_selection_plan(selection_plan, words, duration_s)
+        _record_take_diagnostics(selection_plan)
+        return keep, selection_plan
+    except Exception as exc:
+        log.warning("TAKE_V2_EXCEPTION (%s)", type(exc).__name__)
+        _record_take_diagnostics(exception=True)
+        return plan(words, brief), None
+
+
 def timeline(words, keep, start, end):
     # Leave breaths at both sides of a join. Never trim into adjacent kept words.
     spans = []
@@ -112,7 +250,7 @@ def assemble(source, output, ranges, music):
                    check=True, timeout=max(180, int(ranges[-1][1]*3)))
 
 
-def prepare_take(source, output, transcript, candidate):
+def prepare_take(source, output, transcript, candidate, *, audio_path=None):
     brief = candidate["creative_options"]["brief"]
     start, end = candidate["start"], candidate["end"]
     words = []
@@ -127,13 +265,17 @@ def prepare_take(source, output, transcript, candidate):
     music = not re.search(r"(?:no|without|disable|remove) (?:any )?(?:background )?(?:music|bgm)", direction)
     ranges = [(start, end)]
     if words and not re.search(r"keep (?:all )?(?:pauses|silence|everything|uncut)", direction):
-        keep = plan(words, brief)
+        keep, selection_plan = select_words(
+            words, brief, audio_path=audio_path or source, duration_s=end-start,
+        )
         spans, edited, duration = timeline(words, keep, start, end)
         if 0 < len(spans) <= 200 and duration >= min(1., end-start):
             ranges = spans
             transcript = {"language": transcript.get("language", "en"), "segments": edited,
                           "duration_s": duration, "text": " ".join(s["text"] for s in edited)}
             candidate.update(start=0., end=duration, duration=duration)
+            if selection_plan is not None:
+                candidate["take_selection"] = selection_plan["summary"]
     if ranges == [(start, end)] and candidate["start"] == start:
         from .source_window import restore_source_times
         transcript = restore_source_times(transcript, -start, end-start)

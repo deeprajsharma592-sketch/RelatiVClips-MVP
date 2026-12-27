@@ -1885,6 +1885,8 @@ def render_clip(
                if (clip_brief or clip.get("remotion_rendered") or clip.get("hyperframes_rendered"))
                and clip.get("edit_document")
                and not clip.get("framed_has_subtitles") else {}),
+            **({"take_selection": clip["take_selection"]}
+               if clip.get("take_selection") is not None else {}),
             "render_version": RENDER_VERSION,
             "created_at": datetime.now().isoformat()
         }

@@ -32,12 +32,14 @@ MAX_BYTES = 64 * 1024
 MAX_SLOTS = 64
 JOB_SLOT = -1
 
-STAGES = ("selection", "download", "translation", "render", "qa", "storage", "dedupe")
+STAGES = ("selection", "download", "translation", "render", "qa", "storage", "dedupe", "take")
 
 STAGE_ALIASES = {
     "selection": "selection",
     "select": "selection",
     "moments": "selection",
+    "take": "take",
+    "takes": "take",
     "download": "download",
     "downloads": "download",
     "fetch": "download",
@@ -104,6 +106,11 @@ STAGE_REASONS = {
     "dedupe": frozenset({
         "DUPLICATE_CLIP", "NEAR_DUPLICATE", "SOURCE_OVERLAP", "DUPLICATE_SLOT",
         "SLOT_COLLISION",
+    }),
+    "take": frozenset({
+        "TAKE_NO_GROUPS", "TAKE_LLM_FALLBACK", "TAKE_LLM_INVALID",
+        "TAKE_AUDIO_FALLBACK", "TAKE_VISUAL_FALLBACK", "TAKE_V2_EXCEPTION",
+        "TAKE_ALL_INCOMPLETE", "TAKE_KEEP_ALL",
     }),
 }
 

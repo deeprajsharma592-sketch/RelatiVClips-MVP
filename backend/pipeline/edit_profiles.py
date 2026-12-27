@@ -81,7 +81,7 @@ class EditModelProfile:
             "available": self.available,
         }
 
-    def gateway(self, effort: str = "medium") -> DirectorModelGateway:
+    def gateway(self, effort: str = "medium", *, timeout: float | None = None) -> DirectorModelGateway:
         config = DirectorModelConfig(
             provider=self.provider,
             model=self.model,
@@ -89,15 +89,20 @@ class EditModelProfile:
             base_url=self.base_url or None,
             max_tokens=self.tokens_for(effort),
             temperature=self.temperature,
-            timeout=self.timeout,
+            timeout=float(timeout) if timeout is not None else self.timeout,
             send_temperature=self.send_temperature,
             extra_body=dict(self.extra_body or {}),
         )
         return DirectorModelGateway(config)
 
-    def request_fn(self, effort: str = "medium") -> Callable[[str], str]:
-        """Return ``prompt -> text`` for :func:`generate_edit_document`."""
-        gateway = self.gateway()
+    def request_fn(self, effort: str = "medium", *, timeout: float | None = None) -> Callable[[str], str]:
+        """Return ``prompt -> text`` for :func:`generate_edit_document`.
+
+        ``timeout`` optionally caps this request's HTTP timeout independently
+        of the profile's configured default (used by take selection's overall
+        LLM deadline).
+        """
+        gateway = self.gateway(effort, timeout=timeout)
         max_tokens = self.tokens_for(effort)
 
         def _call(prompt: str) -> str:
@@ -181,9 +186,10 @@ def request_fn_for(
     effort: str = "medium",
     *,
     profile: EditModelProfile | None = None,
+    timeout: float | None = None,
 ) -> Callable[[str], str]:
     """Convenience for callers that do not need the profile object."""
-    return (profile or resolve_profile(tier, effort)).request_fn(effort)
+    return (profile or resolve_profile(tier, effort)).request_fn(effort, timeout=timeout)
 
 
 def describe_context(brief: Mapping[str, Any] | None) -> str:

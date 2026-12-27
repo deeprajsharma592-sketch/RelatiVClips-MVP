@@ -92,6 +92,7 @@ class ClipModel(Base):
     copyright_check: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     subject_track: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     edit_document: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    take_selection: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     task = relationship("TaskModel", back_populates="clips")

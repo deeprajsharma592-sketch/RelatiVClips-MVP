@@ -396,6 +396,7 @@ class TaskStore:
                 "caption_layout": clip.get("caption_layout"),
                 "subject_track": clip.get("subject_track"),
                 "edit_document": clip.get("edit_document"),
+                "take_selection": clip.get("take_selection"),
                 "copyright_check": clip.get("copyright_check"),
             })
         return clip_data

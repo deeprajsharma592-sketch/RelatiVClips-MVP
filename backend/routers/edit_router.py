@@ -993,6 +993,9 @@ async def _lookup_generated_clip(clip_id: str, user: UserModel) -> dict[str, Any
         or (mem_task.get("task_id") if mem_task else None)
         or clip_id
     )
+    take_selection = (mem_clip or {}).get("take_selection")
+    if take_selection is None and db_clip is not None:
+        take_selection = getattr(db_clip, "take_selection", None)
     return {
         "clip_id": clip_id,
         "task_id": str(task_ref),
@@ -1003,6 +1006,7 @@ async def _lookup_generated_clip(clip_id: str, user: UserModel) -> dict[str, Any
         "duration": duration,
         "has_brief": bool(clean_brief or has_cutaways),
         "broll_assets": broll_assets,
+        "take_selection": take_selection,
     }
 
 
@@ -1355,7 +1359,7 @@ async def get_clip_edit(clip_id: str, user: UserModel = Depends(get_current_user
     if generated is None:
         raise HTTPException(status_code=404, detail="edit document not found")
     document = generated["document"]
-    return {
+    payload = {
         "clip_id": clip_id,
         "run_id": generated["task_id"],
         "edit": _public_edit_document(document),
@@ -1364,6 +1368,9 @@ async def get_clip_edit(clip_id: str, user: UserModel = Depends(get_current_user
         "sfx_urls": _sfx_urls_for_document(document),
         "stages": [{"name": stage, "stage": stage} for stage in _STAGE_NAMES],
     }
+    if generated.get("take_selection") is not None:
+        payload["take_selection"] = generated["take_selection"]
+    return payload
 
 
 @router.api_route("/{clip_id}/source", methods=["GET", "HEAD"])
