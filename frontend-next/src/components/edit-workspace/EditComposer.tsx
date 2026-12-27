@@ -64,7 +64,7 @@ interface EditComposerProps {
   selectedProjectId: string | null;
   onSelectProject: (projectId: string | null) => void;
   prompt: string;
-  onChangePrompt: (value: string) => void;
+  onChangePrompt: React.Dispatch<React.SetStateAction<string>>;
   tier: EditTier;
   onChangeTier: (tier: EditTier) => void;
   effort: EditEffort;
@@ -127,9 +127,9 @@ export default function EditComposer({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const speech = useSpeechToText((spokenText) => {
-    const base = prompt.trimEnd();
-    const joined = base ? `${base} ${spokenText}` : spokenText;
-    onChangePrompt(joined.slice(0, MAX_BRIEF_CHARS));
+    onChangePrompt((current) =>
+      [current.trimEnd(), spokenText].filter(Boolean).join(" ").slice(0, MAX_BRIEF_CHARS),
+    );
   });
 
   useEffect(() => {

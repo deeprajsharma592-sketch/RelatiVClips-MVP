@@ -130,26 +130,26 @@ export function useSpeechToText(
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.maxAlternatives = 1;
+    const transcript = createTranscript();
     recognition.onresult = (event) => {
-      let pending = "";
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index];
-        const text = result?.[0]?.transcript || "";
-        if (result.isFinal) {
-          const clean = text.trim();
-          if (clean) onFinalRef.current(clean);
-        } else {
-          pending += text;
-        }
-      }
-      setInterim(pending.trim());
+      if (recognitionRef.current !== recognition) return;
+      const { final, pending } = transcript.update(event.results);
+      if (final) onFinalRef.current(final);
+      setInterim(pending);
     };
     recognition.onerror = (event) => {
+      if (recognitionRef.current !== recognition) return;
       const code = event?.error || "error";
       if (code === "not-allowed" || code === "service-not-allowed") {
         setStatus("denied");
         setError("Microphone access is blocked. Allow it in your browser settings.");
-      } else if (code === "no-speech" || code === "aborted") {
+      } else if (code === "network") {
+        setStatus("error");
+        setError("The browser couldn’t reach its speech service. Check your connection or try Chrome.");
+      } else if (code === "no-speech") {
+        setStatus("error");
+        setError("No speech detected. Check your microphone input and try again.");
+      } else if (code === "aborted") {
         setStatus("idle");
       } else {
         setStatus("error");
@@ -160,6 +160,9 @@ export function useSpeechToText(
       recognitionRef.current = null;
     };
     recognition.onend = () => {
+      if (recognitionRef.current !== recognition) return;
+      const remaining = transcript.finish();
+      if (remaining) onFinalRef.current(remaining);
       setInterim("");
       setListening(false);
       setStatus((current) => (current === "error" || current === "denied" ? current : "idle"));
@@ -185,4 +188,31 @@ export function useSpeechToText(
   }, [listening, start, stop]);
 
   return { supported, listening, interim, status, error, start, stop, toggle };
+}
+
+// Each Web Speech result list contains the whole session. Final entries are
+// immutable, while the interim tail can change or disappear before stop.
+export function createTranscript() {
+  let next = 0;
+  let pending = "";
+  return {
+    update(results: SpeechResultList) {
+      const phrases: string[] = [];
+      const interim: string[] = [];
+      for (let i = next; i < results.length; i++) {
+        const text = results[i]?.[0]?.transcript?.trim();
+        if (results[i]?.isFinal) {
+          next = i + 1;
+          if (text) phrases.push(text);
+        } else if (text) interim.push(text);
+      }
+      pending = interim.join(" ");
+      return { final: phrases.join(" "), pending };
+    },
+    finish() {
+      const tail = pending;
+      pending = "";
+      return tail;
+    },
+  };
 }

@@ -297,3 +297,5 @@ never overwrites a choice the new document already made.
 
 Lets a creator reject a learned preference. Only the rule row is removed; the
 correction evidence stays in the ledger.
+
+Edit dictation uses browser speech recognition with microphone permission. Stop keeps the latest partial phrase for review. No audio is uploaded to the RelatiV API. Browser speech services may process audio remotely.

@@ -459,3 +459,5 @@ docs/LOQ-SESSION-SAFETY.md for worker and keeper checks.
 - Studio preview uses the authenticated LOQ bridge first. Keep the private
   metadata handler in both downloader variants and deploy it before the API.
   See docs/LOQ-SESSION-SAFETY.md for retry and cache behavior.
+
+Edit composer dictation uses browser speech recognition. Keep provisional words editable on stop and preserve typed direction across successive results.
