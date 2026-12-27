@@ -158,6 +158,13 @@ def test_baked_bottom_and_blocked_safe_zones_suppresses_auto_captions(tmp_path: 
 
     resolved = resolve_edit_captions_for_baked_text(_sample_captions(), report)
     assert resolved == []
+    # Motion-template pipeline never deletes spoken captions on a baked-text
+    # false positive (e.g. printed text on clothing); it keeps the lane owned
+    # by the template instead.
+    kept = resolve_edit_captions_for_baked_text(
+        _sample_captions(), report, allow_suppress=False
+    )
+    assert len(kept) == 2
 
     # Verify ASS suppresses Dialogue cues when no safe zone exists
     clip = {

@@ -1243,7 +1243,9 @@ def run_edit_stages(
                         layout_segments=segments,
                         detections=detections,
                     )
-                    captions = resolve_edit_captions_for_baked_text(captions, collision)
+                    captions = resolve_edit_captions_for_baked_text(
+                        captions, collision, allow_suppress=False
+                    )
                 except Exception as exc:  # pragma: no cover - defensive CV fallback
                     log.debug("Baked text collision check skipped for %s: %s", clip.clip_id, exc)
             compute_seconds = time.perf_counter() - compute_started
@@ -1801,6 +1803,25 @@ def run_edit_stages(
             document = apply_look_to_document(document, saved_look, overwrite=True)
         except Exception as exc:
             log.debug("%s: saved look apply skipped (%s)", run_id, exc)
+    try:
+        from .design_system import apply_motion_design
+
+        motion_beats = (
+            resolved_overrides.get("story_beats")
+            or graphics_payload.get("beats")
+            or []
+        )
+        document = apply_motion_design(
+            document,
+            transcript=transcript,
+            captions=captions,
+            beats=motion_beats,
+            style=style,
+            hook_text=clip_ctx.get("hook_text"),
+        )
+        captions = list(document.get("captions") or captions)
+    except Exception as exc:
+        log.warning("%s: motion design skipped (%s)", run_id, exc)
     # Pydantic rejects null hashes for optional fields? They are Optional[str],
     # so drop None values to keep the document canonical.
     document["meta"]["hashes"] = {
@@ -1849,6 +1870,9 @@ def run_edit_stages(
     from .render_policy import edit_render_engine, remotion_enabled
 
     engine = "remotion" if remotion_enabled(bool(brief)) else edit_render_engine()
+    motion_cues = (
+        ((document.get("meta") or {}).get("style_overrides") or {}).get("motion_cues") or []
+    )
     publish(
         "preview_ready",
         {
@@ -1864,6 +1888,7 @@ def run_edit_stages(
             "graphics": len(graphics_payload.get("graphics") or []),
             "story_beats": len(graphics_payload.get("beats") or []),
             "graphics_source": graphics_payload.get("source"),
+            "motion_templates": len(motion_cues),
             "render_engine": engine,
             "broll_cutaways": len(cutaways),
             "seconds": round(timing.seconds, 4),

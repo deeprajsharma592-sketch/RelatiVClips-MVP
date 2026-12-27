@@ -372,8 +372,16 @@ def analyze_baked_text_zones(
 def resolve_edit_captions_for_baked_text(
     captions: Sequence[Mapping[str, Any]],
     collision_report: Optional[Mapping[str, Any]],
+    *,
+    allow_suppress: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Apply collision decisions to HyperFrames ``edit.json`` captions."""
+    """Apply collision decisions to HyperFrames ``edit.json`` captions.
+
+    ``allow_suppress=False`` is used by the motion-template edit pipeline: a
+    false-positive detection (e.g. printed text on clothing) must never delete
+    spoken captions. Those captions stay in place and the renderer/template owns
+    the caption lane and styling.
+    """
     if not collision_report or not collision_report.get("has_collision"):
         return [dict(c) for c in captions]
     seg_rules = list(collision_report.get("segments") or [])
@@ -390,6 +398,9 @@ def resolve_edit_captions_for_baked_text(
         )
         action = rule.get("action", "keep_default")
         if action == "suppress":
+            if allow_suppress:
+                continue
+            resolved.append(cap_item)
             continue
         if action == "relocate" and rule.get("safe_y_pct") is not None:
             cap_item["y_pct"] = float(rule["safe_y_pct"])

@@ -177,12 +177,145 @@ export interface EditGraphicCue {
   source?: string;
 }
 
+/** Resolved token snapshot (`relativ-motion-v2`) stored on the document. */
+export interface EditMotionFonts {
+  display?: string;
+  text?: string;
+  display_file?: string;
+  text_file?: string;
+  [key: string]: unknown;
+}
+
+export interface EditMotionColors {
+  ink?: string;
+  paper?: string;
+  accent?: string;
+  muted?: string;
+  surface?: string;
+  on_accent?: string;
+  [key: string]: unknown;
+}
+
+export interface EditMotionType {
+  hero?: number;
+  display?: number;
+  headline?: number;
+  title?: number;
+  body?: number;
+  caption?: number;
+  label?: number;
+  overline?: number;
+  [key: string]: unknown;
+}
+
+export interface EditMotionLayout {
+  width?: number;
+  height?: number;
+  margin_x?: number;
+  safe_top?: number;
+  safe_bottom?: number;
+  caption_center_y_pct?: number;
+  top_lane_y_pct?: number;
+  max_line_chars?: number;
+  [key: string]: unknown;
+}
+
+export interface EditMotionEasing {
+  outExpo?: number[];
+  outQuint?: number[];
+  inOutCubic?: number[];
+  inCubic?: number[];
+  [key: string]: unknown;
+}
+
+export interface EditMotionMotionTokens {
+  easing?: EditMotionEasing;
+  fast_ms?: number;
+  base_ms?: number;
+  slow_ms?: number;
+  stagger_ms?: number;
+  settle_s?: number;
+  exit_ms?: number;
+  [key: string]: unknown;
+}
+
+export interface EditMotionGradeTokens {
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  vignette?: number;
+  grain?: number;
+  [key: string]: unknown;
+}
+
+export interface EditMotionOpeningTokens {
+  flash?: boolean;
+  flash_ms?: number;
+  zoom_from?: number;
+  zoom_ms?: number;
+  [key: string]: unknown;
+}
+
+export interface EditMotionAudioTokens {
+  target_lufs?: number;
+  true_peak_db?: number;
+  sfx_palette?: string[];
+  [key: string]: unknown;
+}
+
+export interface EditMotionDesign {
+  version?: string;
+  template?: string;
+  variant?: string;
+  fonts?: EditMotionFonts;
+  colors?: EditMotionColors;
+  type?: EditMotionType;
+  layout?: EditMotionLayout;
+  motion?: EditMotionMotionTokens;
+  grade?: EditMotionGradeTokens;
+  opening?: EditMotionOpeningTokens;
+  audio?: EditMotionAudioTokens;
+  caption?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface EditMotionItem {
+  slot?: string;
+  label?: string;
+  t?: number;
+  emphasis?: boolean;
+  [key: string]: unknown;
+}
+
+/** A cue resolved by `backend/pipeline/design_system.py` for the v2 templates. */
+export interface EditMotionCue {
+  id?: string;
+  template?: string;
+  variant?: string;
+  t0: number;
+  t1: number;
+  anchor?: string;
+  slots?: Record<string, unknown>;
+  items?: EditMotionItem[];
+  reveals?: EditGraphicReveal[];
+  emphasis_word_ids?: string[];
+  accent?: string;
+  motion?: EditGraphicMotion;
+  sfx?: EditSfx[];
+  reason?: string;
+  [key: string]: unknown;
+}
+
 export interface EditStyleOverrides {
   style?: PrimaryStyleId | string;
   grade?: EditGradeOverrides;
   broll_cutaways?: BrollCutaway[];
   /** Catalog graphic cues produced by the word-anchored direction pass. */
   graphics?: EditGraphicCue[];
+  /** Resolved motion v2 design tokens snapshot. */
+  motion_design?: EditMotionDesign;
+  /** Resolved motion v2 cues (rendered by the Remotion template layer). */
+  motion_cues?: EditMotionCue[];
   [key: string]: unknown;
 }
 

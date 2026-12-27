@@ -10,6 +10,7 @@ import type {
   EditKeyframe,
   EditLayoutSegment,
   EditMatteRange,
+  EditMotionDesign,
   HeroAnim,
   LayerVisibility,
   LayoutType,
@@ -440,8 +441,18 @@ export function gradeFilter(grade?: Partial<EditGradeOverrides> | null): string 
   return `brightness(${b ?? 1}) contrast(${c ?? 1}) saturate(${s ?? 1})`;
 }
 
+export function gradeFilterForMotionDesign(design?: EditMotionDesign | null): string | undefined {
+  if (!design?.grade) return undefined;
+  return gradeFilter({
+    brightness: design.grade.brightness,
+    contrast: design.grade.contrast,
+    saturate: design.grade.saturate,
+  });
+}
+
 export function gradeFilterForDocument(doc?: Pick<EditDocumentInput, "meta"> | null): string | undefined {
-  return gradeFilter(doc?.meta?.style_overrides?.grade);
+  const overrides = doc?.meta?.style_overrides;
+  return gradeFilter(overrides?.grade) ?? gradeFilterForMotionDesign(overrides?.motion_design);
 }
 
 export function captionStyleFor(group: EditCaption | null, projectStyleId?: string): CaptionStyle {

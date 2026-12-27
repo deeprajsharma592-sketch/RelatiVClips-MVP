@@ -433,7 +433,7 @@ Render engine and Remotion (Node 22 required for Remotion/HyperFrames):
 
 | var | default | effect |
 |---|---|---|
-| `EDIT_RENDER_ENGINE` | unset → `hyperframes` when enabled outside production, else `ffmpeg` | explicit `remotion`, `hyperframes` or `ffmpeg` always wins, including in production; unknown values fall back to the launch default |
+| `EDIT_RENDER_ENGINE` | unset → `hyperframes` when enabled outside production, else `ffmpeg` | explicit `remotion`, `hyperframes` or `ffmpeg` always wins, including in production; unknown values fall back to the launch default. When unset, documents carrying `meta.style_overrides.motion_cues` (non-empty) or `motion_design` prefer Remotion if its renderer is available |
 | `APP_ENV` | unset | `prod`/`production` disables implicit HyperFrames/Remotion launch policy |
 | `HYPERFRAMES_ENABLED` | `1` outside production | enables the HyperFrames launch default when non-production |
 | `REMOTION_ENABLED` | `1` | in auto mode allows a briefed non-production clip to opt into Remotion; an explicit `EDIT_RENDER_ENGINE=remotion` bypasses this |
@@ -443,8 +443,11 @@ Render engine and Remotion (Node 22 required for Remotion/HyperFrames):
 | `REMOTION_BROWSER_PATH` | unset (falls back to `HYPERFRAMES_BROWSER_PATH`) | Chromium executable for Remotion |
 | `HYPERFRAMES_BROWSER_PATH` | unset | Chromium executable fallback for Remotion |
 | `REMOTION_RENDER_TIMEOUT` | `1800` | Remotion render timeout in seconds |
-| `EDIT_REMOTION_CONCURRENCY` | `2` | sets `REMOTION_CONCURRENCY` when unset |
-| `EDIT_RENDER_CACHE` | `1` | reuse successful final MP4 by document hash; `0/false/no/off` disables |
+| `EDIT_REMOTION_CONCURRENCY` | `2` | sets `REMOTION_CONCURRENCY`; explicit value wins over `workers` |
+| `EDIT_AUDIO_LOUDNESS` | `1` | final motion renders normalize audio to `EDIT_AUDIO_TARGET_LUFS` via ffmpeg two-pass `loudnorm`; `0/false/no/off` disables (failure keeps the original file) |
+| `EDIT_AUDIO_TARGET_LUFS` | `-14` | integrated loudness target for the loudnorm post-pass |
+| `EDIT_AUDIO_TRUE_PEAK` | `-1.5` | true-peak ceiling (dBTP) for the loudnorm post-pass |
+| `EDIT_RENDER_CACHE` | `1` | reuse successful final MP4 by document hash (cache namespace `edit-render-v3`, per engine); `0/false/no/off` disables |
 | `EDIT_RENDER_CACHE_DIR` | `cache/edit_render` | final render cache root |
 | `EDIT_FINAL_RENDER_WORKERS` | `1` | final render worker/concurrency count (`1` = byte-exact, `4` ≈ 3.3× faster, visually identical ~45 dB) |
 | `EDIT_STRICT_RENDER` | `0` | `1/true/yes/on` makes render failures fatal instead of falling back |

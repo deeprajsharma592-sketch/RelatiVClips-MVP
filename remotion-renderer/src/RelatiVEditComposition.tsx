@@ -34,7 +34,16 @@ import {
   resolveCutaways,
 } from "./edit-math";
 import { EditGraphicsLayer } from "./EditGraphicsLayer";
-import type { RelatiVEditProps } from "./types";
+import {
+  CaptionKinetic,
+  GradeOverlay,
+  MotionTemplatesLayer,
+  OpeningEffect,
+  openingZoomAt,
+  resolveMotionDesign,
+  useMotionFonts,
+} from "./templates";
+import type { EditMotionCue, RelatiVEditProps } from "./types";
 
 export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   doc,
@@ -52,6 +61,19 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   const { fps } = useVideoConfig();
   const env = useRemotionEnvironment();
   const MediaVideo = env.isRendering ? OffthreadVideo : Video;
+
+  const styleOverrides = doc.meta?.style_overrides;
+  const rawMotionDesign = styleOverrides?.motion_design;
+  const motionDesign = resolveMotionDesign(rawMotionDesign);
+  const motionCues: EditMotionCue[] = Array.isArray(styleOverrides?.motion_cues)
+    ? styleOverrides.motion_cues.filter(
+        (cue): cue is EditMotionCue => Boolean(cue && typeof cue === "object"),
+      )
+    : [];
+  const hasMotionDesign = Boolean(rawMotionDesign);
+  const hasMotionCues = motionCues.length > 0;
+  const useMotionSystem = hasMotionDesign || hasMotionCues;
+  useMotionFonts(motionDesign, useMotionSystem);
 
   const t = frame / Math.max(1, fps);
   const effectiveLayers = effectiveLayersForDocument(doc, layers);
@@ -83,7 +105,8 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   const activeGrade = showLayout ? gradeFilterForDocument(doc) : undefined;
   const stageFx = showFx ? evaluateStageFx(doc.fx || [], t) : { scale: 1, x: 0, y: 0, rotation: 0 };
   const parallax = showHero ? heroParallaxScale(doc, t, heroCfg) : 1;
-  const stageScale = stageFx.scale * parallax;
+  const openingZoom = hasMotionDesign ? openingZoomAt(motionDesign, t) : 1;
+  const stageScale = stageFx.scale * parallax * openingZoom;
 
   const cutaways =
     layers?.layout === false || isLayerBaked(doc, "broll")
@@ -326,13 +349,35 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
         })}
       </div>
 
-      {/* Catalog graphic cues: above the person, below captions, outside camera FX */}
-      {!isLayerBaked(doc, "graphics") && (
+      {/* Motion v2 film finish: subtle vignette + grain over the footage */}
+      {hasMotionDesign && showLayout ? (
+        <GradeOverlay design={motionDesign} frame={frame} />
+      ) : null}
+
+      {/* Catalog graphic cues: above the person, below captions, outside camera FX.
+          Motion v2 documents ignore the legacy graphics layer to avoid duplicates. */}
+      {!useMotionSystem && !isLayerBaked(doc, "graphics") && (
         <EditGraphicsLayer doc={doc} t={t} styleId={effectiveStyleId} />
       )}
 
+      {/* Motion v2 hidden templates (hook flash, big number, list, comparison, …) */}
+      {hasMotionCues ? (
+        <MotionTemplatesLayer cues={motionCues} design={motionDesign} t={t} fps={fps} />
+      ) : null}
+
+      {/* Motion v2 continuous caption lane */}
+      {hasMotionDesign ? (
+        <CaptionKinetic
+          captions={doc.captions || []}
+          design={motionDesign}
+          t={t}
+          show={showCaptions}
+        />
+      ) : null}
+
       {/* Captions safe zone (unshaken so typography stays razor-sharp) */}
       {showCaptions &&
+        !hasMotionDesign &&
         activeCaptions.map((caption, cIdx) => {
           const style = captionStyleFor(caption, effectiveStyleId);
           const span = Math.max(0.1, caption.t1 - caption.t0);
@@ -408,6 +453,9 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
             </div>
           );
         })}
+
+      {/* Opening flash (~4 frames) + master stage zoom (1.15 → 1.0) */}
+      {hasMotionDesign ? <OpeningEffect design={motionDesign} t={t} /> : null}
 
       {/* SFX Audio Track */}
       {showSfx &&
