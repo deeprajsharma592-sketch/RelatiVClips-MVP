@@ -257,3 +257,98 @@ async def ingest_revision_sidecar(
     await session.commit()
     await session.refresh(rev)
     return passed, report, rev
+
+
+async def apply_project_patch(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    user_id: str,
+    op: Mapping[str, Any],
+    base_revision_id: str,
+    operation_id: str,
+    actor: str = "user",
+) -> tuple[EditRevisionModel, bool, int, dict[str, str]]:
+    """Apply a scoped patch to an owned project with lock protection and retry deduplication."""
+    from .edit_patches import apply_scoped_patch
+
+    project = await get_owned_project(session, project_id=project_id, user_id=user_id)
+
+    existing_stmt = select(EditRevisionModel).where(
+        EditRevisionModel.project_id == project_id,
+        EditRevisionModel.operation_id == operation_id,
+    )
+    existing = (await session.execute(existing_stmt)).scalar_one_or_none()
+    if existing is not None:
+        from .edit_patches import scene_hashes
+
+        return existing, True, 0, scene_hashes(json.loads(existing.document_json))
+
+    if project.latest_revision_id != base_revision_id:
+        raise EditRevisionConflictError(
+            f"Stale base_revision_id {base_revision_id!r}; latest is {project.latest_revision_id!r}"
+        )
+
+    base_rev = await get_revision(
+        session, project_id=project_id, revision_id=base_revision_id, user_id=user_id
+    )
+    base_doc = json.loads(base_rev.document_json)
+    patched_doc, hashes = apply_scoped_patch(base_doc, op)
+    rev, replayed, corr_count = await commit_revision(
+        session,
+        project_id=project_id,
+        user_id=user_id,
+        document=patched_doc,
+        base_revision_id=base_revision_id,
+        operation_id=operation_id,
+        actor=actor,
+    )
+    return rev, replayed, corr_count, hashes
+
+
+async def undo_revision(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    user_id: str,
+    base_revision_id: str,
+    operation_id: str,
+    target_revision_id: str | None = None,
+) -> tuple[EditRevisionModel, bool]:
+    """Revert an owned project to its parent (or ``target_revision_id``) as a new revision."""
+    project = await get_owned_project(session, project_id=project_id, user_id=user_id)
+
+    existing_stmt = select(EditRevisionModel).where(
+        EditRevisionModel.project_id == project_id,
+        EditRevisionModel.operation_id == operation_id,
+    )
+    existing = (await session.execute(existing_stmt)).scalar_one_or_none()
+    if existing is not None:
+        return existing, True
+
+    if project.latest_revision_id != base_revision_id:
+        raise EditRevisionConflictError(
+            f"Stale base_revision_id {base_revision_id!r}; latest is {project.latest_revision_id!r}"
+        )
+
+    current_rev = await get_revision(
+        session, project_id=project_id, revision_id=base_revision_id, user_id=user_id
+    )
+    restore_id = target_revision_id or current_rev.parent_revision_id
+    if not restore_id:
+        raise EditProjectNotFoundError("No prior revision available to undo")
+
+    restore_rev = await get_revision(
+        session, project_id=project_id, revision_id=restore_id, user_id=user_id
+    )
+    restore_doc = json.loads(restore_rev.document_json)
+    rev, replayed, _ = await commit_revision(
+        session,
+        project_id=project_id,
+        user_id=user_id,
+        document=restore_doc,
+        base_revision_id=base_revision_id,
+        operation_id=operation_id,
+        actor="user",
+    )
+    return rev, replayed

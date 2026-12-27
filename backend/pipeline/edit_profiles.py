@@ -26,6 +26,7 @@ from .creative_director import DirectorModelConfig, DirectorModelGateway
 
 DEFAULT_GO_MODEL = "deepseek-v4.1-flash-1214"
 DEFAULT_PRO_MODEL = "claude-opus-5-6"
+DEFAULT_GLM_MODEL = "glm-5.4"
 DEFAULT_JARVISLABS_BASE_URL = "https://models.jarvislabs.net/v1"
 DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com/v1/messages"
 
@@ -161,9 +162,36 @@ def _pro_profile() -> EditModelProfile:
     )
 
 
+def glm_trial_profile() -> EditModelProfile:
+    """Opt-in OpenAI-compatible GLM 5.4 trial profile (never routes to Anthropic/Claude)."""
+    enabled = _first_env("EDIT_GLM_TRIAL_ENABLED").lower() in {"1", "true", "yes"}
+    base_url = _first_env("EDIT_GLM_BASE_URL", "EDIT_LLM_BASE_URL", "JARVISLABS_BASE_URL")
+    api_key = _first_env("EDIT_GLM_API_KEY", "EDIT_LLM_API_KEY", "JARVISLABS_API_KEY") if enabled else ""
+    model = _first_env("EDIT_GLM_MODEL") or DEFAULT_GLM_MODEL
+    return EditModelProfile(
+        tier="glm_trial",
+        label="GLM 5.4 Trial",
+        provider="openai",
+        model=model,
+        base_url=base_url or DEFAULT_JARVISLABS_BASE_URL,
+        api_key=api_key,
+        max_tokens=int(_first_env("EDIT_GLM_MAX_TOKENS") or 8192),
+        temperature=float(_first_env("EDIT_GLM_TEMPERATURE") or 0.3),
+        timeout=float(_first_env("EDIT_GLM_TIMEOUT") or 90.0),
+        max_attempts=1,
+        send_temperature=True,
+        extra_body={"stream": False},
+    )
+
+
 def resolve_profile(tier: str | None = None, effort: str = "medium") -> EditModelProfile:
-    """Return the profile for a tier, falling back to Go when Pro is absent."""
+    """Return the profile for a tier, falling back to Go when Pro/GLM is absent."""
     chosen = (tier or os.getenv("EDIT_TIER") or "go").strip().lower()
+    if chosen in {"glm", "glm_trial", "glm-5.4"}:
+        profile = glm_trial_profile()
+        if profile.available:
+            return profile
+        return _go_profile()
     if chosen == "pro":
         profile = _pro_profile()
         if profile.available:

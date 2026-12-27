@@ -564,6 +564,91 @@ async def ingest_edit_sidecar(
     }
 
 
+class ApplyPatchRequest(BaseModel):
+    op: dict[str, Any]
+    base_revision_id: str = Field(..., min_length=1, max_length=36)
+    operation_id: str = Field(..., min_length=1, max_length=120)
+    actor: str = Field(default="user", pattern="^(user|model|system)$")
+
+
+class UndoRevisionRequest(BaseModel):
+    base_revision_id: str = Field(..., min_length=1, max_length=36)
+    operation_id: str = Field(..., min_length=1, max_length=120)
+    target_revision_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post("/projects/{project_id}/patches", status_code=201)
+async def apply_edit_patch(
+    project_id: str,
+    request: ApplyPatchRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Apply a scoped patch to an owned project, protecting locks and unrelated scenes."""
+    from ..services import edit_patches, edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        revision, replayed, correction_count, scene_hashes = await edit_revisions.apply_project_patch(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            op=request.op,
+            base_revision_id=request.base_revision_id,
+            operation_id=request.operation_id,
+            actor=request.actor,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except (edit_revisions.EditOwnershipError, edit_patches.LockedTargetError) as error:
+        status_code = 423 if isinstance(error, edit_patches.LockedTargetError) else 403
+        raise HTTPException(status_code=status_code, detail=str(error)) from error
+    except edit_revisions.EditRevisionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except (edit_patches.InvalidPatchTargetError, edit_revisions.EditValidationError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {
+        "success": True,
+        "replayed": replayed,
+        "correction_count": correction_count,
+        "scene_hashes": scene_hashes,
+        "revision": _serialize_revision(revision, include_document=True),
+    }
+
+
+@router.post("/projects/{project_id}/undo", status_code=201)
+async def undo_edit_revision(
+    project_id: str,
+    request: UndoRevisionRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Undo to the previous (or target) revision as a new append-only revision."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        revision, replayed = await edit_revisions.undo_revision(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            base_revision_id=request.base_revision_id,
+            operation_id=request.operation_id,
+            target_revision_id=request.target_revision_id,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except edit_revisions.EditRevisionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "success": True,
+        "replayed": replayed,
+        "revision": _serialize_revision(revision, include_document=True),
+    }
+
+
 # Nominal Edit analysis events in emission order. ``stages`` in run/clip
 # payloads is a static contract shape, not proof every stage ran: use
 # ``result.timings`` or the event stream/snapshot for actual completion.
