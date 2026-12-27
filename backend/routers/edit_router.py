@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Literal, Mapping
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -356,6 +356,212 @@ async def delete_taste_rule(
         session, user_id=user.id, rule_key=clean_rule_key
     )
     return {"success": True, "removed": removed}
+
+
+class CreateProjectRequest(BaseModel):
+    clip_id: str = Field(..., min_length=1, max_length=120)
+    title: str = Field(default="", max_length=200)
+    look_version: str = Field(default="1.0.0", max_length=64)
+    document: dict[str, Any] | None = None
+    operation_id: str | None = Field(default=None, max_length=120)
+    actor: str = Field(default="user", pattern="^(user|model|system)$")
+
+
+class CommitRevisionRequest(BaseModel):
+    document: dict[str, Any]
+    base_revision_id: str | None = Field(default=None, max_length=36)
+    operation_id: str | None = Field(default=None, max_length=120)
+    actor: str = Field(default="user", pattern="^(user|model|system)$")
+    model_id: str | None = Field(default=None, max_length=120)
+    run_id: str | None = Field(default=None, max_length=120)
+
+
+class IngestSidecarRequest(BaseModel):
+    sidecar: dict[str, Any]
+
+
+def _serialize_project(project: Any) -> dict[str, Any]:
+    return {
+        "id": project.id,
+        "clip_id": project.clip_id,
+        "title": project.title,
+        "look_version": project.look_version,
+        "latest_revision_id": project.latest_revision_id,
+        "latest_revision_number": project.latest_revision_number,
+        "created_at": project.created_at.isoformat() if project.created_at else None,
+        "updated_at": project.updated_at.isoformat() if project.updated_at else None,
+    }
+
+
+def _serialize_revision(rev: Any, *, include_document: bool = False) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": rev.id,
+        "project_id": rev.project_id,
+        "revision_number": rev.revision_number,
+        "parent_revision_id": rev.parent_revision_id,
+        "operation_id": rev.operation_id,
+        "doc_hash": rev.doc_hash,
+        "schema_version": rev.schema_version,
+        "qc_verdict": rev.qc_verdict,
+        "actor": rev.actor,
+        "created_at": rev.created_at.isoformat() if rev.created_at else None,
+    }
+    if include_document:
+        payload["document"] = json.loads(rev.document_json)
+    if rev.qc_report_json:
+        payload["qc_report"] = json.loads(rev.qc_report_json)
+    return payload
+
+
+@router.post("/projects", status_code=201)
+async def create_edit_project(
+    request: CreateProjectRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Create an owner-scoped Edit project and optional initial revision."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    if request.document is not None:
+        _assert_document_size("document", request.document)
+    try:
+        project, revision = await edit_revisions.create_project(
+            session,
+            user_id=user.id,
+            clip_id=request.clip_id,
+            title=request.title,
+            look_version=request.look_version,
+            initial_document=request.document,
+            operation_id=request.operation_id,
+            actor=request.actor,
+        )
+    except edit_revisions.EditValidationError as error:
+        raise HTTPException(status_code=422, detail={"errors": error.errors}) from error
+    return {
+        "success": True,
+        "project": _serialize_project(project),
+        "revision": _serialize_revision(revision, include_document=True) if revision else None,
+    }
+
+
+@router.get("/projects/{project_id}")
+async def get_edit_project(
+    project_id: str,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return an owned Edit project."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        project = await edit_revisions.get_owned_project(
+            session, project_id=project_id, user_id=user.id
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    return {"success": True, "project": _serialize_project(project)}
+
+
+@router.get("/projects/{project_id}/revisions")
+async def list_edit_revisions(
+    project_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """List newest-first revisions for an owned Edit project."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        revisions = await edit_revisions.list_revisions(
+            session, project_id=project_id, user_id=user.id, limit=limit
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    return {
+        "success": True,
+        "project_id": project_id,
+        "revisions": [_serialize_revision(rev) for rev in revisions],
+    }
+
+
+@router.post("/projects/{project_id}/revisions", status_code=201)
+async def commit_edit_revision(
+    project_id: str,
+    request: CommitRevisionRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Validate and commit a new revision, deduplicating retries and rejecting stale bases."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    _assert_document_size("document", request.document)
+    try:
+        revision, replayed, correction_count = await edit_revisions.commit_revision(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            document=request.document,
+            base_revision_id=request.base_revision_id,
+            operation_id=request.operation_id,
+            actor=request.actor,
+            model_id=request.model_id,
+            run_id=request.run_id,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except edit_revisions.EditRevisionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except edit_revisions.EditValidationError as error:
+        raise HTTPException(status_code=422, detail={"errors": error.errors}) from error
+    return {
+        "success": True,
+        "replayed": replayed,
+        "correction_count": correction_count,
+        "revision": _serialize_revision(revision, include_document=True),
+    }
+
+
+@router.post("/projects/{project_id}/revisions/{revision_id}/sidecar")
+async def ingest_edit_sidecar(
+    project_id: str,
+    revision_id: str,
+    request: IngestSidecarRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Verify a renderer sidecar against the revision hash, canvas, frame count, and QC rubric."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        passed, report, revision = await edit_revisions.ingest_revision_sidecar(
+            session,
+            project_id=project_id,
+            revision_id=revision_id,
+            user_id=user.id,
+            sidecar=request.sidecar,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    return {
+        "success": passed,
+        "verdict": report.get("verdict"),
+        "report": report,
+        "revision": _serialize_revision(revision),
+    }
 
 
 # Nominal Edit analysis events in emission order. ``stages`` in run/clip

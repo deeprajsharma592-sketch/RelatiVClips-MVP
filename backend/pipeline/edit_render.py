@@ -37,6 +37,8 @@ class EditRenderResult:
     render_path: str
     fallback_reason: str | None = None
     cache_hit: bool = False
+    sidecar: dict[str, Any] | None = None
+    qc_report: dict[str, Any] | None = None
 
 
 _LAST_RENDER_TELEMETRY: EditRenderResult | None = None
@@ -67,17 +69,23 @@ def _render_cache_path(
     end: float,
     *,
     engine: str | None = None,
+    owner_id: str | None = None,
+    asset_versions: Mapping[str, str] | None = None,
 ) -> Path:
     if engine is None:
         has_brief = bool(_brief_cutaways(document))
         engine = "remotion" if remotion_enabled(has_brief) else edit_render_engine()
-    payload = {
+    payload: dict[str, Any] = {
         "version": _cache_version(engine),
         "document": document,
         "source": str(source_path.resolve()),
         "start": round(float(start), 4),
         "end": round(float(end), 4),
     }
+    if owner_id:
+        payload["owner_id"] = owner_id
+    if asset_versions:
+        payload["asset_versions"] = dict(sorted((str(k), str(v)) for k, v in asset_versions.items()))
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
@@ -564,6 +572,27 @@ def _effective_engine(has_brief: bool) -> str:
     return edit_render_engine()
 
 
+def _ingest_render_sidecar(
+    document: Mapping[str, Any],
+    output: Path,
+    *,
+    require_evidence: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Read and verify a sibling ``<output>.sidecar.json`` if present."""
+    from ..services.edit_sidecar import parse_sidecar_json, validate_sidecar_payload
+
+    sidecar_file = output.with_suffix(output.suffix + ".sidecar.json")
+    raw_sidecar = parse_sidecar_json(sidecar_file.read_text(encoding="utf-8")) if sidecar_file.is_file() else None
+    if raw_sidecar is None:
+        if require_evidence:
+            raise RuntimeError("Missing render sidecar evidence")
+        return None, None
+    passed, errors, report = validate_sidecar_payload(raw_sidecar, document=document)
+    if require_evidence and not passed:
+        raise RuntimeError(f"Render sidecar QC failed: {', '.join(errors)}")
+    return dict(raw_sidecar), report
+
+
 def render_final_mp4_with_result(
     document: Mapping[str, Any],
     *,
@@ -578,6 +607,9 @@ def render_final_mp4_with_result(
     has_brief: bool | None = None,
     asset_paths: Mapping[str, Any] | None = None,
     force_remotion: bool = False,
+    owner_id: str | None = None,
+    asset_versions: Mapping[str, str] | None = None,
+    require_evidence: bool = False,
 ) -> EditRenderResult:
     """Render the approved ``edit.json`` once to ``output_path`` with telemetry.
 
@@ -596,7 +628,15 @@ def render_final_mp4_with_result(
     source = Path(source_path)
     briefed = _document_brief(document, has_brief)
     engine = "remotion" if force_remotion else _effective_engine(briefed)
-    cache_path = _render_cache_path(document, source, start, end, engine=engine)
+    cache_path = _render_cache_path(
+        document,
+        source,
+        start,
+        end,
+        engine=engine,
+        owner_id=owner_id,
+        asset_versions=asset_versions,
+    )
     cache_enabled = use_cache and os.environ.get("EDIT_RENDER_CACHE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
     if cache_enabled and _cache_lookup(cache_path):
@@ -645,6 +685,9 @@ def render_final_mp4_with_result(
                     run_id=run_id,
                     workers=resolved_workers,
                 )
+            sidecar_data, qc_report = _ingest_render_sidecar(
+                document, result, require_evidence=require_evidence
+            )
             if cache_enabled and motion_engine == engine:
                 _cache_store(result, cache_path)
             telemetry = EditRenderResult(
@@ -652,6 +695,8 @@ def render_final_mp4_with_result(
                 render_path=motion_engine,
                 fallback_reason=motion_error_reason,
                 cache_hit=False,
+                sidecar=sidecar_data,
+                qc_report=qc_report,
             )
             _LAST_RENDER_TELEMETRY = telemetry
             log.info("render_final_mp4 succeeded: render_path=%s output=%s", motion_engine, result)

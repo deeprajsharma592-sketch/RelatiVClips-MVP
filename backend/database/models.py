@@ -764,3 +764,56 @@ class EditTasteRuleModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
+
+
+class EditProjectModel(Base):
+    """Owner-scoped RelatiV Edit project holding the latest revision pointer."""
+
+    __tablename__ = "edit_projects"
+    __table_args__ = (
+        Index("ix_edit_projects_user_clip", "user_id", "clip_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    clip_id: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    look_version: Mapped[str] = mapped_column(String(64), default="1.0.0", nullable=False)
+    latest_revision_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    latest_revision_number: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+
+class EditRevisionModel(Base):
+    """Immutable revision of an EditDocument (V1 or V2) with optional sidecar & QC verdict."""
+
+    __tablename__ = "edit_revisions"
+    __table_args__ = (
+        UniqueConstraint("project_id", "revision_number", name="uq_edit_revision_project_num"),
+        UniqueConstraint("project_id", "operation_id", name="uq_edit_revision_project_op"),
+        Index("ix_edit_revisions_project_created", "project_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("edit_projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    parent_revision_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    operation_id: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    doc_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    schema_version: Mapped[str] = mapped_column(String(16), default="1.0.0", nullable=False)
+    document_json: Mapped[str] = mapped_column(Text, nullable=False)
+    sidecar_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    qc_verdict: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    qc_report_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    actor: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
