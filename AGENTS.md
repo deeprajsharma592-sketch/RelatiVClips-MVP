@@ -366,3 +366,11 @@ Update this file whenever you change:
 - agent rules.
 
 `CODEX.md`, `GEMINI.md`, and `CLAUDE.md` are compatibility pointers to this file.
+
+## TH1 educational edits
+
+Use the opt-in `[TH1]` brief prefix for the server planner. The tracked skill,
+fixtures and compiler are in `backend/pipeline/th1/`. TH1 requires Remotion.
+Keep approved media jobs server-side and never accept catalog permissions from
+browser or model output. See `docs/TH1-MEDIA.md` for local indexing, staging,
+offline rendering and optional locked-camera MODNet precomposition.

@@ -1,0 +1,7 @@
+{"style":"TH1","variant":"A","sfx":[],"runs":[
+{"first":0,"last":6,"layout":"split","title":"When a message becomes a promise","why":"Pair the real scheduling screen with the explanation.","beats":[
+{"at":0,"kind":"video","key":"demo","action":"reveal","labels":[],"asset":"demo-recording"}]},
+{"first":7,"last":9,"layout":"bubble","title":"","why":"Give the date and confirmation room without restarting playback.","beats":[
+{"at":7,"kind":"video","key":"demo","action":"focus","labels":[],"asset":"demo-recording"}]},
+{"first":10,"last":12,"layout":"face","title":"the difference","why":"Return to the presenter for the conclusion.","beats":[
+{"at":10,"kind":"speaker","key":"close","action":"reveal","labels":[],"asset":null}]}]}

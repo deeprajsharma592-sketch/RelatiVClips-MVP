@@ -329,6 +329,7 @@ export interface EditMotionCue {
 }
 
 export interface EditStyleOverrides {
+  th1?: import("./th1-math").TH1Plan;
   style?: PrimaryStyleId | string;
   grade?: EditGradeOverrides;
   broll_cutaways?: BrollCutaway[];

@@ -1,0 +1,4 @@
+interface:
+  display_name: "TH1 · RelatiV Edits Educational Talking Head"
+  short_description: "Plan speaker-led vertical explainers with timed diagrams"
+  default_prompt: "Use $th1 to plan a vertical explainer from this transcript."

@@ -932,6 +932,8 @@ def render_final_mp4_with_result(
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     source = Path(source_path)
+    if ((document.get("meta") or {}).get("style_overrides") or {}).get("th1"):
+        force_remotion = True
     briefed = _document_brief(document, has_brief)
     engine = "remotion" if force_remotion else _effective_engine(document, briefed)
     cache_path = _render_cache_path(

@@ -229,6 +229,8 @@ class Providers:
     # Injected prompt->text function for the D2 story-beat director. Tests use
     # this; production leaves it None so the live Go profile below is used.
     director_request_fn: Callable[[str], str] | None = None
+    # Server-side output of th1_media.prepare. Never load from the browser brief.
+    th1_media_job: dict[str, Any] | None = None
     # Optional catalog graphic direction override. Receives the Pass 1 context
     # (numbered words, beats, duration, layout, brief, density) and returns a
     # plan dict shaped like ``graphic_direction.plan_graphics_for_clip``.
@@ -1436,7 +1438,9 @@ def run_edit_stages(
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
     resolved_overrides = dict(style_overrides) if style_overrides else {}
+    from . import th1
     brief = clip_ctx.get("brief")
+    use_th1 = th1.requested(brief) and clip_ctx.get("enable_editing") is not False
     cutaways = brief_cutaways(brief, clip.duration)
     if cutaways:
         # The single place a document carries b-roll: the renderer reads this
@@ -1470,7 +1474,7 @@ def run_edit_stages(
         "errors": [],
     }
     graphics_key: str | None = None
-    if clip_ctx.get("enable_editing") is not False:
+    if not use_th1 and clip_ctx.get("enable_editing") is not False:
         from .graphic_direction import (
             GRAPHIC_DIRECTION_VERSION,
             build_direction_context,
@@ -1580,7 +1584,7 @@ def run_edit_stages(
             resolved_overrides["graphics"] = list(graphics_payload["graphics"])
             resolved_overrides["graphics_source"] = str(graphics_payload.get("source") or "heuristic")
 
-    if "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
+    if not use_th1 and "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
         try:
             from composer.style import load_style as _load_style_cfg
 
@@ -1609,7 +1613,7 @@ def run_edit_stages(
     director_receipt: dict[str, Any] = {}
     director_doc: dict[str, Any] | None = None
     director_hit = False
-    if clip_ctx.get("enable_editing") is not False:
+    if not use_th1 and clip_ctx.get("enable_editing") is not False:
         director_base = {
             "style": style,
             "clip_id": clip.clip_id,
@@ -1811,25 +1815,40 @@ def run_edit_stages(
             document = apply_look_to_document(document, saved_look, overwrite=True)
         except Exception as exc:
             log.debug("%s: saved look apply skipped (%s)", run_id, exc)
-    try:
-        from .design_system import apply_motion_design
+    if use_th1:
+        try:
+            caller = providers.director_request_fn or _live_request_context(brief_tier, brief_effort)[0]
+            document = th1.direct(document, _transcript_words(transcript), brief, caller, providers.th1_media_job)
+        except Exception as exc:
+            log.warning("%s: TH1 plan failed: %s", run_id, type(exc).__name__)
+            return fail("preview_ready", "TH1 requires a valid timed plan and approved assets")
+    else:
+        try:
+            from .design_system import apply_motion_design
 
-        motion_beats = (
-            resolved_overrides.get("story_beats")
-            or graphics_payload.get("beats")
-            or []
-        )
-        document = apply_motion_design(
-            document,
-            transcript=transcript,
-            captions=captions,
-            beats=motion_beats,
-            style=style,
-            hook_text=clip_ctx.get("hook_text"),
-        )
-        captions = list(document.get("captions") or captions)
-    except Exception as exc:
-        log.warning("%s: motion design skipped (%s)", run_id, exc)
+            motion_beats = (
+                resolved_overrides.get("story_beats")
+                or graphics_payload.get("beats")
+                or []
+            )
+            document = apply_motion_design(
+                document,
+                transcript=transcript,
+                captions=captions,
+                beats=motion_beats,
+                style=style,
+                hook_text=clip_ctx.get("hook_text"),
+            )
+            # Regrouping must preserve a director-selected uniform caption lane.
+            if effective_taste_rules and director_doc:
+                lanes = {c.get("y_pct") for c in director_doc.get("captions", [])}
+                if len(lanes) == 1 and None not in lanes:
+                    lane = lanes.pop()
+                    for caption in document.get("captions", []):
+                        caption["y_pct"] = lane
+            captions = list(document.get("captions") or captions)
+        except Exception as exc:
+            log.warning("%s: motion design skipped (%s)", run_id, exc)
     # Pydantic rejects null hashes for optional fields? They are Optional[str],
     # so drop None values to keep the document canonical.
     document["meta"]["hashes"] = {

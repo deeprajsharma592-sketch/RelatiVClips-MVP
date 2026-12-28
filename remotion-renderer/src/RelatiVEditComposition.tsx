@@ -1,4 +1,5 @@
 import React from "react";
+import { TH1Composition } from "./TH1Composition";
 import {
   AbsoluteFill,
   Audio,
@@ -52,7 +53,15 @@ import { borderCss } from "./templates/nightfall/theme";
 import { modeEnvelopeAt, videoStageGeometry } from "./templates/video-mode";
 import type { EditMotionCue, RelatiVEditProps } from "./types";
 
-export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
+export const RelatiVEditComposition: React.FC<RelatiVEditProps> = (props) => {
+  const plan = props.doc.meta?.style_overrides?.th1;
+  if (plan?.style === "TH1" && plan.runs?.length) {
+    return <TH1Composition {...props} plan={plan}/>;
+  }
+  return <StandardComposition {...props}/>;
+};
+
+const StandardComposition: React.FC<RelatiVEditProps> = ({
   doc,
   sourceSrc,
   posterSrc,
