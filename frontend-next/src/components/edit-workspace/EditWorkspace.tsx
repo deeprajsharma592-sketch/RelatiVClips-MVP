@@ -158,7 +158,7 @@ function saveEditorHandoff(
   }
 }
 
-export default function EditWorkspace({ playground = false, loq = false }: { playground?: boolean; loq?: boolean }) {
+export default function EditWorkspace({ interactive = false, playground = false, loq = false }: { interactive?: boolean; playground?: boolean; loq?: boolean }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
@@ -192,6 +192,7 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
 
   // Composer state
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [studioOpen, setStudioOpen] = useState<boolean | "send">(false);
   const [prompt, setPrompt] = useState("");
   const [tier, setTier] = useState<EditTier>("go");
   const [effort, setEffort] = useState<EditEffort>("high");
@@ -215,7 +216,7 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
   useEffect(() => {
     if (authLoading || !user?.id) return;
     let active = true;
-    if (loq) {
+    if (interactive) {
       queueMicrotask(() => {
         if (!active) return;
         setAccess({allowed:true,gate_enabled:true,default_tier:"go",tiers:[{id:"go",label:"Riv GO",model_hint:"",available:true}]});
@@ -240,7 +241,7 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
     return () => {
       active = false;
     };
-  }, [authLoading, user?.id, loq]);
+  }, [authLoading, user?.id, interactive]);
 
   // Load workspace data once access is allowed
   useEffect(() => {
@@ -432,6 +433,7 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
 
   // Keyboard shortcuts: Cmd/Ctrl+N for New video, Cmd/Ctrl+K for Search
   useEffect(() => {
+    if (studioOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -443,7 +445,7 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [startNewBrief]);
+  }, [startNewBrief, studioOpen]);
 
   const loadBriefIntoComposer = useCallback((brief: EditBrief) => {
     setBroll([]);
@@ -801,9 +803,8 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
     return { briefRows, videoRows };
   }, [analytics?.videos, briefs]);
 
-  const [studioOpen, setStudioOpen] = useState(false);
   if (studioOpen && playground && user?.id) {
-    return <Studio key={user.id} owner={user.id} initial={source?.file} brief={prompt} exit={() => setStudioOpen(false)} />;
+    return <Studio key={user.id} owner={user.id} initial={studioOpen === "send" ? source?.file : undefined} brief={prompt} startWithPrompt={studioOpen === "send"} exit={() => setStudioOpen(false)} />;
   }
   if (authLoading || accessLoading) {
     return (
@@ -834,8 +835,8 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
             >
               Retry
             </button>
-            {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Open Studio</button>}
-          {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
+            {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Saved cuts</button>}
+          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
             <Link href="/dashboard" className={styles.studioSwitchLink}>
               Back to Clip Studio
             </Link>
@@ -862,8 +863,8 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
             remains live for everyone.
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
-            {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Open Studio</button>}
-          {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
+            {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Saved cuts</button>}
+          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#f3f5f4] text-[#0b0d0d] text-xs font-semibold no-underline"
@@ -960,8 +961,8 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
             </span>
           )}
 
-          {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Open Studio</button>}
-          {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
+          {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Saved cuts</button>}
+          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
           <div className="relative">
             <button
               type="button"
@@ -1380,11 +1381,11 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
                 <div className={styles.greetingBlock}>
                   <h1 className={styles.greetingTitle}>{greeting}</h1>
                   <p className={styles.greetingSub}>
-                    {loq ? "Add a recording for Riv GO to style, or choose Faceless to start with a script." : "Add a recording. We’ll trim pauses and retakes into one finished reel."}
+                    {interactive ? "Attach a video and describe the edit. Review Riv’s suggestions on the canvas before applying them." : "Add a recording. We’ll trim pauses and retakes into one finished reel."}
                   </p>
                 </div>
 
-                <RivStudio enabled={loq}
+                <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined}
                   access={access}
                   projects={projects}
                   selectedProjectId={selectedProjectId}

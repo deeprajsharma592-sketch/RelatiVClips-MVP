@@ -7,6 +7,7 @@ export type Draft = {
   version: number;
   messages: string[];
   brief: string;
+  reviews?: import("./review").Review[];
   projectType?: ProjectType;
 };
 export async function local<T>(

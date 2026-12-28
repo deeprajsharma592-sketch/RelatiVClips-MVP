@@ -485,6 +485,11 @@ For interrupted private uploads, reattach the same recording and use Retry uploa
 The owner-scoped job retains its original settings and expires after 30 minutes if unsubmitted.
 
 ### Interactive Edit Studio
+The tester /edit arrow opens a new local cut and submits the direction once to
+Riv GO. Saved cuts never resubmit. Keep the interactive path independent of the
+temporary LOQ renderer. Timestamped Feedback belongs only to the local draft.
+Exclude it from model context and taste learning. See docs/EDIT_API.md.
+
 The two verified Edit testers can open /edit?workspace=studio independently of
 the temporary LOQ window. Local recordings and cut history live in per-account
 IndexedDB. Preview and MediaBunny MP4 export share the same scene data and canvas

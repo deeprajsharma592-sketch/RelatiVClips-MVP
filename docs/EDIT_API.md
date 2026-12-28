@@ -395,7 +395,15 @@ Each decoded part must match its expected length. Only a complete set of success
 responses triggers submission. After expiry, start a new edit.
 
 ### Interactive Studio beta
-Choose Open Studio from /edit or open /edit?workspace=studio with a verified
+On /edit, attach a recording, type a direction (up to 1,200 characters), then
+choose Open Studio ↑ or press Cmd/Ctrl+Enter. This creates a new local draft and
+submits the direction once. The canvas and Riv panel enter over 365 ms unless
+reduced motion is enabled. No video frames are sent by this step. Use Standard
+edit for YouTube, B-roll and references. TH styles and Faceless use a separate
+LOQ control during the temporary window. A rendered Faceless MP4 must be
+imported to review it in Studio.
+
+Choose Saved cuts from /edit or open /edit?workspace=studio with a verified
 tester account. Import one browser-playable recording per project (up to 5 minutes
 and 256 MiB). Media, the brief, up to 40 cut states and 60 chat entries live in
 account-specific IndexedDB on this browser and origin. Clearing site data removes
@@ -409,7 +417,25 @@ and "Trim first 0.4s" run locally. Other messages send the request, scene values
 relative playhead, project brief and recent chat context to POST /api/edit/director.
 The authenticated route uses the configured Vercel AI Gateway for Riv GO. Calls
 may incur model charges. Optional frame sharing is described below. Suggestions affect one
-scene and require Apply. This beta does not write creator preferences.
+scene or propose multiple storyboard beats and require Apply.
+
+#### Two-person quality review
+1. Both testers use the same source and direction in their own browsers. Start
+   with "Trim first 0.4s" to check local preview, discard, apply and undo.
+   Try a freeform request separately. Check whether the proposal matches it.
+2. Use Feedback at the first confusing or effective moment. Select a category,
+   optional source skill, score (1 poor to 5 excellent), and describe what to
+   keep or change. Record the hook, a mid-video change, and the payoff.
+3. Check the downloaded MP4 against the preview for framing, text and audio
+   sync. Inspect scene checks six frames and audio levels. It cannot judge
+   storytelling, factual accuracy, natural delivery or visual repetition.
+4. Copy saved notes into the review conversation with a shared test label.
+   Compare each tester’s evidence before changing a skill. The copy includes
+   timeline and source times, scene, displayed version, preview status, effect,
+   project type and selected tier. Versions are history positions, not unique
+   IDs. Only include information you intend to share in the note.
+   Notes live in the local draft and are excluded from taste and director
+   context. Deleting a draft also deletes its notes.
 
 MP4 export uses MediaBunny and browser WebCodecs at 30 fps up to 1080p with AVC
 and AAC where supported. It runs independently of the LOQ queue. Test with

@@ -51,9 +51,14 @@ export default async function EditPage({
 
   if (playground && owner && (await searchParams).workspace === "studio")
     return <Direct owner={owner} />;
-  const loq =
-    playground &&
-    isExportSessionOpen() &&
-    (await searchParams).workspace !== "classic";
-  return <EditWorkspace playground={playground} loq={loq} />;
+  const interactive =
+    playground && (await searchParams).workspace !== "classic";
+  const loq = interactive && isExportSessionOpen();
+  return (
+    <EditWorkspace
+      interactive={interactive}
+      playground={playground}
+      loq={loq}
+    />
+  );
 }

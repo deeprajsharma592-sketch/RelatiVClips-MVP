@@ -59,7 +59,7 @@ export interface BrollAttachment {
 }
 
 interface EditComposerProps {
-  loq?: {controls:React.ReactNode; placeholder:string; hint:string; ready:boolean};
+  loq?: {studio?:boolean; controls:React.ReactNode; placeholder:string; hint:string; ready:boolean};
   access: EditAccess;
   projects: StoredProject[];
   selectedProjectId: string | null;
@@ -820,11 +820,13 @@ export default function EditComposer({
 
             <button
               type="button"
-              aria-label="Run edit direction"
+              aria-label={loq?.studio ? "Open Studio and send to Riv GO" : "Run edit direction"}
+              data-studio={loq?.studio}
               disabled={!canSubmit}
               onClick={() => void onSubmit()}
               className={styles.submitBtn}
             >
+              {loq?.studio && <span>Open Studio</span>}
               {submitting ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={15} />}
             </button>
           </div>
@@ -835,7 +837,7 @@ export default function EditComposer({
         <span>
           {tierLabel(tier)}
 
-          {loq ? " · LOQ" : !proAvailable ? " · Opus 5.6 gated for phase 2" : ""}
+          {loq?.studio ? " · Interactive" : loq ? " · LOQ" : !proAvailable ? " · Opus 5.6 gated for phase 2" : ""}
         </span>
         <span>
           {loq ? loq.hint : uploadProgress !== null

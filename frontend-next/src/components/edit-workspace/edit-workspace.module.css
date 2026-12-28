@@ -1530,3 +1530,18 @@
     animation: none;
   }
 }
+
+.submitBtn[data-studio="true"] {
+  display: inline-flex;
+  width: auto;
+  padding: 0 13px;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--ew-mint);
+}
+@media (max-width: 560px) {
+  .submitBtn[data-studio="true"] span { display: none; }
+}

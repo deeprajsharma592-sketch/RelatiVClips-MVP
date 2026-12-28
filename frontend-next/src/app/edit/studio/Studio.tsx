@@ -30,6 +30,7 @@ import {
 import { local, type Draft } from "./storage";
 import { directCommand, tighten } from "./cut";
 import { effects, type Effect } from "./motion";
+import { Feedback } from "./Feedback";
 import { TastePanel } from "./TastePanel";
 import { detect, inspectQuality, type Sample } from "./inspect";
 import { preference, vote, type Taste } from "./taste";
@@ -47,17 +48,20 @@ export default function Studio({
   owner,
   initial,
   brief = "",
+  startWithPrompt = false,
   exit,
 }: {
   owner: string;
   initial?: File;
   brief?: string;
+  startWithPrompt?: boolean;
   exit: () => void;
 }) {
   const [projects, setProjects] = useState<Draft[]>([]);
   const [current, setCurrent] = useState<{ draft: Draft; file: File } | null>(
     null,
   );
+  const [opening, setOpening] = useState(!!initial);
   const [warning, warn] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const once = useRef(false);
@@ -111,9 +115,12 @@ export default function Studio({
     )
       .then((list) => {
         setProjects(list);
-        if (initial) void add(initial);
+        if (initial) void add(initial).finally(() => setOpening(false));
       })
-      .catch(() => warn("Enable browser storage to edit projects."));
+      .catch(() => {
+        setOpening(false);
+        warn("Enable browser storage to edit projects.");
+      });
     // A recording opens once per mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -156,7 +163,11 @@ export default function Studio({
         <span>Studio</span>
       </nav>
       <aside>
-        <button className={css.primary} onClick={() => picker.current?.click()}>
+        <button
+          disabled={opening}
+          className={css.primary}
+          onClick={() => picker.current?.click()}
+        >
           <Plus /> Import video
         </button>
         <input
@@ -177,7 +188,7 @@ export default function Studio({
             className={css.item}
             data-active={current?.draft.id === d.id}
           >
-            <button onClick={() => open(d)}>
+            <button disabled={opening} onClick={() => open(d)}>
               <Film />
               <span>{d.name}</span>
             </button>
@@ -188,8 +199,18 @@ export default function Studio({
         ))}
         {warning && <p role="alert">{warning}</p>}
       </aside>
-      {current ? (
-        <Editor owner={owner} key={current.draft.id} {...current} save={save} />
+      {opening ? (
+        <main className={css.empty} role="status">
+          Opening your recording…
+        </main>
+      ) : current ? (
+        <Editor
+          autoSend={startWithPrompt && current.file === initial}
+          owner={owner}
+          key={current.draft.id}
+          {...current}
+          save={save}
+        />
       ) : (
         <main className={css.empty}>
           <Film size={40} />
@@ -207,12 +228,14 @@ export default function Studio({
   );
 }
 function Editor({
+  autoSend,
   owner,
   draft,
   file,
   save,
 }: {
   owner: string;
+  autoSend: boolean;
   draft: Draft;
   file: File;
   save: (d: Draft) => void;
@@ -220,6 +243,7 @@ function Editor({
   const { history, version, messages } = draft;
   const [error, fail] = useState("");
   const [tier, setTier] = useState("go");
+  const [ready, setReady] = useState(false);
   const [taste, setTaste] = useState<Taste>({ note: "", votes: {} });
   const useTaste = taste.enabled !== false;
   const projectType = draft.projectType ?? "general";
@@ -240,7 +264,10 @@ function Editor({
           setTaste(t);
         }
       })
-      .catch(() => fail("Cannot load taste preferences."));
+      .catch(() => fail("Cannot load taste preferences."))
+      .finally(() => {
+        if (active) setReady(true);
+      });
     return () => {
       active = false;
     };
@@ -258,10 +285,14 @@ function Editor({
     shots = proposal && preview ? proposal : base;
   const [time, setTime] = useState(0),
     [playing, play] = useState(false);
-  const [prompt, ask] = useState(""),
+  const [prompt, ask] = useState(autoSend ? draft.brief.trim() : ""),
     [thinking, wait] = useState(false);
   const [progress, report] = useState<number | null>(null);
-  const [title, setTitle] = useState("");
+  const [pendingTitle, setPendingTitle] = useState<{
+    shot: Shot;
+    value: string;
+  } | null>(null);
+  const [mediaDuration, setMediaDuration] = useState(0);
   const [thumbs, frames] = useState<string[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null),
     player = useRef<HTMLVideoElement>(null);
@@ -270,6 +301,7 @@ function Editor({
   const total = duration(shots),
     { i, source, offset } = locate(shots, time),
     shot = shots[i];
+  const title = pendingTitle?.shot === shot ? pendingTitle.value : "";
   const samples =
     audit?.scene === shot && audit.version === version ? audit.frames : null;
   async function findCuts() {
@@ -320,7 +352,8 @@ function Editor({
       wait(false);
     }
   }
-  const locked = thinking || !!proposal || progress !== null;
+  const locked =
+    thinking || !!proposal || progress !== null || (autoSend && !ready);
   useEffect(() => {
     const v = player.current!,
       url = URL.createObjectURL(file);
@@ -333,6 +366,7 @@ function Editor({
     const list: string[] = [];
     sample.muted = true;
     sample.onloadedmetadata = () => {
+      setMediaDuration(sample.duration);
       sample.currentTime = sample.duration / 24;
     };
     sample.onseeked = () => {
@@ -449,7 +483,7 @@ function Editor({
     setShare(false);
     note("");
     fail("");
-    setTitle("");
+    setPendingTitle(null);
   }
   function commit(next: Shot[]) {
     if (useTaste && pendingEffect)
@@ -526,6 +560,14 @@ function Editor({
       wait(false);
     }
   }
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!autoSend || !ready || sent.current) return;
+    sent.current = true;
+    void send();
+    // One explicit composer submission per new recording, after preferences load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSend, ready]);
   async function send() {
     if (!prompt.trim() || locked) return;
     play(false);
@@ -577,8 +619,12 @@ function Editor({
                 }).slice(0, 6000),
               }),
             });
-            const result = await response.json();
-            if (!response.ok) throw Error(result.error);
+            const result = await response.json().catch(() => null);
+            if (!response.ok || typeof result?.reply !== "string")
+              throw Error(
+                result?.error ||
+                  "Riv couldn’t reply. Your direction is still here. Try again.",
+              );
             return result;
           })();
       if (result.beats) {
@@ -652,6 +698,22 @@ function Editor({
         <header>
           <strong>{file.name}</strong>
           <span>v{version + 1}</span>
+          <Feedback
+            busy={thinking || progress !== null || !ready}
+            pause={() => play(false)}
+            moment={{
+              time,
+              source,
+              scene: i + 1,
+              version: version + 1,
+              preview,
+              projectType,
+              tier,
+              effect: shot.effect ?? "none",
+            }}
+            entries={draft.reviews ?? []}
+            update={(reviews) => save({ ...draft, reviews })}
+          />
           <button
             aria-label="Undo"
             disabled={locked || !version}
@@ -732,7 +794,7 @@ function Editor({
                           (thumbs[
                             Math.floor(
                               (12 * (s.start + (j * total) / 12)) /
-                                history[0][0].end,
+                                mediaDuration,
                             )
                           ] ?? "") +
                           ")",
@@ -834,7 +896,7 @@ function Editor({
             maxLength={80}
             placeholder={shot.title || "Scene title"}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setPendingTitle({ shot, value: e.target.value })}
           />
           <button
             disabled={!title && !shot.title}
@@ -875,7 +937,7 @@ function Editor({
             locked={locked}
           />
           <p>
-            Chat sends text, scene settings, local review notes and enabled
+            Chat sends text, scene settings, automated checks and enabled
             preferences. Audio stays on this device. Frames are shared only when
             attached.
           </p>
@@ -907,7 +969,17 @@ function Editor({
               {m}
             </p>
           ))}
-          {thinking && <p role="status">Planning your edit…</p>}
+          {thinking && (
+            <p role="status">
+              {prompt && (
+                <>
+                  You · {prompt}
+                  <br />
+                </>
+              )}
+              Planning your edit…
+            </p>
+          )}
         </div>
         {!proposal && (
           <div className={css.review}>

@@ -7,11 +7,54 @@ import css from "./riv.module.css";
 type Props = ComponentProps<typeof EditComposer>;
 export default function RivStudio({
   enabled,
+  onStudio,
   ...props
-}: Props & { enabled: boolean }) {
-  return enabled ? <PrivateComposer {...props} /> : <EditComposer {...props} />;
+}: Props & { enabled: boolean; onStudio?: () => void }) {
+  const [render, setRender] = useState(false);
+  if (onStudio && !render) {
+    const hint =
+      props.reference || props.broll?.length || props.source?.kind === "youtube"
+        ? "Use Standard edit for references, B-roll or YouTube."
+        : !props.source?.file
+          ? "Attach one recording · Up to 5 min / 256 MiB"
+          : props.source.file.size > 268435456
+            ? "Choose a file under 256 MiB."
+            : !props.prompt.trim()
+              ? "Describe the edit to open Studio."
+              : props.prompt.trim().length > 1200
+                ? "Shorten your direction to 1,200 characters."
+                : "";
+    return (
+      <EditComposer
+        {...props}
+        tier="go"
+        onSubmit={onStudio}
+        loq={{
+          studio: true,
+          ready: !hint,
+          hint:
+            hint || "Riv receives your direction. Video stays in this browser.",
+          placeholder: "Describe your first edit, then open it with Riv…",
+          controls: (
+            <div className={css.tools}>
+              {enabled && (
+                <button type="button" onClick={() => setRender(true)}>
+                  TH styles & Faceless · LOQ
+                </button>
+              )}
+            </div>
+          ),
+        }}
+      />
+    );
+  }
+  return enabled ? (
+    <PrivateComposer {...props} back={() => setRender(false)} />
+  ) : (
+    <EditComposer {...props} />
+  );
 }
-function PrivateComposer(props: Props) {
+function PrivateComposer({ back, ...props }: Props & { back: () => void }) {
   const [skill, setSkill] = useState<
     "choose" | "th1" | "th2" | "th3" | "faceless"
   >("choose");
@@ -179,24 +222,29 @@ function PrivateComposer(props: Props) {
       }}
     >
       {(run, busy, blocked) => (
-        <EditComposer
-          {...props}
-          tier="go"
-          submitting={busy}
-          onSubmit={run}
-          loq={{
-            controls,
-            hint,
-            ready: !conflict && !blocked,
-            placeholder: faceless
-              ? write
-                ? "Describe a topic, or leave blank for an original story…"
-                : "Paste an English script, or leave blank for Riv GO to write one…"
-              : skill === "choose"
-                ? "Describe the mood or style you want, or let Riv GO choose…"
-                : "Add a recording with + and send to render in the selected style.",
-          }}
-        />
+        <>
+          <button type="button" disabled={busy} onClick={back}>
+            ← Interactive Studio
+          </button>
+          <EditComposer
+            {...props}
+            tier="go"
+            submitting={busy}
+            onSubmit={run}
+            loq={{
+              controls,
+              hint,
+              ready: !conflict && !blocked,
+              placeholder: faceless
+                ? write
+                  ? "Describe a topic, or leave blank for an original story…"
+                  : "Paste an English script, or leave blank for Riv GO to write one…"
+                : skill === "choose"
+                  ? "Describe the mood or style you want, or let Riv GO choose…"
+                  : "Add a recording with + and send to render in the selected style.",
+            }}
+          />
+        </>
       )}
     </Export>
   );

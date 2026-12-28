@@ -437,3 +437,97 @@
 .chat .review .primary {
   background: var(--mint);
 }
+.feedback {
+  margin: auto;
+  background: #121715;
+  color: #e7ecea;
+  width: min(450px, 94vw);
+  max-height: 85dvh;
+  border: var(--edge);
+  border-radius: 12px;
+  padding: 18px;
+  font-size: 14px;
+}
+.feedback::backdrop {
+  background: #050706b8;
+}
+.feedback div,
+.feedback label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.feedback time,
+.feedback [role="status"] {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.feedback form {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0;
+}
+.feedback select,
+.feedback textarea {
+  background: #202724;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 6px;
+  width: 100%;
+  font: inherit;
+}
+.feedback fieldset {
+  border: 0;
+  padding: 0;
+}
+.feedback legend,
+.feedback p {
+  color: var(--dim);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.feedback label {
+  cursor: pointer;
+  padding: 6px;
+  accent-color: var(--mint);
+}
+.feedback article {
+  border-top: var(--edge);
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  .edit header button[aria-label="Feedback"] span {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .edit {
+    animation: canvasIn 300ms cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
+  }
+  .chat {
+    animation: rivIn 320ms 45ms cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
+  }
+}
+@keyframes canvasIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+    filter: blur(4px);
+  }
+  55% {
+    filter: blur(0);
+  }
+}
+@keyframes rivIn {
+  from {
+    opacity: 0;
+    transform: translateX(26px);
+    filter: blur(5px);
+  }
+  55% {
+    filter: blur(0);
+  }
+}
