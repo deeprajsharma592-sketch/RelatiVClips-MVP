@@ -393,3 +393,25 @@ all parts under the same owner and job ID using the original settings. A failed
 binary request retries as base64 JSON through the same authenticated route.
 Each decoded part must match its expected length. Only a complete set of successful
 responses triggers submission. After expiry, start a new edit.
+
+### Interactive Studio beta
+Choose Open Studio from /edit or open /edit?workspace=studio with a verified
+tester account. Import one browser-playable recording per project (up to 5 minutes
+and 256 MiB). Media, the brief, up to 40 cut states and 60 chat entries live in
+account-specific IndexedDB on this browser and origin. Clearing site data removes
+them. Export before switching devices. Editing after undo replaces the redo branch.
+
+The timeline uses source seconds. Split a scene to isolate a range, then adjust
+framing, mute, trim, reorder, remove or set a title. Tighten pauses inspects
+local audio for sustained low energy. Review the cut before applying it.
+Exact instructions such as "Zoom to 1.25x", "Split here", "Mute", "Title: Launch"
+and "Trim first 0.4s" run locally. Other messages send the request, scene values,
+relative playhead, project brief and recent chat context to POST /api/edit/director.
+The authenticated route uses the configured Vercel AI Gateway for Riv GO. Calls
+may incur model charges. No media is sent to the model. Suggestions affect one
+scene and require Apply. This beta does not write creator preferences.
+
+MP4 export uses MediaBunny and browser WebCodecs at 30 fps up to 1080p with AVC
+and AAC where supported. It runs independently of the LOQ queue. Test with
+npx vitest run src/app/edit/studio/cut.test.ts src/lib/riv-director.test.ts
+from frontend-next. Tests stub the model provider.

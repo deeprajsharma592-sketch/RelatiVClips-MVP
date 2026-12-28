@@ -483,3 +483,10 @@ chooses manually. Faceless uses a selected visual mode and a supplied or generat
 English script. See docs/EDIT_API.md. Keep the existing cutoff and free-job priority.
 For interrupted private uploads, reattach the same recording and use Retry upload.
 The owner-scoped job retains its original settings and expires after 30 minutes if unsubmitted.
+
+### Interactive Edit Studio
+The two verified Edit testers can open /edit?workspace=studio independently of
+the temporary LOQ window. Local recordings and cut history live in per-account
+IndexedDB. Preview and MediaBunny MP4 export share the same scene data and canvas
+drawing code in frontend-next/src/app/edit/studio/. Keep /api/edit/director
+server-gated and proposals reversible. See docs/EDIT_API.md.

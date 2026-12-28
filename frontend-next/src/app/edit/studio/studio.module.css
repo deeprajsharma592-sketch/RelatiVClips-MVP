@@ -1,0 +1,378 @@
+.shell {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: clamp(178px, 16vw, 252px) minmax(0, 1fr) clamp(
+      290px,
+      24vw,
+      420px
+    );
+  grid-template-rows: 54px minmax(0, 1fr);
+  background: #0d0f10;
+  color: #e7ecea;
+  font:
+    14px var(--font-geist-sans, system-ui),
+    Arial,
+    sans-serif;
+  --edge: 1px solid #282e2c;
+  --mint: #65e5b4;
+  --dim: #99a6a1;
+  color-scheme: dark;
+}
+.shell nav,
+.shell header,
+.row,
+.controls,
+.item,
+.review,
+.chat form div,
+.shell button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shell nav {
+  grid-column: 1;
+  padding: 8px;
+  border-bottom: var(--edge);
+}
+.shell nav span,
+.shell h3,
+.shell header,
+.controls,
+.chat form span {
+  font-size: 12px;
+  color: var(--dim);
+}
+.shell h3 {
+  margin: 24px 0 10px;
+  font-weight: 500;
+}
+.shell aside {
+  grid-row: 2;
+  padding: 16px 10px;
+  overflow: auto;
+}
+.shell button,
+.shell select {
+  font: inherit;
+  padding: 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  justify-content: center;
+  white-space: nowrap;
+}
+.shell button:enabled:hover,
+.shell select:hover {
+  background: #29302e;
+}
+.shell button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.shell button:focus-visible,
+.shell input:focus-visible,
+.shell textarea:focus-visible {
+  outline: 2px solid var(--mint);
+}
+.shell button svg,
+.shell header svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.shell .primary {
+  background: var(--mint);
+  color: #071c15;
+  font-weight: 600;
+  padding: 8px 13px;
+}
+.shell .primary:enabled:hover {
+  background: #a1f7d6;
+}
+.shell aside > .primary {
+  width: 100%;
+}
+.item {
+  gap: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.item[data-active="true"] {
+  background: #192822;
+  color: var(--mint);
+}
+.item button:first-child {
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-start;
+}
+.item span,
+.shell strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.shell strong {
+  color: #eef3f1;
+  font-size: 14px;
+  flex: 1;
+}
+.empty,
+.edit,
+.chat {
+  grid-row: 1/-1;
+  border-left: var(--edge);
+  min-width: 0;
+}
+.empty {
+  grid-column: 2/-1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 16px;
+  justify-items: center;
+}
+.empty h1 {
+  font-size: 27px;
+  letter-spacing: -1px;
+}
+.empty p {
+  color: var(--dim);
+}
+.edit,
+.chat {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.edit {
+  grid-column: 2;
+}
+.chat {
+  grid-column: 3;
+  background: #121514;
+}
+.shell header {
+  height: 54px;
+  flex-shrink: 0;
+  border-bottom: var(--edge);
+  padding: 0 16px;
+}
+.stage {
+  flex: 1;
+  min-height: 190px;
+  display: grid;
+  place-items: center;
+  background: #070809;
+  padding: 14px;
+  position: relative;
+  overflow: hidden;
+  grid-template: 100%/100%;
+}
+.stage canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.stage b {
+  position: absolute;
+  top: 12px;
+  background: #10352e;
+  color: var(--mint);
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.row {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border-block: var(--edge);
+}
+.row input {
+  min-width: 30px;
+  flex: 1;
+  accent-color: var(--mint);
+  height: 4px;
+}
+.tracks {
+  margin: 18px;
+  position: relative;
+}
+.film,
+.track {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.shell .film button,
+.shell .track button {
+  position: relative;
+  border-radius: 4px;
+  overflow: hidden;
+  padding: 0;
+  min-width: 0;
+  gap: 0;
+  font-size: 11px;
+}
+.film button {
+  height: 54px;
+  background: #313936;
+}
+.film button[data-active="true"] {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+}
+.film span {
+  height: 100%;
+  flex: 1;
+  background-size: cover;
+  background-position: center;
+}
+.film b {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  background: #080909ba;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.track button {
+  background: #2c2740;
+  color: #d4caff;
+  height: 24px;
+}
+.track:nth-child(3) button {
+  background: #163b33;
+  color: #9ce7d0;
+}
+.tracks i {
+  position: absolute;
+  inset-block: -7px;
+  width: 2px;
+  background: white;
+  pointer-events: none;
+}
+.controls,
+.review {
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: var(--edge);
+  gap: 5px;
+}
+.controls input,
+.controls button,
+.controls select {
+  background: #1b201e;
+  color: #dae1df;
+  border-radius: 5px;
+}
+.controls input {
+  flex: 1;
+  min-width: 94px;
+  padding: 8px;
+}
+.feed {
+  flex: 1;
+  overflow: auto;
+  min-height: 120px;
+  padding: 0 18px 18px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.feed p {
+  margin-top: 16px;
+  white-space: pre-wrap;
+}
+.feed p[data-user="true"] {
+  padding: 10px 14px;
+  background: #242b28;
+  border-radius: 12px 12px 2px 12px;
+  margin-left: 12px;
+}
+.chat header svg {
+  color: var(--mint);
+}
+.chat form {
+  margin: 14px;
+  background: #1b201e;
+  border: 1px solid #343c39;
+  border-radius: 14px;
+  padding: 12px;
+}
+.chat form div {
+  justify-content: space-between;
+}
+.chat textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 78px;
+  padding: 5px;
+}
+.shell [role="alert"] {
+  color: #ffb698;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 970px) {
+  .shell {
+    grid-template-columns: 1fr 300px;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .shell nav {
+    grid-column: 1/-1;
+  }
+  .shell aside {
+    display: flex;
+    padding: 6px;
+    grid-column: 1/-1;
+    gap: 10px;
+  }
+  .shell aside > .primary {
+    width: auto;
+  }
+  .item {
+    margin: 0;
+    max-width: 170px;
+    flex-shrink: 0;
+  }
+  .shell aside h3 {
+    display: none;
+  }
+  .edit,
+  .empty {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .empty {
+    grid-column: 1/-1;
+  }
+  .chat {
+    grid-column: 2;
+    grid-row: 3;
+  }
+}
+@media (max-width: 700px) {
+  .shell {
+    display: block;
+    overflow: auto;
+  }
+  .stage {
+    height: 44dvh;
+    flex: none;
+  }
+  .chat {
+    min-height: 410px;
+  }
+  .feed {
+    max-height: 340px;
+  }
+  .empty {
+    padding: 40px 15px;
+  }
+  .shell header {
+    padding: 0 8px;
+    gap: 3px;
+  }
+}

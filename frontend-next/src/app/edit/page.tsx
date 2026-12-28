@@ -1,3 +1,4 @@
+import Direct from "./studio/Direct";
 import { exportDeadline } from "./playground/window";
 import { playgroundAccess } from "@/lib/playground-access";
 import type { Metadata } from "next";
@@ -31,12 +32,14 @@ export default async function EditPage({
   }
 
   let verified = false;
+  let owner = "";
   let playground = false;
   try {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
     verified = Boolean(data.user);
     playground = playgroundAccess(data.user);
+    owner = data.user?.id ?? "";
   } catch {
     // An auth outage must not turn the public page into an error screen.
     verified = false;
@@ -46,6 +49,8 @@ export default async function EditPage({
     return <EditComingSoon />;
   }
 
+  if (playground && owner && (await searchParams).workspace === "studio")
+    return <Direct owner={owner} />;
   const loq =
     playground &&
     isExportSessionOpen() &&

@@ -72,6 +72,7 @@ import {
   type ScheduledPost,
 } from "@/lib/socials";
 import ActiveJobClipCard from "./ActiveJobClipCard";
+import Studio from "@/app/edit/studio/Studio";
 import RivStudio from "@/app/edit/RivStudio";
 import {
   type BrollAttachment,
@@ -800,6 +801,10 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
     return { briefRows, videoRows };
   }, [analytics?.videos, briefs]);
 
+  const [studioOpen, setStudioOpen] = useState(false);
+  if (studioOpen && playground && user?.id) {
+    return <Studio key={user.id} owner={user.id} initial={source?.file} brief={prompt} exit={() => setStudioOpen(false)} />;
+  }
   if (authLoading || accessLoading) {
     return (
       <div className={styles.gateShell}>
@@ -829,7 +834,8 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
             >
               Retry
             </button>
-            {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
+            {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Open Studio</button>}
+          {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
             <Link href="/dashboard" className={styles.studioSwitchLink}>
               Back to Clip Studio
             </Link>
@@ -856,7 +862,8 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
             remains live for everyone.
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
-            {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
+            {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Open Studio</button>}
+          {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#f3f5f4] text-[#0b0d0d] text-xs font-semibold no-underline"
@@ -953,6 +960,7 @@ export default function EditWorkspace({ playground = false, loq = false }: { pla
             </span>
           )}
 
+          {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Open Studio</button>}
           {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
           <div className="relative">
             <button

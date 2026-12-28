@@ -1,0 +1,812 @@
+"use client";
+import { useState, useRef, useEffect } from "react";
+import {
+  ArrowLeft,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Film,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  Scissors,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import {
+  duration,
+  lengthOf,
+  locate,
+  paint,
+  revise,
+  type Shot,
+  type Change,
+} from "./cut";
+import { local, type Draft } from "./storage";
+import { directCommand, tighten } from "./cut";
+import css from "./studio.module.css";
+const clock = (t: number) =>
+  Math.floor(t / 60) +
+  ":" +
+  String(Math.floor(t % 60)).padStart(2, "0") +
+  "." +
+  (Math.floor(t * 10) % 10);
+const message = (err: unknown) =>
+  err instanceof Error ? err.message : "Unable to complete the edit.";
+export default function Studio({
+  owner,
+  initial,
+  brief = "",
+  exit,
+}: {
+  owner: string;
+  initial?: File;
+  brief?: string;
+  exit: () => void;
+}) {
+  const [projects, setProjects] = useState<Draft[]>([]);
+  const [current, setCurrent] = useState<{ draft: Draft; file: File } | null>(
+    null,
+  );
+  const [warning, warn] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const once = useRef(false);
+  async function add(file: File) {
+    try {
+      if (file.size > 268435456) throw Error("Choose a file under 256 MiB.");
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      const url = URL.createObjectURL(file);
+      try {
+        await new Promise<void>((ok, no) => {
+          video.onloadedmetadata = () => ok();
+          video.onerror = () =>
+            no(Error("Unsupported video. Try an H.264 MP4."));
+          video.src = url;
+        });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      if (
+        !video.videoWidth ||
+        !(video.duration >= 0.1 && video.duration <= 300)
+      )
+        throw Error("Choose a playable video up to 5 minutes.");
+      const draft: Draft = {
+        id: crypto.randomUUID(),
+        name: file.name,
+        version: 0,
+        brief: file === initial ? brief : "",
+        messages: [],
+        history: [
+          [{ start: 0, end: video.duration, zoom: 1, muted: false, title: "" }],
+        ],
+      };
+      await local(owner, "readwrite", (s) => {
+        s.put(file, draft.id);
+        return s.put(draft, "draft:" + draft.id);
+      });
+      setProjects((p) => [draft, ...p]);
+      setCurrent({ draft, file });
+      warn("");
+    } catch (err) {
+      warn(message(err));
+    }
+  }
+  useEffect(() => {
+    if (once.current) return;
+    once.current = true;
+    void local<Draft[]>(owner, "readonly", (s) =>
+      s.getAll(IDBKeyRange.bound("draft:", "draft;")),
+    )
+      .then((list) => {
+        setProjects(list);
+        if (initial) void add(initial);
+      })
+      .catch(() => warn("Enable browser storage to edit projects."));
+    // A recording opens once per mounted workspace.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  async function open(draft: Draft) {
+    try {
+      const file = await local<File>(owner, "readonly", (s) => s.get(draft.id));
+      if (!file) throw Error("Recording is missing.");
+      setCurrent({ draft, file });
+      warn("");
+    } catch (err) {
+      warn(message(err));
+    }
+  }
+  async function forget(draft: Draft) {
+    if (!confirm("Delete this local project and its edit history?")) return;
+    try {
+      await local(owner, "readwrite", (s) => {
+        s.delete(draft.id);
+        return s.delete("draft:" + draft.id);
+      });
+      if (current?.draft.id === draft.id) setCurrent(null);
+      setProjects((p) => p.filter((d) => d.id !== draft.id));
+    } catch (err) {
+      warn(message(err));
+    }
+  }
+  function save(draft: Draft) {
+    setCurrent((v) => (v && v.draft.id === draft.id ? { ...v, draft } : v));
+    setProjects((p) => p.map((d) => (d.id === draft.id ? draft : d)));
+    void local(owner, "readwrite", (s) =>
+      s.put(draft, "draft:" + draft.id),
+    ).catch(() => warn("Changes could not be saved. Check device storage."));
+  }
+  return (
+    <div className={css.shell}>
+      <nav>
+        <button onClick={exit}>
+          <ArrowLeft /> RelatiV Edit
+        </button>
+        <span>Studio</span>
+      </nav>
+      <aside>
+        <button className={css.primary} onClick={() => picker.current?.click()}>
+          <Plus /> Import video
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          accept="video/*"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void add(f);
+            e.target.value = "";
+          }}
+        />
+        <h3>On this device</h3>
+        {projects.map((d) => (
+          <div
+            key={d.id}
+            className={css.item}
+            data-active={current?.draft.id === d.id}
+          >
+            <button onClick={() => open(d)}>
+              <Film />
+              <span>{d.name}</span>
+            </button>
+            <button aria-label={"Delete " + d.name} onClick={() => forget(d)}>
+              <Trash2 />
+            </button>
+          </div>
+        ))}
+        {warning && <p role="alert">{warning}</p>}
+      </aside>
+      {current ? (
+        <Editor key={current.draft.id} {...current} save={save} />
+      ) : (
+        <main className={css.empty}>
+          <Film size={40} />
+          <h1>Start with a recording</h1>
+          <p>Open a saved cut or import up to 5 minutes · 256 MiB</p>
+          <button
+            className={css.primary}
+            onClick={() => picker.current?.click()}
+          >
+            Choose video
+          </button>
+        </main>
+      )}
+    </div>
+  );
+}
+function Editor({
+  draft,
+  file,
+  save,
+}: {
+  draft: Draft;
+  file: File;
+  save: (d: Draft) => void;
+}) {
+  const { history, version, messages } = draft;
+  const [summary, describe] = useState("");
+  const [proposal, setProposal] = useState<Shot[] | null>(null);
+  const [preview, toggle] = useState(false);
+  const base = history[version],
+    shots = proposal && preview ? proposal : base;
+  const [time, setTime] = useState(0),
+    [playing, play] = useState(false);
+  const [prompt, ask] = useState(""),
+    [error, fail] = useState(""),
+    [thinking, wait] = useState(false);
+  const [progress, report] = useState<number | null>(null);
+  const [title, setTitle] = useState("");
+  const [thumbs, frames] = useState<string[]>([]);
+  const canvas = useRef<HTMLCanvasElement>(null),
+    player = useRef<HTMLVideoElement>(null);
+  const controller = useRef<AbortController | null>(null);
+  const feed = useRef<HTMLDivElement>(null);
+  const total = duration(shots),
+    { i, source, offset } = locate(shots, time),
+    shot = shots[i];
+  const locked = thinking || !!proposal || progress !== null;
+  useEffect(() => {
+    const v = player.current!,
+      c = canvas.current!,
+      url = URL.createObjectURL(file);
+    v.onloadeddata = () => {
+      c.width = v.videoWidth;
+      c.height = v.videoHeight;
+      const first = history[version][0];
+      if (first.start > 0) v.currentTime = first.start;
+      else paint(c, v, first);
+    };
+    v.onerror = () => fail("Playback failed. Try an H.264 MP4.");
+    v.src = url;
+    const sample = document.createElement("video"),
+      tile = document.createElement("canvas");
+    tile.width = 96;
+    tile.height = 54;
+    const list: string[] = [];
+    sample.muted = true;
+    sample.onloadedmetadata = () => {
+      sample.currentTime = sample.duration / 24;
+    };
+    sample.onseeked = () => {
+      tile.getContext("2d")!.drawImage(sample, 0, 0, 96, 54);
+      list.push(tile.toDataURL("image/jpeg", 0.65));
+      if (list.length < 12)
+        sample.currentTime = (sample.duration * (list.length + 0.5)) / 12;
+      else frames(list);
+    };
+    sample.src = url;
+    return () => {
+      controller.current?.abort();
+      v.pause();
+      v.removeAttribute("src");
+      sample.onseeked = null;
+      sample.removeAttribute("src");
+      URL.revokeObjectURL(url);
+    };
+    // Initialize decoders only when opening a different source.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+  useEffect(() => {
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [messages, thinking]);
+  useEffect(() => {
+    const v = player.current!,
+      c = canvas.current!;
+    function draw() {
+      if (v.readyState >= 2) paint(c, v, shot);
+    }
+    v.onseeked = draw;
+    v.muted = shot.muted;
+    if (!playing) {
+      if (Math.abs(v.currentTime - source) > 0.001) v.currentTime = source;
+      draw();
+    }
+    return () => {
+      v.onseeked = null;
+    };
+  }, [shot, source, playing]);
+  const startAt = useRef(0);
+  function seek(t: number) {
+    play(false);
+    setTime(Math.max(0, Math.min(t, total)));
+  }
+  function playback() {
+    if (playing) {
+      play(false);
+      return;
+    }
+    startAt.current = time >= total - 0.01 ? 0 : time;
+    play(true);
+  }
+  useEffect(() => {
+    if (!playing) return;
+    const v = player.current!,
+      c = canvas.current!;
+    let raf = 0,
+      stopped = false;
+    function start(t: number) {
+      const pos = locate(shots, t),
+        s = shots[pos.i];
+      v.currentTime = pos.source;
+      v.muted = s.muted;
+      void v
+        .play()
+        .then(() => {
+          if (!stopped) raf = requestAnimationFrame(tick);
+        })
+        .catch(() => {
+          if (!stopped) {
+            play(false);
+            fail("Could not play this recording.");
+          }
+        });
+      function tick() {
+        if (stopped) return;
+        if (v.ended || v.currentTime >= s.end) {
+          const next = pos.offset + lengthOf(s);
+          if (pos.i === shots.length - 1) {
+            setTime(total);
+            play(false);
+            return;
+          }
+          start(next + 0.000001);
+          return;
+        }
+        if (!v.seeking && v.readyState >= 2) {
+          paint(c, v, s);
+          setTime(pos.offset + Math.max(0, v.currentTime - s.start));
+        }
+        raf = requestAnimationFrame(tick);
+      }
+    }
+    start(startAt.current);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      v.pause();
+    };
+  }, [playing, shots, total]);
+  function reset() {
+    play(false);
+    toggle(false);
+    setProposal(null);
+    fail("");
+    setTitle("");
+  }
+  function commit(next: Shot[]) {
+    reset();
+    const steps = [...history.slice(0, version + 1), next].slice(-40);
+    save({ ...draft, history: steps, version: steps.length - 1 });
+    setTime(Math.min(offset, duration(next) - 0.01));
+  }
+  function change(patch: Change) {
+    try {
+      commit(revise(base, i, patch));
+    } catch (e) {
+      fail(message(e));
+    }
+  }
+  function jump(v: number) {
+    reset();
+    setTime(0);
+    save({ ...draft, version: v });
+  }
+  function move(delta: number) {
+    const next = base.slice();
+    next.splice(i, 1);
+    next.splice(i + delta, 0, shot);
+    commit(next);
+    setTime(duration(next.slice(0, i + delta)));
+  }
+  async function roughCut() {
+    if (locked) return;
+    play(false);
+    wait(true);
+    fail("");
+    const ctrl = (controller.current = new AbortController());
+    try {
+      const buffer = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(
+        await file.arrayBuffer(),
+      );
+      if (ctrl.signal.aborted) return;
+      const next = tighten(
+        base,
+        i,
+        buffer.getChannelData(0),
+        buffer.sampleRate,
+      );
+      const note = next
+        ? "Scene " +
+          (i + 1) +
+          " · Remove " +
+          (total - duration(next)).toFixed(1) +
+          "s of quiet audio."
+        : "No long pauses found in scene " + (i + 1) + ".";
+      if (next) {
+        describe(note);
+        setProposal(next);
+      }
+      save({
+        ...draft,
+        messages: [...messages, "You · Tighten pauses", note].slice(-60),
+      });
+    } catch {
+      fail(
+        "Could not analyze this audio. Try a recording with a supported audio track.",
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  async function send() {
+    if (!prompt.trim() || locked) return;
+    play(false);
+    wait(true);
+    fail("");
+    const text = prompt.trim();
+    if (
+      /^(remove|trim|tighten|cut)( the)?( long)? (pauses|silence)[.!]?$/i.test(
+        text,
+      )
+    ) {
+      ask("");
+      await roughCut();
+      return;
+    }
+    const ctrl = (controller.current = new AbortController());
+    try {
+      const direct = directCommand(text, source - shot.start);
+      const result = direct
+        ? {
+            change: direct,
+            reply:
+              "Review this change to scene " + (i + 1) + " before applying it.",
+          }
+        : await (async () => {
+            const response = await fetch("/api/edit/director", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: ctrl.signal,
+              body: JSON.stringify({
+                prompt: text,
+                scene: shot,
+                playhead: source - shot.start,
+                context: JSON.stringify({
+                  brief: draft.brief.slice(0, 1500),
+                  sceneNumber: i + 1,
+                  count: base.length,
+                  duration: total,
+                  previous: messages.slice(-4),
+                }).slice(0, 6000),
+              }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw Error(result.error);
+            return result;
+          })();
+      if (result.change && Object.keys(result.change).length) {
+        const next = revise(base, i, result.change);
+        if (JSON.stringify(next) !== JSON.stringify(base)) {
+          describe(
+            "Scene " +
+              (i + 1) +
+              " · " +
+              Object.entries(result.change)
+                .map(([k, v]) => k + " " + String(v))
+                .join(" · "),
+          );
+          setProposal(next);
+        }
+      }
+      if (!ctrl.signal.aborted) {
+        save({
+          ...draft,
+          messages: [...messages, "You · " + text, result.reply].slice(-60),
+        });
+        ask("");
+      }
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      wait(false);
+    }
+  }
+  async function download() {
+    play(false);
+    report(0);
+    fail("");
+    const ctrl = (controller.current = new AbortController());
+    try {
+      const { encode } = await import("./encode");
+      const blob = await encode(file, base, report, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download =
+        file.name.replace(/\.[^.]+$/, "") + "-v" + (version + 1) + ".mp4";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch (e) {
+      if (!ctrl.signal.aborted) fail(message(e));
+    } finally {
+      report(null);
+    }
+  }
+  return (
+    <>
+      <main className={css.edit}>
+        <header>
+          <strong>{file.name}</strong>
+          <span>v{version + 1}</span>
+          <button
+            aria-label="Undo"
+            disabled={locked || !version}
+            onClick={() => jump(version - 1)}
+          >
+            <Undo2 />
+          </button>
+          <button
+            aria-label="Redo"
+            disabled={locked || version === history.length - 1}
+            onClick={() => jump(version + 1)}
+          >
+            <Redo2 />
+          </button>
+          {progress === null ? (
+            <button
+              className={css.primary}
+              disabled={locked}
+              onClick={download}
+            >
+              <Download />
+              Export MP4
+            </button>
+          ) : (
+            <button onClick={() => controller.current?.abort()}>
+              Cancel · {progress}%
+            </button>
+          )}
+        </header>
+        <div className={css.stage}>
+          <video hidden ref={player} playsInline preload="auto" />
+          <canvas ref={canvas} aria-label="Edited video preview" />
+          {preview && <b>Previewing Riv’s suggestion</b>}
+        </div>
+        <div className={css.row}>
+          <button onClick={playback} aria-label={playing ? "Pause" : "Play"}>
+            {playing ? <Pause /> : <Play />}
+          </button>
+          <time>
+            {clock(time)} / {clock(total)}
+          </time>
+          <input
+            aria-label="Seek timeline"
+            type="range"
+            min={0}
+            max={total}
+            step=".01"
+            value={time}
+            onChange={(e) => seek(+e.target.value)}
+          />
+          <button
+            disabled={locked}
+            onClick={() => change({ splitAt: source - shot.start })}
+          >
+            <Scissors /> Split
+          </button>
+        </div>
+        <div className={css.tracks}>
+          <div className={css.film}>
+            {shots.map((s, n) => (
+              <button
+                key={n}
+                aria-label={"Select scene " + (n + 1)}
+                data-active={n === i}
+                style={{ flex: lengthOf(s) }}
+                onClick={() => seek(duration(shots.slice(0, n)))}
+              >
+                {Array.from(
+                  {
+                    length: Math.max(1, Math.round((lengthOf(s) / total) * 12)),
+                  },
+                  (_, j) => (
+                    <span
+                      key={j}
+                      style={{
+                        backgroundImage:
+                          "url(" +
+                          (thumbs[
+                            Math.floor(
+                              (12 * (s.start + (j * total) / 12)) /
+                                history[0][0].end,
+                            )
+                          ] ?? "") +
+                          ")",
+                      }}
+                    />
+                  ),
+                )}
+                <b>{n + 1}</b>
+              </button>
+            ))}
+          </div>
+          {(["title", "muted"] as const).map((k) => (
+            <div key={k} className={css.track}>
+              {shots.map((s, n) => (
+                <button
+                  key={n}
+                  style={{ flex: lengthOf(s) }}
+                  onClick={() => seek(duration(shots.slice(0, n)))}
+                >
+                  {k === "title"
+                    ? s.title || "Title"
+                    : s.muted
+                      ? "Muted"
+                      : "Source audio"}
+                </button>
+              ))}
+            </div>
+          ))}
+          <i style={{ left: (time / total) * 100 + "%" }} />
+        </div>
+        <fieldset disabled={locked} className={css.controls}>
+          <span>Scene {i + 1}</span>
+          <button
+            aria-label="Move earlier"
+            disabled={!i}
+            onClick={() => move(-1)}
+          >
+            <ChevronLeft />
+          </button>
+          <button
+            aria-label="Move later"
+            disabled={i === base.length - 1}
+            onClick={() => move(1)}
+          >
+            <ChevronRight />
+          </button>
+          <button onClick={() => change({ trimStart: source - shot.start })}>
+            Trim left
+          </button>
+          <button onClick={() => change({ trimEnd: shot.end - source })}>
+            Trim right
+          </button>
+          <button
+            aria-label={shot.muted ? "Unmute scene" : "Mute scene"}
+            onClick={() => change({ muted: !shot.muted })}
+          >
+            {shot.muted ? <VolumeX /> : <Volume2 />}
+          </button>
+          <button
+            disabled={base.length === 1}
+            aria-label="Delete scene"
+            onClick={() => change({ remove: true })}
+          >
+            <Trash2 />
+          </button>
+          <select
+            aria-label="Zoom"
+            value={shot.zoom}
+            onChange={(e) => change({ zoom: +e.target.value })}
+          >
+            {Array.from(new Set([1, 1.1, 1.25, 1.5, 2, shot.zoom])).map((z) => (
+              <option key={z} value={z}>
+                {z}×
+              </option>
+            ))}
+          </select>
+          <input
+            aria-label="Title"
+            maxLength={80}
+            placeholder={shot.title || "Scene title"}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <button
+            disabled={!title && !shot.title}
+            onClick={() => change({ title })}
+          >
+            {title ? "Set title" : "Clear title"}
+          </button>
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+      </main>
+      <section className={css.chat}>
+        <header>
+          <Sparkles /> <strong>Riv GO</strong> Scene {i + 1} · {clock(time)}
+        </header>
+        <div ref={feed} className={css.feed}>
+          <h3>Direction</h3>
+          {draft.brief && <p>{draft.brief}</p>}
+          <p>
+            Select a scene and ask for a trim, zoom, title or audio change.
+            Pause detection runs here. Chat sends text and scene settings to Riv
+            GO. Video stays on this device.
+          </p>
+          {messages.map((m, n) => (
+            <p key={n} data-user={n % 2 === 0}>
+              {m}
+            </p>
+          ))}
+          {thinking && <p role="status">Planning your edit…</p>}
+        </div>
+        {!proposal && !thinking && (
+          <div className={css.review}>
+            {[
+              "Zoom to 1.25x",
+              "Trim first 0.4s",
+              shot.muted ? "Unmute" : "Mute",
+            ].map((example) => (
+              <button key={example} onClick={() => ask(example)}>
+                {example}
+              </button>
+            ))}
+          </div>
+        )}
+        {!proposal && (
+          <button disabled={locked} onClick={roughCut}>
+            <Scissors /> Tighten pauses in scene {i + 1}
+          </button>
+        )}
+        {proposal && (
+          <div className={css.review}>
+            <p style={{ width: "100%", overflowWrap: "anywhere" }}>{summary}</p>
+            <button
+              onClick={() => {
+                play(false);
+                toggle(!preview);
+                setTime(
+                  Math.min(
+                    duration(
+                      base.slice(
+                        0,
+                        base.findIndex((s) => !proposal.includes(s)),
+                      ),
+                    ),
+                    total,
+                  ),
+                );
+              }}
+            >
+              {preview ? "Original" : "Preview"}
+            </button>
+            <button className={css.primary} onClick={() => commit(proposal)}>
+              Apply
+            </button>
+            <button
+              onClick={() => {
+                reset();
+                setTime(0);
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <textarea
+            aria-label="Ask Riv"
+            maxLength={1200}
+            value={prompt}
+            placeholder="Ask Riv to edit this scene…"
+            onChange={(e) => ask(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div>
+            <span>
+              Scene {i + 1} · {lengthOf(shot).toFixed(1)}s
+            </span>
+            <button
+              className={css.primary}
+              aria-label="Send to Riv GO"
+              disabled={locked || !prompt.trim()}
+            >
+              <ArrowUp />
+            </button>
+          </div>
+        </form>
+      </section>
+    </>
+  );
+}
