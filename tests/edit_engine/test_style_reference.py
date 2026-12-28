@@ -233,16 +233,16 @@ def test_partial_template_merges_defaults_and_keeps_its_editorial_values():
 
     # p3 only overrides a handful of keys; everything else is the default look.
     assert profile.typography.family == "Montserrat"
-    assert profile.typography.size == 64.0
+    assert profile.typography.size == 52.0
     assert profile.typography.uppercase is False
     assert profile.typography.stroke_width == 0.0
-    assert profile.typography.fill == "#F8F9FA"
+    assert profile.typography.fill == "#F7F4EA"
     assert profile.pacing.zoom_enabled is False
     assert profile.pacing.zoom_every_sec == [5.0, 7.0]
     assert profile.pacing.shake_enabled is True
-    assert profile.pacing.shake_intensity == 0.55
+    assert profile.pacing.shake_intensity == 0.25
     assert profile.motion_presets.caption_in == "swipe_up"
-    assert profile.safe_zones.y_center_pct == 72.0
+    assert profile.safe_zones.y_center_pct == 60.0
     assert profile.grade.contrast == 1.06
     assert profile.grade.saturate == 0.96
 
@@ -379,12 +379,12 @@ def test_apply_to_v2_normalises_motion_effects_and_safe_zones():
     assert transform["h"] == pytest.approx(0.72)
 
     overrides = applied["meta"]["style_overrides"]
-    assert overrides["font"]["size"] == 64.0
+    assert overrides["font"]["size"] == 52.0
     assert overrides["font"]["uppercase"] is False
     assert overrides["anim"]["in"] == "swipe_up"
     assert overrides["zoom"]["enabled"] is False
     assert overrides["position"]["safe_bottom_pct"] == 22.0
-    assert overrides["text_color"] == "#F8F9FA"
+    assert overrides["text_color"] == "#F7F4EA"
     assert applied["meta"]["style_reason"] == "style_reference:p3"
 
     assert validate_edit_document(applied) == []

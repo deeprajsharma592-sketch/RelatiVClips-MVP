@@ -69,8 +69,8 @@ def test_every_preset_animates_and_two_renders_are_identical(tmp_path):
     project = build_edit_project(edit, load_style("hormozi"), None, out_dir=tmp_path / "proj")
     assert project.ok, project.errors
 
-    first = render(project.project_dir, tmp_path / "first.mp4", quality="draft", workers=1)
-    second = render(project.project_dir, tmp_path / "second.mp4", quality="draft", workers=1)
+    first = render(project.project_dir, tmp_path / "first.mp4", quality="draft", workers=1, lossless=True)
+    second = render(project.project_dir, tmp_path / "second.mp4", quality="draft", workers=1, lossless=True)
     assert first.ok and second.ok, (first.error, second.error)
 
     a = media.decoded_frame_hashes(first.mp4_path)

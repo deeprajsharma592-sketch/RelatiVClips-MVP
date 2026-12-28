@@ -283,6 +283,7 @@ $LAYOUT_CSS
        data-width="$WIDTH"
        data-height="$HEIGHT"
        data-fps="$FPS">
+    $CAMERA_OPEN
     <div id="stage">
 $LAYOUT_HTML
       <div id="hero-layer">
@@ -292,6 +293,8 @@ $HERO_HTML
 $CUTOUT_HTML
       </div>
     </div>
+    $CAMERA_CLOSE
+    $PREMIUM_HTML
     <div id="overlay-layer">
 $OVERLAY_HTML
     </div>
@@ -1490,6 +1493,7 @@ def build_edit_project(
     out_dir: str | Path | None = None,
     fps: int | None = None,
     duration_s: float | None = None,
+    premium_enabled: bool = False,
 ) -> EditProjectResult:
     """Compile ``edit.json`` + a style into a renderable Hyperframes project."""
     errors: list[str] = []
@@ -1686,6 +1690,12 @@ def build_edit_project(
         (float(meta["start"]) - 0.15, float(meta["start"]) + float(meta["duration"]) + 0.15)
         for meta in hero_meta
     ]
+    from .premium_effects import CSS as premium_css, REGISTRY, compile_effects
+
+    premium = compile_effects(edit, project_dir, duration, resolved_fps, premium_enabled)
+    warnings.extend(premium["warnings"])
+    opening = premium["plan"]["opening"]["type"]
+    opening_end = REGISTRY["opening"][opening]["duration"] if opening != "none" else 0
     # Heavy camera moves never overlap: keep the earliest, skip the rest.
     heavy = {"shake", "punch_zoom", "slow_push", "motion_blur"}
     accepted_fx: list[dict[str, Any]] = []
@@ -1696,6 +1706,8 @@ def build_edit_project(
             continue
         start = float(effect.get("t", 0.0))
         dur = max(0.08, float(effect.get("dur", 0.3)))
+        if start < opening_end:
+            continue
         if kind == "punch_zoom" and any(start < h_end and h_start < start + dur for h_start, h_end in hero_windows):
             continue
         clash = next(
@@ -2006,7 +2018,14 @@ def build_edit_project(
     css += ".panel-video {filter:brightness(var(--grade-brightness)) contrast(var(--grade-contrast)) saturate(var(--grade-saturate));}\n"
     css += ".hero-cutout {filter:brightness(var(--grade-brightness)) contrast(var(--grade-contrast)) saturate(var(--grade-saturate)) drop-shadow(" + str(hero_style.get("subject_shadow", "0 18px 36px rgba(0,0,0,.30)")) + ");}\n"
     gsap = _gsap_rel(project_dir)
+    if premium["html"]:
+        css += premium_css
+        anim_js += "\n" + premium["scripts"]
+        js.extend(premium["js"])
     index_html = _INDEX.substitute(
+        CAMERA_OPEN='<div id="premium-camera">' if opening_end else "",
+        CAMERA_CLOSE="</div>" if opening_end else "",
+        PREMIUM_HTML=('<div id="premium-effects">' + premium["html"] + "</div>") if premium["html"] else "",
         WIDTH=CANVAS_W,
         HEIGHT=CANVAS_H,
         CLIP_ID=_esc(clip_id),

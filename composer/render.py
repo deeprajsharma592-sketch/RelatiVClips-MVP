@@ -138,6 +138,7 @@ def render(
     timeout: float = 1200.0,
     run_lint: bool = True,
     workers: int | None = None,
+    lossless: bool = False,
 ) -> RenderResult:
     """Lint, then render. Returns a structured result and never raises."""
     project = Path(project_dir)
@@ -178,6 +179,9 @@ def render(
         quality,
         "--quiet",
     ]
+    if lossless:
+        # Pin quantization for pixel-exact regression renders.
+        cmd.extend(["--crf", "0", "--chroma-subsampling", "444", "--no-browser-gpu"])
     resolved_workers = workers if workers is not None else settings.render_workers
     if resolved_workers:
         cmd.extend(["--workers", str(resolved_workers)])

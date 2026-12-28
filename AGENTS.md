@@ -543,3 +543,8 @@ and check in the generated frontend copies. Keep the motion textures and
 licensed fonts in the frontend public directory in sync with the renderer.
 Copy motion assets into the Docker image before prebundling Remotion.
 Deploy the premium worker and API before releasing the matching frontend.
+
+For HyperFrames frame-identity tests, use `composer.render.render(..., lossless=True, workers=1)`.
+This selects software capture and full-chroma lossless encoding. Keep delivery settings
+unchanged. Premium opening and color layers are opt-in through `build_edit_project(...,
+premium_enabled=True)`. See `docs/EDIT_API.md`.

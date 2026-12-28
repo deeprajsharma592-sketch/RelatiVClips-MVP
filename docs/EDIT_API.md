@@ -584,3 +584,20 @@ fixture's materialization and Player/export commands live in
 deterministic QC gate locally; the smoke render (`npm run test:render`) and
 full browser playback need Chromium/FFmpeg and are not part of the baseline CI
 job.
+
+## HyperFrames regression checks
+
+The Python composer accepts `premium_enabled=True` for approved opening and color
+effects. The default is off. An active opening owns its camera interval, so a
+conflicting shake or zoom is skipped. The compiler writes the selected audio
+cues to `premium-audio.json` and reports missing sound files as warnings.
+
+Run the five regression cases with their surrounding tests from the repository root.
+
+```sh
+python -m pytest -q tests/edit_engine/test_motion_render.py tests/edit_engine/test_motion_presets.py tests/edit_engine/test_premium_effects.py tests/edit_engine/test_style_reference.py
+```
+
+The exact-frame test compares two independent software captures with PNG frames
+and lossless 4:4:4 encoding. It still requires identical decoded frame hashes.
+Normal previews and exports retain their existing encoding settings.

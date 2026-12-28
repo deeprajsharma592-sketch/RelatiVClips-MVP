@@ -126,7 +126,7 @@ def test_edit_hash_is_stable_and_layout_transitions_crossfade(tmp_path):
     html = (tmp_path / "proj" / "index.html").read_text()
     assert "tl.fromTo('#layout-1', { opacity: 0 }" in html
     assert "tl.to('#layout-0', { opacity: 0" in html
-    assert "tl.set('#layout-1', { opacity: 0 }, 0)" in html
+    assert "gsap.set('#layout-1', { opacity: 0 })" in html
     assert html.count("layout-seg") >= 2
 
 
