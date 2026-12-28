@@ -2,23 +2,17 @@ import Direct from "./studio/Direct";
 import { exportDeadline } from "./playground/window";
 import { playgroundAccess } from "@/lib/playground-access";
 import type { Metadata } from "next";
-import EditComingSoon from "@/components/edit-workspace/EditComingSoon";
+import EditLanding from "@/components/edit-workspace/EditLanding";
 import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "RelatiV Edit",
-  description:
-    "Drop a long recording, say how you want it cut, and get a post-ready vertical short. RelatiV Edit is opening to invited creators first.",
+  description: "Trim scenes, animate titles and export an MP4 in your browser.",
   robots: { index: false, follow: false },
 };
 
-/**
- * Public by design: signed-out visitors see the coming-soon page, not a login
- * wall. The workspace itself stays behind the beta allowlist, which the client
- * checks against `/api/v1/edit/access` after a verified session.
- */
 function isExportSessionOpen() {
   return Date.now() < exportDeadline;
 }
@@ -28,7 +22,7 @@ export default async function EditPage({
   searchParams: Promise<{ workspace?: string }>;
 }) {
   if (!getSupabasePublicConfig()) {
-    return <EditComingSoon />;
+    return <EditLanding />;
   }
 
   let verified = false;
@@ -37,7 +31,9 @@ export default async function EditPage({
   try {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
-    verified = Boolean(data.user);
+    verified = Boolean(
+      data.user?.email_confirmed_at && !data.user.is_anonymous,
+    );
     playground = playgroundAccess(data.user);
     owner = data.user?.id ?? "";
   } catch {
@@ -45,14 +41,14 @@ export default async function EditPage({
     verified = false;
   }
 
-  if (!verified) {
-    return <EditComingSoon />;
+  if (!verified || !owner) {
+    return <EditLanding />;
   }
 
-  if (playground && owner && (await searchParams).workspace === "studio")
-    return <Direct owner={owner} />;
-  const interactive =
-    playground && (await searchParams).workspace !== "classic";
+  const { workspace } = await searchParams;
+  if (workspace !== "classic" && (!playground || workspace === "studio"))
+    return <Direct owner={owner} tester={playground} />;
+  const interactive = playground && workspace !== "classic";
   const loq = interactive && isExportSessionOpen();
   return (
     <EditWorkspace

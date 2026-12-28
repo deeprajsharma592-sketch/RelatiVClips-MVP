@@ -52,6 +52,7 @@ const message = (err: unknown) =>
   err instanceof Error ? err.message : "Unable to complete the edit.";
 export default function Studio({
   owner,
+  tester = false,
   initial,
   brief = "",
   startWithPrompt = false,
@@ -59,6 +60,7 @@ export default function Studio({
   exit,
 }: {
   owner: string;
+  tester?: boolean;
   initial?: File;
   brief?: string;
   startWithPrompt?: boolean;
@@ -70,7 +72,7 @@ export default function Studio({
     null,
   );
   const [opening, setOpening] = useState(!!initial);
-  const [making, setMaking] = useState(startFaceless);
+  const [making, setMaking] = useState(tester && startFaceless);
   const [warning, warn] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const once = useRef(false);
@@ -192,17 +194,19 @@ export default function Studio({
         >
           <Plus /> Import video
         </button>
-        <button
-          disabled={opening}
-          data-active={making}
-          className={css.secondary}
-          onClick={() => {
-            warn("");
-            setMaking(true);
-          }}
-        >
-          <Clapperboard /> Create Faceless
-        </button>
+        {tester && (
+          <button
+            disabled={opening}
+            data-active={making}
+            className={css.secondary}
+            onClick={() => {
+              warn("");
+              setMaking(true);
+            }}
+          >
+            <Clapperboard /> Create Faceless
+          </button>
+        )}
         <input
           ref={picker}
           type="file"
@@ -245,7 +249,8 @@ export default function Studio({
         />
       ) : current ? (
         <Editor
-          autoSend={startWithPrompt && current.file === initial}
+          tester={tester}
+          autoSend={tester && startWithPrompt && current.file === initial}
           owner={owner}
           key={current.draft.id}
           {...current}
@@ -256,6 +261,12 @@ export default function Studio({
           <Film size={40} />
           <h1>Start with a recording</h1>
           <p>Open a saved cut or import up to 5 minutes · 256 MiB</p>
+          {!tester && (
+            <p>
+              Drafts stay in this browser. Export an MP4 before clearing site
+              data.
+            </p>
+          )}
           <div className={css.emptyActions}>
             <button
               className={css.primary}
@@ -263,15 +274,17 @@ export default function Studio({
             >
               Choose video
             </button>
-            <button
-              className={css.secondary}
-              onClick={() => {
-                warn("");
-                setMaking(true);
-              }}
-            >
-              Create a Faceless video
-            </button>
+            {tester && (
+              <button
+                className={css.secondary}
+                onClick={() => {
+                  warn("");
+                  setMaking(true);
+                }}
+              >
+                Create a Faceless video
+              </button>
+            )}
           </div>
         </main>
       )}
@@ -279,6 +292,7 @@ export default function Studio({
   );
 }
 function Editor({
+  tester,
   autoSend,
   owner,
   draft,
@@ -286,6 +300,7 @@ function Editor({
   save,
 }: {
   owner: string;
+  tester: boolean;
   autoSend: boolean;
   draft: Draft;
   file: File;
@@ -708,12 +723,13 @@ function Editor({
     fail("");
     const ctrl = (controller.current = new AbortController());
     try {
-      const res = useTaste
-        ? await fetch("/api/edit/reviews", {
-            cache: "no-store",
-            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(5000)]),
-          }).catch(() => null)
-        : null;
+      const res =
+        tester && useTaste
+          ? await fetch("/api/edit/reviews", {
+              cache: "no-store",
+              signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(5000)]),
+            }).catch(() => null)
+          : null;
       const rows = res?.ok ? await res.json() : [];
       if (ctrl.signal.aborted) return;
       const next = scriptCuts(base, i, script, rows, taste, projectType);
@@ -721,7 +737,9 @@ function Editor({
         "Faceless · " +
           (next.length - base.length + 1) +
           " shots. Replaces this scene’s picture with illustrations and your text. Keeps the existing audio." +
-          (useTaste && !res?.ok ? " Account feedback unavailable." : ""),
+          (tester && useTaste && !res?.ok
+            ? " Account feedback unavailable."
+            : ""),
       );
       setProposal(next);
     } catch (e) {
@@ -808,6 +826,10 @@ function Editor({
               "Review this change to scene " + (i + 1) + " before applying it.",
           }
         : await (async () => {
+            if (!tester)
+              throw Error(
+                "Try a local command such as “Mute”, “Trim first 1s”, “Zoom to 125%” or “Split here”.",
+              );
             const response = await fetch("/api/edit/director", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -933,27 +955,29 @@ function Editor({
         <header>
           <strong>{draft.name}</strong>
           <span>v{version + 1}</span>
-          <Feedback
-            learning={useTaste}
-            sourceSkill={writing ? "Faceless" : (draft.skill ?? "")}
-            busy={thinking || progress !== null || !ready}
-            pause={() => play(false)}
-            moment={{
-              time,
-              source,
-              scene: i + 1,
-              version: version + 1,
-              preview,
-              projectType,
-              tier,
-              effect: shot.effect ?? "none",
-            }}
-            entries={draft.reviews ?? []}
-            onSkill={(skill) => save({ ...draft, skill })}
-            update={(reviews, skill = draft.skill) =>
-              save({ ...draft, reviews, skill })
-            }
-          />
+          {tester && (
+            <Feedback
+              learning={useTaste}
+              sourceSkill={writing ? "Faceless" : (draft.skill ?? "")}
+              busy={thinking || progress !== null || !ready}
+              pause={() => play(false)}
+              moment={{
+                time,
+                source,
+                scene: i + 1,
+                version: version + 1,
+                preview,
+                projectType,
+                tier,
+                effect: shot.effect ?? "none",
+              }}
+              entries={draft.reviews ?? []}
+              onSkill={(skill) => save({ ...draft, skill })}
+              update={(reviews, skill = draft.skill) =>
+                save({ ...draft, reviews, skill })
+              }
+            />
+          )}
           <button
             aria-label="Undo"
             disabled={locked || !version}
@@ -986,7 +1010,7 @@ function Editor({
         <div className={css.stage}>
           <video hidden ref={player} playsInline preload="auto" />
           <canvas ref={canvas} aria-label="Edited video preview" />
-          {preview && <b>Previewing Riv’s suggestion</b>}
+          {preview && <b>Previewing changes</b>}
         </div>
         <div className={css.row}>
           <button
@@ -1194,15 +1218,19 @@ function Editor({
       <section className={css.chat}>
         <header>
           <Sparkles />
-          <select
-            aria-label="Riv model"
-            value={tier}
-            disabled={locked}
-            onChange={(e) => setTier(e.target.value)}
-          >
-            <option value="go">Riv GO</option>
-            <option value="pro">Riv Pro · Opus 5.6</option>
-          </select>{" "}
+          {tester ? (
+            <select
+              aria-label="Riv model"
+              value={tier}
+              disabled={locked}
+              onChange={(e) => setTier(e.target.value)}
+            >
+              <option value="go">Riv GO</option>
+              <option value="pro">Riv Pro · Opus 5.6</option>
+            </select>
+          ) : (
+            <strong>Local commands</strong>
+          )}{" "}
           Scene {i + 1} · {clock(time)}
         </header>
         <div ref={feed} className={css.feed}>
@@ -1215,7 +1243,9 @@ function Editor({
             onType={(projectType) => save({ ...draft, projectType })}
             locked={locked}
             reviewSkill={draft.skill ?? ""}
-            setReviewSkill={(skill) => save({ ...draft, skill })}
+            setReviewSkill={
+              tester ? (skill) => save({ ...draft, skill }) : undefined
+            }
           />
           {draft.narration && (
             <fieldset className={css.mix} disabled={locked}>
@@ -1287,11 +1317,19 @@ function Editor({
               )}
             </section>
           )}
-          <p>
-            Chat sends text, scene settings, automated checks and enabled
-            preferences. Audio stays on this device. Frames are shared only when
-            attached.
-          </p>
+          {tester ? (
+            <p>
+              Chat sends text, scene settings, automated checks and enabled
+              preferences. Audio stays on this device. Frames are shared only
+              when attached.
+            </p>
+          ) : (
+            <p>
+              Try “Split here”, “Zoom to 125%” or “Trim last 1s”. Use Faceless
+              shots to illustrate a script over your audio. Edits stay in this
+              browser.
+            </p>
+          )}
           {tier === "pro" && (
             <p>
               Pro uses Opus 5.6 for model requests and may cost more. Local
@@ -1306,14 +1344,8 @@ function Editor({
               "atlas",
               "lens",
               "editorial",
-              "city",
-              "waterway",
-              "network",
-              "mechanism",
-              "corridor",
               "spotlight",
-              "rail",
-              "assembly",
+              ...physical,
             ].includes(shot.effect ?? "") && (
               <p>
                 This illustration covers the original picture and baked-in
@@ -1365,7 +1397,7 @@ function Editor({
                 Find cuts
               </button>
             )}
-            {samples && (
+            {tester && samples && (
               <label>
                 <input
                   type="checkbox"
@@ -1385,7 +1417,11 @@ function Editor({
               disabled={locked}
               onClick={() => writeScript(!writing)}
             >
-              {writing ? "Back to chat" : "Faceless shots"}
+              {writing
+                ? tester
+                  ? "Back to chat"
+                  : "Back to commands"
+                : "Faceless shots"}
             </button>
             {writing ? (
               <p>
@@ -1394,7 +1430,7 @@ function Editor({
               </p>
             ) : (
               [
-                "Plan a storyboard",
+                tester ? "Plan a storyboard" : "Zoom to 125%",
                 "Trim first 0.4s",
                 shot.muted ? "Unmute" : "Mute",
               ].map((example) => (
@@ -1456,14 +1492,18 @@ function Editor({
           }}
         >
           <textarea
-            aria-label={writing ? "Faceless script" : "Ask Riv"}
+            aria-label={
+              writing ? "Faceless script" : tester ? "Ask Riv" : "Local command"
+            }
             maxLength={writing ? 3200 : 1200}
             disabled={locked}
             value={writing ? script : prompt}
             placeholder={
               writing
                 ? "Paste your script here…"
-                : "Ask Riv to edit this scene…"
+                : tester
+                  ? "Ask Riv to edit this scene…"
+                  : "Type a command…"
             }
             onChange={(e) =>
               writing ? setScript(e.target.value) : ask(e.target.value)
@@ -1489,9 +1529,11 @@ function Editor({
               aria-label={
                 writing
                   ? "Plan Faceless shots"
-                  : tier === "go"
-                    ? "Send to Riv GO"
-                    : "Send to Riv Pro"
+                  : !tester
+                    ? "Preview command"
+                    : tier === "go"
+                      ? "Send to Riv GO"
+                      : "Send to Riv Pro"
               }
               disabled={locked || !(writing ? script : prompt).trim()}
             >

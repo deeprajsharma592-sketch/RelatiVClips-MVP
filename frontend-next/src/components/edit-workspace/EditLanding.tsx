@@ -2,13 +2,7 @@ import Link from "next/link";
 import BrandLogo from "@/components/BrandLogo";
 import styles from "./edit-workspace.module.css";
 
-/**
- * Public face of RelatiV Edit while the workspace is invite-only.
- *
- * Deliberately static: no auth check, no API call, no metrics. The preview is
- * a labelled illustration of the product, not a recording of real usage.
- */
-export default function EditComingSoon() {
+export default function EditLanding() {
   return (
     <div className={styles.comingShell}>
       <header className={styles.comingTop}>
@@ -18,37 +12,35 @@ export default function EditComingSoon() {
         </Link>
         <span className={styles.comingPill}>
           <span className={styles.comingPillDot} aria-hidden="true" />
-          Opening soon
+          Available now
         </span>
       </header>
 
       <main className={styles.comingMain}>
         <div className={styles.comingCopy}>
           <p className={styles.comingKicker}>RelatiV Edit</p>
-          <h1 className={styles.comingTitle}>Post-ready edits, without the edit.</h1>
+          <h1 className={styles.comingTitle}>
+            Cut your video in your browser.
+          </h1>
           <p className={styles.comingLead}>
-            Drop a long recording. Say how you want it cut. RelatiV returns a vertical
-            short with the crops, captions and pacing already done — so you can keep
-            filming instead of opening a timeline.
+            Import a recording, trim pauses and preview every change before
+            exporting an MP4. Your footage and drafts stay in this browser.
           </p>
-
           <ul className={styles.comingList}>
-            <li>One recording in, one post-ready cut out.</li>
-            <li>Tell it in your own words, or speak it.</li>
-            <li>Bring a reference video when you want a specific look.</li>
+            <li>Import up to 5 minutes and 256 MiB per video.</li>
+            <li>Split scenes, adjust framing and animate titles.</li>
+            <li>Turn script lines into illustrations over your own audio.</li>
           </ul>
-
           <div className={styles.comingActions}>
-            <Link href="/contact?intent=edit" className={styles.comingPrimary}>
-              Request early access
+            <Link href="/login?next=/edit" className={styles.comingPrimary}>
+              Sign in to edit
             </Link>
-            <Link href="/login?next=/edit" className={styles.comingSecondary}>
-              Sign in
+            <Link href="/signup?next=/edit" className={styles.comingSecondary}>
+              Create account
             </Link>
           </div>
-
           <p className={styles.comingFootnote}>
-            Invited creators are testing it now. Clips stays live for everyone.{" "}
+            Use a desktop browser with H.264 and AAC export support.{" "}
             <Link href="/dashboard">Open Clip Studio</Link>
           </p>
         </div>
@@ -58,13 +50,11 @@ export default function EditComingSoon() {
             <span>New edit</span>
             <span className={styles.comingPreviewFormat}>9:16</span>
           </div>
-          <p className={styles.comingPrompt}>
-            Make it a tight 40-second cut. Keep the laugh at 0:12.
-          </p>
+          <p className={styles.comingPrompt}>Trim the first 0.4s</p>
           <div className={styles.comingChips}>
-            <span>Riv GO</span>
-            <span>Voice</span>
-            <span>Reference</span>
+            <span>Trim</span>
+            <span>Zoom</span>
+            <span>Titles</span>
           </div>
           <div className={styles.comingTimeline}>
             <i />
@@ -73,7 +63,7 @@ export default function EditComingSoon() {
             <i />
             <i />
           </div>
-          <div className={styles.comingStamp}>Coming soon</div>
+          <div className={styles.comingStamp}>Export MP4</div>
         </div>
       </main>
 
