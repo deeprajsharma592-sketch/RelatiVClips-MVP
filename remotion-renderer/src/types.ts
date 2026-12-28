@@ -330,6 +330,11 @@ export interface EditMotionCue {
 
 export interface EditStyleOverrides {
   th1?: import("./th1-math").TH1Plan;
+  th2?: import("./TH2Composition").TH2Plan;
+  th3?: import("./TH3Composition").TH3Plan;
+  faceless?: import("./FacelessComposition").FacelessPlan;
+  faceless_mode?: string;
+  faceless_language?: string;
   style?: PrimaryStyleId | string;
   grade?: EditGradeOverrides;
   broll_cutaways?: BrollCutaway[];

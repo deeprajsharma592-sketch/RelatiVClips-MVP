@@ -1438,9 +1438,14 @@ def run_edit_stages(
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
     resolved_overrides = dict(style_overrides) if style_overrides else {}
-    from . import th1
+    from . import faceless, th1, th2, th3
     brief = clip_ctx.get("brief")
-    use_th1 = th1.requested(brief) and clip_ctx.get("enable_editing") is not False
+    edit_enabled = clip_ctx.get("enable_editing") is not False
+    use_th1 = th1.requested(brief) and edit_enabled
+    use_th2 = (not use_th1) and th2.requested(brief, style) and edit_enabled
+    use_th3 = (not use_th1 and not use_th2) and th3.requested(brief, style) and edit_enabled
+    use_faceless = (not use_th1 and not use_th2 and not use_th3) and faceless.requested(brief, style) and edit_enabled
+    use_skill = use_th1 or use_th2 or use_th3 or use_faceless
     cutaways = brief_cutaways(brief, clip.duration)
     if cutaways:
         # The single place a document carries b-roll: the renderer reads this
@@ -1474,7 +1479,7 @@ def run_edit_stages(
         "errors": [],
     }
     graphics_key: str | None = None
-    if not use_th1 and clip_ctx.get("enable_editing") is not False:
+    if not use_skill and clip_ctx.get("enable_editing") is not False:
         from .graphic_direction import (
             GRAPHIC_DIRECTION_VERSION,
             build_direction_context,
@@ -1584,7 +1589,7 @@ def run_edit_stages(
             resolved_overrides["graphics"] = list(graphics_payload["graphics"])
             resolved_overrides["graphics_source"] = str(graphics_payload.get("source") or "heuristic")
 
-    if not use_th1 and "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
+    if not use_skill and "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
         try:
             from composer.style import load_style as _load_style_cfg
 
@@ -1613,7 +1618,7 @@ def run_edit_stages(
     director_receipt: dict[str, Any] = {}
     director_doc: dict[str, Any] | None = None
     director_hit = False
-    if not use_th1 and clip_ctx.get("enable_editing") is not False:
+    if not use_skill and clip_ctx.get("enable_editing") is not False:
         director_base = {
             "style": style,
             "clip_id": clip.clip_id,
@@ -1822,6 +1827,27 @@ def run_edit_stages(
         except Exception as exc:
             log.warning("%s: TH1 plan failed: %s", run_id, type(exc).__name__)
             return fail("preview_ready", "TH1 requires a valid timed plan and approved assets")
+    elif use_th2:
+        try:
+            caller = providers.director_request_fn or _live_request_context(brief_tier, brief_effort)[0]
+            document = th2.direct(document, _transcript_words(transcript), brief, caller)
+        except Exception as exc:
+            log.warning("%s: TH2 plan failed: %s", run_id, type(exc).__name__)
+            return fail("preview_ready", f"TH2 requires valid timed speech: {exc}")
+    elif use_th3:
+        try:
+            caller = providers.director_request_fn or _live_request_context(brief_tier, brief_effort)[0]
+            document = th3.direct(document, _transcript_words(transcript), brief, caller)
+        except Exception as exc:
+            log.warning("%s: TH3 plan failed: %s", run_id, type(exc).__name__)
+            return fail("preview_ready", f"TH3 requires valid timed speech: {exc}")
+    elif use_faceless:
+        try:
+            caller = providers.director_request_fn or _live_request_context(brief_tier, brief_effort)[0]
+            document = faceless.direct(document, _transcript_words(transcript), brief, caller)
+        except Exception as exc:
+            log.warning("%s: Faceless plan failed: %s", run_id, type(exc).__name__)
+            return fail("preview_ready", f"Faceless requires valid timed speech: {exc}")
     else:
         try:
             from .design_system import apply_motion_design

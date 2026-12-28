@@ -1,5 +1,8 @@
 import React from "react";
 import { TH1Composition } from "./TH1Composition";
+import { TH2Composition } from "./TH2Composition";
+import { TH3Composition } from "./TH3Composition";
+import { FacelessComposition } from "./FacelessComposition";
 import {
   AbsoluteFill,
   Audio,
@@ -54,9 +57,22 @@ import { modeEnvelopeAt, videoStageGeometry } from "./templates/video-mode";
 import type { EditMotionCue, RelatiVEditProps } from "./types";
 
 export const RelatiVEditComposition: React.FC<RelatiVEditProps> = (props) => {
-  const plan = props.doc.meta?.style_overrides?.th1;
+  const overrides = props.doc.meta?.style_overrides;
+  const plan = overrides?.th1;
   if (plan?.style === "TH1" && plan.runs?.length) {
     return <TH1Composition {...props} plan={plan}/>;
+  }
+  const th2Plan = overrides?.th2;
+  if (th2Plan?.style === "TH2" && th2Plan.runs?.length) {
+    return <TH2Composition {...props} plan={th2Plan}/>;
+  }
+  const th3Plan = overrides?.th3;
+  if (th3Plan?.style === "TH3" && th3Plan.runs?.length) {
+    return <TH3Composition {...props} plan={th3Plan}/>;
+  }
+  const facelessPlan = overrides?.faceless;
+  if (facelessPlan?.style === "FACELESS" && facelessPlan.runs?.length) {
+    return <FacelessComposition {...props} plan={facelessPlan}/>;
   }
   return <StandardComposition {...props}/>;
 };

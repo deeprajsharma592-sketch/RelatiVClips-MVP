@@ -1,0 +1,52 @@
+{
+  "style": "TH3",
+  "title": "Three clips from one video",
+  "sfx": [],
+  "runs": [
+    {
+      "first": 0,
+      "last": 13,
+      "layout": "aroll",
+      "title": "Three clips from one video",
+      "why": "Hook the promise on the face, support the result with a glass UI card, then establish the three-step diamond system.",
+      "beats": [
+        {"at": 0, "kind": "speaker", "key": "host", "action": "reveal", "labels": [], "asset": null},
+        {"at": 0, "kind": "captions", "key": "hook-caption", "action": "reveal", "labels": ["three short clips", "repeatable editing workflow"], "asset": null},
+        {"at": 6, "kind": "ui_popup", "key": "result-card", "action": "reveal", "labels": ["New clip", "Published"], "asset": null},
+        {"at": 11, "kind": "step_diamonds", "key": "three-steps", "action": "reveal", "labels": ["1", "2", "3"], "asset": null}
+      ]
+    },
+    {
+      "first": 14,
+      "last": 17,
+      "layout": "blue",
+      "title": "The trick is to",
+      "why": "Bridge out of the hook into the full-screen emphasis ladder with a clean blue headline.",
+      "beats": [
+        {"at": 14, "kind": "headline", "key": "trick-headline", "action": "reveal", "labels": ["The trick is to"], "asset": null}
+      ]
+    },
+    {
+      "first": 18,
+      "last": 21,
+      "layout": "flat_blue",
+      "title": "go above and beyond",
+      "why": "Punch the spoken ladder as rapid flat-blue kinetic words.",
+      "beats": [
+        {"at": 18, "kind": "kinetic_word", "key": "ladder", "action": "reveal", "labels": ["go", "above", "and", "beyond"], "asset": null}
+      ]
+    },
+    {
+      "first": 22,
+      "last": 29,
+      "layout": "aroll",
+      "title": "Clients keep coming back",
+      "why": "Return to the speaker and recap the outcome with three numbered chips.",
+      "beats": [
+        {"at": 22, "kind": "speaker", "key": "host", "action": "reveal", "labels": [], "asset": null},
+        {"at": 22, "kind": "captions", "key": "payoff-caption", "action": "reveal", "labels": ["clients keep coming back"], "asset": null},
+        {"at": 23, "kind": "recap_chips", "key": "recap", "action": "reveal", "labels": ["Clips", "Workflow", "Clients"], "asset": null}
+      ]
+    }
+  ]
+}

@@ -11,7 +11,8 @@ Run and render ids are owner-checked in process memory. A restart can lose
 these lookups. The separate events router has no user dependency, including
 its snapshot endpoint. Treat run ids and task ids as sensitive capabilities.
 
-Implemented routes under `/api/v1/edit`: `/access`, `/briefs` (GET/POST),
+Implemented routes under `/api/v1/edit`: `/access`, `/skills` (GET),
+`/faceless/prepare` (POST), `/briefs` (GET/POST),
 `/{clip_id}/corrections` (GET/POST), `/taste/rules` (GET),
 `/taste/rules/extract` (POST), `/taste/rules/apply` (POST),
 `/taste/rules/{rule_key}` (DELETE), `/preferences` (GET),

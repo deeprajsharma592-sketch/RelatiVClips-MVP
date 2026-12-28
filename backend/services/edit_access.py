@@ -167,7 +167,10 @@ def sanitize_brief(value: Mapping[str, Any] | None) -> dict[str, Any]:
         return {}
     prompt = " ".join(str(value.get("prompt") or "").split())[:800]
     broll = sanitize_broll(value.get("broll"))
-    if not prompt and not broll:
+    skill = str(value.get("skill") or "").strip().lower()
+    faceless_mode = str(value.get("faceless_mode") or "").strip().lower()
+    language = str(value.get("language") or "").strip().lower()
+    if not prompt and not broll and skill not in {"th1", "th2", "th3", "faceless"} and not faceless_mode:
         return {}
     tier = str(value.get("tier") or "").strip().lower()
     effort = str(value.get("effort") or "").strip().lower()
@@ -175,6 +178,12 @@ def sanitize_brief(value: Mapping[str, Any] | None) -> dict[str, Any]:
     clean: dict[str, Any] = {}
     if prompt:
         clean["prompt"] = prompt
+    if skill in {"th1", "th2", "th3", "faceless"}:
+        clean["skill"] = skill
+    if faceless_mode in {"map_explainer", "parallax_story", "3d_explainer", "editorial_collage", "roblox_story"}:
+        clean["faceless_mode"] = faceless_mode
+    if language and len(language) <= 12:
+        clean["language"] = language
     if tier in EDIT_TIERS:
         clean["tier"] = tier
     if effort in EDIT_EFFORTS:

@@ -715,6 +715,130 @@ async def undo_edit_revision(
     }
 
 
+class FacelessPrepareRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=1200)
+    mode: str = Field(default="editorial_collage", max_length=40)
+    language: str = Field(default="en", max_length=16)
+    script: str | None = Field(default=None, max_length=4000)
+    uploaded_audio_path: str | None = Field(default=None, max_length=500)
+    tier: str = Field(default="go", max_length=12)
+    effort: str = Field(default="medium", max_length=12)
+
+
+@router.get("/skills")
+async def list_edit_skills(user: UserModel = Depends(get_current_user)):
+    """Return the 4 canonical RelatiV Edits skills, selectable Faceless modes, and languages."""
+    from ..pipeline.faceless import MODE_PALETTES
+    from ..pipeline.faceless.scripts.check import FACELESS_MODES
+    from ..services.faceless_voice import (
+        LANGUAGE_SPECS,
+        OPENROUTER_HEYGEN_MODEL,
+        OPENROUTER_INWORLD_MODEL,
+    )
+
+    _require_edit_beta(user)
+    return {
+        "success": True,
+        "skills": [
+            {
+                "id": "th1",
+                "label": "TH1 · Educational Talking Head",
+                "kind": "talking_head",
+                "summary": "Speaker-led reel with evolving diagrams and tracked foreground masking.",
+            },
+            {
+                "id": "th2",
+                "label": "TH2 · Minimal Talking Head",
+                "kind": "talking_head",
+                "summary": "Inter + Playfair Display captions, cobalt paper plates, treated B-roll, paintings & dark-grid graphs.",
+            },
+            {
+                "id": "th3",
+                "label": "TH3 · Premium Talking-Head Reels",
+                "kind": "talking_head",
+                "summary": "Two-font hierarchical captions, blue diamond listicles, glass UI pops/counters, blueprint blue scenes.",
+            },
+            {
+                "id": "faceless",
+                "label": "Faceless · Autonomous DeepSeek Engine",
+                "kind": "faceless",
+                "summary": "End-to-end DeepSeek V4.1 1214 scripting, choreography & multi-language voiceover across 5 visual modes.",
+                "modes": [
+                    {"id": m, "palette": MODE_PALETTES[m]}
+                    for m in sorted(FACELESS_MODES)
+                ],
+                "languages": [
+                    {"code": code, "label": spec["label"], "rtl": spec["rtl"], "fonts": spec["fonts"]}
+                    for code, spec in LANGUAGE_SPECS.items()
+                ],
+                "voice_providers": [
+                    "recording",
+                    OPENROUTER_HEYGEN_MODEL,
+                    OPENROUTER_INWORLD_MODEL,
+                    "edge-tts",
+                ],
+            },
+        ],
+    }
+
+
+@router.post("/faceless/prepare")
+async def prepare_faceless_project(
+    request: FacelessPrepareRequest,
+    user: UserModel = Depends(get_current_user),
+):
+    """Run DeepSeek V4.1 1214 3-pass story generation + multi-language voice synthesis."""
+    from ..pipeline import faceless
+    from ..pipeline.edit_profiles import resolve_profile
+    from ..services.faceless_voice import language_font_stack, resolve_faceless_voice
+
+    _require_edit_beta(user)
+    mode = faceless.resolve_mode({"faceless_mode": request.mode})
+    lang = request.language
+    caller = None
+    offline = os.getenv("RELATIV_EDIT_OFFLINE", "").strip().lower() in {"1", "true", "yes"}
+    if not offline:
+        profile = resolve_profile(request.tier, request.effort)
+        if profile.available:
+            caller = profile.request_fn(request.effort)
+
+    if request.script and request.script.strip():
+        from ..pipeline.faceless.scripts.check import check_script_anti_slop
+
+        script_text = request.script.strip()
+        try:
+            check_script_anti_slop(script_text)
+        except ValueError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from err
+        story = {"mode": mode, "language": lang, "winning_angle": "custom", "hook_type": "custom", "script": script_text}
+    else:
+        try:
+            story = faceless.generate_faceless_script(
+                request.topic, mode=mode, language=lang, request_fn=caller
+            )
+        except ValueError as err:
+            raise HTTPException(status_code=422, detail=str(err)) from err
+
+    out_dir = Path(TEMP_DIR).resolve() / "faceless_voice" / str(user.id) / uuid.uuid4().hex[:10]
+    try:
+        voice = resolve_faceless_voice(
+            story["script"],
+            output_dir=out_dir,
+            language=story["language"],
+            uploaded_audio_path=request.uploaded_audio_path,
+        )
+    except Exception as err:
+        raise HTTPException(status_code=502, detail=str(err)) from err
+
+    return {
+        "success": True,
+        "story": story,
+        "voice": voice.as_dict(),
+        "typography": language_font_stack(story["language"]),
+        "palette": faceless.MODE_PALETTES[mode],
+    }
+
+
 @router.get("/preferences")
 async def get_edit_preferences(
     user: UserModel = Depends(get_current_user),
