@@ -1,3 +1,5 @@
+import { cinematic, editorial, ease } from "./scenes";
+export { ease };
 import river from "./river.json";
 import atlas from "./atlas.json";
 import type { Shot } from "./cut";
@@ -6,14 +8,12 @@ export const effects = {
   push: "Slow push",
   kinetic: "Kinetic title",
   focus: "Focus pull",
+  cinematic: "Cinematic drift",
+  editorial: "Editorial cutouts",
   atlas: "Siliguri map",
   lens: "3D lens assembly",
 };
 export type Effect = keyof typeof effects;
-export function ease(t: number) {
-  const x = Math.max(0, Math.min(1, t));
-  return x * x * (3 - 2 * x);
-}
 let water: Path2D | undefined;
 let shapes: [string, Path2D][] | undefined;
 function map(c: CanvasRenderingContext2D, w: number, h: number, t: number) {
@@ -154,6 +154,14 @@ export function footage(
     seconds = Math.max(0, time - s.start),
     t = Math.min(1, seconds / (s.end - s.start));
   c.save();
+  if (s.effect === "cinematic" || s.effect === "editorial") {
+    c.textAlign = "left";
+    c.textBaseline = "middle";
+    if (s.effect === "cinematic") cinematic(c, src, s.zoom, s.title, t);
+    else editorial(c, s.title, t);
+    c.restore();
+    return true;
+  }
   if (s.effect === "atlas") map(c, w, h, t);
   else if (s.effect === "lens") lens(c, w, h, t);
   else {

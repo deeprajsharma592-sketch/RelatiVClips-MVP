@@ -30,7 +30,8 @@ import {
 import { local, type Draft } from "./storage";
 import { directCommand, tighten } from "./cut";
 import { effects, type Effect } from "./motion";
-import { detect, inspect, review, type Sample } from "./inspect";
+import { TastePanel } from "./TastePanel";
+import { detect, inspectQuality, type Sample } from "./inspect";
 import { preference, vote, type Taste } from "./taste";
 import { storyboard } from "./cut";
 import css from "./studio.module.css";
@@ -220,10 +221,12 @@ function Editor({
   const [error, fail] = useState("");
   const [tier, setTier] = useState("go");
   const [taste, setTaste] = useState<Taste>({ note: "", votes: {} });
-  const [useTaste, remember] = useState(true);
+  const useTaste = taste.enabled !== false;
+  const projectType = draft.projectType ?? "general";
   const [audit, setAudit] = useState<{
     scene?: Shot;
     frames: Sample[];
+    quality: string[];
     version: number;
   } | null>(null);
   const [share, setShare] = useState(false);
@@ -235,7 +238,6 @@ function Editor({
       .then((t) => {
         if (active && t) {
           setTaste(t);
-          remember(t.enabled !== false);
         }
       })
       .catch(() => fail("Cannot load taste preferences."));
@@ -306,8 +308,12 @@ function Editor({
     setShare(false);
     const ctrl = (controller.current = new AbortController());
     try {
-      const frames = await inspect(file, [shot], ctrl.signal);
-      setAudit({ scene: shot, frames, version });
+      const { frames, quality } = await inspectQuality(
+        file,
+        [shot],
+        ctrl.signal,
+      );
+      setAudit({ scene: shot, frames, quality, version });
     } catch (e) {
       fail(message(e));
     } finally {
@@ -446,7 +452,8 @@ function Editor({
     setTitle("");
   }
   function commit(next: Shot[]) {
-    if (useTaste && pendingEffect) updateTaste(vote(taste, pendingEffect, 1));
+    if (useTaste && pendingEffect)
+      updateTaste(vote(taste, pendingEffect, 1, projectType, "proposal"));
     reset();
     const steps = [...history.slice(0, version + 1), next].slice(-40);
     save({ ...draft, history: steps, version: steps.length - 1 });
@@ -457,8 +464,9 @@ function Editor({
       const next = revise(base, i, patch);
       if (useTaste && patch.effect && patch.effect !== shot.effect) {
         let t = taste;
-        if (shot.effect && shot.effect !== "none") t = vote(t, shot.effect, -1);
-        if (patch.effect !== "none") t = vote(t, patch.effect, 1);
+        if (shot.effect && shot.effect !== "none")
+          t = vote(t, shot.effect, -1, projectType);
+        if (patch.effect !== "none") t = vote(t, patch.effect, 1, projectType);
         updateTaste(t);
       }
       commit(next);
@@ -556,9 +564,10 @@ function Editor({
                 playhead: source - shot.start,
                 context: JSON.stringify({
                   brief: draft.brief.slice(0, 1200),
-                  preferences: useTaste ? preference(taste) : "",
+                  preferences: useTaste ? preference(taste, projectType) : "",
+                  projectType,
                   sampledSeconds: samples?.map((s) => s.time),
-                  quality: samples ? review(samples) : [],
+                  quality: samples ? audit!.quality : [],
                   previousScene: base[i - 1],
                   nextScene: base[i + 1],
                   sceneNumber: i + 1,
@@ -619,13 +628,8 @@ function Editor({
       const blob = await encode(file, base, report, ctrl.signal);
       if (ctrl.signal.aborted) return;
       try {
-        const check = await inspect(blob, base, ctrl.signal, true);
-        const warnings = review(check);
-        note(
-          warnings.length
-            ? "Export review · " + warnings.join(" ")
-            : "Export checked · 6 frames decoded. No blank or dark samples.",
-        );
+        const { quality } = await inspectQuality(blob, base, ctrl.signal, true);
+        note("Export review · " + quality.join(" "));
       } catch {
         note("Could not verify the encoded frames. Review your download.");
       }
@@ -767,7 +771,11 @@ function Editor({
             onChange={(e) =>
               change({
                 effect: e.target.value as Effect,
-                ...(e.target.value === "kinetic" && title ? { title } : {}),
+                ...(["kinetic", "cinematic", "editorial"].includes(
+                  e.target.value,
+                ) && title
+                  ? { title }
+                  : {}),
               })
             }
           >
@@ -857,57 +865,19 @@ function Editor({
           Scene {i + 1} · {clock(time)}
         </header>
         <div ref={feed} className={css.feed}>
-          <details className={css.taste}>
-            <summary>My taste & project notes</summary>
-            <label>
-              Only this project
-              <input
-                aria-label="Project notes"
-                value={draft.brief}
-                maxLength={1200}
-                disabled={locked}
-                onChange={(e) => save({ ...draft, brief: e.target.value })}
-              />
-            </label>
-            <label>
-              Across projects on this device
-              <input
-                aria-label="My taste"
-                value={taste.note}
-                maxLength={420}
-                placeholder="Quiet transitions, warm titles…"
-                onChange={(e) =>
-                  updateTaste({ ...taste, note: e.target.value })
-                }
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={useTaste}
-                onChange={(e) => {
-                  remember(e.target.checked);
-                  updateTaste({ ...taste, enabled: e.target.checked });
-                }}
-              />{" "}
-              Use and learn motion preferences
-            </label>
-            <p>
-              {preference(taste) ||
-                "Three repeated choices inform future suggestions."}
-            </p>
-            <button
-              onClick={() =>
-                updateTaste({ note: "", votes: {}, enabled: useTaste })
-              }
-            >
-              Forget preferences
-            </button>
-          </details>
+          <TastePanel
+            taste={taste}
+            updateTaste={updateTaste}
+            brief={draft.brief}
+            onBrief={(brief) => save({ ...draft, brief })}
+            type={projectType}
+            onType={(projectType) => save({ ...draft, projectType })}
+            locked={locked}
+          />
           <p>
-            Inspect this scene locally or ask for a storyboard. Chat sends your
-            text, edit context and enabled preferences. Frames stay here unless
-            you attach them.
+            Chat sends text, scene settings, local review notes and enabled
+            preferences. Audio stays on this device. Frames are shared only when
+            attached.
           </p>
           {tier === "pro" && (
             <p>
@@ -915,9 +885,8 @@ function Editor({
               commands stay local.
             </p>
           )}
-          {shot.effect === "kinetic" && !shot.title && (
-            <p>Set a scene title to animate it.</p>
-          )}
+          {["kinetic", "editorial"].includes(shot.effect ?? "") &&
+            !shot.title && <p>Set a scene title to animate it.</p>}
           {samples && (
             <div className={css.samples}>
               {samples.map((f) => (
@@ -930,10 +899,7 @@ function Editor({
                   {clock(f.time)}
                 </button>
               ))}
-              <p>
-                {review(samples).join(" ") ||
-                  "No blank or dark samples detected."}
-              </p>
+              <p>{audit?.quality.join(" ")}</p>
             </div>
           )}
           {messages.map((m, n) => (
@@ -1010,7 +976,9 @@ function Editor({
             <button
               onClick={() => {
                 if (useTaste && pendingEffect)
-                  updateTaste(vote(taste, pendingEffect, -1));
+                  updateTaste(
+                    vote(taste, pendingEffect, -1, projectType, "proposal"),
+                  );
                 reset();
                 setTime(0);
               }}

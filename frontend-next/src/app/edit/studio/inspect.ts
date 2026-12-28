@@ -1,4 +1,5 @@
 import { locate, paint, duration, type Shot } from "./cut";
+import { reviewAudio } from "./audio-review";
 export type Sample = {
   time: number;
   image: string;
@@ -35,13 +36,38 @@ export function review(samples: Sample[]) {
   const blank = samples.filter((s) => s.contrast < 6);
   if (blank.length)
     issues.push(
-      "Nearly flat frame at " + blank[0].time.toFixed(1) + "s. Check the cut.",
+      "Nearly flat frame at " +
+        blank[0].time.toFixed(1) +
+        "s. Check for a fade or trim the blank section.",
     );
   const dark = samples.find((s) => s.brightness < 20);
-  if (dark) issues.push("Very dark frame at " + dark.time.toFixed(1) + "s.");
+  if (dark)
+    issues.push(
+      "Very dark frame at " +
+        dark.time.toFixed(1) +
+        "s. Check subject visibility before keeping this frame.",
+    );
   if (samples.length > 2 && samples.slice(1).every((s) => s.difference < 7))
     issues.push(
-      "Little visual change across samples. Consider a cutaway or camera move.",
+      "Little visual change from " +
+        samples[0].time.toFixed(1) +
+        "–" +
+        samples.at(-1)!.time.toFixed(1) +
+        "s. Consider a gentle push if the scene needs movement.",
+    );
+  const bright = samples.find((s) => s.brightness > 235);
+  if (bright)
+    issues.push(
+      "Very bright frame at " +
+        bright.time.toFixed(1) +
+        "s. Check highlight detail and title contrast.",
+    );
+  const jump = samples.slice(1).find((s) => s.difference > 85);
+  if (jump)
+    issues.push(
+      "Large visual change by " +
+        jump.time.toFixed(1) +
+        "s. Check transition continuity between samples.",
     );
   return issues;
 }
@@ -111,6 +137,23 @@ export async function inspect(
     v.load();
     URL.revokeObjectURL(url);
   }
+}
+
+export async function inspectQuality(
+  file: Blob,
+  shots: Shot[],
+  signal: AbortSignal,
+  encoded = false,
+) {
+  const frames = await inspect(file, shots, signal, encoded);
+  const quality = review(frames);
+  if (!quality.length)
+    quality.push(
+      "No obvious visual issues in six sampled frames. Check framing and title readability between samples.",
+    );
+  quality.push(...(await reviewAudio(file, shots, signal, encoded)));
+  signal.throwIfAborted();
+  return { frames, quality };
 }
 
 // Coarse source cut detection. Histogram distance ignores simple camera pans.

@@ -1,3 +1,4 @@
+import type { ProjectType } from "./taste";
 import type { Shot } from "./cut";
 export type Draft = {
   id: string;
@@ -6,6 +7,7 @@ export type Draft = {
   version: number;
   messages: string[];
   brief: string;
+  projectType?: ProjectType;
 };
 export async function local<T>(
   owner: string,

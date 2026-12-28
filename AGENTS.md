@@ -495,3 +495,7 @@ Studio visual review stays local until a tester attaches six sampled frames to a
 model request. Keep Riv GO as default. Riv Pro (Opus 5.6) is opt-in per session.
 Motion, scene inspection and MP4 export share source-time rendering. See
 docs/EDIT_API.md for browser taste storage, privacy and sampling limits.
+
+Studio now keeps motion feedback by project type, with user overrides. Inspect
+scene and MP4 export also check audio levels locally. Model context may include
+review notes, never the source audio. See docs/EDIT_API.md.

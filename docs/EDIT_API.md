@@ -438,3 +438,13 @@ My taste & project notes stores device-local preferences in the existing
 account-specific IndexedDB. Explicit notes and net motion choices of three or
 more inform model prompts while enabled. Project notes remain independent.
 Forget preferences clears the local preference record, not prior messages.
+
+### Studio context and audio review
+General retains older taste records. Other project types have separate effect
+history. The last 12 choices per effect inform suggestions after a lead of at
+least three votes and a two-thirds majority. Explicit Prefer/Avoid choices take
+priority. Pause learning or forget a preference from My taste & project notes.
+Cinematic drift uses source footage. Editorial cutouts replace the image and use
+the supplied title. Local scene and export review check unmuted audio for
+sustained silence, low level and likely clipping. Timecoded observations can
+accompany model requests. These checks cannot evaluate a narrator's acting.
