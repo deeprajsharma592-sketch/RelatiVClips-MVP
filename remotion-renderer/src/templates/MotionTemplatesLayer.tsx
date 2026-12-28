@@ -14,6 +14,7 @@ import { IdentityPlate } from "./IdentityPlate";
 import { ProgressRail } from "./ProgressRail";
 import { SceneTransition } from "./SceneTransition";
 import { BrandSting } from "./BrandSting";
+import { PictureUrlsContext } from "./PictureAssets";
 
 function isActiveCue(cue: EditMotionCue, t: number): boolean {
   if (!cue || typeof cue !== "object") return false;
@@ -35,7 +36,8 @@ export const MotionTemplatesLayer: React.FC<{
   t: number;
   fps: number;
   mode?: "overlay" | "stage";
-}> = ({ cues, design, t, fps, mode = "overlay" }) => {
+  imageUrls?: Record<string, string>;
+}> = ({ cues, design, t, fps, mode = "overlay", imageUrls = {} }) => {
   if (!Array.isArray(cues) || cues.length === 0) return null;
   const active = cues
     .filter((cue) => {
@@ -52,7 +54,7 @@ export const MotionTemplatesLayer: React.FC<{
   if (active.length === 0) return null;
 
   return (
-    <>
+    <PictureUrlsContext.Provider value={imageUrls}>
       {active.map((cue, idx) => {
         const key = `motion-cue-${mode}-${cue.id ?? idx}-${cue.t0}`;
         switch (cue.template) {
@@ -96,6 +98,6 @@ export const MotionTemplatesLayer: React.FC<{
             return <FullscreenScene key={key} cue={cue} design={design} t={t} fps={fps} />;
         }
       })}
-    </>
+    </PictureUrlsContext.Provider>
   );
 };

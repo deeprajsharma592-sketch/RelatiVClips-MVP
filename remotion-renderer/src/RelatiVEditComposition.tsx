@@ -62,6 +62,7 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   matteUrls,
   brollUrls,
   brollCutaways,
+  imageUrls,
   muted = false,
 }) => {
   const frame = useCurrentFrame();
@@ -363,6 +364,7 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
             t={t}
             fps={fps}
             mode="stage"
+            imageUrls={imageUrls}
           />
         ) : null}
 
@@ -516,7 +518,13 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
 
       {/* Motion hidden templates (hook flash, big number, list, comparison, …) */}
       {hasMotionCues && overlayCues.length > 0 ? (
-        <MotionTemplatesLayer cues={overlayCues} design={motionDesign} t={t} fps={fps} />
+        <MotionTemplatesLayer
+          cues={overlayCues}
+          design={motionDesign}
+          t={t}
+          fps={fps}
+          imageUrls={imageUrls}
+        />
       ) : null}
 
       {/* Motion v2 continuous caption lane */}

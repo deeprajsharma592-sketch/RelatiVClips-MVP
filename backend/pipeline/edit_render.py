@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from .render_policy import edit_render_engine, remotion_enabled
 
@@ -585,6 +585,46 @@ def _brief_cutaways(document: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [dict(item) for item in raw if isinstance(item, Mapping)] if isinstance(raw, list) else []
 
 
+def _resolve_motion_picture_paths(document: Mapping[str, Any]) -> dict[str, str]:
+    """Resolve ``meta.style_overrides.motion_pictures`` to safe local image paths.
+
+    Motion templates use these as floating picture cards (source-video stills or
+    licensed asset cards). Only files under the repo / temp / outputs roots are
+    served so a document can never point the renderer at arbitrary files.
+    """
+    meta = document.get("meta") if isinstance(document.get("meta"), Mapping) else {}
+    overrides = meta.get("style_overrides") if isinstance(meta.get("style_overrides"), Mapping) else {}
+    raw = overrides.get("motion_pictures") if isinstance(overrides, Mapping) else None
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return {}
+    roots = [REPO_ROOT.resolve()]
+    try:
+        from ..utils.config import TEMP_DIR, OUTPUTS_DIR
+
+        roots.extend([Path(TEMP_DIR).resolve(), Path(OUTPUTS_DIR).resolve()])
+    except Exception:
+        pass
+    resolved_map: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        pic_id = str(item.get("id") or "").strip()
+        raw_path = str(item.get("path") or item.get("src") or "").strip()
+        if not pic_id or not raw_path:
+            continue
+        try:
+            candidate = Path(raw_path).expanduser().resolve()
+        except OSError:
+            continue
+        if not candidate.is_file():
+            continue
+        if not any(candidate.is_relative_to(root) for root in roots):
+            log.warning("motion picture %s rejected: outside allowed roots", pic_id)
+            continue
+        resolved_map[pic_id] = str(candidate)
+    return resolved_map
+
+
 def _remotion_props(
     document: Mapping[str, Any],
     *,
@@ -636,6 +676,7 @@ def _remotion_props(
         "sfxUrls": _resolve_sfx_paths(doc),
         "matteUrls": _resolve_matte_paths(doc),
         "brollUrls": broll_urls,
+        "imageUrls": _resolve_motion_picture_paths(doc),
         "muted": False,
     }
 

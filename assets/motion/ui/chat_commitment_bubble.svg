@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="240" viewBox="0 0 620 240" fill="none">
+  <!-- Nightfall chat / commitment bubble (text-free, for overlaid copy). Original RelatiV asset. -->
+  <defs>
+    <linearGradient id="nf-bubble-fill" x1="20" y1="16" x2="590" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1C2B58" stop-opacity="0.97"/>
+      <stop offset="0.55" stop-color="#121D40" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#0B132C" stop-opacity="0.97"/>
+    </linearGradient>
+    <linearGradient id="nf-bubble-edge" x1="20" y1="16" x2="590" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4F6FF" stop-opacity="0.34"/>
+      <stop offset="0.5" stop-color="#F4F6FF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#6F8BFF" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="nf-bubble-gold" x1="0" y1="16" x2="0" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD784"/>
+      <stop offset="1" stop-color="#FFC857" stop-opacity="0.55"/>
+    </linearGradient>
+    <filter id="nf-bubble-shadow" x="-10%" y="-14%" width="120%" height="140%">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#02040C" flood-opacity="0.52"/>
+    </filter>
+  </defs>
+
+  <!-- Bubble with lower-left tail -->
+  <g filter="url(#nf-bubble-shadow)">
+    <path d="M54 16 H552 A34 34 0 0 1 586 50 V162 A34 34 0 0 1 552 196 H104 L60 224 L68 196 H54 A34 34 0 0 1 20 162 V50 A34 34 0 0 1 54 16 Z" fill="url(#nf-bubble-fill)"/>
+  </g>
+  <path d="M54 16 H552 A34 34 0 0 1 586 50 V162 A34 34 0 0 1 552 196 H104 L60 224 L68 196 H54 A34 34 0 0 1 20 162 V50 A34 34 0 0 1 54 16 Z" stroke="url(#nf-bubble-edge)" stroke-width="1.5"/>
+  <path d="M54 17.5 H548" stroke="#F4F6FF" stroke-opacity="0.18" stroke-linecap="round"/>
+
+  <!-- Gold commitment accent rail -->
+  <rect x="20" y="54" width="5" height="104" rx="2.5" fill="url(#nf-bubble-gold)"/>
+
+  <!-- Check badge + label -->
+  <circle cx="74" cy="56" r="16" fill="#FFC857" fill-opacity="0.16" stroke="#FFC857" stroke-opacity="0.75" stroke-width="1.75"/>
+  <path d="M67 56.5 L72 61.5 L81 51" stroke="#FFC857" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="104" y="51" width="128" height="9" rx="4.5" fill="#FFC857" fill-opacity="0.86"/>
+  <rect x="502" y="51" width="52" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.5"/>
+
+  <!-- Message copy placeholders -->
+  <rect x="58" y="92" width="384" height="14" rx="7" fill="#F4F6FF" fill-opacity="0.90"/>
+  <rect x="58" y="118" width="302" height="14" rx="7" fill="#F4F6FF" fill-opacity="0.60"/>
+  <rect x="58" y="144" width="204" height="14" rx="7" fill="#F4F6FF" fill-opacity="0.34"/>
+
+  <!-- Meta chips -->
+  <rect x="58" y="170" width="104" height="24" rx="12" fill="#FFC857" fill-opacity="0.14" stroke="#FFC857" stroke-opacity="0.38" stroke-width="1.25"/>
+  <circle cx="74" cy="182" r="4" fill="#FFC857"/>
+  <rect x="86" y="178" width="58" height="8" rx="4" fill="#FFC857" fill-opacity="0.82"/>
+  <rect x="176" y="178" width="84" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.48"/>
+  <circle cx="540" cy="182" r="4" fill="#6F8BFF"/>
+</svg>

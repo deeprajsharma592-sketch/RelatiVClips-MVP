@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill } from "remotion";
+import { AbsoluteFill, Img, staticFile } from "remotion";
 import type { ResolvedMotionDesign } from "../tokens";
 import { withAlpha } from "../tokens";
 import { nightfallPalette } from "./theme";
@@ -147,6 +147,42 @@ export const NightfallBackdrop: React.FC<{
           WebkitMaskImage:
             "radial-gradient(ellipse 82% 72% at 50% 42%, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 56%, rgba(0,0,0,0) 100%)",
           opacity: isHero ? 0.9 : 0.72,
+        }}
+      />
+
+      {/* Motion asset library textures (bundled server-side, hidden ids) */}
+      {!isInset ? (
+        <Img
+          src={staticFile("assets/motion/textures/glow_orb_blue.png")}
+          style={{
+            position: "absolute",
+            left: isScene ? "54%" : "20%",
+            top: isScene ? "-10%" : "6%",
+            width: isHero ? 980 : 760,
+            height: isHero ? 980 : 760,
+            objectFit: "contain",
+            opacity: isHero ? 0.5 : 0.36,
+            mixBlendMode: "screen",
+            transform: `translate3d(${(Math.sin(time * 0.33) * 10).toFixed(2)}px, ${(
+              Math.cos(time * 0.27) * 8
+            ).toFixed(2)}px, 0)`,
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
+      <Img
+        src={staticFile("assets/motion/textures/light_beam_diagonal.png")}
+        style={{
+          position: "absolute",
+          left: "-8%",
+          top: isHero ? "22%" : "30%",
+          width: "116%",
+          height: "72%",
+          objectFit: "cover",
+          opacity: isHero ? 0.32 : 0.2,
+          mixBlendMode: "screen",
+          transform: `translate3d(${(Math.sin(time * 0.26) * 14).toFixed(2)}px, 0, 0)`,
+          pointerEvents: "none",
         }}
       />
 

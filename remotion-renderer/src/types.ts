@@ -338,6 +338,8 @@ export interface EditStyleOverrides {
   motion_design?: EditMotionDesign;
   /** Resolved motion v2 cues (rendered by the Remotion template layer). */
   motion_cues?: EditMotionCue[];
+  /** Optional picture cards (source-video stills / licensed asset cards). */
+  motion_pictures?: Array<{ id?: string; path?: string; src?: string; label?: string; [key: string]: unknown }>;
   [key: string]: unknown;
 }
 
@@ -390,6 +392,8 @@ export type RelatiVEditProps = {
   brollUrls?: Record<string, string>;
   /** Optional explicit cutaway list overriding doc.meta.style_overrides.broll_cutaways. */
   brollCutaways?: BrollCutaway[];
+  /** Resolved map of picture-card id -> http/static URL for floating picture cards. */
+  imageUrls?: Record<string, string>;
   /** Browser players may preview muted first unless user unmutes. */
   muted?: boolean;
 };

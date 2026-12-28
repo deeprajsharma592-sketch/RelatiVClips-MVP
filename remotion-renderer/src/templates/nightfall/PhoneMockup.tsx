@@ -13,9 +13,9 @@ export interface PhonePromiseRow {
 }
 
 const DEFAULT_ROWS: PhonePromiseRow[] = [
-  { label: "Call Mom at 7", time: "19:00", done: true },
-  { label: "Send the final draft", time: "21:00", done: false },
-  { label: "Book the studio", time: "Tue", done: false },
+  { label: "Order logged", time: "saved", done: true },
+  { label: "Delivery updated", time: "saved", done: true },
+  { label: "Commitment open", time: "open", done: false },
 ];
 
 /**
@@ -194,7 +194,7 @@ export const PhoneMockup: React.FC<{
                 zIndex: 3,
               }}
             >
-              <span style={{ ...nfText(design), fontSize: 16, color: "rgba(255,255,255,0.92)" }}>9:41</span>
+              <span style={{ ...nfText(design), fontSize: 16, color: "rgba(255,255,255,0.92)" }}>PROMISE</span>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 12 }}>
                   {[5, 7, 9, 12].map((h, i) => (
@@ -356,7 +356,7 @@ export const PhoneMockup: React.FC<{
                   color: "rgba(214,224,255,0.64)",
                 }}
               >
-                A quieter way to keep your word.
+                Voice-first delivery ledger.
               </div>
 
               {/* Micro chips */}
@@ -375,7 +375,7 @@ export const PhoneMockup: React.FC<{
                   }}
                 >
                   <MicroIcon name="clock" size={13} />
-                  Today · 09:41
+                  Promise ledger
                 </span>
                 <span
                   style={{
@@ -581,7 +581,7 @@ export const PhoneMockup: React.FC<{
                   >
                     <MicroIcon name="bolt" size={13} />
                   </span>
-                  12 day streak
+                  Privacy-first
                 </span>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                   {[0, 1, 2, 3, 4, 5, 6].map((i) => (

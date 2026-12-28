@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="112" viewBox="0 0 560 112" fill="none">
+  <!-- Nightfall notification pill (text-free, for overlaid labels). Original RelatiV asset. -->
+  <defs>
+    <linearGradient id="nf-pill-fill" x1="8" y1="8" x2="552" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1B2954" stop-opacity="0.96"/>
+      <stop offset="0.55" stop-color="#121C3C" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#0B122A" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="nf-pill-edge" x1="8" y1="8" x2="552" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4F6FF" stop-opacity="0.36"/>
+      <stop offset="0.5" stop-color="#F4F6FF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#6F8BFF" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="nf-pill-gold" x1="34" y1="30" x2="82" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFDD96"/>
+      <stop offset="1" stop-color="#FFC857"/>
+    </linearGradient>
+    <filter id="nf-pill-shadow" x="-10%" y="-28%" width="120%" height="170%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#02040C" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <g filter="url(#nf-pill-shadow)">
+    <rect x="8" y="8" width="544" height="96" rx="48" fill="url(#nf-pill-fill)"/>
+  </g>
+  <rect x="8.75" y="8.75" width="542.5" height="94.5" rx="47.25" stroke="url(#nf-pill-edge)" stroke-width="1.5"/>
+  <path d="M58 9.5 H502" stroke="#F4F6FF" stroke-opacity="0.16" stroke-linecap="round"/>
+
+  <!-- Icon medallion -->
+  <circle cx="58" cy="56" r="28" fill="url(#nf-pill-gold)"/>
+  <path d="M58 41 C51.5 41 48 45.5 48 51.5 V57.5 L45 61.5 H71 L68 57.5 V51.5 C68 45.5 64.5 41 58 41 Z" fill="#0A0F1F"/>
+  <path d="M54 64.5 C54.6 67.2 56.1 68.8 58 68.8 C59.9 68.8 61.4 67.2 62 64.5 Z" fill="#0A0F1F"/>
+  <circle cx="58" cy="44" r="2.2" fill="#0A0F1F"/>
+  <circle cx="80" cy="35" r="6" fill="#FFC857" stroke="#111A36" stroke-width="3"/>
+
+  <!-- Copy placeholders -->
+  <rect x="104" y="38" width="194" height="11" rx="5.5" fill="#F4F6FF" fill-opacity="0.90"/>
+  <rect x="104" y="61" width="132" height="9" rx="4.5" fill="#8E9AC2" fill-opacity="0.68"/>
+  <rect x="456" y="40" width="38" height="9" rx="4.5" fill="#8E9AC2" fill-opacity="0.52"/>
+  <circle cx="510" cy="45" r="3.5" fill="#6F8BFF"/>
+</svg>

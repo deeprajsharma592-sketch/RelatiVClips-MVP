@@ -160,6 +160,10 @@ const brollTokens = {};
 for (const [key, val] of Object.entries(rawProps.brollUrls || {})) {
   brollTokens[key] = registerLocalFile(val, "broll");
 }
+const imageTokens = {};
+for (const [key, val] of Object.entries(rawProps.imageUrls || {})) {
+  imageTokens[key] = registerLocalFile(val, "image");
+}
 
 const server = await startScopedMediaServer(allowedFiles);
 try {
@@ -180,6 +184,11 @@ try {
     ),
     brollUrls: Object.fromEntries(
       Object.entries(brollTokens)
+        .filter(([, tok]) => Boolean(tok))
+        .map(([k, tok]) => [k, resolveTokenUrl(tok)]),
+    ),
+    imageUrls: Object.fromEntries(
+      Object.entries(imageTokens)
         .filter(([, tok]) => Boolean(tok))
         .map(([k, tok]) => [k, resolveTokenUrl(tok)]),
     ),

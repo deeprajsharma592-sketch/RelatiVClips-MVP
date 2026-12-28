@@ -1,0 +1,2 @@
+# Root .gitignore ignores all *.wav files. Keep Motion Asset Library SFX trackable.
+!sfx/*.wav

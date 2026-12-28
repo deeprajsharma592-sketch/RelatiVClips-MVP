@@ -160,10 +160,10 @@ export const FloatingMiniCards: React.FC<{
         phase={0.2}
         enter={enterFor(0)}
       >
-        <MiniCardHeader design={design} icon="check" label={label(0, "Promise kept")} tone="blue" />
+        <MiniCardHeader design={design} icon="check" label={label(0, "Promise ledger")} tone="blue" />
         <div style={{ marginTop: 13, display: "flex", alignItems: "baseline", gap: 8 }}>
-          <span style={{ ...nfNumeric(design), fontSize: 38, lineHeight: 1, color: "#FFFFFF" }}>3</span>
-          <span style={{ ...nfText(design), fontSize: 15, color: "rgba(214,224,255,0.6)" }}>of 5 today</span>
+          <span style={{ ...nfDisplay(design), fontSize: 24, lineHeight: 1, color: "#FFFFFF" }}>Order logged</span>
+          <span style={{ ...nfText(design), fontSize: 15, color: "rgba(214,224,255,0.6)" }}>saved</span>
         </div>
         <div style={{ marginTop: 12, display: "flex", gap: 5 }}>
           {[0, 1, 2, 3, 4].map((i) => (
@@ -195,7 +195,7 @@ export const FloatingMiniCards: React.FC<{
         phase={1.4}
         enter={enterFor(1)}
       >
-        <MiniCardHeader design={design} icon="layers" label={label(1, "Synced")} tone="blue" />
+        <MiniCardHeader design={design} icon="layers" label={label(1, "Voice-first")} tone="blue" />
         <div style={{ marginTop: 13, display: "flex", alignItems: "center", gap: 8 }}>
           <span
             style={{
@@ -220,7 +220,7 @@ export const FloatingMiniCards: React.FC<{
                 boxShadow: "0 0 8px rgba(107,240,168,0.9)",
               }}
             />
-            All devices
+            Privacy-first
           </span>
           <span style={{ display: "inline-flex", gap: 4 }}>
             {[0, 1, 2].map((i) => (
@@ -253,7 +253,7 @@ export const FloatingMiniCards: React.FC<{
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span style={{ ...nfText(design), fontSize: 13, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(226,233,255,0.6)" }}>
-            {label(2, "Next up")}
+            {label(2, "Delivery")}
           </span>
           <span
             style={{
@@ -272,11 +272,11 @@ export const FloatingMiniCards: React.FC<{
           </span>
         </div>
         <div style={{ marginTop: 8, ...nfNumeric(design), fontSize: 42, lineHeight: 1, color: "#FFFFFF", letterSpacing: "0.03em" }}>
-          19:00
+          LOGGED
         </div>
         <div style={{ marginTop: 7, display: "flex", alignItems: "center", gap: 7 }}>
           <span style={{ width: 6, height: 6, borderRadius: 999, background: p.accent }} />
-          <span style={{ ...nfText(design), fontSize: 15, color: "rgba(226,233,255,0.78)" }}>Call Mom</span>
+          <span style={{ ...nfText(design), fontSize: 15, color: "rgba(226,233,255,0.78)" }}>Delivery logged</span>
         </div>
       </FloatingMiniCard>
 
@@ -296,7 +296,7 @@ export const FloatingMiniCards: React.FC<{
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <span style={{ ...nfText(design), fontSize: 13, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(226,233,255,0.6)" }}>
-            {label(3, "Momentum")}
+            {label(3, "Commitment")}
           </span>
           <span
             style={{
@@ -308,8 +308,8 @@ export const FloatingMiniCards: React.FC<{
               color: p.accent,
             }}
           >
-            <MicroIcon name="spark" size={12} />
-            +18%
+            <MicroIcon name="check" size={12} />
+            open
           </span>
         </div>
         <div style={{ marginTop: 11, display: "flex", alignItems: "flex-end", gap: 5, height: 48 }}>
@@ -330,7 +330,7 @@ export const FloatingMiniCards: React.FC<{
           ))}
         </div>
         <div style={{ marginTop: 9, ...nfDisplay(design), fontSize: 17, letterSpacing: "-0.01em", color: "rgba(240,244,255,0.9)" }}>
-          12 day streak
+          Promise ledger
         </div>
       </FloatingMiniCard>
     </div>

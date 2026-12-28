@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1560" viewBox="0 0 800 1560" fill="none">
+  <!-- Nightfall glossy phone frame with screen placeholder. Original RelatiV asset.
+       Phone body: x=40 y=40 w=720 h=1480. Screen area: x=66 y=66 w=668 h=1428 rx=70. -->
+  <defs>
+    <linearGradient id="nf-phone-metal" x1="40" y1="40" x2="760" y2="1520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3C4C7E"/>
+      <stop offset="0.2" stop-color="#141D3C"/>
+      <stop offset="0.5" stop-color="#2B3968"/>
+      <stop offset="0.78" stop-color="#0C1228"/>
+      <stop offset="1" stop-color="#334273"/>
+    </linearGradient>
+    <linearGradient id="nf-phone-rim" x1="40" y1="40" x2="760" y2="1520" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C9D6FF" stop-opacity="0.65"/>
+      <stop offset="0.3" stop-color="#6F8BFF" stop-opacity="0.12"/>
+      <stop offset="0.7" stop-color="#FFC857" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#B9C8FF" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="nf-screen-bg" x1="400" y1="66" x2="400" y2="1494" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#132048"/>
+      <stop offset="0.45" stop-color="#0B1230"/>
+      <stop offset="1" stop-color="#070B1A"/>
+    </linearGradient>
+    <radialGradient id="nf-screen-blue" cx="610" cy="320" r="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6F8BFF" stop-opacity="0.42"/>
+      <stop offset="0.55" stop-color="#6F8BFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#6F8BFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nf-screen-gold" cx="150" cy="1330" r="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC857" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#FFC857" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFC857" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="nf-card-fill" x1="104" y1="444" x2="696" y2="682" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1A2852" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#0E1733" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="nf-card-fill-2" x1="104" y1="718" x2="696" y2="1044" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#152148" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#0B1330" stop-opacity="0.86"/>
+    </linearGradient>
+    <linearGradient id="nf-glass-sheen" x1="110" y1="80" x2="560" y2="860" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.13"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.025"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="nf-gold-tile" x1="112" y1="196" x2="146" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFDA8C"/>
+      <stop offset="1" stop-color="#FFC857"/>
+    </linearGradient>
+    <filter id="nf-phone-shadow" x="-18%" y="-10%" width="136%" height="124%">
+      <feDropShadow dx="0" dy="34" stdDeviation="30" flood-color="#02040C" flood-opacity="0.62"/>
+    </filter>
+    <clipPath id="nf-screen-clip">
+      <rect x="66" y="66" width="668" height="1428" rx="70"/>
+    </clipPath>
+  </defs>
+
+  <!-- Side buttons -->
+  <rect x="32" y="262" width="10" height="74" rx="5" fill="#1C284E"/>
+  <rect x="32" y="362" width="10" height="112" rx="5" fill="#1C284E"/>
+  <rect x="32" y="494" width="10" height="112" rx="5" fill="#1C284E"/>
+  <rect x="758" y="392" width="10" height="164" rx="5" fill="#1C284E"/>
+
+  <!-- Phone body + shadow -->
+  <g filter="url(#nf-phone-shadow)">
+    <rect x="40" y="40" width="720" height="1480" rx="100" fill="url(#nf-phone-metal)"/>
+  </g>
+  <rect x="41.5" y="41.5" width="717" height="1477" rx="98.5" stroke="url(#nf-phone-rim)" stroke-width="3"/>
+
+  <!-- Black bezel -->
+  <rect x="52" y="52" width="696" height="1456" rx="88" fill="#04060E"/>
+  <rect x="54.5" y="54.5" width="691" height="1451" rx="85.5" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2"/>
+
+  <!-- Screen -->
+  <rect x="66" y="66" width="668" height="1428" rx="70" fill="url(#nf-screen-bg)"/>
+  <g clip-path="url(#nf-screen-clip)">
+    <circle cx="610" cy="320" r="400" fill="url(#nf-screen-blue)"/>
+    <circle cx="150" cy="1330" r="330" fill="url(#nf-screen-gold)"/>
+
+    <!-- Status row -->
+    <rect x="108" y="98" width="54" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.86"/>
+    <rect x="640" y="98" width="26" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.48"/>
+    <path d="M676 104 V108 M682 100 V108 M688 96 V108" stroke="#F4F6FF" stroke-opacity="0.5" stroke-width="2.4" stroke-linecap="round"/>
+    <rect x="698" y="94" width="30" height="16" rx="5" stroke="#F4F6FF" stroke-opacity="0.4" stroke-width="1.5"/>
+    <rect x="701" y="97" width="20" height="10" rx="2.5" fill="#F4F6FF" fill-opacity="0.6"/>
+
+    <!-- Dynamic island -->
+    <rect x="314" y="92" width="172" height="46" rx="23" fill="#02040B"/>
+    <circle cx="456" cy="115" r="7" fill="#16224A"/>
+    <circle cx="458" cy="113" r="2.5" fill="#6F8BFF" fill-opacity="0.85"/>
+
+    <!-- Wordmark row -->
+    <rect x="112" y="196" width="36" height="36" rx="12" fill="url(#nf-gold-tile)"/>
+    <path d="M123 211 L130 207.5 L137 211 V221.5 L130 225 L123 221.5 Z M123 211 L130 214.5 L137 211 M130 214.5 V225" stroke="#0A0F1F" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <rect x="160" y="205" width="88" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.88"/>
+    <rect x="160" y="223" width="56" height="7" rx="3.5" fill="#8E9AC2" fill-opacity="0.55"/>
+    <rect x="548" y="198" width="124" height="36" rx="18" fill="#6F8BFF" fill-opacity="0.16" stroke="#6F8BFF" stroke-opacity="0.45" stroke-width="1.5"/>
+    <circle cx="570" cy="216" r="4" fill="#FFC857"/>
+    <rect x="582" y="212" width="66" height="8" rx="4" fill="#F4F6FF" fill-opacity="0.68"/>
+
+    <!-- Headline placeholder -->
+    <rect x="112" y="292" width="392" height="26" rx="9" fill="#F4F6FF" fill-opacity="0.90"/>
+    <rect x="112" y="330" width="292" height="26" rx="9" fill="#F4F6FF" fill-opacity="0.55"/>
+    <rect x="112" y="378" width="228" height="10" rx="5" fill="#8E9AC2" fill-opacity="0.6"/>
+
+    <!-- Primary glass status card -->
+    <rect x="104" y="438" width="592" height="244" rx="34" fill="url(#nf-card-fill)" stroke="#F4F6FF" stroke-opacity="0.14" stroke-width="1.5"/>
+    <rect x="136" y="474" width="62" height="24" rx="12" fill="#FFC857" fill-opacity="0.16"/>
+    <circle cx="152" cy="486" r="3.5" fill="#FFC857"/>
+    <rect x="162" y="482" width="24" height="8" rx="4" fill="#FFC857" fill-opacity="0.85"/>
+    <rect x="136" y="520" width="148" height="38" rx="10" fill="#F4F6FF" fill-opacity="0.9"/>
+    <rect x="300" y="534" width="66" height="10" rx="5" fill="#8E9AC2" fill-opacity="0.65"/>
+    <rect x="136" y="598" width="528" height="8" rx="4" fill="#F4F6FF" fill-opacity="0.10"/>
+    <rect x="136" y="598" width="338" height="8" rx="4" fill="#6F8BFF"/>
+    <circle cx="474" cy="602" r="10" fill="#0B1230" stroke="#FFC857" stroke-width="3"/>
+    <path d="M136 644 H664" stroke="#F4F6FF" stroke-opacity="0.08"/>
+    <rect x="136" y="660" width="96" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.45"/>
+    <rect x="336" y="660" width="116" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.45"/>
+    <rect x="560" y="660" width="104" height="8" rx="4" fill="#FFC857" fill-opacity="0.72"/>
+
+    <!-- Rows card -->
+    <rect x="104" y="714" width="592" height="336" rx="34" fill="url(#nf-card-fill-2)" stroke="#F4F6FF" stroke-opacity="0.10" stroke-width="1.5"/>
+    <g>
+      <rect x="136" y="750" width="48" height="48" rx="16" fill="#6F8BFF" fill-opacity="0.18"/>
+      <path d="M151 774 L160 770 L169 774 V782 L160 786 L151 782 Z" stroke="#9FB4FF" stroke-width="2" stroke-linejoin="round"/>
+      <rect x="204" y="762" width="168" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.85"/>
+      <rect x="204" y="781" width="108" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.5"/>
+      <rect x="596" y="764" width="68" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.72"/>
+      <path d="M138 826 H662" stroke="#F4F6FF" stroke-opacity="0.07"/>
+    </g>
+    <g>
+      <rect x="136" y="850" width="48" height="48" rx="16" fill="#FFC857" fill-opacity="0.15"/>
+      <circle cx="160" cy="874" r="11" stroke="#FFC857" stroke-width="2.2"/>
+      <path d="M155 874 L159 878 L166 870" stroke="#FFC857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="204" y="862" width="142" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.85"/>
+      <rect x="204" y="881" width="92" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.5"/>
+      <rect x="596" y="864" width="68" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.72"/>
+      <path d="M138 926 H662" stroke="#F4F6FF" stroke-opacity="0.07"/>
+    </g>
+    <g>
+      <rect x="136" y="950" width="48" height="48" rx="16" fill="#6F8BFF" fill-opacity="0.14"/>
+      <circle cx="160" cy="974" r="5" fill="#8E9AC2" fill-opacity="0.8"/>
+      <circle cx="152" cy="966" r="5" fill="#8E9AC2" fill-opacity="0.45"/>
+      <circle cx="168" cy="966" r="5" fill="#8E9AC2" fill-opacity="0.45"/>
+      <rect x="204" y="962" width="182" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.72"/>
+      <rect x="204" y="981" width="120" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.45"/>
+      <rect x="596" y="964" width="68" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.55"/>
+    </g>
+
+    <!-- Secondary banner -->
+    <rect x="104" y="1082" width="592" height="112" rx="30" fill="#111A36" fill-opacity="0.72" stroke="#F4F6FF" stroke-opacity="0.10" stroke-width="1.5"/>
+    <rect x="134" y="1116" width="44" height="44" rx="22" fill="#FFC857" fill-opacity="0.18"/>
+    <path d="M156 1128 L163 1138 L156 1148 L149 1138 Z" fill="#FFC857"/>
+    <rect x="196" y="1122" width="212" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.78"/>
+    <rect x="196" y="1142" width="144" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.5"/>
+    <rect x="596" y="1133" width="66" height="8" rx="4" fill="#6F8BFF" fill-opacity="0.75"/>
+
+    <!-- Bottom nav -->
+    <rect x="154" y="1392" width="492" height="66" rx="33" fill="#111A36" fill-opacity="0.86" stroke="#F4F6FF" stroke-opacity="0.12" stroke-width="1.5"/>
+    <circle cx="236" cy="1425" r="6" fill="#FFC857"/>
+    <circle cx="330" cy="1425" r="6" fill="#8E9AC2" fill-opacity="0.45"/>
+    <circle cx="400" cy="1425" r="6" fill="#8E9AC2" fill-opacity="0.45"/>
+    <circle cx="480" cy="1425" r="6" fill="#8E9AC2" fill-opacity="0.45"/>
+    <rect x="512" y="1421" width="34" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.3"/>
+
+    <!-- Screen sheen -->
+    <path d="M66 66 H440 L190 760 H66 Z" fill="url(#nf-glass-sheen)"/>
+    <!-- Home indicator -->
+    <rect x="300" y="1474" width="200" height="7" rx="3.5" fill="#F4F6FF" fill-opacity="0.55"/>
+  </g>
+  <rect x="66" y="66" width="668" height="1428" rx="70" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="2"/>
+</svg>

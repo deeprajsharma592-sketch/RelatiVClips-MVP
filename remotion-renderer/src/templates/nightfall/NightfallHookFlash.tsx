@@ -8,6 +8,8 @@ import { clamp01, slotText } from "../motion-math";
 import { NightfallBackdrop } from "./NightfallBackdrop";
 import { PhoneMockup } from "./PhoneMockup";
 import { FloatingMiniCards } from "./FloatingMiniCards";
+import { FloatingPictureCards } from "./FloatingPictureCards";
+import { pictureIds, usePictureUrls } from "../PictureAssets";
 import {
   BrandMark,
   DotGrid,
@@ -53,6 +55,8 @@ export const NightfallHookFlash: React.FC<{
   fps?: number;
 }> = ({ cue, design, t, fps = 30 }) => {
   const slots = cue.slots || {};
+  const urls = usePictureUrls();
+  const hasPictures = pictureIds(urls).length > 0;
   const opening = isOpeningHookCue(cue);
   const p = nightfallPalette(design);
   const timing = cueTiming(design, cue);
@@ -64,7 +68,7 @@ export const NightfallHookFlash: React.FC<{
   if (opening) {
     const headline = titleCaseFallback(rawHeadline) || "Remember the promise";
     const eyebrow = (kicker || "Product concept").toUpperCase();
-    const support = subtitle || "A quick visual note";
+    const support = subtitle || "Remember the promise.";
     const wordmark = slotText(slots, ["wordmark", "brand", "app", "name"]) || "YETA";
     const phoneTagline =
       slotText(slots, ["phone_tagline", "promise", "phone_headline"]) || "Remember the promise";
@@ -250,9 +254,9 @@ export const NightfallHookFlash: React.FC<{
             }}
           >
             {[
-              { icon: "bolt" as const, label: "Capture" },
-              { icon: "check" as const, label: "Keep" },
-              { icon: "layers" as const, label: "Repeat" },
+              { icon: "bolt" as const, label: "Privacy-first" },
+              { icon: "check" as const, label: "Voice-first" },
+              { icon: "layers" as const, label: "Delivery ledger" },
             ].map((item) => (
               <span
                 key={`hero-feature-${item.label}`}
@@ -307,8 +311,12 @@ export const NightfallHookFlash: React.FC<{
             }}
           />
 
-          {/* Floating mini cards at depth */}
-          <FloatingMiniCards design={design} t={t} labels={miniLabels} enter={cardsEnter} />
+          {/* Floating picture cards (real source frames) at depth; neutral glass fallback */}
+          {hasPictures ? (
+            <FloatingPictureCards design={design} t={t} start={cue.t0 + 0.22} />
+          ) : (
+            <FloatingMiniCards design={design} t={t} labels={miniLabels} enter={cardsEnter} />
+          )}
 
           {/* Micro footer row */}
           <div
