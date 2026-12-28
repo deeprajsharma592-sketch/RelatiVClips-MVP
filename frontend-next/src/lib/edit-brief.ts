@@ -232,7 +232,7 @@ export function effortLabel(effort: EditEffort): string {
 }
 
 export function tierLabel(tier: EditTier): string {
-  return tier === "pro" ? "Edit Pro" : "Edit Go";
+  return tier === "pro" ? "Edit Pro" : "Riv GO";
 }
 
 export const MAX_BROLL_CLIPS = 6;

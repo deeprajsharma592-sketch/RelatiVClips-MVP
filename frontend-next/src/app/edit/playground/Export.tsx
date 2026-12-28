@@ -4,6 +4,7 @@ import type { Band, Choice, Cue, Style } from "./plan";
 import { exportDeadline } from "./window";
 import s from "./play.module.css";
 type Spec = {
+  riv?: "choose" | "narrate" | "fixed";
   style: Style;
   format: string;
   band: Band;
@@ -17,7 +18,7 @@ type Job = {
   detail: string;
   download: string | null;
   submitted: boolean;
-  transcript: Cue[] | null;
+  transcript: (Cue & { direction?: string })[] | null;
 };
 const endpoint = "/api/edit/playground/export";
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -101,7 +102,10 @@ export default function Export({
     try {
       let job: Job =
         active ??
-        (await request("", { bytes: file.size, spec: { ...spec, auto } }));
+        (await request("", {
+          bytes: file.size,
+          spec: { ...spec, auto: spec.riv ? true : auto },
+        }));
       pending.current = { file, id: job.id };
       for (let n = 0; job.phase === "waiting" && n < 60; n++) {
         await pause(3000);
@@ -165,21 +169,25 @@ export default function Export({
         Until 2:30 am IST, 29 Dec · LOQ · 1080p at 30 fps · 5 min or 256 MiB
         max. Free clips go first.
       </p>
-      <select
-        aria-label="Export timing"
-        value={auto ? "auto" : "script"}
-        onChange={(e) => setAuto(e.target.value === "auto")}
-        disabled={!!upload || !!active}
-      >
-        <option value="auto">Auto · GPU speech and local direction</option>
-        <option value="script">Script · {director}</option>
-      </select>
-      <p>
-        {auto
-          ? "Whisper replaces the sample and times captions to your speech."
-          : "Uses the current script and selected director. Replace the sample text first."}{" "}
-        Uses the current caption and motion settings.
-      </p>
+      {!spec.riv && (
+        <>
+          <select
+            aria-label="Export timing"
+            value={auto ? "auto" : "script"}
+            onChange={(e) => setAuto(e.target.value === "auto")}
+            disabled={!!upload || !!active}
+          >
+            <option value="auto">Auto · GPU speech and local direction</option>
+            <option value="script">Script · {director}</option>
+          </select>
+          <p>
+            {auto
+              ? "Whisper replaces the sample and times captions to your speech."
+              : "Uses the current script and selected director. Replace the sample text first."}{" "}
+            Uses the current caption and motion settings.
+          </p>
+        </>
+      )}
       <button
         className={s.save}
         disabled={
@@ -192,7 +200,9 @@ export default function Export({
             ? resume
               ? "Retry upload"
               : "Job in progress"
-            : "Upload and render")}
+            : spec.riv === "narrate"
+              ? "Create video"
+              : "Upload and render")}
       </button>
       <p>
         Uploads private media only when you click. Keep this tab open during
@@ -217,6 +227,11 @@ export default function Export({
           <p>
             {j.detail} · {j.id.slice(0, 6)}
           </p>
+          {j.transcript?.[0]?.direction && (
+            <p>
+              <strong>{j.transcript[0].direction}</strong>
+            </p>
+          )}
           {j.download && (
             <div className={s.buttons}>
               <a
@@ -227,7 +242,20 @@ export default function Export({
               >
                 Download MP4
               </a>
-              {j.transcript && j.transcript.length <= 24 && (
+              {spec.riv && j.transcript && (
+                <details>
+                  <summary>View script</summary>
+                  <p>{j.transcript.map((l) => l.text).join(" ")}</p>
+                  <button
+                    onClick={() =>
+                      onTranscript(j.transcript!.map((l) => l.text).join(" "))
+                    }
+                  >
+                    Reuse in Faceless
+                  </button>
+                </details>
+              )}
+              {!spec.riv && j.transcript && j.transcript.length <= 24 && (
                 <button
                   onClick={() => {
                     onTranscript(

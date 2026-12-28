@@ -62,11 +62,9 @@ it("rejects oversized or invalid plans", async () => {
   expect(from).not.toHaveBeenCalled();
 });
 it("auto mode never stores sample text or untrusted job fields", async () => {
-  const insert = vi
-    .fn()
-    .mockReturnValue({
-      select: () => ({ single: () => ({ data: { id: "job" } }) }),
-    });
+  const insert = vi.fn().mockReturnValue({
+    select: () => ({ single: () => ({ data: { id: "job" } }) }),
+  });
   from.mockReturnValue({ insert });
   expect(
     (
@@ -111,4 +109,33 @@ it("binds a media part to the owner and exact job with no redirect", async () =>
     new URL(target),
     expect.objectContaining({ method: "PUT", redirect: "error" }),
   );
+});
+
+it.each([
+  ["th1", "choose"],
+  ["th3", "fixed"],
+  ["map_explainer", "narrate"],
+])("queues %s in the correct LOQ mode", async (style, riv) => {
+  const insert = vi
+    .fn()
+    .mockReturnValue({
+      select: () => ({ single: () => ({ data: { id: "job" } }) }),
+    });
+  from.mockReturnValue({ insert });
+  expect(
+    (await POST(req({ spec: { ...spec, style, riv }, bytes: 512 }))).status,
+  ).toBe(201);
+  expect(insert.mock.calls[0][0].spec.riv).toBe(riv);
+});
+it("blocks mismatched Riv GO jobs", async () => {
+  for (const [style, riv] of [
+    ["th1", "narrate"],
+    ["map_explainer", "choose"],
+    ["th1", "other"],
+  ]) {
+    expect(
+      (await POST(req({ spec: { ...spec, style, riv }, bytes: 512 }))).status,
+    ).toBe(400);
+  }
+  expect(from).not.toHaveBeenCalled();
 });

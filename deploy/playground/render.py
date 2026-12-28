@@ -1,4 +1,4 @@
-"""One private render in a temporary working directory. No network or model calls."""
+"""One private render in a temporary working directory. Optional Riv GO direction."""
 import json
 import math
 import subprocess as sp
@@ -37,6 +37,11 @@ def transcribe():
 
 def main():
     spec=json.loads(Path('spec.json').read_text())
+    riv = spec.get('riv')
+    if riv == 'narrate':
+        from riv import narration
+        lines = narration(spec['style'], Path('source'))
+        spec['plan'] = None
     info=probe('source')
     duration=float(info['format']['duration'])
     if not .3<=duration<=300:
@@ -48,9 +53,14 @@ def main():
         raise ValueError('Use a video up to 4K for talking head')
     if not any(s['codec_type']=='audio' for s in info['streams']):
         raise ValueError('Audio required')
-    if spec.get('auto'):
+    if riv == 'narrate':
+        pass
+    elif spec.get('auto'):
         print('Transcribing speech on GPU',flush=True)
         lines=transcribe()
+        if riv == 'choose' and th:
+            from riv import choose
+            spec['style']=choose(lines)
         spec['plan']=None
     else:
         lines=spec['lines']

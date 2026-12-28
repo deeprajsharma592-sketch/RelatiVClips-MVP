@@ -62,7 +62,7 @@ export default function EditComingSoon() {
             Make it a tight 40-second cut. Keep the laugh at 0:12.
           </p>
           <div className={styles.comingChips}>
-            <span>Edit Go</span>
+            <span>Riv GO</span>
             <span>Voice</span>
             <span>Reference</span>
           </div>

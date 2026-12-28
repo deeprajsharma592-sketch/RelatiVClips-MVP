@@ -1,0 +1,61 @@
+.wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+  gap: 6vw;
+  max-width: 1060px;
+  margin: 6vh auto;
+  padding: 0 24px;
+}
+.wrap section {
+  min-width: 0;
+}
+.wrap label {
+  display: block;
+  margin: 20px 0 9px;
+}
+.wrap select,
+.wrap textarea {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  line-height: 1.6;
+}
+.wrap textarea {
+  font-weight: 400;
+  resize: vertical;
+  cursor: text;
+}
+.wrap video {
+  width: 100%;
+  max-height: 38vh;
+  background: #141519;
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.wrap svg {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.wrap section + section {
+  padding: 24px;
+  background: #f1eee6;
+  border-radius: 10px;
+  align-self: start;
+}
+.wrap section + section > div > button {
+  width: 100%;
+  padding: 13px;
+}
+.wrap label:has(input[type="file"]) {
+  padding: 32px 10px;
+  text-align: center;
+}
+@media (max-width: 740px) {
+  .wrap {
+    grid-template-columns: 1fr;
+    margin: 22px auto;
+    gap: 16px;
+    padding: 0 14px;
+  }
+}

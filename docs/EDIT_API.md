@@ -365,3 +365,23 @@ its own render process group when busy, and retries from the original upload.
 At expiry it revokes queue access, purges remaining objects, drops the dedicated
 test table and exits. If interrupted, restart only the temporary worker with the
 original expired deadline to finish cleanup. Do not extend the session implicitly.
+
+### Riv GO on /edit
+
+During the same test session, /edit opens the private LOQ composer for both
+verified testers. The normal editor remains at /edit?workspace=classic.
+Other users retain the previous experience. The upload route accepts optional
+riv values choose and fixed for talking heads, or narrate for a Faceless mode.
+The latter stages a small JSON file with script and topic through the same
+owner-scoped upload path. An empty topic and script requests an original idea.
+A supplied script takes precedence. Each generated or supplied phrase is voiced
+locally using FFmpeg Flite in English and timed by its actual PCM sample count.
+The finished job exposes its script for review and reuse.
+
+Deploy render.py and riv.py together in ~/relativ-play-v1. Each new render loads
+them independently. Automatic selection sends Whisper transcript text to
+DeepSeek V4.1 Flash 1214 via OpenRouter. Script writing sends only the mode and
+topic. Both can incur model charges using LOQ's existing OPENROUTER_API_KEY.
+No model call is needed for fixed talking-head styles or supplied scripts.
+The selected style drives the existing local motion templates. Model errors
+fail the job. For an offline check run python3 -m pytest deploy/playground/test_riv.py.

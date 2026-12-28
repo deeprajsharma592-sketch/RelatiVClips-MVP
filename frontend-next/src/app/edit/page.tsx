@@ -1,3 +1,5 @@
+import RivStudio from "./RivStudio";
+import { exportDeadline } from "./playground/window";
 import { playgroundAccess } from "@/lib/playground-access";
 import type { Metadata } from "next";
 import EditComingSoon from "@/components/edit-workspace/EditComingSoon";
@@ -6,7 +8,7 @@ import { getSupabasePublicConfig } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "RelatiV Edit — coming soon",
+  title: "RelatiV Edit",
   description:
     "Drop a long recording, say how you want it cut, and get a post-ready vertical short. RelatiV Edit is opening to invited creators first.",
   robots: { index: false, follow: false },
@@ -17,7 +19,12 @@ export const metadata: Metadata = {
  * wall. The workspace itself stays behind the beta allowlist, which the client
  * checks against `/api/v1/edit/access` after a verified session.
  */
-export default async function EditPage() {
+function isExportSessionOpen() { return Date.now() < exportDeadline; }
+export default async function EditPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ workspace?: string }>;
+}) {
   if (!getSupabasePublicConfig()) {
     return <EditComingSoon />;
   }
@@ -38,5 +45,11 @@ export default async function EditPage() {
     return <EditComingSoon />;
   }
 
+  if (
+    playground &&
+    isExportSessionOpen() &&
+    (await searchParams).workspace !== "classic"
+  )
+    return <RivStudio />;
   return <EditWorkspace playground={playground} />;
 }

@@ -101,6 +101,17 @@ export async function POST(req: Request) {
   )
     return fail(400, "Invalid export settings.");
   const { style, band, calm, format, auto } = spec;
+  const riv = spec.riv;
+  if (
+    riv !== undefined &&
+    (!auto ||
+      !(
+        (riv === "choose" && ["th1", "th2", "th3"].includes(style)) ||
+        (riv === "narrate" && !style.startsWith("th") && bytes <= 16000) ||
+        (riv === "fixed" && style.startsWith("th"))
+      ))
+  )
+    return fail(400, "Invalid Riv GO direction.");
   const lines = auto ? [] : spec.lines;
   if (
     !auto &&
@@ -127,6 +138,7 @@ export async function POST(req: Request) {
     .insert({
       bytes,
       spec: {
+        ...(riv ? { riv } : {}),
         style,
         band,
         calm,

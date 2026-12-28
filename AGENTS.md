@@ -474,3 +474,10 @@ send script text and style to AI Gateway. The temporary /api/edit/playground/exp
 route stages private media in R2 for a runtime-only LOQ worker until 2026-12-28
 21:00 UTC. Free jobs preempt test renders. Never enable this test worker on boot.
 See docs/EDIT_API.md and deploy/playground/.
+
+### Temporary Riv GO session
+For the same two verified users, /edit opens the LOQ test composer during the
+export window. /edit?workspace=classic keeps the regular workflow available.
+Riv GO selects TH1, TH2 or TH3 from speech through OpenRouter unless a tester
+chooses manually. Faceless uses a selected visual mode and a supplied or generated
+English script. See docs/EDIT_API.md. Keep the existing cutoff and free-job priority.

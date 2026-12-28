@@ -690,7 +690,7 @@ export default function EditComposer({
                   aria-hidden="true"
                 />
                 <span>
-                  {tier === "pro" ? "Opus 5.6" : "DeepSeek V4.1"}
+                  {tier === "pro" ? "Opus 5.6" : "Riv GO"}
                 </span>
                 <ChevronDown size={13} className="text-[#6c7672]" aria-hidden="true" />
               </button>

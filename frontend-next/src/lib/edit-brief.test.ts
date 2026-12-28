@@ -221,7 +221,7 @@ describe("labels", () => {
 
   it("maps tier labels", () => {
     expect(tierLabel("pro")).toBe("Edit Pro");
-    expect(tierLabel("go")).toBe("Edit Go");
+    expect(tierLabel("go")).toBe("Riv GO");
   });
 });
 

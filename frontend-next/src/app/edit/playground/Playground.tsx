@@ -29,7 +29,7 @@ const sample =
   "What makes an edit feel right?\nStart with the voice.\nGive each idea room.\nThen let the picture answer.";
 type Pref = { band: Band; calm: boolean };
 const defaults: Pref = { band: "Lower", calm: false };
-const labels = { deepseek: "DeepSeek V4.1 Flash 1214", glm: "GLM 5.4" };
+const labels = { deepseek: "Riv GO", glm: "GLM 5.4" };
 type Lane = "local" | Model;
 const name = (id: Lane) => (id === "local" ? "Local sketch" : labels[id]);
 
@@ -380,7 +380,7 @@ export default function Playground({ owner }: { owner: string }) {
                   ),
               )}
               {plans.deepseek && plans.glm && (
-                <option value="both">DeepSeek vs GLM</option>
+                <option value="both">Riv GO vs GLM</option>
               )}
             </select>
           </div>
@@ -474,7 +474,7 @@ export default function Playground({ owner }: { owner: string }) {
                   v && (
                     <p key={i}>
                       <strong>
-                        {compare ? (i ? "GLM" : "DeepSeek") : name(lane)} ·{" "}
+                        {compare ? (i ? "GLM" : "Riv GO") : name(lane)} ·{" "}
                         {v.motion} · “{v.focus}”
                       </strong>{" "}
                       — {v.reason}
