@@ -3,6 +3,7 @@ import {
   illustrations,
   type Illustration,
 } from "../playground/shots";
+import { stage } from "./stage";
 import { cinematic, editorial, ease } from "./scenes";
 export { ease };
 import river from "./river.json";
@@ -18,6 +19,7 @@ export const effects = {
   atlas: "Siliguri map",
   lens: "3D lens assembly",
   ...illustrations,
+  assembly: "Exploded assembly",
 };
 export type Effect = keyof typeof effects;
 let water: Path2D | undefined;
@@ -148,6 +150,73 @@ function map(c: CanvasRenderingContext2D, w: number, h: number, t: number) {
   c.fillText("Natural Earth   /   Generalized boundaries", w * 0.07, h * 0.93);
   if (h > w) transport(c, w, h, t);
 }
+type BackdropContext = Pick<
+  CanvasRenderingContext2D,
+  "createLinearGradient" | "fillStyle" | "fillRect"
+>;
+function paintBackdrop(c: BackdropContext, w: number, h: number) {
+  const bg = c.createLinearGradient(0, 0, 0, h);
+  bg.addColorStop(0, "#0b141c");
+  bg.addColorStop(1, "#05080d");
+  c.fillStyle = bg;
+  c.fillRect(0, 0, w, h);
+}
+let slate: HTMLCanvasElement | undefined;
+function backdropSource(): CanvasImageSource {
+  if (typeof document !== "undefined") {
+    if (
+      typeof HTMLCanvasElement !== "undefined" &&
+      slate instanceof HTMLCanvasElement
+    )
+      return slate;
+    const canvas = document.createElement("canvas");
+    canvas.width = 16;
+    canvas.height = 16;
+    const ctx = canvas.getContext("2d");
+    if (ctx) paintBackdrop(ctx, 16, 16);
+    if (
+      typeof HTMLCanvasElement !== "undefined" &&
+      canvas instanceof HTMLCanvasElement
+    )
+      slate = canvas;
+    return canvas;
+  }
+  if (typeof OffscreenCanvas !== "undefined") {
+    const canvas = new OffscreenCanvas(16, 16);
+    const ctx = canvas.getContext("2d");
+    if (ctx) paintBackdrop(ctx, 16, 16);
+    return canvas;
+  }
+  return {} as CanvasImageSource;
+}
+function hasSourcePicture(c: CanvasRenderingContext2D, src: CanvasImageSource) {
+  if (src === c.canvas) return false;
+  if (
+    typeof HTMLVideoElement !== "undefined" &&
+    src instanceof HTMLVideoElement
+  )
+    return src.videoWidth > 0 && src.videoHeight > 0;
+  if (
+    typeof HTMLImageElement !== "undefined" &&
+    src instanceof HTMLImageElement
+  )
+    return src.complete && src.naturalWidth > 0;
+  if (
+    typeof HTMLCanvasElement !== "undefined" &&
+    src instanceof HTMLCanvasElement
+  )
+    return src.width > 0 && src.height > 0;
+  if (typeof OffscreenCanvas !== "undefined" && src instanceof OffscreenCanvas)
+    return src.width > 0 && src.height > 0;
+  if (
+    src &&
+    typeof src === "object" &&
+    "videoWidth" in src &&
+    typeof (src as { videoWidth?: unknown }).videoWidth === "number"
+  )
+    return (src as { videoWidth: number }).videoWidth > 0;
+  return true;
+}
 export function footage(
   c: CanvasRenderingContext2D,
   src: CanvasImageSource,
@@ -160,11 +229,23 @@ export function footage(
     seconds = Math.max(0, time - s.start),
     t = Math.min(1, seconds / (s.end - s.start));
   c.save();
+  if (stage(c, s, t)) {
+    c.restore();
+    return false;
+  }
+  if (s.effect === "assembly") {
+    illustrate(c, "mechanism", w, h, t, s.title);
+    c.restore();
+    return false;
+  }
+  const hasPicture = hasSourcePicture(c, src);
   if (s.effect === "cinematic" || s.effect === "editorial") {
     c.textAlign = "left";
     c.textBaseline = "middle";
-    if (s.effect === "cinematic") cinematic(c, src, s.zoom, s.title, t);
-    else editorial(c, s.title, t);
+    if (s.effect === "cinematic") {
+      if (!hasPicture) paintBackdrop(c, w, h);
+      cinematic(c, hasPicture ? src : backdropSource(), s.zoom, s.title, t);
+    } else editorial(c, s.title, t);
     c.restore();
     return true;
   }
@@ -184,7 +265,9 @@ export function footage(
   }
   if (s.effect === "atlas") map(c, w, h, t);
   else if (s.effect === "lens") lens(c, w, h, t);
-  else {
+  else if (!hasPicture) {
+    paintBackdrop(c, w, h);
+  } else {
     const z =
       s.zoom *
       (s.effect === "push"

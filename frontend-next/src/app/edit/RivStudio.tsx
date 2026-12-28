@@ -8,8 +8,13 @@ type Props = ComponentProps<typeof EditComposer>;
 export default function RivStudio({
   enabled,
   onStudio,
+  onFaceless,
   ...props
-}: Props & { enabled: boolean; onStudio?: () => void }) {
+}: Props & {
+  enabled: boolean;
+  onStudio?: () => void;
+  onFaceless?: () => void;
+}) {
   const [render, setRender] = useState(false);
   if (onStudio && !render) {
     const hint =
@@ -37,6 +42,11 @@ export default function RivStudio({
           placeholder: "Describe your first edit, then open it with Riv…",
           controls: (
             <div className={css.tools}>
+              {onFaceless && (
+                <button type="button" onClick={onFaceless}>
+                  Create Faceless video
+                </button>
+              )}
               {enabled && (
                 <button type="button" onClick={() => setRender(true)}>
                   TH styles & Faceless · LOQ

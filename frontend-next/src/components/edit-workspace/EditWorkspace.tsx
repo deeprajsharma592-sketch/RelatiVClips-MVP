@@ -192,7 +192,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
 
   // Composer state
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [studioOpen, setStudioOpen] = useState<boolean | "send">(false);
+  const [studioOpen, setStudioOpen] = useState<boolean | "send" | "faceless">(false);
   const [prompt, setPrompt] = useState("");
   const [tier, setTier] = useState<EditTier>("go");
   const [effort, setEffort] = useState<EditEffort>("high");
@@ -804,7 +804,17 @@ export default function EditWorkspace({ interactive = false, playground = false,
   }, [analytics?.videos, briefs]);
 
   if (studioOpen && playground && user?.id) {
-    return <Studio key={user.id} owner={user.id} initial={studioOpen === "send" ? source?.file : undefined} brief={prompt} startWithPrompt={studioOpen === "send"} exit={() => setStudioOpen(false)} />;
+    return (
+      <Studio
+        key={user.id}
+        owner={user.id}
+        initial={studioOpen === "send" ? source?.file : undefined}
+        brief={prompt}
+        startWithPrompt={studioOpen === "send"}
+        startFaceless={studioOpen === "faceless"}
+        exit={() => setStudioOpen(false)}
+      />
+    );
   }
   if (authLoading || accessLoading) {
     return (
@@ -1385,7 +1395,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                   </p>
                 </div>
 
-                <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined}
+                <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined} onFaceless={interactive ? () => setStudioOpen("faceless") : undefined}
                   access={access}
                   projects={projects}
                   selectedProjectId={selectedProjectId}

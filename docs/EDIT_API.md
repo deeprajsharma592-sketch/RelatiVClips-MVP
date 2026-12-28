@@ -536,3 +536,35 @@ Free routes may expire. Exit 42 means no free route produced usable timed audio.
 No Flite or paid voice fallback. Script generation remains separate from speech.
 Check with python3 -m pytest deploy/playground/test_riv.py from the repo root.
 Keep the session deadline and free clipping priority.
+
+### Create Faceless video in Studio
+From /edit choose Create Faceless video. Enter a topic or supply the script.
+Plan shots with Riv GO sends text and enabled owner-scoped review examples for
+one Director and Art Director request through AI Gateway. Planning may incur
+model charges. POST /api/edit/faceless accepts script, topic, projectType and
+learn. Use 4–360 words and at most 3,200 characters for supplied scripts, or
+up to 500 characters for a topic. Inspect the story, look and shot list.
+Change a scene or camera before choosing Record & open Studio.
+
+POST /api/edit/narration accepts script and voice. The Node 26 function uses
+OPENROUTER_TTS_API_KEY on the server. It tries HeyGen Voice Turbo Free,
+Inworld Realtime TTS-2 Flash Free and Inworld Realtime TTS-2 Free in order.
+Never weaken zero retention or substitute a paid voice. The streamed WAV
+includes X-Riv-Voice and optional X-Riv-Timing-Ms word starts. Partial timings
+fall back to weighted estimates. A provider outage leaves the shot list available.
+
+Studio stores the WAV and editable shot list in the current account's IndexedDB.
+Three.js draws seven physical scenes using orbit, track, macro, push or wide.
+Map and type treatments use canvas. WebGL failure can use flat illustrations.
+The initial Critic samples frames, tries alternate views for repeated framing,
+and flags exposure, caption pace or low variation. Its report describes the
+initial cut. Review the export separately. The film is vertical at 1080×1920
+and 30 fps. Playback and encoding use the same renderer. The selected camera,
+title and timeline edits persist with the draft. This flow is independent of
+the retired LOQ queue and the free clipping worker.
+
+From frontend-next run npx vitest run, npx tsc --noEmit and npm run build.
+For a manual check, use a short script with several shots, confirm the voice
+and timing label, play, seek, change camera, export MP4, reopen Saved cuts and
+check the same timeline. The editor's Faceless shots command on an existing
+recording keeps its original audio.

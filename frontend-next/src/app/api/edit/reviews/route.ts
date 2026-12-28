@@ -8,7 +8,8 @@ async function handle(req: Request) {
   if (
     req.method !== "GET" &&
     (req.headers.get("origin") !== new URL(req.url).origin ||
-      req.headers.get("content-type") !== "application/json")
+      req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+        "application/json")
   )
     return fail(403);
   const client = await createSupabaseServerClient();
@@ -32,9 +33,16 @@ async function handle(req: Request) {
       { headers: { "Cache-Control": "private, no-store" } },
     );
   }
-  const body = await req.json().catch(() => null);
+  const raw = await req.text();
+  if (new TextEncoder().encode(raw).byteLength > 16000) return fail(413);
+  const parsed = await new Response(raw).json().catch(() => null);
+  const body =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
   if (
-    typeof body?.id !== "string" ||
+    !body ||
+    typeof body.id !== "string" ||
     !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.id)
   )
     return fail(400);

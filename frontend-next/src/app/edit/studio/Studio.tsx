@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ChevronLeft,
   ChevronRight,
+  Clapperboard,
   Download,
   Film,
   Pause,
@@ -29,8 +30,11 @@ import {
 } from "./cut";
 import { local, type Draft } from "./storage";
 import { directCommand, tighten } from "./cut";
+import { cameraMoves, type CameraMove } from "./direction";
 import { effects, type Effect } from "./motion";
 import { scriptCuts } from "./faceless";
+import { closeStage, loadStage, physical } from "./stage";
+import FilmMaker from "./FilmMaker";
 import { Feedback } from "./Feedback";
 import { TastePanel } from "./TastePanel";
 import { detect, inspectQuality, type Sample } from "./inspect";
@@ -50,12 +54,14 @@ export default function Studio({
   initial,
   brief = "",
   startWithPrompt = false,
+  startFaceless = false,
   exit,
 }: {
   owner: string;
   initial?: File;
   brief?: string;
   startWithPrompt?: boolean;
+  startFaceless?: boolean;
   exit: () => void;
 }) {
   const [projects, setProjects] = useState<Draft[]>([]);
@@ -63,9 +69,11 @@ export default function Studio({
     null,
   );
   const [opening, setOpening] = useState(!!initial);
+  const [making, setMaking] = useState(startFaceless);
   const [warning, warn] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const once = useRef(false);
+  useEffect(() => () => closeStage(), []);
   async function add(file: File) {
     try {
       if (file.size > 268435456) throw Error("Choose a file under 256 MiB.");
@@ -103,10 +111,21 @@ export default function Studio({
       });
       setProjects((p) => [draft, ...p]);
       setCurrent({ draft, file });
+      setMaking(false);
       warn("");
     } catch (err) {
       warn(message(err));
     }
+  }
+  async function finishFaceless(draft: Draft, file: File) {
+    await local(owner, "readwrite", (s) => {
+      s.put(file, draft.id);
+      return s.put(draft, "draft:" + draft.id);
+    });
+    setProjects((p) => [draft, ...p]);
+    setCurrent({ draft, file });
+    setMaking(false);
+    warn("");
   }
   useEffect(() => {
     if (once.current) return;
@@ -130,6 +149,7 @@ export default function Studio({
       const file = await local<File>(owner, "readonly", (s) => s.get(draft.id));
       if (!file) throw Error("Recording is missing.");
       setCurrent({ draft, file });
+      setMaking(false);
       warn("");
     } catch (err) {
       warn(message(err));
@@ -171,6 +191,17 @@ export default function Studio({
         >
           <Plus /> Import video
         </button>
+        <button
+          disabled={opening}
+          data-active={making}
+          className={css.secondary}
+          onClick={() => {
+            warn("");
+            setMaking(true);
+          }}
+        >
+          <Clapperboard /> Create Faceless
+        </button>
         <input
           ref={picker}
           type="file"
@@ -187,7 +218,7 @@ export default function Studio({
           <div
             key={d.id}
             className={css.item}
-            data-active={current?.draft.id === d.id}
+            data-active={!making && current?.draft.id === d.id}
           >
             <button disabled={opening} onClick={() => open(d)}>
               <Film />
@@ -204,6 +235,13 @@ export default function Studio({
         <main className={css.empty} role="status">
           Opening your recording…
         </main>
+      ) : making ? (
+        <FilmMaker
+          owner={owner}
+          initial={current ? "" : brief}
+          back={() => setMaking(false)}
+          finish={finishFaceless}
+        />
       ) : current ? (
         <Editor
           autoSend={startWithPrompt && current.file === initial}
@@ -217,12 +255,23 @@ export default function Studio({
           <Film size={40} />
           <h1>Start with a recording</h1>
           <p>Open a saved cut or import up to 5 minutes · 256 MiB</p>
-          <button
-            className={css.primary}
-            onClick={() => picker.current?.click()}
-          >
-            Choose video
-          </button>
+          <div className={css.emptyActions}>
+            <button
+              className={css.primary}
+              onClick={() => picker.current?.click()}
+            >
+              Choose video
+            </button>
+            <button
+              className={css.secondary}
+              onClick={() => {
+                warn("");
+                setMaking(true);
+              }}
+            >
+              Create a Faceless video
+            </button>
+          </div>
         </main>
       )}
     </div>
@@ -294,6 +343,11 @@ function Editor({
     value: string;
   } | null>(null);
   const [mediaDuration, setMediaDuration] = useState(0);
+  const [audioOnly, setAudioOnly] = useState(() =>
+    file.type.startsWith("audio/"),
+  );
+  const [stageFailed, setStageFailed] = useState(false);
+  const [stageReady, setStageReady] = useState(false);
   const [thumbs, frames] = useState<string[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null),
     player = useRef<HTMLVideoElement>(null);
@@ -302,6 +356,24 @@ function Editor({
   const total = duration(shots),
     { i, source, offset } = locate(shots, time),
     shot = shots[i];
+  const needsStage =
+    shots.some((s) => physical.includes(s.effect ?? "")) ||
+    draft.skill === "Faceless" ||
+    !!draft.narration;
+  useEffect(() => {
+    if (stageReady || stageFailed || !needsStage) return;
+    let active = true;
+    void loadStage()
+      .then(() => {
+        if (active) setStageReady(true);
+      })
+      .catch(() => {
+        if (active) setStageFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [stageReady, needsStage, stageFailed]);
   const title = pendingTitle?.shot === shot ? pendingTitle.value : "";
   const samples =
     audit?.scene === shot && audit.version === version ? audit.frames : null;
@@ -341,6 +413,8 @@ function Editor({
     setShare(false);
     const ctrl = (controller.current = new AbortController());
     try {
+      if (physical.includes(shot.effect ?? "")) await loadStage();
+      if (ctrl.signal.aborted) return;
       const { frames, quality } = await inspectQuality(
         file,
         [shot],
@@ -357,8 +431,14 @@ function Editor({
     thinking || !!proposal || progress !== null || (autoSend && !ready);
   useEffect(() => {
     const v = player.current!,
-      url = URL.createObjectURL(file);
-    v.onerror = () => fail("Playback failed. Try an H.264 MP4.");
+      url = URL.createObjectURL(file),
+      isAudioFile = file.type.startsWith("audio/");
+    v.onerror = () =>
+      fail(
+        isAudioFile
+          ? "Playback failed. Could not decode this audio."
+          : "Playback failed. Try an H.264 MP4.",
+      );
     v.src = url;
     const sample = document.createElement("video"),
       tile = document.createElement("canvas");
@@ -367,7 +447,13 @@ function Editor({
     const list: string[] = [];
     sample.muted = true;
     sample.onloadedmetadata = () => {
-      setMediaDuration(sample.duration);
+      if (Number.isFinite(sample.duration) && sample.duration > 0)
+        setMediaDuration(sample.duration);
+      if (isAudioFile || !sample.videoWidth) {
+        setAudioOnly(true);
+        sample.removeAttribute("src");
+        return;
+      }
       sample.currentTime = sample.duration / 24;
     };
     sample.onseeked = () => {
@@ -382,23 +468,64 @@ function Editor({
       controller.current?.abort();
       v.pause();
       v.removeAttribute("src");
+      sample.onloadedmetadata = null;
       sample.onseeked = null;
       sample.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
   }, [file]);
   useEffect(() => {
+    if (!(audioOnly || file.type.startsWith("audio/")) || !(mediaDuration > 0))
+      return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      const tile = document.createElement("canvas");
+      tile.width = 54;
+      tile.height = 96;
+      const ctx = tile.getContext("2d");
+      if (!ctx) return;
+      const list: string[] = [];
+      for (const tileShot of shots) {
+        const tileTime = (tileShot.start + tileShot.end) / 2;
+        ctx.fillStyle = "#070809";
+        ctx.fillRect(0, 0, tile.width, tile.height);
+        paint(tile, tile, tileShot, tileTime);
+        list.push(tile.toDataURL("image/jpeg", 0.65));
+      }
+      frames(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [audioOnly, file, mediaDuration, shots, total, stageReady]);
+  useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
   }, [messages, thinking, audit]);
   useEffect(() => {
     const v = player.current!,
       c = canvas.current!;
+    const w = v.videoWidth || 1080,
+      h = v.videoHeight || 1920;
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
     function draw() {
-      if (v.readyState >= 2) paint(c, v, shot, v.currentTime);
+      if (v.readyState >= 2) {
+        if (!v.videoWidth) {
+          const ctx = c.getContext("2d");
+          if (ctx) {
+            ctx.fillStyle = "#070809";
+            ctx.fillRect(0, 0, c.width, c.height);
+          }
+        }
+        paint(c, v, shot, v.currentTime);
+      }
     }
     v.onloadeddata = () => {
-      c.width = v.videoWidth;
-      c.height = v.videoHeight;
+      const nextW = v.videoWidth || 1080,
+        nextH = v.videoHeight || 1920;
+      if (c.width !== nextW) c.width = nextW;
+      if (c.height !== nextH) c.height = nextH;
       if (!playing && Math.abs(v.currentTime - source) > 0.001)
         v.currentTime = source;
       draw();
@@ -413,7 +540,7 @@ function Editor({
       v.onloadeddata = null;
       v.onseeked = null;
     };
-  }, [shot, source, playing]);
+  }, [shot, source, playing, stageReady]);
   const startAt = useRef(0);
   function seek(t: number) {
     play(false);
@@ -463,6 +590,13 @@ function Editor({
           return;
         }
         if (!v.seeking && v.readyState >= 2) {
+          if (!v.videoWidth) {
+            const ctx = c.getContext("2d");
+            if (ctx) {
+              ctx.fillStyle = "#070809";
+              ctx.fillRect(0, 0, c.width, c.height);
+            }
+          }
           paint(c, v, s, v.currentTime);
           setTime(pos.offset + Math.max(0, v.currentTime - s.start));
         }
@@ -594,9 +728,12 @@ function Editor({
         ...draft,
         messages: [...messages, "You · Tighten pauses", note].slice(-60),
       });
-    } catch {
+    } catch (err) {
       fail(
-        "Could not analyze this audio. Try a recording with a supported audio track.",
+        err instanceof Error &&
+          err.message === "Split the scene into smaller sections first."
+          ? "This edit exceeds 100 scenes. Tighten a shorter section."
+          : "Could not analyze this audio. Try a recording with a supported audio track.",
       );
     } finally {
       wait(false);
@@ -730,6 +867,9 @@ function Editor({
     fail("");
     const ctrl = (controller.current = new AbortController());
     try {
+      if (base.some((s) => physical.includes(s.effect ?? "")))
+        await loadStage();
+      if (ctrl.signal.aborted) return;
       const { encode } = await import("./encode");
       const blob = await encode(file, base, report, ctrl.signal);
       if (ctrl.signal.aborted) return;
@@ -756,7 +896,7 @@ function Editor({
     <>
       <main className={css.edit}>
         <header>
-          <strong>{file.name}</strong>
+          <strong>{draft.name}</strong>
           <span>v{version + 1}</span>
           <Feedback
             learning={useTaste}
@@ -857,10 +997,12 @@ function Editor({
                         backgroundImage:
                           "url(" +
                           (thumbs[
-                            Math.floor(
-                              (12 * (s.start + (j * total) / 12)) /
-                                mediaDuration,
-                            )
+                            audioOnly
+                              ? n
+                              : Math.floor(
+                                  (12 * (s.start + (j * total) / 12)) /
+                                    mediaDuration,
+                                )
                           ] ?? "") +
                           ")",
                       }}
@@ -895,16 +1037,20 @@ function Editor({
           <select
             aria-label="Motion graphics"
             value={shot.effect ?? "none"}
-            onChange={(e) =>
+            onChange={(e) => {
+              const effect = e.target.value as Effect;
               change({
-                effect: e.target.value as Effect,
+                effect,
+                ...(physical.includes(effect) && !shot.camera
+                  ? { camera: "push" }
+                  : {}),
                 ...(["kinetic", "cinematic", "editorial", "spotlight"].includes(
-                  e.target.value,
+                  effect,
                 ) && title
                   ? { title }
                   : {}),
-              })
-            }
+              });
+            }}
           >
             {Object.entries(effects).map(([k, v]) => (
               <option key={k} value={k}>
@@ -912,6 +1058,24 @@ function Editor({
               </option>
             ))}
           </select>
+          {physical.includes(shot.effect ?? "") && (
+            <select
+              aria-label="Camera"
+              value={shot.camera ?? ""}
+              onChange={(e) => change({ camera: e.target.value as CameraMove })}
+            >
+              {!shot.camera && (
+                <option value="" disabled>
+                  Camera
+                </option>
+              )}
+              {cameraMoves.map((move) => (
+                <option key={move} value={move}>
+                  {move}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             aria-label="Move earlier"
             disabled={!i}
@@ -969,7 +1133,17 @@ function Editor({
           >
             {title ? "Set title" : "Clear title"}
           </button>
+          {shot.reason && (
+            <p className={css.reason}>
+              <b>Shot note</b> {shot.reason}
+            </p>
+          )}
         </fieldset>
+        {stageFailed && (
+          <button onClick={() => setStageFailed(false)}>
+            3D loading failed · Retry
+          </button>
+        )}
         {resultNote && (
           <p role="status" className={css.note}>
             {resultNote}
@@ -1003,6 +1177,39 @@ function Editor({
             reviewSkill={draft.skill ?? ""}
             setReviewSkill={(skill) => save({ ...draft, skill })}
           />
+          {draft.narration && (
+            <section
+              className={css.directorCard}
+              aria-label="Faceless narration summary"
+            >
+              <div className={css.directorMeta}>
+                <span className={css.directorBadge}>
+                  {draft.narration.provider}
+                </span>
+                <span className={css.directorTag}>
+                  {draft.narration.aligned
+                    ? "Word-aligned captions"
+                    : "Estimated caption timing"}
+                </span>
+              </div>
+              <p>
+                <b>Story</b> {draft.narration.story}
+              </p>
+              <p>
+                <b>Art direction</b> {draft.narration.look}
+              </p>
+              <p>
+                <b>Initial critic review</b> {draft.narration.critic}
+              </p>
+              {draft.narration.issues.length > 0 && (
+                <ul className={css.directorIssues}>
+                  {draft.narration.issues.map((issue, idx) => (
+                    <li key={idx}>{issue}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           <p>
             Chat sends text, scene settings, automated checks and enabled
             preferences. Audio stays on this device. Frames are shared only when
@@ -1014,23 +1221,28 @@ function Editor({
               commands stay local.
             </p>
           )}
-          {[
-            "regional",
-            "atlas",
-            "lens",
-            "editorial",
-            "city",
-            "waterway",
-            "network",
-            "mechanism",
-            "corridor",
-            "spotlight",
-            "rail",
-          ].includes(shot.effect ?? "") && (
-            <p>
-              This illustration covers the original picture and baked-in
-              captions. Audio stays intact.
-            </p>
+          {file.type.startsWith("audio/") ? (
+            <p>Faceless audio film · visual scenes replace camera video.</p>
+          ) : (
+            [
+              "regional",
+              "atlas",
+              "lens",
+              "editorial",
+              "city",
+              "waterway",
+              "network",
+              "mechanism",
+              "corridor",
+              "spotlight",
+              "rail",
+              "assembly",
+            ].includes(shot.effect ?? "") && (
+              <p>
+                This illustration covers the original picture and baked-in
+                captions. Audio stays intact.
+              </p>
+            )
           )}
           {["kinetic", "editorial", "spotlight"].includes(shot.effect ?? "") &&
             !shot.title && <p>Set a scene title to animate it.</p>}
@@ -1071,9 +1283,11 @@ function Editor({
             <button disabled={locked} onClick={analyze}>
               {samples ? "Inspect again" : "Inspect scene"}
             </button>
-            <button disabled={locked} onClick={findCuts}>
-              Find cuts
-            </button>
+            {!audioOnly && (
+              <button disabled={locked} onClick={findCuts}>
+                Find cuts
+              </button>
+            )}
             {samples && (
               <label>
                 <input

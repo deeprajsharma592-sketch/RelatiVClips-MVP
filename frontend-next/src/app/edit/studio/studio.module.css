@@ -92,6 +92,33 @@
 .shell aside > .primary {
   width: 100%;
 }
+.shell .secondary {
+  background: #171c1b;
+  color: #e7ecea;
+  border: var(--edge);
+  font-weight: 500;
+  padding: 8px 13px;
+}
+.shell .secondary:enabled:hover {
+  background: #232a28;
+  border-color: #3a4440;
+  color: var(--mint);
+}
+.shell .secondary[data-active="true"] {
+  background: #192822;
+  border-color: #2f5b4a;
+  color: var(--mint);
+}
+.shell aside > .secondary {
+  width: 100%;
+  margin-top: 8px;
+}
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
 .item {
   gap: 0;
   border-radius: 8px;
@@ -329,8 +356,10 @@
     grid-column: 1/-1;
     gap: 10px;
   }
-  .shell aside > .primary {
+  .shell aside > .primary,
+  .shell aside > .secondary {
     width: auto;
+    margin-top: 0;
   }
   .item {
     margin: 0;
@@ -535,4 +564,88 @@
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+.maker{grid-column:2/-1;grid-row:1/-1;overflow:auto;border-left:var(--edge);padding:5vh clamp(16px,5vw,80px) 0}
+.maker>div{max-width:850px;margin:auto}
+.maker h1{font-size:clamp(26px,3vw,40px);letter-spacing:-.04em;margin:32px 0 12px}
+.maker p{line-height:1.55;color:#a7b8b1;margin:8px 0 15px}
+.maker fieldset{padding:0;border:none;min-width:0}
+.maker textarea,.maker select{border:var(--edge);background:#171c1b}
+.maker textarea{width:100%;padding:18px;border-radius:12px;font:inherit;line-height:1.6}
+.choices,.beat{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:14px 0}
+.choices button[aria-pressed=true]{color:var(--mint);background:#16332c}
+.beat{border-top:var(--edge)}
+.beat>div{flex:1;min-width:min(280px,100%)}
+.beat p{font-size:13px;margin:4px 0}
+.action{position:sticky;bottom:0;background:#0d0f10;padding:16px 0 24px;border-top:var(--edge)}
+.action [role=alert]{color:#ffafa2}
+.action button{margin-left:auto}
+@media(max-width:970px){.maker{grid-row:3;grid-column:1/-1}}
+.reason {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #a7b8b1;
+}
+.reason b {
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+.directorCard {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #1b201e;
+  border: var(--edge);
+  font-size: 12.5px;
+  line-height: 1.5;
+  display: grid;
+  gap: 8px;
+}
+.directorMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.directorBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #16332c;
+  color: var(--mint);
+  border: 1px solid #264f44;
+}
+.directorTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #bdcec8;
+  background: #121514;
+  border: var(--edge);
+}
+.directorCard p {
+  margin: 0;
+  color: #cfd8d5;
+}
+.directorCard b {
+  color: #eef3f1;
+  font-weight: 600;
+  margin-right: 4px;
+}
+.directorIssues {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  color: #ffd697;
+  font-size: 12px;
+  display: grid;
+  gap: 3px;
 }

@@ -512,3 +512,11 @@ review notes, never the source audio. See docs/EDIT_API.md.
 Temporary Faceless narration tries free HeyGen Voice Turbo, then free Inworld
 Realtime TTS-2 Flash, then free Inworld Realtime TTS-2. Do not relax account
 privacy settings or switch to paid models on failure. See docs/EDIT_API.md.
+
+### Narrated Faceless Studio
+The two verified testers can create films from /edit without the temporary worker.
+Keep POST /api/edit/faceless (GO planning) and /api/edit/narration (free speech)
+server-gated. Configure OPENROUTER_TTS_API_KEY only as a production server secret.
+Use Node 26 for authenticated realtime WebSockets. Keep the free-only provider
+order and account privacy settings. Three.js loads on demand for physical shots.
+WAV drafts use the browser for preview, critique and MP4 export. See docs/EDIT_API.md.

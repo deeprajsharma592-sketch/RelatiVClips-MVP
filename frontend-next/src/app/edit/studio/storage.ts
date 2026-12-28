@@ -8,6 +8,14 @@ export type Draft = {
   messages: string[];
   brief: string;
   skill?: string;
+  narration?: {
+    provider: string;
+    story: string;
+    look: string;
+    critic: string;
+    issues: string[];
+    aligned: boolean;
+  };
   reviews?: import("./review").Review[];
   projectType?: ProjectType;
 };

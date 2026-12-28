@@ -1,5 +1,8 @@
 import { effects, footage, type Effect } from "./motion";
 export type Shot = {
+  camera?: import("./direction").CameraMove;
+  reason?: string;
+  beat?: number;
   effect?: Effect;
   start: number;
   end: number;
@@ -8,6 +11,7 @@ export type Shot = {
   title: string;
 };
 export type Change = {
+  camera?: import("./direction").CameraMove;
   effect?: Effect;
   trimStart?: number;
   trimEnd?: number;
@@ -46,6 +50,7 @@ export function revise(shots: Shot[], index: number, patch: Change) {
       (k) =>
         ![
           "effect",
+          "camera",
           "trimStart",
           "trimEnd",
           "zoom",
@@ -58,6 +63,7 @@ export function revise(shots: Shot[], index: number, patch: Change) {
   )
     throw Error("Unsupported edit.");
   const {
+    camera = old.camera,
     effect = old.effect,
     trimStart = 0,
     trimEnd = 0,
@@ -68,6 +74,8 @@ export function revise(shots: Shot[], index: number, patch: Change) {
     splitAt,
   } = patch;
   if (
+    (camera !== undefined &&
+      !["wide", "orbit", "track", "macro", "push"].includes(camera)) ||
     (effect !== undefined &&
       (typeof effect !== "string" || !Object.hasOwn(effects, effect))) ||
     !numberIn(zoom, 1, 2) ||
@@ -81,6 +89,7 @@ export function revise(shots: Shot[], index: number, patch: Change) {
     throw Error("Invalid scene settings.");
   const shot = {
     ...old,
+    camera,
     effect,
     start: old.start + trimStart,
     end: old.end - trimEnd,
@@ -114,29 +123,48 @@ export function paint(
     w = canvas.width,
     h = canvas.height;
   if (footage(ctx, source, shot, time)) return;
-  if (!shot.title) return;
-  const size = Math.round(Math.min(w, h) * 0.064);
-  ctx.font = "700 " + size + "px Arial";
-  ctx.textAlign = "center";
-  ctx.fillStyle = "white";
-  ctx.shadowColor = "black";
-  ctx.shadowBlur = size * 0.3;
+  const text = shot.title.trim();
+  if (!text) return;
+  ctx.save();
+  const baseSize = Math.round(Math.min(w, h) * 0.064);
+  ctx.font = "700 " + baseSize + "px Arial";
   const lines: string[] = [];
-  for (const word of shot.title.split(/\s+/)) {
+  for (const word of text.split(/\s+/)) {
     const prev = lines.at(-1);
     if (prev && ctx.measureText(prev + " " + word).width < w * 0.86)
       lines[lines.length - 1] += " " + word;
     else lines.push(word);
   }
+  const size =
+    shot.effect === "spotlight" || shot.camera
+      ? Math.min(
+          baseSize,
+          Math.max(1, Math.floor((h * 0.24) / (lines.length * 1.15))),
+        )
+      : baseSize;
+  if (shot.camera || shot.effect === "spotlight") {
+    const fade = ctx.createLinearGradient(0, h * 0.54, 0, h * 0.96);
+    fade.addColorStop(0, "#040b1200");
+    fade.addColorStop(1, "#040b12db");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, h * 0.54, w, h * 0.46);
+  }
+  ctx.font = "700 " + size + "px Arial";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "white";
+  ctx.shadowColor = "black";
+  ctx.shadowBlur = size * 0.3;
+  const bottom = shot.effect === "spotlight" ? h * 0.83 : h * 0.79;
   lines.forEach((line, i) =>
     ctx.fillText(
       line,
       w * 0.5,
-      h * 0.79 - (lines.length - i - 1) * size * 1.15,
+      bottom - (lines.length - i - 1) * size * 1.15,
       w * 0.88,
     ),
   );
-  ctx.shadowBlur = 0;
+  ctx.restore();
 }
 
 // Keep a short handle on each side of a pause. Only remove sustained quiet.
@@ -235,6 +263,7 @@ export function storyboard(
       trimEnd: lengthOf(original) - end,
       effect: beat.effect,
       title: beat.title,
+      ...(beat.camera !== undefined ? { camera: beat.camera } : {}),
     })[0];
   });
   return [...base.slice(0, index), ...replacements, ...base.slice(index + 1)];

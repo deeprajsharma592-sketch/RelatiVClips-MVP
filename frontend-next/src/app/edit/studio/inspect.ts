@@ -103,12 +103,16 @@ export async function inspect(
     });
   }
   try {
+    signal.throwIfAborted();
     await event("loadeddata", () => {
       v.src = url;
     });
-    const ratio = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight));
-    canvas.width = Math.round(v.videoWidth * ratio);
-    canvas.height = Math.round(v.videoHeight * ratio);
+    const hasVideo = v.videoWidth > 0 && v.videoHeight > 0;
+    const ratio = hasVideo
+      ? Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight))
+      : 1;
+    canvas.width = hasVideo ? Math.round(v.videoWidth * ratio) : 270;
+    canvas.height = hasVideo ? Math.round(v.videoHeight * ratio) : 480;
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     const total = duration(shots),
       samples: Sample[] = [];
@@ -118,9 +122,15 @@ export async function inspect(
       const time = p * total,
         { source, i } = locate(shots, time);
       const t = encoded ? time : source;
-      await event("seeked", () => {
-        v.currentTime = Math.min(t, v.duration - 0.001);
-      });
+      const maxTime = Number.isFinite(v.duration)
+        ? Math.max(0, v.duration - 0.001)
+        : t;
+      const target = Math.max(0, Math.min(t, maxTime));
+      if (Math.abs(v.currentTime - target) > 0.0005) {
+        await event("seeked", () => {
+          v.currentTime = target;
+        });
+      }
       if (encoded) ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
       else paint(canvas, v, shots[i], source);
       const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -169,9 +179,8 @@ export function distance(a: Float32Array, b: Float32Array) {
   return a.reduce((sum, x, i) => sum + Math.abs(x - b[i]), 0) / 2;
 }
 export async function detect(file: File, shot: Shot, signal: AbortSignal) {
-  const { Input, BlobSource, CanvasSink, ALL_FORMATS } = await import(
-    "mediabunny"
-  );
+  const { Input, BlobSource, CanvasSink, ALL_FORMATS } =
+    await import("mediabunny");
   const input = new Input({
     formats: ALL_FORMATS,
     source: new BlobSource(file),
