@@ -72,7 +72,8 @@ import {
   type ScheduledPost,
 } from "@/lib/socials";
 import ActiveJobClipCard from "./ActiveJobClipCard";
-import EditComposer, {
+import RivStudio from "@/app/edit/RivStudio";
+import {
   type BrollAttachment,
   type ReferenceAttachment,
   type SourceAttachment,
@@ -156,7 +157,7 @@ function saveEditorHandoff(
   }
 }
 
-export default function EditWorkspace({ playground = false }: { playground?: boolean }) {
+export default function EditWorkspace({ playground = false, loq = false }: { playground?: boolean; loq?: boolean }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
@@ -213,6 +214,14 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
   useEffect(() => {
     if (authLoading || !user?.id) return;
     let active = true;
+    if (loq) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setAccess({allowed:true,gate_enabled:true,default_tier:"go",tiers:[{id:"go",label:"Riv GO",model_hint:"",available:true}]});
+        setAccessLoading(false);
+      });
+      return () => { active=false; };
+    }
     fetchEditAccess()
       .then((payload) => {
         if (!active) return;
@@ -230,7 +239,7 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
     return () => {
       active = false;
     };
-  }, [authLoading, user?.id]);
+  }, [authLoading, user?.id, loq]);
 
   // Load workspace data once access is allowed
   useEffect(() => {
@@ -820,7 +829,7 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
             >
               Retry
             </button>
-            {playground && <Link href="/edit/playground" className={styles.studioSwitchLink}>Playground</Link>}
+            {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
             <Link href="/dashboard" className={styles.studioSwitchLink}>
               Back to Clip Studio
             </Link>
@@ -847,7 +856,7 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
             remains live for everyone.
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
-            {playground && <Link href="/edit/playground" className={styles.studioSwitchLink}>Playground</Link>}
+            {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#f3f5f4] text-[#0b0d0d] text-xs font-semibold no-underline"
@@ -944,7 +953,7 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
             </span>
           )}
 
-          {playground && <Link href="/edit/playground" className={styles.studioSwitchLink}>Playground</Link>}
+          {playground && <Link href={loq ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{loq ? "Standard edit" : "Riv GO"}</Link>}
           <div className="relative">
             <button
               type="button"
@@ -1363,11 +1372,11 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
                 <div className={styles.greetingBlock}>
                   <h1 className={styles.greetingTitle}>{greeting}</h1>
                   <p className={styles.greetingSub}>
-                    Add a recording. We’ll trim pauses and retakes into one finished reel.
+                    {loq ? "Add a recording for Riv GO to style, or choose Faceless to start with a script." : "Add a recording. We’ll trim pauses and retakes into one finished reel."}
                   </p>
                 </div>
 
-                <EditComposer
+                <RivStudio enabled={loq}
                   access={access}
                   projects={projects}
                   selectedProjectId={selectedProjectId}
@@ -1395,6 +1404,7 @@ export default function EditWorkspace({ playground = false }: { playground?: boo
                   onSubmit={handleSubmit}
                   textareaRef={composerInputRef}
                 />
+
 
                 {activeJob && (
                   <section

@@ -139,6 +139,9 @@ export async function POST(req: Request) {
       bytes,
       spec: {
         ...(riv ? { riv } : {}),
+        ...(riv === "choose" && typeof spec.direction === "string"
+          ? { direction: spec.direction.slice(0, 2000) }
+          : {}),
         style,
         band,
         calm,

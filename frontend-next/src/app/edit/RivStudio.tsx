@@ -1,190 +1,123 @@
 "use client";
-import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { Camera, Clapperboard, Upload, ArrowUpRight } from "lucide-react";
+import { useMemo, useState, type ComponentProps } from "react";
+import EditComposer from "@/components/edit-workspace/EditComposer";
 import Export from "./playground/Export";
-import { modes, styles, type Band } from "./playground/plan";
-import s from "./playground/play.module.css";
+import { modes, type Band } from "./playground/plan";
 import css from "./riv.module.css";
-const talking = {
-  choose: "Riv GO chooses",
-  th1: "TH1 · Educational",
-  th2: "TH2 · Reflective",
-  th3: "TH3 · Kinetic",
-};
-export default function RivStudio() {
-  const [faceless, setFaceless] = useState(false);
-  const [skill, setSkill] = useState<keyof typeof talking>("choose");
+type Props = ComponentProps<typeof EditComposer>;
+export default function RivStudio({
+  enabled,
+  ...props
+}: Props & { enabled: boolean }) {
+  return enabled ? <PrivateComposer {...props} /> : <EditComposer {...props} />;
+}
+function PrivateComposer(props: Props) {
+  const [skill, setSkill] = useState<
+    "choose" | "th1" | "th2" | "th3" | "faceless"
+  >("choose");
   const [mode, setMode] = useState<keyof typeof modes>("editorial_collage");
-  const [script, setScript] = useState("");
-  const [topic, setTopic] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [src, setSrc] = useState("");
-  const [duration, setDuration] = useState(0);
+  const [write, setWrite] = useState(false);
   const [format, setFormat] = useState("9:16");
   const [band, setBand] = useState<Band>("Lower");
   const [calm, setCalm] = useState(false);
+  const { prompt, source, onChangePrompt } = props;
+  const faceless = skill === "faceless";
+  const file = source?.file ?? null;
   const brief = useMemo(
     () =>
       new File(
-        [JSON.stringify({ script, topic: script.trim() ? "" : topic })],
+        [
+          JSON.stringify({
+            script: write ? "" : prompt,
+            topic: write ? prompt : "",
+          }),
+        ],
         "script.json",
         { type: "application/json" },
       ),
-    [script, topic],
+    [prompt, write],
   );
-  useEffect(() => {
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const id = requestAnimationFrame(() => setSrc(url));
-    return () => {
-      cancelAnimationFrame(id);
-      URL.revokeObjectURL(url);
-    };
-  }, [file]);
   const style = faceless ? mode : skill === "choose" ? "th1" : skill;
-  return (
-    <main className={s.lab}>
-      <header>
-        <strong>RelatiV Edit</strong>
-        <Link href="/edit?workspace=classic">
-          Classic workspace <ArrowUpRight size={15} />
-        </Link>
-      </header>
-      <div className={css.wrap}>
-        <section>
-          <h1>What are you making?</h1>
-          <div className={s.tabs}>
-            <button aria-pressed={!faceless} onClick={() => setFaceless(false)}>
-              <Camera size={19} /> Talking head
-            </button>
-            <button aria-pressed={faceless} onClick={() => setFaceless(true)}>
-              <Clapperboard size={19} /> Faceless
-            </button>
-          </div>
-          {faceless ? (
-            <>
-              <label>
-                Video type
-                <select
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as typeof mode)}
-                >
-                  {Object.entries(modes).map(([id, title]) => (
-                    <option key={id} value={id}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p>{styles[mode]}</p>
-              <label>
-                Script · optional
-                <textarea
-                  maxLength={3200}
-                  rows={7}
-                  value={script}
-                  onChange={(e) => setScript(e.target.value)}
-                  placeholder="Paste your English narration or let Riv GO write it."
-                />
-              </label>
-              {!script.trim() && (
-                <label>
-                  Topic · optional
-                  <textarea
-                    maxLength={500}
-                    rows={2}
-                    value={topic}
-                    onChange={(e) => setTopic(e.target.value)}
-                    placeholder="What should the story be about?"
-                  />
-                </label>
-              )}
-              <p>
-                {script.trim()
-                  ? "Your script will be narrated in English."
-                  : topic.trim()
-                    ? "Riv GO will write and narrate a short English script on your topic."
-                    : "Riv GO will choose a topic and write a short English script."}{" "}
-                You can review and reuse the text after rendering.
-              </p>
-            </>
-          ) : (
-            <>
-              <label className={s.upload}>
-                <Upload size={18} />
-                <span>{file?.name ?? "Choose a recording with speech"}</span>
-                <input
-                  type="file"
-                  accept="video/mp4,video/quicktime,video/webm"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) {
-                      setDuration(0);
-                      setFile(f);
-                    }
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-              {src && (
-                <video
-                  key={src}
-                  src={src}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  onLoadedMetadata={(e) =>
-                    setDuration(e.currentTarget.duration)
-                  }
-                  onError={() => setDuration(-1)}
-                />
-              )}
-              {duration < 0 && (
-                <p role="alert">Choose a playable MP4 with speech.</p>
-              )}
-              <label>
-                Talking-head style
-                <select
-                  value={skill}
-                  onChange={(e) => setSkill(e.target.value as typeof skill)}
-                >
-                  {Object.entries(talking).map(([id, title]) => (
-                    <option key={id} value={id}>
-                      {title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p>
-                {skill === "choose"
-                  ? "Riv GO reads the transcript and picks TH1 for teaching, TH2 for reflective stories or TH3 for energetic lists and comparisons."
-                  : styles[skill]}
-              </p>
-            </>
-          )}
-        </section>
-        <section>
-          <h2>Riv GO</h2>
-          <label>
-            Format
-            <select value={format} onChange={(e) => setFormat(e.target.value)}>
-              {["9:16", "16:9", "1:1"].map((f) => (
-                <option key={f}>{f}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Captions
-            <select
-              value={band}
-              onChange={(e) => setBand(e.target.value as Band)}
-            >
-              {["Middle", "Lower", "Bottom"].map((b) => (
-                <option key={b}>{b}</option>
-              ))}
-            </select>
-          </label>
+  const conflict =
+    faceless && source
+      ? "Remove the recording to create a Faceless video."
+      : !faceless && source && !file
+        ? "Use Standard edit for YouTube links."
+        : props.reference || props.broll?.length
+          ? "Use Standard edit for references and B-roll."
+          : write && faceless && prompt.length > 500
+            ? "Keep your topic under 500 characters."
+            : "";
+  const hint =
+    conflict ||
+    (faceless
+      ? write || !prompt.trim()
+        ? "Riv GO writes the script · English voice"
+        : "Your script · English voice"
+      : !file
+        ? "Attach a video with + to render."
+        : skill === "choose"
+          ? "Riv GO selects TH1, TH2 or TH3 from your speech."
+          : "Fixed style · Local transcription");
+  const controls = (
+    <div className={css.tools}>
+      <select
+        aria-label="Editing skill"
+        value={skill}
+        onChange={(e) => setSkill(e.target.value as typeof skill)}
+      >
+        <option value="choose">Auto · Talking head</option>
+        <option value="th1">TH1 · Educational</option>
+        <option value="th2">TH2 · Reflective</option>
+        <option value="th3">TH3 · Kinetic</option>
+        <option value="faceless">Faceless</option>
+      </select>
+      {faceless && (
+        <>
+          <select
+            aria-label="Faceless video type"
+            value={mode}
+            onChange={(e) => setMode(e.target.value as typeof mode)}
+          >
+            {Object.entries(modes).map(([id, title]) => (
+              <option key={id} value={id}>
+                {title}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Script source"
+            value={write ? "topic" : "script"}
+            onChange={(e) => setWrite(e.target.value === "topic")}
+          >
+            <option value="script">My script</option>
+            <option value="topic">Write for me</option>
+          </select>
+        </>
+      )}
+      <select
+        aria-label="Frame"
+        value={format}
+        onChange={(e) => setFormat(e.target.value)}
+      >
+        {["9:16", "16:9", "1:1"].map((f) => (
+          <option key={f}>{f}</option>
+        ))}
+      </select>
+      <details>
+        <summary>Style</summary>
+        <div>
+          <select
+            aria-label="Caption position"
+            value={band}
+            onChange={(e) => setBand(e.target.value as Band)}
+          >
+            {["Middle", "Lower", "Bottom"].map((b) => (
+              <option key={b} value={b}>
+                {b} captions
+              </option>
+            ))}
+          </select>
           <label>
             <input
               type="checkbox"
@@ -193,43 +126,53 @@ export default function RivStudio() {
             />{" "}
             Calm motion
           </label>
-          <p>
-            {faceless
-              ? script.trim()
-                ? "Local English voice on LOQ."
-                : "Script generation sends your topic and video type to OpenRouter and may incur model charges."
+        </div>
+      </details>
+    </div>
+  );
+  return (
+    <Export
+      file={faceless ? brief : file}
+      spec={{
+        style,
+        riv: faceless ? "narrate" : skill === "choose" ? "choose" : "fixed",
+        direction: !faceless ? prompt : "",
+        format,
+        band,
+        calm,
+        plan: null,
+        lines: [],
+      }}
+      duration={1}
+      director="Riv GO"
+      disabled={false}
+      sample={false}
+      onTranscript={(text) => {
+        setSkill("faceless");
+        setWrite(false);
+        onChangePrompt(text);
+      }}
+    >
+      {(run, busy, blocked) => (
+        <EditComposer
+          {...props}
+          tier="go"
+          submitting={busy}
+          onSubmit={run}
+          loq={{
+            controls,
+            hint,
+            ready: !conflict && !blocked,
+            placeholder: faceless
+              ? write
+                ? "Describe a topic, or leave blank for an original story…"
+                : "Paste an English script, or leave blank for Riv GO to write one…"
               : skill === "choose"
-                ? "Automatic selection sends transcript text to OpenRouter and may incur model charges."
-                : "Local transcription and rendering on LOQ."}
-          </p>
-          <Export
-            file={faceless ? brief : file}
-            duration={faceless ? 1 : duration}
-            director="Riv GO"
-            disabled={
-              !faceless && (!Number.isFinite(duration) || duration <= 0)
-            }
-            sample={false}
-            spec={{
-              style,
-              riv: faceless
-                ? "narrate"
-                : skill === "choose"
-                  ? "choose"
-                  : "fixed",
-              format,
-              band,
-              calm,
-              plan: null,
-              lines: [],
-            }}
-            onTranscript={(text) => {
-              setScript(text);
-              setFaceless(true);
-            }}
-          />
-        </section>
-      </div>
-    </main>
+                ? "Describe the mood or style you want, or let Riv GO choose…"
+                : "Add a recording with + and send to render in the selected style.",
+          }}
+        />
+      )}
+    </Export>
   );
 }

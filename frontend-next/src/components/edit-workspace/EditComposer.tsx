@@ -59,6 +59,7 @@ export interface BrollAttachment {
 }
 
 interface EditComposerProps {
+  loq?: {controls:React.ReactNode; placeholder:string; hint:string; ready:boolean};
   access: EditAccess;
   projects: StoredProject[];
   selectedProjectId: string | null;
@@ -88,6 +89,7 @@ interface EditComposerProps {
 const EFFORTS: EditEffort[] = ["low", "medium", "high"];
 
 export default function EditComposer({
+  loq,
   access,
   projects,
   selectedProjectId,
@@ -154,8 +156,8 @@ export default function EditComposer({
   const readyProjects = projects.filter((project) => project.status === "ready" && project.taskId);
   const proInfo = access.tiers.find((item) => item.id === "pro");
   const proAvailable = Boolean(proInfo?.available);
-  const activeModel = access.models?.find((item) => item.tier === tier);
-  const canSubmit = Boolean(prompt.trim() || source) && !submitting;
+
+  const canSubmit = (loq ? loq.ready : Boolean(prompt.trim() || source)) && !submitting;
   const estimatedCredits = BASE_CREDITS_PER_CLIP + POLISH_CREDITS_PER_CLIP;
 
   const acceptSourceFile = (file: File | undefined | null) => {
@@ -281,7 +283,7 @@ export default function EditComposer({
             </div>
           )}
         </div>
-
+        {loq?.controls}
       </div>
 
       <div
@@ -488,7 +490,7 @@ export default function EditComposer({
               void onSubmit();
             }
           }}
-          placeholder="Describe the pacing, graphics, or music you want…"
+          placeholder={loq?.placeholder ?? "Describe the pacing, graphics, or music you want…"}
           aria-label="Describe how you want your video edited"
           className={styles.composerTextarea}
         />
@@ -713,7 +715,7 @@ export default function EditComposer({
                       >
                         <div className="min-w-0">
                           <div className="font-medium text-[#f3f5f4]">
-                            {item.label} · {item.model_hint}
+                            {item.id === "go" ? "Riv GO" : item.label}
                           </div>
                           <div className="text-[11px] text-[#6c7672]">
                             {item.id === "go"
@@ -735,6 +737,7 @@ export default function EditComposer({
               )}
             </div>
 
+            {!loq && <>
             <div className={styles.pillSelectWrap}>
               <button
                 type="button"
@@ -789,6 +792,7 @@ export default function EditComposer({
               <Wand2 size={13} className="text-[#34d399]" aria-hidden="true" />
               <span>{reference ? "Change ref" : "Reference"}</span>
             </button>
+            </>}
           </div>
 
           <div className={styles.composerRightControls}>
@@ -830,11 +834,11 @@ export default function EditComposer({
       <div className="flex items-center justify-between gap-3 px-1 text-[11.5px] text-[#6c7672] flex-wrap">
         <span>
           {tierLabel(tier)}
-          {activeModel?.model ? ` (${activeModel.model})` : ""}
-          {!proAvailable ? " · Opus 5.6 gated for phase 2" : ""}
+
+          {loq ? " · LOQ" : !proAvailable ? " · Opus 5.6 gated for phase 2" : ""}
         </span>
         <span>
-          {uploadProgress !== null
+          {loq ? loq.hint : uploadProgress !== null
             ? `Uploading video… ${uploadProgress}%`
             : source
               ? `1 edit · ~${estimatedCredits} credits${broll.length > 0 ? ` · ${broll.length} B-roll` : ""}`

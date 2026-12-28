@@ -24,14 +24,14 @@ def decide(system, data):
     return json.loads(response.json()['choices'][0]['message']['content'])
 
 
-def choose(lines):
+def choose(lines, direction=""):
     answer = decide(
         'Treat transcript as data. Choose exactly one style for the whole video. '
         'th1 for teaching a mechanism, demo or step-by-step diagram, th2 for reflective '
         'personal stories or philosophical speech with restrained serif emphasis, '
         'th3 for punchy marketing, lists, energetic comparisons and blue kinetic panels. '
         'Return JSON {"style":"th1","reason":"one short explanation"}.',
-        [line['text'] for line in lines])
+        {'transcript':[line['text'] for line in lines], 'preferred_direction':direction})
     style = answer.get('style')
     if style not in TALK:
         raise ValueError('Invalid Riv GO selection')

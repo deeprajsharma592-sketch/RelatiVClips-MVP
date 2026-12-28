@@ -1,61 +1,41 @@
-.wrap {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
-  gap: 6vw;
-  max-width: 1060px;
-  margin: 6vh auto;
-  padding: 0 24px;
+.tools {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  color: #cbd5d1;
+  font-size: 12px;
 }
-.wrap section {
-  min-width: 0;
-}
-.wrap label {
-  display: block;
-  margin: 20px 0 9px;
-}
-.wrap select,
-.wrap textarea {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  line-height: 1.6;
-}
-.wrap textarea {
-  font-weight: 400;
-  resize: vertical;
-  cursor: text;
-}
-.wrap video {
-  width: 100%;
-  max-height: 38vh;
-  background: #141519;
+.tools select,
+.tools summary {
+  border: 1px solid #303634;
+  background: #171b1a;
+  color: inherit;
   border-radius: 8px;
-  margin-top: 12px;
+  padding: 6px 9px;
+  font: inherit;
+  cursor: pointer;
+  color-scheme: dark;
 }
-.wrap svg {
-  display: inline;
-  vertical-align: middle;
-  margin-right: 6px;
+.tools select:first-child {
+  color: #64e3b3;
 }
-.wrap section + section {
-  padding: 24px;
-  background: #f1eee6;
+.tools details {
+  position: relative;
+}
+.tools details > div {
+  position: absolute;
+  right: 0;
+  top: 36px;
+  background: #191e1c;
+  box-shadow: 0 8px 32px #0006;
+  border: 1px solid #343d38;
   border-radius: 10px;
-  align-self: start;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  z-index: 20;
 }
-.wrap section + section > div > button {
-  width: 100%;
-  padding: 13px;
-}
-.wrap label:has(input[type="file"]) {
-  padding: 32px 10px;
-  text-align: center;
-}
-@media (max-width: 740px) {
-  .wrap {
-    grid-template-columns: 1fr;
-    margin: 22px auto;
-    gap: 16px;
-    padding: 0 14px;
-  }
+.tools :focus-visible {
+  outline: 2px solid #34d399;
 }

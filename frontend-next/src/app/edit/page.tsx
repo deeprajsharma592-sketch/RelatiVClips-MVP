@@ -1,4 +1,3 @@
-import RivStudio from "./RivStudio";
 import { exportDeadline } from "./playground/window";
 import { playgroundAccess } from "@/lib/playground-access";
 import type { Metadata } from "next";
@@ -19,7 +18,9 @@ export const metadata: Metadata = {
  * wall. The workspace itself stays behind the beta allowlist, which the client
  * checks against `/api/v1/edit/access` after a verified session.
  */
-function isExportSessionOpen() { return Date.now() < exportDeadline; }
+function isExportSessionOpen() {
+  return Date.now() < exportDeadline;
+}
 export default async function EditPage({
   searchParams,
 }: {
@@ -45,11 +46,9 @@ export default async function EditPage({
     return <EditComingSoon />;
   }
 
-  if (
+  const loq =
     playground &&
     isExportSessionOpen() &&
-    (await searchParams).workspace !== "classic"
-  )
-    return <RivStudio />;
-  return <EditWorkspace playground={playground} />;
+    (await searchParams).workspace !== "classic";
+  return <EditWorkspace playground={playground} loq={loq} />;
 }

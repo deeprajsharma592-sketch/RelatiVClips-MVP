@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import type { Band, Choice, Cue, Style } from "./plan";
 import { exportDeadline } from "./window";
 import s from "./play.module.css";
 type Spec = {
+  direction?: string;
   riv?: "choose" | "narrate" | "fixed";
   style: Style;
   format: string;
@@ -49,6 +50,7 @@ export default function Export({
   director,
   disabled,
   sample,
+  children,
   onTranscript,
 }: {
   file: File | null;
@@ -57,6 +59,11 @@ export default function Export({
   director: string;
   disabled: boolean;
   sample: boolean;
+  children?: (
+    run: () => Promise<void>,
+    busy: boolean,
+    blocked: boolean,
+  ) => React.ReactNode;
   onTranscript: (s: string) => void;
 }) {
   const [closed, setClosed] = useState(false);
@@ -66,7 +73,10 @@ export default function Export({
   const [error, setError] = useState("");
   const [offline, setOffline] = useState(false);
   const active = jobs.find((j) => !["failed", "done"].includes(j.phase));
-  const pending = useRef<{ file: File; id: string } | null>(null);
+  const [uploadTarget, setUploadTarget] = useState<{
+    file: File;
+    id: string;
+  } | null>(null);
   useEffect(() => {
     let stopped = false;
     const remaining = exportDeadline - Date.now();
@@ -106,7 +116,7 @@ export default function Export({
           bytes: file.size,
           spec: { ...spec, auto: spec.riv ? true : auto },
         }));
-      pending.current = { file, id: job.id };
+      setUploadTarget({ file, id: job.id });
       for (let n = 0; job.phase === "waiting" && n < 60; n++) {
         await pause(3000);
         const data = await request();
@@ -136,26 +146,24 @@ export default function Export({
         );
       }
       await request("", { submit: job.id });
-      pending.current = null;
+      setUploadTarget(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed.");
     } finally {
       setUpload("");
     }
   }
-  const [resume, setResume] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() =>
-      setResume(
-        !!active &&
-          !active.submitted &&
-          pending.current?.id === active.id &&
-          pending.current?.file === file,
-      ),
-    );
-    return () => cancelAnimationFrame(id);
-  }, [active, file]);
-  if (closed) return null;
+  const resume =
+    !!active &&
+    !active.submitted &&
+    uploadTarget?.id === active.id &&
+    uploadTarget?.file === file;
+  if (closed)
+    return children ? (
+      <p>
+        LOQ testing has ended. <a href="/edit">Reload Edit</a>
+      </p>
+    ) : null;
   const invalid =
     !file ||
     duration > 300 ||
@@ -163,118 +171,141 @@ export default function Export({
     file.size > 268435456 ||
     (!auto && (!spec.lines.length || sample));
   return (
-    <div className={s.memory}>
-      <h2>Export MP4</h2>
-      <p>
-        Until 2:30 am IST, 29 Dec · LOQ · 1080p at 30 fps · 5 min or 256 MiB
-        max. Free clips go first.
-      </p>
-      {!spec.riv && (
-        <>
-          <select
-            aria-label="Export timing"
-            value={auto ? "auto" : "script"}
-            onChange={(e) => setAuto(e.target.value === "auto")}
-            disabled={!!upload || !!active}
-          >
-            <option value="auto">Auto · GPU speech and local direction</option>
-            <option value="script">Script · {director}</option>
-          </select>
-          <p>
-            {auto
-              ? "Whisper replaces the sample and times captions to your speech."
-              : "Uses the current script and selected director. Replace the sample text first."}{" "}
-            Uses the current caption and motion settings.
+    <>
+      {children?.(start, !!upload, offline || invalid || (!!active && !resume))}
+      <div className={children ? "text-xs text-[#a5aeaa] space-y-2" : s.memory}>
+        {children ? (
+          <p role="status">
+            {upload ||
+              "LOQ · 1080p · Up to 5 min / 256 MiB · Until 2:30 am IST, 29 Dec"}
           </p>
-        </>
-      )}
-      <button
-        className={s.save}
-        disabled={
-          !!upload || offline || disabled || invalid || (!!active && !resume)
-        }
-        onClick={start}
-      >
-        {upload ||
-          (active
-            ? resume
-              ? "Retry upload"
-              : "Job in progress"
-            : spec.riv === "narrate"
-              ? "Create video"
-              : "Upload and render")}
-      </button>
-      <p>
-        Uploads private media only when you click. Keep this tab open during
-        upload. Downloads expire after one hour or when the session ends.
-      </p>
-      {file && (duration > 300 || file.size > 268435456 || duration < 0.3) && (
-        <p role="alert">
-          Choose a recording between 0.3 seconds and 5 minutes, up to 256 MiB.
-        </p>
-      )}
-      {active &&
-        !active.submitted &&
-        !upload &&
-        !resume &&
-        active.phase === "uploading" && (
-          <p>Interrupted uploads expire after 30 minutes.</p>
-        )}
-      {offline && <p role="alert">Temporary export session unavailable.</p>}
-      {error && <p role="alert">{error}</p>}
-      {jobs.map((j) => (
-        <div key={j.id} aria-live="polite">
-          <p>
-            {j.detail} · {j.id.slice(0, 6)}
-          </p>
-          {j.transcript?.[0]?.direction && (
+        ) : (
+          <>
+            <h2>Export MP4</h2>
             <p>
-              <strong>{j.transcript[0].direction}</strong>
+              Until 2:30 am IST, 29 Dec · LOQ · 1080p at 30 fps · 5 min or 256
+              MiB max. Free clips go first.
+            </p>
+            {!spec.riv && (
+              <>
+                <select
+                  aria-label="Export timing"
+                  value={auto ? "auto" : "script"}
+                  onChange={(e) => setAuto(e.target.value === "auto")}
+                  disabled={!!upload || !!active}
+                >
+                  <option value="auto">
+                    Auto · GPU speech and local direction
+                  </option>
+                  <option value="script">Script · {director}</option>
+                </select>
+                <p>
+                  {auto
+                    ? "Whisper replaces the sample and times captions to your speech."
+                    : "Uses the current script and selected director. Replace the sample text first."}{" "}
+                  Uses the current caption and motion settings.
+                </p>
+              </>
+            )}
+            <button
+              className={s.save}
+              disabled={
+                !!upload ||
+                offline ||
+                disabled ||
+                invalid ||
+                (!!active && !resume)
+              }
+              onClick={start}
+            >
+              {upload ||
+                (active
+                  ? resume
+                    ? "Retry upload"
+                    : "Job in progress"
+                  : spec.riv === "narrate"
+                    ? "Create video"
+                    : "Upload and render")}
+            </button>
+            <p>
+              Uploads private media only when you click. Keep this tab open
+              during upload. Downloads expire after one hour or when the session
+              ends.
+            </p>
+          </>
+        )}
+        {file &&
+          (duration > 300 || file.size > 268435456 || duration < 0.3) && (
+            <p role="alert">
+              Choose a recording between 0.3 seconds and 5 minutes, up to 256
+              MiB.
             </p>
           )}
-          {j.download && (
-            <div className={s.buttons}>
-              <a
-                className={s.save}
-                style={{ padding: "8px 12px", borderRadius: 6 }}
-                href={j.download}
-                referrerPolicy="no-referrer"
-              >
-                Download MP4
-              </a>
-              {spec.riv && j.transcript && (
-                <details>
-                  <summary>View script</summary>
-                  <p>{j.transcript.map((l) => l.text).join(" ")}</p>
-                  <button
-                    onClick={() =>
-                      onTranscript(j.transcript!.map((l) => l.text).join(" "))
-                    }
-                  >
-                    Reuse in Faceless
-                  </button>
-                </details>
-              )}
-              {!spec.riv && j.transcript && j.transcript.length <= 24 && (
-                <button
-                  onClick={() => {
-                    onTranscript(
-                      j
-                        .transcript!.map(
-                          (l, i) => "[" + (i ? l.start : 0) + "] " + l.text,
-                        )
-                        .join("\n"),
-                    );
-                    setAuto(false);
-                  }}
-                >
-                  Use transcript
-                </button>
-              )}
-            </div>
+        {active &&
+          !active.submitted &&
+          !upload &&
+          !resume &&
+          active.phase === "uploading" && (
+            <p>Interrupted uploads expire after 30 minutes.</p>
           )}
-        </div>
-      ))}
-    </div>
+        {offline && <p role="alert">Temporary export session unavailable.</p>}
+        {error && <p role="alert">{error}</p>}
+        {jobs.map((j) => (
+          <div key={j.id} aria-live="polite">
+            <p>
+              {j.detail} · {j.id.slice(0, 6)}
+            </p>
+            {j.transcript?.[0]?.direction && (
+              <p>
+                <strong>{j.transcript[0].direction}</strong>
+              </p>
+            )}
+            {j.download && (
+              <div className={s.buttons}>
+                <a
+                  className={
+                    children ? "bg-[#34d399] text-black font-medium" : s.save
+                  }
+                  style={{ padding: "8px 12px", borderRadius: 6 }}
+                  href={j.download}
+                  referrerPolicy="no-referrer"
+                >
+                  Download MP4
+                </a>
+                {spec.riv && j.transcript && (
+                  <details>
+                    <summary>View script</summary>
+                    <p>{j.transcript.map((l) => l.text).join(" ")}</p>
+                    <button
+                      onClick={() =>
+                        onTranscript(j.transcript!.map((l) => l.text).join(" "))
+                      }
+                    >
+                      Reuse in Faceless
+                    </button>
+                  </details>
+                )}
+                {!spec.riv && j.transcript && j.transcript.length <= 24 && (
+                  <button
+                    onClick={() => {
+                      onTranscript(
+                        j
+                          .transcript!.map(
+                            (l, i) => "[" + (i ? l.start : 0) + "] " + l.text,
+                          )
+                          .join("\n"),
+                      );
+                      setAuto(false);
+                    }}
+                  >
+                    Use transcript
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

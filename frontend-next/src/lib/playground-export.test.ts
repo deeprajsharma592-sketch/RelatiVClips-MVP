@@ -139,3 +139,20 @@ it("blocks mismatched Riv GO jobs", async () => {
   }
   expect(from).not.toHaveBeenCalled();
 });
+it("forwards direction only for Riv GO auto style selection", async () => {
+  const insert = vi.fn().mockReturnValue({
+    select: () => ({ single: () => ({ data: { id: "job" } }) }),
+  });
+  from.mockReturnValue({ insert });
+  expect(
+    (
+      await POST(
+        req({
+          spec: { ...spec, style: "th1", riv: "choose", direction: "punchy tech" },
+          bytes: 512,
+        }),
+      )
+    ).status,
+  ).toBe(201);
+  expect(insert.mock.calls[0][0].spec.direction).toBe("punchy tech");
+});

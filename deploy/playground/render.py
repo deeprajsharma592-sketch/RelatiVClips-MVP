@@ -60,7 +60,7 @@ def main():
         lines=transcribe()
         if riv == 'choose' and th:
             from riv import choose
-            spec['style']=choose(lines)
+            spec['style']=choose(lines, spec.get('direction',''))
         spec['plan']=None
     else:
         lines=spec['lines']
