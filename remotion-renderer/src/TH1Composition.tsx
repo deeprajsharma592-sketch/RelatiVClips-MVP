@@ -119,12 +119,7 @@ export function TH1Composition({plan, sourceSrc, posterSrc, brollUrls, muted, do
         {sourceSrc ? <MediaVideo src={sourceSrc} muted={Boolean(muted)} style={hostStyle}/>
           : posterSrc ? <Img src={posterSrc} style={hostStyle}/> : null}
       </div>
-      {board && run && <>
-        <div style={{position:"absolute", inset: "0 0 630px", pointerEvents:"none",
-          backgroundImage: `radial-gradient(circle, ${light ? "#0001" : "#fff1"} 1px, transparent 1.5px)`,
-          backgroundSize: "14px 14px", maskImage:"linear-gradient(black 75%,transparent)"}}/>
-        {!media && <TH1Board run={run} t={t} variant={plan.variant}/>}
-      </>}
+      {board && run && !media && <TH1Board run={run} t={t} variant={plan.variant}/>}
       {run && title && (board || layout === "split") &&
         <Headline title={title} age={t-run.t0} layout={layout}/>}
       {caption && <div style={{position: "absolute", left: 0, width: "100%",

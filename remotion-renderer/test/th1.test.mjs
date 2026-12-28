@@ -7,7 +7,7 @@ const bundle = await build({
   entryPoints: [fileURLToPath(new URL("../src/th1-math.ts", import.meta.url))],
   bundle: true, write: false, format: "esm", platform: "node",
 });
-const {th1Shot, th1Captions, titleLines, easeOut} = await import(
+const {th1Shot, th1Captions, titleLines, easeOut, th1Sprite, th1SpriteFrame} = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
 
@@ -62,4 +62,27 @@ test("TH1 resolves an intact headline and decelerates to rest", () => {
   assert.equal(easeOut(-1), 0);
   assert.equal(easeOut(2), 1);
   assert.ok(easeOut(.5) > .8);
+});
+
+test("TH1 picks grounded 3D icons and a deterministic rotation frame", () => {
+  assert.equal(th1Sprite("Paper records", "pipeline", "How small shops keep track"), "paper");
+  assert.equal(th1Sprite("Phone calls", "pipeline", "How small shops keep track"), "phone");
+  assert.equal(th1Sprite("Memory", "pipeline", "How small shops keep track"), "brain");
+  assert.equal(th1Sprite("YETA", "pipeline", "A voice-first delivery ledger"), "ledger");
+  assert.equal(th1Sprite("Privacy", "pipeline", "A voice-first delivery ledger"), "shield");
+  assert.equal(th1Sprite("Voice input", "pipeline", "A voice-first delivery ledger"), "voice");
+  assert.equal(th1Sprite("Customers", "audience"), "person");
+  assert.equal(th1Sprite("Forgotten order", "chapters", "One clear promise"), "warning");
+  assert.equal(th1Sprite("Trust", "chapters"), "shield");
+  assert.equal(th1Sprite("Ask for feedback", "chapters", "One clear promise"), "chat");
+  assert.equal(th1SpriteFrame(-1), 0);
+  assert.equal(th1SpriteFrame(0), 0);
+  assert.equal(th1SpriteFrame(.82), 19);
+  assert.equal(th1SpriteFrame(3), 19);
+  let previous = -1;
+  for (let elapsed = 0; elapsed <= 1; elapsed += .05) {
+    const frame = th1SpriteFrame(elapsed);
+    assert.ok(frame >= previous && frame <= 19);
+    previous = frame;
+  }
 });

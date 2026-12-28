@@ -15,6 +15,13 @@ Inspect adjacent frames while turning, gesturing, and crossing the mic. Check fo
 - Place captions immediately above the tracked crown, typically around y 1300. Smooth the lane across the entire run using the highest crown within it. Keep 28 px separation, 48–60 px bold, 1–3 spoken words at a time. Preserve names and negation. On paper use a compact charcoal backing. If tight, shrink the board area first. On portrait place the key phrase around 74% height in bold caps, with changing smaller speech under it. Never duplicate the same word in both lines. Keep eyes and lips clear and preview platform chrome.
 - Use near black #080809 with subtle dots and edge vignette, paper #ECEBE8 with fine halftone and a grid fading toward center, white #FAFAF8 and focus red #E32032. One active group at once. Green may replace red briefly for a confirmed positive outcome. Use circles for people, rounded squares for things, pills for emphasis, 20 px standard radius, 2 px paths. Keep authentic asset colors subordinate. Avoid unrelated particles, badges and looping decoration.
 
+## Board craft (revision 1.3)
+
+- Draw every diagram node as a floating 3D icon on a circular bevelled medallion: warm paper discs in light mode, graphite discs in dark mode. The active node gets a thin red focus ring, a one-shot pulse and small four-point sparkles. Never use flat rounded-square glyph tiles or a red halo blur around a node.
+- Icon art is baked once from Three.js (`remotion-renderer/scripts/th1-studio.mjs`) into 20-frame 5×4 WebP sheets under `remotion-renderer/public/th1/`. `th1Sprite()` picks one of 15 icons from the label (then the run title); `th1SpriteFrame()` selects the settle pose from source time so reverse seeks stay deterministic. Re-bake with `cd remotion-renderer && npm run bake:th1`.
+- Backdrop: deep vignette, 108 px structural grid, 18 px dot matrix, fine vertical ribs and a slow-turning tick ring behind the stage. Fade every layer out before the speaker seam so the matte never picks up texture.
+- Connectors keep a faint track plus a drawn red path; focus cross-fades between nodes instead of snapping. The active path carries one travelling light streak. Space radial leaves diagonally so labels never collide with the hub.
+
 ## Choreograph by meaning
 
 Cut on a change of rhetorical role. Keep speech continuous. Handle negative space deliberately. In the opening let the first spoken words lead the title by a few frames. Deliver the diagram before the explanation ends. Keep a stable landmark between states.
