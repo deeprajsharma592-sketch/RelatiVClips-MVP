@@ -33,7 +33,7 @@ def compose(source, output, timeline, *, center_x, crown_y, fps=30):
             while data := reader.stdout.read(w*h*3):
                 frame = np.frombuffer(data, np.uint8).reshape(h,w,3)
                 layout = next((r["layout"] for r in timeline["runs"] if
-                               round(r["t0"]*fps) <= count < round(r["t1"]*fps)), "face")
+                               int(r["t0"]*fps+.5) <= count < int(r["t1"]*fps+.5)), "face")
                 if layout == "face":
                     previous = None
                     cw = min(w, round(h*9/16))
@@ -57,6 +57,10 @@ def compose(source, output, timeline, *, center_x, crown_y, fps=30):
                     out = np.full((1920,1080,3), (9,8,8) if layout=="dark" else (232,235,236),np.uint8)
                     tile = cv2.resize(crop,(1000,height))
                     mask = cv2.resize(alpha,(1000,height))
+                    # A fixed centered presenter cannot occupy the far corners
+                    # above the seam. Feather out unrelated bright background islands.
+                    gate = np.clip((330 - np.abs(np.arange(1000)-500)) / 60, 0, 1)
+                    mask *= gate[None, :]
                     start = 1440-y
                     # Rounded top corners of background window, union with subject.
                     yy,xx=np.ogrid[:height,:1000]

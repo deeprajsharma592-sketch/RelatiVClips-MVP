@@ -43,6 +43,12 @@ function boards(run: TH1Run) {
 // screenshot, measured trend or numeric date when the plan supplies none.
 function symbol(label: string, kind: string) {
   const s = label.toLowerCase();
+  if (/phone|calls?\b/.test(s))
+    return <path d="M17 12H31L41 34 30 45Q39 62 55 70L66 59 88 69V83Q87 92 73 89Q22 77 11 27Q8 14 17 12ZM58 12Q82 16 88 42M58 28Q70 30 72 42"/>;
+  if (/privacy|secure|private/.test(s))
+    return <path d="M50 8Q63 19 83 22V48Q83 74 50 92Q17 74 17 48V22Q37 19 50 8ZM34 48L46 60 68 37"/>;
+  if (/memory|recall/.test(s))
+    return <path d="M50 85V20C50 3 22 7 24 28C9 27 6 45 15 53C4 69 20 84 28 79C32 93 50 93 50 85C50 93 68 93 72 79C80 84 96 69 85 53C94 45 91 27 76 28C78 7 50 3 50 20M24 28Q25 39 36 39M76 28Q75 39 64 39M15 53Q30 49 32 63M85 53Q70 49 68 63"/>;
   if (/voice|speech|talking|audio|mic/.test(s))
     return <>{[26,49,72,45,86,60,31].map((h,i)=><path key={i} d={`M${11+i*13} ${50-h/2}v${h}`} strokeWidth="7"/>)}</>;
   if (/chat|talk|message|conversation|said|text|inbox|whatsapp|dm\b/.test(s))
