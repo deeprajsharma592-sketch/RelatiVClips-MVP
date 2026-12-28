@@ -806,7 +806,6 @@ export default function EditWorkspace({ interactive = false, playground = false,
   if (studioOpen && playground && user?.id) {
     return (
       <Studio
-        tester
         key={user.id}
         owner={user.id}
         initial={studioOpen === "send" ? source?.file : undefined}

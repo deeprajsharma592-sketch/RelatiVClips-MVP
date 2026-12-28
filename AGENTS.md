@@ -485,11 +485,10 @@ For interrupted private uploads, reattach the same recording and use Retry uploa
 The owner-scoped job retains its original settings and expires after 30 minutes if unsubmitted.
 
 ### Interactive Edit Studio
-Production /edit opens the browser editor for verified, non-anonymous accounts.
-Dashboard links open /edit. Signed-out visitors see EditLanding. Keep local
-commands, script illustrations and MP4 export independent of paid routes.
-Riv models, narration, account reviews and the private composer remain tester-only.
-The classic workspace has its own backend access check at /edit?workspace=classic.
+Production /edit, /edit?workspace=studio and /edit?workspace=classic require
+one of the two confirmed, non-anonymous accounts in playgroundAccess. Check
+on the server before rendering any workspace. The legacy backend beta list
+alone does not grant entry. Other visitors see the coming-soon page.
 
 The tester /edit arrow opens a new local cut and submits the direction once to
 Riv GO. Saved cuts never resubmit. Keep the interactive path independent of the
@@ -500,7 +499,7 @@ in deploy/playground/reviews.sql before the frontend. Studio Faceless shots use
 the selected recording and local script timing. See docs/EDIT_API.md for the
 shared playground/shots.ts renderer and LOQ build layout.
 
-Verified users can open /edit?workspace=studio independently of
+The two verified Edit testers can open /edit?workspace=studio independently of
 the temporary LOQ window. Local recordings and cut history live in per-account
 IndexedDB. Preview and MediaBunny MP4 export share the same scene data and canvas
 drawing code in frontend-next/src/app/edit/studio/. Keep /api/edit/director

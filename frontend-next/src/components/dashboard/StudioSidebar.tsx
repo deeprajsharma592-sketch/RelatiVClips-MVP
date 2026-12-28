@@ -93,13 +93,18 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
           <p className={collapsed ? "sr-only" : "px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"}>Edit</p>
           <Link
             href="/edit"
-            title={collapsed ? "Edit Studio" : "Trim, style and export a video"}
+            title={collapsed ? "Edit Studio" : "Drop a clip and say how you want it cut"}
             className={`group flex h-9 w-full items-center rounded-lg font-semibold text-[14px] text-[#323741] transition-colors hover:bg-[#141519]/[0.05] hover:text-[#141519] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${collapsed ? "justify-center" : "justify-between gap-1.5 px-2.5"}`}
           >
             <span className="flex min-w-0 items-center gap-2">
               <Wand2 size={15} className="shrink-0 text-[#666E7D] group-hover:text-[#2546D8]" aria-hidden="true" />
               <span className={collapsed ? "sr-only" : "truncate"}>Edit Studio</span>
             </span>
+            {!collapsed && (
+              <span className="shrink-0 rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[9.5px] font-bold text-[#666E7D]">
+                Beta
+              </span>
+            )}
           </Link>
         </section>
         {group("Publish", PUBLISH)}

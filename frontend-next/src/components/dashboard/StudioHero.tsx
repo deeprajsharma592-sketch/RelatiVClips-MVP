@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, useRef, useImperativeHandle, type Ref } from "react";
 import {
   Upload,
@@ -261,10 +260,18 @@ export default function StudioHero({
               <span>Clip long video</span>
             </button>
 
-            <Link href="/edit" className={styles.mode} target={uploadFile ? "_blank" : undefined} rel="noopener">
+            <button
+              type="button"
+              aria-pressed={false}
+              aria-disabled="true"
+              disabled
+              title="Auto-edit footage is coming soon"
+              className={styles.mode}
+            >
               <Wand2 size={16} className="hidden sm:block" aria-hidden="true" />
-              <span>Edit Studio</span>
-            </Link>
+              <span>Auto-edit footage</span>
+              <span className="whitespace-nowrap rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[10px] font-bold text-[#666E7D]">Coming soon</span>
+            </button>
           </div>
           {/* Input Bar */}
           {uploadFile ? (

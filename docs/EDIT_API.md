@@ -395,6 +395,11 @@ Each decoded part must match its expected length. Only a complete set of success
 responses triggers submission. After expiry, start a new edit.
 
 ### Interactive Studio beta
+Production /edit, /edit?workspace=studio and /edit?workspace=classic require
+one of the two confirmed, non-anonymous accounts in playgroundAccess. Check
+on the server before rendering any workspace. The legacy backend beta list
+alone does not grant entry. Other visitors see the coming-soon page.
+
 On /edit, attach a recording, type a direction (up to 1,200 characters), then
 choose Open Studio ↑ or press Cmd/Ctrl+Enter. This creates a new local draft and
 submits the direction once. The canvas and Riv panel enter over 365 ms unless
@@ -579,25 +584,3 @@ For a manual check, use a short script with several shots, confirm the voice
 and timing label, play, seek, change camera, export MP4, reopen Saved cuts and
 check the same timeline. The editor's Faceless shots command on an existing
 recording keeps its original audio.
-
-### Production browser editor
-
-Dashboard → Edit Studio opens /edit. Sign-in and registration return to /edit.
-For a verified email session, /edit?workspace=studio opens the local editor.
-The two testers retain their Riv composer by default. Other verified accounts
-open Studio directly. The legacy /edit?workspace=classic path still checks
-backend beta access. Changing accounts unmounts the direct editor.
-
-Local imports support one recording per draft up to 5 minutes and 256 MiB.
-Use a desktop browser with IndexedDB and H.264/AAC encoding. Drafts and motion
-preferences stay on the device, scoped to the Supabase user ID. Clearing site
-data deletes them. Download an MP4 to keep a copy. Local commands include
-“Split here”, “Trim first 0.4s”, “Zoom to 125%” and “Mute”. Faceless shots use
-the supplied text over the original audio. No credits or worker jobs are involved.
-
-Keep director, generated Faceless planning, speech, synced reviews and LOQ
-under their existing tester gates. Expanding billable access requires a usage
-policy and enforcement across instances. For release verification, import a
-short MP4 as a regular user, apply a trim, export and reload. Check that local
-editing sends no /api/edit requests. Confirm the private endpoints still reject
-anonymous requests and the tester composer still opens.
