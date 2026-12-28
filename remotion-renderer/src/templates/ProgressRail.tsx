@@ -3,6 +3,8 @@ import type { EditMotionCue } from "../types";
 import type { ResolvedMotionDesign } from "./tokens";
 import { cueAccent, cueTiming, enterProgress, exitAlpha, textFontCss, withAlpha } from "./tokens";
 import { clamp, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallProgressRail } from "./nightfall/NightfallCompactOverlays";
 
 interface ParsedProgress {
   ratio: number;
@@ -34,6 +36,9 @@ export const ProgressRail: React.FC<{
   design: ResolvedMotionDesign;
   t: number;
 }> = ({ cue, design, t }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallProgressRail cue={cue} design={design} t={t} />;
+  }
   const slots = cue.slots || {};
   const label = slotText(slots, ["label", "title", "text", "step", "value"]);
   if (!label) return null;

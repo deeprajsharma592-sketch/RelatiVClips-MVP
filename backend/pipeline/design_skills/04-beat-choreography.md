@@ -13,3 +13,4 @@
 - Chapter/process/data → fullscreen_scene; quote → quote_tagline; closing CTA → end_card_cta with one action.
 - Callout, magnifier, lower-third, progress, transition and logo cues map to their designed shapes, never a generic chapter card.
 - Sparse beats beat dense beats: at most one overlay card plus one small annotation; when in doubt hold on the speaker.
+- Retention: fullscreen takeovers are brief pattern interrupts — opening hero ≤2.0s, other fullscreen scenes ≤2.8s, with a speaker-visible gap ≥2.5s between them; speaker stays visible for the majority of the runtime. If a beat needs longer, use inset speaker + compact card instead.

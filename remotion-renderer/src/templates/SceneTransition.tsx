@@ -12,6 +12,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, fitDisplayFontSize, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallSceneTransition } from "./nightfall/NightfallSceneTransition";
 
 /**
  * `scene_transition` — in-between beat bumper and full-frame paper/ink wipe.
@@ -22,7 +24,11 @@ export const SceneTransition: React.FC<{
   cue: EditMotionCue;
   design: ResolvedMotionDesign;
   t: number;
-}> = ({ cue, design, t }) => {
+  fps?: number;
+}> = ({ cue, design, t, fps = 30 }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallSceneTransition cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const title = slotText(slots, ["title", "headline", "text", "label", "kicker"]);
   const kicker = slotText(slots, ["kicker", "overline", "eyebrow"]);

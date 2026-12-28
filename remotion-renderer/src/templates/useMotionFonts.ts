@@ -27,7 +27,10 @@ function resolveEmbeddedFile(family: string, requested: string, fallback: string
   if (EMBEDDED_FILES.has(base)) return base;
   const norm = family.toLowerCase();
   if (norm.includes("anton")) return "Anton-Regular.ttf";
-  if (norm.includes("inter")) return fallback.includes("Inter") ? basename(fallback) : "Inter-ExtraBold.ttf";
+  if (norm.includes("inter")) {
+    if (base === "Inter-Bold.ttf" || base === "Inter-ExtraBold.ttf") return base;
+    return fallback.includes("Inter") ? basename(fallback) : "Inter-ExtraBold.ttf";
+  }
   return base && EMBEDDED_FILES.has(base) ? base : "Anton-Regular.ttf";
 }
 
@@ -47,6 +50,19 @@ export function motionFontSpecs(design: ResolvedMotionDesign): FontFaceSpec[] {
   if (textFamily.toLowerCase().includes("inter")) {
     specs.push({ family: textFamily, file: "Inter-Bold.ttf", weight: "700" });
   }
+  // Numeric face (Anton by default, or Inter ExtraBold for inter-numeral stats).
+  const numericFamily = design.fonts.numeric || design.fonts.display;
+  const numericFile = resolveEmbeddedFile(
+    numericFamily,
+    design.fonts.numeric_file || design.fonts.display_file,
+    design.fonts.numeric_file || "Anton-Regular.ttf",
+  );
+  const numericWeight = numericFamily.toLowerCase().includes("anton") ? "400" : "800";
+  const duplicate = specs.some(
+    (spec) =>
+      spec.family === numericFamily && spec.file === numericFile && spec.weight === numericWeight,
+  );
+  if (!duplicate) specs.push({ family: numericFamily, file: numericFile, weight: numericWeight });
   return specs;
 }
 
@@ -71,7 +87,7 @@ export function useMotionFonts(design: ResolvedMotionDesign, enabled: boolean): 
   const [handle] = useState<number | null>(() =>
     enabled ? delayRender("RelatiV motion fonts") : null,
   );
-  const fontKey = `${design.fonts.display}|${design.fonts.text}|${design.fonts.display_file}|${design.fonts.text_file}`;
+  const fontKey = `${design.fonts.display}|${design.fonts.text}|${design.fonts.numeric}|${design.fonts.display_file}|${design.fonts.text_file}|${design.fonts.numeric_file}`;
 
   useEffect(() => {
     if (!enabled || handle === null) return;

@@ -11,6 +11,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, fitDisplayFontSize, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallIdentityPlate } from "./nightfall/NightfallCompactOverlays";
 
 /**
  * `identity_plate` — RelatiV paper nameplate for lower thirds and name tags.
@@ -22,6 +24,9 @@ export const IdentityPlate: React.FC<{
   design: ResolvedMotionDesign;
   t: number;
 }> = ({ cue, design, t }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallIdentityPlate cue={cue} design={design} t={t} />;
+  }
   const slots = cue.slots || {};
   const name = slotText(slots, ["name", "title", "headline", "text", "label"]);
   const role = slotText(slots, ["role", "subtitle", "detail", "description", "caption"]);

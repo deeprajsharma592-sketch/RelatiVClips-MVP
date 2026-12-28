@@ -12,6 +12,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp, fitDisplayFontSize, parseNumericValue, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallBigNumber } from "./nightfall/NightfallBigNumber";
 
 /**
  * `big_number` — kinetic stat card. Huge Anton numeral/value with deterministic
@@ -24,6 +26,9 @@ export const BigNumber: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallBigNumber cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const valueRaw = slotText(slots, ["value", "number", "stat", "metric", "figure"]);
   const unit = slotText(slots, ["unit", "suffix"]);

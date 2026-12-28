@@ -18,6 +18,8 @@ import {
   slotText,
   splitLines,
 } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallListReveal } from "./nightfall/NightfallListReveal";
 
 /**
  * `list_reveal` — numbered paper card or full-width band with a connector
@@ -31,6 +33,9 @@ export const ListReveal: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallListReveal cue={cue} design={design} t={t} fps={fps} />;
+  }
   const timing = cueTiming(design, cue);
   const slots = cue.slots || {};
   const rawTitle = slotText(slots, ["title", "headline", "heading"]);

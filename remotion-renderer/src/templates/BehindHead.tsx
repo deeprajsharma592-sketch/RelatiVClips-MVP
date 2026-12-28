@@ -11,6 +11,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, fitDisplayFontSize, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallBehindFallback } from "./nightfall/NightfallFullscreenScene";
 
 /**
  * `behind_head` — giant RelatiV backdrop word/number with an accent marker
@@ -24,7 +26,11 @@ export const BehindHead: React.FC<{
   t: number;
   fps: number;
   mode?: "behind" | "fullscreen";
-}> = ({ cue, design, t, fps: _fps, mode = "behind" }) => {
+}> = ({ cue, design, t, fps = 30, mode = "behind" }) => {
+  if (mode === "fullscreen" && isNightfallDesign(design)) {
+    return <NightfallBehindFallback cue={cue} design={design} t={t} fps={fps} />;
+  }
+  const _fps = fps;
   const slots = cue.slots || {};
   const word =
     slotText(slots, ["word", "headline", "title", "text", "value", "number", "label"]) || "";

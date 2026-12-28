@@ -181,8 +181,10 @@ export interface EditGraphicCue {
 export interface EditMotionFonts {
   display?: string;
   text?: string;
+  numeric?: string;
   display_file?: string;
   text_file?: string;
+  numeric_file?: string;
   [key: string]: unknown;
 }
 
@@ -193,6 +195,8 @@ export interface EditMotionColors {
   muted?: string;
   surface?: string;
   on_accent?: string;
+  accent2?: string;
+  line?: string;
   [key: string]: unknown;
 }
 
@@ -217,6 +221,15 @@ export interface EditMotionLayout {
   caption_center_y_pct?: number;
   top_lane_y_pct?: number;
   max_line_chars?: number;
+  video_inset?: EditMotionVideoInset;
+  [key: string]: unknown;
+}
+
+export interface EditMotionVideoInset {
+  scale?: number;
+  center_y_pct?: number;
+  radius?: number;
+  border?: string;
   [key: string]: unknown;
 }
 
@@ -302,6 +315,8 @@ export interface EditMotionCue {
   anchor?: string;
   /** `overlay`, `fullscreen`, or `behind_head` (matte-gated stage layer). */
   placement?: string;
+  /** v4 video treatment for this cue: `full`, `inset`, `hidden` or `behind_head`. */
+  video_mode?: string;
   slots?: Record<string, unknown>;
   items?: EditMotionItem[];
   reveals?: EditGraphicReveal[];

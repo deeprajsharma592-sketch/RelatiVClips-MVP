@@ -12,6 +12,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, slotText, splitBalancedLines } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallQuote } from "./nightfall/NightfallQuote";
 
 /**
  * `quote_tagline` — oversized accent quote glyph, line-mask reveal of the
@@ -23,6 +25,9 @@ export const QuoteTagline: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallQuote cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const quote = slotText(slots, ["quote", "text", "title", "tagline", "line"]);
   const attribution = slotText(slots, ["attribution", "author", "byline", "source", "label", "name"]);

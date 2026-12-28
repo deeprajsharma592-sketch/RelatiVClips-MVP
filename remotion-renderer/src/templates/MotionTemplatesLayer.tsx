@@ -57,7 +57,7 @@ export const MotionTemplatesLayer: React.FC<{
         const key = `motion-cue-${mode}-${cue.id ?? idx}-${cue.t0}`;
         switch (cue.template) {
           case "hook_flash":
-            return <HookFlash key={key} cue={cue} design={design} t={t} />;
+            return <HookFlash key={key} cue={cue} design={design} t={t} fps={fps} />;
           case "big_number":
             return <BigNumber key={key} cue={cue} design={design} t={t} fps={fps} />;
           case "list_reveal":
@@ -89,7 +89,7 @@ export const MotionTemplatesLayer: React.FC<{
           case "progress_rail":
             return <ProgressRail key={key} cue={cue} design={design} t={t} />;
           case "scene_transition":
-            return <SceneTransition key={key} cue={cue} design={design} t={t} />;
+            return <SceneTransition key={key} cue={cue} design={design} t={t} fps={fps} />;
           case "brand_sting":
             return <BrandSting key={key} cue={cue} design={design} t={t} fps={fps} />;
           default:

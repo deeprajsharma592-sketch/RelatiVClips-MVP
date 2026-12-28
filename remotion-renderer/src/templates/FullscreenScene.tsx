@@ -20,6 +20,8 @@ import {
   slotText,
   type MotionItemEntry,
 } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallFullscreenScene } from "./nightfall/NightfallFullscreenScene";
 
 /**
  * `fullscreen_scene` — generic full-screen explainer takeover (chapter,
@@ -32,6 +34,9 @@ export const FullscreenScene: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallFullscreenScene cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const timing = cueTiming(design, cue);
   const number = slotText(slots, ["number", "index", "chapter_number", "step"]);

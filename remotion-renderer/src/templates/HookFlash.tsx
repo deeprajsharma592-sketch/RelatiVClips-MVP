@@ -11,6 +11,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallHookFlash } from "./nightfall/NightfallHookFlash";
 
 /**
  * `hook_flash` — opening hook headline with kicker chip + accent bar sweep.
@@ -21,7 +23,11 @@ export const HookFlash: React.FC<{
   cue: EditMotionCue;
   design: ResolvedMotionDesign;
   t: number;
-}> = ({ cue, design, t }) => {
+  fps?: number;
+}> = ({ cue, design, t, fps = 30 }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallHookFlash cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const kicker = slotText(slots, ["kicker", "overline", "eyebrow", "label"]);
   const rawHeadline = slotText(slots, ["headline", "title", "text", "value", "word"]);

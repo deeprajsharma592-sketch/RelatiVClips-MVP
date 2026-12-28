@@ -47,6 +47,7 @@ from .story_beats import (
 
 GRAPHIC_DIRECTION_VERSION = "graphic-direction-v1"
 
+SKILL_DIGEST_MAX_CHARS = 6000
 DEFAULT_FACE_BOX = (0.28, 0.16, 0.44, 0.52)
 CAPTION_BAND = (0.0, 0.82, 1.0, 0.18)
 MIN_READING_HOLD_S = 0.45
@@ -755,6 +756,29 @@ def _strip_fences(text: str) -> str:
     return cleaned.strip()
 
 
+def _cap_design_skills(text: str, max_chars: int = SKILL_DIGEST_MAX_CHARS) -> str:
+    cleaned = (text or "").strip()
+    limit = max(200, int(max_chars))
+    if len(cleaned) <= limit:
+        return cleaned
+    cut = cleaned[:limit]
+    newline = cut.rfind("\n")
+    if newline > int(limit * 0.6):
+        cut = cut[:newline]
+    return cut.rstrip()
+
+
+def _load_design_skills(max_chars: int = SKILL_DIGEST_MAX_CHARS) -> str:
+    """Lazily load the design-skill digest and cap it for the direction prompt."""
+    try:
+        from .design_system import design_skill_digest
+
+        digest = design_skill_digest() or ""
+    except Exception:
+        return ""
+    return _cap_design_skills(digest, max_chars)
+
+
 def build_graphic_direction_prompt(
     context: Mapping[str, Any], *, repair_errors: Sequence[str] = ()
 ) -> str:
@@ -813,6 +837,10 @@ def build_graphic_direction_prompt(
         separators=(",", ":"),
     )[:12000]
 
+    design_skills = _strip_fences(str(context.get("design_skills") or ""))
+    design_skills = (
+        _cap_design_skills(design_skills) if design_skills else _load_design_skills()
+    )
     lines = [
         "You are the story editor directing on-screen graphics for a vertical short.",
         "Return ONE JSON object and nothing else. No prose, no HTML, no code fences.",
@@ -839,12 +867,24 @@ def build_graphic_direction_prompt(
         '"reason":"The viewer can follow the two actions in order."}]}',
         'Use {"beat":"b1","intent":"reaction","graphic":null,"slots":{},"reveals":[],"reason":"Hold on the speaker."} to decline.',
         "",
-        "Beats:",
-        beats_block,
-        "",
-        "Numbered words (id t0-t1 word):",
-        word_block,
     ]
+    if design_skills:
+        lines.extend(
+            [
+                "Design system skills (concise digest; follow these visual rules):",
+                design_skills,
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "Beats:",
+            beats_block,
+            "",
+            "Numbered words (id t0-t1 word):",
+            word_block,
+        ]
+    )
     brief_prompt = str(context.get("brief_prompt") or "").strip()
     if brief_prompt:
         lines.extend(["", "Creator direction (follow unless it breaks a rule above): " + brief_prompt[:800]])
@@ -955,6 +995,7 @@ def build_direction_context(
         "locked_spans": [(float(a), float(b)) for a, b in locked_spans],
         "hero_windows": [(float(a), float(b)) for a, b in hero_windows],
         "density": density_limit,
+        "design_skills": _load_design_skills(),
     }
 
 

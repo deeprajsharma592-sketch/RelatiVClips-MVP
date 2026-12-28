@@ -12,6 +12,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallBrandSting } from "./nightfall/NightfallCompactOverlays";
 
 /**
  * `brand_sting` — compact RelatiV paper label with an accent play-mark tile,
@@ -23,6 +25,9 @@ export const BrandSting: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallBrandSting cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const brand = slotText(slots, ["brand", "title", "name", "text", "label"]);
   const tagline = slotText(slots, ["tagline", "subtitle", "kicker", "overline"]);

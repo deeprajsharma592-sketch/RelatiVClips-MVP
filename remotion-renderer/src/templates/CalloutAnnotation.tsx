@@ -12,6 +12,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, fitDisplayFontSize, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallCalloutAnnotation } from "./nightfall/NightfallCompactOverlays";
 
 /** Deterministic hand-drawn ellipse-ish marker ring. */
 const RING_PATH =
@@ -30,6 +32,9 @@ export const CalloutAnnotation: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallCalloutAnnotation cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const label = slotText(slots, ["label", "title", "text", "headline", "name", "value"]);
   const detail = slotText(slots, ["detail", "subtitle", "body", "description", "caption"]);

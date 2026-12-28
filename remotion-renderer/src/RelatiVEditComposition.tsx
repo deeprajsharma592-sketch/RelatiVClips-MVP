@@ -43,9 +43,13 @@ import {
   MotionTemplatesLayer,
   OpeningEffect,
   openingZoomAt,
+  isNightfallDesign,
   resolveMotionDesign,
   useMotionFonts,
 } from "./templates";
+import { NightfallBackdrop } from "./templates/nightfall/NightfallBackdrop";
+import { borderCss } from "./templates/nightfall/theme";
+import { modeEnvelopeAt, videoStageGeometry } from "./templates/video-mode";
 import type { EditMotionCue, RelatiVEditProps } from "./types";
 
 export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
@@ -77,6 +81,7 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   const hasMotionCues = motionCues.length > 0;
   const useMotionSystem = hasMotionDesign || hasMotionCues;
   useMotionFonts(motionDesign, useMotionSystem);
+  const nightfallDesign = isNightfallDesign(motionDesign);
 
   const t = frame / Math.max(1, fps);
   const effectiveLayers = effectiveLayersForDocument(doc, layers);
@@ -148,6 +153,21 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   const overlayCues = behindStageActive
     ? motionCues.filter((cue) => !behindCues.includes(cue))
     : motionCues;
+  // v4 video modes apply to the Nightfall system; other themes keep their
+  // legacy full-bleed + paper template behavior even if cues carry video_mode.
+  // Missing video_mode values are derived (fullscreen -> hidden, overlays -> inset).
+  const videoModeSystem = hasMotionCues && nightfallDesign;
+  const modeEnvelope = videoModeSystem
+    ? modeEnvelopeAt(overlayCues, t)
+    : { cover: 0, inset: 0 };
+  const stageGeom = videoStageGeometry(
+    modeEnvelope,
+    motionDesign.layout.video_inset,
+    STAGE_W,
+    STAGE_H,
+  );
+  const stageBorderColor = borderCss(motionDesign);
+  const stageInsetActive = modeEnvelope.inset > 0.001;
   const behindMatteCoveredByHero = behindStageActive
     ? activeHeroes.some((hero) => {
         const heroMatte = matchingMatteForHero(doc, hero);
@@ -166,22 +186,50 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
         width: STAGE_W,
         height: STAGE_H,
         overflow: "hidden",
-        background: facelessMode
-          ? `linear-gradient(145deg, ${motionDesign.colors.surface} 0%, ${motionDesign.colors.paper} 58%, #EDE6D7 100%)`
-          : "radial-gradient(circle at 50% 45%, #1c2232 0%, #10131c 62%, #0b0e15 100%)",
+        background: nightfallDesign
+          ? `linear-gradient(176deg, ${motionDesign.colors.paper} 0%, #0A1230 52%, #050814 100%)`
+          : facelessMode
+            ? `linear-gradient(145deg, ${motionDesign.colors.surface} 0%, ${motionDesign.colors.paper} 58%, #EDE6D7 100%)`
+            : "radial-gradient(circle at 50% 45%, #1c2232 0%, #10131c 62%, #0b0e15 100%)",
       }}
     >
-      {facelessMode ? (
+      {nightfallDesign ? (
+        <div style={{ position: "absolute", inset: 0, zIndex: 0 }}>
+          <NightfallBackdrop
+            design={motionDesign}
+            t={t}
+            frame={frame}
+            variant={modeEnvelope.inset > 0.05 || modeEnvelope.cover > 0.05 ? "inset" : "base"}
+          />
+        </div>
+      ) : facelessMode ? (
         <FacelessCanvas design={motionDesign} t={t} frame={frame} />
       ) : null}
       {/* Master camera stage (crop panels + FX + hero/cutout layers) */}
       <div
+        data-video-mode={modeEnvelope.cover > 0.999 ? "hidden" : stageInsetActive ? "inset" : "full"}
         style={{
           position: "absolute",
           inset: 0,
           overflow: "hidden",
+          zIndex: 2,
           transformOrigin: "50% 50%",
-          transform: `translate3d(${stageFx.x.toFixed(2)}px, ${stageFx.y.toFixed(2)}px, 0) scale(${stageScale.toFixed(4)}) rotate(${stageFx.rotation.toFixed(3)}deg)`,
+          transform: `translate3d(${stageFx.x.toFixed(2)}px, ${(
+            stageFx.y + stageGeom.offsetY
+          ).toFixed(2)}px, 0) rotate(${stageFx.rotation.toFixed(3)}deg) scale(${(
+            stageScale * stageGeom.scale
+          ).toFixed(4)})`,
+          opacity: stageGeom.opacity,
+          visibility: stageGeom.hidden ? "hidden" : "visible",
+          borderRadius: stageGeom.radiusPx > 0.01 ? stageGeom.radiusPx : undefined,
+          backgroundColor: stageInsetActive ? "#050814" : undefined,
+          boxShadow: stageInsetActive
+            ? `0 0 0 ${stageGeom.borderPx.toFixed(2)}px ${stageBorderColor}, 0 ${Math.round(
+                46 / Math.max(0.2, stageGeom.scale),
+              )}px ${Math.round(110 / Math.max(0.2, stageGeom.scale))}px rgba(0, 0, 0, ${(
+                0.55 * modeEnvelope.inset
+              ).toFixed(3)})`
+            : undefined,
         }}
       >
         {/* Layout Video Panels */}
@@ -436,6 +484,24 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
           </Sequence>
         ) : null}
       </div>
+
+      {/* Opaque Nightfall cover for hidden scenes: fades out the live video
+          stage over ~220ms so no ghost/dimmed speaker is ever visible behind
+          full-screen scenes. */}
+      {nightfallDesign && modeEnvelope.cover > 0.001 ? (
+        <div
+          data-nightfall-cover
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 6,
+            opacity: modeEnvelope.cover,
+            pointerEvents: "none",
+          }}
+        >
+          <NightfallBackdrop design={motionDesign} t={t} frame={frame} variant="scene" />
+        </div>
+      ) : null}
 
       {/* Motion film finish: subtle vignette + grain over the footage / canvas */}
       {hasMotionDesign && (showLayout || facelessMode) ? (

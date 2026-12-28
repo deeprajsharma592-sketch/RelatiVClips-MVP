@@ -13,6 +13,8 @@ export const MOTION_FONT_DEFAULTS = {
   text: "Inter",
   display_file: "Anton-Regular.ttf",
   text_file: "Inter-ExtraBold.ttf",
+  numeric: "Anton",
+  numeric_file: "Anton-Regular.ttf",
 } as const;
 
 export const MOTION_COLOR_DEFAULTS = {
@@ -22,6 +24,8 @@ export const MOTION_COLOR_DEFAULTS = {
   muted: "#6B6A63",
   surface: "#FFFDF7",
   on_accent: "#101114",
+  accent2: "#6F8BFF",
+  line: "rgba(255,255,255,0.10)",
 } as const;
 
 export const MOTION_TYPE_DEFAULTS = {
@@ -83,6 +87,113 @@ export const MOTION_AUDIO_DEFAULTS = {
   sfx_palette: ["hit", "whoosh", "pop"],
 } as const;
 
+export const MOTION_VIDEO_INSET_DEFAULTS = {
+  scale: 0.67,
+  center_y_pct: 58.5,
+  radius: 36,
+  border: "rgba(255,255,255,0.10)",
+} as const;
+
+/** Nightfall (v4 premium dark-navy) token defaults. */
+export const NIGHTFALL_FONT_DEFAULTS = {
+  display: "Inter",
+  text: "Inter",
+  display_file: "Inter-ExtraBold.ttf",
+  text_file: "Inter-Bold.ttf",
+  numeric: "Anton",
+  numeric_file: "Anton-Regular.ttf",
+} as const;
+
+export const NIGHTFALL_COLOR_DEFAULTS = {
+  ink: "#F4F6FF",
+  paper: "#070B1A",
+  accent: "#FFC857",
+  muted: "#8E9AC2",
+  surface: "#111A36",
+  on_accent: "#0A0F1F",
+  accent2: "#6F8BFF",
+  line: "rgba(255,255,255,0.10)",
+} as const;
+
+export const NIGHTFALL_TYPE_DEFAULTS = {
+  hero: 104,
+  display: 88,
+  headline: 68,
+  title: 46,
+  body: 34,
+  caption: 58,
+  label: 24,
+  overline: 20,
+} as const;
+
+export const NIGHTFALL_LAYOUT_DEFAULTS = {
+  width: 1080,
+  height: 1920,
+  margin_x: 56,
+  safe_top: 96,
+  safe_bottom: 230,
+  caption_center_y_pct: 82,
+  top_lane_y_pct: 9,
+  max_line_chars: 24,
+} as const;
+
+export const NIGHTFALL_MOTION_DEFAULTS = {
+  fast_ms: 160,
+  base_ms: 300,
+  slow_ms: 520,
+  stagger_ms: 75,
+  settle_s: 0.6,
+  exit_ms: 180,
+} as const;
+
+export const NIGHTFALL_GRADE_DEFAULTS = {
+  brightness: 0.96,
+  contrast: 1.13,
+  saturate: 1.03,
+  vignette: 0.34,
+  grain: 0.03,
+} as const;
+
+export const NIGHTFALL_OPENING_DEFAULTS = {
+  flash: true,
+  flash_ms: 120,
+  zoom_from: 1.12,
+  zoom_ms: 520,
+} as const;
+
+export const NIGHTFALL_CAPTION_DEFAULTS = {
+  font_size: 58,
+  y_pct: 82,
+  max_words: 3,
+  max_lines: 2,
+  plate: true,
+  accent: "#FFC857",
+} as const;
+
+export function isNightfallThemeName(template: unknown): boolean {
+  return /nightfall/i.test(String(template || ""));
+}
+
+function parseHexLuminance(color: unknown): number | null {
+  const raw = String(color || "").trim();
+  const match = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(raw);
+  if (!match) return null;
+  let hex = match[1];
+  if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** True when a resolved design uses the Nightfall dark-navy visual system. */
+export function isNightfallDesign(design: ResolvedMotionDesign): boolean {
+  if (isNightfallThemeName(design.template)) return true;
+  const lum = parseHexLuminance(design.colors.paper);
+  return lum !== null && lum < 0.2;
+}
+
 export interface ResolvedMotionDesign {
   version: string;
   template: string;
@@ -93,14 +204,17 @@ export interface ResolvedMotionDesign {
     font_size: number;
     y_pct: number;
     max_words: number;
+    max_lines: number;
     plate: boolean;
     accent: string;
   };
   fonts: {
     display: string;
     text: string;
+    numeric: string;
     display_file: string;
     text_file: string;
+    numeric_file: string;
   };
   colors: {
     ink: string;
@@ -109,6 +223,8 @@ export interface ResolvedMotionDesign {
     muted: string;
     surface: string;
     on_accent: string;
+    accent2: string;
+    line: string;
   };
   type: {
     hero: number;
@@ -129,6 +245,12 @@ export interface ResolvedMotionDesign {
     caption_center_y_pct: number;
     top_lane_y_pct: number;
     max_line_chars: number;
+    video_inset: {
+      scale: number;
+      center_y_pct: number;
+      radius: number;
+      border: string;
+    };
   };
   motion: {
     easing: Record<string, EasingTuple>;
@@ -186,6 +308,16 @@ export function resolveMotionDesign(design?: EditMotionDesign | null): ResolvedM
       ? (d as Record<string, unknown>)[key]
       : {}) as Record<string, unknown>),
   });
+  const templateName = pickString(d.template ?? nested.template, "editorial_paper");
+  const nightfall = isNightfallThemeName(templateName);
+  const fontBase = nightfall ? NIGHTFALL_FONT_DEFAULTS : MOTION_FONT_DEFAULTS;
+  const colorBase = nightfall ? NIGHTFALL_COLOR_DEFAULTS : MOTION_COLOR_DEFAULTS;
+  const typeBase = nightfall ? NIGHTFALL_TYPE_DEFAULTS : MOTION_TYPE_DEFAULTS;
+  const layoutBase = nightfall ? NIGHTFALL_LAYOUT_DEFAULTS : MOTION_LAYOUT_DEFAULTS;
+  const motionBase = nightfall ? NIGHTFALL_MOTION_DEFAULTS : MOTION_MOTION_DEFAULTS;
+  const gradeBase = nightfall ? NIGHTFALL_GRADE_DEFAULTS : MOTION_GRADE_DEFAULTS;
+  const openingBase = nightfall ? NIGHTFALL_OPENING_DEFAULTS : MOTION_OPENING_DEFAULTS;
+
   const fonts = mergeObj("fonts");
   const colors = mergeObj("colors");
   const type = mergeObj("type");
@@ -196,6 +328,30 @@ export function resolveMotionDesign(design?: EditMotionDesign | null): ResolvedM
   const opening = mergeObj("opening");
   const audio = mergeObj("audio");
   const captionRaw = mergeObj("caption");
+
+  // `layout.video_inset` can arrive nested (tokens.layout) or top-level; merge both.
+  const nestedLayout = (
+    nested.layout && typeof nested.layout === "object" ? nested.layout : {}
+  ) as Record<string, unknown>;
+  const topLayout = (
+    (d as Record<string, unknown>).layout && typeof (d as Record<string, unknown>).layout === "object"
+      ? (d as Record<string, unknown>).layout
+      : {}
+  ) as Record<string, unknown>;
+  const insetRaw = {
+    ...((nestedLayout.video_inset && typeof nestedLayout.video_inset === "object"
+      ? nestedLayout.video_inset
+      : {}) as Record<string, unknown>),
+    ...((topLayout.video_inset && typeof topLayout.video_inset === "object"
+      ? topLayout.video_inset
+      : {}) as Record<string, unknown>),
+    ...((nested.video_inset && typeof nested.video_inset === "object"
+      ? nested.video_inset
+      : {}) as Record<string, unknown>),
+    ...((((d as Record<string, unknown>).video_inset) && typeof (d as Record<string, unknown>).video_inset === "object"
+      ? (d as Record<string, unknown>).video_inset
+      : {}) as Record<string, unknown>),
+  };
 
   const easing: Record<string, EasingTuple> = { ...MOTION_EASING_DEFAULTS };
   for (const key of Object.keys(MOTION_EASING_DEFAULTS)) {
@@ -222,81 +378,115 @@ export function resolveMotionDesign(design?: EditMotionDesign | null): ResolvedM
     (d as Record<string, unknown>).canvas ?? nested.canvas,
     "auto",
   );
-  const captionFont = pickNumber(captionRaw.font_size, MOTION_TYPE_DEFAULTS.caption, 28, 140);
+
+  const colorsResolved = {
+    ink: pickString(colors.ink, colorBase.ink),
+    paper: pickString(colors.paper, colorBase.paper),
+    accent: pickString(colors.accent, colorBase.accent),
+    muted: pickString(colors.muted, colorBase.muted),
+    surface: pickString(colors.surface, colorBase.surface),
+    on_accent: pickString(colors.on_accent, colorBase.on_accent),
+    accent2: pickString(colors.accent2, colorBase.accent2),
+    line: pickString(colors.line, colorBase.line),
+  };
+
+  const typeCaptionDefault = pickNumber(type.caption, typeBase.caption, 28, 140);
+  const captionFont = pickNumber(
+    captionRaw.font_size,
+    nightfall ? NIGHTFALL_CAPTION_DEFAULTS.font_size : typeCaptionDefault,
+    28,
+    140,
+  );
+  const captionYDefault = nightfall
+    ? NIGHTFALL_CAPTION_DEFAULTS.y_pct
+    : layoutBase.caption_center_y_pct;
+  const captionMaxWordsDefault = nightfall ? NIGHTFALL_CAPTION_DEFAULTS.max_words : 4;
 
   return {
     version: pickString(d.version ?? nested.version, "relativ-motion-v2"),
-    template: pickString(d.template ?? nested.template, "editorial_paper"),
+    template: templateName,
     variant: pickString(d.variant ?? nested.variant, "vivid"),
     faceless,
     canvas,
     caption: {
       font_size: captionFont,
-      y_pct: pickNumber(
-        captionRaw.y_pct,
-        MOTION_LAYOUT_DEFAULTS.caption_center_y_pct,
+      y_pct: pickNumber(captionRaw.y_pct, captionYDefault, 30, 94),
+      max_words: pickNumber(captionRaw.max_words, captionMaxWordsDefault, 1, 6),
+      max_lines: pickNumber(
+        captionRaw.max_lines,
+        nightfall ? NIGHTFALL_CAPTION_DEFAULTS.max_lines : 2,
+        1,
+        4,
+      ),
+      plate: captionRaw.plate === undefined ? true : Boolean(captionRaw.plate),
+      accent: pickString(captionRaw.accent, colorsResolved.accent),
+    },
+    fonts: {
+      display: pickString(fonts.display, fontBase.display),
+      text: pickString(fonts.text, fontBase.text),
+      numeric: pickString(fonts.numeric, fontBase.numeric),
+      display_file: pickString(fonts.display_file, fontBase.display_file),
+      text_file: pickString(fonts.text_file, fontBase.text_file),
+      numeric_file: pickString(fonts.numeric_file, fontBase.numeric_file),
+    },
+    colors: colorsResolved,
+    type: {
+      hero: pickNumber(type.hero, typeBase.hero, 60, 320),
+      display: pickNumber(type.display, typeBase.display, 48, 280),
+      headline: pickNumber(type.headline, typeBase.headline, 36, 220),
+      title: pickNumber(type.title, typeBase.title, 28, 180),
+      body: pickNumber(type.body, typeBase.body, 20, 120),
+      caption: captionFont,
+      label: pickNumber(type.label, typeBase.label, 14, 80),
+      overline: pickNumber(type.overline, typeBase.overline, 12, 72),
+    },
+    layout: {
+      width: pickNumber(layout.width, layoutBase.width, 2, 4096),
+      height: pickNumber(layout.height, layoutBase.height, 2, 4096),
+      margin_x: pickNumber(layout.margin_x, layoutBase.margin_x, 0, 400),
+      safe_top: pickNumber(layout.safe_top, layoutBase.safe_top, 0, 800),
+      safe_bottom: pickNumber(layout.safe_bottom, layoutBase.safe_bottom, 0, 1000),
+      caption_center_y_pct: pickNumber(
+        layout.caption_center_y_pct,
+        layoutBase.caption_center_y_pct,
         30,
         94,
       ),
-      max_words: pickNumber(captionRaw.max_words, 4, 1, 6),
-      plate: captionRaw.plate === undefined ? true : Boolean(captionRaw.plate),
-      accent: pickString(captionRaw.accent, MOTION_COLOR_DEFAULTS.accent),
-    },
-    fonts: {
-      display: pickString(fonts.display, MOTION_FONT_DEFAULTS.display),
-      text: pickString(fonts.text, MOTION_FONT_DEFAULTS.text),
-      display_file: pickString(fonts.display_file, MOTION_FONT_DEFAULTS.display_file),
-      text_file: pickString(fonts.text_file, MOTION_FONT_DEFAULTS.text_file),
-    },
-    colors: {
-      ink: pickString(colors.ink, MOTION_COLOR_DEFAULTS.ink),
-      paper: pickString(colors.paper, MOTION_COLOR_DEFAULTS.paper),
-      accent: pickString(colors.accent, MOTION_COLOR_DEFAULTS.accent),
-      muted: pickString(colors.muted, MOTION_COLOR_DEFAULTS.muted),
-      surface: pickString(colors.surface, MOTION_COLOR_DEFAULTS.surface),
-      on_accent: pickString(colors.on_accent, MOTION_COLOR_DEFAULTS.on_accent),
-    },
-    type: {
-      hero: pickNumber(type.hero, MOTION_TYPE_DEFAULTS.hero, 60, 320),
-      display: pickNumber(type.display, MOTION_TYPE_DEFAULTS.display, 48, 280),
-      headline: pickNumber(type.headline, MOTION_TYPE_DEFAULTS.headline, 36, 220),
-      title: pickNumber(type.title, MOTION_TYPE_DEFAULTS.title, 28, 180),
-      body: pickNumber(type.body, MOTION_TYPE_DEFAULTS.body, 20, 120),
-      caption: captionFont,
-      label: pickNumber(type.label, MOTION_TYPE_DEFAULTS.label, 14, 80),
-      overline: pickNumber(type.overline, MOTION_TYPE_DEFAULTS.overline, 12, 72),
-    },
-    layout: {
-      width: pickNumber(layout.width, MOTION_LAYOUT_DEFAULTS.width, 2, 4096),
-      height: pickNumber(layout.height, MOTION_LAYOUT_DEFAULTS.height, 2, 4096),
-      margin_x: pickNumber(layout.margin_x, MOTION_LAYOUT_DEFAULTS.margin_x, 0, 400),
-      safe_top: pickNumber(layout.safe_top, MOTION_LAYOUT_DEFAULTS.safe_top, 0, 800),
-      safe_bottom: pickNumber(layout.safe_bottom, MOTION_LAYOUT_DEFAULTS.safe_bottom, 0, 1000),
-      caption_center_y_pct: pickNumber(layout.caption_center_y_pct, MOTION_LAYOUT_DEFAULTS.caption_center_y_pct, 30, 94),
-      top_lane_y_pct: pickNumber(layout.top_lane_y_pct, MOTION_LAYOUT_DEFAULTS.top_lane_y_pct, 2, 40),
-      max_line_chars: pickNumber(layout.max_line_chars, MOTION_LAYOUT_DEFAULTS.max_line_chars, 8, 60),
+      top_lane_y_pct: pickNumber(layout.top_lane_y_pct, layoutBase.top_lane_y_pct, 2, 40),
+      max_line_chars: pickNumber(layout.max_line_chars, layoutBase.max_line_chars, 8, 60),
+      video_inset: {
+        scale: pickNumber(insetRaw.scale, MOTION_VIDEO_INSET_DEFAULTS.scale, 0.35, 1),
+        center_y_pct: pickNumber(
+          insetRaw.center_y_pct,
+          MOTION_VIDEO_INSET_DEFAULTS.center_y_pct,
+          25,
+          85,
+        ),
+        radius: pickNumber(insetRaw.radius, MOTION_VIDEO_INSET_DEFAULTS.radius, 0, 120),
+        border: pickString(insetRaw.border, MOTION_VIDEO_INSET_DEFAULTS.border),
+      },
     },
     motion: {
       easing,
-      fast_ms: pickNumber(motion.fast_ms, MOTION_MOTION_DEFAULTS.fast_ms, 40, 1000),
-      base_ms: pickNumber(motion.base_ms, MOTION_MOTION_DEFAULTS.base_ms, 60, 1500),
-      slow_ms: pickNumber(motion.slow_ms, MOTION_MOTION_DEFAULTS.slow_ms, 80, 2000),
-      stagger_ms: pickNumber(motion.stagger_ms, MOTION_MOTION_DEFAULTS.stagger_ms, 0, 500),
-      settle_s: pickNumber(motion.settle_s, MOTION_MOTION_DEFAULTS.settle_s, 0.1, 2.5),
-      exit_ms: pickNumber(motion.exit_ms, MOTION_MOTION_DEFAULTS.exit_ms, 40, 800),
+      fast_ms: pickNumber(motion.fast_ms, motionBase.fast_ms, 40, 1000),
+      base_ms: pickNumber(motion.base_ms, motionBase.base_ms, 60, 1500),
+      slow_ms: pickNumber(motion.slow_ms, motionBase.slow_ms, 80, 2000),
+      stagger_ms: pickNumber(motion.stagger_ms, motionBase.stagger_ms, 0, 500),
+      settle_s: pickNumber(motion.settle_s, motionBase.settle_s, 0.1, 2.5),
+      exit_ms: pickNumber(motion.exit_ms, motionBase.exit_ms, 40, 800),
     },
     grade: {
-      brightness: pickNumber(grade.brightness, MOTION_GRADE_DEFAULTS.brightness, 0.2, 2.5),
-      contrast: pickNumber(grade.contrast, MOTION_GRADE_DEFAULTS.contrast, 0.2, 2.5),
-      saturate: pickNumber(grade.saturate, MOTION_GRADE_DEFAULTS.saturate, 0, 3),
-      vignette: pickNumber(grade.vignette, MOTION_GRADE_DEFAULTS.vignette, 0, 1),
-      grain: pickNumber(grade.grain, MOTION_GRADE_DEFAULTS.grain, 0, 0.4),
+      brightness: pickNumber(grade.brightness, gradeBase.brightness, 0.2, 2.5),
+      contrast: pickNumber(grade.contrast, gradeBase.contrast, 0.2, 2.5),
+      saturate: pickNumber(grade.saturate, gradeBase.saturate, 0, 3),
+      vignette: pickNumber(grade.vignette, gradeBase.vignette, 0, 1),
+      grain: pickNumber(grade.grain, gradeBase.grain, 0, 0.4),
     },
     opening: {
-      flash: opening.flash === undefined ? MOTION_OPENING_DEFAULTS.flash : Boolean(opening.flash),
-      flash_ms: pickNumber(opening.flash_ms, MOTION_OPENING_DEFAULTS.flash_ms, 0, 1200),
-      zoom_from: pickNumber(opening.zoom_from, MOTION_OPENING_DEFAULTS.zoom_from, 1, 1.6),
-      zoom_ms: pickNumber(opening.zoom_ms, MOTION_OPENING_DEFAULTS.zoom_ms, 0, 3000),
+      flash: opening.flash === undefined ? openingBase.flash : Boolean(opening.flash),
+      flash_ms: pickNumber(opening.flash_ms, openingBase.flash_ms, 0, 1200),
+      zoom_from: pickNumber(opening.zoom_from, openingBase.zoom_from, 1, 1.6),
+      zoom_ms: pickNumber(opening.zoom_ms, openingBase.zoom_ms, 0, 3000),
     },
     audio: {
       target_lufs: pickNumber(audio.target_lufs, MOTION_AUDIO_DEFAULTS.target_lufs, -40, 0),
@@ -312,6 +502,10 @@ export function displayFontCss(design: ResolvedMotionDesign): string {
 
 export function textFontCss(design: ResolvedMotionDesign): string {
   return `"${design.fonts.text}", system-ui, -apple-system, "Segoe UI", sans-serif`;
+}
+
+export function numericFontCss(design: ResolvedMotionDesign): string {
+  return `"${design.fonts.numeric || design.fonts.display}", "Arial Narrow", Impact, sans-serif`;
 }
 
 function normalizeEaseKey(name: string): string {

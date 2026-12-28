@@ -18,6 +18,8 @@ import {
   revealTimeFor,
   slotText,
 } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallComparison } from "./nightfall/NightfallComparison";
 
 function fallbackItemLabel(cue: EditMotionCue, slotNames: readonly string[]): string {
   const items = Array.isArray(cue.items) ? cue.items : [];
@@ -41,6 +43,9 @@ export const ComparisonFullscreen: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallComparison cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const title = slotText(slots, ["title", "headline", "heading", "question"]);
   const kicker = slotText(slots, ["kicker", "overline", "eyebrow", "label"]);

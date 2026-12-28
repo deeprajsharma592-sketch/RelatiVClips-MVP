@@ -13,3 +13,4 @@
 - motion_design snapshot carries version relativ-motion-v2, visual_addon relativ-visual-v3, template, variant, faceless flag, tokens, grade, opening, caption, audio.
 - Faceless docs set faceless=true/canvas=paper and never emit un-matted behind_head placement; full-screen beats within 3–5s gaps.
 - Output deterministic across runs and warm caches.
+- Retention gate: fullscreen scenes are capped (opening ≤2.0s, others ≤2.8s) with ≥2.5s speaker gap between takeovers; never hide the speaker for long stretches.

@@ -9,6 +9,7 @@ from backend.pipeline.design_system import (
     DESIGN_SYSTEM_VERSION,
     DESIGN_TEMPLATE_IDS,
     TEMPLATE_IDS,
+    TEMPLATE_VIDEO_MODES,
     apply_motion_design,
     build_motion_cues,
     design_skill_digest,
@@ -18,6 +19,11 @@ from backend.pipeline.design_system import (
 from backend.pipeline.edit_cache import EditCache
 from backend.pipeline.edit_stages import ClipWindow, Providers, run_edit_stages
 from backend.pipeline.events import EventBus
+from backend.pipeline.graphic_direction import (
+    build_direction_context,
+    build_graphic_direction_prompt,
+)
+from backend.pipeline.story_beats import build_story_beats, numbered_words
 from schemas.edit import parse_edit_document, validate_edit_document
 
 
@@ -95,8 +101,10 @@ def test_tokens_contract_and_variants():
     assert tokens["fonts"] == {
         "display": "Anton",
         "text": "Inter",
+        "numeric": "Anton",
         "display_file": "Anton-Regular.ttf",
         "text_file": "Inter-ExtraBold.ttf",
+        "numeric_file": "Anton-Regular.ttf",
     }
     assert tokens["colors"]["ink"] == "#101114"
     assert tokens["colors"]["paper"] == "#F7F3EA"
@@ -104,6 +112,8 @@ def test_tokens_contract_and_variants():
     assert tokens["colors"]["muted"] == "#6B6A63"
     assert tokens["colors"]["surface"] == "#FFFDF7"
     assert tokens["colors"]["on_accent"] == "#101114"
+    assert tokens["colors"]["accent2"] == "#2546D8"
+    assert tokens["colors"]["line"]
     assert tokens["type"] == {
         "hero": 196,
         "display": 148,
@@ -116,6 +126,12 @@ def test_tokens_contract_and_variants():
     }
     assert tokens["layout"]["caption_center_y_pct"] == 78
     assert tokens["layout"]["safe_bottom"] == 250
+    assert tokens["layout"]["video_inset"] == {
+        "scale": 0.67,
+        "center_y_pct": 58.5,
+        "radius": 36,
+        "border": "rgba(255,255,255,0.10)",
+    }
     assert tokens["motion"]["easing"]["outExpo"] == [0.16, 1, 0.3, 1]
     assert tokens["motion"]["base_ms"] == 280
     assert tokens["motion"]["stagger_ms"] == 85
@@ -139,6 +155,7 @@ def test_tokens_contract_and_variants():
         "max_words": 4,
         "plate": True,
         "accent": "#FFD233",
+        "max_lines": 2,
     }
     assert tokens["audio"]["target_lufs"] == -14.0
     assert tokens["audio"]["true_peak_db"] == -1.5
@@ -157,16 +174,103 @@ def test_tokens_contract_and_variants():
             resolved = design_tokens(template, variant)
             assert resolved["template"] == template
             assert resolved["variant"] == variant
-            assert resolved["fonts"]["display"] == "Anton"
-            assert resolved["colors"]["accent"] == "#FFD233"
+            if template == "nightfall":
+                assert resolved["fonts"]["display"] == "Inter"
+                assert resolved["colors"]["accent"] == "#FFC857"
+            else:
+                assert resolved["fonts"]["display"] == "Anton"
+                assert resolved["colors"]["accent"] == "#FFD233"
+            # Extra v4 fields are inherited by every theme.
+            assert "accent2" in resolved["colors"] and "line" in resolved["colors"]
+            assert "numeric" in resolved["fonts"]
+            assert "video_inset" in resolved["layout"]
+            assert "max_lines" in resolved["caption"]
+
+
+def test_nightfall_v4_tokens_contract():
+    tokens = design_tokens("nightfall")
+    assert "nightfall" in DESIGN_TEMPLATE_IDS
+    assert tokens["template"] == "nightfall"
+    assert tokens["variant"] == "vivid"
+    assert tokens["fonts"] == {
+        "display": "Inter",
+        "text": "Inter",
+        "numeric": "Anton",
+        "display_file": "Inter-ExtraBold.ttf",
+        "text_file": "Inter-Bold.ttf",
+        "numeric_file": "Anton-Regular.ttf",
+    }
+    assert tokens["colors"] == {
+        "ink": "#F4F6FF",
+        "paper": "#070B1A",
+        "accent": "#FFC857",
+        "muted": "#8E9AC2",
+        "surface": "#111A36",
+        "on_accent": "#0A0F1F",
+        "accent2": "#6F8BFF",
+        "line": "rgba(255,255,255,0.10)",
+    }
+    assert tokens["type"] == {
+        "hero": 104,
+        "display": 88,
+        "headline": 68,
+        "title": 46,
+        "body": 34,
+        "caption": 58,
+        "label": 24,
+        "overline": 20,
+    }
+    assert tokens["layout"]["width"] == 1080
+    assert tokens["layout"]["height"] == 1920
+    assert tokens["layout"]["margin_x"] == 56
+    assert tokens["layout"]["safe_top"] == 96
+    assert tokens["layout"]["safe_bottom"] == 230
+    assert tokens["layout"]["caption_center_y_pct"] == 82
+    assert tokens["layout"]["video_inset"] == {
+        "scale": 0.67,
+        "center_y_pct": 58.5,
+        "radius": 36,
+        "border": "rgba(255,255,255,0.10)",
+    }
+    assert tokens["motion"]["base_ms"] == 300
+    assert tokens["motion"]["slow_ms"] == 520
+    assert tokens["motion"]["stagger_ms"] == 75
+    assert tokens["motion"]["settle_s"] == 0.6
+    assert tokens["motion"]["exit_ms"] == 180
+    assert tokens["motion"]["easing"]["outExpo"] == [0.16, 1, 0.3, 1]
+    assert tokens["grade"] == {
+        "brightness": 0.96,
+        "contrast": 1.13,
+        "saturate": 1.03,
+        "vignette": 0.34,
+        "grain": 0.03,
+    }
+    assert tokens["opening"] == {
+        "flash": True,
+        "flash_ms": 120,
+        "zoom_from": 1.12,
+        "zoom_ms": 520,
+    }
+    assert tokens["caption"] == {
+        "font_size": 58,
+        "y_pct": 82,
+        "max_words": 3,
+        "plate": True,
+        "accent": "#FFC857",
+        "max_lines": 2,
+    }
+    assert tokens["audio"]["target_lufs"] == -14.0
+    assert tokens["audio"]["true_peak_db"] == -1.5
+    assert tokens["audio"]["sfx_palette"] == ["hit", "whoosh", "pop"]
 
 
 def test_hidden_template_selection_is_deterministic():
+    assert select_design_template(style="p1") == "kinetic_bold"
     assert select_design_template(style="p2") == "kinetic_bold"
     assert select_design_template(style="clean") == "clean_mono"
     assert select_design_template(content_type="finance_news") == "modern_newsroom"
     assert select_design_template(niche="wellness and lifestyle") == "soft_premium"
-    assert select_design_template(content_type="editorial_explainer") == "editorial_paper"
+    assert select_design_template(content_type="editorial_explainer") == "nightfall"
     assert select_design_template(style="p3", niche="education") == "editorial_paper"
     assert select_design_template(style="p2") == select_design_template(style="p2")
     assert set(DESIGN_TEMPLATE_IDS) == {
@@ -175,7 +279,27 @@ def test_hidden_template_selection_is_deterministic():
         "modern_newsroom",
         "soft_premium",
         "clean_mono",
+        "nightfall",
     }
+    # V4 Nightfall defaults for product / tech / startup / explainer / pitch.
+    for kwargs in (
+        {"content_type": "explainer"},
+        {"niche": "product pitch"},
+        {"niche": "tech / product explainer"},
+        {"brief": {"prompt": "product pitch"}},
+        {"brief": {"content_type": "startup", "niche": "saas app"}},
+        {"niche": "software demo"},
+        {"niche": "marketing b2b"},
+        {"niche": "founder brand launch"},
+        {"content_type": "product_launch"},
+    ):
+        assert select_design_template(**kwargs) == "nightfall", kwargs
+    assert select_design_template(style="p3", niche="product pitch") == "nightfall"
+    # "app" must match as a word, not inside incidental words.
+    assert select_design_template(niche="happiness storytelling") == "editorial_paper"
+    # Explicit kinetic/clean styles still win over content keywords.
+    assert select_design_template(style="p2", niche="product pitch") == "kinetic_bold"
+    assert select_design_template(style="clean", niche="product pitch") == "clean_mono"
 
 
 def test_design_skill_digest_is_compact_markdown_with_rules():
@@ -200,6 +324,45 @@ def test_design_skill_digest_is_compact_markdown_with_rules():
     assert digest == design_skill_digest()
     skill_dir = Path(__file__).resolve().parents[2] / "backend" / "pipeline" / "design_skills"
     assert 6 <= len(list(skill_dir.glob("*.md"))) <= 8
+
+
+def test_design_skill_digest_is_wired_into_direction_context_and_prompt():
+    transcript = {
+        "words": [
+            {"word": "mark", "start": 0.0, "end": 0.2},
+            {"word": "the", "start": 0.2, "end": 0.4},
+            {"word": "claim", "start": 0.4, "end": 0.6},
+        ]
+    }
+    words = numbered_words(transcript, duration=2.0)
+    beats = build_story_beats(words, 2.0)
+    context = build_direction_context(
+        words=words,
+        beats=beats,
+        duration=2.0,
+        brief={"prompt": "product pitch explainer"},
+    )
+    digest = design_skill_digest()
+    assert context["design_skills"]
+    assert len(context["design_skills"]) <= 6000
+    assert context["design_skills"] == design_skill_digest()[: len(context["design_skills"])]
+    # Skill content from backend/pipeline/design_skills is carried into context.
+    assert "Motion Principles" in context["design_skills"]
+    assert "Evidence → annotation → conclusion" in context["design_skills"]
+    prompt = build_graphic_direction_prompt(context)
+    assert "Design system skills" in prompt
+    assert "Motion Principles" in prompt
+    assert "Evidence → annotation → conclusion" in prompt
+    # Existing prompt contracts remain intact.
+    assert "w0 " in prompt and "mark" in prompt
+    assert "gfx_list_reveal" in prompt
+    assert "never invent" in prompt.lower()
+    # Prompt falls back to the digest even for hand-built contexts.
+    manual = dict(context)
+    manual.pop("design_skills")
+    manual_prompt = build_graphic_direction_prompt(manual)
+    assert "Motion Principles" in manual_prompt
+    assert "Evidence → annotation → conclusion" in manual_prompt
 
 
 def test_build_motion_cues_maps_all_catalog_specs_and_opening():
@@ -287,16 +450,35 @@ def test_build_motion_cues_maps_all_catalog_specs_and_opening():
 
     mapped = cues[1:]
     assert [cue["template"] for cue in mapped] == expected
+    assert opening["video_mode"] == "hidden"
+    assert opening["placement"] == "fullscreen"
     for cue in cues:
         assert cue["template"] in TEMPLATE_IDS
         assert cue["variant"] == "vivid"
         assert cue["accent"] == "#FFD233"
         assert cue["t0"] < cue["t1"]
+        assert cue["video_mode"] in {"full", "inset", "hidden", "behind_head"}
+        if cue["video_mode"] == "inset":
+            assert cue["placement"] == "overlay"
+        elif cue["video_mode"] == "hidden":
+            assert cue["placement"] == "fullscreen"
         assert set(cue) >= {
-            "id", "template", "variant", "t0", "t1", "anchor", "slots", "items",
-            "reveals", "emphasis_word_ids", "accent", "motion", "sfx", "reason",
+            "id", "template", "variant", "t0", "t1", "anchor", "placement",
+            "video_mode", "slots", "items", "reveals", "emphasis_word_ids",
+            "accent", "motion", "sfx", "reason",
         }
         assert cue["motion"]["ease"] in {"outExpo", "outQuint", "inOutCubic", "inCubic"}
+    expected_modes = {
+        "big_number": "inset",
+        "list_reveal": "inset",
+        "comparison_fullscreen": "hidden",
+        "quote_tagline": "hidden",
+        "hook_flash": "inset",  # mid-clip gfx_hook_card
+        "fullscreen_scene": "hidden",
+        "callout_annotation": "inset",
+    }
+    for cue in mapped:
+        assert cue["video_mode"] == expected_modes[cue["template"]], cue["template"]
     for left, right in zip(cues, cues[1:]):
         assert left["t1"] <= right["t0"] + 1e-9
 
@@ -369,6 +551,19 @@ def test_visual_addon_v3_maps_all_remaining_catalog_shapes():
     assert by_template["end_card_cta"]["placement"] == "fullscreen"
     assert by_template["identity_plate"]["placement"] == "overlay"
     assert by_template["callout_annotation"]["placement"] == "overlay"
+    expected_modes = {
+        "callout_annotation": "inset",
+        "identity_plate": "inset",
+        "progress_rail": "inset",
+        "scene_transition": "hidden",
+        "brand_sting": "inset",
+        "end_card_cta": "hidden",
+    }
+    for cue in cues:
+        assert cue["video_mode"] == expected_modes[cue["template"]]
+    assert TEMPLATE_VIDEO_MODES["hook_flash"] == "inset"
+    assert TEMPLATE_VIDEO_MODES["comparison_fullscreen"] == "hidden"
+    assert TEMPLATE_VIDEO_MODES["big_number"] == "inset"
     assert all(cue["items"] == [] for cue in cues)
     assert by_template["end_card_cta"]["slots"]["cta"] == "follow for part two"
     assert by_template["callout_annotation"]["slots"]["detail"].startswith("stays visible")
@@ -391,6 +586,7 @@ def test_behind_head_requires_covering_matte_and_degrades_to_fullscreen():
     assert fallback["template"] == "behind_head"
     assert fallback["placement"] == "fullscreen"
     assert fallback["anchor"] == "fullscreen"
+    assert fallback["video_mode"] == "hidden"
 
     covered = _base_document(duration=10.0, overrides={"graphics": [word_cue]})
     covered["matte_ranges"] = [
@@ -406,6 +602,7 @@ def test_behind_head_requires_covering_matte_and_degrades_to_fullscreen():
     assert placed["template"] == "behind_head"
     assert placed["placement"] == "behind_head"
     assert placed["anchor"] == "behind_head"
+    assert placed["video_mode"] == "behind_head"
 
     partial = _base_document(duration=10.0, overrides={"graphics": [word_cue]})
     partial["matte_ranges"] = [
@@ -426,6 +623,7 @@ def test_behind_head_requires_covering_matte_and_degrades_to_fullscreen():
     ]
     rejected = build_motion_cues(partial, hook_text="Hook")[1]
     assert rejected["placement"] == "fullscreen"
+    assert rejected["video_mode"] == "hidden"
 
 
 def test_faceless_documents_are_flagged_in_motion_design():
@@ -473,8 +671,23 @@ def test_opening_hook_text_fallbacks():
     cue = build_motion_cues(raw, captions=captions)[0]
     assert cue["slots"]["headline"] == "Nobody told me that editing short"
     assert len(cue["slots"]["headline"].split()) <= 6
-    assert cue["t1"] == 2.8
+    # Opening hero is capped at the retention budget (2.0s).
+    assert cue["t1"] == 2.0
     assert cue["sfx"][0]["id"] == "hit"
+    assert cue["video_mode"] == "hidden"
+    assert cue["placement"] == "fullscreen"
+
+    # All-caps transcript fallback becomes title-case friendly; no forced uppercase.
+    upper = _base_document(
+        duration=10.0,
+        captions=_simple_captions(["THIS", "CHANGES", "EVERYTHING", "NOW"], start=0.1, step=0.25),
+    )
+    upper_cue = build_motion_cues(upper, captions=upper["captions"])[0]
+    assert upper_cue["slots"]["headline"] == "This Changes Everything Now"
+
+    empty = _base_document(duration=10.0, captions=[])
+    empty_cue = build_motion_cues(empty, captions=[])[0]
+    assert empty_cue["slots"]["headline"] == "Watch This"
 
 
 def test_apply_regroups_captions_and_preserves_every_word():
@@ -517,6 +730,98 @@ def test_apply_regroups_captions_and_preserves_every_word():
         assert left["t1"] <= right["t0"] - 0.004
     assert validate_edit_document(result) == []
     parse_edit_document(result)
+
+
+def test_nightfall_apply_uses_v4_tokens_captions_and_video_modes():
+    texts = ["So", "the", "extraordinary", "commitment", "matters", "most", "when", "teams", "ship", "daily"]
+    words = _caption_words_sequence(texts, start=0.1, step=0.31)
+    captions = [
+        {
+            "t0": word["t0"],
+            "t1": word["t1"],
+            "words": [word],
+            "emphasis": [],
+            "anim": "pop",
+            "style": "clean",
+        }
+        for word in words
+    ]
+    raw = _base_document(
+        duration=10.0,
+        captions=captions,
+        overrides={
+            "content_type": "explainer",
+            "niche": "product pitch",
+            "brief": {"prompt": "product pitch"},
+            "graphics": [
+                {
+                    "id": "gfx_cmp",
+                    "spec_id": "gfx_two_state_compare",
+                    "t0": 4.0,
+                    "t1": 7.0,
+                    "anchor": "center",
+                    "slots": {
+                        "title": "The shift",
+                        "left_label": "Before",
+                        "left_value": "manual",
+                        "right_label": "After",
+                        "right_value": "automated",
+                    },
+                    "reveals": [
+                        {"slot": "left_value", "word_id": "w0", "t": 4.0},
+                        {"slot": "right_value", "word_id": "w1", "t": 5.0},
+                    ],
+                }
+            ],
+        },
+    )
+    result = apply_motion_design(raw, captions=captions, style="p3", hook_text="Why teams ship daily")
+    design = result["meta"]["style_overrides"]["motion_design"]
+    assert design["template"] == "nightfall"
+    assert design["tokens"]["colors"]["paper"] == "#070B1A"
+    assert design["tokens"]["colors"]["accent2"] == "#6F8BFF"
+    assert design["opening"]["zoom_from"] == 1.12
+    assert design["opening"]["flash_ms"] == 120
+    assert design["caption"]["font_size"] == 58
+    assert design["caption"]["y_pct"] == 82
+    assert design["caption"]["max_words"] == 3
+    assert design["caption"]["accent"] == "#FFC857"
+    assert design["caption"]["max_lines"] == 2
+    assert design["caption"]["font"] == "Inter"
+    assert design["caption"]["font_file"] == "Inter-ExtraBold.ttf"
+    assert design["caption"]["text_font_file"] == "Inter-Bold.ttf"
+    assert design["caption"]["numeric_font"] == "Anton"
+    assert design["grade"] == {
+        "brightness": 0.96,
+        "contrast": 1.13,
+        "saturate": 1.03,
+        "vignette": 0.34,
+        "grain": 0.03,
+    }
+
+    out_captions = result["captions"]
+    assert [w["w"] for cap in out_captions for w in cap["words"]] == texts
+    assert out_captions[0]["t0"] == round(words[0]["t0"], 3)
+    for cap in out_captions:
+        assert 2 <= len(cap["words"]) <= 3, cap
+        assert cap["y_pct"] == 82.0
+        assert cap["style"] == "clean"
+        assert cap["t1"] - cap["t0"] >= 0.25 - 1e-6
+    for left, right in zip(out_captions, out_captions[1:]):
+        assert left["t1"] <= right["t0"] - 0.004
+    assert validate_edit_document(result) == []
+    parse_edit_document(result)
+
+    cues = result["meta"]["style_overrides"]["motion_cues"]
+    opening = cues[0]
+    assert opening["template"] == "hook_flash"
+    assert opening["t0"] == 0.0
+    assert opening["video_mode"] == "hidden"
+    assert opening["placement"] == "fullscreen"
+    assert opening["slots"]["headline"] == "Why teams ship daily"
+    compare = next(cue for cue in cues if cue["template"] == "comparison_fullscreen")
+    assert compare["video_mode"] == "hidden"
+    assert compare["placement"] == "fullscreen"
 
 
 def test_punch_cadence_snaps_avoids_existing_and_adds_whooshes():
@@ -606,6 +911,13 @@ def test_motion_design_metadata_grade_calm_and_determinism():
         "max_words": 4,
         "plate": True,
         "accent": "#FFD233",
+        "max_lines": 2,
+        "font": "Anton",
+        "font_file": "Anton-Regular.ttf",
+        "text_font": "Inter",
+        "text_font_file": "Inter-ExtraBold.ttf",
+        "numeric_font": "Anton",
+        "numeric_font_file": "Anton-Regular.ttf",
     }
     assert design["audio"]["target_lufs"] == -14.0
     assert overrides["motion_cues"]

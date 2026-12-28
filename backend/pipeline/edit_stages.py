@@ -1444,6 +1444,14 @@ def run_edit_stages(
         resolved_overrides["broll_cutaways"] = cutaways
     if skill_names and "director_skills" not in resolved_overrides:
         resolved_overrides["director_skills"] = list(skill_names)
+    # Preserve selection context for the motion design template resolver
+    # (e.g. content_type explainer / niche product pitch -> nightfall).
+    if clip_ctx.get("content_type") and "content_type" not in resolved_overrides:
+        resolved_overrides["content_type"] = str(clip_ctx.get("content_type"))
+    if clip_ctx.get("niche") and "niche" not in resolved_overrides:
+        resolved_overrides["niche"] = str(clip_ctx.get("niche"))
+    if brief is not None and "brief" not in resolved_overrides:
+        resolved_overrides["brief"] = brief
     hero_win = [
         (float(item.get("t0", 0.0)), float(item.get("t1", 0.0)))
         for item in hero_text

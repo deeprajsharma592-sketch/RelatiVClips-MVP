@@ -13,6 +13,8 @@ import {
   withAlpha,
 } from "./tokens";
 import { clamp01, fitDisplayFontSize, slotText } from "./motion-math";
+import { isNightfallDesign } from "./tokens";
+import { NightfallEndCard } from "./nightfall/NightfallEndCard";
 
 /**
  * `end_card_cta` — clean full-frame end lockup: kicker, Anton title with
@@ -24,6 +26,9 @@ export const EndCardCta: React.FC<{
   t: number;
   fps: number;
 }> = ({ cue, design, t, fps }) => {
+  if (isNightfallDesign(design)) {
+    return <NightfallEndCard cue={cue} design={design} t={t} fps={fps} />;
+  }
   const slots = cue.slots || {};
   const kicker = slotText(slots, ["kicker", "overline", "eyebrow", "label"]);
   const title = slotText(slots, ["title", "headline", "heading", "text", "value"]);
