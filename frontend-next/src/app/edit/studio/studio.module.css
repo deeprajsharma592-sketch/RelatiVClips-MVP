@@ -376,3 +376,64 @@
     gap: 3px;
   }
 }
+.taste {
+  margin: 14px 0;
+  color: #bdcec8;
+  font-size: 13px;
+}
+.taste summary {
+  cursor: pointer;
+  color: var(--mint);
+}
+.taste label {
+  display: block;
+  margin-top: 10px;
+}
+.taste input:not([type="checkbox"]) {
+  display: block;
+  background: #090d0b;
+  padding: 8px;
+  width: 100%;
+  border-radius: 6px;
+  color: white;
+}
+.samples {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-top: 12px;
+}
+.samples button {
+  display: block;
+  padding: 0;
+  font-size: 11px;
+}
+.samples span {
+  display: block;
+  height: 78px;
+  background: center/contain no-repeat #060808;
+}
+.samples p {
+  grid-column: 1/-1;
+  color: #ffd697;
+  font-size: 12px;
+}
+.note,
+.review {
+  font-size: 12px;
+  padding: 9px 12px;
+}
+.note {
+  color: var(--mint);
+}
+.chat select {
+  background: #1b2521;
+  color: white;
+  font-size: 14px;
+}
+.chat .review button {
+  background: #202a26;
+}
+.chat .review .primary {
+  background: var(--mint);
+}

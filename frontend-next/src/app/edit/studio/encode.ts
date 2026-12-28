@@ -84,7 +84,7 @@ export async function encode(
         signal.throwIfAborted();
         const source = sample ?? (await sink.getCanvas(shot.start + 0.05));
         if (!source) throw Error("Could not decode a frame.");
-        paint(canvas, source.canvas, shot);
+        paint(canvas, source.canvas, shot, shot.start + frame / 30 - offset);
         await video.add(frame / 30, Math.min(1 / 30, total - frame / 30));
         frame++;
         if (frame % 6 === 0)

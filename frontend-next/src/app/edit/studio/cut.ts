@@ -1,4 +1,6 @@
+import { effects, footage, type Effect } from "./motion";
 export type Shot = {
+  effect?: Effect;
   start: number;
   end: number;
   zoom: number;
@@ -6,6 +8,7 @@ export type Shot = {
   title: string;
 };
 export type Change = {
+  effect?: Effect;
   trimStart?: number;
   trimEnd?: number;
   zoom?: number;
@@ -42,6 +45,7 @@ export function revise(shots: Shot[], index: number, patch: Change) {
     Object.keys(patch).some(
       (k) =>
         ![
+          "effect",
           "trimStart",
           "trimEnd",
           "zoom",
@@ -54,6 +58,7 @@ export function revise(shots: Shot[], index: number, patch: Change) {
   )
     throw Error("Unsupported edit.");
   const {
+    effect = old.effect,
     trimStart = 0,
     trimEnd = 0,
     zoom = old.zoom,
@@ -63,6 +68,8 @@ export function revise(shots: Shot[], index: number, patch: Change) {
     splitAt,
   } = patch;
   if (
+    (effect !== undefined &&
+      (typeof effect !== "string" || !Object.hasOwn(effects, effect))) ||
     !numberIn(zoom, 1, 2) ||
     typeof title !== "string" ||
     title.length > 80 ||
@@ -74,6 +81,7 @@ export function revise(shots: Shot[], index: number, patch: Change) {
     throw Error("Invalid scene settings.");
   const shot = {
     ...old,
+    effect,
     start: old.start + trimStart,
     end: old.end - trimEnd,
     zoom,
@@ -100,15 +108,12 @@ export function paint(
   canvas: HTMLCanvasElement,
   source: CanvasImageSource,
   shot: Shot,
+  time = shot.start,
 ) {
   const ctx = canvas.getContext("2d")!,
     w = canvas.width,
     h = canvas.height;
-  ctx.save();
-  ctx.translate(w / 2, h / 2);
-  ctx.scale(shot.zoom, shot.zoom);
-  ctx.drawImage(source, -w / 2, -h / 2, w, h);
-  ctx.restore();
+  if (footage(ctx, source, shot, time)) return;
   if (!shot.title) return;
   const size = Math.round(Math.min(w, h) * 0.064);
   ctx.font = "700 " + size + "px Arial";
@@ -197,4 +202,40 @@ export function directCommand(
   const title = request.match(/^(?:add |set )?title:\s*(.+)$/i);
   if (title) return { title: title[1] };
   return null;
+}
+
+export function storyboard(
+  base: Shot[],
+  index: number,
+  beats: unknown,
+): Shot[] {
+  if (
+    !Array.isArray(beats) ||
+    beats.length < 2 ||
+    beats.length > 8 ||
+    base.length + beats.length > 101
+  )
+    throw Error("Use 2–8 beats within the scene limit.");
+  const original = base[index];
+  const replacements = beats.map((beat, i) => {
+    if (
+      !beat ||
+      typeof beat !== "object" ||
+      !numberIn(beat.at, 0, lengthOf(original)) ||
+      (!i && beat.at !== 0) ||
+      typeof beat.effect !== "string" ||
+      typeof beat.title !== "string"
+    )
+      throw Error("Invalid storyboard.");
+    const end = i === beats.length - 1 ? lengthOf(original) : beats[i + 1]?.at;
+    if (!numberIn(end, beat.at + 0.35, lengthOf(original)))
+      throw Error("Scenes must be at least 0.35s long.");
+    return revise([original], 0, {
+      trimStart: beat.at,
+      trimEnd: lengthOf(original) - end,
+      effect: beat.effect,
+      title: beat.title,
+    })[0];
+  });
+  return [...base.slice(0, index), ...replacements, ...base.slice(index + 1)];
 }

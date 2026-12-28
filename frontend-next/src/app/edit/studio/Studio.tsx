@@ -29,6 +29,10 @@ import {
 } from "./cut";
 import { local, type Draft } from "./storage";
 import { directCommand, tighten } from "./cut";
+import { effects, type Effect } from "./motion";
+import { detect, inspect, review, type Sample } from "./inspect";
+import { preference, vote, type Taste } from "./taste";
+import { storyboard } from "./cut";
 import css from "./studio.module.css";
 const clock = (t: number) =>
   Math.floor(t / 60) +
@@ -184,7 +188,7 @@ export default function Studio({
         {warning && <p role="alert">{warning}</p>}
       </aside>
       {current ? (
-        <Editor key={current.draft.id} {...current} save={save} />
+        <Editor owner={owner} key={current.draft.id} {...current} save={save} />
       ) : (
         <main className={css.empty}>
           <Film size={40} />
@@ -202,15 +206,49 @@ export default function Studio({
   );
 }
 function Editor({
+  owner,
   draft,
   file,
   save,
 }: {
+  owner: string;
   draft: Draft;
   file: File;
   save: (d: Draft) => void;
 }) {
   const { history, version, messages } = draft;
+  const [error, fail] = useState("");
+  const [tier, setTier] = useState("go");
+  const [taste, setTaste] = useState<Taste>({ note: "", votes: {} });
+  const [useTaste, remember] = useState(true);
+  const [audit, setAudit] = useState<{
+    scene?: Shot;
+    frames: Sample[];
+    version: number;
+  } | null>(null);
+  const [share, setShare] = useState(false);
+  const [resultNote, note] = useState("");
+  const [pendingEffect, record] = useState<Effect | null>(null);
+  useEffect(() => {
+    let active = true;
+    void local<Taste | undefined>(owner, "readonly", (s) => s.get("taste"))
+      .then((t) => {
+        if (active && t) {
+          setTaste(t);
+          remember(t.enabled !== false);
+        }
+      })
+      .catch(() => fail("Cannot load taste preferences."));
+    return () => {
+      active = false;
+    };
+  }, [owner]);
+  function updateTaste(next: Taste) {
+    setTaste(next);
+    void local(owner, "readwrite", (s) => s.put(next, "taste")).catch(() =>
+      fail("Taste could not be saved."),
+    );
+  }
   const [summary, describe] = useState("");
   const [proposal, setProposal] = useState<Shot[] | null>(null);
   const [preview, toggle] = useState(false);
@@ -219,7 +257,6 @@ function Editor({
   const [time, setTime] = useState(0),
     [playing, play] = useState(false);
   const [prompt, ask] = useState(""),
-    [error, fail] = useState(""),
     [thinking, wait] = useState(false);
   const [progress, report] = useState<number | null>(null);
   const [title, setTitle] = useState("");
@@ -231,18 +268,56 @@ function Editor({
   const total = duration(shots),
     { i, source, offset } = locate(shots, time),
     shot = shots[i];
+  const samples =
+    audit?.scene === shot && audit.version === version ? audit.frames : null;
+  async function findCuts() {
+    play(false);
+    wait(true);
+    fail("");
+    setShare(false);
+    const ctrl = (controller.current = new AbortController());
+    try {
+      const pieces = await detect(file, shot, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      if (pieces.length + base.length > 101)
+        throw Error("Too many cuts. Select a shorter section.");
+      if (pieces.length === 1) {
+        note("No distinct visual cuts detected in scene " + (i + 1) + ".");
+        return;
+      }
+      describe(
+        "Split scene " +
+          (i + 1) +
+          " at " +
+          (pieces.length - 1) +
+          " visual changes (quarter-second precision).",
+      );
+      setProposal([...base.slice(0, i), ...pieces, ...base.slice(i + 1)]);
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      wait(false);
+    }
+  }
+  async function analyze() {
+    play(false);
+    wait(true);
+    fail("");
+    setShare(false);
+    const ctrl = (controller.current = new AbortController());
+    try {
+      const frames = await inspect(file, [shot], ctrl.signal);
+      setAudit({ scene: shot, frames, version });
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      wait(false);
+    }
+  }
   const locked = thinking || !!proposal || progress !== null;
   useEffect(() => {
     const v = player.current!,
-      c = canvas.current!,
       url = URL.createObjectURL(file);
-    v.onloadeddata = () => {
-      c.width = v.videoWidth;
-      c.height = v.videoHeight;
-      const first = history[version][0];
-      if (first.start > 0) v.currentTime = first.start;
-      else paint(c, v, first);
-    };
     v.onerror = () => fail("Playback failed. Try an H.264 MP4.");
     v.src = url;
     const sample = document.createElement("video"),
@@ -270,18 +345,23 @@ function Editor({
       sample.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
-    // Initialize decoders only when opening a different source.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
   useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [messages, thinking]);
+  }, [messages, thinking, audit]);
   useEffect(() => {
     const v = player.current!,
       c = canvas.current!;
     function draw() {
-      if (v.readyState >= 2) paint(c, v, shot);
+      if (v.readyState >= 2) paint(c, v, shot, v.currentTime);
     }
+    v.onloadeddata = () => {
+      c.width = v.videoWidth;
+      c.height = v.videoHeight;
+      if (!playing && Math.abs(v.currentTime - source) > 0.001)
+        v.currentTime = source;
+      draw();
+    };
     v.onseeked = draw;
     v.muted = shot.muted;
     if (!playing) {
@@ -289,12 +369,14 @@ function Editor({
       draw();
     }
     return () => {
+      v.onloadeddata = null;
       v.onseeked = null;
     };
   }, [shot, source, playing]);
   const startAt = useRef(0);
   function seek(t: number) {
     play(false);
+    setShare(false);
     setTime(Math.max(0, Math.min(t, total)));
   }
   function playback() {
@@ -340,7 +422,7 @@ function Editor({
           return;
         }
         if (!v.seeking && v.readyState >= 2) {
-          paint(c, v, s);
+          paint(c, v, s, v.currentTime);
           setTime(pos.offset + Math.max(0, v.currentTime - s.start));
         }
         raf = requestAnimationFrame(tick);
@@ -357,10 +439,14 @@ function Editor({
     play(false);
     toggle(false);
     setProposal(null);
+    record(null);
+    setShare(false);
+    note("");
     fail("");
     setTitle("");
   }
   function commit(next: Shot[]) {
+    if (useTaste && pendingEffect) updateTaste(vote(taste, pendingEffect, 1));
     reset();
     const steps = [...history.slice(0, version + 1), next].slice(-40);
     save({ ...draft, history: steps, version: steps.length - 1 });
@@ -368,7 +454,14 @@ function Editor({
   }
   function change(patch: Change) {
     try {
-      commit(revise(base, i, patch));
+      const next = revise(base, i, patch);
+      if (useTaste && patch.effect && patch.effect !== shot.effect) {
+        let t = taste;
+        if (shot.effect && shot.effect !== "none") t = vote(t, shot.effect, -1);
+        if (patch.effect !== "none") t = vote(t, patch.effect, 1);
+        updateTaste(t);
+      }
+      commit(next);
     } catch (e) {
       fail(message(e));
     }
@@ -441,6 +534,7 @@ function Editor({
       return;
     }
     const ctrl = (controller.current = new AbortController());
+    setShare(false);
     try {
       const direct = directCommand(text, source - shot.start);
       const result = direct
@@ -456,10 +550,17 @@ function Editor({
               signal: ctrl.signal,
               body: JSON.stringify({
                 prompt: text,
+                tier,
+                frames: share && samples ? samples.map((s) => s.image) : [],
                 scene: shot,
                 playhead: source - shot.start,
                 context: JSON.stringify({
-                  brief: draft.brief.slice(0, 1500),
+                  brief: draft.brief.slice(0, 1200),
+                  preferences: useTaste ? preference(taste) : "",
+                  sampledSeconds: samples?.map((s) => s.time),
+                  quality: samples ? review(samples) : [],
+                  previousScene: base[i - 1],
+                  nextScene: base[i + 1],
                   sceneNumber: i + 1,
                   count: base.length,
                   duration: total,
@@ -471,7 +572,15 @@ function Editor({
             if (!response.ok) throw Error(result.error);
             return result;
           })();
-      if (result.change && Object.keys(result.change).length) {
+      if (result.beats) {
+        const next = storyboard(base, i, result.beats);
+        describe(
+          result.beats
+            .map((b: { at: number; effect: string }) => b.at + "s " + b.effect)
+            .join(" · "),
+        );
+        setProposal(next);
+      } else if (result.change && Object.keys(result.change).length) {
         const next = revise(base, i, result.change);
         if (JSON.stringify(next) !== JSON.stringify(base)) {
           describe(
@@ -482,6 +591,7 @@ function Editor({
                 .map(([k, v]) => k + " " + String(v))
                 .join(" · "),
           );
+          if (result.change.effect) record(result.change.effect);
           setProposal(next);
         }
       }
@@ -491,6 +601,7 @@ function Editor({
           messages: [...messages, "You · " + text, result.reply].slice(-60),
         });
         ask("");
+        setShare(false);
       }
     } catch (e) {
       fail(message(e));
@@ -506,6 +617,18 @@ function Editor({
     try {
       const { encode } = await import("./encode");
       const blob = await encode(file, base, report, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      try {
+        const check = await inspect(blob, base, ctrl.signal, true);
+        const warnings = review(check);
+        note(
+          warnings.length
+            ? "Export review · " + warnings.join(" ")
+            : "Export checked · 6 frames decoded. No blank or dark samples.",
+        );
+      } catch {
+        note("Could not verify the encoded frames. Review your download.");
+      }
       if (ctrl.signal.aborted) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -638,6 +761,22 @@ function Editor({
         </div>
         <fieldset disabled={locked} className={css.controls}>
           <span>Scene {i + 1}</span>
+          <select
+            aria-label="Motion graphics"
+            value={shot.effect ?? "none"}
+            onChange={(e) =>
+              change({
+                effect: e.target.value as Effect,
+                ...(e.target.value === "kinetic" && title ? { title } : {}),
+              })
+            }
+          >
+            {Object.entries(effects).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
           <button
             aria-label="Move earlier"
             disabled={!i}
@@ -696,20 +835,107 @@ function Editor({
             {title ? "Set title" : "Clear title"}
           </button>
         </fieldset>
+        {resultNote && (
+          <p role="status" className={css.note}>
+            {resultNote}
+          </p>
+        )}
         {error && <p role="alert">{error}</p>}
       </main>
       <section className={css.chat}>
         <header>
-          <Sparkles /> <strong>Riv GO</strong> Scene {i + 1} · {clock(time)}
+          <Sparkles />
+          <select
+            aria-label="Riv model"
+            value={tier}
+            disabled={locked}
+            onChange={(e) => setTier(e.target.value)}
+          >
+            <option value="go">Riv GO</option>
+            <option value="pro">Riv Pro · Opus 5.6</option>
+          </select>{" "}
+          Scene {i + 1} · {clock(time)}
         </header>
         <div ref={feed} className={css.feed}>
-          <h3>Direction</h3>
-          {draft.brief && <p>{draft.brief}</p>}
+          <details className={css.taste}>
+            <summary>My taste & project notes</summary>
+            <label>
+              Only this project
+              <input
+                aria-label="Project notes"
+                value={draft.brief}
+                maxLength={1200}
+                disabled={locked}
+                onChange={(e) => save({ ...draft, brief: e.target.value })}
+              />
+            </label>
+            <label>
+              Across projects on this device
+              <input
+                aria-label="My taste"
+                value={taste.note}
+                maxLength={420}
+                placeholder="Quiet transitions, warm titles…"
+                onChange={(e) =>
+                  updateTaste({ ...taste, note: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={useTaste}
+                onChange={(e) => {
+                  remember(e.target.checked);
+                  updateTaste({ ...taste, enabled: e.target.checked });
+                }}
+              />{" "}
+              Use and learn motion preferences
+            </label>
+            <p>
+              {preference(taste) ||
+                "Three repeated choices inform future suggestions."}
+            </p>
+            <button
+              onClick={() =>
+                updateTaste({ note: "", votes: {}, enabled: useTaste })
+              }
+            >
+              Forget preferences
+            </button>
+          </details>
           <p>
-            Select a scene and ask for a trim, zoom, title or audio change.
-            Pause detection runs here. Chat sends text and scene settings to Riv
-            GO. Video stays on this device.
+            Inspect this scene locally or ask for a storyboard. Chat sends your
+            text, edit context and enabled preferences. Frames stay here unless
+            you attach them.
           </p>
+          {tier === "pro" && (
+            <p>
+              Pro uses Opus 5.6 for model requests and may cost more. Local
+              commands stay local.
+            </p>
+          )}
+          {shot.effect === "kinetic" && !shot.title && (
+            <p>Set a scene title to animate it.</p>
+          )}
+          {samples && (
+            <div className={css.samples}>
+              {samples.map((f) => (
+                <button
+                  key={f.time}
+                  title={"Seek to " + clock(offset + f.time)}
+                  onClick={() => seek(offset + f.time)}
+                >
+                  <span style={{ backgroundImage: "url(" + f.image + ")" }} />
+                  {clock(f.time)}
+                </button>
+              ))}
+              <p>
+                {review(samples).join(" ") ||
+                  "No blank or dark samples detected."}
+              </p>
+            </div>
+          )}
           {messages.map((m, n) => (
             <p key={n} data-user={n % 2 === 0}>
               {m}
@@ -717,10 +943,31 @@ function Editor({
           ))}
           {thinking && <p role="status">Planning your edit…</p>}
         </div>
+        {!proposal && (
+          <div className={css.review}>
+            <button disabled={locked} onClick={analyze}>
+              {samples ? "Inspect again" : "Inspect scene"}
+            </button>
+            <button disabled={locked} onClick={findCuts}>
+              Find cuts
+            </button>
+            {samples && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={share}
+                  disabled={locked}
+                  onChange={(e) => setShare(e.target.checked)}
+                />{" "}
+                Send 6 frames with next chat
+              </label>
+            )}
+          </div>
+        )}
         {!proposal && !thinking && (
           <div className={css.review}>
             {[
-              "Zoom to 1.25x",
+              "Plan a storyboard",
               "Trim first 0.4s",
               shot.muted ? "Unmute" : "Mute",
             ].map((example) => (
@@ -762,6 +1009,8 @@ function Editor({
             </button>
             <button
               onClick={() => {
+                if (useTaste && pendingEffect)
+                  updateTaste(vote(taste, pendingEffect, -1));
                 reset();
                 setTime(0);
               }}
@@ -799,7 +1048,7 @@ function Editor({
             </span>
             <button
               className={css.primary}
-              aria-label="Send to Riv GO"
+              aria-label={tier === "go" ? "Send to Riv GO" : "Send to Riv Pro"}
               disabled={locked || !prompt.trim()}
             >
               <ArrowUp />

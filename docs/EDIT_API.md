@@ -408,10 +408,33 @@ Exact instructions such as "Zoom to 1.25x", "Split here", "Mute", "Title: Launch
 and "Trim first 0.4s" run locally. Other messages send the request, scene values,
 relative playhead, project brief and recent chat context to POST /api/edit/director.
 The authenticated route uses the configured Vercel AI Gateway for Riv GO. Calls
-may incur model charges. No media is sent to the model. Suggestions affect one
+may incur model charges. Optional frame sharing is described below. Suggestions affect one
 scene and require Apply. This beta does not write creator preferences.
 
 MP4 export uses MediaBunny and browser WebCodecs at 30 fps up to 1080p with AVC
 and AAC where supported. It runs independently of the LOQ queue. Test with
 npx vitest run src/app/edit/studio/cut.test.ts src/lib/riv-director.test.ts
 from frontend-next. Tests stub the model provider.
+
+### Visual Studio beta
+Inspect scene decodes six frames locally. The explicit Send 6 frames checkbox
+attaches JPEG samples to the next chat request only. The server accepts at most
+six inline JPEGs and a fixed GO or Pro model choice. Riv GO uses DeepSeek and
+Riv Pro selects anthropic/claude-opus-5.6. Both use AI Gateway, may incur charges
+and require provider access. No audio or complete recording is sent. Review any
+proposed storyboard (2–8 beats within the selection) before applying it.
+
+Find cuts compares low-resolution color histograms at 4 Hz. Inspect and export
+checks flag low contrast, low luminance and possible visual repetition. Sampling
+can miss defects and has no audio or factual validation. Local maker controls
+include push, focus, kinetic title and two subject-specific replacement visuals
+for the Siliguri Corridor and camera lens assembly. The regional map uses
+generalized Natural Earth outlines via world-atlas countries-10m and Natural
+Earth 10m river centerlines, with the world-atlas license alongside atlas.json.
+The transport icons are illustrative. These scenes replace source pixels,
+including baked-in captions. They retain source audio unless muted.
+
+My taste & project notes stores device-local preferences in the existing
+account-specific IndexedDB. Explicit notes and net motion choices of three or
+more inform model prompts while enabled. Project notes remain independent.
+Forget preferences clears the local preference record, not prior messages.

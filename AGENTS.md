@@ -490,3 +490,8 @@ the temporary LOQ window. Local recordings and cut history live in per-account
 IndexedDB. Preview and MediaBunny MP4 export share the same scene data and canvas
 drawing code in frontend-next/src/app/edit/studio/. Keep /api/edit/director
 server-gated and proposals reversible. See docs/EDIT_API.md.
+
+Studio visual review stays local until a tester attaches six sampled frames to a
+model request. Keep Riv GO as default. Riv Pro (Opus 5.6) is opt-in per session.
+Motion, scene inspection and MP4 export share source-time rendering. See
+docs/EDIT_API.md for browser taste storage, privacy and sampling limits.
