@@ -307,3 +307,30 @@ POST /api/v1/edit/jobs accepts an owner-uploaded file_path and brief. The existi
 The worker transcribes the recording with word timestamps. Edit Go uses EDIT_GO_MODEL (deepseek-v4.1-flash-1214) to suggest word ranges to remove in groups of up to 3,000 words. Invalid or excessive deletions are rejected. Simple repeated phrases and introductory mic checks have deterministic cleanup. Gaps of 850 ms or longer are shortened to roughly 300 ms. The worker retimes captions, mixes an original instrumental bed and hands one chronological video to framing and Remotion. Use “no music” or “keep pauses” to opt out of music or dialogue cleanup respectively. Missing model responses leave the deterministic cut and preset effects available. The timed effects include bundled original hit and whoosh sounds. Test with backend/tests/test_take_edit.py.
 
 Use REMOTION_CONCURRENCY=1 on the Azure workers. A failed motion render fails the Edit job so an incomplete video is not published.
+
+## Private browser playground
+
+Open /edit/playground after signing in. The server verifies the Supabase user on
+both the page and POST /api/edit/playground. The two tester emails are configured
+in frontend-next/src/lib/playground-access.ts. Changing EDIT_BETA_EMAILS does
+not change this list. The signed-out route returns through login. Other users
+receive a missing page or a denied API response.
+
+Choose TH1, TH2, TH3 or Faceless. Faceless offers map, parallax, 3D explainer,
+editorial collage and block story sketches. Use the sample or a local recording.
+Enter up to 24 lines of at most 100 characters each, evenly spaced or prefixed
+with increasing starts in seconds beginning at [0]. Check the footage and caption
+alignment manually. The browser sketches are illustrative compositing previews.
+No speech recognition, synthetic voice, external assets or export job runs here.
+
+Save caption position and motion per account and style on this browser. Reset
+removes that local entry. No production taste rules, graphs, jobs or credit
+balances are touched. Memory off uses default settings. Memory on uses current
+draft settings or saved preferences. Compare both models with identical settings.
+
+Each Run button submits one bounded script to Vercel AI Gateway using Vercel
+OIDC or a server-only AI_GATEWAY_API_KEY. Provider charges may apply. The server
+chooses an allowlisted model and validates motion, focus and line count. A failed
+request leaves the existing preview available. Verify gateway access before
+using confidential scripts. Run npx vitest run src/lib/playground.test.ts from
+frontend-next for offline checks. Roll back by reverting the playground commit.

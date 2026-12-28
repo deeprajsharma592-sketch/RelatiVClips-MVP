@@ -1,0 +1,236 @@
+.lab {
+  min-height: 100dvh;
+  background: #faf8f3;
+  color: #141519;
+  font:
+    14px/1.45 var(--font-geist-sans, Arial),
+    Arial,
+    sans-serif;
+}
+.lab header,
+.lab header span,
+.lab header a,
+.tools,
+.buttons,
+.tabs,
+.transport,
+.upload,
+.memory label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.lab header,
+.tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.lab header {
+  padding: 16px 3vw;
+  border-bottom: 1px solid #dedcd5;
+  font-weight: 600;
+}
+.lab header span {
+  color: #65655f;
+  font-size: 13px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  max-width: 1536px;
+  margin: auto;
+}
+.lab aside,
+.review {
+  min-width: 0;
+  padding: 26px;
+}
+.lab aside {
+  border-right: 1px solid #dedcd5;
+}
+.lab h1 {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -1.4px;
+  margin-bottom: 20px;
+}
+.lab h2,
+.lab legend,
+.lab label {
+  font-weight: 600;
+}
+.lab h2 {
+  font-size: 17px;
+  letter-spacing: -0.4px;
+}
+.lab p {
+  font-size: 13px;
+  color: #60636d;
+  margin: 8px 0 14px;
+  overflow-wrap: anywhere;
+}
+.lab p[role="alert"] {
+  color: #ae3524;
+}
+.lab fieldset {
+  min-width: 0;
+  border-bottom: 1px solid #dedcd5;
+  margin-bottom: 18px;
+  padding-bottom: 18px;
+}
+.lab button,
+.lab select,
+.lab textarea,
+.upload {
+  padding: 9px 11px;
+  font-size: 13px;
+  line-height: 1.4;
+  border-radius: 7px;
+  background: white;
+  border: 1px solid #d2d2cd;
+  font-weight: 550;
+  color: inherit;
+  cursor: pointer;
+  max-width: 100%;
+}
+.lab button:hover,
+.upload:hover {
+  border-color: #2546d8;
+}
+.lab button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.lab :focus-visible,
+.upload:focus-within {
+  outline: 3px solid #6483f6;
+  outline-offset: 2px;
+}
+.tabs {
+  gap: 4px;
+  margin: 9px 0 14px;
+}
+.tabs button {
+  flex: auto;
+  padding: 10px 5px;
+}
+.lab [aria-pressed="true"],
+.lab .save,
+.transport button {
+  background: #2546d8;
+  color: white;
+  border-color: #2546d8;
+}
+.lab aside select,
+.lab textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.lab textarea {
+  resize: vertical;
+  font-weight: 400;
+  cursor: text;
+  line-height: 1.6;
+}
+.upload {
+  position: relative;
+  justify-content: center;
+  border-style: dashed;
+  padding: 15px;
+  overflow: hidden;
+}
+.upload span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  cursor: pointer;
+}
+.buttons {
+  flex-wrap: wrap;
+}
+.stage {
+  display: flex;
+  background: #141519;
+  gap: 2.5%;
+  padding: 22px;
+  border-radius: 12px;
+  margin-top: 18px;
+  justify-content: center;
+  align-items: center;
+  min-height: 310px;
+}
+.stage figure {
+  width: 48%;
+  text-align: center;
+  color: #f6f3ec;
+  font-size: 13px;
+}
+.stage canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 53vh;
+  width: auto;
+  height: auto;
+  margin: 0 auto 14px;
+  border-radius: 4px;
+}
+.transport {
+  margin: 14px 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.transport input {
+  min-width: 40px;
+  flex: 1;
+  accent-color: #2546d8;
+}
+.transport button {
+  display: flex;
+  padding: 10px;
+}
+.notes,
+.memory {
+  padding: 14px 0;
+  border-top: 1px solid #dedcd5;
+  overflow-wrap: anywhere;
+}
+.memory label {
+  padding: 8px;
+  font-size: 13px;
+}
+@media (max-width: 850px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .lab aside,
+  .review {
+    padding: 18px;
+    border: none;
+  }
+  .lab textarea {
+    height: 85px;
+  }
+  .stage {
+    padding: 12px;
+    min-height: 150px;
+  }
+  .stage figure {
+    font-size: 11px;
+  }
+  .tools select {
+    width: 100%;
+  }
+  .lab h1 {
+    margin-bottom: 10px;
+  }
+  .lab header {
+    font-size: 13px;
+  }
+}

@@ -156,7 +156,7 @@ function saveEditorHandoff(
   }
 }
 
-export default function EditWorkspace() {
+export default function EditWorkspace({ playground = false }: { playground?: boolean }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
@@ -820,6 +820,7 @@ export default function EditWorkspace() {
             >
               Retry
             </button>
+            {playground && <Link href="/edit/playground" className={styles.studioSwitchLink}>Playground</Link>}
             <Link href="/dashboard" className={styles.studioSwitchLink}>
               Back to Clip Studio
             </Link>
@@ -846,6 +847,7 @@ export default function EditWorkspace() {
             remains live for everyone.
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
+            {playground && <Link href="/edit/playground" className={styles.studioSwitchLink}>Playground</Link>}
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#f3f5f4] text-[#0b0d0d] text-xs font-semibold no-underline"
@@ -942,6 +944,7 @@ export default function EditWorkspace() {
             </span>
           )}
 
+          {playground && <Link href="/edit/playground" className={styles.studioSwitchLink}>Playground</Link>}
           <div className="relative">
             <button
               type="button"

@@ -465,3 +465,9 @@ Edit composer dictation uses browser speech recognition. Keep provisional words 
 Edit is a separate product. Use POST /api/v1/edit/jobs for uploads. Existing briefed source routes are compatibility adapters to job_kind=edit. Run backend/pipeline/take_edit.py on Azure premium workers for one complete recording, with actual account limits and credits. Never send Edit through highlight selection. Keep Edit out of Clip Vault and filter active tasks by product. Deploy workers before enabling the API.
 
 Azure Edit uses REMOTION_CONCURRENCY=1. A plain FFmpeg fallback is not a completed Edit.
+
+## Private Edit playground
+Keep /edit/playground and POST /api/edit/playground limited to the two verified
+accounts in frontend-next/src/lib/playground-access.ts independently of beta
+or admin flags. Media and style preferences stay in the browser. Only explicit
+director runs send script text and style to AI Gateway. See docs/EDIT_API.md.

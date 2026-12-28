@@ -1,3 +1,4 @@
+import { playgroundAccess } from "@/lib/playground-access";
 import type { Metadata } from "next";
 import EditComingSoon from "@/components/edit-workspace/EditComingSoon";
 import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
@@ -22,10 +23,12 @@ export default async function EditPage() {
   }
 
   let verified = false;
+  let playground = false;
   try {
     const supabase = await createSupabaseServerClient();
     const { data } = await supabase.auth.getUser();
     verified = Boolean(data.user);
+    playground = playgroundAccess(data.user);
   } catch {
     // An auth outage must not turn the public page into an error screen.
     verified = false;
@@ -35,5 +38,5 @@ export default async function EditPage() {
     return <EditComingSoon />;
   }
 
-  return <EditWorkspace />;
+  return <EditWorkspace playground={playground} />;
 }
