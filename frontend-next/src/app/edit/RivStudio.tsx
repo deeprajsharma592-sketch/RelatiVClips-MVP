@@ -54,8 +54,8 @@ function PrivateComposer(props: Props) {
     conflict ||
     (faceless
       ? write || !prompt.trim()
-        ? "Riv GO writes the script · HeyGen Free"
-        : "Your script · HeyGen Free"
+        ? "Riv GO writes the script · HeyGen Free → Inworld Flash Free → Inworld Free"
+        : "Your script · HeyGen Free → Inworld Flash Free → Inworld Free"
       : !file
         ? "Attach a video with + to render."
         : skill === "choose"
@@ -88,7 +88,8 @@ function PrivateComposer(props: Props) {
             ))}
           </select>
           <select
-            aria-label="HeyGen Free narrator"
+            aria-label="Preferred HeyGen Free narrator"
+            title="Inworld uses Dennis or Ashley if HeyGen is unavailable"
             value={voice}
             onChange={(e) => setVoice(e.target.value)}
           >

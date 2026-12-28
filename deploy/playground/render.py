@@ -40,7 +40,7 @@ def main():
     riv = spec.get('riv')
     if riv == 'narrate':
         from riv import narration, PrivacyBlocked, VoiceUnavailable
-        print('Generating HeyGen Free narration', flush=True)
+        print('Generating free neural narration', flush=True)
         try:
             lines = narration(spec['style'], Path('source'))
         except PrivacyBlocked:

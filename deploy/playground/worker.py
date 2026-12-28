@@ -80,13 +80,13 @@ async def process(db,row):
                         if not line:
                             break
                         note=line.decode(errors='ignore').strip()
-                        if note in ('Generating HeyGen Free narration','Transcribing speech on GPU','Compositing and encoding H.264 on RTX 5050','Export verified'):
+                        if note in ('Generating free neural narration','Transcribing speech on GPU','Compositing and encoding H.264 on RTX 5050','Export verified'):
                             await state(db,row,'rendering',note)
                     status = await child.wait()
                     if status == 41:
                         raise VoiceError('OpenRouter privacy settings block HeyGen Free. No audio generated.')
                     if status == 42:
-                        raise VoiceError('HeyGen Free narration unavailable. Retry later or use a voice recording.')
+                        raise VoiceError('All three free narrators failed. Retry later or use a voice recording.')
                     if status:
                         raise RuntimeError('Render failed')
             finally:

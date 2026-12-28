@@ -449,18 +449,21 @@ the supplied title. Local scene and export review check unmuted audio for
 sustained silence, low level and likely clipping. Timecoded observations can
 accompany model requests. These checks cannot evaluate a narrator's acting.
 
-### HeyGen Free rollout
-The temporary LOQ renderer sends a single script to OpenRouter audio/speech
-using heygen/heygen-voice-1-turbo:free and the selected stock voice (Bram by
-default). Only the script and speech options go to TTS. The response must
-contain mono 44.1 kHz signed 16-bit PCM and native word boundaries. Cues derive
-from timings after synthesis. No Flite or paid fallback is used.
+### Temporary Faceless narration
+Use the LOQ runtime with websockets 17.4. The private worker tries the following
+OpenRouter models in order, discarding incomplete audio before each retry.
 
-An operator-approved OPENROUTER_TTS_API_KEY in the LOQ service dotenv file takes
-precedence over OPENROUTER_API_KEY for narration only. Never relax shared data
-policy for a voice. A key from the same account may inherit the same restrictions.
-Exit 41 indicates an OpenRouter ZDR block. Exit 42 indicates an unavailable or
-invalid timed speech response. Before deploying the UI or restarting the private
-worker, verify a non-sensitive supplied script with the approved free endpoint,
-listen to the output and check timing. Keep the existing session cutoff. Never
-restart the free clipping service to apply this change.
+1. heygen/heygen-voice-1-turbo:free via audio/speech, using the selected voice.
+2. inworld/inworld-tts-2-flash-realtime:free via the realtime WebSocket API.
+3. inworld/inworld-tts-2-realtime:free via the same API.
+
+The selected HeyGen voice defaults to Bram. Inworld substitutes Dennis or Ashley.
+The actual provider and voice appear in the first cue's direction. All paths use
+one continuous script with native word timing and mono 44.1 kHz PCM. Caption
+grouping happens after synthesis. A dedicated OPENROUTER_TTS_API_KEY in the
+service dotenv takes precedence over OPENROUTER_API_KEY for narration only.
+Keep account privacy settings unchanged. A ZDR rejection skips that provider.
+Free routes may expire. Exit 42 means no free route produced usable timed audio.
+No Flite or paid voice fallback. Script generation remains separate from speech.
+Check with python3 -m pytest deploy/playground/test_riv.py from the repo root.
+Keep the session deadline and free clipping priority.

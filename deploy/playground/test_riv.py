@@ -62,3 +62,49 @@ def test_free_only(monkeypatch):
 def test_bad_timing():
     with pytest.raises(ValueError):
         riv.align([{"word":"bad","start":4,"end":2}], 6)
+
+
+@pytest.mark.parametrize("winner", [0, 1, 2, 3])
+def test_free_order(monkeypatch, winner):
+    calls = []
+    pcm = b"\x02\x00" * 44100
+    words = [{"word":"Test","start":0,"end":1}]
+    def heygen(text, voice):
+        calls.append(riv.MODEL)
+        if winner:
+            raise riv.PrivacyBlocked()
+        return {"audio":riv.base64.b64encode(pcm),"words":words}
+    def inworld(model, text, voice):
+        calls.append(model)
+        assert voice == "Dennis"
+        if len(calls) <= winner:
+            return b"", []
+        return pcm, words
+    monkeypatch.setattr(riv,"speak",heygen)
+    monkeypatch.setattr(riv,"realtime",inworld)
+    if winner == 3:
+        with pytest.raises(riv.VoiceUnavailable):
+            riv.synthesize("Test","bram")
+    else:
+        result = riv.synthesize("Test","bram")
+        assert result[0] == pcm
+        assert riv.PROVIDERS[winner][1] in result[-1]
+    assert calls == ["heygen/heygen-voice-1-turbo:free",
+                     "inworld/inworld-tts-2-flash-realtime:free",
+                     "inworld/inworld-tts-2-realtime:free"][:winner+1]
+
+
+def test_context_chunking_and_flush():
+    sent = []
+    packets = iter([{"result":{"audioChunk":{"audioContent":"AQI=","timestampInfo":{"wordAlignment":{
+        "words":["Hello"," ","."],"wordStartTimeSeconds":[0,0.4,0.4],"wordEndTimeSeconds":[.4,.4,.5]}}}}},
+        {"result":{"flushCompleted":{}}}])
+    class Socket:
+        def send(self,msg):sent.append(json.loads(msg))
+        def recv(self,timeout):return json.dumps(next(packets))
+    text="A sentence. "*260
+    pcm,words=riv.stream_context(Socket(),text,"Dennis")
+    assert pcm==b"\x01\x02" and words[0]["word"]=="Hello."
+    assert sent[-1]=={"flushContext":{}}
+    assert "".join(x["sendText"]["text"] for x in sent[1:-1])==text
+    assert all(len(x["sendText"]["text"])<=2000 for x in sent[1:-1])

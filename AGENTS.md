@@ -500,6 +500,6 @@ Studio now keeps motion feedback by project type, with user overrides. Inspect
 scene and MP4 export also check audio levels locally. Model context may include
 review notes, never the source audio. See docs/EDIT_API.md.
 
-The temporary Faceless renderer uses only heygen/heygen-voice-1-turbo:free
-via OpenRouter. Test timed speech before rolling out both worker and UI. Keep
-privacy restrictions in place. See docs/EDIT_API.md for provider setup.
+Temporary Faceless narration tries free HeyGen Voice Turbo, then free Inworld
+Realtime TTS-2 Flash, then free Inworld Realtime TTS-2. Do not relax account
+privacy settings or switch to paid models on failure. See docs/EDIT_API.md.
