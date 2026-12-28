@@ -1,8 +1,8 @@
 import React from "react";
 import { Img, staticFile } from "remotion";
-import type { TH1Beat, TH1Run, TH1Sprite } from "./th1-math";
+import type { TH1Beat, TH1BoardGroup, TH1FlowLayout, TH1Node, TH1Run, TH1Sprite } from "./th1-math";
 import {
-  TH1_SPRITE_COLS, TH1_SPRITE_FRAMES, th1Sprite, th1SpriteFrame,
+  TH1_SPRITE_COLS, TH1_SPRITE_FRAMES, th1Boards, th1FlowLayouts, th1Sprite, th1SpriteFrame,
 } from "./th1-math";
 
 // One drawing surface, evaluated entirely from source time (including reverse seeks).
@@ -18,41 +18,11 @@ const mix = (a: string, b: string, f: number) => {
   return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(",")})`;
 };
 
-type Node = { label: string; at: number };
-type Board = { kind: string; start: number; end: number; nodes: Node[]; cues: TH1Beat[] };
 type Scene = { vector: React.ReactNode; icons?: React.ReactNode };
 type Focus = { w: number; since: number; current: boolean };
 
-// Reserve all final positions before the first reveal so earlier labels don't
-// jump when the next word arrives. A callback can highlight an existing node.
-function boards(run: TH1Run) {
-  const result: Board[] = [];
-  let board: Board | undefined;
-  for (const beat of run.beats) {
-    if (beat.action === "clear" || beat.asset) {
-      if (board) board.end = beat.t;
-      board = undefined;
-      continue;
-    }
-    if (beat.action === "hold") continue;
-    if (!board || beat.kind !== board.kind || beat.action === "transform") {
-      if (board) board.end = beat.t;
-      board = { kind: beat.kind, start: beat.t, end: run.t1, nodes: [], cues: [] };
-      result.push(board);
-    }
-    board.cues.push(beat);
-    const prior = board.nodes;
-    const labels = beat.labels.map(l => l.trim()).filter(Boolean);
-    let offset = 0;
-    for (const label of labels) {
-      if (!prior.some(n => n.label === label)) prior.push({ label, at: beat.t + offset++ * 0.12 });
-    }
-  }
-  return result;
-}
-
 // Smoothly cross-fade focus between nodes instead of snapping the active state.
-function focusWeights(nodes: Node[], cues: TH1Beat[], t: number): Focus[] {
+function focusWeights(nodes: TH1Node[], cues: TH1Beat[], t: number): Focus[] {
   let current = -1, currentSince = 0, prev = -1, prevSince = 0;
   for (const cue of cues) {
     if (cue.t > t) break;
@@ -73,9 +43,9 @@ function focusWeights(nodes: Node[], cues: TH1Beat[], t: number): Focus[] {
   });
 }
 
-function caption(label: string, y: number, width: number, size = 43) {
+function caption(label: string, y: number, width: number, size = 43, anchor: "middle" | "start" = "middle", x = 0) {
   const units = Array.from(label).reduce((sum, c) => sum + (/[ilr1 .,]/.test(c) ? 0.36 : /[MW@]/.test(c) ? 0.98 : 0.68), 0);
-  return <text x="0" y={y} fill="currentColor" textAnchor="middle" fontSize={Math.min(size, width / Math.max(1, units))}
+  return <text x={x} y={y} fill="currentColor" textAnchor={anchor} fontSize={Math.min(size, width / Math.max(1, units))}
     fontWeight="750" letterSpacing="-0.035em">{label}</text>;
 }
 
@@ -121,12 +91,10 @@ function IconStage({ name, frame, x, y, scale = 1, opacity = 1, light, focus = 0
   const starAlt = light ? "#ff8a94" : "#ffffff";
   return <div style={{ position: "absolute", left: 0, top: 0, width: 0, height: 0, opacity,
     transform: `translate(${x}px, ${y}px) scale(${scale})`, pointerEvents: "none" }}>
-    <div style={{ position: "absolute", left: -radius * 2.1, top: -radius * 2.1, width: radius * 4.2, height: radius * 4.2,
-      borderRadius: "50%", background: `radial-gradient(circle, rgba(235,35,60,${light ? .16 : .3}), transparent 64%)`, opacity: focus }}/>
     {pulseP < 1 && <div style={{ position: "absolute", left: -pulseSize / 2, top: -pulseSize / 2, width: pulseSize, height: pulseSize,
       borderRadius: "50%", border: `2.5px solid rgba(235,35,60,${(1 - pulseP) * .5})` }}/>}
     {focus > .01 && <div style={{ position: "absolute", left: -radius, top: -radius, width: radius * 2, height: radius * 2, borderRadius: "50%",
-      boxShadow: `0 0 0 3px rgba(235,35,60,${.95 * focus}), 0 0 0 9px rgba(235,35,60,${.15 * focus})` }}/>}
+      boxShadow: `0 0 0 3px rgba(235,35,60,${.95 * focus}), 0 0 0 7px rgba(235,35,60,${.12 * focus})` }}/>}
     <div style={{ position: "absolute", left: -radius, top: -radius, width: radius * 2, height: radius * 2, borderRadius: "50%",
       background: disc, boxShadow: [
         `0 ${light ? 18 : 26}px ${light ? 30 : 44}px -16px rgba(0,0,0,${light ? .42 : .8})`,
@@ -153,17 +121,17 @@ function IconStage({ name, frame, x, y, scale = 1, opacity = 1, light, focus = 0
 }
 
 export function BoardBackdrop({ light }: { light: boolean }) {
-  const dot = light ? "rgba(20,21,25,.15)" : "rgba(255,255,255,.16)";
-  const line = light ? "rgba(20,21,25,.06)" : "rgba(255,255,255,.06)";
-  const rib = light ? "rgba(20,21,25,.026)" : "rgba(255,255,255,.032)";
+  const dot = light ? "rgba(20,21,25,.14)" : "rgba(255,255,255,.14)";
+  const line = light ? "rgba(20,21,25,.055)" : "rgba(255,255,255,.055)";
+  const rib = light ? "rgba(20,21,25,.02)" : "rgba(255,255,255,.024)";
   const fade = "linear-gradient(to bottom, black 0%, black 64%, transparent 96%)";
   const dotsMask = "radial-gradient(86% 66% at 50% 36%, black 22%, transparent 100%)";
   const bottomFade = "linear-gradient(to bottom, #000 0%, #000 58%, transparent 68%)";
   return <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none",
     maskImage: bottomFade, WebkitMaskImage: bottomFade }}>
     <div style={{ position: "absolute", inset: 0, background: light
-      ? "radial-gradient(115% 62% at 50% 4%, #fffdf8 0%, rgba(255,253,248,0) 64%), radial-gradient(58% 34% at 50% 58%, rgba(235,35,60,.06), transparent 72%)"
-      : "radial-gradient(110% 58% at 50% 6%, #17181f 0%, rgba(23,24,31,0) 66%), radial-gradient(58% 34% at 50% 58%, rgba(235,35,60,.15), transparent 72%)" }}/>
+      ? "radial-gradient(115% 62% at 50% 4%, #f8f7f4 0%, rgba(248,247,244,0) 64%)"
+      : "radial-gradient(110% 58% at 50% 6%, #15161b 0%, rgba(21,22,27,0) 66%)" }}/>
     <div style={{ position: "absolute", inset: 0,
       backgroundImage: `linear-gradient(to right, ${line} 1px, transparent 1px), linear-gradient(to bottom, ${line} 1px, transparent 1px)`,
       backgroundSize: "108px 108px", backgroundPosition: "0 18px",
@@ -188,15 +156,15 @@ function BoardMotif({ light, t }: { light: boolean; t: number }) {
     const r1 = 404, r2 = major ? 424 : 414;
     return <line key={i} x1={cx + Math.cos(a) * r1} y1={cy + Math.sin(a) * r1}
       x2={cx + Math.cos(a) * r2} y2={cy + Math.sin(a) * r2}
-      stroke={i % 18 === 0 ? red : ink} strokeWidth={i % 18 === 0 ? 3 : 2}
-      opacity={i % 18 === 0 ? .55 : (light ? .16 : .2)} strokeLinecap="round"/>;
+      stroke={ink} strokeWidth={major ? 2.4 : 1.8}
+      opacity={major ? (light ? .26 : .3) : (light ? .11 : .14)} strokeLinecap="round"/>;
   });
   return <svg viewBox="0 0 1080 1920" width="1080" height="1920" aria-hidden
     style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
-    <g opacity={light ? .8 : .9}>
-      <circle cx={cx} cy={cy} r="398" fill="none" stroke={ink} strokeWidth="1.5" opacity={light ? .14 : .16}
+    <g>
+      <circle cx={cx} cy={cy} r="398" fill="none" stroke={ink} strokeWidth="1.5" opacity={light ? .13 : .15}
         strokeDasharray="1 9" strokeLinecap="round"/>
-      <circle cx={cx} cy={cy} r="448" fill="none" stroke={ink} strokeWidth="1.5" opacity={light ? .08 : .1}/>
+      <circle cx={cx} cy={cy} r="448" fill="none" stroke={ink} strokeWidth="1.5" opacity={light ? .07 : .09}/>
       <g transform={`rotate(${(t * 1.4) % 360} ${cx} ${cy})`}>{ticks}</g>
     </g>
   </svg>;
@@ -215,15 +183,6 @@ function defs(light: boolean) {
     <linearGradient id="th1-red" x1=".1" y1="0" x2=".85" y2="1">
       <stop stopColor="#ff5a66"/><stop offset=".55" stopColor="#de1730"/><stop offset="1" stopColor="#a1051e"/>
     </linearGradient>
-    <radialGradient id="th1-spot">
-      <stop stopColor="#eb233c" stopOpacity={light ? ".13" : ".26"}/>
-      <stop offset=".55" stopColor="#eb233c" stopOpacity={light ? ".045" : ".09"}/>
-      <stop offset="1" stopColor="#eb233c" stopOpacity="0"/>
-    </radialGradient>
-    <radialGradient id="th1-warm">
-      <stop stopColor={light ? "#ffd9a3" : "#ffb36b"} stopOpacity={light ? ".2" : ".1"}/>
-      <stop offset="1" stopColor={light ? "#ffd9a3" : "#ffb36b"} stopOpacity="0"/>
-    </radialGradient>
     <linearGradient id="th1-kraft" x1="0" x2=".86" y1="0" y2="1">
       <stop stopColor="#ffe8bd"/><stop offset=".48" stopColor="#dfb67c"/><stop offset="1" stopColor="#c69456"/>
     </linearGradient>
@@ -233,13 +192,10 @@ function defs(light: boolean) {
     <filter id="th1-shadow-sm" x="-30%" y="-50%" width="160%" height="220%">
       <feDropShadow dx="0" dy="5" stdDeviation="6" floodColor="#000000" floodOpacity={light ? ".18" : ".55"}/>
     </filter>
-    <filter id="th1-blur" x="-30%" y="-60%" width="160%" height="220%">
-      <feGaussianBlur stdDeviation="16"/>
-    </filter>
   </>;
 }
 
-function chapterRows(allNodes: Node[], offset: number, t: number, light: boolean, kind: string,
+function chapterRows(allNodes: TH1Node[], offset: number, t: number, light: boolean, kind: string,
   cues: TH1Beat[], title: string): Scene {
   const nodes = allNodes.slice(offset, offset + 6);
   const focus = focusWeights(allNodes, cues, t);
@@ -257,7 +213,6 @@ function chapterRows(allNodes: Node[], offset: number, t: number, light: boolean
     const size = Math.min(52, h * .43);
     const textColor = mix(light ? "#141519" : "#fafaf8", "#fafaf8", w);
     return <g key={j} transform={`translate(${x0} ${y})`} opacity={p}>
-      <rect x="-407" y={-h / 2 - 6} width="814" height={h + 12} rx="26" fill={red} opacity={.16 * w} filter="url(#th1-blur)"/>
       <rect x="-401" y={-h / 2} width="802" height={h} rx="22" fill="url(#th1-base)"
         stroke={light ? "#d0cbc1" : "#4b4c56"} strokeWidth="2" filter="url(#th1-shadow)"/>
       <rect x="-401" y={-h / 2} width="802" height={h} rx="22" fill="url(#th1-card-active)"
@@ -288,7 +243,7 @@ function chapterRows(allNodes: Node[], offset: number, t: number, light: boolean
   return { vector, icons };
 }
 
-function crowd(node: Node, start: number, t: number, light: boolean): Scene {
+function crowd(node: TH1Node, start: number, t: number, light: boolean): Scene {
   const elapsed = t - start;
   const p = arrive(elapsed / .46);
   const wave = clamp((t - node.at) / .83);
@@ -318,65 +273,88 @@ function crowd(node: Node, start: number, t: number, light: boolean): Scene {
   return { vector, icons };
 }
 
-function flow(board: Board, runTitle: string, t: number, variant: string, light: boolean): Scene {
-  const { nodes, kind } = board;
-  const radial = kind === "radial";
+function flow(board: TH1BoardGroup, runTitle: string, t: number, variant: string, light: boolean, layout: TH1FlowLayout): Scene {
+  const { nodes } = board;
   const count = nodes.length;
-  const radialLayout = radial && count >= 3;
-  const points: [number, number][] = nodes.map((_, i) => {
-    if (count === 1) return [540, 672];
-    if (count === 2) return i ? [773, 887] : [307, 562];
-    if (radialLayout) {
-      if (!i) return [540, 700];
-      const leaves = count - 1;
-      const angles = leaves === 2 ? [Math.PI, 0]
-        : leaves === 3 ? [Math.PI, -0.86, 0.86]
-        : [-2.4, -0.74, 0.74, 2.4];
-      const rx = leaves === 3 ? 326 : 318;
-      const ry = leaves === 2 ? 0 : leaves === 3 ? 236 : 230;
-      const a = angles[i - 1];
-      return [540 + rx * Math.cos(a), 700 + ry * Math.sin(a)];
-    }
-    return [261 + 558 * i / (count - 1), 489 + 496 * i / (count - 1)];
-  });
-  const radiusAt = (i: number) => count === 1 ? 124 : count === 2 ? 100 : radialLayout ? (i === 0 ? 98 : 78) : 96;
-  const iconSizeAt = (i: number) => count === 1 ? 286 : count === 2 ? 240 : radialLayout ? (i === 0 ? 236 : 198) : 236;
-  const labelAt = (i: number) => {
-    if (count === 1) return { offset: 196, width: 815, size: 64 };
-    if (count === 2) return { offset: 160, width: 417, size: 47 };
-    if (radialLayout) return i === 0
-      ? { offset: 162, width: 300, size: 42 }
-      : { offset: 138, width: 236, size: 38 };
-    return { offset: 158, width: 344, size: 40 };
+  const radialLayout = layout === "radial" && count >= 3;
+  const linear: "row" | "column" | "ascend" | "descend" =
+    layout === "row" || layout === "column" || layout === "ascend" || layout === "descend" ? layout : "row";
+  type Spec = {
+    x: number; y: number; radius: number; iconSize: number;
+    labelDx: number; labelY: number; labelWidth: number; labelSize: number;
+    labelAnchor: "middle" | "start";
   };
+  const specs: Spec[] = [];
+  if (count === 1) {
+    specs.push({ x: 540, y: 672, radius: 124, iconSize: 286,
+      labelDx: 0, labelY: 196, labelWidth: 815, labelSize: 64, labelAnchor: "middle" });
+  } else if (radialLayout) {
+    const leaves = count - 1;
+    const angles = leaves === 2 ? [Math.PI, 0]
+      : leaves === 3 ? [Math.PI, -0.86, 0.86]
+      : [-2.4, -0.74, 0.74, 2.4];
+    const rx = leaves === 3 ? 326 : 318;
+    const ry = leaves === 2 ? 0 : leaves === 3 ? 236 : 230;
+    specs.push({ x: 540, y: 700, radius: 98, iconSize: 236,
+      labelDx: 0, labelY: 162, labelWidth: 300, labelSize: 42, labelAnchor: "middle" });
+    for (let i = 1; i < count; i++) {
+      const a = angles[i - 1];
+      specs.push({ x: 540 + rx * Math.cos(a), y: 700 + ry * Math.sin(a), radius: 78, iconSize: 198,
+        labelDx: 0, labelY: 138, labelWidth: 236, labelSize: 38, labelAnchor: "middle" });
+    }
+  } else if (linear === "row") {
+    const pitch = count === 2 ? 540 : 330;
+    const radius = count === 2 ? 100 : 88;
+    const iconSize = count === 2 ? 238 : 208;
+    const labelSize = count === 2 ? 46 : 38;
+    const labelWidth = count === 2 ? 420 : 300;
+    for (let i = 0; i < count; i++) {
+      specs.push({ x: 540 + (i - (count - 1) / 2) * pitch, y: 700, radius, iconSize,
+        labelDx: 0, labelY: radius + 62, labelWidth, labelSize, labelAnchor: "middle" });
+    }
+  } else if (linear === "column") {
+    const pitch = count === 2 ? 258 : 244;
+    const radius = count === 2 ? 96 : 84;
+    const iconSize = count === 2 ? 232 : 204;
+    const labelSize = count === 2 ? 48 : 44;
+    const x = 352, cy = 716;
+    for (let i = 0; i < count; i++) {
+      specs.push({ x, y: cy + (i - (count - 1) / 2) * pitch, radius, iconSize,
+        labelDx: radius + 42, labelY: labelSize * .34, labelWidth: 480, labelSize, labelAnchor: "start" });
+    }
+  } else {
+    const up = linear === "ascend";
+    const pitch = count === 2 ? 480 : 300;
+    const radius = count === 2 ? 98 : 86;
+    const iconSize = count === 2 ? 234 : 204;
+    const labelSize = count === 2 ? 46 : 38;
+    const labelWidth = count === 2 ? 420 : 286;
+    const dy = count === 2 ? 132 : 142;
+    for (let i = 0; i < count; i++) {
+      const k = i - (count - 1) / 2;
+      specs.push({ x: 540 + k * pitch, y: 704 - k * dy * (up ? 1 : -1), radius, iconSize,
+        labelDx: 0, labelY: radius + 60, labelWidth, labelSize, labelAnchor: "middle" });
+    }
+  }
   const focus = focusWeights(nodes, board.cues, t);
 
   const paths = nodes.map((_, i) => {
     if (!i) return "";
     const from = radialLayout ? 0 : i - 1;
-    const [x1, y1] = points[from];
-    const [x2, y2] = points[i];
-    const r1 = radiusAt(from), r2 = radiusAt(i);
-    if (radialLayout) {
-      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-      const ux = dx / len, uy = dy / len;
-      const sx = x1 + ux * (r1 + 12), sy = y1 + uy * (r1 + 12);
-      const ex = x2 - ux * (r2 + 12), ey = y2 - uy * (r2 + 12);
-      const bend = 18 * (i % 2 ? 1 : -1);
-      const mx = (sx + ex) / 2 - uy * bend, my = (sy + ey) / 2 + ux * bend;
-      return `M${sx.toFixed(1)} ${sy.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
-    }
-    const sx = x1 + r1 + 14, sy = y1;
-    const ex = x2, ey = y2 - r2 - 14;
-    const hx = Math.abs(ex - sx), vy = Math.abs(ey - sy);
-    const q = Math.min(72, hx * 0.52, vy * 0.52);
-    if (hx < 40 || vy < 40) return `M${sx} ${sy} L${ex} ${ey}`;
-    return `M${sx} ${sy} H${(ex - q).toFixed(1)} Q${ex} ${sy} ${ex} ${(sy + q).toFixed(1)} V${ey}`;
+    const a = specs[from], b = specs[i];
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len, uy = dy / len;
+    const sx = a.x + ux * (a.radius + 13), sy = a.y + uy * (a.radius + 13);
+    const ex = b.x - ux * (b.radius + 13), ey = b.y - uy * (b.radius + 13);
+    if (!radialLayout) return `M${sx.toFixed(1)} ${sy.toFixed(1)} L${ex.toFixed(1)} ${ey.toFixed(1)}`;
+    const bend = 18 * (i % 2 ? 1 : -1);
+    const mx = (sx + ex) / 2 - uy * bend, my = (sy + ey) / 2 + ux * bend;
+    return `M${sx.toFixed(1)} ${sy.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
   });
 
   const singleRise = count === 1 ? arrive((t - nodes[0].at) / .7) : 1;
   const vector = <>
-    {count === 1 && <g transform={`translate(${points[0][0]} ${points[0][1]}) scale(${.82 + .18 * singleRise})`}
+    {count === 1 && <g transform={`translate(${specs[0].x} ${specs[0].y}) scale(${.82 + .18 * singleRise})`}
       fill="none" stroke="currentColor">
       <circle r="178" strokeWidth="2" opacity={.18 * singleRise}/>
       <circle r="194" strokeWidth="10" strokeDasharray="2 15.2" strokeLinecap="round" opacity={.26 * singleRise}/>
@@ -386,8 +364,8 @@ function flow(board: Board, runTitle: string, t: number, variant: string, light:
       const p = ease((t - node.at + .14) / .52);
       const w = focus[i].w;
       return <g key={`c${i}`} fill="none" strokeLinecap="round">
-        <path d={paths[i]} stroke="currentColor" opacity={.2 * p} strokeWidth="3.5"/>
-        {w > .01 && p > 0 && <path d={paths[i]} stroke={red} opacity={.16 * w} strokeWidth="15"
+        <path d={paths[i]} stroke="currentColor" opacity={.22 * p} strokeWidth="3.5"/>
+        {w > .01 && p > 0 && <path d={paths[i]} stroke={red} opacity={.14 * w} strokeWidth="13"
           pathLength="1" strokeDasharray="1" strokeDashoffset={1 - p}/>}
         <path d={paths[i]} stroke={w > .01 ? "url(#th1-red)" : "currentColor"} opacity={.42 + .58 * w}
           strokeWidth={3.5 + 1.4 * w} pathLength="1" strokeDasharray="1" strokeDashoffset={1 - p}/>
@@ -395,29 +373,26 @@ function flow(board: Board, runTitle: string, t: number, variant: string, light:
           pathLength="100" strokeDasharray="9 91" strokeDashoffset={-(((t - focus[i].since) * 46) % 100)}/>}
       </g>;
     })}
-    {nodes.map((_, i) => <circle key={`s${i}`} cx={points[i][0]} cy={points[i][1]} r={radiusAt(i) * 3}
-      fill="url(#th1-spot)" opacity={focus[i].w}/>)}
     {nodes.map(({ label, at }, i) => {
-      const [x, y] = points[i];
+      const spec = specs[i];
       const delay = i && variant !== "B" ? .12 : 0;
       const rise = arrive((t - at - delay) / .44);
       const p = variant === "B" && i ? .33 * arrive((t - at + .12) / .2) + .67 * arrive((t - at - .12) / .36) : rise;
-      const { offset, width, size } = labelAt(i);
-      return <g key={i} transform={`translate(${x} ${y + 39 * (1 - rise)}) scale(${.94 + .06 * rise})`} opacity={p}>
-        {caption(label, offset, width, size)}
+      return <g key={i} transform={`translate(${spec.x} ${spec.y + 39 * (1 - rise)}) scale(${.94 + .06 * rise})`} opacity={p}>
+        {caption(label, spec.labelY, spec.labelWidth, spec.labelSize, spec.labelAnchor, spec.labelDx)}
       </g>;
     })}
   </>;
 
   const icons = nodes.map(({ label, at }, i) => {
-    const [x, y] = points[i];
+    const spec = specs[i];
     const delay = i && variant !== "B" ? .12 : 0;
     const rise = arrive((t - at - delay) / .44);
     const p = variant === "B" && i ? .33 * arrive((t - at + .12) / .2) + .67 * arrive((t - at - .12) / .36) : rise;
     const f = focus[i];
     return <IconStage key={i} name={th1Sprite(label, board.kind, runTitle)} frame={th1SpriteFrame(t - at - delay)}
-      x={x} y={y + 39 * (1 - rise)} scale={.94 + .06 * rise} opacity={p} light={light}
-      focus={f.w} pulseSince={f.since} pulseOn={f.current} t={t} size={iconSizeAt(i)} radius={radiusAt(i)} floatPhase={i * 1.6}/>;
+      x={spec.x} y={spec.y + 39 * (1 - rise)} scale={.94 + .06 * rise} opacity={p} light={light}
+      focus={f.w} pulseSince={f.since} pulseOn={f.current} t={t} size={spec.iconSize} radius={spec.radius} floatPhase={i * 1.6}/>;
   });
 
   return { vector, icons };
@@ -425,7 +400,7 @@ function flow(board: Board, runTitle: string, t: number, variant: string, light:
 
 // Quantities come only from the plan. One object per bag means that the
 // audience can verify the shortfall before its label even appears.
-function orderGrid(nodes: Node[], t: number, light: boolean): Scene | null {
+function orderGrid(nodes: TH1Node[], t: number, light: boolean): Scene | null {
   if (!/^\d+ ordered$/i.test(nodes[0].label) || nodes.length > 3) return null;
   const [, delivered, missing] = nodes;
   if (delivered && !/^\d+ delivered$/i.test(delivered.label)) return null;
@@ -438,7 +413,6 @@ function orderGrid(nodes: Node[], t: number, light: boolean): Scene | null {
   const rows = Math.ceil(total / columns);
   const pitch = Math.min(258, 696 / rows);
   const vector = <>
-    <ellipse cx="540" cy="636" rx="470" ry="330" fill="url(#th1-warm)"/>
     {range(total).map(i => {
       const p = arrive((t - nodes[0].at - i * .052) / .43);
       const ok = delivered && i < done ? arrive((t - delivered.at - i * .061) / .31) : 0;
@@ -495,7 +469,7 @@ function orderGrid(nodes: Node[], t: number, light: boolean): Scene | null {
   return { vector, icons };
 }
 
-function art(board: Board, runTitle: string, t: number, light: boolean, variant: string): Scene | null {
+function art(board: TH1BoardGroup, runTitle: string, t: number, light: boolean, variant: string, layout: TH1FlowLayout): Scene | null {
   const { kind, nodes, start } = board;
   const latest = nodes.filter(n => n.at <= t).at(-1);
   if (!latest) return null;
@@ -509,7 +483,7 @@ function art(board: Board, runTitle: string, t: number, light: boolean, variant:
     return crowd(nodes[Math.max(0, current)] ?? latest, start, t, light);
   }
   if (["pipeline", "roadmap", "calendar", "radial"].includes(kind) && nodes.length <= (kind === "radial" ? 5 : 3)) {
-    return flow(board, runTitle, t, variant, light);
+    return flow(board, runTitle, t, variant, light, layout);
   }
   const focus = focusWeights(nodes, board.cues, t);
   const idx = Math.max(0, focus.findIndex(f => f.current));
@@ -517,18 +491,24 @@ function art(board: Board, runTitle: string, t: number, light: boolean, variant:
   return chapterRows(nodes, offset, t, light, kind, board.cues, runTitle);
 }
 
-export function TH1Board({ run, t, variant = "A" }: { run: TH1Run; t: number; variant?: string }) {
+export function TH1Board({ run, t, variant = "A", layouts }: {
+  run: TH1Run; t: number; variant?: string; layouts?: TH1FlowLayout[];
+}) {
   const light = run.layout === "light";
+  const sceneLayouts = layouts ?? th1FlowLayouts([run])[0];
+  const intro = ease((t - run.t0) / .26);
   return <div style={{ position: "absolute", inset: 0, color: light ? "#141519" : "#fafaf8", pointerEvents: "none" }}>
     <svg width="0" height="0" aria-hidden focusable="false" style={{ position: "absolute", width: 0, height: 0 }}>
       <defs>{defs(light)}</defs>
     </svg>
-    <BoardBackdrop light={light}/>
-    <BoardMotif light={light} t={t}/>
-    {boards(run).map((b, i) => {
+    <div style={{ position: "absolute", inset: 0, opacity: intro }}>
+      <BoardBackdrop light={light}/>
+      <BoardMotif light={light} t={t}/>
+    </div>
+    {th1Boards(run).map((b, i) => {
       if (t < b.start || t >= b.end + .16) return null;
       const exit = ease((t - b.end) / .16);
-      const scene = art(b, run.title, t, light, variant);
+      const scene = art(b, run.title, t, light, variant, sceneLayouts[i] ?? "single");
       if (!scene) return null;
       return <div key={i} style={{ position: "absolute", inset: 0, opacity: 1 - exit, transform: `translateY(${-24 * exit}px)` }}>
         <svg viewBox="0 0 1080 1920" width="1080" height="1920" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>

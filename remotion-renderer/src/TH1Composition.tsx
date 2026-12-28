@@ -1,7 +1,7 @@
 import React, {useMemo} from "react";
 import {AbsoluteFill, Img, OffthreadVideo, Sequence, Video, useCurrentFrame, useRemotionEnvironment, useVideoConfig} from "remotion";
 import {TH1Board} from "./TH1Board";
-import {easeOut, th1Captions, th1Shot, titleLines} from "./th1-math";
+import {easeOut, th1Captions, th1FlowLayouts, th1Shot, th1Transition, titleLines} from "./th1-math";
 import type {TH1Plan, TH1Layout} from "./th1-math";
 import type {RelatiVEditProps} from "./types";
 import {activeSegment, cropForTrack, effectiveLayersForDocument} from "./edit-math";
@@ -48,7 +48,7 @@ function Line({text, size, limit = 910, style}: {
   return <div ref={fit} style={{width: "max-content", margin: "0 auto", fontSize: size, lineHeight: 1.08, letterSpacing: "-0.048em", whiteSpace: "nowrap", ...style}}>{text}</div>;
 }
 
-function Headline({title, age, layout}: {title: string; age: number; layout: TH1Layout}) {
+function Headline({title, age, layout, opacity = 1}: {title: string; age: number; layout: TH1Layout; opacity?: number}) {
   const split = layout === "split";
   const [setup, payoff] = titleLines(split ? title.toUpperCase() : title);
   const intro = easeOut(age / (split ? 0.54 : 0.32));
@@ -56,7 +56,7 @@ function Headline({title, age, layout}: {title: string; age: number; layout: TH1
   return <div style={{
     position: "absolute", inset: split ? "635px 0 960px" : "70px 0 1600px",
     overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: split ? "flex-end" : "center",
-    paddingBottom: split ? 32 : 0,
+    paddingBottom: split ? 32 : 0, opacity,
     background: split ? "linear-gradient(transparent,#000b)" : undefined,
     textShadow: split ? shadow : undefined,
   }}>
@@ -80,10 +80,12 @@ export function TH1Composition({plan, sourceSrc, posterSrc, brollUrls, muted, do
   const MediaVideo = useRemotionEnvironment().isRendering ? OffthreadVideo : Video;
   useMotionFonts(fonts, true);
   const captions = useMemo(() => th1Captions(plan), [plan]);
+  const sceneLayouts = useMemo(() => th1FlowLayouts(plan.runs), [plan]);
   const visible = effectiveLayersForDocument(doc, layers);
   const shot = th1Shot(plan, frame, fps, brollUrls);
   const t = frame / fps;
   const run = shot?.run;
+  const runIndex = run ? plan.runs.indexOf(run) : -1;
   const layout = visible.layout && shot ? shot.layout : "face";
   const board = layout === "dark" || layout === "light";
   const light = layout === "light";
@@ -104,10 +106,30 @@ export function TH1Composition({plan, sourceSrc, posterSrc, brollUrls, muted, do
     caption.text.toLowerCase().includes(title.toLowerCase());
   const media = shot?.src && visible.layout && layout !== "face";
   const artStyle: React.CSSProperties = {...fill, objectFit: "contain"};
+  // Smoothly move the presenter between the bottom board window and full-frame
+  // face on the last 0.45 s before a layout change (matches the matte prepass).
+  const transition = th1Transition(plan.runs, run, frame, fps);
+  const faceP = transition.active ? transition.face : layout === "face" ? 1 : 0;
+  const boardOpacity = board ? (transition.active ? transition.graphicOpacity : 1) : 0;
+  const boardLight = layout === "light" || (transition.active && transition.boardLight);
+  const containerBg = boardLight ? "#ECEBE8" : "#080809";
+  const box: React.CSSProperties = !matted && (layout === "face" || board)
+    ? { left: 40 * (1 - faceP), right: 40 * (1 - faceP), top: 1380 * (1 - faceP), bottom: 0,
+        borderRadius: `${32 * (1 - faceP)}px ${32 * (1 - faceP)}px 0 0` }
+    : hostBox(layout, matted);
+  const captionTop = transition.active ? 1270 + 150 * faceP
+    : board ? 1270 : layout === "split" ? 1012 : layout === "face" ? 1420 : 1300;
+  const faceCaptionSize = emphasis ? 92 : 76;
+  const captionSize = layout === "split" ? 48 : layout === "bubble" || layout === "insert" ? 55
+    : Math.round(55 + (faceCaptionSize - 55) * faceP);
+  const pillAlpha = boardLight ? Math.max(0, 1 - faceP) : 0;
+  const captionShadow = board || layout === "face"
+    ? `0 3px 5px rgba(0,0,0,${.75 * faceP}), 0 5px 24px rgba(0,0,0,${.65 * faceP})`
+    : shadow;
   return <AbsoluteFill style={{backgroundColor: "#080809"}}>
     <div style={{position: "absolute", width: 1080, height: 1920, overflow: "hidden", transformOrigin: "top left",
       transform: `scale(${width/1080},${height/1920})`, fontFamily: "Inter, sans-serif", fontWeight: 800,
-      color: light ? "#111114" : "#FAFAF8", background: light ? "#ECEBE8" : "#080809"}}>
+      color: light ? "#111114" : "#FAFAF8", background: containerBg}}>
       {media && shot.src && <Sequence from={shot.from} layout="none">
         <div style={{position:"absolute", overflow:"hidden", ...shotBox(layout), zIndex: board ? 1 : undefined}}>
           {/\.image$|\.(png|jpe?g|webp|avif)(?:$|[?#])/i.test(shot.asset ?? "") || /\.(png|jpe?g|webp|avif)(?:$|[?#])/i.test(shot.src)
@@ -115,20 +137,24 @@ export function TH1Composition({plan, sourceSrc, posterSrc, brollUrls, muted, do
             : <MediaVideo src={shot.src} style={artStyle} muted/>}
         </div>
       </Sequence>}
-      <div style={{position: "absolute", overflow: "hidden", ...hostBox(layout, matted)}}>
+      <div style={{position: "absolute", overflow: "hidden", ...box}}>
         {sourceSrc ? <MediaVideo src={sourceSrc} muted={Boolean(muted)} style={hostStyle}/>
           : posterSrc ? <Img src={posterSrc} style={hostStyle}/> : null}
       </div>
-      {board && run && !media && <TH1Board run={run} t={t} variant={plan.variant}/>}
+      {board && run && !media && <div style={{position: "absolute", inset: 0, opacity: boardOpacity,
+        transform: `translateY(${-28 * (1 - boardOpacity)}px)`}}>
+        <TH1Board run={run} t={t} variant={plan.variant} layouts={sceneLayouts[runIndex]}/>
+      </div>}
       {run && title && (board || layout === "split") &&
-        <Headline title={title} age={t-run.t0} layout={layout}/>}
+        <Headline title={title} age={t-run.t0} layout={layout} opacity={board ? boardOpacity : 1}/>}
       {caption && <div style={{position: "absolute", left: 0, width: "100%",
-        top: board ? 1270 : layout === "split" ? 1012 : layout === "face" ? 1420 : 1300,
+        top: captionTop,
         transform: `translateY(calc(-50% + ${(1-easeOut((t-caption.start)/.12))*9}px))`,
-        textShadow: board ? undefined : shadow, color: "#fff"}}>
+        textShadow: captionShadow, color: "#fff"}}>
         <Line text={emphasis ? caption.text.toUpperCase() : caption.text}
-          size={layout === "face" ? emphasis ? 92 : 76 : layout === "split" ? 48 : 55}
-          style={light ? {background: "#181819e8", padding: "7px 15px 9px", borderRadius: 10} : undefined}/>
+          size={captionSize}
+          style={pillAlpha > .002 ? {background: `rgba(24,24,25,${(.91 * pillAlpha).toFixed(3)})`,
+            padding: "7px 15px 9px", borderRadius: 10} : undefined}/>
       </div>}
     </div>
   </AbsoluteFill>;

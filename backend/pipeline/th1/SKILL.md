@@ -5,7 +5,7 @@ description: Plan RelatiV Edits educational talking-head explainers, including B
 
 # TH1 · RelatiV Edits Final Educational Talking Head
 
-Canonical educational style, revision 1.3. Use this one style for teaching through a visible presenter. Read references/broll.md before deciding which visuals to source. Prefer the actual demonstration for evidence and original procedural graphics for mechanisms. A verified shot can replace several decorative beats. Prefer the presenter alongside demonstrations. Allow a brief evidence-only insert when the action needs the whole canvas.
+Canonical educational style, revision 1.4. Use this one style for teaching through a visible presenter. Read references/broll.md before deciding which visuals to source. Prefer the actual demonstration for evidence and original procedural graphics for mechanisms. A verified shot can replace several decorative beats. Prefer the presenter alongside demonstrations. Allow a brief evidence-only insert when the action needs the whole canvas.
 
 First read references/eight-shorts.md for direct examples. For demonstrable products, workflows and physical subjects use references/footage.md. For abstract concepts use the board in references/direction.md. Both routes share captions, grounded claims and the same TH1 identity.
 

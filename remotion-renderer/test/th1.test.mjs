@@ -7,7 +7,7 @@ const bundle = await build({
   entryPoints: [fileURLToPath(new URL("../src/th1-math.ts", import.meta.url))],
   bundle: true, write: false, format: "esm", platform: "node",
 });
-const {th1Shot, th1Captions, titleLines, easeOut, th1Sprite, th1SpriteFrame} = await import(
+const {th1Shot, th1Captions, titleLines, easeOut, th1Sprite, th1SpriteFrame, th1FlowLayouts, th1Transition} = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
 
@@ -85,4 +85,78 @@ test("TH1 picks grounded 3D icons and a deterministic rotation frame", () => {
     assert.ok(frame >= previous && frame <= 19);
     previous = frame;
   }
+});
+
+const beat = (t, kind, action, labels) => ({t, kind, action, key: String(t), labels, asset: null});
+
+test("TH1 keeps linear flows on straight lines and never repeats a layout type in one video", () => {
+  const runs = [
+    {layout: "light", t0: 0, t1: 5, title: "How small shops keep track", beats: [
+      beat(0, "pipeline", "reveal", ["Paper records"]),
+      beat(1, "pipeline", "add", ["Phone calls"]),
+      beat(2, "pipeline", "add", ["Memory"]),
+    ]},
+    {layout: "dark", t0: 5, t1: 10, title: "A voice-first delivery ledger", beats: [
+      beat(5, "pipeline", "reveal", ["YETA"]),
+      beat(6, "pipeline", "add", ["Privacy"]),
+      beat(7, "pipeline", "add", ["Voice input"]),
+    ]},
+    {layout: "light", t0: 10, t1: 15, title: "One simple rule", beats: [
+      beat(10, "pipeline", "reveal", ["Money"]),
+    ]},
+    {layout: "dark", t0: 15, t1: 20, title: "Four ways a message travels", beats: [
+      beat(15, "radial", "reveal", ["You"]),
+      beat(16, "radial", "add", ["Chat"]),
+      beat(17, "radial", "add", ["Phone"]),
+      beat(18, "radial", "add", ["Email"]),
+      beat(19, "radial", "add", ["Paper"]),
+    ]},
+  ];
+  const layouts = th1FlowLayouts(runs);
+  assert.deepEqual(layouts.map(run => run[0]), [layouts[0][0], layouts[1][0], "single", "radial"]);
+  const straight = ["row", "column", "ascend", "descend"];
+  assert.ok(straight.includes(layouts[0][0]));
+  assert.ok(straight.includes(layouts[1][0]));
+  assert.notEqual(layouts[0][0], layouts[1][0]);
+  assert.deepEqual(th1FlowLayouts(runs), layouts);
+});
+
+test("TH1 moves the presenter before a face/board cut and finishes in the next layout", () => {
+  const face = {layout: "face", t0: 0, t1: 2, title: "", beats: [beat(0, "speaker", "reveal", [])]};
+  const light = {layout: "light", t0: 2, t1: 4, title: "Keep track", beats: [beat(2, "pipeline", "reveal", ["Paper"]), beat(3, "pipeline", "add", ["Phone"])]};
+  const face2 = {layout: "face", t0: 4, t1: 6, title: "", beats: [beat(4, "speaker", "reveal", [])]};
+  const runs = [face, light, face2];
+  const first = th1Transition(runs, face, 45, 30);
+  assert.equal(first.active, false);
+  assert.equal(first.face, 1);
+  const entering = th1Transition(runs, face, 46, 30);
+  assert.equal(entering.active, true);
+  assert.ok(entering.face > .99);
+  assert.equal(entering.boardLight, true);
+  const late = th1Transition(runs, face, 55, 30);
+  assert.ok(late.face < entering.face && late.face > 0);
+  const lastFace = th1Transition(runs, face, 59, 30);
+  assert.equal(lastFace.face, 0);
+  assert.equal(lastFace.boardLight, true);
+  assert.equal(lastFace.graphicOpacity, 0);
+  const boardRun = th1Transition(runs, light, 60, 30);
+  assert.equal(boardRun.active, false);
+  assert.equal(boardRun.face, 0);
+  assert.equal(boardRun.graphicOpacity, 1);
+  assert.equal(boardRun.boardLight, true);
+  let previous = 0;
+  for (let frame = 106; frame < 120; frame++) {
+    const state = th1Transition(runs, light, frame, 30);
+    assert.equal(state.active, true);
+    assert.ok(state.face >= previous);
+    previous = state.face;
+  }
+  const midLeave = th1Transition(runs, light, 112, 30);
+  assert.ok(midLeave.graphicOpacity < 1 - midLeave.face);
+  const beforeFace = th1Transition(runs, light, 119, 30);
+  assert.equal(beforeFace.face, 1);
+  assert.equal(beforeFace.graphicOpacity, 0);
+  const faceAgain = th1Transition(runs, face2, 120, 30);
+  assert.equal(faceAgain.active, false);
+  assert.equal(faceAgain.face, 1);
 });
