@@ -1,4 +1,9 @@
 export const shotKinds = [
+  "clock",
+  "chip",
+  "satellite",
+  "helix",
+  "turbine",
   "rail",
   "city",
   "waterway",

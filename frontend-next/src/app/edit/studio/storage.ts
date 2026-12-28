@@ -8,6 +8,7 @@ export type Draft = {
   messages: string[];
   brief: string;
   skill?: string;
+  mix?: import("./sound").Mix;
   narration?: {
     provider: string;
     story: string;

@@ -520,3 +520,6 @@ server-gated. Configure OPENROUTER_TTS_API_KEY only as a production server secre
 Use Node 26 for authenticated realtime WebSockets. Keep the free-only provider
 order and account privacy settings. Three.js loads on demand for physical shots.
 WAV drafts use the browser for preview, critique and MP4 export. See docs/EDIT_API.md.
+Narrated Studio projects keep the original mono PCM16 44.1 kHz WAV. Mix music
+and scene effects locally for both playback and export. Keep custom Three.js
+assets in sync with Studio's shot types and both director prompts.

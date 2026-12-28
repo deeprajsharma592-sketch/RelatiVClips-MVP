@@ -649,3 +649,34 @@
   display: grid;
   gap: 3px;
 }
+.mix {
+  border: var(--edge);
+  border-radius: 9px;
+  padding: 8px 12px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.mix legend {
+  color: var(--mint);
+  padding: 0 5px;
+}
+.mix label {
+  display: grid;
+  grid-template-columns: 52px 1fr 40px;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+}
+.mix input {
+  accent-color: var(--mint);
+  width: 100%;
+  min-width: 0;
+}
+.mix output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mix button {
+  color: var(--dim);
+  margin-left: auto;
+}

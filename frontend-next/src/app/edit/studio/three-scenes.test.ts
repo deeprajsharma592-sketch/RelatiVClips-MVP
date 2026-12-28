@@ -84,6 +84,11 @@ const allKinds = [
   "network",
   "corridor",
   "assembly",
+  "clock",
+  "satellite",
+  "helix",
+  "chip",
+  "turbine",
 ] as const;
 const allMoves = ["orbit", "track", "macro", "push", "wide"] as const;
 

@@ -1,3 +1,4 @@
+import { matchingAsset } from "./assets";
 import { directShots } from "../playground/shots";
 import type { Shot } from "./cut";
 import type { Effect } from "./motion";
@@ -87,7 +88,7 @@ export function scriptCuts(
         "map_explainer",
         end - start,
       );
-      const kind = kinds[0]?.kind;
+      const kind = matchingAsset(line.text) ?? kinds[0]?.kind;
       const choices: Effect[] = [
         ...(kind && kind !== "base" ? [kind] : []),
         ...candidates,

@@ -34,6 +34,7 @@ import { cameraMoves, type CameraMove } from "./direction";
 import { effects, type Effect } from "./motion";
 import { scriptCuts } from "./faceless";
 import { closeStage, loadStage, physical } from "./stage";
+import { mixNarration, type Mix } from "./sound";
 import FilmMaker from "./FilmMaker";
 import { Feedback } from "./Feedback";
 import { TastePanel } from "./TastePanel";
@@ -333,6 +334,38 @@ function Editor({
   const [preview, toggle] = useState(false);
   const base = history[version],
     shots = proposal && preview ? proposal : base;
+  const [mixed, setMixed] = useState<{
+    source: Shot[];
+    mix: Mix;
+    audio: File;
+  } | null>(null);
+  const mix = draft.narration ? draft.mix : undefined;
+  const audioFile =
+    mix && (mix.music || mix.effects)
+      ? mixed?.source === shots && mixed.mix === mix
+        ? mixed.audio
+        : null
+      : file;
+  useEffect(() => {
+    if (!mix || (!mix.music && !mix.effects)) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void mixNarration(file, shots, mix, ctrl.signal)
+        .then((audio) => {
+          if (!ctrl.signal.aborted) setMixed({ source: shots, mix, audio });
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) {
+            setMixed({ source: shots, mix, audio: file });
+            fail("Sound mix unavailable. Using voice only.");
+          }
+        });
+    }, 100);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [file, mix, shots]);
   const [time, setTime] = useState(0),
     [playing, play] = useState(false);
   const [prompt, ask] = useState(autoSend ? draft.brief.trim() : ""),
@@ -416,7 +449,7 @@ function Editor({
       if (physical.includes(shot.effect ?? "")) await loadStage();
       if (ctrl.signal.aborted) return;
       const { frames, quality } = await inspectQuality(
-        file,
+        audioFile ?? file,
         [shot],
         ctrl.signal,
       );
@@ -430,8 +463,9 @@ function Editor({
   const locked =
     thinking || !!proposal || progress !== null || (autoSend && !ready);
   useEffect(() => {
+    if (!audioFile) return;
     const v = player.current!,
-      url = URL.createObjectURL(file),
+      url = URL.createObjectURL(audioFile),
       isAudioFile = file.type.startsWith("audio/");
     v.onerror = () =>
       fail(
@@ -465,7 +499,6 @@ function Editor({
     };
     sample.src = url;
     return () => {
-      controller.current?.abort();
       v.pause();
       v.removeAttribute("src");
       sample.onloadedmetadata = null;
@@ -473,7 +506,8 @@ function Editor({
       sample.removeAttribute("src");
       URL.revokeObjectURL(url);
     };
-  }, [file]);
+  }, [file, audioFile]);
+  useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
     if (!(audioOnly || file.type.startsWith("audio/")) || !(mediaDuration > 0))
       return;
@@ -540,7 +574,7 @@ function Editor({
       v.onloadeddata = null;
       v.onseeked = null;
     };
-  }, [shot, source, playing, stageReady]);
+  }, [shot, source, playing, stageReady, audioFile]);
   const startAt = useRef(0);
   function seek(t: number) {
     play(false);
@@ -862,6 +896,7 @@ function Editor({
     }
   }
   async function download() {
+    if (!audioFile) return;
     play(false);
     report(0);
     fail("");
@@ -871,7 +906,7 @@ function Editor({
         await loadStage();
       if (ctrl.signal.aborted) return;
       const { encode } = await import("./encode");
-      const blob = await encode(file, base, report, ctrl.signal);
+      const blob = await encode(audioFile, base, report, ctrl.signal);
       if (ctrl.signal.aborted) return;
       try {
         const { quality } = await inspectQuality(blob, base, ctrl.signal, true);
@@ -936,7 +971,7 @@ function Editor({
           {progress === null ? (
             <button
               className={css.primary}
-              disabled={locked}
+              disabled={locked || !audioFile}
               onClick={download}
             >
               <Download />
@@ -954,10 +989,15 @@ function Editor({
           {preview && <b>Previewing Riv’s suggestion</b>}
         </div>
         <div className={css.row}>
-          <button onClick={playback} aria-label={playing ? "Pause" : "Play"}>
+          <button
+            disabled={!audioFile || progress !== null}
+            onClick={playback}
+            aria-label={playing ? "Pause" : "Play"}
+          >
             {playing ? <Pause /> : <Play />}
           </button>
           <time>
+            {!audioFile ? "Mixing… " : null}
             {clock(time)} / {clock(total)}
           </time>
           <input
@@ -1177,6 +1217,43 @@ function Editor({
             reviewSkill={draft.skill ?? ""}
             setReviewSkill={(skill) => save({ ...draft, skill })}
           />
+          {draft.narration && (
+            <fieldset className={css.mix} disabled={locked}>
+              <legend>Sound design</legend>
+              {(["music", "effects"] as const).map((k) => (
+                <label key={k}>
+                  {k === "music" ? "Music" : "Effects"}
+                  <input
+                    type="range"
+                    aria-label={k === "music" ? "Music level" : "Effects level"}
+                    min={0}
+                    max={100}
+                    value={mix?.[k] ?? 0}
+                    onChange={(e) => {
+                      play(false);
+                      save({
+                        ...draft,
+                        mix: {
+                          music: mix?.music ?? 0,
+                          effects: mix?.effects ?? 0,
+                          [k]: Number(e.target.value),
+                        },
+                      });
+                    }}
+                  />
+                  <output>{mix?.[k] ?? 0}%</output>
+                </label>
+              ))}
+              <button
+                onClick={() => {
+                  play(false);
+                  save({ ...draft, mix: { music: 0, effects: 0 } });
+                }}
+              >
+                Voice only
+              </button>
+            </fieldset>
+          )}
           {draft.narration && (
             <section
               className={css.directorCard}

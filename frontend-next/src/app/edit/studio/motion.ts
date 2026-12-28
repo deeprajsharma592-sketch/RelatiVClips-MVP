@@ -1,3 +1,4 @@
+import { customAssets } from "./assets";
 import {
   illustrate,
   illustrations,
@@ -10,6 +11,7 @@ import river from "./river.json";
 import atlas from "./atlas.json";
 import type { Shot } from "./cut";
 export const effects = {
+  ...customAssets,
   none: "Original",
   push: "Slow push",
   kinetic: "Kinetic title",
@@ -232,6 +234,11 @@ export function footage(
   if (stage(c, s, t)) {
     c.restore();
     return false;
+  }
+  if (s.effect && Object.hasOwn(customAssets, s.effect)) {
+    editorial(c, s.title, t);
+    c.restore();
+    return true;
   }
   if (s.effect === "assembly") {
     illustrate(c, "mechanism", w, h, t, s.title);

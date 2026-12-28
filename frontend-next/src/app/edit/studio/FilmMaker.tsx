@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Clapperboard, Sparkles } from "lucide-react";
+import { defaultMix } from "./sound";
 import { critique } from "./critic";
 import {
   cameraMoves,
@@ -228,6 +229,7 @@ export default function FilmMaker({
         projectType: type,
         history: [review.shots],
         messages: [],
+        mix: defaultMix,
         narration: {
           story: plan.story,
           look: plan.look,

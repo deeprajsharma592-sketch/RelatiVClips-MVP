@@ -554,7 +554,18 @@ includes X-Riv-Voice and optional X-Riv-Timing-Ms word starts. Partial timings
 fall back to weighted estimates. A provider outage leaves the shot list available.
 
 Studio stores the WAV and editable shot list in the current account's IndexedDB.
-Three.js draws seven physical scenes using orbit, track, macro, push or wide.
+Three.js draws twelve physical scenes using orbit, track, macro, push or wide.
+Station clock, satellite, processor, wind farm and DNA shots use procedural meshes.
+The director can bring back a motif for the payoff. Local script cuts also match
+these subjects and honor blocked effects.
+
+New narrated drafts start with music at 45% and effects at 55%. Older drafts
+remain voice-only until adjusted. The Sound design controls persist with the
+draft. Studio synthesizes a score and effects in the browser from the edited
+sequence, ducks them under speech and keeps one cue across caption splits.
+Preview and export share a mix made from the original 44.1 kHz mono PCM16 WAV.
+Voice only bypasses synthesis. If mixing fails Studio reports the fallback
+and plays the original narration.
 Map and type treatments use canvas. WebGL failure can use flat illustrations.
 The initial Critic samples frames, tries alternate views for repeated framing,
 and flags exposure, caption pace or low variation. Its report describes the

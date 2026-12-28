@@ -1,3 +1,4 @@
+import { customAssets } from "./assets";
 import type { Shot } from "./cut";
 import type { CameraMove, DirectedBeat, Direction } from "./direction";
 
@@ -15,6 +16,7 @@ export function closeStage() {
 }
 
 export const physical = [
+  ...Object.keys(customAssets),
   "rail",
   "city",
   "waterway",

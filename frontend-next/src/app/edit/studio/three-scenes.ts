@@ -1,3 +1,4 @@
+import { customAssets } from "./assets";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
@@ -10,6 +11,7 @@ const ink = 0x0e1b31,
   red = 0xeb502f,
   ivory = 0xffeed7;
 const kinds = new Set([
+  ...Object.keys(customAssets),
   "rail",
   "city",
   "waterway",
@@ -1061,10 +1063,308 @@ function corridor(scene: T.Scene, animate: Animate[]) {
     }
 }
 
+function custom(scene: T.Scene, kind: string, animate: Animate[]) {
+  const group = new T.Group();
+  scene.add(group);
+  const gold = 0xf2b454,
+    steel = 0x92baca;
+  const ring = (r: number, thick: number, z: number, color: number) =>
+    solid(group, new T.TorusGeometry(r, thick, 12, 88), color, [0, 0, z]);
+  const box = (
+    parent: T.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    color: number,
+  ) => solid(parent, new T.BoxGeometry(w, h, d), color, [x, y, z]);
+  if (kind === "clock") {
+    group.rotation.x = -0.15;
+    const dial = solid(
+      group,
+      new T.CylinderGeometry(1.85, 1.85, 0.38, 96),
+      ivory,
+      [0, 0, 0],
+    );
+    dial.rotation.x = Math.PI / 2;
+    ring(1.86, 0.13, 0.13, ink);
+    ring(1.76, 0.027, 0.21, gold);
+    for (let i = 0; i < 60; i++) {
+      const a = (i * tau) / 60,
+        major = i % 5 === 0,
+        r = major ? 1.48 : 1.57;
+      box(
+        group,
+        r * Math.sin(a),
+        r * Math.cos(a),
+        0.205,
+        major ? 0.09 : 0.025,
+        major ? 0.31 : 0.12,
+        0.03,
+        ink,
+      ).rotation.z = -a;
+    }
+    function hand(length: number, width: number, z: number, color: number) {
+      const pivot = new T.Group();
+      group.add(pivot);
+      box(pivot, 0, length * 0.4, z, width, length * 1.2, 0.04, color);
+      return pivot;
+    }
+    const h = hand(1, 0.14, 0.26, ink),
+      m = hand(1.44, 0.09, 0.32, ink),
+      s = hand(1.55, 0.043, 0.38, red);
+    solid(group, new T.SphereGeometry(0.106, 24, 12), red, [0, 0, 0.4]);
+    animate.push((t) => {
+      const seconds = 49 + 10 * t;
+      const tick = Math.floor(seconds) + Math.min(1, (seconds % 1) * 7);
+      s.rotation.z = (-tick * tau) / 60;
+      m.rotation.z = (-(9 + seconds / 60) * tau) / 60;
+      h.rotation.z = (-(10 + 10 / 60) * tau) / 12;
+    });
+  } else if (kind === "satellite") {
+    group.rotation.z = 0.34;
+    solid(
+      group,
+      new RoundedBoxGeometry(1, 1.3, 0.83, 3, 0.12),
+      gold,
+      [0, 0, 0],
+    );
+    for (const side of [-1, 1]) {
+      box(group, side * 1.48, 0, 0, 2.2, 0.09, 0.09, steel);
+      box(group, side * 1.85, 0, 0, 2.15, 1.17, 0.09, steel);
+      for (let j = 0; j < 8; j++)
+        for (let k = 0; k < 4; k++)
+          box(
+            group,
+            side * (0.925 + j * 0.265),
+            (k - 1.5) * 0.28,
+            0.056,
+            0.246,
+            0.259,
+            0.03,
+            (j + k) % 3 ? 0x23449a : 0x2958be,
+          );
+    }
+    const dish = new T.Group();
+    group.add(dish);
+    dish.position.set(0, 0.77, 0.28);
+    dish.rotation.x = 1;
+    const profile = Array.from(
+      { length: 18 },
+      (_, i) => new T.Vector2(i * 0.047, 0.00115 * i * i),
+    );
+    const bowl = solid(
+      dish,
+      new T.LatheGeometry(profile, 56),
+      ivory,
+      [0, 0, 0],
+    );
+    bowl.material.side = T.DoubleSide;
+    for (let i = 0; i < 3; i++) {
+      const a = (i * tau) / 3;
+      pipe(
+        dish,
+        [
+          new T.Vector3(0.77 * Math.cos(a), 0.31, 0.77 * Math.sin(a)),
+          new T.Vector3(0, 0.73, 0),
+        ],
+        0.017,
+        steel,
+      );
+    }
+    solid(dish, new T.SphereGeometry(0.087), red, [0, 0.73, 0]);
+    const earth = solid(
+      scene,
+      new T.SphereGeometry(13, 96, 64),
+      0x0d234b,
+      [0, -16, -6],
+    );
+    solid(
+      scene,
+      new T.SphereGeometry(13.04, 96, 64),
+      0x57defc,
+      [0, -16, -6],
+      true,
+    );
+    earth.position.z += 0.43;
+    const stars = blocks(scene);
+    for (let i = 1; i <= 520; i++)
+      stars.box(
+        i % 5 ? ivory : mint,
+        Math.sin(i * 192.31) * 24,
+        Math.cos(i * 27.38) * 19,
+        -12 - (i % 9),
+        0.024,
+        0.024,
+        0.024,
+        true,
+      );
+    stars.flush();
+    animate.push((t) => {
+      group.rotation.y = -0.53 + 0.92 * t;
+      group.position.y = -0.31 + 0.62 * t;
+      dish.rotation.y = 0.32 * t;
+    });
+  } else if (kind === "chip") {
+    group.rotation.x = 0.82;
+    box(group, 0, 0, 0, 8, 0.19, 8, 0x10253a);
+    const pins = blocks(group);
+
+    for (let i = 0; i < 4; i++) {
+      const side = new T.Group();
+      group.add(side);
+      side.rotation.y = (i * Math.PI) / 2;
+      for (let j = -7; j <= 7; j++) {
+        const x = j * 0.15;
+        box(side, x, 0.13, 1.3, 0.074, 0.13, 0.51, gold);
+        const path = pipe(
+          side,
+          [
+            new T.Vector3(x, 0.105, 1.5),
+            new T.Vector3(x, 0.105, 1.8),
+            new T.Vector3(x * 1.94, 0.105, 2.65),
+            new T.Vector3(x * 1.94, 0.105, 4),
+          ],
+          0.013,
+          j % 3 ? teal : gold,
+        );
+        if (j % 3 === 0) {
+          const pulse = solid(
+            side,
+            new T.SphereGeometry(0.046, 8, 6),
+            mint,
+            [0, 0, 0],
+            true,
+          );
+          animate.push((t) =>
+            pulse.position.copy(
+              path.getPoint((2 * t + (j + 7) * 0.13 + i * 0.24) % 1),
+            ),
+          );
+        }
+      }
+    }
+    box(group, 0, 0.28, 0, 2.46, 0.31, 2.46, ink);
+    box(group, 0, 0.45, 0, 2.24, 0.06, 2.24, steel);
+    for (let i = -4; i <= 4; i++)
+      for (let j = -4; j <= 4; j++)
+        pins.box(
+          (i + j) % 4 ? 0x19617e : gold,
+          i * 0.217,
+          0.51,
+          j * 0.217,
+          0.201,
+          0.06,
+          0.201,
+        );
+    pins.flush();
+    box(group, 0, 0.57, 0, 0.95, 0.1, 0.95, ink);
+    box(group, 0, 0.63, 0, 0.71, 0.03, 0.71, mint);
+    animate.push((t) => {
+      group.rotation.y = 0.45 + t * 0.66;
+    });
+  } else if (kind === "turbine") {
+    scene.fog = new T.FogExp2(0x96b9cd, 0.032);
+    scene.background = new T.Color(0x468cbb);
+    const floor = solid(
+      scene,
+      new T.PlaneGeometry(120, 120),
+      0x195746,
+      [0, -2.4, 0],
+    );
+    floor.rotation.x = -Math.PI / 2;
+    for (let i = 0; i < 13; i++) {
+      const tower = new T.Group();
+      scene.add(tower);
+      tower.position.set(
+        i === 0 ? 0 : (i % 2 ? 1 : -1) * (1.9 + (i % 4) * 1.6),
+        -2.4,
+        i === 0 ? 0 : -3 - i * 1.33,
+      );
+      solid(
+        tower,
+        new T.CylinderGeometry(0.063, 0.15, 3.1, 20),
+        ivory,
+        [0, 1.55, 0],
+      );
+      solid(
+        tower,
+        new RoundedBoxGeometry(0.34, 0.37, 0.73, 2, 0.09),
+        ivory,
+        [0, 3.1, 0],
+      );
+      const rotor = new T.Group();
+      tower.add(rotor);
+      rotor.position.set(0, 3.1, 0.4);
+      solid(rotor, new T.SphereGeometry(0.18, 18, 12), red, [0, 0, 0]);
+      for (let b = 0; b < 3; b++) {
+        const blade = new T.Shape();
+        blade.moveTo(-0.045, 0.1);
+        blade.quadraticCurveTo(-0.2, 0.38, 0.04, 1.76);
+        blade.lineTo(0.096, 1.76);
+        blade.lineTo(0.073, 0.1);
+        solid(
+          rotor,
+          new T.ExtrudeGeometry(blade, { depth: 0.038, bevelEnabled: false }),
+          ivory,
+          [0, 0, 0],
+        ).rotation.z = (b * tau) / 3;
+      }
+      animate.push((t) => {
+        rotor.rotation.z = i * 1.32 - t * 2.2;
+      });
+    }
+  } else {
+    group.rotation.z = -0.29;
+    const endpoints = [[], []] as T.Vector3[][];
+    for (let i = 0; i <= 40; i++) {
+      const a = i * 0.39,
+        p = new T.Vector3(Math.cos(a), i * 0.19 - 3.8, Math.sin(a));
+      const q = new T.Vector3(-p.x, p.y, -p.z);
+      endpoints[0].push(p);
+      endpoints[1].push(q);
+      if (i % 2 === 0)
+        for (const [k, v] of [p, q].entries()) {
+          const mid = new T.Vector3(0, v.y, 0);
+          pipe(
+            group,
+            [mid, v],
+            0.066,
+            [red, gold, mint, 0x8195f2][(i / 2 + k) % 4],
+          );
+          solid(group, new T.SphereGeometry(0.145, 16, 12), ivory, [
+            v.x,
+            v.y,
+            v.z,
+          ]);
+        }
+    }
+    endpoints.forEach((pts, i) =>
+      solid(
+        group,
+        new T.TubeGeometry(new T.CatmullRomCurve3(pts), 180, 0.09, 10),
+        i ? teal : gold,
+        [0, 0, 0],
+      ),
+    );
+    animate.push((t) => {
+      group.rotation.y = 2.7 * t;
+      group.position.y = 0.42 - t * 0.84;
+    });
+  }
+}
+
 const framing: Record<
   string,
   { spanW: number; spanH: number; centerY: number; pan: number }
 > = {
+  clock: { spanW: 5, spanH: 5, centerY: 0, pan: 0.2 },
+  satellite: { spanW: 6.8, spanH: 5, centerY: 0, pan: 0.45 },
+  chip: { spanW: 5.7, spanH: 5, centerY: 0.4, pan: 0.4 },
+  turbine: { spanW: 5, spanH: 6, centerY: 0.2, pan: 0.22 },
+  helix: { spanW: 4.45, spanH: 7.9, centerY: 0, pan: 0.34 },
   rail: { spanW: 5.9, spanH: 5.0, centerY: 0, pan: 1.62 },
   city: { spanW: 5.7, spanH: 7.4, centerY: 2.18, pan: 0.22 },
   waterway: { spanW: 6.4, spanH: 5.1, centerY: 0, pan: 1.04 },
@@ -1079,7 +1379,7 @@ function build(kind: string) {
     camera = new T.PerspectiveCamera(42, 1, 0.1, 180);
   const animate: Animate[] = [];
   const urban = ["rail", "city", "waterway"].includes(kind);
-  environment(scene, kind, urban, animate);
+  if (kind !== "turbine") environment(scene, kind, urban, animate);
   scene.fog = new T.FogExp2(
     kind === "rail"
       ? 0x5c455d
@@ -1099,7 +1399,8 @@ function build(kind: string) {
   const rim = new T.DirectionalLight(0x8ef7ff, 2.85);
   rim.position.set(-4, 2.5, -4);
   scene.add(rim);
-  if (urban) skyline(scene, kind, animate);
+  if (Object.hasOwn(customAssets, kind)) custom(scene, kind, animate);
+  else if (urban) skyline(scene, kind, animate);
   else if (kind === "mechanism") gears(scene, animate);
   else if (kind === "network") network(scene, animate);
   else if (kind === "assembly") assembly(scene, animate);
