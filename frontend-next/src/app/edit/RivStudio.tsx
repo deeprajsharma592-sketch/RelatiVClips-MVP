@@ -25,7 +25,7 @@ export default function RivStudio({
           : props.source.file.size > 268435456
             ? "Choose a file under 256 MiB."
             : !props.prompt.trim()
-              ? "Describe the edit to open Studio."
+              ? "Describe the edit."
               : props.prompt.trim().length > 1200
                 ? "Shorten your direction to 1,200 characters."
                 : "";
@@ -38,8 +38,8 @@ export default function RivStudio({
           studio: true,
           ready: !hint,
           hint:
-            hint || "Riv receives your direction. Video stays in this browser.",
-          placeholder: "Describe your first edit, then open it with Riv…",
+            hint || "Your video stays in this browser.",
+          placeholder: "What should Riv change?",
           controls: (
             <div className={css.tools}>
               {onFaceless && (

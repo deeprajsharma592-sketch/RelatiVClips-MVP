@@ -35,6 +35,8 @@ import { effects, type Effect } from "./motion";
 import { scriptCuts } from "./faceless";
 import { closeStage, loadStage, physical } from "./stage";
 import { mixNarration, type Mix } from "./sound";
+import { Working, History, Receipt, estimateTime, type Post } from "./Session";
+import StylePad from "./StylePad";
 import FilmMaker from "./FilmMaker";
 import { Feedback } from "./Feedback";
 import { TastePanel } from "./TastePanel";
@@ -52,6 +54,7 @@ const message = (err: unknown) =>
   err instanceof Error ? err.message : "Unable to complete the edit.";
 export default function Studio({
   owner,
+  posts = [],
   initial,
   brief = "",
   startWithPrompt = false,
@@ -59,6 +62,7 @@ export default function Studio({
   exit,
 }: {
   owner: string;
+  posts?: Post[];
   initial?: File;
   brief?: string;
   startWithPrompt?: boolean;
@@ -69,6 +73,9 @@ export default function Studio({
   const [current, setCurrent] = useState<{ draft: Draft; file: File } | null>(
     null,
   );
+  const [started] = useState(() => Date.now());
+  const [running, run] = useState(!!initial && startWithPrompt);
+  const estimate = estimateTime(projects);
   const [opening, setOpening] = useState(!!initial);
   const [making, setMaking] = useState(startFaceless);
   const [warning, warn] = useState("");
@@ -83,9 +90,18 @@ export default function Studio({
       const url = URL.createObjectURL(file);
       try {
         await new Promise<void>((ok, no) => {
-          video.onloadedmetadata = () => ok();
-          video.onerror = () =>
+          const timeout = setTimeout(
+            () => no(Error("Could not read the recording. Try an H.264 MP4.")),
+            20000,
+          );
+          video.onloadedmetadata = () => {
+            clearTimeout(timeout);
+            ok();
+          };
+          video.onerror = () => {
+            clearTimeout(timeout);
             no(Error("Unsupported video. Try an H.264 MP4."));
+          };
           video.src = url;
         });
       } finally {
@@ -115,6 +131,7 @@ export default function Studio({
       setMaking(false);
       warn("");
     } catch (err) {
+      run(false);
       warn(message(err));
     }
   }
@@ -140,6 +157,7 @@ export default function Studio({
       })
       .catch(() => {
         setOpening(false);
+        run(false);
         warn("Enable browser storage to edit projects.");
       });
     // A recording opens once per mounted workspace.
@@ -177,14 +195,14 @@ export default function Studio({
     ).catch(() => warn("Changes could not be saved. Check device storage."));
   }
   return (
-    <div className={css.shell}>
+    <div className={css.shell} data-working={running}>
       <nav>
         <button onClick={exit}>
           <ArrowLeft /> RelatiV Edit
         </button>
         <span>Studio</span>
       </nav>
-      <aside>
+      <aside inert={running}>
         <button
           disabled={opening}
           className={css.primary}
@@ -232,10 +250,23 @@ export default function Studio({
         ))}
         {warning && <p role="alert">{warning}</p>}
       </aside>
+      {running && (
+        <Working
+          key="working"
+          started={started}
+          estimate={estimate}
+          phase={opening ? "Reading recording" : "Editing your video"}
+          brief={brief}
+          posts={posts}
+          exit={exit}
+        />
+      )}
       {opening ? (
-        <main className={css.empty} role="status">
-          Opening your recording…
-        </main>
+        running ? null : (
+          <main className={css.empty} role="status">
+            Opening your recording…
+          </main>
+        )
       ) : making ? (
         <FilmMaker
           owner={owner}
@@ -245,7 +276,10 @@ export default function Studio({
         />
       ) : current ? (
         <Editor
-          autoSend={startWithPrompt && current.file === initial}
+          autoSend={running && current.file === initial}
+          started={started}
+          finish={() => run(false)}
+          posts={posts}
           owner={owner}
           key={current.draft.id}
           {...current}
@@ -279,6 +313,9 @@ export default function Studio({
   );
 }
 function Editor({
+  started,
+  finish,
+  posts,
   autoSend,
   owner,
   draft,
@@ -286,6 +323,9 @@ function Editor({
   save,
 }: {
   owner: string;
+  started: number;
+  finish: () => void;
+  posts: Post[];
   autoSend: boolean;
   draft: Draft;
   file: File;
@@ -293,6 +333,7 @@ function Editor({
 }) {
   const { history, version, messages } = draft;
   const [error, fail] = useState("");
+  const [style, styleChange] = useState("");
   const [tier, setTier] = useState("go");
   const [ready, setReady] = useState(false);
   const [taste, setTaste] = useState<Taste>({ note: "", votes: {} });
@@ -384,6 +425,7 @@ function Editor({
   const [thumbs, frames] = useState<string[]>([]);
   const canvas = useRef<HTMLCanvasElement>(null),
     player = useRef<HTMLVideoElement>(null);
+  const sampler = useRef<HTMLVideoElement>(null);
   const controller = useRef<AbortController | null>(null);
   const feed = useRef<HTMLDivElement>(null);
   const total = duration(shots),
@@ -474,13 +516,14 @@ function Editor({
           : "Playback failed. Try an H.264 MP4.",
       );
     v.src = url;
-    const sample = document.createElement("video"),
+    const sample = sampler.current!,
       tile = document.createElement("canvas");
     tile.width = 96;
     tile.height = 54;
     const list: string[] = [];
     sample.muted = true;
-    sample.onloadedmetadata = () => {
+    sample.preload = "auto";
+    sample.onloadeddata = () => {
       if (Number.isFinite(sample.duration) && sample.duration > 0)
         setMediaDuration(sample.duration);
       if (isAudioFile || !sample.videoWidth) {
@@ -491,17 +534,22 @@ function Editor({
       sample.currentTime = sample.duration / 24;
     };
     sample.onseeked = () => {
-      tile.getContext("2d")!.drawImage(sample, 0, 0, 96, 54);
+      const scale = Math.max(96 / sample.videoWidth, 54 / sample.videoHeight);
+      const w = sample.videoWidth * scale,
+        h = sample.videoHeight * scale;
+      tile
+        .getContext("2d")!
+        .drawImage(sample, (96 - w) / 2, (54 - h) / 2, w, h);
       list.push(tile.toDataURL("image/jpeg", 0.65));
+      frames([...list]);
       if (list.length < 12)
         sample.currentTime = (sample.duration * (list.length + 0.5)) / 12;
-      else frames(list);
     };
     sample.src = url;
     return () => {
       v.pause();
       v.removeAttribute("src");
-      sample.onloadedmetadata = null;
+      sample.onloadeddata = null;
       sample.onseeked = null;
       sample.removeAttribute("src");
       URL.revokeObjectURL(url);
@@ -534,8 +582,12 @@ function Editor({
     };
   }, [audioOnly, file, mediaDuration, shots, total, stageReady]);
   useEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-  }, [messages, thinking, audit]);
+    if (feed.current && !autoSend)
+      feed.current.scrollTop =
+        messages.length <= 2 && !thinking && !audit
+          ? 0
+          : feed.current.scrollHeight;
+  }, [messages, thinking, audit, autoSend]);
   useEffect(() => {
     const v = player.current!,
       c = canvas.current!;
@@ -730,7 +782,7 @@ function Editor({
       wait(false);
     }
   }
-  async function roughCut() {
+  async function roughCut(first = false) {
     if (locked) return;
     play(false);
     wait(true);
@@ -754,6 +806,10 @@ function Editor({
           (total - duration(next)).toFixed(1) +
           "s of quiet audio."
         : "No long pauses found in scene " + (i + 1) + ".";
+      if (first && next) {
+        firstEdit(next, draft.brief.trim());
+        return;
+      }
       if (next) {
         describe(note);
         setProposal(next);
@@ -773,15 +829,39 @@ function Editor({
       wait(false);
     }
   }
+  function firstEdit(next: Shot[], text: string) {
+    const at = Date.now();
+    const removed = duration(base) - duration(next);
+    const changes = [
+      removed > 0.01 ? "Trimmed " + removed.toFixed(1) + "s" : null,
+      next.length > 1 ? "Split into " + next.length + " scenes" : null,
+      ...new Set(
+        next.flatMap((s) => [
+          s.effect && s.effect !== "none" ? effects[s.effect] : null,
+          s.zoom !== 1 ? Math.round(s.zoom * 100) + "% zoom" : null,
+          s.muted ? "Muted audio" : null,
+          s.title ? "Added titles" : null,
+        ]),
+      ),
+    ].filter(Boolean);
+    save({
+      ...draft,
+      history: [base, next],
+      version: 1,
+      firstCut: { at, ms: at - started, count: next.length },
+      messages: ["You · " + text, changes.join(" · ") || "First cut ready."],
+    });
+    ask("");
+  }
   const sent = useRef(false);
   useEffect(() => {
     if (!autoSend || !ready || sent.current) return;
     sent.current = true;
-    void send();
+    void send(true).finally(finish);
     // One explicit composer submission per new recording, after preferences load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSend, ready]);
-  async function send() {
+  async function send(first = false) {
     if (writing) return illustrateScript();
     if (!prompt.trim() || locked) return;
     play(false);
@@ -794,7 +874,7 @@ function Editor({
       )
     ) {
       ask("");
-      await roughCut();
+      await roughCut(first);
       return;
     }
     const ctrl = (controller.current = new AbortController());
@@ -811,7 +891,10 @@ function Editor({
             const response = await fetch("/api/edit/director", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              signal: ctrl.signal,
+              signal: AbortSignal.any([
+                ctrl.signal,
+                AbortSignal.timeout(65000),
+              ]),
               body: JSON.stringify({
                 prompt: text,
                 learn: useTaste,
@@ -826,7 +909,10 @@ function Editor({
                 scene: shot,
                 playhead: source - shot.start,
                 context: JSON.stringify({
-                  brief: draft.brief.slice(0, 1200),
+                  brief: [style, draft.brief]
+                    .filter(Boolean)
+                    .join(" ")
+                    .slice(0, 1200),
                   preferences: useTaste ? preference(taste, projectType) : "",
                   projectType,
                   sampledSeconds: samples?.map((s) => s.time),
@@ -858,8 +944,10 @@ function Editor({
             (result.reviewCount === 1 ? "" : "s") +
             " from your account.",
         );
+      if (ctrl.signal.aborted) return;
       if (result.beats) {
         const next = storyboard(base, i, result.beats);
+        if (first) return firstEdit(next, text);
         describe(
           result.beats
             .map((b: { at: number; effect: string }) => b.at + "s " + b.effect)
@@ -869,6 +957,7 @@ function Editor({
       } else if (result.change && Object.keys(result.change).length) {
         const next = revise(base, i, result.change);
         if (JSON.stringify(next) !== JSON.stringify(base)) {
+          if (first) return firstEdit(next, text);
           describe(
             "Scene " +
               (i + 1) +
@@ -884,7 +973,11 @@ function Editor({
       if (!ctrl.signal.aborted) {
         save({
           ...draft,
-          messages: [...messages, "You · " + text, result.reply].slice(-60),
+          messages: [
+            ...messages,
+            "You · " + text,
+            first ? "No changes applied. " + result.reply : result.reply,
+          ].slice(-60),
         });
         ask("");
         setShare(false);
@@ -984,6 +1077,7 @@ function Editor({
           )}
         </header>
         <div className={css.stage}>
+          <video hidden ref={sampler} playsInline muted />
           <video hidden ref={player} playsInline preload="auto" />
           <canvas ref={canvas} aria-label="Edited video preview" />
           {preview && <b>Previewing Riv’s suggestion</b>}
@@ -1043,7 +1137,9 @@ function Editor({
                                   (12 * (s.start + (j * total) / 12)) /
                                     mediaDuration,
                                 )
-                          ] ?? "") +
+                          ] ??
+                            thumbs.at(-1) ??
+                            "") +
                           ")",
                       }}
                     />
@@ -1287,11 +1383,6 @@ function Editor({
               )}
             </section>
           )}
-          <p>
-            Chat sends text, scene settings, automated checks and enabled
-            preferences. Audio stays on this device. Frames are shared only when
-            attached.
-          </p>
           {tier === "pro" && (
             <p>
               Pro uses Opus 5.6 for model requests and may cost more. Local
@@ -1339,10 +1430,19 @@ function Editor({
             </div>
           )}
           {messages.map((m, n) => (
-            <p key={n} data-user={n % 2 === 0}>
-              {m}
-            </p>
+            <div key={n}>
+              {n === 1 &&
+                draft.firstCut &&
+                messages[0] === "You · " + draft.brief.trim() && (
+                  <Receipt {...draft.firstCut} />
+                )}
+              <p data-user={n % 2 === 0}>
+                {n % 2 === 0 ? m.replace(/^You · /, "") : m}
+              </p>
+            </div>
           ))}
+          <History posts={posts} />
+          <StylePad disabled={locked} onChange={styleChange} />
           {thinking && (
             <p role="status">
               {!writing && prompt && (
@@ -1355,60 +1455,69 @@ function Editor({
             </p>
           )}
         </div>
-        {!proposal && !writing && (
-          <div className={css.review}>
-            <button disabled={locked} onClick={analyze}>
-              {samples ? "Inspect again" : "Inspect scene"}
-            </button>
-            {!audioOnly && (
-              <button disabled={locked} onClick={findCuts}>
-                Find cuts
+        {!proposal && (
+          <details
+            className={css.toolbox}
+            open={writing || !!samples || undefined}
+          >
+            <summary>Scene tools</summary>
+            {!proposal && !writing && (
+              <div className={css.review}>
+                <button disabled={locked} onClick={analyze}>
+                  {samples ? "Inspect again" : "Inspect scene"}
+                </button>
+                {!audioOnly && (
+                  <button disabled={locked} onClick={findCuts}>
+                    Find cuts
+                  </button>
+                )}
+                {samples && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={share}
+                      disabled={locked}
+                      onChange={(e) => setShare(e.target.checked)}
+                    />{" "}
+                    Send 6 frames with next chat
+                  </label>
+                )}
+              </div>
+            )}
+            {!proposal && !thinking && (
+              <div className={css.review}>
+                <button
+                  aria-pressed={writing}
+                  disabled={locked}
+                  onClick={() => writeScript(!writing)}
+                >
+                  {writing ? "Back to chat" : "Faceless shots"}
+                </button>
+                {writing ? (
+                  <p>
+                    Paste narration below. Use one line per beat. Add [0] and
+                    [2.5] for exact timing or use equal spacing. Keeps your
+                    audio.
+                  </p>
+                ) : (
+                  [
+                    "Plan a storyboard",
+                    "Trim first 0.4s",
+                    shot.muted ? "Unmute" : "Mute",
+                  ].map((example) => (
+                    <button key={example} onClick={() => ask(example)}>
+                      {example}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+            {!proposal && !writing && (
+              <button disabled={locked} onClick={() => void roughCut()}>
+                <Scissors /> Tighten pauses in scene {i + 1}
               </button>
             )}
-            {samples && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={share}
-                  disabled={locked}
-                  onChange={(e) => setShare(e.target.checked)}
-                />{" "}
-                Send 6 frames with next chat
-              </label>
-            )}
-          </div>
-        )}
-        {!proposal && !thinking && (
-          <div className={css.review}>
-            <button
-              aria-pressed={writing}
-              disabled={locked}
-              onClick={() => writeScript(!writing)}
-            >
-              {writing ? "Back to chat" : "Faceless shots"}
-            </button>
-            {writing ? (
-              <p>
-                Paste narration below. Use one line per beat. Add [0] and [2.5]
-                for exact timing or use equal spacing. Keeps your audio.
-              </p>
-            ) : (
-              [
-                "Plan a storyboard",
-                "Trim first 0.4s",
-                shot.muted ? "Unmute" : "Mute",
-              ].map((example) => (
-                <button key={example} onClick={() => ask(example)}>
-                  {example}
-                </button>
-              ))
-            )}
-          </div>
-        )}
-        {!proposal && !writing && (
-          <button disabled={locked} onClick={roughCut}>
-            <Scissors /> Tighten pauses in scene {i + 1}
-          </button>
+          </details>
         )}
         {proposal && (
           <div className={css.review}>
@@ -1461,9 +1570,7 @@ function Editor({
             disabled={locked}
             value={writing ? script : prompt}
             placeholder={
-              writing
-                ? "Paste your script here…"
-                : "Ask Riv to edit this scene…"
+              writing ? "Paste your script here…" : "Ask for a change…"
             }
             onChange={(e) =>
               writing ? setScript(e.target.value) : ask(e.target.value)
@@ -1482,7 +1589,9 @@ function Editor({
           />
           <div>
             <span>
-              Scene {i + 1} · {lengthOf(shot).toFixed(1)}s
+              {style && !writing
+                ? "Style set for next request"
+                : "Scene " + (i + 1) + " · " + lengthOf(shot).toFixed(1) + "s"}
             </span>
             <button
               className={css.primary}

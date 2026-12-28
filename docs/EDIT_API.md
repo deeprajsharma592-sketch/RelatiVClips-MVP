@@ -401,9 +401,15 @@ on the server before rendering any workspace. The legacy backend beta list
 alone does not grant entry. Other visitors see the coming-soon page.
 
 On /edit, attach a recording, type a direction (up to 1,200 characters), then
-choose Open Studio ↑ or press Cmd/Ctrl+Enter. This creates a new local draft and
-submits the direction once. The canvas and Riv panel enter over 365 ms unless
-reduced motion is enabled. No video frames are sent by this step. Use Standard
+choose Edit ↑ or press Cmd/Ctrl+Enter. This creates a new local draft and
+submits the direction once. A tiled wave replaces the timeline while processing.
+The first valid cut is applied as a new version with Undo available. Later
+requests show proposals. Reduced motion disables the transition and wave motion.
+Elapsed time starts on entry. ETA uses the median of up to eight recent first
+cuts on this account and device, with a minimum of three. Posting suggestions
+use the highest viewed eligible upload in the loaded analytics filter. The
+style pad adds pace and effects guidance to subsequent model requests.
+Scene tools contains inspection, frame sharing, script illustrations and trims. No video frames are sent by this step. Use Standard
 edit for YouTube, B-roll and references. TH styles and Faceless use a separate
 LOQ control during the temporary window. A rendered Faceless MP4 must be
 imported to review it in Studio.
@@ -426,7 +432,7 @@ scene or propose multiple storyboard beats and require Apply.
 
 #### Two-person quality review
 1. Both testers use the same source and direction in their own browsers. Start
-   with "Trim first 0.4s" to check local preview, discard, apply and undo.
+   with "Trim first 0.4s" to check the first cut, undo and redo. Check preview and discard in chat.
    Try a freeform request separately. Check whether the proposal matches it.
 2. Use Feedback at the first confusing or effective moment. Select a category,
    optional source skill, score (1 poor to 5 excellent), and describe what to

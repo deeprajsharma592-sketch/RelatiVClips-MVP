@@ -6,6 +6,7 @@ export type Draft = {
   history: Shot[][];
   version: number;
   messages: string[];
+  firstCut?: { ms: number; count: number; at: number };
   brief: string;
   skill?: string;
   mix?: import("./sound").Mix;

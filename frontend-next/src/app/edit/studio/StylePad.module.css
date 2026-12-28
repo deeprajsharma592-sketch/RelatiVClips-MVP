@@ -1,0 +1,97 @@
+.card {
+  margin-top: 16px;
+  padding: 12px;
+  background: #1a1b1e;
+  border: 1px solid #ffffff12;
+  border-radius: 16px;
+  user-select: none;
+}
+.card[aria-disabled="true"] {
+  opacity: 0.65;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.heading span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 14px;
+  padding: 3px 9px;
+  background: #ffffff09;
+  font-size: 12px;
+}
+.heading span::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--mint);
+  border-radius: 50%;
+}
+.pad {
+  margin: 10px 0 8px;
+  background: #121315;
+  border: 1px solid #ffffff10;
+  border-radius: 12px;
+  padding: 6px 12px;
+}
+.ends,
+.value {
+  color: #abb0b6;
+  font-size: 12px;
+}
+.ends {
+  display: flex;
+  justify-content: space-between;
+}
+.field {
+  height: 86px;
+  position: relative;
+  margin: 8px 0;
+  cursor: crosshair;
+  touch-action: none;
+  background: radial-gradient(circle, #45474b 1px, transparent 1.5px) center /
+    12px 12px;
+}
+.card[aria-disabled="true"] .field {
+  cursor: default;
+}
+.dots,
+.knob,
+.field input {
+  pointer-events: none;
+  position: absolute;
+}
+.dots {
+  inset: 0;
+  background: radial-gradient(circle, #effff9 2px, transparent 2.6px) center /
+    12px 12px;
+}
+.knob {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #cdffee;
+  transform: translate(-50%, 50%);
+  background: var(--mint);
+  box-shadow:
+    0 0 0 4px #45fabb33,
+    0 0 20px 6px #22d799aa;
+}
+.field input {
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.pad:focus-within {
+  outline: 2px solid var(--mint);
+}
+.card:has(input:first-of-type:focus) .value span:first-child,
+.card:has(input:last-of-type:focus) .value span:last-child {
+  color: var(--mint);
+  text-decoration: underline;
+}

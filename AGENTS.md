@@ -490,8 +490,10 @@ one of the two confirmed, non-anonymous accounts in playgroundAccess. Check
 on the server before rendering any workspace. The legacy backend beta list
 alone does not grant entry. Other visitors see the coming-soon page.
 
-The tester /edit arrow opens a new local cut and submits the direction once to
-Riv GO. Saved cuts never resubmit. Keep the interactive path independent of the
+The tester /edit Edit button starts a local cut and submits the direction once.
+Keep the timeline hidden during initial processing. Apply the first valid cut
+as an undoable version. Later changes require review. Show elapsed time and
+only estimate duration from three or more saved first cuts. Saved cuts never resubmit. Keep the interactive path independent of the
 temporary LOQ renderer. With learning enabled, sync new reviews through
 /api/edit/reviews and use owner-scoped creative examples in the director.
 Keep previously local reviews private until Teach Riv. Deploy the RLS migration

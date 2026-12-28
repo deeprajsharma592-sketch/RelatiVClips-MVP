@@ -807,6 +807,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
     return (
       <Studio
         key={user.id}
+        posts={analytics?.videos}
         owner={user.id}
         initial={studioOpen === "send" ? source?.file : undefined}
         brief={prompt}
@@ -1391,7 +1392,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                 <div className={styles.greetingBlock}>
                   <h1 className={styles.greetingTitle}>{greeting}</h1>
                   <p className={styles.greetingSub}>
-                    {interactive ? "Attach a video and describe the edit. Review Riv’s suggestions on the canvas before applying them." : "Add a recording. We’ll trim pauses and retakes into one finished reel."}
+                    {interactive ? "Add a video and describe your first cut." : "Add a recording. We’ll trim pauses and retakes into one finished reel."}
                   </p>
                 </div>
 
