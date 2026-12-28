@@ -69,3 +69,52 @@ test("renders A-roll audio, alpha matte, SFX and a staged B-roll cutaway", (cont
   assert.ok(amplitude(0.6, 350) > 100, "A-roll audio under cutaway");
   assert.ok(amplitude(0.55, 1200) > amplitude(0.2, 1200) + 100, "timed SFX");
 });
+
+test("renders all four skill plans with source audio at reduced portrait resolution", (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "relativ-skills-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "source.mp4");
+  const broll = join(dir, "cutaway.mp4");
+  ffmpeg("-f", "lavfi", "-i", "color=blue:s=270x480:r=10:d=1",
+    "-f", "lavfi", "-i", "sine=frequency=350:duration=1",
+    "-c:v", "libx264", "-c:a", "aac", source);
+  ffmpeg("-f", "lavfi", "-i", "color=red:s=270x480:r=10:d=1", "-c:v", "libx264", broll);
+  const run = { t0: 0, t1: 1, first: 0, last: 0, title: "Look", beats: [] };
+  const words = [{ text: "Look", start: 0, end: 1 }];
+  const plans = {
+    th1: { variant: "A", runs: [{ ...run, layout: "light" }] },
+    th2: { runs: [{ ...run, layout: "warm_broll", asset: "cutaway", hero_word: "Look" }] },
+    th3: { runs: [{ ...run, layout: "flat_white", beats: [
+      { t: 0.5, kind: "kinetic_word", action: "reveal", labels: ["Something"] },
+    ] }] },
+    faceless: { mode: "map_explainer", language: "en", runs: [
+      { ...run, scene_kind: "map", camera_move: "pan_track", hero_label: "Look" },
+    ] },
+  };
+  for (const [key, plan] of Object.entries(plans)) {
+    const props = join(dir, key + ".json");
+    const output = join(dir, key + ".mp4");
+    writeFileSync(props, JSON.stringify({
+      sourceSrc: source, brollUrls: { cutaway: broll },
+      doc: { clip_id: key, fps: 10, duration: 1, size: [270, 480], layout_segments: [],
+        meta: { style_overrides: { [key]: { ...plan, words, style: key.toUpperCase() } } } },
+    }));
+    execFileSync(process.execPath, ["scripts/render.mjs", "--props", props, "--out", output],
+      { timeout: 120000 });
+    const pcm = ffmpeg("-i", output, "-ac", "1", "-ar", "8000", "-f", "s16le", "-");
+    assert.ok(pcm.length >= 15000 && pcm.some((v) => v !== 0), key + " source audio");
+    const frames = ffmpeg("-i", output, "-vf", "scale=54:96", "-f", "rawvideo", "-pix_fmt", "rgb24", "-");
+    const stride = 54 * 96 * 3;
+    assert.equal(frames.length, stride * 10, key + " frame count");
+    const pixel = (i, x, y) => [...frames.subarray(i * stride + 3 * (y * 54 + x), i * stride + 3 * (y * 54 + x + 1))];
+    const [r, g, b] = pixel(6, 7, 12);
+    if (key === "th1") assert.ok(g > 180, "light board");
+    if (key === "th2") assert.ok(r > b + 100, "staged red cutaway");
+    if (key === "th3") {
+      assert.ok(g > 220, "white plate");
+      assert.notDeepEqual(frames.subarray(4 * stride, 5 * stride), frames.subarray(8 * stride, 9 * stride),
+        "later kinetic beat replaces the first title");
+    }
+    if (key === "faceless") assert.ok(b > r && g > 30, "map background");
+  }
+});

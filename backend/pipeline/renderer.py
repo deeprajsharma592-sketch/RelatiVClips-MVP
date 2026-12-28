@@ -945,7 +945,8 @@ def _maybe_build_curated_edit_document(clip, clip_id, duration, source_video_pat
         )
         if res.ok and isinstance(res.document, dict):
             document = res.document
-            if os.getenv("CREATIVE_DIRECTOR_ENABLED", "true").lower() not in {"0", "false", "off"}:
+            from .edit_skills import has_skill_plan
+            if not has_skill_plan(document) and os.getenv("CREATIVE_DIRECTOR_ENABLED", "true").lower() not in {"0", "false", "off"}:
                 from .production_director import direct_production_edit
 
                 print(f"[Renderer] LLM2_Creative_Director authoring {clip_id}")
@@ -1470,7 +1471,9 @@ def render_clip(
     )
     clip_brief = _build_clip_context(clip).get("brief")
     editing_enabled = clip.get("enable_editing", True) is not False
-    remotion_route = editing_enabled and not used_still_audio and bool(clip_brief) and allow_remotion(True)
+    from .edit_skills import selected_skill
+    explicit_skill = selected_skill(clip_brief)
+    remotion_route = editing_enabled and not used_still_audio and bool(clip_brief) and (bool(explicit_skill) or allow_remotion(True))
     env_hyperframes_enabled = (
         edit_render_engine() == "hyperframes"
         and bool(clip.get("enable_hyperframes", True))
@@ -1479,7 +1482,7 @@ def render_clip(
     hyperframes_enabled = env_hyperframes_enabled and editing_enabled
     motion_render_enabled = editing_enabled and (remotion_route or hyperframes_enabled)
     strict_motion = motion_render_enabled and (
-        bool(clip.get("strict_hyperframes"))
+        bool(explicit_skill) or bool(clip.get("strict_hyperframes"))
         or os.getenv("EDIT_STRICT_RENDER", "0").strip().lower() in {"1", "true", "yes", "on"}
         or os.getenv("HYPERFRAMES_STRICT", "0").strip().lower() in {"1", "true", "yes", "on"}
     )

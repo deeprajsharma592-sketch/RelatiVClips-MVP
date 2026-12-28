@@ -35,3 +35,5 @@ test_dl.mp4
 .agents
 remotion-renderer/node_modules
 remotion-renderer/.bundle
+remotion-renderer/public/assets/motion
+!assets/motion/sfx/*.wav

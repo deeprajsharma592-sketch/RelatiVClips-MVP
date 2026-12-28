@@ -1140,10 +1140,15 @@ async def start_run(
     _require_edit_beta(user)
     from ..pipeline.library_media import resolve_brief_assets
 
+    from ..services.edit_access import check_skill_access
+    from ..pipeline.edit_skills import SKILLS
+    if any(key in (request.style_overrides or {}) for key in SKILLS):
+        raise HTTPException(422, "Choose a skill in the brief instead of supplying a plan.")
     source = _validated_source(request.source_path)
     # The document may include b-roll cutaways, but a brief only carries opaque
     # asset ids. Resolve them against this owner's staged uploads now.
     brief, broll_assets = resolve_brief_assets(user.id, sanitize_brief(request.brief))
+    check_skill_access(user, brief)
     run_id = f"edit_{uuid.uuid4().hex[:12]}"
     run = RunState(
         run_id=run_id,

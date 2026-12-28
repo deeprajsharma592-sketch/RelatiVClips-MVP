@@ -590,3 +590,36 @@ For a manual check, use a short script with several shots, confirm the voice
 and timing label, play, seek, change camera, export MP4, reopen Saved cuts and
 check the same timeline. The editor's Faceless shots command on an existing
 recording keeps its original audio.
+
+## Recorded Remotion skills (December 29 integration)
+
+Open Standard edit at /edit?workspace=classic with a signed-in tester account.
+The selector appears only when the API returns remotion_skills=true. A file
+or YouTube recording provides both speech and picture. For Faceless the audio
+comes from that recording. The separate browser narration flow is unchanged.
+
+The shared intake accepts brief.skill (th1, th2, th3, faceless). Explicit selection
+takes precedence over an opening [TH1], [TH2], [TH3] or [FACELESS] prompt tag.
+Faceless also accepts faceless_mode and language. These controls apply to
+submitted jobs. Saved text briefs do not store dropdown choices.
+After take cleanup, the worker compiles clip-relative words to
+meta.style_overrides[skill]. The second creative pass is skipped. An explicit
+plan requires Remotion, even with a different default for ordinary clips.
+
+- TH1 needs a configured worker Edit model and a valid educational plan.
+  Trusted pretrimmed media jobs are supported by scripts/th1_render.py offline.
+- TH2 accepts owner-resolved B-roll. Other skill submissions reject attachments.
+- TH2, TH3 and Faceless can use deterministic plans when model output is unavailable.
+  Faceless offers five treatments sharing template elements. Mode selection does
+  not source maps, construct arbitrary 3D worlds or translate a recording.
+- Keep the browser JarvisLabs key separate from worker EDIT_GO_API_KEY or
+  EDIT_LLM_API_KEY. No new voice endpoint or temporary LOQ session is required.
+
+Build remotion-renderer with Node 22 using npm ci, npm run typecheck, npm test,
+npm run build and npm run test:render with FFmpeg and a local REMOTION_BROWSER_PATH.
+Generate offline test cues with python scripts/make_fixtures.py and
+python scripts/generate_mock_effect_sfx.py before backend rendering tests.
+Roll out the rebuilt worker before the API. Check the two tester addresses against
+EDIT_BETA_EMAILS when configured. Verify an allowed response and a completed
+recording before expanding access. Roll back the API first to hide the controls,
+drain outstanding Edit jobs, then roll back the worker. Vercel deploys only the UI.

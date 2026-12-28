@@ -30,7 +30,7 @@ MAX_BROLL_CLIPS = 6
 # explicit: an empty env value means "nobody extra", not "everybody".
 _DEFAULT_BETA_EMAILS = (
     "deeprajsharma592@gmail.com",
-    "siddharthc0505c@gmail.com",
+    "siddharthc050505@gmail.com",
 )
 
 
@@ -91,6 +91,7 @@ def access_payload(email: str | None, *, is_admin: bool = False) -> dict[str, An
     tiers = available_tiers()
     return {
         "allowed": allowed,
+        "remotion_skills": allowed and (email or "").strip().lower() in _DEFAULT_BETA_EMAILS,
         "gate_enabled": beta_gate_enabled(),
         "default_tier": resolve_tier(None),
         "tiers": [
@@ -175,6 +176,15 @@ def sanitize_brief(value: Mapping[str, Any] | None) -> dict[str, Any]:
     clean: dict[str, Any] = {}
     if prompt:
         clean["prompt"] = prompt
+    from ..pipeline.edit_skills import selected_skill
+    skill = selected_skill(value)
+    if skill:
+        clean["skill"] = skill
+        if skill == "faceless":
+            from ..pipeline.faceless import resolve_mode
+            clean["faceless_mode"] = resolve_mode({"faceless_mode": str(value.get("faceless_mode") or "")})
+            from .faceless_voice import normalize_language
+            clean["language"] = normalize_language(str(value.get("language") or "en"))
     if tier in EDIT_TIERS:
         clean["tier"] = tier
     if effort in EDIT_EFFORTS:
@@ -203,6 +213,15 @@ __all__ = [
 ]
 
 
+def check_skill_access(user, brief):
+    from fastapi import HTTPException
+
+    if brief.get("skill") and (user.email or "").strip().lower() not in _DEFAULT_BETA_EMAILS:
+        raise HTTPException(403, "Remotion skills are invite-only.")
+    if brief.get("skill") in {"th1", "th3", "faceless"} and brief.get("broll"):
+        raise HTTPException(422, "Use TH2 or Standard for attached B-roll.")
+
+
 def submission_options(user, raw):
     """Gate shared processing routes before admission or credit reservation."""
     from fastapi import HTTPException
@@ -215,5 +234,6 @@ def submission_options(user, raw):
     brief, assets = resolve_brief_assets(user.id, sanitize_brief(raw))
     if not brief.get("prompt") and not brief.get("broll"):
         raise HTTPException(422, "Provide an edit direction or an available B-roll asset.")
+    check_skill_access(user, brief)
     brief["tier"] = resolve_tier(brief.get("tier"))
     return {"brief": brief, **({"broll_assets": assets} if assets else {})}

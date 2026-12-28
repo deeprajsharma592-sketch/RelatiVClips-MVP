@@ -1545,3 +1545,29 @@
 @media (max-width: 560px) {
   .submitBtn[data-studio="true"] span { display: none; }
 }
+
+.skillControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.skillControls label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  text-align: left;
+}
+.skillControls select {
+  padding: 8px 10px;
+  border: 1px solid #d9d6cf;
+  border-radius: 6px;
+  color: #141519;
+  background: #faf8f3;
+  font: inherit;
+}
+.skillControls select:focus-visible {
+  outline: 2px solid #2546d8;
+  outline-offset: 2px;
+}

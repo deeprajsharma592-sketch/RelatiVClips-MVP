@@ -221,6 +221,7 @@ class Providers:
     hero_text: HeroTextProvider | None = None
     fx: FxProvider | None = None
     style_selection: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], dict[str, str]] | None = None
+    director_request_fn: Callable[[str], str] | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -1360,6 +1361,15 @@ def run_edit_stages(
             },
         },
     }
+    from .edit_skills import direct_skill, selected_skill
+    skill = selected_skill(brief) if clip_ctx.get("enable_editing") is not False else None
+    if skill:
+        try:
+            document = direct_skill(skill, document, _transcript_words(transcript), brief,
+                                    providers.director_request_fn)
+        except Exception as exc:
+            log.warning("%s: %s planning failed (%s)", run_id, skill, type(exc).__name__)
+            return fail("preview_ready", f"{skill.upper()} requires a valid timed edit plan")
     # Pydantic rejects null hashes for optional fields? They are Optional[str],
     # so drop None values to keep the document canonical.
     document["meta"]["hashes"] = {
@@ -1407,7 +1417,7 @@ def run_edit_stages(
     result.timings.append(timing)
     from .render_policy import edit_render_engine, remotion_enabled
 
-    engine = "remotion" if remotion_enabled(bool(brief)) else edit_render_engine()
+    engine = "remotion" if skill or remotion_enabled(bool(brief)) else edit_render_engine()
     publish(
         "preview_ready",
         {

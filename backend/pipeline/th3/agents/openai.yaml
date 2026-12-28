@@ -1,0 +1,4 @@
+interface:
+  display_name: "TH3 · RelatiV Edits Premium Reels"
+  short_description: "Plan Joseph-style premium vertical reels with blue UI scenes and two-font captions"
+  default_prompt: "Use $th3 to plan a premium vertical reel from this transcript."

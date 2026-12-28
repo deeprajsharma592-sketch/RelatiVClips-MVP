@@ -43,6 +43,7 @@ export interface EditModelInfo {
 }
 
 export interface EditAccess {
+  remotion_skills?: boolean;
   allowed: boolean;
   gate_enabled: boolean;
   default_tier: EditTier;

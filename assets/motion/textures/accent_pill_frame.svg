@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="64" viewBox="0 0 240 64" fill="none">
+  <!-- Nightfall pill frame with transparent center for overlaid labels. Original RelatiV asset. -->
+  <rect x="1" y="1" width="238" height="62" rx="31" fill="#111A36" fill-opacity="0.55" stroke="#F4F6FF" stroke-opacity="0.22" stroke-width="1.5"/>
+  <rect x="1" y="1" width="238" height="62" rx="31" stroke="#6F8BFF" stroke-opacity="0.18" stroke-width="1.5" stroke-dasharray="2 198" stroke-linecap="round"/>
+  <circle cx="24" cy="32" r="4" fill="#FFC857"/>
+  <path d="M18 32 H30" stroke="#FFC857" stroke-opacity="0.35" stroke-width="1"/>
+  <path d="M212 28 H218 M212 36 H222" stroke="#F4F6FF" stroke-opacity="0.35" stroke-width="1.5" stroke-linecap="round"/>
+</svg>

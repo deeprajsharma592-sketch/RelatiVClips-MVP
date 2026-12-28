@@ -599,6 +599,8 @@ def render_final_mp4_with_result(
     output.parent.mkdir(parents=True, exist_ok=True)
     source = Path(source_path)
     briefed = _document_brief(document, has_brief)
+    from .edit_skills import has_skill_plan
+    force_remotion = force_remotion or has_skill_plan(document)
     engine = "remotion" if force_remotion else _effective_engine(briefed)
     cache_path = _render_cache_path(document, source, start, end, engine=engine)
     cache_enabled = use_cache and os.environ.get("EDIT_RENDER_CACHE", "1").strip().lower() not in {"0", "false", "no", "off"}

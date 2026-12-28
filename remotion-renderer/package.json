@@ -3,8 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0 <23"
+  },
   "scripts": {
     "build": "node scripts/prebundle.mjs",
+    "bake:th1": "node scripts/th1-props.mjs",
     "render": "node scripts/render.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
@@ -23,6 +27,8 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "esbuild": "0.28.1",
+    "puppeteer-core": "^24.25.0",
+    "three": "^0.180.0",
     "typescript": "^5.6.3"
   }
 }

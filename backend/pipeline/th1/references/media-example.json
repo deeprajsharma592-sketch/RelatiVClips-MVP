@@ -1,0 +1,10 @@
+{
+  "owner":"demo",
+  "requests":[
+    {"at":0,"until":10,"seconds":3.7,"purpose":"proof","tags":["schedule","confirm"],"motion":true,"evidence":"demo-1"},
+    {"at":10,"until":13,"seconds":1.15,"purpose":"portrait","tags":[]}
+  ],
+  "catalog":[
+    {"id":"demo-recording","origin":"vault","owner":"demo","type":"video","seconds":4,"tags":["schedule","confirm"],"approved":true,"uses":["proof"],"provenance":"fixture only","evidence":"demo-1"}
+  ]
+}

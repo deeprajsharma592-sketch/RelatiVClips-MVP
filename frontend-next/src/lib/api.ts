@@ -184,6 +184,9 @@ export interface EditBrollBriefItem {
 }
 
 export interface EditSubmissionBrief {
+  skill?: "th1" | "th2" | "th3" | "faceless";
+  faceless_mode?: string;
+  language?: string;
   prompt: string;
   tier?: "go" | "pro";
   effort?: "low" | "medium" | "high";

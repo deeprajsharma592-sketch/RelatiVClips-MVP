@@ -1,0 +1,2285 @@
+{
+  "version": "1.0.0",
+  "name": "RelatiV Motion Asset Library",
+  "theme": "nightfall",
+  "description": "Hidden server-side library of curated, license-safe icons, textures, UI mockup shells and original SFX for Nightfall motion templates. Resolve assets by id; do not hotlink external CDNs at render time.",
+  "palette": {
+    "canvas": "#070B1A",
+    "surface": "#111A36",
+    "accent": "#FFC857",
+    "accent2": "#6F8BFF",
+    "ink": "#F4F6FF",
+    "muted": "#8E9AC2",
+    "on_accent": "#0A0F1F",
+    "line": "rgba(244,246,255,0.10)"
+  },
+  "families": {
+    "original": {
+      "license": "original",
+      "author": "RelatiV",
+      "license_file": null,
+      "note": "Textures, UI shells and SFX in this library are original RelatiV works generated procedurally or authored as vectors for this repository. No third-party samples, fonts, logos or trademarks."
+    },
+    "lucide": {
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "author": "Lucide Icons and Contributors",
+      "source": "https://unpkg.com/lucide-static@1.96.0/",
+      "version": "1.96.0",
+      "note": "36 stroke icons copied from lucide-static and normalized to width/height 24, viewBox 0 0 24 24 and currentColor strokes. Some Lucide icons derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis); both notices are preserved in the license file."
+    }
+  },
+  "conventions": {
+    "id": "kind.snake_case matching the file stem under the kind directory",
+    "icon_rendering": "Inline the SVG or use CSS mask-image + background-color so currentColor resolves to ink, accent or muted; do not hardcode fills.",
+    "ui_rendering": "UI shells are text-free; overlay live template copy with HTML/Remotion text. Keep aspect ratios."
+  },
+  "assets": [
+    {
+      "id": "icon.shopping_bag",
+      "kind": "icon",
+      "path": "icons/shopping_bag.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/shopping-bag.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"shopping-bag\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "retail",
+        "shopping",
+        "bag",
+        "purchase",
+        "commerce",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Retail shopping bag with handle, for commerce and order stories.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "shopping-bag",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.package",
+      "kind": "icon",
+      "path": "icons/package.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/package.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"package\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "retail",
+        "package",
+        "parcel",
+        "shipping",
+        "box",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Sealed parcel box, for shipping and product stories.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "package",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.truck",
+      "kind": "icon",
+      "path": "icons/truck.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/truck.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"truck\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "delivery",
+        "truck",
+        "shipping",
+        "logistics",
+        "tracking",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Delivery truck, for shipping, dispatch and tracking beats.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "truck",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.store",
+      "kind": "icon",
+      "path": "icons/store.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/store.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"store\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "store",
+        "shop",
+        "storefront",
+        "retail",
+        "local",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Storefront with awning, for local shop and merchant stories.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "store",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.receipt",
+      "kind": "icon",
+      "path": "icons/receipt.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/receipt-text.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"receipt-text\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "receipt",
+        "order",
+        "proof",
+        "payment",
+        "expense",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Printed receipt with text lines, for order proof and totals.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "receipt-text",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.clipboard_list",
+      "kind": "icon",
+      "path": "icons/clipboard_list.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/clipboard-list.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"clipboard-list\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "clipboard",
+        "checklist",
+        "list",
+        "steps",
+        "order",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Clipboard checklist, for steps, process and order status lists.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "clipboard-list",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.handshake",
+      "kind": "icon",
+      "path": "icons/handshake.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/handshake.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"handshake\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "handshake",
+        "promise",
+        "agreement",
+        "trust",
+        "partnership",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Two hands shaking, for promises, deals and trust.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "handshake",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.check_circle",
+      "kind": "icon",
+      "path": "icons/check_circle.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/circle-check-big.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"circle-check-big\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "check",
+        "confirmed",
+        "complete",
+        "promise",
+        "success",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Circled check mark, for confirmed, complete and kept promises.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "circle-check-big",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.bell",
+      "kind": "icon",
+      "path": "icons/bell.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/bell.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"bell\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "bell",
+        "notification",
+        "alert",
+        "reminder",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Notification bell, for alerts, reminders and updates.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "bell",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.clock",
+      "kind": "icon",
+      "path": "icons/clock.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/clock.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"clock\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "clock",
+        "time",
+        "deadline",
+        "schedule",
+        "wait",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Analog clock, for time, deadlines and waiting beats.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "clock",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.calendar",
+      "kind": "icon",
+      "path": "icons/calendar.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/calendar.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"calendar\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "calendar",
+        "date",
+        "schedule",
+        "booking",
+        "delivery",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Calendar page, for dates, bookings and delivery windows.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "calendar",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.mic",
+      "kind": "icon",
+      "path": "icons/mic.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/mic.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"mic\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "mic",
+        "voice",
+        "audio",
+        "record",
+        "podcast",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Broadcast microphone, for voice, podcast and recording stories.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "mic",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.lock",
+      "kind": "icon",
+      "path": "icons/lock.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/lock.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"lock\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "lock",
+        "secure",
+        "private",
+        "trust",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Padlock, for security, privacy and trust cues.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "lock",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.shield_check",
+      "kind": "icon",
+      "path": "icons/shield_check.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/shield-check.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"shield-check\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "shield",
+        "protection",
+        "guarantee",
+        "trust",
+        "safe",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Shield with check mark, for guarantees, protection and safety.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "shield-check",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.users",
+      "kind": "icon",
+      "path": "icons/users.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/users.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"users\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "users",
+        "team",
+        "community",
+        "customers",
+        "group",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Group of people, for teams, communities and customers.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "users",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.user",
+      "kind": "icon",
+      "path": "icons/user.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/user.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"user\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "user",
+        "customer",
+        "person",
+        "profile",
+        "account",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Single person, for customer, profile and account beats.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "user",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.chat",
+      "kind": "icon",
+      "path": "icons/chat.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/message-circle.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"message-circle\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "chat",
+        "message",
+        "conversation",
+        "support",
+        "comment",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Round chat bubble, for conversation, support and comments.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "message-circle",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.map_pin",
+      "kind": "icon",
+      "path": "icons/map_pin.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/map-pin.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"map-pin\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "location",
+        "map-pin",
+        "address",
+        "delivery",
+        "place",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Location pin, for address, delivery destination and place.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "map-pin",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.arrow_right",
+      "kind": "icon",
+      "path": "icons/arrow_right.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/arrow-right.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"arrow-right\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "arrow",
+        "direction",
+        "next",
+        "flow",
+        "cta",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Right arrow, for flow, next steps and CTA direction.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "arrow-right",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.sparkles",
+      "kind": "icon",
+      "path": "icons/sparkles.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/sparkles.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"sparkles\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "sparkles",
+        "magic",
+        "premium",
+        "new",
+        "delight",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Four-point sparkle cluster, for premium, magic and new highlights.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "sparkles",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.star",
+      "kind": "icon",
+      "path": "icons/star.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/star.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"star\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "star",
+        "rating",
+        "review",
+        "favorite",
+        "quality",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Five-point star, for ratings, reviews and favorites.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "star",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.trending_up",
+      "kind": "icon",
+      "path": "icons/trending_up.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/trending-up.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"trending-up\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "trend",
+        "growth",
+        "chart",
+        "analytics",
+        "increase",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Upward trend line with arrow, for growth and charts.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "trending-up",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.archive",
+      "kind": "icon",
+      "path": "icons/archive.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/archive.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"archive\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "archive",
+        "vault",
+        "history",
+        "storage",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Archive box, for vault, history and storage.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "archive",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.refresh",
+      "kind": "icon",
+      "path": "icons/refresh.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/refresh-cw.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"refresh-cw\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "refresh",
+        "retry",
+        "sync",
+        "loop",
+        "renewal",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Circular sync arrows, for retry, renewal and loop.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "refresh-cw",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.zap",
+      "kind": "icon",
+      "path": "icons/zap.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/zap.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"zap\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "zap",
+        "fast",
+        "energy",
+        "instant",
+        "boost",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Lightning bolt, for speed, energy and instant results.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "zap",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.play",
+      "kind": "icon",
+      "path": "icons/play.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/play.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"play\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "play",
+        "video",
+        "media",
+        "start",
+        "watch",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Play triangle, for video, media and start.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "play",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.quote",
+      "kind": "icon",
+      "path": "icons/quote.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/quote.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"quote\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "quote",
+        "testimonial",
+        "proof",
+        "statement",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Double quotation marks, for testimonials and proof statements.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "quote",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.eye",
+      "kind": "icon",
+      "path": "icons/eye.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/eye.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"eye\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "eye",
+        "view",
+        "visibility",
+        "watch",
+        "insight",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Eye, for visibility, views and insight.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "eye",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.link",
+      "kind": "icon",
+      "path": "icons/link.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/link.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"link\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "link",
+        "url",
+        "connection",
+        "chain",
+        "reference",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Chain link, for URLs, connections and references.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "link",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.wallet",
+      "kind": "icon",
+      "path": "icons/wallet.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/wallet.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"wallet\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "wallet",
+        "payment",
+        "money",
+        "balance",
+        "finance",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Wallet, for balance, payment and finance.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "wallet",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.card",
+      "kind": "icon",
+      "path": "icons/card.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/credit-card.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"credit-card\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "card",
+        "credit-card",
+        "payment",
+        "checkout",
+        "billing",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Payment card, for checkout and billing.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "credit-card",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.home",
+      "kind": "icon",
+      "path": "icons/home.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/house.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"house\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "home",
+        "house",
+        "household",
+        "local",
+        "residence",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "House outline, for home, local and household delivery.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "house",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.phone",
+      "kind": "icon",
+      "path": "icons/phone.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/phone.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"phone\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "phone",
+        "call",
+        "support",
+        "contact",
+        "mobile",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Phone handset, for calls, support and contact.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "phone",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.search",
+      "kind": "icon",
+      "path": "icons/search.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/search.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"search\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "search",
+        "find",
+        "browse",
+        "discover",
+        "lookup",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Magnifying glass, for search, discovery and lookup.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "search",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.alert",
+      "kind": "icon",
+      "path": "icons/alert.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/triangle-alert.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"triangle-alert\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "alert",
+        "warning",
+        "attention",
+        "risk",
+        "issue",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Warning triangle, for risk, attention and issues.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "triangle-alert",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "icon.more",
+      "kind": "icon",
+      "path": "icons/more.svg",
+      "format": "svg",
+      "width": 24,
+      "height": 24,
+      "source": "https://unpkg.com/lucide-static@1.96.0/icons/ellipsis.svg",
+      "author": "Lucide Icons and Contributors",
+      "license": "ISC",
+      "license_file": "licenses/lucide-LICENSE.txt",
+      "attribution": "Lucide icon \"ellipsis\" v1.96.0 (lucide.dev), ISC License; portions of Lucide derive from Feather (MIT, Copyright (c) 2013-present Cole Bemis).",
+      "allowed_uses": [
+        "nightfall.inline_icon",
+        "ui_label",
+        "card_glyph",
+        "list_row_icon",
+        "cta_icon"
+      ],
+      "tags": [
+        "more",
+        "ellipsis",
+        "menu",
+        "options",
+        "additional",
+        "lucide",
+        "stroke",
+        "nightfall"
+      ],
+      "description": "Three horizontal dots, for more options and menus.",
+      "meta": {
+        "family": "lucide",
+        "lucide_name": "ellipsis",
+        "lucide_version": "1.96.0",
+        "viewBox": "0 0 24 24",
+        "stroke": "currentColor",
+        "stroke_width": 2
+      }
+    },
+    {
+      "id": "texture.navy_radial_glow",
+      "kind": "texture",
+      "path": "textures/navy_radial_glow.png",
+      "format": "png",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "nightfall.background_layer",
+        "scene_glow",
+        "backdrop_light"
+      ],
+      "tags": [
+        "background",
+        "glow",
+        "navy",
+        "blue",
+        "radial",
+        "nightfall"
+      ],
+      "description": "Soft radial blue glow (#6F8BFF core fading to transparent) for navy canvases; place behind hero scenes and cards.",
+      "width": 1024,
+      "height": 1024,
+      "meta": {
+        "palette": [
+          "#6F8BFF",
+          "#070B1A"
+        ],
+        "alpha": "straight RGBA"
+      }
+    },
+    {
+      "id": "texture.light_beam_diagonal",
+      "kind": "texture",
+      "path": "textures/light_beam_diagonal.png",
+      "format": "png",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "nightfall.background_layer",
+        "scene_lighting",
+        "hero_flash"
+      ],
+      "tags": [
+        "background",
+        "beam",
+        "light",
+        "diagonal",
+        "rays",
+        "nightfall"
+      ],
+      "description": "Cool diagonal light beam with soft falloff and clean transparent edges for hero lighting sweeps.",
+      "width": 1600,
+      "height": 900,
+      "meta": {
+        "palette": [
+          "#CCDBFF",
+          "#070B1A"
+        ],
+        "alpha": "straight RGBA"
+      }
+    },
+    {
+      "id": "texture.dot_grid_tile",
+      "kind": "texture",
+      "path": "textures/dot_grid_tile.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "background_tile",
+        "pattern_overlay",
+        "card_texture"
+      ],
+      "tags": [
+        "pattern",
+        "dots",
+        "tile",
+        "grid",
+        "subtle"
+      ],
+      "description": "Seamless 24px dot-grid tile with a single low-opacity ink dot; repeat behind scenes or inside cards.",
+      "width": 24,
+      "height": 24,
+      "meta": {
+        "repeat": true,
+        "tile_px": 24
+      }
+    },
+    {
+      "id": "texture.fine_grid_tile",
+      "kind": "texture",
+      "path": "textures/fine_grid_tile.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "background_tile",
+        "pattern_overlay",
+        "card_texture"
+      ],
+      "tags": [
+        "pattern",
+        "grid",
+        "lines",
+        "tile",
+        "technical"
+      ],
+      "description": "Seamless 48px fine-line grid tile at 7.5% ink opacity; technical blueprint feel without noise.",
+      "width": 48,
+      "height": 48,
+      "meta": {
+        "repeat": true,
+        "tile_px": 48
+      }
+    },
+    {
+      "id": "texture.perspective_grid",
+      "kind": "texture",
+      "path": "textures/perspective_grid.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "nightfall.background_layer",
+        "scene_floor",
+        "backdrop_depth"
+      ],
+      "tags": [
+        "background",
+        "grid",
+        "perspective",
+        "floor",
+        "horizon",
+        "depth"
+      ],
+      "description": "Perspective floor grid on a horizon at y=330 with vanishing point (800,330), fading toward the horizon with a soft blue glow.",
+      "width": 1600,
+      "height": 900,
+      "meta": {
+        "horizon_y": 330,
+        "vanishing_point": [
+          800,
+          330
+        ],
+        "alpha": "transparent"
+      }
+    },
+    {
+      "id": "texture.grain_noise_256",
+      "kind": "texture",
+      "path": "textures/grain_noise_256.png",
+      "format": "png",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "film_grade_overlay",
+        "scene_overlay",
+        "card_texture"
+      ],
+      "tags": [
+        "overlay",
+        "grain",
+        "noise",
+        "film",
+        "texture",
+        "tile"
+      ],
+      "description": "Seamless 256px monochrome film-grain tile with baked ~9.5% alpha; repeat at 100% as a subtle overlay (mix-blend-mode overlay or soft-light).",
+      "width": 256,
+      "height": 256,
+      "meta": {
+        "repeat": true,
+        "tile_px": 256,
+        "baked_alpha_pct": 9.5
+      }
+    },
+    {
+      "id": "texture.vignette_overlay",
+      "kind": "texture",
+      "path": "textures/vignette_overlay.png",
+      "format": "png",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "film_grade_overlay",
+        "video_frame_overlay"
+      ],
+      "tags": [
+        "overlay",
+        "vignette",
+        "vertical",
+        "cinematic",
+        "grade"
+      ],
+      "description": "Vertical 1080x1920 cinematic vignette overlay in deep navy (#030612), transparent center to 80% edge darkening.",
+      "width": 1080,
+      "height": 1920,
+      "meta": {
+        "alpha": "straight RGBA",
+        "max_edge_alpha": 0.8
+      }
+    },
+    {
+      "id": "texture.glow_orb_warm",
+      "kind": "texture",
+      "path": "textures/glow_orb_warm.png",
+      "format": "png",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "ambient_lighting",
+        "scene_glow",
+        "card_glow",
+        "accent_glow"
+      ],
+      "tags": [
+        "glow",
+        "orb",
+        "warm",
+        "gold",
+        "accent",
+        "light"
+      ],
+      "description": "Soft warm gold (#FFC857) glow orb with transparent falloff for accents, CTA highlights and warm bounce light.",
+      "width": 512,
+      "height": 512,
+      "meta": {
+        "palette": [
+          "#FFC857",
+          "#FFE4A2"
+        ],
+        "alpha": "straight RGBA"
+      }
+    },
+    {
+      "id": "texture.glow_orb_blue",
+      "kind": "texture",
+      "path": "textures/glow_orb_blue.png",
+      "format": "png",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "ambient_lighting",
+        "scene_glow",
+        "card_glow"
+      ],
+      "tags": [
+        "glow",
+        "orb",
+        "blue",
+        "cool",
+        "ambient",
+        "light"
+      ],
+      "description": "Soft cool blue (#6F8BFF) glow orb with transparent falloff for ambient scene lighting and card halos.",
+      "width": 512,
+      "height": 512,
+      "meta": {
+        "palette": [
+          "#6F8BFF",
+          "#AAC0FF"
+        ],
+        "alpha": "straight RGBA"
+      }
+    },
+    {
+      "id": "texture.accent_ring",
+      "kind": "texture",
+      "path": "textures/accent_ring.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "scene_decoration",
+        "badge_frame",
+        "header_ornament",
+        "focus_ring"
+      ],
+      "tags": [
+        "accent",
+        "ring",
+        "badge",
+        "orbit",
+        "geometric"
+      ],
+      "description": "Thin concentric focus ring with a gold progress arc, tick marks and center dot; frames badges and key numbers.",
+      "width": 160,
+      "height": 160,
+      "meta": {
+        "palette": [
+          "#F4F6FF",
+          "#6F8BFF",
+          "#FFC857"
+        ],
+        "alpha": "transparent"
+      }
+    },
+    {
+      "id": "texture.accent_corner_brackets",
+      "kind": "texture",
+      "path": "textures/accent_corner_brackets.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "card_frame",
+        "focus_frame",
+        "scene_decoration"
+      ],
+      "tags": [
+        "accent",
+        "brackets",
+        "frame",
+        "corners",
+        "geometric"
+      ],
+      "description": "Four rounded corner brackets with gold top-right and blue bottom-left accents to frame cards or focus regions.",
+      "width": 240,
+      "height": 160,
+      "meta": {
+        "palette": [
+          "#F4F6FF",
+          "#FFC857",
+          "#6F8BFF"
+        ],
+        "alpha": "transparent"
+      }
+    },
+    {
+      "id": "texture.accent_tick_rail",
+      "kind": "texture",
+      "path": "textures/accent_tick_rail.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "progress_rail",
+        "index_marker",
+        "footer_micro",
+        "scene_decoration"
+      ],
+      "tags": [
+        "accent",
+        "rail",
+        "ticks",
+        "progress",
+        "index",
+        "geometric"
+      ],
+      "description": "Horizontal tick rail with an active gold marker and blue end dot for index, step or progress micro-labels.",
+      "width": 180,
+      "height": 24,
+      "meta": {
+        "palette": [
+          "#F4F6FF",
+          "#FFC857",
+          "#6F8BFF"
+        ],
+        "alpha": "transparent"
+      }
+    },
+    {
+      "id": "texture.accent_pill_frame",
+      "kind": "texture",
+      "path": "textures/accent_pill_frame.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "eyebrow_pill",
+        "label_frame",
+        "chip_frame"
+      ],
+      "tags": [
+        "accent",
+        "pill",
+        "frame",
+        "eyebrow",
+        "label",
+        "geometric"
+      ],
+      "description": "Rounded glass pill frame with transparent center, gold leading dot and ink micro-ticks for overlaid eyebrow labels.",
+      "width": 240,
+      "height": 64,
+      "meta": {
+        "palette": [
+          "#111A36",
+          "#F4F6FF",
+          "#FFC857"
+        ],
+        "alpha": "translucent"
+      }
+    },
+    {
+      "id": "ui.phone_frame_glossy",
+      "kind": "ui",
+      "path": "ui/phone_frame_glossy.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "mockup.device_frame",
+        "hero_mockup",
+        "floating_card_anchor"
+      ],
+      "tags": [
+        "device",
+        "phone",
+        "mockup",
+        "glossy",
+        "frame",
+        "glass",
+        "nightfall"
+      ],
+      "description": "Glossy dark-metal phone mockup with bezel, side buttons, dynamic island, glass sheen and a navy UI placeholder screen. Phone body x=40 y=40 w=720 h=1480; screen area x=66 y=66 w=668 h=1428 rx=70.",
+      "width": 800,
+      "height": 1560,
+      "meta": {
+        "phone_body": {
+          "x": 40,
+          "y": 40,
+          "width": 720,
+          "height": 1480,
+          "rx": 100
+        },
+        "screen_area": {
+          "x": 66,
+          "y": 66,
+          "width": 668,
+          "height": 1428,
+          "rx": 70
+        },
+        "palette": [
+          "#070B1A",
+          "#111A36",
+          "#FFC857",
+          "#6F8BFF",
+          "#F4F6FF"
+        ],
+        "text": "none"
+      }
+    },
+    {
+      "id": "ui.ledger_card_shell",
+      "kind": "ui",
+      "path": "ui/ledger_card_shell.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "template.shell",
+        "floating_card",
+        "scene_card",
+        "inset_card"
+      ],
+      "tags": [
+        "ui",
+        "card",
+        "ledger",
+        "glass",
+        "app",
+        "shell",
+        "nightfall"
+      ],
+      "description": "Text-free glass ledger/app card with gold icon tile, status chip, three ledger rows (one gold-highlighted) and footer summary bars.",
+      "width": 760,
+      "height": 480,
+      "meta": {
+        "palette": [
+          "#070B1A",
+          "#111A36",
+          "#FFC857",
+          "#6F8BFF",
+          "#F4F6FF"
+        ],
+        "text": "none"
+      }
+    },
+    {
+      "id": "ui.delivery_receipt_card",
+      "kind": "ui",
+      "path": "ui/delivery_receipt_card.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "floating_card",
+        "scene_card",
+        "proof_card",
+        "mockup.detail"
+      ],
+      "tags": [
+        "ui",
+        "receipt",
+        "delivery",
+        "order",
+        "card",
+        "proof",
+        "nightfall"
+      ],
+      "description": "Text-free delivery receipt card with serrated tear edges, gold truck tile, dashed rules, line items, gold total band and barcode.",
+      "width": 600,
+      "height": 820,
+      "meta": {
+        "palette": [
+          "#070B1A",
+          "#111A36",
+          "#FFC857",
+          "#6F8BFF",
+          "#F4F6FF"
+        ],
+        "text": "none"
+      }
+    },
+    {
+      "id": "ui.notification_pill",
+      "kind": "ui",
+      "path": "ui/notification_pill.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "floating_card",
+        "overlay.toast",
+        "ui_micro",
+        "mockup.detail"
+      ],
+      "tags": [
+        "ui",
+        "notification",
+        "pill",
+        "toast",
+        "alert",
+        "nightfall"
+      ],
+      "description": "Text-free glass notification pill with gold bell medallion, notification badge dot and copy placeholders.",
+      "width": 560,
+      "height": 112,
+      "meta": {
+        "palette": [
+          "#070B1A",
+          "#111A36",
+          "#FFC857",
+          "#6F8BFF",
+          "#F4F6FF"
+        ],
+        "text": "none"
+      }
+    },
+    {
+      "id": "ui.chat_commitment_bubble",
+      "kind": "ui",
+      "path": "ui/chat_commitment_bubble.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "floating_card",
+        "scene_card",
+        "testimonial_frame",
+        "mockup.detail"
+      ],
+      "tags": [
+        "ui",
+        "chat",
+        "bubble",
+        "commitment",
+        "message",
+        "promise",
+        "nightfall"
+      ],
+      "description": "Text-free chat bubble with lower-left tail, gold accent rail, check badge and commitment meta chips.",
+      "width": 620,
+      "height": 240,
+      "meta": {
+        "palette": [
+          "#070B1A",
+          "#111A36",
+          "#FFC857",
+          "#6F8BFF",
+          "#F4F6FF"
+        ],
+        "text": "none"
+      }
+    },
+    {
+      "id": "ui.order_tile",
+      "kind": "ui",
+      "path": "ui/order_tile.svg",
+      "format": "svg",
+      "source": "original:relativ-vector",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "floating_card",
+        "list_row",
+        "scene_card",
+        "mockup.detail"
+      ],
+      "tags": [
+        "ui",
+        "order",
+        "tile",
+        "row",
+        "commerce",
+        "nightfall"
+      ],
+      "description": "Text-free order row tile with blue package thumbnail, copy placeholders, status chip and gold action arrow.",
+      "width": 440,
+      "height": 136,
+      "meta": {
+        "palette": [
+          "#070B1A",
+          "#111A36",
+          "#FFC857",
+          "#6F8BFF",
+          "#F4F6FF"
+        ],
+        "text": "none"
+      }
+    },
+    {
+      "id": "sfx.soft_whoosh",
+      "kind": "sfx",
+      "path": "sfx/soft_whoosh.wav",
+      "format": "wav",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "audio.transition",
+        "audio.accent"
+      ],
+      "tags": [
+        "whoosh",
+        "transition",
+        "airy",
+        "soft",
+        "pass-by"
+      ],
+      "description": "Airy soft pass-by whoosh sweeping low to high; use for card fly-ins, scene entrances and transitions.",
+      "duration_ms": 480,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bit_depth": 16,
+      "peak_dbfs": -3.0,
+      "meta": {
+        "synthesis": "offline numpy/scipy additive + filtered noise synthesis; original, no samples",
+        "loop": false
+      }
+    },
+    {
+      "id": "sfx.ui_tick",
+      "kind": "sfx",
+      "path": "sfx/ui_tick.wav",
+      "format": "wav",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "audio.ui",
+        "audio.accent"
+      ],
+      "tags": [
+        "tick",
+        "ui",
+        "click",
+        "micro",
+        "crisp"
+      ],
+      "description": "Tiny crisp UI tick for list rows, counters, ticks and micro confirmation beats.",
+      "duration_ms": 92,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bit_depth": 16,
+      "peak_dbfs": -3.0,
+      "meta": {
+        "synthesis": "offline numpy/scipy additive + filtered noise synthesis; original, no samples",
+        "loop": false
+      }
+    },
+    {
+      "id": "sfx.soft_pop",
+      "kind": "sfx",
+      "path": "sfx/soft_pop.wav",
+      "format": "wav",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "audio.ui",
+        "audio.accent"
+      ],
+      "tags": [
+        "pop",
+        "ui",
+        "warm",
+        "rounded",
+        "accent"
+      ],
+      "description": "Warm rounded pop with a gentle downward pitch for chips, badges and emphasis pop-ins.",
+      "duration_ms": 150,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bit_depth": 16,
+      "peak_dbfs": -3.0,
+      "meta": {
+        "synthesis": "offline numpy/scipy additive + filtered noise synthesis; original, no samples",
+        "loop": false
+      }
+    },
+    {
+      "id": "sfx.subtle_hit",
+      "kind": "sfx",
+      "path": "sfx/subtle_hit.wav",
+      "format": "wav",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "audio.impact",
+        "audio.accent"
+      ],
+      "tags": [
+        "hit",
+        "thump",
+        "impact",
+        "low",
+        "cinematic",
+        "subtle"
+      ],
+      "description": "Low cinematic thump with a soft transient for hero cards, big numbers and section hits.",
+      "duration_ms": 280,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bit_depth": 16,
+      "peak_dbfs": -3.0,
+      "meta": {
+        "synthesis": "offline numpy/scipy additive + filtered noise synthesis; original, no samples",
+        "loop": false
+      }
+    },
+    {
+      "id": "sfx.riser_short",
+      "kind": "sfx",
+      "path": "sfx/riser_short.wav",
+      "format": "wav",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "audio.transition",
+        "audio.build"
+      ],
+      "tags": [
+        "riser",
+        "tension",
+        "build",
+        "lift",
+        "transition"
+      ],
+      "description": "Restrained rising tone and airy lift for building into a reveal or transition; ends softly, not harsh.",
+      "duration_ms": 640,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bit_depth": 16,
+      "peak_dbfs": -3.0,
+      "meta": {
+        "synthesis": "offline numpy/scipy additive + filtered noise synthesis; original, no samples",
+        "loop": false
+      }
+    },
+    {
+      "id": "sfx.sparkle_chime",
+      "kind": "sfx",
+      "path": "sfx/sparkle_chime.wav",
+      "format": "wav",
+      "source": "original:relativ-procedural",
+      "author": "RelatiV",
+      "license": "original",
+      "attribution": "RelatiV Motion Asset Library — original work created for the Nightfall motion system; no third-party samples, fonts, logos or trademarks.",
+      "allowed_uses": [
+        "audio.success",
+        "audio.accent"
+      ],
+      "tags": [
+        "chime",
+        "sparkle",
+        "success",
+        "glass",
+        "positive"
+      ],
+      "description": "Light three-note glass chime for success confirmations, rewarded moments and end-card sparkle.",
+      "duration_ms": 680,
+      "sample_rate": 48000,
+      "channels": 1,
+      "bit_depth": 16,
+      "peak_dbfs": -3.0,
+      "meta": {
+        "synthesis": "offline numpy/scipy additive + filtered noise synthesis; original, no samples",
+        "loop": false
+      }
+    }
+  ]
+}

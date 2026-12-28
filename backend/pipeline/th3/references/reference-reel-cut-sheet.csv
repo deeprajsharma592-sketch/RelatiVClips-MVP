@@ -1,0 +1,16 @@
+scene,start_s,end_s,duration_s,layout,copy,visual_elements,in_transition,out_transition
+S01,950.00,954.57,4.57,aroll,Getting hired / as a video editor in 2026 → Comes down to / three simple steps,"Stripe UI popup ($1,441→$1,500) + 3 blue diamond step badges",soft open / blur-in,hard cut
+S02,954.57,957.93,3.37,bw,The problem is 90% of editors / give up after the second step,"desaturated tracking close-up, face pinned upper third",8-frame blur/scale punch-in,hard cut
+S03,957.93,959.83,1.90,aroll,Step 1 / Become a viral editor,chapter-1 diamond lockup; lower inset card slides up,hard cut,blur/zoom out-of-frame
+S04,959.83,968.77,8.93,blue,Don't want to hire / average editors,horizontal card rail (3 portrait clips) → pan → Raw footage card → arrow draws → Viral edit collage card,out-of-screen zoom w/ blur,hard cut
+S05,968.77,973.50,4.73,aroll,To master the Viral editing styles of 2026,A-roll with 3 tilted background clip cards; script+chunked caption hierarchy,hard cut,hard cut
+S06,973.50,975.10,1.60,aroll,Build your brand,chapter-2 diamond lockup; badge + title pop/type,hard cut,hard cut
+S07,975.10,979.27,4.17,blue,You can't build something amazing and expect people to find it. — Russell Brunson,blueprint blue gradient; quote card left; cutout portrait right fading into bg; 'amazing' italic,elements fade/build in,hard cut
+S08,979.27,981.57,2.30,aroll,You need to market your Editing skills,clean A-roll; two-level caption,hard cut,hard cut
+S09,981.57,987.13,5.57,blue,—,Instagram profile card grows → photos grid → phone card w/ prompt → 'over 6 hours' card,"card zoom/pan, slide-ins",hard cut
+S10,987.13,990.00,2.87,aroll,Treat your clients like kings,chapter-3 diamond lockup; 'kings' italic script + crown glyph,hard cut,hard cut
+S11,990.00,992.67,2.67,blue,—,concentric audience rings; center person + satellites pop in on rings,soft blur/zoom-out exit,blur/zoom
+S12,992.67,994.80,2.13,blue,CLIENT WORK · SCALE 1:1 / SHEET 01 · DELIVERY / TIME,blueprint panel; Delivery vs Time bars; 100/75/50/25/0 grid; Time bar turns red,hard cut,hard cut
+S13,994.80,997.47,2.67,flat_blue,And → go → above → beyond → make → clients,solid blue kinetic single-word cuts; bold white centered,hard cut,hard cut
+S14,997.47,998.23,0.77,flat_white,actually → love → you.,solid white kinetic word cuts; blue italic then blue bold,hard cut,hard cut
+S15,998.23,1001.60,3.37,aroll,And if you just do these three things → You'll never need to find clients ever again,3 white recap chips (Viral editor / Your brand / Clients = kings) + 3 Instagram DM cards stack,hard cut / chips pop,cut to tutorial host

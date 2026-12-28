@@ -84,9 +84,9 @@ def test_is_edit_beta_user_defaults_allow_testers_and_admins(monkeypatch: pytest
 
     assert edit_access.beta_gate_enabled() is True
     assert edit_access.is_edit_beta_user("deeprajsharma592@gmail.com") is True
-    assert edit_access.is_edit_beta_user("siddharthc0505c@gmail.com") is True
+    assert edit_access.is_edit_beta_user("siddharthc050505@gmail.com") is True
     assert edit_access.is_edit_beta_user("  DeepRajSharma592@GMAIL.com  ") is True
-    assert edit_access.is_edit_beta_user("\tSIDDHARTHC0505C@Gmail.COM\n") is True
+    assert edit_access.is_edit_beta_user("\tSIDDHARTHC050505@Gmail.COM\n") is True
 
     assert edit_access.is_edit_beta_user("other@example.com") is False
     assert edit_access.is_edit_beta_user("") is False
@@ -441,7 +441,7 @@ def test_edit_access_endpoint_gate_and_no_secret_leak(monkeypatch: pytest.Monkey
     monkeypatch.setenv("EDIT_GO_API_KEY", "super-secret-go-api-key")
     monkeypatch.setenv("EDIT_PRO_API_KEY", "super-secret-pro-api-key")
 
-    for email in ("deeprajsharma592@gmail.com", "siddharthc0505c@gmail.com"):
+    for email in ("deeprajsharma592@gmail.com", "siddharthc050505@gmail.com"):
         client = _make_edit_client(_make_user(user_id=f"id_{email}", email=email))
         resp = client.get("/api/v1/edit/access")
         assert resp.status_code == 200, resp.text
@@ -534,7 +534,7 @@ def test_edit_briefs_endpoints_gate_validation_and_persistence(
     assert all("user_id" not in b for b in listed_body["briefs"])
 
     # Second tester has isolated brief storage.
-    tester_two = _make_edit_client(_make_user(user_id="u_sid", email="siddharthc0505c@gmail.com"))
+    tester_two = _make_edit_client(_make_user(user_id="u_sid", email="siddharthc050505@gmail.com"))
     listed_two = tester_two.get("/api/v1/edit/briefs")
     assert listed_two.status_code == 200
     assert listed_two.json() == {"success": True, "briefs": []}
@@ -728,7 +728,7 @@ def test_edit_router_enforces_run_ownership(tmp_path) -> None:
     app.include_router(edit_router.router)
     app.dependency_overrides[auth_router.get_current_user] = lambda: UserModel(
         id="other-2",
-        email="siddharthc0505c@gmail.com",
+        email="siddharthc050505@gmail.com",
         role="creator",
         name="Other",
         hashed_password="!",
@@ -806,3 +806,23 @@ def test_shared_admission_checks_invitation_and_resolves_tier(monkeypatch):
     user.email = "tester@example.com"
     options = edit_access.submission_options(user, {"prompt": " zoom ", "tier": "pro", "path": "/private"})
     assert options == {"brief": {"prompt": "zoom", "tier": "go"}}
+
+
+def test_private_remotion_skill_submission(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("EDIT_BETA_GATE", "0")
+    raw = {"prompt": "[TH1] use the narration", "skill": "faceless",
+           "faceless_mode": "parallax_story", "language": "hi-en", "path": "/untrusted"}
+    for email in ("deeprajsharma592@gmail.com", "siddharthc050505@gmail.com"):
+        user = SimpleNamespace(email=email, id="fixture", is_admin=False)
+        assert edit_access.access_payload(email)["remotion_skills"]
+        clean = edit_access.submission_options(user, raw)["brief"]
+        assert clean["skill"] == "faceless" and clean["language"] == "hi-en"
+        assert clean["faceless_mode"] == "parallax_story" and "path" not in clean
+    other = SimpleNamespace(email="another@example.com", id="other", is_admin=True)
+    assert not edit_access.access_payload(other.email, is_admin=True)["remotion_skills"]
+    with pytest.raises(HTTPException) as denied:
+        edit_access.submission_options(other, raw)
+    assert denied.value.status_code == 403

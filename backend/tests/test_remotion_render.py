@@ -492,7 +492,7 @@ def test_clip_document_exposes_clean_source_and_owner_only(
     assert media.status_code == 200
     assert media.content == b"clean-source"
 
-    other = _user("other-2", email="siddharthc0505c@gmail.com")
+    other = _user("other-2", email="siddharthc050505@gmail.com")
     other_client = _edit_app(other)
     assert other_client.get("/api/v1/edit/clip_owned").status_code == 404
     assert other_client.get("/api/v1/edit/clip_owned/source").status_code == 404
@@ -512,7 +512,7 @@ def test_broll_preview_is_owner_checked(
     assert preview.headers["content-type"].startswith("video/")
     assert preview.content.startswith(b"\x00\x00\x00\x18ftyp")
 
-    stranger = _edit_app(_user("other-2", email="siddharthc0505c@gmail.com"))
+    stranger = _edit_app(_user("other-2", email="siddharthc050505@gmail.com"))
     assert stranger.get(f"/api/v1/edit/broll/{ASSET_TOKEN}").status_code == 404
     assert owner_client.get("/api/v1/edit/broll/not-a-token").status_code == 404
 
@@ -561,7 +561,7 @@ def test_render_status_is_json_and_download_is_owner_checked_mp4(
     assert download.headers["content-type"] == "video/mp4"
     assert download.content == b"mp4-bytes"
 
-    stranger = _edit_app(_user("other-2", email="siddharthc0505c@gmail.com"))
+    stranger = _edit_app(_user("other-2", email="siddharthc050505@gmail.com"))
     assert stranger.get("/api/v1/edit/renders/job_1").status_code == 403
     assert stranger.get("/api/v1/edit/renders/job_1/download").status_code == 403
 
@@ -674,7 +674,7 @@ def test_generated_clip_from_task_store_supports_preview_source_broll_and_requir
         assert src_res.content == b"framed-clean-video"
 
         # Foreign user is forbidden
-        stranger_client = _edit_app(_user("other-2", email="siddharthc0505c@gmail.com"))
+        stranger_client = _edit_app(_user("other-2", email="siddharthc050505@gmail.com"))
         assert stranger_client.get("/api/v1/edit/clip_gen_1").status_code == 403
         assert stranger_client.get("/api/v1/edit/clip_gen_1/source").status_code == 403
 
@@ -1024,3 +1024,22 @@ def test_status_endpoint_strips_internal_edit_and_broll_paths(monkeypatch: pytes
     finally:
         with task_store._lock:
             task_store._tasks.pop("task_status_clean", None)
+
+
+@pytest.mark.parametrize("skill", ["th1", "th2", "th3", "faceless"])
+def test_compiled_skills_never_fall_back_to_plain_video(tmp_path, monkeypatch, skill):
+    monkeypatch.setenv("EDIT_RENDER_ENGINE", "ffmpeg")
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("renderer unavailable")
+
+    monkeypatch.setattr(edit_render, "_render_with_remotion", unavailable)
+    plan = {"style": skill.upper(), "runs": [{"t0": 0, "t1": 5}]}
+    with pytest.raises(RuntimeError, match="Remotion render failed .*renderer unavailable"):
+        edit_render.render_final_mp4_with_result(
+            {"duration": 5, "meta": {"style_overrides": {skill: plan}}},
+            source_path=str(source), start=0, end=5, output_path=tmp_path / "final.mp4",
+            allow_fallback=True, use_cache=False,
+        )

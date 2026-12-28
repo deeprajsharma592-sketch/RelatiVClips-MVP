@@ -10,6 +10,7 @@ import type {
   EditKeyframe,
   EditLayoutSegment,
   EditMatteRange,
+  EditMotionDesign,
   HeroAnim,
   LayerVisibility,
   LayoutType,
@@ -440,8 +441,18 @@ export function gradeFilter(grade?: Partial<EditGradeOverrides> | null): string 
   return `brightness(${b ?? 1}) contrast(${c ?? 1}) saturate(${s ?? 1})`;
 }
 
+export function gradeFilterForMotionDesign(design?: EditMotionDesign | null): string | undefined {
+  if (!design?.grade) return undefined;
+  return gradeFilter({
+    brightness: design.grade.brightness,
+    contrast: design.grade.contrast,
+    saturate: design.grade.saturate,
+  });
+}
+
 export function gradeFilterForDocument(doc?: Pick<EditDocumentInput, "meta"> | null): string | undefined {
-  return gradeFilter(doc?.meta?.style_overrides?.grade);
+  const overrides = doc?.meta?.style_overrides;
+  return gradeFilter(overrides?.grade) ?? gradeFilterForMotionDesign(overrides?.motion_design);
 }
 
 export function captionStyleFor(group: EditCaption | null, projectStyleId?: string): CaptionStyle {
@@ -468,6 +479,37 @@ export function matchingMatteForHero(doc: EditDocumentInput, hero: EditHeroText)
         Boolean(range.proxy_path || range.cutout_path) &&
         Math.abs(range.t0 - hero.t0) <= tol,
     ) || null
+  );
+}
+
+/** Accepted, enabled matte range covering `t` (used by behind-head backdrops). */
+export function activeMatteRangeForTime(
+  doc: EditDocumentInput,
+  t: number,
+): EditMatteRange | null {
+  const tol = 1 / Math.max(1, doc.fps || 30) + 0.001;
+  return (
+    (doc.matte_ranges || []).find(
+      (range) =>
+        range.enabled &&
+        Boolean(range.qc?.accepted) &&
+        Boolean(range.cutout_path || range.proxy_path || range.content_hash) &&
+        t >= range.t0 - tol &&
+        t < range.t1 + tol,
+    ) || null
+  );
+}
+
+export function matteSourceForRange(
+  range: EditMatteRange | null | undefined,
+  matteUrls?: Record<string, string>,
+): string | null {
+  if (!range || !matteUrls) return null;
+  return (
+    matteUrls[range.cutout_path || ""] ||
+    matteUrls[range.proxy_path || ""] ||
+    matteUrls[range.content_hash || ""] ||
+    null
   );
 }
 
@@ -640,7 +682,7 @@ export function resolveCutaways(doc: EditDocumentInput, explicit?: BrollCutaway[
 
 export function isLayerBaked(
   doc: EditDocumentInput,
-  layer: keyof LayerVisibility | "broll",
+  layer: keyof LayerVisibility | "broll" | "graphics",
 ): boolean {
   const baked = doc.meta?.baked_layers;
   if (Array.isArray(baked)) {

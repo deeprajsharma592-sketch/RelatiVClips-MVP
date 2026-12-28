@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { modes } from "@/app/edit/playground/plan";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -162,6 +163,9 @@ export default function EditWorkspace({ interactive = false, playground = false,
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
+  const [skill, setSkill] = useState<NonNullable<EditSubmissionBrief["skill"]> | "">("");
+  const [mode, setMode] = useState("editorial_collage");
+  const [language, setLanguage] = useState("en");
   const [access, setAccess] = useState<EditAccess | null>(null);
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -560,6 +564,11 @@ export default function EditWorkspace({ interactive = false, playground = false,
 
   const handleSubmit = async () => {
     if (submitting) return;
+    const selected = !interactive && access?.remotion_skills ? skill : "";
+    if (selected && selected !== "th2" && broll.length) {
+      setErrorMessage("Use TH2 or Standard for attached B-roll, or remove the attachments.");
+      return;
+    }
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt && !source) return;
     if (broll.length && !source) {
@@ -658,6 +667,8 @@ export default function EditWorkspace({ interactive = false, playground = false,
 
       const brollBrief = buildBrollBriefItems(resolvedBroll);
       const briefPayload: EditSubmissionBrief = {
+        ...(selected ? { skill: selected } : {}),
+        ...(selected === "faceless" ? { faceless_mode: mode, language } : {}),
         prompt: effectivePrompt,
         tier,
         effort,
@@ -1396,6 +1407,32 @@ export default function EditWorkspace({ interactive = false, playground = false,
                   </p>
                 </div>
 
+                {!interactive && access?.remotion_skills && (
+                  <div className={styles.skillControls}>
+                    <label>Editing style
+                      <select value={skill} disabled={submitting}
+                        onChange={(e) => setSkill(e.target.value as typeof skill)}>
+                        <option value="">Standard</option>
+                        <option value="th1">TH1 · Educational</option>
+                        <option value="th2">TH2 · Minimal</option>
+                        <option value="th3">TH3 · Premium</option>
+                        <option value="faceless">Faceless · Recorded narration</option>
+                      </select>
+                    </label>
+                    {skill === "faceless" && <>
+                      <label>Visual mode
+                        <select value={mode} disabled={submitting} onChange={(e) => setMode(e.target.value)}>
+                          {Object.entries(modes).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+                        </select>
+                      </label>
+                      <label>Speech language
+                        <select value={language} disabled={submitting} onChange={(e) => setLanguage(e.target.value)}>
+                          {Object.entries({en:"English", hi:"Hindi", "hi-en":"Hinglish", es:"Spanish", fr:"French", pt:"Portuguese", de:"German", ar:"Arabic", ja:"Japanese"}).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+                        </select>
+                      </label>
+                    </>}
+                  </div>
+                )}
                 <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined} onFaceless={interactive ? () => setStudioOpen("faceless") : undefined}
                   access={access}
                   projects={projects}

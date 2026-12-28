@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="480" viewBox="0 0 760 480" fill="none">
+  <!-- Nightfall ledger / app card shell (text-free). Original RelatiV asset. -->
+  <defs>
+    <linearGradient id="nf-ledger-fill" x1="14" y1="14" x2="746" y2="466" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#19264F" stop-opacity="0.96"/>
+      <stop offset="0.5" stop-color="#111A36" stop-opacity="0.94"/>
+      <stop offset="1" stop-color="#0A1128" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="nf-ledger-border" x1="14" y1="14" x2="746" y2="466" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4F6FF" stop-opacity="0.34"/>
+      <stop offset="0.35" stop-color="#F4F6FF" stop-opacity="0.10"/>
+      <stop offset="0.75" stop-color="#6F8BFF" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#F4F6FF" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="nf-ledger-gold" x1="48" y1="48" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFDA8C"/>
+      <stop offset="1" stop-color="#FFC857"/>
+    </linearGradient>
+    <linearGradient id="nf-ledger-highlight" x1="34" y1="0" x2="726" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC857" stop-opacity="0.12"/>
+      <stop offset="0.55" stop-color="#FFC857" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFC857" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="nf-ledger-shadow" x="-12%" y="-14%" width="124%" height="138%">
+      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#02040C" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#nf-ledger-shadow)">
+    <rect x="14" y="14" width="732" height="452" rx="36" fill="url(#nf-ledger-fill)"/>
+  </g>
+  <rect x="14.75" y="14.75" width="730.5" height="450.5" rx="35.25" stroke="url(#nf-ledger-border)" stroke-width="1.5"/>
+  <path d="M50 15.5 H710" stroke="#F4F6FF" stroke-opacity="0.20" stroke-linecap="round"/>
+
+  <!-- Header -->
+  <rect x="48" y="48" width="54" height="54" rx="17" fill="url(#nf-ledger-gold)"/>
+  <path d="M62 66 V84 M69 66 V84 M76 66 V84 M83 66 V84 M88 66 V84" stroke="#0A0F1F" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+  <rect x="120" y="56" width="148" height="12" rx="6" fill="#F4F6FF" fill-opacity="0.90"/>
+  <rect x="120" y="78" width="96" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.62"/>
+
+  <!-- Status chip -->
+  <rect x="588" y="52" width="124" height="38" rx="19" fill="#6F8BFF" fill-opacity="0.14" stroke="#6F8BFF" stroke-opacity="0.4" stroke-width="1.5"/>
+  <circle cx="610" cy="71" r="4" fill="#FFC857"/>
+  <rect x="624" y="67" width="70" height="8" rx="4" fill="#F4F6FF" fill-opacity="0.72"/>
+  <rect x="48" y="126" width="664" height="1.5" rx="0.75" fill="#F4F6FF" fill-opacity="0.10"/>
+
+  <!-- Ledger rows -->
+  <g>
+    <rect x="34" y="142" width="692" height="54" rx="16" fill="#F4F6FF" fill-opacity="0.025"/>
+    <rect x="54" y="160" width="18" height="18" rx="6" fill="#6F8BFF" fill-opacity="0.28"/>
+    <circle cx="63" cy="169" r="3.5" fill="#9FB4FF"/>
+    <rect x="88" y="164" width="164" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.80"/>
+    <rect x="88" y="180" width="86" height="6" rx="3" fill="#8E9AC2" fill-opacity="0.42"/>
+    <rect x="580" y="163" width="76" height="11" rx="5.5" fill="#F4F6FF" fill-opacity="0.76"/>
+    <rect x="676" y="165" width="28" height="7" rx="3.5" fill="#6F8BFF" fill-opacity="0.55"/>
+  </g>
+  <rect x="50" y="204" width="660" height="1" fill="#F4F6FF" fill-opacity="0.07"/>
+  <g>
+    <rect x="34" y="212" width="692" height="54" rx="16" fill="url(#nf-ledger-highlight)"/>
+    <rect x="34" y="212" width="692" height="54" rx="16" stroke="#FFC857" stroke-opacity="0.26" stroke-width="1.25"/>
+    <rect x="54" y="230" width="18" height="18" rx="6" fill="#FFC857" fill-opacity="0.9"/>
+    <path d="M59 239.5 L62.5 243 L68 236.5" stroke="#0A0F1F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="88" y="234" width="196" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.92"/>
+    <rect x="88" y="250" width="104" height="6" rx="3" fill="#FFC857" fill-opacity="0.55"/>
+    <rect x="572" y="233" width="84" height="11" rx="5.5" fill="#FFC857" fill-opacity="0.92"/>
+    <rect x="676" y="235" width="28" height="7" rx="3.5" fill="#FFC857" fill-opacity="0.55"/>
+  </g>
+  <rect x="50" y="274" width="660" height="1" fill="#F4F6FF" fill-opacity="0.07"/>
+  <g>
+    <rect x="54" y="298" width="18" height="18" rx="6" fill="#6F8BFF" fill-opacity="0.28"/>
+    <circle cx="63" cy="307" r="3.5" fill="#9FB4FF"/>
+    <rect x="88" y="302" width="148" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.80"/>
+    <rect x="88" y="318" width="72" height="6" rx="3" fill="#8E9AC2" fill-opacity="0.42"/>
+    <rect x="580" y="301" width="76" height="11" rx="5.5" fill="#F4F6FF" fill-opacity="0.76"/>
+    <rect x="676" y="303" width="28" height="7" rx="3.5" fill="#8E9AC2" fill-opacity="0.45"/>
+  </g>
+  <rect x="50" y="342" width="660" height="1" fill="#F4F6FF" fill-opacity="0.07"/>
+  <g>
+    <rect x="54" y="362" width="18" height="18" rx="6" fill="#6F8BFF" fill-opacity="0.20"/>
+    <circle cx="63" cy="371" r="3.5" fill="#8E9AC2"/>
+    <rect x="88" y="366" width="176" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.66"/>
+    <rect x="88" y="382" width="92" height="6" rx="3" fill="#8E9AC2" fill-opacity="0.38"/>
+    <rect x="580" y="365" width="76" height="11" rx="5.5" fill="#F4F6FF" fill-opacity="0.66"/>
+    <rect x="676" y="367" width="28" height="7" rx="3.5" fill="#8E9AC2" fill-opacity="0.42"/>
+  </g>
+
+  <!-- Footer -->
+  <rect x="50" y="408" width="660" height="1" fill="#F4F6FF" fill-opacity="0.08"/>
+  <rect x="48" y="426" width="124" height="12" rx="6" fill="#FFC857" fill-opacity="0.9"/>
+  <rect x="184" y="428" width="72" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.5"/>
+  <rect x="592" y="426" width="120" height="10" rx="5" fill="#F4F6FF" fill-opacity="0.58"/>
+</svg>

@@ -115,7 +115,7 @@ def test_non_tester_cannot_write_or_read_the_ledger(make_client) -> None:
 
 def test_document_diff_is_stored_and_scoped_to_the_owner(make_client) -> None:
     owner = make_client("deeprajsharma592@gmail.com", "user_owner")
-    other = make_client("siddharthc0505c@gmail.com", "user_other")
+    other = make_client("siddharthc050505@gmail.com", "user_other")
 
     response = owner.post(
         "/api/v1/edit/clip_1/corrections",

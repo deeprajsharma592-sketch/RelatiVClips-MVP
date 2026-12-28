@@ -1,0 +1,7 @@
+{"style":"TH1","variant":"A","sfx":[],"runs":[
+{"first":0,"last":9,"layout":"dark","title":"When a message becomes a promise","why":"Show the missing condition for a commitment.","beats":[
+{"at":0,"kind":"pipeline","key":"exchange","action":"reveal","labels":["Message"],"asset":null},
+{"at":4,"kind":"pipeline","key":"exchange","action":"connect","labels":["Promise"],"asset":null},
+{"at":9,"kind":"pipeline","key":"exchange","action":"focus","labels":["Date"],"asset":null}]},
+{"first":10,"last":12,"layout":"face","title":"the difference","why":"The speaker resolves the point.","beats":[
+{"at":10,"kind":"speaker","key":"close","action":"reveal","labels":[],"asset":null}]}]}

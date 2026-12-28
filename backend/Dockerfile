@@ -112,6 +112,7 @@ RUN npm ci --prefix /app/hyperframes \
 COPY --chown=relativ:relativ remotion-renderer/package.json remotion-renderer/package-lock.json ./remotion-renderer/
 RUN npm ci --prefix /app/remotion-renderer \
     && chown -R relativ:relativ /app/remotion-renderer
+COPY --chown=relativ:relativ assets/motion/ ./assets/motion/
 COPY --chown=relativ:relativ remotion-renderer/ ./remotion-renderer/
 RUN npm run build --prefix /app/remotion-renderer \
     && chown -R relativ:relativ /app/remotion-renderer

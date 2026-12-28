@@ -531,3 +531,11 @@ WAV drafts use the browser for preview, critique and MP4 export. See docs/EDIT_A
 Narrated Studio projects keep the original mono PCM16 44.1 kHz WAV. Mix music
 and scene effects locally for both playback and export. Keep custom Three.js
 assets in sync with Studio's shot types and both director prompts.
+
+### Recorded Remotion edits
+The private Standard edit workspace (/edit?workspace=classic) reads remotion_skills
+from /api/v1/edit/access. Keep this capability limited to the two Studio testers.
+The durable Edit worker compiles TH1, TH2, TH3 or Faceless after transcript retiming.
+Preserve the compiled plan through final export and fail on Remotion errors.
+Deploy the worker image before the API advertises support. Browser Riv GO stays local.
+See docs/EDIT_API.md for verification and limitations.
