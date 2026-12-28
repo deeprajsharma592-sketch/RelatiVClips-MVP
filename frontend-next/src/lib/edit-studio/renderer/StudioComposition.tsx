@@ -45,6 +45,11 @@ import {
 } from "./graphics/renderers";
 import type { EditMatteRange, RelatiVEditProps } from "./types";
 
+import { resolveMotionDesign } from "./templates/tokens";
+import { useMotionFonts } from "./templates/useMotionFonts";
+
+const studioFonts = resolveMotionDesign();
+
 function matteKey(m: EditMatteRange): string {
   return m.cutout_path || m.proxy_path || m.content_hash || `${m.t0}-${m.t1}`;
 }
@@ -69,6 +74,8 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = ({
   selectedGraphicId = null,
   onSelectGraphic,
 }) => {
+  // Bare Chromium hosts may have no system fonts, even for plain captions.
+  useMotionFonts(studioFonts, true);
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const env = useRemotionEnvironment();

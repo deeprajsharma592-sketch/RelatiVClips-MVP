@@ -34,3 +34,9 @@ Recent projects store owner-scoped bookmarks and Look settings only. Reopening c
 Run `python scripts/make_fixtures.py` and `python scripts/generate_mock_effect_sfx.py` in the isolated test checkout before the Python suite. Keep their synthetic media out of commits. Install the renderer dependencies with `npm ci` and use an installed Chrome browser for the Playwright check. The test waits for the browser to finish reading video metadata before checking the result.
 
 For release, verify the API and premium worker use the reviewed image. Check the beta allowlist, project persistence and signed-in MP4 download with a test account. The offline Studio check uses mocked network responses and cannot establish any of these deployment properties.
+
+The Studio caption smoke test measures lit pixels before, during and after a
+caption on black footage. Run it after changing font loading or the renderer
+image. A valid measurement sidecar alone cannot confirm that Chromium painted
+the text. The prebuilt bundle must include `public/fonts` and the frontend
+must serve the same files at `/fonts`.

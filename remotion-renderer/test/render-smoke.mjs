@@ -184,3 +184,33 @@ test("hard-cuts B-roll cutaways opaquely on the exact first and last frame", (co
     });
   }
 });
+
+test("Studio captions paint visible glyphs on the expected frames", (context) => {
+  const dir = mkdtempSync(join(tmpdir(), "relativ-caption-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "source.mp4");
+  const props = join(dir, "props.json");
+  const output = join(dir, "caption.mp4");
+  ffmpeg("-f", "lavfi", "-i", "color=black:s=360x640:r=10:d=1", "-c:v", "libx264", source);
+  writeFileSync(props, JSON.stringify({
+    sourceSrc: source,
+    doc: {
+      clip_id: "font-proof", fps: 10, duration: 1, size: [360, 640], style: "p1",
+      layout_segments: [], fx: [], sfx: [], hero_text: [],
+      captions: [{
+        t0: 0.1, t1: 0.8, y_pct: 50, anim: "pop", emphasis: [],
+        words: [{ w: "VISIBLE", t0: 0.1, t1: 0.8 }],
+      }],
+    },
+  }));
+  execFileSync(process.execPath, ["scripts/render.mjs", "--props", props, "--out", output,
+    "--concurrency", "1"], { timeout: 120000 });
+  const pixels = ffmpeg("-i", output, "-vf", "crop=360:120:0:260",
+    "-f", "rawvideo", "-pix_fmt", "gray", "-");
+  const lit = frame => pixels.subarray(frame * 43200, (frame + 1) * 43200)
+    .filter(value => value > 110).length;
+  assert.equal(pixels.length, 10 * 43200);
+  assert.equal(lit(0), 0);
+  assert.ok(lit(5) > 150, "caption has timing metadata but no readable glyphs");
+  assert.equal(lit(9), 0);
+});
