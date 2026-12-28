@@ -30,6 +30,7 @@ import {
 import { local, type Draft } from "./storage";
 import { directCommand, tighten } from "./cut";
 import { effects, type Effect } from "./motion";
+import { scriptCuts } from "./faceless";
 import { Feedback } from "./Feedback";
 import { TastePanel } from "./TastePanel";
 import { detect, inspectQuality, type Sample } from "./inspect";
@@ -490,7 +491,17 @@ function Editor({
       updateTaste(vote(taste, pendingEffect, 1, projectType, "proposal"));
     reset();
     const steps = [...history.slice(0, version + 1), next].slice(-40);
-    save({ ...draft, history: steps, version: steps.length - 1 });
+    const fromScript = writing && proposal === next;
+    if (fromScript) {
+      setScript("");
+      writeScript(false);
+    }
+    save({
+      ...draft,
+      ...(fromScript ? { skill: "Faceless" } : {}),
+      history: steps,
+      version: steps.length - 1,
+    });
     setTime(Math.min(offset, duration(next) - 0.01));
   }
   function change(patch: Change) {
@@ -519,6 +530,37 @@ function Editor({
     next.splice(i + delta, 0, shot);
     commit(next);
     setTime(duration(next.slice(0, i + delta)));
+  }
+  const [writing, writeScript] = useState(false);
+  const [script, setScript] = useState("");
+  async function illustrateScript() {
+    if (locked || !script.trim()) return;
+    play(false);
+    wait(true);
+    fail("");
+    const ctrl = (controller.current = new AbortController());
+    try {
+      const res = useTaste
+        ? await fetch("/api/edit/reviews", {
+            cache: "no-store",
+            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(5000)]),
+          }).catch(() => null)
+        : null;
+      const rows = res?.ok ? await res.json() : [];
+      if (ctrl.signal.aborted) return;
+      const next = scriptCuts(base, i, script, rows, taste, projectType);
+      describe(
+        "Faceless · " +
+          (next.length - base.length + 1) +
+          " shots. Replaces this scene’s picture with illustrations and your text. Keeps the existing audio." +
+          (useTaste && !res?.ok ? " Account feedback unavailable." : ""),
+      );
+      setProposal(next);
+    } catch (e) {
+      if (!ctrl.signal.aborted) fail(message(e));
+    } finally {
+      wait(false);
+    }
   }
   async function roughCut() {
     if (locked) return;
@@ -569,6 +611,7 @@ function Editor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSend, ready]);
   async function send() {
+    if (writing) return illustrateScript();
     if (!prompt.trim() || locked) return;
     play(false);
     wait(true);
@@ -600,6 +643,13 @@ function Editor({
               signal: ctrl.signal,
               body: JSON.stringify({
                 prompt: text,
+                learn: useTaste,
+                projectType,
+                skill:
+                  draft.skill ||
+                  (/faceless/i.test(text + " " + draft.brief)
+                    ? "Faceless"
+                    : ""),
                 tier,
                 frames: share && samples ? samples.map((s) => s.image) : [],
                 scene: shot,
@@ -627,6 +677,16 @@ function Editor({
               );
             return result;
           })();
+      if (result.reviewUnavailable)
+        note("Account feedback unavailable. Riv used this project’s context.");
+      else if (result.reviewCount)
+        note(
+          "Riv received " +
+            result.reviewCount +
+            " relevant review" +
+            (result.reviewCount === 1 ? "" : "s") +
+            " from your account.",
+        );
       if (result.beats) {
         const next = storyboard(base, i, result.beats);
         describe(
@@ -699,6 +759,8 @@ function Editor({
           <strong>{file.name}</strong>
           <span>v{version + 1}</span>
           <Feedback
+            learning={useTaste}
+            sourceSkill={writing ? "Faceless" : (draft.skill ?? "")}
             busy={thinking || progress !== null || !ready}
             pause={() => play(false)}
             moment={{
@@ -712,7 +774,10 @@ function Editor({
               effect: shot.effect ?? "none",
             }}
             entries={draft.reviews ?? []}
-            update={(reviews) => save({ ...draft, reviews })}
+            onSkill={(skill) => save({ ...draft, skill })}
+            update={(reviews, skill = draft.skill) =>
+              save({ ...draft, reviews, skill })
+            }
           />
           <button
             aria-label="Undo"
@@ -833,7 +898,7 @@ function Editor({
             onChange={(e) =>
               change({
                 effect: e.target.value as Effect,
-                ...(["kinetic", "cinematic", "editorial"].includes(
+                ...(["kinetic", "cinematic", "editorial", "spotlight"].includes(
                   e.target.value,
                 ) && title
                   ? { title }
@@ -935,6 +1000,8 @@ function Editor({
             type={projectType}
             onType={(projectType) => save({ ...draft, projectType })}
             locked={locked}
+            reviewSkill={draft.skill ?? ""}
+            setReviewSkill={(skill) => save({ ...draft, skill })}
           />
           <p>
             Chat sends text, scene settings, automated checks and enabled
@@ -947,7 +1014,25 @@ function Editor({
               commands stay local.
             </p>
           )}
-          {["kinetic", "editorial"].includes(shot.effect ?? "") &&
+          {[
+            "regional",
+            "atlas",
+            "lens",
+            "editorial",
+            "city",
+            "waterway",
+            "network",
+            "mechanism",
+            "corridor",
+            "spotlight",
+            "rail",
+          ].includes(shot.effect ?? "") && (
+            <p>
+              This illustration covers the original picture and baked-in
+              captions. Audio stays intact.
+            </p>
+          )}
+          {["kinetic", "editorial", "spotlight"].includes(shot.effect ?? "") &&
             !shot.title && <p>Set a scene title to animate it.</p>}
           {samples && (
             <div className={css.samples}>
@@ -971,7 +1056,7 @@ function Editor({
           ))}
           {thinking && (
             <p role="status">
-              {prompt && (
+              {!writing && prompt && (
                 <>
                   You · {prompt}
                   <br />
@@ -981,7 +1066,7 @@ function Editor({
             </p>
           )}
         </div>
-        {!proposal && (
+        {!proposal && !writing && (
           <div className={css.review}>
             <button disabled={locked} onClick={analyze}>
               {samples ? "Inspect again" : "Inspect scene"}
@@ -1004,18 +1089,32 @@ function Editor({
         )}
         {!proposal && !thinking && (
           <div className={css.review}>
-            {[
-              "Plan a storyboard",
-              "Trim first 0.4s",
-              shot.muted ? "Unmute" : "Mute",
-            ].map((example) => (
-              <button key={example} onClick={() => ask(example)}>
-                {example}
-              </button>
-            ))}
+            <button
+              aria-pressed={writing}
+              disabled={locked}
+              onClick={() => writeScript(!writing)}
+            >
+              {writing ? "Back to chat" : "Faceless shots"}
+            </button>
+            {writing ? (
+              <p>
+                Paste narration below. Use one line per beat. Add [0] and [2.5]
+                for exact timing or use equal spacing. Keeps your audio.
+              </p>
+            ) : (
+              [
+                "Plan a storyboard",
+                "Trim first 0.4s",
+                shot.muted ? "Unmute" : "Mute",
+              ].map((example) => (
+                <button key={example} onClick={() => ask(example)}>
+                  {example}
+                </button>
+              ))
+            )}
           </div>
         )}
-        {!proposal && (
+        {!proposal && !writing && (
           <button disabled={locked} onClick={roughCut}>
             <Scissors /> Tighten pauses in scene {i + 1}
           </button>
@@ -1066,13 +1165,21 @@ function Editor({
           }}
         >
           <textarea
-            aria-label="Ask Riv"
-            maxLength={1200}
-            value={prompt}
-            placeholder="Ask Riv to edit this scene…"
-            onChange={(e) => ask(e.target.value)}
+            aria-label={writing ? "Faceless script" : "Ask Riv"}
+            maxLength={writing ? 3200 : 1200}
+            disabled={locked}
+            value={writing ? script : prompt}
+            placeholder={
+              writing
+                ? "Paste your script here…"
+                : "Ask Riv to edit this scene…"
+            }
+            onChange={(e) =>
+              writing ? setScript(e.target.value) : ask(e.target.value)
+            }
             onKeyDown={(e) => {
               if (
+                !writing &&
                 e.key === "Enter" &&
                 !e.shiftKey &&
                 !e.nativeEvent.isComposing
@@ -1088,8 +1195,14 @@ function Editor({
             </span>
             <button
               className={css.primary}
-              aria-label={tier === "go" ? "Send to Riv GO" : "Send to Riv Pro"}
-              disabled={locked || !prompt.trim()}
+              aria-label={
+                writing
+                  ? "Plan Faceless shots"
+                  : tier === "go"
+                    ? "Send to Riv GO"
+                    : "Send to Riv Pro"
+              }
+              disabled={locked || !(writing ? script : prompt).trim()}
             >
               <ArrowUp />
             </button>

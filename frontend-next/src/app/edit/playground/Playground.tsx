@@ -1,4 +1,5 @@
 "use client";
+import { directShots } from "./shots";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -150,6 +151,9 @@ export default function Playground({ owner }: { owner: string }) {
   useEffect(() => {
     if (!line || !left.current || !right.current || !beatA || !beatB) return;
     const source = file ? media.current : null;
+    const take = directShots(lines, style, duration).find(
+      (s) => s.start <= time && time < s.end,
+    );
     const pref = compare ? prefs : defaults;
     draw(
       left.current,
@@ -161,6 +165,8 @@ export default function Playground({ owner }: { owner: string }) {
       index,
       pref.band,
       pref.calm,
+      take,
+      time,
     );
     draw(
       right.current,
@@ -172,12 +178,16 @@ export default function Playground({ owner }: { owner: string }) {
       index,
       prefs.band,
       prefs.calm,
+      take,
+      time,
     );
   }, [
     file,
     style,
     beatA,
     beatB,
+    lines,
+    duration,
     line,
     time,
     index,

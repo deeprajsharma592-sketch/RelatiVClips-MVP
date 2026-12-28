@@ -1,8 +1,9 @@
 import { it, expect, vi, afterEach } from "vitest";
 import { POST } from "@/app/api/edit/director/route";
+const from = vi.hoisted(() => vi.fn());
 const getUser = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServerClient: async () => ({ auth: { getUser } }),
+  createSupabaseServerClient: async () => ({ auth: { getUser }, from }),
 }));
 const origin = "https://www.relativclips.com";
 function req(extra: Record<string, unknown> = {}) {
@@ -105,3 +106,77 @@ it("sends only explicit image attachments with Pro and validates a storyboard", 
   expect(payload.model).toBe("anthropic/claude-opus-5.6");
   expect(payload.messages[1].content[1].image_url.url).toBe(image);
 });
+it.each([true, false])(
+  "routes only the signed-in creator's feedback when learning=%s",
+  async (learn) => {
+    const id = "review-" + learn;
+    getUser.mockResolvedValue({
+      data: {
+        user: {
+          id,
+          email: "siddharthc050505@gmail.com",
+          email_confirmed_at: "yes",
+        },
+      },
+    });
+    vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
+    const review = {
+      scene: 1,
+      time: 0,
+      source: 0,
+      version: 1,
+      category: "Pacing",
+      note: "Leave space",
+      skill: "Faceless",
+      score: 2,
+      effect: "network",
+      tier: "go",
+      preview: true,
+      projectType: "general",
+    };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      abortSignal: async () => ({
+        data: [
+          { review },
+          { review: { ...review, category: "Bug", note: "private bug" } },
+        ],
+      }),
+    };
+    from.mockReturnValue(query);
+    const send = vi.fn(
+      async (...args: [string, RequestInit]) =>
+        args.length &&
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: "Consider a pause",
+                  change: null,
+                }),
+              },
+            },
+          ],
+        }),
+    );
+    vi.stubGlobal("fetch", send);
+    const result = await POST(
+      req({
+        learn,
+        skill: "Faceless",
+        projectType: "general",
+        owner_id: "another-user",
+      }),
+    );
+    expect((await result.json()).reviewCount).toBe(learn ? 1 : 0);
+    if (learn) expect(query.eq).toHaveBeenCalledWith("owner_id", id);
+    else expect(query.eq).not.toHaveBeenCalled();
+    const payload = String(send.mock.calls[0][1].body);
+    expect(payload.includes("Leave space")).toBe(learn);
+    expect(payload).not.toContain("private bug");
+  },
+);

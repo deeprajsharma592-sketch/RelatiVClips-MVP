@@ -1,5 +1,6 @@
 "use client";
 
+import { skills } from "./review";
 import { effects } from "./motion";
 import {
   evidence,
@@ -20,6 +21,8 @@ type Props = {
   type?: ProjectType;
   onType: (type: ProjectType) => void;
   locked: boolean;
+  reviewSkill?: string;
+  setReviewSkill?: (s: string) => void;
 };
 
 export function TastePanel({
@@ -30,6 +33,8 @@ export function TastePanel({
   type = "general",
   onType,
   locked,
+  reviewSkill,
+  setReviewSkill,
 }: Props) {
   const rows = evidence(taste, type);
   const enabled = taste.enabled !== false;
@@ -62,8 +67,24 @@ export function TastePanel({
           checked={enabled}
           onChange={(e) => updateTaste({ ...taste, enabled: e.target.checked })}
         />{" "}
-        Use and learn motion preferences
+        Use and learn motion preferences and review notes
       </label>
+      {setReviewSkill && (
+        <label>
+          Feedback to use
+          <select
+            aria-label="Feedback to use"
+            disabled={locked}
+            value={reviewSkill}
+            onChange={(e) => setReviewSkill(e.target.value)}
+          >
+            <option value="">General</option>
+            {skills.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {!enabled && <p>Learning is paused. Only project notes apply.</p>}
       <label>
         Project type{" "}

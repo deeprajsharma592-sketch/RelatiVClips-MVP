@@ -49,3 +49,103 @@ export function reviewText(entries: Review[]) {
     )
     .join("\n\n");
 }
+
+export const areas = [
+  "Overall edit",
+  "Hook & story",
+  "Pacing",
+  "Visual relevance",
+  "Motion graphics",
+  "Voice & audio",
+  "Captions",
+  "Riv response",
+  "Interface clarity",
+  "Export",
+  "Bug",
+];
+export const skills = ["TH1", "TH2", "TH3", "Faceless"];
+export type SavedReview = { id: string; review: Review };
+
+export function cleanReview(value: unknown): Review | null {
+  if (!value || typeof value !== "object") return null;
+  const {
+    category,
+    skill,
+    note,
+    score,
+    projectType,
+    time,
+    source,
+    scene,
+    version,
+    effect,
+    tier,
+    preview,
+  } = value as Review;
+  if (
+    !areas.includes(category) ||
+    !(skill === "" || skills.includes(skill)) ||
+    typeof note !== "string" ||
+    !note.trim() ||
+    note.length > 1200 ||
+    note.includes("\0") ||
+    !Number.isInteger(score) ||
+    score < 1 ||
+    score > 5 ||
+    ![projectType, effect].every(
+      (v) => typeof v === "string" && /^[a-z0-9_]{1,30}$/.test(v),
+    ) ||
+    ![time, source].every((n) => Number.isFinite(n) && n >= 0 && n <= 301) ||
+    ![scene, version].every((n) => Number.isInteger(n) && n >= 1 && n <= 100) ||
+    typeof preview !== "boolean" ||
+    !["go", "pro"].includes(tier)
+  )
+    return null;
+  return {
+    category,
+    skill,
+    note: note.trim(),
+    score,
+    projectType,
+    time,
+    source,
+    scene,
+    version,
+    effect,
+    tier,
+    preview,
+  };
+}
+
+// Newest first. A low score critiques the result, not necessarily the entire effect.
+export function editorialMemory(rows: unknown[], type: string, skill: string) {
+  const seen = new Set<string>();
+  const examples = [];
+  for (const row of rows) {
+    const r = cleanReview(row);
+    if (
+      !r ||
+      ["Bug", "Interface clarity", "Export"].includes(r.category) ||
+      (r.projectType !== "general" && r.projectType !== type) ||
+      (r.skill && r.skill !== skill)
+    )
+      continue;
+    const key = r.category + "|" + r.effect;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    examples.push({
+      area: r.category,
+      effect: r.effect,
+      rating: r.score,
+      interpretation:
+        r.score >= 4
+          ? "keep what worked"
+          : r.score <= 2
+            ? "correct the problem"
+            : "consider refinement",
+      feedback: r.note.slice(0, 320),
+    });
+    if (examples.length === 6) break;
+  }
+  return examples;
+}

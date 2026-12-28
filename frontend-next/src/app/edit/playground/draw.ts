@@ -1,3 +1,4 @@
+import { illustrate, type Take } from "./shots";
 import { bands, type Band, type Choice, type Style } from "./plan";
 
 export function draw(
@@ -10,6 +11,8 @@ export function draw(
   index: number,
   band: Band,
   calm: boolean,
+  take?: Take,
+  absoluteTime = 0,
 ) {
   const c = canvas.getContext("2d");
   if (!c) return;
@@ -85,7 +88,27 @@ export function draw(
   c.translate(cx, cy);
   c.scale(u, u);
   const a = t * move * 0.6 + index * 0.4;
-  if (style === "map_explainer") {
+  if (take && take.kind !== "base" && !presenter) {
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    const progress = calm
+      ? 0.5
+      : Math.max(
+          0,
+          Math.min(1, (absoluteTime - take.start) / (take.end - take.start)),
+        );
+    illustrate(
+      c,
+      take.kind,
+      w,
+      h,
+      progress,
+      take.focus,
+      band === "Middle" ? 0.29 : 0.36,
+      take.angle,
+    );
+    c.restore();
+  } else if (style === "map_explainer") {
     for (let i = 0; i < 22; i++) {
       const pts = Array.from({ length: 81 }, (_, j) => {
         const b = (j * Math.PI) / 40,
@@ -223,6 +246,7 @@ export function draw(
     }
   }
   c.restore();
+  const paperCaption = paper && (!take || take.kind === "base");
   const y = h * [0.54, 0.69, 0.81][bands.indexOf(band)];
   const size = u * (style === "th3" ? 0.082 : 0.068);
   c.font =
@@ -249,8 +273,8 @@ export function draw(
   c.shadowOffsetY = 2;
   rows.forEach((row, i) => {
     const pos = (i - (rows.length - 1) / 2) * size * 1.18;
-    c.fillStyle = paper ? "#141519" : "white";
-    if (paper) c.shadowBlur = 0;
+    c.fillStyle = paperCaption ? "#141519" : "white";
+    if (paperCaption) c.shadowBlur = 0;
     c.fillText(row, 0, pos, w * 0.86);
     if (row.includes(beat.focus)) {
       const left =
@@ -262,7 +286,7 @@ export function draw(
           [Math.max(-w * 0.43, left), pos + size * 0.53],
           [Math.min(w * 0.43, left + len), pos + size * 0.53],
         ],
-        paper ? "#b02f20" : style === "th2" ? "#709aff" : "#ffdd68",
+        paperCaption ? "#b02f20" : style === "th2" ? "#709aff" : "#ffdd68",
         size * 0.065,
       );
     }

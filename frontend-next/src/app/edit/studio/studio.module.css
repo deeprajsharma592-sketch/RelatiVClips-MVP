@@ -531,3 +531,8 @@
     filter: blur(0);
   }
 }
+.feedback form > fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}

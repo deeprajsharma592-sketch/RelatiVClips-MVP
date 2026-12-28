@@ -7,6 +7,7 @@ export type Draft = {
   version: number;
   messages: string[];
   brief: string;
+  skill?: string;
   reviews?: import("./review").Review[];
   projectType?: ProjectType;
 };

@@ -487,8 +487,12 @@ The owner-scoped job retains its original settings and expires after 30 minutes 
 ### Interactive Edit Studio
 The tester /edit arrow opens a new local cut and submits the direction once to
 Riv GO. Saved cuts never resubmit. Keep the interactive path independent of the
-temporary LOQ renderer. Timestamped Feedback belongs only to the local draft.
-Exclude it from model context and taste learning. See docs/EDIT_API.md.
+temporary LOQ renderer. With learning enabled, sync new reviews through
+/api/edit/reviews and use owner-scoped creative examples in the director.
+Keep previously local reviews private until Teach Riv. Deploy the RLS migration
+in deploy/playground/reviews.sql before the frontend. Studio Faceless shots use
+the selected recording and local script timing. See docs/EDIT_API.md for the
+shared playground/shots.ts renderer and LOQ build layout.
 
 The two verified Edit testers can open /edit?workspace=studio independently of
 the temporary LOQ window. Local recordings and cut history live in per-account

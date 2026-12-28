@@ -434,8 +434,51 @@ scene or propose multiple storyboard beats and require Apply.
    timeline and source times, scene, displayed version, preview status, effect,
    project type and selected tier. Versions are history positions, not unique
    IDs. Only include information you intend to share in the note.
-   Notes live in the local draft and are excluded from taste and director
-   context. Deleting a draft also deletes its notes.
+   Copying is optional and includes recent account reviews across projects.
+
+#### Review memory
+Apply deploy/playground/reviews.sql to Supabase before releasing the UI.
+GET, POST and DELETE /api/edit/reviews require a verified tester and use the
+signed-in session with owner RLS. POST accepts a client UUID and review. DELETE
+accepts its UUID. Feedback shows the most recent 60 account notes. Remove an
+account note there to forget it. Account reviews survive local draft deletion.
+Previously local notes require Teach Riv. New notes saved while learning is
+paused stay local. The learning switch is per browser in My taste & project notes.
+Only include shareable editorial guidance in notes. The model may receive up
+to 320 characters per matched example, plus effect, category and rating. No
+file, project name, raw footage or chat is copied into the review table.
+
+The director selects up to six recent examples by project type and source skill
+from the latest 60 reviews, with general reviews also eligible. Newer examples
+supersede older ones for the same category and effect. Bugs, interface and export
+reports are excluded. Manual preferences and the current request take priority.
+This is retrieval at request time. No shared weights or skill files are trained.
+Deleting a note prevents its future retrieval but cannot remove past requests.
+
+#### Faceless shots
+In Studio, choose Faceless shots and paste a script for the selected recording.
+Use one short line per beat or prefix every line with scene-relative seconds
+such as [0] and [2.5]. Untimed lines are evenly spaced. Plain paragraphs split
+into groups of up to six words. Each line must fit 80 characters. The planner
+uses keyword matches and illustration fallbacks, splits holds over 3.5 seconds
+and keeps the original audio and mute state. Low visual relevance and motion
+ratings suppress the corresponding illustration, subject to taste overrides.
+Check timing before applying. These shots replace the picture and any burned-in
+captions. They do not generate a new voice track or require a running LOQ job.
+
+LOQ and playground previews use directShots with caption times. Preserve the
+relative paths when building a new renderer from frontend-next.
+
+```sh
+npx tsc src/app/edit/playground/{draw,shots,plan}.ts --module commonjs --target es2022 --skipLibCheck --outDir /tmp/riv-scenes --esModuleInterop --resolveJsonModule
+cp ../deploy/playground/frames.cjs /tmp/riv-scenes/playground/
+```
+
+Install both generated playground/ and studio/ folders under a private worker
+release directory with @napi-rs/canvas available. The worker entry frames.cjs
+requires ./scenes-v2/playground/frames.cjs. The studio/ folder includes the
+Natural Earth map and river JSON. Keep the existing temporary deadline and
+test with synthetic timeline.json before switching the entry point.
 
 MP4 export uses MediaBunny and browser WebCodecs at 30 fps up to 1080p with AVC
 and AAC where supported. It runs independently of the LOQ queue. Test with

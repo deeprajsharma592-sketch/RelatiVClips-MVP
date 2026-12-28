@@ -1,3 +1,8 @@
+import {
+  illustrate,
+  illustrations,
+  type Illustration,
+} from "../playground/shots";
 import { cinematic, editorial, ease } from "./scenes";
 export { ease };
 import river from "./river.json";
@@ -12,6 +17,7 @@ export const effects = {
   editorial: "Editorial cutouts",
   atlas: "Siliguri map",
   lens: "3D lens assembly",
+  ...illustrations,
 };
 export type Effect = keyof typeof effects;
 let water: Path2D | undefined;
@@ -161,6 +167,20 @@ export function footage(
     else editorial(c, s.title, t);
     c.restore();
     return true;
+  }
+  if (s.effect && Object.hasOwn(illustrations, s.effect)) {
+    illustrate(
+      c,
+      s.effect as Illustration,
+      w,
+      h,
+      t,
+      s.effect === "spotlight"
+        ? (s.title.split(/\s+/).sort((a, b) => b.length - a.length)[0] ?? "")
+        : s.title,
+    );
+    c.restore();
+    return s.effect === "spotlight" && !/\s/.test(s.title.trim());
   }
   if (s.effect === "atlas") map(c, w, h, t);
   else if (s.effect === "lens") lens(c, w, h, t);

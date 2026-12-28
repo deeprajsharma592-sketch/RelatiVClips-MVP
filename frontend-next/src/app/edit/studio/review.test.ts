@@ -25,3 +25,56 @@ it("keeps timeline and source distinct and excludes private context", () => {
   expect(text).not.toMatch(/SECRET|private.mp4/);
   expect(timestamp(0)).toBe("0:00.0");
 });
+
+import { cleanReview, editorialMemory } from "./review";
+const sample = {
+  time: 4,
+  source: 6,
+  scene: 1,
+  version: 2,
+  preview: true,
+  projectType: "general",
+  tier: "go",
+  effect: "rail",
+  skill: "Faceless",
+  score: 2,
+  category: "Pacing",
+  note: "Give the train more time",
+};
+it("learns only relevant creative feedback and respects corrections", () => {
+  const rows = [
+    { ...sample, score: 5, note: "This pace works" },
+    sample,
+    { ...sample, category: "Bug" },
+    { ...sample, category: "Export" },
+    { ...sample, skill: "TH1", effect: "push" },
+    { ...sample, projectType: "interview", effect: "focus" },
+  ];
+  expect(editorialMemory(rows, "story", "Faceless")).toEqual([
+    {
+      area: "Pacing",
+      effect: "rail",
+      interpretation: "keep what worked",
+      rating: 5,
+      feedback: "This pace works",
+    },
+  ]);
+  expect(editorialMemory([sample], "story", "TH3")).toEqual([]);
+  expect(
+    editorialMemory([sample], "general", "Faceless")[0].interpretation,
+  ).toBe("correct the problem");
+});
+it("discards private fields and malformed reviews", () => {
+  expect(
+    cleanReview({ ...sample, owner_id: "spoof", script: "private" }),
+  ).toEqual(sample);
+  for (const bad of [
+    { score: 0 },
+    { note: " " },
+    { time: NaN },
+    { tier: "x" },
+    { category: "test" },
+    { skill: "other" },
+  ])
+    expect(cleanReview({ ...sample, ...bad })).toBeNull();
+});
