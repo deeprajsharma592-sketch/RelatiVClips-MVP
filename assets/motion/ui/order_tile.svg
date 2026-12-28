@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="136" viewBox="0 0 440 136" fill="none">
+  <!-- Nightfall order tile (text-free). Original RelatiV asset. -->
+  <defs>
+    <linearGradient id="nf-order-fill" x1="6" y1="6" x2="434" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#192651" stop-opacity="0.96"/>
+      <stop offset="0.6" stop-color="#111A36" stop-opacity="0.94"/>
+      <stop offset="1" stop-color="#0B122B" stop-opacity="0.96"/>
+    </linearGradient>
+    <linearGradient id="nf-order-edge" x1="6" y1="6" x2="434" y2="130" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4F6FF" stop-opacity="0.32"/>
+      <stop offset="0.5" stop-color="#F4F6FF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#6F8BFF" stop-opacity="0.22"/>
+    </linearGradient>
+    <linearGradient id="nf-order-thumb" x1="26" y1="28" x2="106" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8CA3FF"/>
+      <stop offset="1" stop-color="#4159C9"/>
+    </linearGradient>
+    <filter id="nf-order-shadow" x="-10%" y="-18%" width="120%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#02040C" flood-opacity="0.46"/>
+    </filter>
+  </defs>
+  <g filter="url(#nf-order-shadow)">
+    <rect x="6" y="6" width="428" height="124" rx="26" fill="url(#nf-order-fill)"/>
+  </g>
+  <rect x="6.75" y="6.75" width="426.5" height="122.5" rx="25.25" stroke="url(#nf-order-edge)" stroke-width="1.5"/>
+  <path d="M32 7.5 H408" stroke="#F4F6FF" stroke-opacity="0.16" stroke-linecap="round"/>
+
+  <!-- Product thumbnail -->
+  <rect x="26" y="28" width="80" height="80" rx="20" fill="url(#nf-order-thumb)"/>
+  <rect x="26" y="28" width="80" height="80" rx="20" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.25"/>
+  <path d="M50 56 L66 48 L82 56 V80 L66 88 L50 80 Z M50 56 L66 64 L82 56 M66 64 V88" stroke="#F4F6FF" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- Copy placeholders -->
+  <rect x="126" y="40" width="150" height="11" rx="5.5" fill="#F4F6FF" fill-opacity="0.88"/>
+  <rect x="126" y="62" width="98" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.62"/>
+  <rect x="126" y="88" width="62" height="20" rx="10" fill="#6F8BFF" fill-opacity="0.16" stroke="#6F8BFF" stroke-opacity="0.36" stroke-width="1.25"/>
+  <circle cx="139" cy="98" r="3.5" fill="#FFC857"/>
+  <rect x="148" y="95" width="30" height="7" rx="3.5" fill="#F4F6FF" fill-opacity="0.66"/>
+
+  <!-- Price + action -->
+  <rect x="340" y="42" width="70" height="13" rx="6.5" fill="#F4F6FF" fill-opacity="0.88"/>
+  <rect x="366" y="66" width="44" height="8" rx="4" fill="#8E9AC2" fill-opacity="0.52"/>
+  <rect x="350" y="86" width="60" height="24" rx="12" fill="#FFC857" fill-opacity="0.92"/>
+  <path d="M370 98 H390 M384 92 L390 98 L384 104" stroke="#0A0F1F" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

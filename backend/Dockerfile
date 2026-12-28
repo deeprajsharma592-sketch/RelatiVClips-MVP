@@ -112,6 +112,7 @@ RUN npm ci --prefix /app/hyperframes \
 COPY --chown=relativ:relativ remotion-renderer/package.json remotion-renderer/package-lock.json ./remotion-renderer/
 RUN npm ci --prefix /app/remotion-renderer \
     && chown -R relativ:relativ /app/remotion-renderer
+COPY --chown=relativ:relativ assets/ ./assets/
 COPY --chown=relativ:relativ remotion-renderer/ ./remotion-renderer/
 RUN npm run build --prefix /app/remotion-renderer \
     && chown -R relativ:relativ /app/remotion-renderer
@@ -137,7 +138,6 @@ COPY --chown=relativ:relativ director_playground/ ./director_playground/
 COPY --chown=relativ:relativ judge/ ./judge/
 COPY --chown=relativ:relativ editor/ ./editor/
 COPY --chown=relativ:relativ templates/ ./templates/
-COPY --chown=relativ:relativ assets/ ./assets/
 COPY --chown=relativ:relativ engine_config.py ./engine_config.py
 # Use the pinned local HyperFrames CLI and system Chromium directly (avoids npx network fetches).
 ENV EDIT_HYPERFRAMES_CLI=/app/hyperframes/node_modules/.bin/hyperframes \

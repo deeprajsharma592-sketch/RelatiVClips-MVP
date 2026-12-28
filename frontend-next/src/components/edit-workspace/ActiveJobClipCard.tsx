@@ -223,13 +223,13 @@ export default function ActiveJobClipCard({
   }, [activeDoc, clip, exporting, renderInFlight]);
 
   return (
-    <div className="rounded-xl border border-white/10 bg-[#181b1b] p-3 flex flex-col gap-3">
+    <div className="rounded-xl border border-[#e6e1d6] bg-[#ffffff] p-3 flex flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-xs font-medium text-[#f3f5f4] truncate">
+          <div className="text-xs font-medium text-[#141519] truncate">
             {clip.viral_title || clip.caption || "Rendered cut"}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#a5aeaa] font-mono">
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#5a5e6b] font-mono">
             <span>{formatEditTime(activeDoc.duration)}</span>
             {editServerReady && (
               <span className="rounded border border-emerald-400/25 bg-emerald-400/10 px-1.5 py-0.5 text-[9.5px] text-emerald-300">
@@ -243,7 +243,7 @@ export default function ActiveJobClipCard({
             )}
           </div>
         </div>
-        {editLoading && <Loader2 size={13} className="animate-spin text-[#6c7672] shrink-0" />}
+        {editLoading && <Loader2 size={13} className="animate-spin text-[#5a5e6b] shrink-0" />}
       </div>
 
       {previewSourceUrl ? (
@@ -270,14 +270,14 @@ export default function ActiveJobClipCard({
           )}
         </div>
       ) : (
-        <div className="mx-auto flex aspect-[9/16] w-full max-w-[260px] flex-col items-center justify-center rounded-[20px] border border-white/10 bg-black/40 p-4 text-center">
+        <div className="mx-auto flex aspect-[9/16] w-full max-w-[260px] flex-col items-center justify-center rounded-[20px] border border-[#e6e1d6] bg-[#f6f3ec] p-4 text-center">
           {posterUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={posterUrl} alt="" className="h-full w-full rounded-[16px] object-cover" />
           ) : (
             <>
-              <Film size={20} className="text-[#6c7672]" />
-              <span className="mt-2 text-[11px] text-[#6c7672]">Waiting for clip video…</span>
+              <Film size={20} className="text-[#5a5e6b]" />
+              <span className="mt-2 text-[11px] text-[#5a5e6b]">Waiting for clip video…</span>
             </>
           )}
         </div>
@@ -298,7 +298,7 @@ export default function ActiveJobClipCard({
             type="button"
             disabled={exporting || renderInFlight || renderComplete}
             onClick={() => void handleApproveAndExport()}
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#34d399] px-2.5 py-1.5 text-[11px] font-semibold text-[#062118] hover:bg-[#4ade80] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer border-0"
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#2546d8] px-2.5 py-1.5 text-[11px] font-semibold text-[#faf8f3] hover:bg-[#4ade80] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer border-0"
           >
             {exporting || renderInFlight ? (
               <Loader2 size={12} className="animate-spin" />
@@ -334,7 +334,7 @@ export default function ActiveJobClipCard({
           <button
             type="button"
             onClick={() => void handleApproveAndExport()}
-            className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-[#f3f5f4] hover:bg-white/10 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-md border border-[#d3ccbd] bg-[#f6f3ec] px-2 py-1 text-[11px] text-[#141519] hover:bg-[#efeae0] cursor-pointer"
           >
             <RotateCcw size={11} />
             <span>Retry Export</span>
@@ -344,7 +344,7 @@ export default function ActiveJobClipCard({
         <button
           type="button"
           onClick={() => onOpenInStudio(clip)}
-          className="rounded-md bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-[#f3f5f4] hover:bg-white/20 cursor-pointer border-0"
+          className="rounded-md bg-[#efeae0] px-2.5 py-1.5 text-[11px] font-medium text-[#141519] hover:bg-[#e6e1d6] cursor-pointer border-0"
         >
           Open in Studio
         </button>
@@ -352,7 +352,7 @@ export default function ActiveJobClipCard({
         {!renderComplete && fallbackDownloadHref && (
           <a
             href={fallbackDownloadHref}
-            className="ml-auto text-[11px] text-[#a5aeaa] hover:text-[#f3f5f4] no-underline"
+            className="ml-auto text-[11px] text-[#5a5e6b] hover:text-[#141519] no-underline"
           >
             Download
           </a>

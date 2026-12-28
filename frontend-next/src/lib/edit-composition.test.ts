@@ -1,20 +1,32 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeGraphics,
   activeSegment,
   buildCompositionScene,
+  graphicItemState,
+  graphicPanelState,
   CAPTION_STYLES,
   captionMotion,
   captionStyleFor,
+  evaluateCaptionTransform,
+  evaluateHeroTransform,
+  evaluateStageFx,
   gradeFilter,
   gradeFilterForDocument,
   HERO_STYLE_DEFAULTS,
   heroStyleFor,
   interpolateCrop,
+  lufsToGain,
   panelCropStyle,
+  panelInnerCropStyle,
   panelsForSegment,
   PRIMARY_STYLE_IDS,
   PRIMARY_STYLE_META,
   punchZoomScale,
+  resolveBrollSrc,
+  resolveCutaways,
+  resolveMatteSrc,
+  resolvePreviewLayersForSource,
   resolveStyleMeta,
   shakeSteps,
   timelineBands,
@@ -259,5 +271,171 @@ describe("gradeFilter extraction", () => {
     expect(scene.panels[0].style.filter).toContain("blur(32px)");
     expect(scene.panels[0].style.filter).toContain("brightness(1.04) contrast(1.08) saturate(1.12)");
     expect(scene.panels[1].style.filter).toBe("brightness(1.04) contrast(1.08) saturate(1.12)");
+  });
+});
+
+describe("Remotion deterministic composition helpers", () => {
+  it("evaluates caption and hero transforms deterministically across in/hold/out", () => {
+    const capStart = evaluateCaptionTransform("pop", 0, 1.0);
+    const capMid = evaluateCaptionTransform("pop", 0.5, 1.0);
+    const capEnd = evaluateCaptionTransform("pop", 0.99, 1.0);
+    expect(capStart.opacity).toBe(0);
+    expect(capMid.opacity).toBeCloseTo(1);
+    expect(capMid.scale).toBeCloseTo(1);
+    expect(capEnd.opacity).toBeLessThan(0.2);
+
+    const heroCfg = heroStyleFor("p1");
+    const heroStart = evaluateHeroTransform("slam_scale", 0, 1.0, heroCfg);
+    const heroMid = evaluateHeroTransform("slam_scale", 0.5, 1.0, heroCfg);
+    expect(heroStart.scale).toBeCloseTo(1.4);
+    expect(heroStart.blurPx).toBeCloseTo(14);
+    expect(heroMid.opacity).toBeCloseTo(1);
+    expect(heroMid.scale).toBeCloseTo(1);
+  });
+
+  it("evaluates stage punch_zoom and seeded shake deterministically", () => {
+    const zoomMid = evaluateStageFx(
+      [{ t: 1.0, type: "punch_zoom", intensity: 1, dur: 0.5, seed: 1 }],
+      1.14,
+    );
+    expect(zoomMid.scale).toBeCloseTo(1.16);
+
+    const s1 = evaluateStageFx([{ t: 0.2, type: "shake", intensity: 0.8, dur: 0.5, seed: 7 }], 0.35);
+    const s2 = evaluateStageFx([{ t: 0.2, type: "shake", intensity: 0.8, dur: 0.5, seed: 7 }], 0.35);
+    expect(s1).toEqual(s2);
+    expect(Math.abs(s1.x)).toBeGreaterThan(0);
+  });
+
+  it("computes lufsToGain within clamped bounds", () => {
+    expect(lufsToGain(-14)).toBeCloseTo(1);
+    expect(lufsToGain(-20)).toBeCloseTo(Math.pow(10, -6 / 20));
+    expect(lufsToGain(-80)).toBe(0.05);
+    expect(lufsToGain(10)).toBe(1.2);
+  });
+
+  it("converts stack panel crop coordinates to panel-local coordinates", () => {
+    const panels = panelsForSegment(DEMO_STACK.layout_segments[0]);
+    const lower = panelInnerCropStyle(panels[1], { x: 0.1, y: 0.2, w: 0.5, h: 0.5 });
+    expect(lower.left).toBeCloseTo(-0.1 * (1080 / 0.5));
+    expect(lower.top).toBeCloseTo(-0.2 * (960 / 0.5));
+  });
+
+  it("resolves broll_cutaways clamped to doc duration and filters too-short cutaways", () => {
+    const docWithBroll: EditDocument = {
+      ...DEMO_SINGLE_FACE,
+      meta: {
+        style_overrides: {
+          broll_cutaways: [
+            { id: "asset_a", src: "asset_a", label: "B-roll A", mode: "pip", t0: -0.5, t1: 2.5, muted: true },
+            { id: "asset_short", src: "asset_short", t0: 1.0, t1: 1.1 },
+            { id: "asset_b", src: "asset_b", mode: "fullscreen", t0: 3.0, t1: 99 },
+          ],
+        },
+      },
+    };
+    const cutaways = resolveCutaways(docWithBroll);
+    expect(cutaways).toHaveLength(2);
+    expect(cutaways[0]).toMatchObject({ id: "asset_a", t0: 0, t1: 2.5, mode: "pip" });
+    expect(cutaways[1]).toMatchObject({ id: "asset_b", t0: 3.0, t1: DEMO_SINGLE_FACE.duration, mode: "fullscreen" });
+  });
+
+  it("resolves B-roll and matte URLs through overrides or authenticated proxy paths", () => {
+    expect(resolveBrollSrc({ id: "ast_1", src: "ast_1" })).toBe("/api/v1/edit/broll/ast_1");
+    expect(resolveBrollSrc({ id: "ast_1", src: "ast_1" }, undefined, (p) => `/api/proxy${p}`)).toBe(
+      "/api/proxy/api/v1/edit/broll/ast_1",
+    );
+    expect(resolveBrollSrc({ id: "ast_1", src: "ast_1" }, { ast_1: "blob:http://localhost/123" })).toBe(
+      "blob:http://localhost/123",
+    );
+    expect(resolveBrollSrc({ src: "https://cdn.example.com/broll.mp4" })).toBe(
+      "https://cdn.example.com/broll.mp4",
+    );
+    expect(
+      resolveMatteSrc({ proxy_path: "/api/v1/edit/matte/abc/cutout_0_proxy.webm" }, undefined, (p) => `/api/proxy${p}`),
+    ).toBe("/api/proxy/api/v1/edit/matte/abc/cutout_0_proxy.webm");
+  });
+
+  it("suppresses baked overlay layers when only a rendered fallback clip is available", () => {
+    const clean = resolvePreviewLayersForSource(DEMO_SINGLE_FACE, {
+      hasCleanSource: true,
+      requestedLayers: { layout: true, captions: true, hero: true, fx: true, sfx: false },
+    });
+    expect(clean.bakedLayersDisabled).toBe(false);
+    expect(clean.layers).toEqual({ layout: true, captions: true, hero: true, fx: true, sfx: false });
+
+    const baked = resolvePreviewLayersForSource(DEMO_SINGLE_FACE, {
+      hasCleanSource: false,
+      requestedLayers: { layout: true, captions: true, hero: true, fx: true, sfx: true },
+    });
+    expect(baked.bakedLayersDisabled).toBe(true);
+    expect(baked.layers).toEqual({ layout: false, captions: false, hero: false, fx: false, sfx: false });
+
+    const partialMeta = resolvePreviewLayersForSource(
+      { meta: { baked_layers: ["captions", "fx"] } },
+      { hasCleanSource: true },
+    );
+    expect(partialMeta.bakedLayersDisabled).toBe(true);
+    expect(partialMeta.layers).toEqual({ layout: true, captions: false, hero: true, fx: false, sfx: true });
+  });
+});
+
+describe("catalog graphic cues", () => {
+  const cue = {
+    id: "gfx_0",
+    spec_id: "gfx_list_reveal",
+    kind: "overlay",
+    intent: "list",
+    t0: 3.0,
+    t1: 6.0,
+    box: { x: 0.06, y: 0.1, w: 0.76, h: 0.34 },
+    slots: { item_1: "mark the claim", item_2: "find the proof" },
+    reveals: [
+      { slot: "item_1", word_id: "w2", t: 3.0 },
+      { slot: "item_2", word_id: "w5", t: 4.0 },
+    ],
+    motion: { in_ms: 240, out_ms: 180, settle_s: 1.0 },
+  };
+  const doc: EditDocument = {
+    ...DEMO_SINGLE_FACE,
+    meta: {
+      ...(DEMO_SINGLE_FACE.meta || {}),
+      style_overrides: {
+        ...(DEMO_SINGLE_FACE.meta?.style_overrides || {}),
+        graphics: [cue],
+      },
+    },
+  };
+
+  it("only activates cues inside their time window", () => {
+    expect(activeGraphics(doc, 2.9)).toHaveLength(0);
+    expect(activeGraphics(doc, 3.0)).toHaveLength(1);
+    expect(activeGraphics(doc, 5.95)).toHaveLength(1);
+    expect(activeGraphics(doc, 6.1)).toHaveLength(0);
+  });
+
+  it("releases list items at their word anchors and keeps earlier items visible", () => {
+    const firstAtStart = graphicItemState(cue, "item_1", 3.0);
+    expect(firstAtStart.visible).toBe(true);
+    expect(firstAtStart.opacity).toBe(0);
+    const firstSettled = graphicItemState(cue, "item_1", 3.4);
+    expect(firstSettled.opacity).toBeCloseTo(1, 3);
+    expect(firstSettled.x).toBeCloseTo(0, 3);
+
+    const secondBefore = graphicItemState(cue, "item_2", 3.9);
+    expect(secondBefore.visible).toBe(false);
+    expect(secondBefore.opacity).toBe(0);
+    const secondSettled = graphicItemState(cue, "item_2", 4.4);
+    expect(secondSettled.opacity).toBeCloseTo(1, 3);
+    // Item 1 stays readable while item 2 enters and holds through the settle window.
+    expect(graphicItemState(cue, "item_1", 4.4).opacity).toBeCloseTo(1, 3);
+    expect(graphicItemState(cue, "item_2", 5.5).opacity).toBeCloseTo(1, 3);
+  });
+
+  it("enters, settles and exits the panel around the cue bounds", () => {
+    expect(graphicPanelState(cue, 3.0).opacity).toBe(0);
+    const settled = graphicPanelState(cue, 3.5);
+    expect(settled.opacity).toBeCloseTo(1, 3);
+    expect(settled.y).toBeCloseTo(0, 3);
+    expect(graphicPanelState(cue, 5.98).opacity).toBeLessThan(0.2);
   });
 });

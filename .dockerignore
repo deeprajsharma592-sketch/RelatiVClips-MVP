@@ -28,6 +28,7 @@ screenshots-v5
 logs
 *.mp4
 *.wav
+!assets/motion/sfx/*.wav
 *.DS_Store
 cookies.txt
 test_dl.mp4

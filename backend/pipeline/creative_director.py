@@ -520,8 +520,8 @@ class DirectorModelGateway:
                 payload[str(key)] = value
         # Claude Haiku 5.5 rejects ``temperature`` (the API returns HTTP 400
         # "temperature is deprecated for this model"), and some Opus snapshots
-        # do too. Profiles decide explicitly instead of guessing from the id.
-        if config.send_temperature:
+        # do too. Direct construction must match the Haiku factory.
+        if config.send_temperature and not (config.provider == "anthropic" and config.model == HAIKU_MODEL):
             payload["temperature"] = float(config.temperature if temperature is None else temperature)
         elif config.provider == "anthropic":
             payload["thinking"] = {"type": "disabled"}

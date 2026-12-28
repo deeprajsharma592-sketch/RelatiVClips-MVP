@@ -4,21 +4,87 @@ import type {
   EditCaption,
   EditCrop,
   EditDocumentInput,
+  EditFaceTrackSample,
   EditFx,
+  EditGraphicEvent,
   EditGradeOverrides,
   EditHeroText,
   EditKeyframe,
   EditLayoutSegment,
   EditMatteRange,
+  EditMotionDesign,
   HeroAnim,
   LayerVisibility,
   LayoutType,
+  NormalizedRectTuple,
+  StudioLayerVisibility,
 } from "./types";
 
 export const STAGE_W = 1080;
 export const STAGE_H = 1920;
-export const CAPTION_BOTTOM_PX = 250;
-export const CAPTION_SIDE_PX = 48;
+
+/** Platform safe margins matching composer/presets.py and backend/pipeline/render_qc.py. */
+export const SAFE_TOP_PCT = 6;
+export const SAFE_SIDE_PCT = 6;
+export const SAFE_BOTTOM_PCT = 22;
+
+/** Pixel safe margins at the canonical 1080x1920 canvas (Charter §4.0 fix). */
+export const CAPTION_TOP_PX = Math.round((STAGE_H * SAFE_TOP_PCT) / 100); // 115
+export const CAPTION_BOTTOM_PX = Math.round((STAGE_H * SAFE_BOTTOM_PCT) / 100); // 422
+export const CAPTION_SIDE_PX = Math.round((STAGE_W * SAFE_SIDE_PCT) / 100); // 65
+
+const EPS = 1e-6;
+
+export interface PlatformSafeZonePx {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+  bottomInset: number;
+}
+
+export interface NormalizedRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function platformSafeZonePx(
+  width = STAGE_W,
+  height = STAGE_H,
+): PlatformSafeZonePx {
+  const safeW = Math.max(2, Math.round(width));
+  const safeH = Math.max(2, Math.round(height));
+  const left = Math.round((safeW * SAFE_SIDE_PCT) / 100);
+  const right = Math.round((safeW * (100 - SAFE_SIDE_PCT)) / 100);
+  const top = Math.round((safeH * SAFE_TOP_PCT) / 100);
+  const bottom = Math.round((safeH * (100 - SAFE_BOTTOM_PCT)) / 100);
+  return {
+    left,
+    right,
+    top,
+    bottom,
+    width: Math.max(1, right - left),
+    height: Math.max(1, bottom - top),
+    bottomInset: safeH - bottom,
+  };
+}
+
+export function platformSafeAreaRect(
+  width = STAGE_W,
+  height = STAGE_H,
+): NormalizedRect {
+  const zone = platformSafeZonePx(width, height);
+  return {
+    x: zone.left / width,
+    y: zone.top / height,
+    w: zone.width / width,
+    h: zone.height / height,
+  };
+}
 
 export interface CropRect {
   x: number;
@@ -65,7 +131,7 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
   p1: {
     id: "p1",
     name: "Punchy Kinetic",
-    fontFamily: '"Montserrat", "Inter", system-ui, sans-serif',
+    fontFamily: '"Montserrat", "Inter", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, sans-serif',
     fontWeight: 900,
     fontSize: 90,
     uppercase: true,
@@ -77,7 +143,7 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
   p2: {
     id: "p2",
     name: "Hero Depth",
-    fontFamily: '"Inter", system-ui, sans-serif',
+    fontFamily: '"Inter", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, sans-serif',
     fontWeight: 900,
     fontSize: 78,
     uppercase: true,
@@ -89,19 +155,19 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
   p3: {
     id: "p3",
     name: "Editorial Callout",
-    fontFamily: '"Inter", system-ui, sans-serif',
+    fontFamily: '"Inter", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, sans-serif',
     fontWeight: 800,
-    fontSize: 72,
+    fontSize: 66,
     uppercase: false,
-    color: "#F5F5F5",
+    color: "#FAF8F3",
     emphasisColor: "#E7B84B",
     stroke: "0px transparent",
-    textShadow: "0 6px 0 rgba(0,0,0,.55), 0 14px 30px rgba(0,0,0,.65)",
+    textShadow: "0 4px 0 rgba(0,0,0,.55), 0 12px 26px rgba(0,0,0,.62)",
   },
   hormozi: {
     id: "hormozi",
     name: "Hormozi",
-    fontFamily: '"Montserrat", "Inter", system-ui, sans-serif',
+    fontFamily: '"Montserrat", "Inter", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, sans-serif',
     fontWeight: 900,
     fontSize: 92,
     uppercase: true,
@@ -113,7 +179,7 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
   clean: {
     id: "clean",
     name: "Clean",
-    fontFamily: '"Inter", system-ui, sans-serif',
+    fontFamily: '"Inter", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, sans-serif',
     fontWeight: 900,
     fontSize: 72,
     uppercase: true,
@@ -125,7 +191,7 @@ export const CAPTION_STYLES: Record<string, CaptionStyle> = {
   karaoke: {
     id: "karaoke",
     name: "Karaoke",
-    fontFamily: '"Inter", system-ui, sans-serif',
+    fontFamily: '"Inter", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, sans-serif',
     fontWeight: 900,
     fontSize: 78,
     uppercase: true,
@@ -153,7 +219,7 @@ export interface HeroStyleConfig {
 
 export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
   p1: {
-    fontFamily: '"Montserrat", "Inter", system-ui, sans-serif',
+    fontFamily: '"Montserrat", "Inter", "Noto Sans Devanagari", system-ui, sans-serif',
     fontWeight: 800,
     maxFontSize: 360,
     uppercase: true,
@@ -167,7 +233,7 @@ export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
     subjectShadow: "0 18px 36px rgba(0,0,0,.30)",
   },
   p2: {
-    fontFamily: '"Montserrat", "Inter", system-ui, sans-serif',
+    fontFamily: '"Montserrat", "Inter", "Noto Sans Devanagari", system-ui, sans-serif',
     fontWeight: 800,
     maxFontSize: 380,
     uppercase: true,
@@ -181,7 +247,7 @@ export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
     subjectShadow: "0 18px 36px rgba(0,0,0,.32)",
   },
   p3: {
-    fontFamily: '"Inter", system-ui, sans-serif',
+    fontFamily: '"Inter", "Noto Sans Devanagari", system-ui, sans-serif',
     fontWeight: 800,
     maxFontSize: 320,
     uppercase: false,
@@ -195,7 +261,7 @@ export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
     subjectShadow: "0 14px 28px rgba(0,0,0,.28)",
   },
   "text-behind": {
-    fontFamily: '"Montserrat", "Inter", system-ui, sans-serif',
+    fontFamily: '"Montserrat", "Inter", "Noto Sans Devanagari", system-ui, sans-serif',
     fontWeight: 800,
     maxFontSize: 380,
     uppercase: true,
@@ -209,7 +275,7 @@ export const HERO_STYLE_DEFAULTS: Record<string, HeroStyleConfig> = {
     subjectShadow: "0 18px 36px rgba(0,0,0,.30)",
   },
   hormozi: {
-    fontFamily: '"Montserrat", "Inter", system-ui, sans-serif',
+    fontFamily: '"Montserrat", "Inter", "Noto Sans Devanagari", system-ui, sans-serif',
     fontWeight: 800,
     maxFontSize: 360,
     uppercase: true,
@@ -296,28 +362,44 @@ export function activeSegment(doc: EditDocumentInput, t: number): EditLayoutSegm
   return idx < 0 ? null : doc.layout_segments[idx];
 }
 
-export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[] {
+export function activeFaceSample(
+  doc: EditDocumentInput,
+  t: number,
+): EditFaceTrackSample | null {
+  const tracks = doc.face_tracks;
+  if (!Array.isArray(tracks) || tracks.length === 0) return null;
+  for (const sample of tracks) {
+    if (t >= sample.t0 - 1e-4 && t < sample.t1 + 1e-4) return sample;
+  }
+  return null;
+}
+
+export function panelsForSegment(
+  segment: EditLayoutSegment | null,
+  stageW = STAGE_W,
+  stageH = STAGE_H,
+): PanelSpec[] {
   if (!segment) {
-    return [{ slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "contain" }];
+    return [{ slot: 0, x: 0, y: 0, width: stageW, height: stageH, cropTrack: 0, mode: "contain" }];
   }
   const type: LayoutType = segment.type;
   if (type === "stack_n") {
     const count = Math.min(9, segment.crops.length);
     const columns = count <= 6 ? 2 : 3;
     const rows = Math.max(1, Math.ceil(count / columns));
-    const sceneH = segment.scene ? Math.round(STAGE_H * (segment.scene.height_frac ?? 0.3164)) : 0;
+    const sceneH = segment.scene ? Math.round(stageH * (segment.scene.height_frac ?? 0.3164)) : 0;
     const offset = segment.scene?.position === "bottom" ? 0 : sceneH;
     const panels: PanelSpec[] = [];
     for (let row = 0; row < rows; row += 1) {
       const cols = Math.max(1, Math.min(columns, count - (rows - row - 1) * columns));
-      const y = offset + Math.floor(((STAGE_H - sceneH) * row) / rows);
-      const bottom = offset + Math.floor(((STAGE_H - sceneH) * (row + 1)) / rows);
+      const y = offset + Math.floor(((stageH - sceneH) * row) / rows);
+      const bottom = offset + Math.floor(((stageH - sceneH) * (row + 1)) / rows);
       for (let col = 0; col < cols; col += 1) {
         panels.push({
           slot: panels.length,
-          x: (col * STAGE_W) / cols,
+          x: (col * stageW) / cols,
           y,
-          width: STAGE_W / cols,
+          width: stageW / cols,
           height: bottom - y,
           cropTrack: panels.length,
           mode: "crop",
@@ -328,8 +410,8 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
       panels.push({
         slot: count,
         x: 0,
-        y: offset ? 0 : STAGE_H - sceneH,
-        width: STAGE_W,
+        y: offset ? 0 : stageH - sceneH,
+        width: stageW,
         height: sceneH,
         cropTrack: 0,
         mode: "contain",
@@ -340,33 +422,37 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
   }
   if (type === "stack_2") {
     return [
-      { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H / 2, cropTrack: 0, mode: "crop" },
-      { slot: 1, x: 0, y: STAGE_H / 2, width: STAGE_W, height: STAGE_H / 2, cropTrack: 1, mode: "crop" },
+      { slot: 0, x: 0, y: 0, width: stageW, height: stageH / 2, cropTrack: 0, mode: "crop" },
+      { slot: 1, x: 0, y: stageH / 2, width: stageW, height: stageH / 2, cropTrack: 1, mode: "crop" },
     ];
   }
   if (type === "facecam_stack") {
     if (segment.crops.length >= 2) {
+      const pipW = Math.round(stageW * (300 / STAGE_W));
+      const pipH = Math.round(stageH * (340 / STAGE_H));
+      const pipBottom = Math.round(stageH * (400 / STAGE_H));
+      const pipRight = Math.round(stageW * (360 / STAGE_W));
       return [
-        { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H - 440, cropTrack: 0, mode: "crop" },
+        { slot: 0, x: 0, y: 0, width: stageW, height: stageH - Math.round(stageH * (440 / STAGE_H)), cropTrack: 0, mode: "crop" },
         {
           slot: 1,
-          x: STAGE_W - 360,
-          y: STAGE_H - 400,
-          width: 300,
-          height: 340,
+          x: stageW - pipRight,
+          y: stageH - pipBottom,
+          width: pipW,
+          height: pipH,
           cropTrack: 1,
           mode: "crop",
         },
       ];
     }
     const facecamTop = segment.scene?.position === "bottom";
-    const sceneH = Math.round(STAGE_H * (segment.scene?.height_frac ?? 0.5));
+    const sceneH = Math.round(stageH * (segment.scene?.height_frac ?? 0.5));
     return [
       {
         slot: 0,
         x: 0,
-        y: facecamTop ? STAGE_H - sceneH : 0,
-        width: STAGE_W,
+        y: facecamTop ? stageH - sceneH : 0,
+        width: stageW,
         height: sceneH,
         cropTrack: 0,
         mode: "contain",
@@ -376,8 +462,8 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
         slot: 1,
         x: 0,
         y: facecamTop ? 0 : sceneH,
-        width: STAGE_W,
-        height: STAGE_H - sceneH,
+        width: stageW,
+        height: stageH - sceneH,
         cropTrack: 0,
         mode: "crop",
       },
@@ -385,11 +471,11 @@ export function panelsForSegment(segment: EditLayoutSegment | null): PanelSpec[]
   }
   if (type === "blur_fit") {
     return [
-      { slot: 2, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "cover-blur" },
-      { slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "contain" },
+      { slot: 2, x: 0, y: 0, width: stageW, height: stageH, cropTrack: 0, mode: "cover-blur" },
+      { slot: 0, x: 0, y: 0, width: stageW, height: stageH, cropTrack: 0, mode: "contain" },
     ];
   }
-  return [{ slot: 0, x: 0, y: 0, width: STAGE_W, height: STAGE_H, cropTrack: 0, mode: "crop" }];
+  return [{ slot: 0, x: 0, y: 0, width: stageW, height: stageH, cropTrack: 0, mode: "crop" }];
 }
 
 export function panelCropStyle(panel: PanelSpec, crop: CropRect): PanelStyle {
@@ -440,8 +526,18 @@ export function gradeFilter(grade?: Partial<EditGradeOverrides> | null): string 
   return `brightness(${b ?? 1}) contrast(${c ?? 1}) saturate(${s ?? 1})`;
 }
 
+export function gradeFilterForMotionDesign(design?: EditMotionDesign | null): string | undefined {
+  if (!design?.grade) return undefined;
+  return gradeFilter({
+    brightness: design.grade.brightness,
+    contrast: design.grade.contrast,
+    saturate: design.grade.saturate,
+  });
+}
+
 export function gradeFilterForDocument(doc?: Pick<EditDocumentInput, "meta"> | null): string | undefined {
-  return gradeFilter(doc?.meta?.style_overrides?.grade);
+  const overrides = doc?.meta?.style_overrides;
+  return gradeFilter(overrides?.grade) ?? gradeFilterForMotionDesign(overrides?.motion_design);
 }
 
 export function captionStyleFor(group: EditCaption | null, projectStyleId?: string): CaptionStyle {
@@ -449,12 +545,253 @@ export function captionStyleFor(group: EditCaption | null, projectStyleId?: stri
   return CAPTION_STYLES[id] || CAPTION_STYLES.clean;
 }
 
+export interface ComputedCaptionBox {
+  px: { left: number; top: number; width: number; height: number };
+  normalized: NormalizedRectTuple;
+  fontSize: number;
+  lineCount: number;
+  clampedForSafeArea: boolean;
+  shiftedForMouth: boolean;
+}
+
+function rectsOverlapNorm(
+  a: NormalizedRect,
+  b: NormalizedRect,
+): boolean {
+  return (
+    a.x < b.x + b.w - EPS &&
+    b.x < a.x + a.w - EPS &&
+    a.y < b.y + b.h - EPS &&
+    b.y < a.y + a.h - EPS
+  );
+}
+
+/**
+ * Deterministic caption bounding-box solver that keeps the ENTIRE caption box
+ * (padding, stroke, active-word scale) inside the composer platform safe zone
+ * (6% top/sides, 22% bottom) and clear of any active mouth box.
+ */
+export function computeCaptionBox(
+  caption: EditCaption,
+  style: CaptionStyle,
+  width = STAGE_W,
+  height = STAGE_H,
+  options?: { mouthBox?: NormalizedRectTuple | null; paddingPx?: number },
+): ComputedCaptionBox {
+  const safeZone = platformSafeZonePx(width, height);
+  const scaleRatio = Math.min(width / STAGE_W, height / STAGE_H);
+  const baseScale = height < width ? clamp(scaleRatio * 0.72, 0.45, 0.85) : clamp(scaleRatio, 0.5, 1.5);
+  let fontSize = Math.round(style.fontSize * baseScale);
+
+  const strokePx = (() => {
+    const match = /([0-9.]+)px/.exec(style.stroke || "");
+    return match ? Number(match[1]) * baseScale : 0;
+  })();
+
+  const padX = caption.pill_bg ? Math.round(26 * baseScale) : Math.round(10 * baseScale);
+  const padY = caption.pill_bg ? Math.round(14 * baseScale) : Math.round(6 * baseScale);
+  const gapX = Math.round(18 * baseScale);
+  const gapY = Math.round(10 * baseScale);
+  const extraPad = options?.paddingPx ?? 0;
+
+  const words = (caption.words || []).map((word) => {
+    const label = style.uppercase ? word.w.toUpperCase() : word.w;
+    return Array.from(label).length;
+  });
+
+  const maxBoxWidth = Math.max(120, safeZone.width - extraPad * 2);
+  const maxBoxHeight = Math.max(60, safeZone.height - extraPad * 2);
+
+  const measureLines = (size: number): { lineCount: number; maxLineW: number; boxH: number } => {
+    const charWidth = size * 0.61 * 1.08; // conservative width incl. 1.08x active word
+    let lines = 1;
+    let curW = 0;
+    let maxLineW = 0;
+    const innerMax = Math.max(80, maxBoxWidth - padX * 2 - strokePx * 2);
+    for (const len of words) {
+      const wordW = Math.max(size * 0.4, len * charWidth) + strokePx * 1.4;
+      if (curW === 0) {
+        curW = Math.min(wordW, innerMax);
+      } else if (curW + gapX + wordW <= innerMax) {
+        curW += gapX + wordW;
+      } else {
+        maxLineW = Math.max(maxLineW, curW);
+        lines += 1;
+        curW = Math.min(wordW, innerMax);
+      }
+    }
+    maxLineW = Math.max(maxLineW, curW);
+    const lineH = size * 1.08 * 1.08 + strokePx * 2;
+    const boxH = lines * lineH + Math.max(0, lines - 1) * gapY + padY * 2 + extraPad * 2;
+    return { lineCount: lines, maxLineW, boxH };
+  };
+
+  let measured = measureLines(fontSize);
+  let clampedForSafeArea = false;
+  while ((measured.boxH > maxBoxHeight || measured.lineCount > 3) && fontSize > Math.round(28 * baseScale)) {
+    fontSize -= 2;
+    measured = measureLines(fontSize);
+    clampedForSafeArea = true;
+  }
+
+  const boxWidth = Math.min(
+    safeZone.width,
+    Math.ceil(measured.maxLineW + padX * 2 + strokePx * 2 + extraPad * 2),
+  );
+  const boxHeight = Math.min(safeZone.height, Math.ceil(measured.boxH));
+  const left = Math.max(safeZone.left, Math.round(safeZone.left + (safeZone.width - boxWidth) / 2));
+
+  // Default position sits cleanly above the platform bottom UI inset (422px at 1920h).
+  let top =
+    caption.y_pct !== undefined
+      ? Math.round((caption.y_pct / 100) * height - boxHeight / 2)
+      : safeZone.bottom - boxHeight;
+
+  if (top < safeZone.top) {
+    top = safeZone.top;
+    clampedForSafeArea = true;
+  }
+  if (top + boxHeight > safeZone.bottom) {
+    top = Math.max(safeZone.top, safeZone.bottom - boxHeight);
+    clampedForSafeArea = true;
+  }
+
+  let shiftedForMouth = false;
+  if (options?.mouthBox) {
+    const [mx, my, mw, mh] = options.mouthBox;
+    const margin = 0.015;
+    const paddedMouth: NormalizedRect = {
+      x: mx - margin,
+      y: my - margin,
+      w: mw + margin * 2,
+      h: mh + margin * 2,
+    };
+    const currentNorm: NormalizedRect = {
+      x: left / width,
+      y: top / height,
+      w: boxWidth / width,
+      h: boxHeight / height,
+    };
+    if (rectsOverlapNorm(currentNorm, paddedMouth)) {
+      const belowTop = Math.ceil((paddedMouth.y + paddedMouth.h) * height);
+      const aboveTop = Math.floor(paddedMouth.y * height) - boxHeight;
+      if (belowTop + boxHeight <= safeZone.bottom) {
+        top = belowTop;
+        shiftedForMouth = true;
+      } else if (aboveTop >= safeZone.top) {
+        top = aboveTop;
+        shiftedForMouth = true;
+      }
+    }
+  }
+
+  // Final safety clamp guarantees box stays inside platform safe area.
+  top = Math.max(safeZone.top, Math.min(safeZone.bottom - boxHeight, top));
+
+  return {
+    px: { left, top, width: boxWidth, height: boxHeight },
+    normalized: [
+      left / width,
+      top / height,
+      boxWidth / width,
+      boxHeight / height,
+    ],
+    fontSize,
+    lineCount: measured.lineCount,
+    clampedForSafeArea,
+    shiftedForMouth,
+  };
+}
+
 export function heroStyleFor(styleId?: string): HeroStyleConfig {
   return HERO_STYLE_DEFAULTS[styleId || ""] || HERO_STYLE_DEFAULTS.hormozi;
 }
 
-export function heroFontSizePx(word: string, widthPct: number, maxFontSize = 360): number {
-  return Math.min(maxFontSize, Math.floor((STAGE_W * widthPct) / 100 / Math.max(1, word.length * 0.62)));
+export function heroFontSizePx(
+  word: string,
+  widthPct: number,
+  maxFontSize = 360,
+  stageW = STAGE_W,
+): number {
+  return Math.min(
+    maxFontSize,
+    Math.floor((stageW * widthPct) / 100 / Math.max(1, Array.from(word).length * 0.62)),
+  );
+}
+
+export function resolveMatteUrl(
+  matte: EditMatteRange,
+  matteUrls?: Record<string, string>,
+): string | null {
+  if (!matteUrls) return null;
+  const candidates = [matte.cutout_path, matte.proxy_path, matte.content_hash];
+  for (const key of candidates) {
+    if (!key) continue;
+    const url = matteUrls[key];
+    if (typeof url === "string" && url.trim().length > 0) return url.trim();
+  }
+  return null;
+}
+
+/**
+ * Charter §3.3 whole-span matte coverage gate: returns the sorted contiguous
+ * sequence of enabled, QC-accepted matte ranges whose union covers the ENTIRE
+ * interval [t0, t1] with no gap (mirroring Python `matte_covering`). Returns
+ * `[]` if any instant is uncovered or inputs are malformed.
+ */
+export function matteCoveringRanges(
+  doc: EditDocumentInput,
+  t0: number,
+  t1: number,
+): EditMatteRange[] {
+  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0 + EPS) {
+    return [];
+  }
+  const tol = 1e-4;
+  const candidates = (doc.matte_ranges || [])
+    .filter(
+      (range) =>
+        range.enabled === true &&
+        range.qc?.accepted === true &&
+        Number.isFinite(range.t0) &&
+        Number.isFinite(range.t1) &&
+        range.t1 > range.t0 &&
+        Math.min(t1, range.t1) > Math.max(t0, range.t0) + tol,
+    )
+    .slice()
+    .sort((a, b) => a.t0 - b.t0 || a.t1 - b.t1);
+
+  if (candidates.length === 0) return [];
+  let cursor = t0;
+  const used: EditMatteRange[] = [];
+  for (const range of candidates) {
+    const start = Math.max(t0, range.t0);
+    const end = Math.min(t1, range.t1);
+    if (start > cursor + tol) {
+      return [];
+    }
+    if (end > cursor) {
+      used.push(range);
+      cursor = end;
+    }
+    if (cursor >= t1 - tol) {
+      return used;
+    }
+  }
+  return cursor >= t1 - tol ? used : [];
+}
+
+/**
+ * Single-range convenience wrapper returning the first matte in the whole-span
+ * contiguous covering union, or null when uncovered.
+ */
+export function matteCovering(
+  doc: EditDocumentInput,
+  t0: number,
+  t1: number,
+): EditMatteRange | null {
+  const ranges = matteCoveringRanges(doc, t0, t1);
+  return ranges.length > 0 ? ranges[0] : null;
 }
 
 export function matchingMatteForHero(doc: EditDocumentInput, hero: EditHeroText): EditMatteRange | null {
@@ -471,10 +808,42 @@ export function matchingMatteForHero(doc: EditDocumentInput, hero: EditHeroText)
   );
 }
 
+/** Accepted, enabled matte range covering `t` (used by behind-head backdrops). */
+export function activeMatteRangeForTime(
+  doc: EditDocumentInput,
+  t: number,
+): EditMatteRange | null {
+  const tol = 1 / Math.max(1, doc.fps || 30) + 0.001;
+  return (
+    (doc.matte_ranges || []).find(
+      (range) =>
+        range.enabled &&
+        Boolean(range.qc?.accepted) &&
+        Boolean(range.cutout_path || range.proxy_path || range.content_hash) &&
+        t >= range.t0 - tol &&
+        t < range.t1 + tol,
+    ) || null
+  );
+}
+
+export function matteSourceForRange(
+  range: EditMatteRange | null | undefined,
+  matteUrls?: Record<string, string>,
+): string | null {
+  if (!range || !matteUrls) return null;
+  return (
+    matteUrls[range.cutout_path || ""] ||
+    matteUrls[range.proxy_path || ""] ||
+    matteUrls[range.content_hash || ""] ||
+    null
+  );
+}
+
 export function evaluateCaptionTransform(
   anim: CaptionAnim,
   elapsed: number,
   groupDuration: number,
+  lowMotion = false,
 ): { opacity: number; x: number; y: number; scale: number; blurPx: number } {
   const span = Math.max(0.1, groupDuration);
   const inDur = Math.min(0.32, Math.max(0.12, span * 0.4));
@@ -484,6 +853,10 @@ export function evaluateCaptionTransform(
   const outAlpha = outRemain < outDur ? clamp(outRemain / outDur, 0, 1) : 1;
   const eased = easeOutCubic(inP);
   const opacity = Math.min(eased, outAlpha);
+
+  if (lowMotion) {
+    return { opacity, x: 0, y: 0, scale: 1, blurPx: 0 };
+  }
 
   switch (anim) {
     case "swipe_up":
@@ -515,6 +888,7 @@ export function evaluateHeroTransform(
   elapsed: number,
   span: number,
   style: HeroStyleConfig,
+  lowMotion = false,
 ): { opacity: number; x: number; y: number; scale: number; blurPx: number } {
   const safeSpan = Math.max(0.1, span);
   const inDur = Math.min(style.inDur, safeSpan * 0.45);
@@ -524,6 +898,10 @@ export function evaluateHeroTransform(
   const outP = outRemain < outDur ? clamp(outRemain / Math.max(0.04, outDur), 0, 1) : 1;
   const eased = easeOutCubic(inP);
   const opacity = Math.min(eased, outP);
+
+  if (lowMotion) {
+    return { opacity, x: 0, y: 0, scale: 1, blurPx: 0 };
+  }
 
   let x = 0;
   let y = 0;
@@ -640,7 +1018,7 @@ export function resolveCutaways(doc: EditDocumentInput, explicit?: BrollCutaway[
 
 export function isLayerBaked(
   doc: EditDocumentInput,
-  layer: keyof LayerVisibility | "broll",
+  layer: keyof LayerVisibility | "broll" | "graphics" | "backdrops",
 ): boolean {
   const baked = doc.meta?.baked_layers;
   if (Array.isArray(baked)) {
@@ -663,4 +1041,105 @@ export function effectiveLayersForDocument(
     fx: (layers?.fx ?? true) && !isLayerBaked(doc, "fx"),
     sfx: (layers?.sfx ?? true) && !isLayerBaked(doc, "sfx"),
   };
+}
+
+export function effectiveStudioLayers(
+  doc: EditDocumentInput,
+  layers?: Partial<LayerVisibility>,
+  studioLayers?: Partial<StudioLayerVisibility>,
+): StudioLayerVisibility {
+  // The export caller persists the Look in the document. Explicit Player
+  // controls take precedence when comparing other Looks on that same draft.
+  const look = doc.meta?.style_overrides?.studio_look ?? doc.meta?.style_overrides?.look;
+  const illustrated = look !== "quiet" && look !== "original";
+  const base = effectiveLayersForDocument(doc, {
+    layout: studioLayers?.layout ?? layers?.layout,
+    captions: studioLayers?.captions ?? layers?.captions ?? (look !== "original"),
+    hero: studioLayers?.hero ?? layers?.hero ?? illustrated,
+    fx: studioLayers?.fx ?? layers?.fx ?? illustrated,
+    sfx: studioLayers?.sfx ?? layers?.sfx ?? illustrated,
+  });
+  return {
+    ...base,
+    graphics: (studioLayers?.graphics ?? illustrated) && !isLayerBaked(doc, "graphics"),
+    backdrops: (studioLayers?.backdrops ?? illustrated) && !isLayerBaked(doc, "backdrops"),
+    broll: (studioLayers?.broll ?? illustrated) && !isLayerBaked(doc, "broll"),
+  };
+}
+
+/** Adapt the director's approved windows for both Player and CLI without changing the signed document. */
+export function documentGraphics(doc: EditDocumentInput): EditGraphicEvent[] {
+  if (doc.graphics?.length) return doc.graphics;
+  const overrides = doc.meta?.style_overrides;
+  const graphics: EditGraphicEvent[] = [];
+  for (const kind of ["overlay", "backdrop"] as const) {
+    // A directed cue list supersedes heuristic callouts, including an intentional empty list.
+    if (kind === "overlay" && Array.isArray(overrides?.graphics)) continue;
+    const entries = kind === "overlay" ? overrides?.director_overlays : overrides?.director_backdrops;
+    if (!Array.isArray(entries)) continue;
+    entries.forEach((item, index) => {
+      if (!item || item.enabled === false || !Number.isFinite(item.t0) || !Number.isFinite(item.t1)
+        || item.t0 < 0 || item.t1 <= item.t0 || item.t1 > doc.duration) return;
+      const text = typeof item.text === "string" ? item.text.trim() : "";
+      const spec = item.spec_id || (item.kind === "hook_title" ? "gfx_hook_card"
+        : item.kind === "stat_callout" ? "gfx_kinetic_stat"
+        : item.kind === "beat_callout" ? "gfx_callout_arrow" : null);
+      if (typeof spec !== "string" || !spec) return;
+      const slots: Record<string, string> = {};
+      for (const [key, value] of Object.entries(item.slots || {})) {
+        if (typeof value === "string") slots[key] = value;
+      }
+      if (text) {
+        const slot = spec === "gfx_hook_card" ? "headline" : spec === "gfx_kinetic_stat" ? "value"
+          : spec === "gfx_quote_card" ? "quote" : spec === "gfx_list_reveal" ? "item_1"
+          : spec === "gfx_chapter_card" || spec === "gfx_end_card" ? "title" : "label";
+        slots[slot] ??= text;
+        if (spec === "gfx_kinetic_stat" && typeof item.subtext === "string") slots.label ??= item.subtext;
+      }
+      if (kind === "overlay" && !Object.keys(slots).length) return;
+      graphics.push({
+        id: `director-${kind}-${index}`, spec_id: spec, kind, slots,
+        t0: item.t0, t1: item.t1,
+        anchor_override: item.anchor === "top" || item.anchor === "bottom" ? item.anchor : undefined,
+      });
+    });
+  }
+  return graphicsAtDensity(doc, graphics, overrides?.motion_density);
+}
+
+export function graphicsAtDensity(
+  nextDoc: EditDocumentInput,
+  graphics: EditGraphicEvent[],
+  density: unknown,
+): EditGraphicEvent[] {
+  const lockedSceneIds = new Set(
+    (nextDoc.scenes || []).filter((s) => s.locked).map((s) => s.id),
+  );
+  const rawOverrides = nextDoc.meta?.style_overrides as Record<string, unknown> | undefined;
+  const lockedIds = new Set<string>(
+    Array.isArray(rawOverrides?.locks) ? rawOverrides.locks.map(String) : [],
+  );
+
+  const isLocked = (g: NonNullable<EditDocumentInput["graphics"]>[number]) =>
+    Boolean(g.locked) || lockedIds.has(g.id) || (g.scene_id ? lockedSceneIds.has(g.scene_id) || lockedIds.has(g.scene_id) : false);
+
+  const maxPriority = density === "minimal" ? 0 : density === "balanced" ? 1 : 99;
+  return graphics.map((graphic) => {
+    if (isLocked(graphic)) return graphic;
+    if (density === "minimal") {
+      // Minimal keeps only explicitly priority-0 or locked items; drops decorative overlays & backdrops.
+      const keep = graphic.density_priority === 0;
+      return { ...graphic, enabled: keep ? graphic.enabled !== false : false };
+    }
+    if (density === "balanced") {
+      const priority =
+        typeof graphic.density_priority === "number"
+          ? graphic.density_priority
+          : graphic.spec_id === "gfx_progress_bar" || graphic.spec_id === "gfx_callout_arrow"
+            ? 2
+            : 1;
+      return { ...graphic, enabled: priority <= maxPriority ? graphic.enabled !== false : false };
+    }
+    return { ...graphic, enabled: graphic.enabled !== false };
+  });
 }

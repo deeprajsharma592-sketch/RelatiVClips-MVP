@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" fill="none">
+  <!-- Nightfall perspective floor grid. Horizon y=330, vanishing point (800,330). Original RelatiV asset. -->
+  <defs>
+    <linearGradient id="nf-floor-fade" x1="0" y1="330" x2="0" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4F6FF" stop-opacity="0"/>
+      <stop offset="0.22" stop-color="#F4F6FF" stop-opacity="0.14"/>
+      <stop offset="0.65" stop-color="#A9B8EE" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#6F8BFF" stop-opacity="0.46"/>
+    </linearGradient>
+    <linearGradient id="nf-horizon-fade" x1="0" y1="0" x2="1600" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4F6FF" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#F4F6FF" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#F4F6FF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="nf-horizon-glow" cx="800" cy="330" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6F8BFF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#6F8BFF" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#6F8BFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="nf-floor-clip">
+      <rect x="0" y="330" width="1600" height="570"/>
+    </clipPath>
+  </defs>
+  <ellipse cx="800" cy="330" rx="560" ry="150" fill="url(#nf-horizon-glow)"/>
+  <line x1="0" y1="330" x2="1600" y2="330" stroke="url(#nf-horizon-fade)" stroke-width="1"/>
+  <g clip-path="url(#nf-floor-clip)" stroke="url(#nf-floor-fade)" stroke-width="1">
+    <path d="M800 330 L-820 900 M800 330 L-640 900 M800 330 L-460 900 M800 330 L-280 900 M800 330 L-100 900 M800 330 L80 900 M800 330 L260 900 M800 330 L440 900 M800 330 L620 900 M800 330 L800 900 M800 330 L980 900 M800 330 L1160 900 M800 330 L1340 900 M800 330 L1520 900 M800 330 L1700 900 M800 330 L1880 900 M800 330 L2060 900 M800 330 L2240 900 M800 330 L2420 900"/>
+    <path d="M0 336.3 H1600 M0 356.1 H1600 M0 390 H1600 M0 438.1 H1600 M0 500.8 H1600 M0 578.3 H1600 M0 670.7 H1600 M0 777.8 H1600 M0 900 H1600"/>
+  </g>
+</svg>

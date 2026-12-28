@@ -346,9 +346,11 @@ export async function uploadClipAssets(files: File[], progress: (message: string
 
 export async function uploadVideoFile(
   file: File,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  signal?: AbortSignal,
 ): Promise<{ filePath: string; taskId: string; fileName: string }> {
   const { targetEndpoint, accessToken } = await uploadTarget();
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", targetEndpoint);
@@ -384,6 +386,10 @@ export async function uploadVideoFile(
     xhr.onerror = () => reject(new Error("Could not reach the upload service. Please try again."));
     const formData = new FormData();
     formData.append("file", file);
+    const abort = () => xhr.abort();
+    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    xhr.onloadend = () => signal?.removeEventListener("abort", abort);
+    signal?.addEventListener("abort", abort, { once: true });
     xhr.send(formData);
   });
 }

@@ -237,7 +237,7 @@ def _edit_client() -> TestClient:
     app = FastAPI()
     app.include_router(edit_router.router)
     app.dependency_overrides[edit_router.get_current_user] = lambda: SimpleNamespace(
-        id=1, email="test@example.com"
+        id=1, email="test@example.com", is_admin=False
     )
     return TestClient(app)
 
@@ -246,6 +246,7 @@ def test_edit_router_clip_get_and_render(tmp_path, monkeypatch):
     with edit_router._RUNS_LOCK:
         edit_router._RUNS.clear()
 
+    monkeypatch.setenv("EDIT_BETA_EMAILS", "test@example.com")
     client = _edit_client()
 
     # 404 when no run exists for clip_id

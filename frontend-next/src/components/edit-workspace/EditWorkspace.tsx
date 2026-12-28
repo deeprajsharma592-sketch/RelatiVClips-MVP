@@ -40,7 +40,6 @@ import {
   getActiveProcessingTasks,
   getFormatTaskStatus,
   submitLocalVideo,
-  submitYouTubeUrl,
   uploadClipAssets,
   uploadVideoFile,
   type EditSubmissionBrief,
@@ -61,7 +60,12 @@ import {
   type EditEffort,
   type EditTier,
 } from "@/lib/edit-brief";
-import type { StoredProject } from "@/lib/projectStorage";
+import {
+  applyLookToProps,
+  buildMeasurementSidecar,
+  type CompareViewMode,
+  type StudioGuideOptions,
+} from "@/lib/edit-studio";
 import type { Clip, FormatBlueprint, TaskStatus } from "@/types";
 import {
   fetchScheduledPosts,
@@ -77,11 +81,16 @@ import EditComposer, {
   type ReferenceAttachment,
   type SourceAttachment,
 } from "./EditComposer";
+import EditIntakePanel from "./EditIntakePanel";
+import LookComparisonStage from "./LookComparisonStage";
+import LookSelectorRail from "./LookSelectorRail";
+import { useStudioProject } from "./useStudioProject";
+import studioStyles from "./edit-studio.module.css";
 import styles from "./edit-workspace.module.css";
 
 type WorkspaceTab = {
   id: string;
-  kind: "home" | "publish" | "brief";
+  kind: "studio" | "home" | "publish" | "brief";
   title: string;
   briefId?: string;
 };
@@ -166,7 +175,8 @@ export default function EditWorkspace() {
 
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
   const [briefs, setBriefs] = useState<EditBrief[]>(() => loadLocalBriefs());
-  const [projects] = useState<StoredProject[]>([]);
+  const studio = useStudioProject(user?.id);
+  const projects = studio.projects.map(({id, title}) => ({id, title, status: "ready" as const}));
   const [assets, setAssets] = useState<Asset[]>([]);
   const [assetUrls, setAssetUrls] = useState<Record<string, string>>({});
 
@@ -176,10 +186,20 @@ export default function EditWorkspace() {
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
 
   const [tabs, setTabs] = useState<WorkspaceTab[]>([
-    { id: "home", kind: "home", title: "Home" },
+    { id: "studio", kind: "studio", title: "Studio" },
+    { id: "home", kind: "home", title: "Briefs" },
     { id: "publish", kind: "publish", title: "Publish" },
   ]);
-  const [activeTabId, setActiveTabId] = useState("home");
+  const [activeTabId, setActiveTabId] = useState("studio");
+
+  const {base: studioBaseProps, activeLook, setActiveLook, lowMotion, setLowMotion,
+    frame: currentFrame, setFrame: setCurrentFrame, upload: uploadState} = studio;
+  const processing = uploadState.stage === "uploading" || uploadState.stage === "processing";
+  const changedLook = studio.settingsChanged || studio.project?.look !== activeLook || studio.project?.lowMotion !== lowMotion;
+  const [seekVersion, setSeekVersion] = useState(0);
+  const [viewMode, setViewMode] = useState<CompareViewMode>("compare-2");
+  const [guides, setGuides] = useState<StudioGuideOptions>({ safeZone: false, mouthBox: false });
+  const [showSidecarJson, setShowSidecarJson] = useState(false);
   const [greetingPrefix, setGreetingPrefix] = useState("Welcome back");
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -393,7 +413,6 @@ export default function EditWorkspace() {
     };
   }, [assets]);
 
-  // Clean up any session B-roll blob URLs on unmount
   useEffect(() => {
     const urlsRef = brollBlobUrlsRef;
     return () => {
@@ -403,6 +422,15 @@ export default function EditWorkspace() {
       urlsRef.current = {};
     };
   }, []);
+
+  const handleToggleGuide = useCallback((key: keyof StudioGuideOptions) => {
+    setGuides((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const sidecarJsonText = useMemo(() => {
+    if (!showSidecarJson || !studioBaseProps) return "";
+    return JSON.stringify(buildMeasurementSidecar({...applyLookToProps(studioBaseProps, activeLook), lowMotion}), null, 2);
+  }, [showSidecarJson, studioBaseProps, activeLook, lowMotion]);
 
   const startNewBrief = useCallback(() => {
     setActiveTabId("home");
@@ -441,11 +469,7 @@ export default function EditWorkspace() {
     setTier(brief.tier);
     setEffort(brief.effort);
     setSelectedProjectId(brief.project_id ?? null);
-    setSource(
-      brief.source_url
-        ? { kind: "youtube", label: brief.source_url, url: brief.source_url }
-        : null,
-    );
+    setSource(null);
     setReference(
       brief.reference_url || brief.reference_name
         ? { label: brief.reference_name || brief.reference_url || "Reference", url: brief.reference_url }
@@ -551,7 +575,7 @@ export default function EditWorkspace() {
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt && !source) return;
     if (broll.length && !source) {
-      setErrorMessage("Choose a video file or YouTube link as A-roll to use these cutaways.");
+      setErrorMessage("Choose a video file as A-roll to use these cutaways.");
       return;
     }
     if (broll.length > MAX_BROLL_CLIPS || broll.some((item) => (item.file?.size ?? 0) > maxFileSize)) {
@@ -573,7 +597,7 @@ export default function EditWorkspace() {
 
     try {
       const refUrl = reference?.url || null;
-      const sourceUrl = source?.kind === "youtube" ? source.url || null : null;
+      const sourceUrl = null;
 
       let matchedBlueprint = reference?.blueprint ?? null;
       if (reference && !matchedBlueprint && (reference.file || reference.url)) {
@@ -614,7 +638,7 @@ export default function EditWorkspace() {
       setBriefs((prev) => mergeBriefs([saved], prev));
 
       let resolvedBroll = broll;
-      if (broll.length > 0 && (source?.kind === "file" || source?.kind === "youtube")) {
+      if (broll.length > 0 && source?.kind === "file") {
         const pendingUploads = broll.filter((item) => item.file && !item.assetId);
         if (pendingUploads.length > 0) {
           const uploadedIds = await uploadClipAssets(
@@ -682,34 +706,8 @@ export default function EditWorkspace() {
         return;
       }
 
-      if (source?.kind === "youtube" && source.url) {
-        const init = await submitYouTubeUrl(source.url, {
-          enableEditing: true,
-
-          brief: briefPayload,
-        });
-        updateLocalBrief(saved.id, { status: "queued" });
-        setBriefs((prev) =>
-          prev.map((item) => (item.id === saved.id ? { ...item, status: "queued" } : item)),
-        );
-        if (user?.id && typeof window !== "undefined") {
-          window.localStorage.setItem(`${ACTIVE_TASK_KEY_PREFIX}${user.id}`, init.taskId);
-        }
-        setActiveJob({
-          taskId: init.taskId,
-          briefId: saved.id,
-          label: source.label,
-          status: init.status || "queued",
-          progress: 12,
-          step: "Queued for RelatiV Edit…",
-          clips: [],
-        });
-        setStatusMessage("Edit job queued — live Remotion preview will appear below when ready.");
-        return;
-      }
-
       void matchedBlueprint;
-      setStatusMessage("Direction saved. Attach a video file or YouTube link to start editing.");
+      setStatusMessage("Direction saved. Upload a recording file to start editing.");
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Could not submit edit request.");
     } finally {
@@ -794,8 +792,8 @@ export default function EditWorkspace() {
   if (authLoading || accessLoading) {
     return (
       <div className={styles.gateShell}>
-        <div className="flex items-center gap-3 text-sm text-[#a5aeaa]">
-          <Loader2 size={18} className="animate-spin text-[#34d399]" />
+        <div className="flex items-center gap-3 text-sm text-[#5a5e6b]">
+          <Loader2 size={18} className="animate-spin text-[#2546d8]" />
           <span>Opening RelatiV Edit…</span>
         </div>
       </div>
@@ -807,11 +805,11 @@ export default function EditWorkspace() {
       <div className={styles.gateShell}>
         <div className={styles.gateCard} role="alert">
           <div className="flex items-center gap-2">
-            <BrandLogo iconWidth={24} onDark />
+            <BrandLogo iconWidth={24} />
             <span className={styles.editTag}>edit</span>
           </div>
           <h1 className="text-lg font-semibold m-0">Couldn&apos;t verify Edit access</h1>
-          <p className="text-sm text-[#a5aeaa] m-0">{accessError}</p>
+          <p className="text-sm text-[#5a5e6b] m-0">{accessError}</p>
           <div className="flex gap-2 pt-2">
             <button
               type="button"
@@ -834,21 +832,21 @@ export default function EditWorkspace() {
       <div className={styles.gateShell}>
         <div className={styles.gateCard}>
           <div className="flex items-center gap-2">
-            <BrandLogo iconWidth={24} onDark />
+            <BrandLogo iconWidth={24} />
             <span className={styles.editTag}>private test</span>
           </div>
           <h1 className="text-xl font-semibold tracking-tight m-0">
             RelatiV Edit is coming soon
           </h1>
-          <p className="text-sm leading-relaxed text-[#a5aeaa] m-0">
-            Signed in as <strong className="text-[#f3f5f4]">{user?.email || "your account"}</strong>.
+          <p className="text-sm leading-relaxed text-[#5a5e6b] m-0">
+            Signed in as <strong className="text-[#141519]">{user?.email || "your account"}</strong>.
             The Edit workspace is opening to invited creators first while Clip Studio
             remains live for everyone.
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
             <Link
               href="/dashboard"
-              className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#f3f5f4] text-[#0b0d0d] text-xs font-semibold no-underline"
+              className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#2546d8] text-[#faf8f3] text-xs font-semibold no-underline"
             >
               Open Clip Studio
             </Link>
@@ -875,8 +873,8 @@ export default function EditWorkspace() {
             <Menu size={15} />
           </button>
 
-          <Link href="/edit" className={styles.brandBadge} onClick={() => setActiveTabId("home")}>
-            <BrandLogo iconWidth={22} onDark />
+          <Link href="/edit" className={styles.brandBadge} onClick={() => setActiveTabId("studio")}>
+            <BrandLogo iconWidth={22} />
             <span className={styles.editTag}>edit</span>
           </Link>
 
@@ -901,9 +899,10 @@ export default function EditWorkspace() {
                     }}
                     className="inline-flex items-center gap-1.5 min-w-0 bg-transparent border-0 text-inherit cursor-pointer p-0"
                   >
+                    {tab.kind === "studio" && <Film size={13} aria-hidden="true" />}
                     {tab.kind === "home" && <Home size={13} aria-hidden="true" />}
                     {tab.kind === "publish" && <Send size={13} aria-hidden="true" />}
-                    {tab.kind === "brief" && <Sparkles size={13} className="text-[#34d399]" aria-hidden="true" />}
+                    {tab.kind === "brief" && <Sparkles size={13} className="text-[#2546d8]" aria-hidden="true" />}
                     <span className="truncate">{tab.title}</span>
                   </button>
                   {tab.kind === "brief" && (
@@ -937,7 +936,7 @@ export default function EditWorkspace() {
         <div className={styles.topBarRight}>
           {displayCredits !== null && (
             <span className={styles.creditsPill} title="Available RelatiV credits">
-              <Sparkles size={12} className="text-[#34d399]" aria-hidden="true" />
+              <Sparkles size={12} className="text-[#2546d8]" aria-hidden="true" />
               <span>{displayCredits.toLocaleString()}</span>
             </span>
           )}
@@ -961,7 +960,7 @@ export default function EditWorkspace() {
                 className={styles.pillPopover}
                 style={{ right: 0, left: "auto", top: "calc(100% + 8px)", bottom: "auto", width: 270 }}
               >
-                <div className="px-2 py-1 text-[11px] font-semibold text-[#6c7672]">
+                <div className="px-2 py-1 text-[11px] font-semibold text-[#5a5e6b]">
                   Recent activity
                 </div>
                 {briefs.slice(0, 4).map((item) => (
@@ -975,11 +974,11 @@ export default function EditWorkspace() {
                     }}
                   >
                     <span className="truncate">{item.prompt}</span>
-                    <span className="text-[10.5px] text-[#34d399] shrink-0">{item.status}</span>
+                    <span className="text-[10.5px] text-[#2546d8] shrink-0">{item.status}</span>
                   </button>
                 ))}
                 {briefs.length === 0 && (
-                  <div className="px-2 py-2 text-xs text-[#6c7672]">
+                  <div className="px-2 py-2 text-xs text-[#5a5e6b]">
                     No saved edit briefs yet.
                   </div>
                 )}
@@ -1028,7 +1027,21 @@ export default function EditWorkspace() {
                   <Plus size={14} />
                   <span>New video</span>
                 </span>
-                <span className="font-mono text-[10.5px] text-[#6c7672]">⌘N</span>
+                <span className="font-mono text-[10.5px] text-[#5a5e6b]">⌘N</span>
+              </button>
+
+              <button
+                type="button"
+                className={`${styles.railItem} ${activeTab.kind === "studio" ? styles.railItemActive : ""}`}
+                onClick={() => {
+                  setActiveTabId("studio");
+                  setMobileRailOpen(false);
+                }}
+              >
+                <span className="flex items-center gap-2">
+                  <Film size={14} />
+                  <span>Studio</span>
+                </span>
               </button>
 
               <button
@@ -1041,7 +1054,7 @@ export default function EditWorkspace() {
               >
                 <span className="flex items-center gap-2">
                   <Home size={14} />
-                  <span>Home</span>
+                  <span>Briefs</span>
                 </span>
               </button>
 
@@ -1058,7 +1071,7 @@ export default function EditWorkspace() {
                   <span>Publish</span>
                 </span>
                 {scheduledPosts.length > 0 && (
-                  <span className="text-[11px] font-mono text-[#6c7672]">
+                  <span className="text-[11px] font-mono text-[#5a5e6b]">
                     {scheduledPosts.length}
                   </span>
                 )}
@@ -1087,10 +1100,10 @@ export default function EditWorkspace() {
               >
                 <span className="flex items-center gap-1.5 min-w-0">
                   {briefsExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                  <FolderOpen size={13} className="text-[#34d399] shrink-0" />
-                  <span className="truncate text-[#f3f5f4]">Edit briefs</span>
+                  <FolderOpen size={13} className="text-[#2546d8] shrink-0" />
+                  <span className="truncate text-[#141519]">Edit briefs</span>
                 </span>
-                <span className="text-[11px] font-mono text-[#6c7672]">
+                <span className="text-[11px] font-mono text-[#5a5e6b]">
                   {filteredBriefs.length}
                 </span>
               </button>
@@ -1111,7 +1124,7 @@ export default function EditWorkspace() {
                     );
                   })}
                   {filteredBriefs.length === 0 && (
-                    <div className="pl-6 py-1 text-[11.5px] text-[#6c7672]">
+                    <div className="pl-6 py-1 text-[11.5px] text-[#5a5e6b]">
                       No saved briefs yet
                     </div>
                   )}
@@ -1201,9 +1214,9 @@ export default function EditWorkspace() {
                             {item.thumbUrl ? (
                               <img src={item.thumbUrl} alt="" />
                             ) : item.file?.type.startsWith("audio/") ? (
-                              <Music size={16} className="text-[#6c7672]" />
+                              <Music size={16} className="text-[#5a5e6b]" />
                             ) : (
-                              <Film size={16} className="text-[#6c7672]" />
+                              <Film size={16} className="text-[#5a5e6b]" />
                             )}
                             {item.duration && (
                               <span className={styles.mediaDuration}>{item.duration}</span>
@@ -1220,7 +1233,7 @@ export default function EditWorkspace() {
                                 setActiveTabId("home");
                                 setMobileRailOpen(false);
                               }}
-                              className="flex-1 rounded bg-white/5 px-1 py-0.5 text-[9.5px] text-[#a5aeaa] hover:bg-white/15 hover:text-[#f3f5f4] border-0 cursor-pointer"
+                              className="flex-1 rounded bg-[#f6f3ec] px-1 py-0.5 text-[9.5px] text-[#5a5e6b] hover:bg-[#e6e1d6] hover:text-[#141519] border-0 cursor-pointer"
                             >
                               A-roll
                             </button>
@@ -1231,7 +1244,7 @@ export default function EditWorkspace() {
                                 setActiveTabId("home");
                                 setMobileRailOpen(false);
                               }}
-                              className="flex-1 rounded bg-[#38bdf8]/15 px-1 py-0.5 text-[9.5px] text-[#38bdf8] hover:bg-[#38bdf8]/25 border-0 cursor-pointer"
+                              className="flex-1 rounded bg-[#2546d8]/10 px-1 py-0.5 text-[9.5px] text-[#2546d8] hover:bg-[#2546d8]/20 border-0 cursor-pointer"
                             >
                               + B-roll
                             </button>
@@ -1245,7 +1258,7 @@ export default function EditWorkspace() {
                 <button
                   type="button"
                   onClick={() => assetUploadInputRef.current?.click()}
-                  className="w-full rounded-lg border border-dashed border-white/10 py-3 px-2 text-xs text-[#6c7672] hover:text-[#a5aeaa] hover:border-white/20 flex items-center justify-center gap-1.5 cursor-pointer bg-transparent"
+                  className="w-full rounded-lg border border-dashed border-[#e6e1d6] py-3 px-2 text-xs text-[#5a5e6b] hover:text-[#5a5e6b] hover:border-[#d3ccbd] flex items-center justify-center gap-1.5 cursor-pointer bg-transparent"
                 >
                   <Upload size={13} />
                   <span>Add footage or B-roll</span>
@@ -1256,14 +1269,14 @@ export default function EditWorkspace() {
 
           <div className={styles.railFooter}>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-[#f3f5f4] truncate">
+              <div className="text-xs font-medium text-[#141519] truncate">
                 {user?.name || user?.email || "Tester"}
               </div>
-              <div className="text-[11px] text-[#6c7672] truncate">{user?.email}</div>
+              <div className="text-[11px] text-[#5a5e6b] truncate">{user?.email}</div>
             </div>
             <Link
               href="/account"
-              className="text-[11px] text-[#a5aeaa] hover:text-[#f3f5f4] no-underline shrink-0"
+              className="text-[11px] text-[#5a5e6b] hover:text-[#141519] no-underline shrink-0"
             >
               Account
             </Link>
@@ -1272,8 +1285,105 @@ export default function EditWorkspace() {
 
         {/* Main Workspace Stage */}
         <main className={styles.mainStage}>
-          <div className={styles.stageInner}>
-            {activeTab.kind === "publish" ? (
+          <div className={activeTab.kind === "studio" ? styles.studioStageInner : styles.stageInner}>
+            {activeTab.kind === "studio" ? (
+              <>
+                <div className={styles.greetingBlock}>
+                  <h1 className={styles.greetingTitle}>RelatiV Edit Studio</h1>
+                  <p className={styles.greetingSub}>
+                    Compare Original, Quiet, and Illustrated, then apply a Look to your recording.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pb-3">
+                  <select aria-label="Open recent project" className={studioStyles.secondaryBtn}
+                    disabled={processing || studio.busy}
+                    value={studio.project?.id || ""}
+                    onChange={event => {
+                      const saved = studio.projects.find(p => p.id === event.target.value);
+                      if (saved) void studio.restore(saved);
+                    }}>
+                    <option value="" disabled>Recent projects</option>
+                    {studio.projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+                  </select>
+                  {studio.project && <>
+                    <button type="button" className={studioStyles.secondaryBtn} disabled={studio.busy || !changedLook}
+                      onClick={() => void studio.applyOrExport(false)}>Apply Look</button>
+                    <button type="button" className={studioStyles.primaryBtn} disabled={studio.busy || changedLook}
+                      onClick={() => void studio.applyOrExport(true)}>Export MP4</button>
+                    {changedLook && <span>Apply your changes before exporting.</span>}
+                    {studio.download && <a className={studioStyles.secondaryBtn} href={studio.download} download>Download MP4</a>}
+                  </>}
+                  <span role="status">{studio.notice}</span>
+                </div>
+                <div className={studioStyles.studioShell}>
+                  <EditIntakePanel
+                    uploadState={uploadState}
+                    scenes={studioBaseProps?.doc.scenes || []}
+                    currentFrame={currentFrame}
+                    disabled={studio.busy}
+                    onSelectFile={studio.select}
+                    onLoadFixture={studio.sample}
+                    onCancel={studio.cancel}
+                    onRetry={() => { if (uploadState.file) void studio.select(uploadState.file); }}
+                    onSelectSceneFrame={frame => { setCurrentFrame(frame); setSeekVersion(v => v + 1); }}
+                  />
+
+                  {studioBaseProps ? <>
+                  <LookComparisonStage
+                    key={studioBaseProps.doc.clip_id + ":" + seekVersion}
+                    baseProps={studioBaseProps}
+                    sfxVolume={studio.rail.sfxVolume}
+                    sfxMuted={studio.rail.sfxMuted}
+                    brandAccent={studio.rail.brandAccent}
+                    activeLook={activeLook}
+                    onChangeLook={setActiveLook}
+                    viewMode={viewMode}
+                    onChangeViewMode={setViewMode}
+                    lowMotion={lowMotion}
+                    guides={guides}
+                    onToggleGuide={handleToggleGuide}
+                    currentFrame={currentFrame}
+                    onFrameChange={setCurrentFrame}
+                  />
+
+                  <LookSelectorRail
+                    {...studio.rail}
+                    props={studioBaseProps}
+                    activeLook={activeLook}
+                    onChangeLook={setActiveLook}
+                    lowMotion={lowMotion}
+                    onChangeLowMotion={setLowMotion}
+                    guides={guides}
+                    onToggleGuide={handleToggleGuide}
+                    currentFrame={currentFrame}
+                    fallbacks={studio.fallbacks}
+                    onExportSidecar={() => setShowSidecarJson((prev) => !prev)}
+                  />
+                  </> : <section className={studioStyles.stageCard}>
+                    <p className={studioStyles.railHint}>Choose a video, open a recent project, or try the sample to preview Looks.</p>
+                  </section>}
+                </div>
+
+                {showSidecarJson && studioBaseProps && (
+                  <section className={studioStyles.sidecarDialog} aria-label="Measurement sidecar JSON">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className={studioStyles.railHeading}>
+                        Measurement sidecar (Charter §4.0)
+                      </h2>
+                      <button
+                        type="button"
+                        className={studioStyles.ghostBtn}
+                        onClick={() => setShowSidecarJson(false)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                    <pre className={studioStyles.sidecarPre}>{sidecarJsonText}</pre>
+                  </section>
+                )}
+              </>
+            ) : activeTab.kind === "publish" ? (
               <>
                 <div className={styles.greetingBlock}>
                   <h1 className={styles.greetingTitle}>Publish queue</h1>
@@ -1294,23 +1404,23 @@ export default function EditWorkspace() {
                       {accounts.map((account) => (
                         <div
                           key={account.id}
-                          className="rounded-xl border border-white/10 bg-[#141717] p-3.5 flex items-center justify-between gap-3"
+                          className="rounded-xl border border-[#e6e1d6] bg-[#ffffff] p-3.5 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">{account.name}</div>
-                            <div className="text-xs text-[#6c7672] truncate">
+                            <div className="text-xs text-[#5a5e6b] truncate">
                               {account.platform} · {account.handle}
                             </div>
                           </div>
-                          <span className="text-xs font-mono text-[#34d399] shrink-0">
+                          <span className="text-xs font-mono text-[#2546d8] shrink-0">
                             {account.followers || "connected"}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-white/10 bg-[#141717] p-4 flex items-center justify-between gap-3 flex-wrap">
-                      <span className="text-sm text-[#a5aeaa]">
+                    <div className="rounded-xl border border-[#e6e1d6] bg-[#ffffff] p-4 flex items-center justify-between gap-3 flex-wrap">
+                      <span className="text-sm text-[#5a5e6b]">
                         No social channels connected yet.
                       </span>
                       <Link href="/dashboard?tab=socials" className={styles.trayBtn} style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>
@@ -1328,7 +1438,7 @@ export default function EditWorkspace() {
                     </Link>
                   </div>
                   {scheduledPosts.length > 0 ? (
-                    <div className="divide-y divide-white/5 rounded-xl border border-white/10 bg-[#141717]">
+                    <div className="divide-y divide-[#e6e1d6] rounded-xl border border-[#e6e1d6] bg-[#ffffff]">
                       {scheduledPosts.slice(0, 12).map((post) => (
                         <div
                           key={post.id}
@@ -1336,20 +1446,20 @@ export default function EditWorkspace() {
                         >
                           <div className="min-w-0">
                             <div className="text-sm font-medium truncate">{post.title}</div>
-                            <div className="text-xs text-[#6c7672] flex items-center gap-2 mt-0.5">
+                            <div className="text-xs text-[#5a5e6b] flex items-center gap-2 mt-0.5">
                               <span>{post.platforms.join(", ")}</span>
                               <span>·</span>
                               <span>{relativeTime(post.published_at || post.scheduled_at)}</span>
                             </div>
                           </div>
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-white/5 text-[#a5aeaa] shrink-0">
+                          <span className="text-xs px-2 py-0.5 rounded-full bg-[#f6f3ec] text-[#5a5e6b] shrink-0">
                             {post.status}
                           </span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-white/10 bg-[#141717] p-4 text-sm text-[#6c7672]">
+                    <div className="rounded-xl border border-[#e6e1d6] bg-[#ffffff] p-4 text-sm text-[#5a5e6b]">
                       No scheduled or published posts yet.
                     </div>
                   )}
@@ -1396,17 +1506,17 @@ export default function EditWorkspace() {
                 {activeJob && (
                   <section
                     aria-label="Active edit render"
-                    className="rounded-2xl border border-white/10 bg-[#141717] p-4 space-y-3"
+                    className="rounded-2xl border border-[#e6e1d6] bg-[#ffffff] p-4 space-y-3"
                   >
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-medium text-[#f3f5f4]">
+                        <div className="flex items-center gap-2 text-sm font-medium text-[#141519]">
                           {(activeJob.status === "queued" || activeJob.status === "processing") && (
-                            <Loader2 size={14} className="animate-spin text-[#34d399]" />
+                            <Loader2 size={14} className="animate-spin text-[#2546d8]" />
                           )}
                           <span className="truncate">{activeJob.label}</span>
                         </div>
-                        <p className="text-xs text-[#a5aeaa] mt-0.5 m-0">
+                        <p className="text-xs text-[#5a5e6b] mt-0.5 m-0">
                           {activeJob.error ? activeJob.error : activeJob.step}
                         </p>
                       </div>
@@ -1430,9 +1540,9 @@ export default function EditWorkspace() {
                     </div>
 
                     {(activeJob.status === "queued" || activeJob.status === "processing") && (
-                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-[#efeae0] overflow-hidden">
                         <div
-                          className="h-full bg-[#34d399] transition-[width] duration-300"
+                          className="h-full bg-[#2546d8] transition-[width] duration-300"
                           style={{ width: `${Math.max(8, Math.min(100, activeJob.progress))}%` }}
                         />
                       </div>
@@ -1544,7 +1654,7 @@ export default function EditWorkspace() {
                     <div className={styles.kpiCard}>
                       <span className={styles.kpiLabel}>
                         <span>Followers</span>
-                        <span className="text-[#f3f5f4] font-semibold font-mono ml-auto">
+                        <span className="text-[#141519] font-semibold font-mono ml-auto">
                           {analytics?.summary?.subscribers
                             ? formatCompact(analytics.summary.subscribers)
                             : "—"}
@@ -1556,10 +1666,10 @@ export default function EditWorkspace() {
                           {accounts.slice(0, 3).map((account) => (
                             <div
                               key={account.id}
-                              className="flex items-center justify-between gap-2 text-[#a5aeaa]"
+                              className="flex items-center justify-between gap-2 text-[#5a5e6b]"
                             >
                               <span className="truncate">{account.platform}</span>
-                              <span className="font-mono text-[#f3f5f4]">
+                              <span className="font-mono text-[#141519]">
                                 {account.followers || "—"}
                               </span>
                             </div>
@@ -1568,7 +1678,7 @@ export default function EditWorkspace() {
                       ) : (
                         <Link
                           href="/dashboard?tab=socials"
-                          className="text-xs text-[#34d399] no-underline hover:underline"
+                          className="text-xs text-[#2546d8] no-underline hover:underline"
                         >
                           Connect YouTube or Instagram →
                         </Link>
@@ -1589,7 +1699,7 @@ export default function EditWorkspace() {
                     <div key={row.id} className={styles.postRow}>
                       <div className={styles.postPrimary}>
                         <div className={styles.postThumb}>
-                          <Video size={15} className="text-[#34d399]" aria-hidden="true" />
+                          <Video size={15} className="text-[#2546d8]" aria-hidden="true" />
                         </div>
                         <div className="min-w-0">
                           <div className={styles.postTitle}>{row.title}</div>
@@ -1602,7 +1712,7 @@ export default function EditWorkspace() {
                         </div>
                       </div>
 
-                      <div className={`${styles.postMetaCol} text-xs text-[#a5aeaa] truncate`}>
+                      <div className={`${styles.postMetaCol} text-xs text-[#5a5e6b] truncate`}>
                         {row.subtitle}
                       </div>
 
@@ -1633,7 +1743,7 @@ export default function EditWorkspace() {
                           {video.thumbUrl ? (
                             <img src={video.thumbUrl} alt="" />
                           ) : (
-                            <Film size={15} className="text-[#a5aeaa]" aria-hidden="true" />
+                            <Film size={15} className="text-[#5a5e6b]" aria-hidden="true" />
                           )}
                         </div>
                         <div className="min-w-0">
@@ -1645,11 +1755,11 @@ export default function EditWorkspace() {
                         </div>
                       </div>
 
-                      <div className={`${styles.postMetaCol} text-xs text-[#a5aeaa] capitalize`}>
+                      <div className={`${styles.postMetaCol} text-xs text-[#5a5e6b] capitalize`}>
                         {video.subtitle}
                       </div>
 
-                      <div className="flex items-center justify-end gap-2 text-sm font-semibold font-mono text-[#f3f5f4]">
+                      <div className="flex items-center justify-end gap-2 text-sm font-semibold font-mono text-[#141519]">
                         <span>{formatCompact(video.views)}</span>
                         {video.url && (
                           <a
@@ -1667,7 +1777,7 @@ export default function EditWorkspace() {
                   ))}
 
                   {recentRows.briefRows.length === 0 && recentRows.videoRows.length === 0 && (
-                    <div className="rounded-xl border border-white/10 bg-[#141717] px-4 py-6 text-center text-sm text-[#6c7672]">
+                    <div className="rounded-xl border border-[#e6e1d6] bg-[#ffffff] px-4 py-6 text-center text-sm text-[#5a5e6b]">
                       Add a recording or speak an edit direction above — your saved briefs and live posts appear here.
                     </div>
                   )}

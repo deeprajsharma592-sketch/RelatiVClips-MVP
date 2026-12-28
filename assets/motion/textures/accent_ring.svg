@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160" fill="none">
+  <!-- Nightfall accent ring. Original RelatiV asset. -->
+  <circle cx="80" cy="80" r="64" stroke="#F4F6FF" stroke-opacity="0.16" stroke-width="1.5"/>
+  <circle cx="80" cy="80" r="52" stroke="#6F8BFF" stroke-opacity="0.55" stroke-width="1.5"/>
+  <path d="M80 16 A64 64 0 0 1 136.7 48" stroke="#FFC857" stroke-width="3" stroke-linecap="round"/>
+  <path d="M80 28 A52 52 0 0 1 125.1 54" stroke="#FFC857" stroke-opacity="0.35" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M80 4 V18 M80 142 V156 M4 80 H18 M142 80 H156" stroke="#F4F6FF" stroke-opacity="0.3" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="80" cy="80" r="9" stroke="#FFC857" stroke-opacity="0.9" stroke-width="1.5"/>
+  <circle cx="80" cy="80" r="3" fill="#FFC857"/>
+  <circle cx="125.1" cy="125.1" r="2.5" fill="#6F8BFF"/>
+</svg>

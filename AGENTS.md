@@ -103,6 +103,34 @@ node scripts/check-indexing.mjs
 # Backend
 backend/.venv/bin/python -m pytest backend/tests -q
 
+# Edit focused suite (also run by .github/workflows/edit.yml on Python 3.12)
+.venv_edit/bin/python -m pytest -q \
+  backend/tests/test_edit_contract_rulings.py \
+  backend/tests/test_edit_contract_fixture.py \
+  backend/tests/test_edit_workspace.py \
+  backend/tests/test_edit_taste.py \
+  backend/tests/test_edit_taste_api.py \
+  backend/tests/test_edit_d1_revisions.py \
+  backend/tests/test_edit_d2_director.py \
+  backend/tests/test_edit_d3_patches.py \
+  backend/tests/test_edit_d4_preferences_glm.py \
+  backend/tests/test_graphics_catalog.py \
+  backend/tests/test_production_director.py \
+  backend/tests/test_remotion_render.py \
+  backend/tests/test_render_qc.py \
+  tests/edit_engine/test_remotion_integration.py \
+  tests/edit_engine/test_edit_events.py \
+  tests/edit_engine/test_edit_stages.py \
+  tests/edit_engine/test_events_router.py \
+  tests/edit_engine/test_render_queue.py
+
+# Remotion (Node 22)
+cd remotion-renderer
+npm ci
+npm run typecheck
+npm test
+npm run build
+
 # Both, CI-style
 bash scripts/quality-gate.sh
 ```
@@ -127,6 +155,9 @@ Notes:
 | Auth | `backend/services/supabase_auth.py`, `backend/routers/auth_router.py`, `frontend-next/src/lib/auth.ts`, `AuthContext.tsx` |
 | Taste / feedback | `backend/taste/*`, `backend/feedback/*`, `backend/routers/taste_router.py`, `feedback_router.py` |
 | Editor / HyperFrames | `composer/*`, `hyperframes/*`, `backend/routers/editor_router.py`, `frontend-next/src/app/editor`, `frontend-next/src/lib/edit-*` |
+| Edit product / API | `backend/routers/edit_router.py`, `events_router.py`, `backend/pipeline/edit_*`, `edit_render.py`, `cut_mapping.py`, `render_policy.py`, `graphics_catalog.py`, `render_qc.py`, `backend/services/edit_*`, `schemas/edit.py`, `docs/EDIT_API.md` |
+| Edit workspace / Player | `frontend-next/src/app/edit/`, `frontend-next/src/components/edit-workspace/`, `frontend-next/src/lib/edit-*`, `remotion-renderer/` |
+| Edit fixtures / QC | `tests/fixtures/relativ-edit/`, `scripts/edit_qc.py`, `docs/edit-qc/RUBRIC.md` |
 | Campaigns / clippers | `backend/routers/campaigns_router.py`, `claims_router.py`, `dashboard_router.py`, `frontend-next/src/app/campaigns`, `frontend-next/src/app/clippers` |
 | Admin / outreach | `backend/routers/admin_router.py`, `outreach_router.py`, `frontend-next/src/app/admin`, `frontend-next/src/lib/admin.ts` |
 | Billing | `backend/routers/billing_router.py` (Polar), `razorpay_router.py`, `frontend-next/src/lib/polar.ts` |
@@ -305,6 +336,44 @@ Notes:
   NVENC. Both use `~/.relativ-spare-gpu.lock` (shared with `scripts/render_loq.sh`)
   and require ≥5 GiB free GPU memory and <60% utilisation; otherwise they fail
   closed. Keep both at `0` to disable the pool without a rebuild.
+- **RelatiV Edit:** separate upload-first talking-head editor, not Clips. Beta
+  gated by email (`EDIT_BETA_GATE`, `EDIT_BETA_EMAILS`; admins always pass).
+  `docs/EDIT_API.md` is the route/stage/env contract. SSE lives at
+  `/api/v1/events/{task_id}`; there is no `/api/v1/edit/{clip_id}/events` route
+  (`useEditFeed.ts` falls back to polling). Runs, render jobs and job ownership
+  are in-process only; project revisions, sidecar QC verdicts, correction ledger,
+  taste rules and preferences persist in Postgres. Sidecars enter through
+  `POST /api/v1/edit/projects/{id}/revisions/{rev}/sidecar` or as a sibling
+  `<output>.mp4.sidecar.json`; final approval is fail-closed on evidence only
+  when `require_evidence` or `EDIT_REQUIRE_EVIDENCE=1` is set. A response
+  `stages` list is nominal `EDIT_STAGE_SEQUENCE` order, not completion proof —
+  use `result.timings` or events.
+- **Edit models and render:** Go defaults to `deepseek-v4.1-flash-1214`
+  (`EDIT_GO_MODEL → EDIT_LLM_MODEL → JARVISLABS_MODEL → 1214`; `.env.example`
+  keeps `JARVISLABS_MODEL=deepseek-v4.1-flash-1017` for clip selection). The
+  real `run_edit_stages` path calls the Go profile for style selection and the
+  D2 story-beat director, caches the result per content/brief/model/taste hash,
+  repairs one bad decision, simplifies to speaker on failure and falls back to
+  the heuristic without failing A-roll. `POST /runs` loads the owner's taste
+  rules and supports `use_saved_look`. Pro is disabled by default
+  (`EDIT_PRO_ENABLED=0`) and uses the Anthropic Messages adapter
+  (`claude-opus-5-6`); changing its model string does not switch providers and
+  GLM 5.4 stays unverified/disabled except the internal opt-in
+  `EDIT_GLM_TRIAL_ENABLED=1` profile (never routes to Claude).
+  `EDIT_PRO_TEMPERATURE` stays unset for Opus snapshots.
+  `EDIT_RENDER_ENGINE=remotion|hyperframes|ffmpeg` wins when explicit;
+  production defaults to FFmpeg and Remotion needs Node 22. Final MP4s render
+  only through explicit approve/clip-render calls.
+- **Edit contract rulings:** `EditDocumentV2` is a V1 superset carrying
+  `matte_ranges` and `hero_text`; fps is bounded 1–120; `Track.band` is explicit
+  (legacy defaults by track kind only); backdrop matte requires whole-span
+  accepted range coverage via `matte_covering`; B-roll cutaways stay V1 at
+  z=8. `edit_cache.DEFAULT_PIPELINE_VERSION` and `edit_stages.PIPELINE_VERSION`
+  are both `edit-v2-curated` (`EDIT_PIPELINE_VERSION` overrides). Open renderer
+  parity items are listed in `docs/EDIT_API.md` (4-band order, no
+  `matteCovering`, caption 250 px vs 22% bottom safe margin, V1 cutaway 160 ms
+  fade instead of a hard cut, Remotion does not yet render
+  `director_overlays`/backdrops).
 
 ## Agent working rules
 
@@ -465,3 +534,12 @@ Edit composer dictation uses browser speech recognition. Keep provisional words 
 Edit is a separate product. Use POST /api/v1/edit/jobs for uploads. Existing briefed source routes are compatibility adapters to job_kind=edit. Run backend/pipeline/take_edit.py on Azure premium workers for one complete recording, with actual account limits and credits. Never send Edit through highlight selection. Keep Edit out of Clip Vault and filter active tasks by product. Deploy workers before enabling the API.
 
 Azure Edit uses REMOTION_CONCURRENCY=1. A plain FFmpeg fallback is not a completed Edit.
+
+### Edit Studio integration
+
+Run the offline checks in `remotion-renderer/test/STUDIO-VERIFICATION.md`.
+After changing a shared renderer source, run `node remotion-renderer/scripts/sync-studio-engine.mjs`
+and check in the generated frontend copies. Keep the motion textures and
+licensed fonts in the frontend public directory in sync with the renderer.
+Copy motion assets into the Docker image before prebundling Remotion.
+Deploy the premium worker and API before releasing the matching frontend.

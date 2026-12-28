@@ -806,3 +806,18 @@ def test_shared_admission_checks_invitation_and_resolves_tier(monkeypatch):
     user.email = "tester@example.com"
     options = edit_access.submission_options(user, {"prompt": " zoom ", "tier": "pro", "path": "/private"})
     assert options == {"brief": {"prompt": "zoom", "tier": "go"}}
+
+
+def test_edit_upload_owner_applies_to_draft_and_export(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+    from backend.routers import edit_router
+
+    monkeypatch.setattr(edit_router, "TEMP_DIR", tmp_path)
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    source = uploads / "owner1_fixture.mp4"
+    source.touch()
+    assert edit_router._validated_source(str(source), user_id="owner-1") == source.resolve()
+    with pytest.raises(HTTPException) as exc:
+        edit_router._validated_source(str(source), user_id="owner-2")
+    assert exc.value.status_code == 403

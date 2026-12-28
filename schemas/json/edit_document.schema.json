@@ -885,7 +885,7 @@
     },
     "fps": {
       "default": 30,
-      "maximum": 240,
+      "maximum": 120,
       "minimum": 1,
       "title": "Fps",
       "type": "integer"

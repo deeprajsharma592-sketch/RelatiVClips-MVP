@@ -14,13 +14,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from .render_policy import edit_render_engine, remotion_enabled
 
@@ -37,6 +38,9 @@ class EditRenderResult:
     render_path: str
     fallback_reason: str | None = None
     cache_hit: bool = False
+    sidecar: dict[str, Any] | None = None
+    qc_report: dict[str, Any] | None = None
+    audio_normalized: bool | None = None
 
 
 _LAST_RENDER_TELEMETRY: EditRenderResult | None = None
@@ -47,13 +51,244 @@ def get_last_render_telemetry() -> EditRenderResult | None:
     return _LAST_RENDER_TELEMETRY
 
 # Bump when the composition/encode behaviour changes so old MP4s are ignored.
-RENDER_CACHE_VERSION = "edit-render-v2"
+# v3: motion-template documents prefer Remotion and final audio is loudness
+# normalized (-14 LUFS / -1.5 dBTP).
+RENDER_CACHE_VERSION = "edit-render-v3"
 
 
 def _cache_version(engine: str) -> str:
     # One cache namespace per engine: a HyperFrames MP4 must never satisfy a
     # Remotion request (and vice versa).
     return f"{RENDER_CACHE_VERSION}:{engine}"
+
+
+_EXPLICIT_RENDER_ENGINES = {"remotion", "hyperframes", "ffmpeg"}
+
+
+def has_motion_templates(document: Mapping[str, Any] | None) -> bool:
+    """True when the document carries Motion Templates v2 render data.
+
+    The pipeline stores resolved tokens and cues only under
+    ``meta.style_overrides``: a non-empty ``motion_cues`` list or a
+    ``motion_design`` dict. Remotion is the canonical renderer for these
+    documents; HyperFrames stays the legacy path for older documents.
+    """
+    if not isinstance(document, Mapping):
+        return False
+    meta = document.get("meta")
+    if not isinstance(meta, Mapping):
+        return False
+    overrides = meta.get("style_overrides")
+    if not isinstance(overrides, Mapping):
+        return False
+    cues = overrides.get("motion_cues")
+    if isinstance(cues, list) and len(cues) > 0:
+        return True
+    design = overrides.get("motion_design")
+    return isinstance(design, Mapping) and bool(design)
+
+
+def _explicit_render_engine() -> str | None:
+    requested = os.environ.get("EDIT_RENDER_ENGINE", "").strip().lower()
+    return requested if requested in _EXPLICIT_RENDER_ENGINES else None
+
+
+def _loudness_env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        value = float(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
+def _parse_loudnorm_stats(stderr: str) -> dict[str, str] | None:
+    """Extract the JSON measurement block loudnorm prints on stderr."""
+    if not stderr:
+        return None
+    required = ("input_i", "input_tp", "input_lra", "input_thresh")
+    index = stderr.rfind("{")
+    while index != -1:
+        end = stderr.find("}", index)
+        if end != -1:
+            try:
+                data = json.loads(stderr[index : end + 1])
+            except Exception:
+                data = None
+            if isinstance(data, dict) and all(key in data for key in required):
+                for key in required:
+                    try:
+                        value = float(data[key])
+                    except (TypeError, ValueError):
+                        return None
+                    if not math.isfinite(value):
+                        return None
+                return {key: str(data[key]) for key in required} | {
+                    "target_offset": str(data.get("target_offset", "0"))
+                }
+        index = stderr.rfind("{", 0, index)
+    return None
+
+
+def normalize_audio_loudness(
+    path: str | Path,
+    *,
+    target_lufs: float | None = None,
+    true_peak_db: float | None = None,
+    enabled: bool | None = None,
+) -> bool:
+    """Normalize a rendered MP4's audio to broadcast loudness in place.
+
+    Two-pass ffmpeg ``loudnorm``: measure, then apply with the measured values
+    while copying video and re-encoding audio (AAC 192k / 48 kHz) to a temp
+    file, then atomically replace the original. Falls back to a single-pass
+    loudnorm when the measurement JSON cannot be parsed. Disabled with
+    ``EDIT_AUDIO_LOUDNESS=0``. Any failure logs a warning, keeps the original
+    file and returns ``False`` — audio polish must never fail a render.
+    """
+    if enabled is None:
+        enabled = os.environ.get("EDIT_AUDIO_LOUDNESS", "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+            "off",
+        }
+    if not enabled:
+        return False
+    if target_lufs is None:
+        target_lufs = _loudness_env_float("EDIT_AUDIO_TARGET_LUFS", -14.0)
+    if true_peak_db is None:
+        true_peak_db = _loudness_env_float("EDIT_AUDIO_TRUE_PEAK", -1.5)
+    target_i = float(target_lufs)
+    target_tp = float(true_peak_db)
+    lra = 11.0
+    source = Path(path)
+    if not source.is_file() or source.stat().st_size <= 1024:
+        return False
+
+    tmp_name: str | None = None
+    try:
+        base = f"loudnorm=I={target_i:g}:TP={target_tp:g}:LRA={lra:g}"
+        measure_filter = f"{base}:print_format=json"
+        try:
+            measured = subprocess.run(
+                [
+                    _ffmpeg(),
+                    "-hide_banner",
+                    "-nostats",
+                    "-i",
+                    str(source),
+                    "-af",
+                    measure_filter,
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=600,
+            )
+        except Exception as error:
+            log.warning("audio loudness normalization failed for %s: %s", source, error)
+            return False
+        stats = (
+            _parse_loudnorm_stats(measured.stderr or "")
+            if measured.returncode == 0
+            else None
+        )
+
+        filters: list[str] = []
+        if stats is not None:
+            offset_raw = stats.get("target_offset", "0")
+            try:
+                offset = float(offset_raw)
+                offset_text = f"{offset:g}" if math.isfinite(offset) else "0"
+            except (TypeError, ValueError):
+                offset_text = "0"
+            filters.append(
+                f"{base}:measured_I={stats['input_i']}:measured_TP={stats['input_tp']}"
+                f":measured_LRA={stats['input_lra']}:measured_thresh={stats['input_thresh']}"
+                f":offset={offset_text}:linear=true:print_format=summary"
+            )
+            # Fallback single pass if the measured pass is rejected.
+            filters.append(base)
+        else:
+            filters.append(base)
+
+        last_error = ""
+        for loudnorm_filter in filters:
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{source.stem}.loudnorm-", suffix=".mp4", dir=str(source.parent)
+            )
+            os.close(fd)
+            tmp_path = Path(tmp_name)
+            try:
+                result = subprocess.run(
+                    [
+                        _ffmpeg(),
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(source),
+                        "-af",
+                        loudnorm_filter,
+                        "-c:v",
+                        "copy",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
+                        "-ar",
+                        "48000",
+                        "-movflags",
+                        "+faststart",
+                        str(tmp_path),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=600,
+                )
+                if (
+                    result.returncode == 0
+                    and tmp_path.is_file()
+                    and tmp_path.stat().st_size > 1024
+                ):
+                    os.replace(tmp_path, source)
+                    log.info(
+                        "audio normalized: path=%s target_lufs=%s true_peak_db=%s",
+                        source,
+                        target_i,
+                        target_tp,
+                    )
+                    return True
+                last_error = (result.stderr or "").strip()[-400:]
+            except Exception as error:
+                last_error = str(error)
+            finally:
+                try:
+                    if tmp_path.exists():
+                        tmp_path.unlink()
+                except OSError:
+                    pass
+                tmp_name = None
+        log.warning(
+            "audio loudness normalization failed for %s: %s",
+            source,
+            last_error or "ffmpeg loudnorm did not produce output",
+        )
+        return False
+    except Exception as error:
+        log.warning("audio loudness normalization failed for %s: %s", source, error)
+        if tmp_name:
+            try:
+                Path(tmp_name).unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False
 
 
 def _render_cache_dir() -> Path:
@@ -67,17 +302,23 @@ def _render_cache_path(
     end: float,
     *,
     engine: str | None = None,
+    owner_id: str | None = None,
+    asset_versions: Mapping[str, str] | None = None,
 ) -> Path:
     if engine is None:
         has_brief = bool(_brief_cutaways(document))
-        engine = "remotion" if remotion_enabled(has_brief) else edit_render_engine()
-    payload = {
+        engine = _effective_engine(document, has_brief)
+    payload: dict[str, Any] = {
         "version": _cache_version(engine),
         "document": document,
         "source": str(source_path.resolve()),
         "start": round(float(start), 4),
         "end": round(float(end), 4),
     }
+    if owner_id:
+        payload["owner_id"] = owner_id
+    if asset_versions:
+        payload["asset_versions"] = dict(sorted((str(k), str(v)) for k, v in asset_versions.items()))
     digest = hashlib.sha256(
         json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
@@ -348,6 +589,46 @@ def _brief_cutaways(document: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [dict(item) for item in raw if isinstance(item, Mapping)] if isinstance(raw, list) else []
 
 
+def _resolve_motion_picture_paths(document: Mapping[str, Any]) -> dict[str, str]:
+    """Resolve ``meta.style_overrides.motion_pictures`` to safe local image paths.
+
+    Motion templates use these as floating picture cards (source-video stills or
+    licensed asset cards). Only files under the repo / temp / outputs roots are
+    served so a document can never point the renderer at arbitrary files.
+    """
+    meta = document.get("meta") if isinstance(document.get("meta"), Mapping) else {}
+    overrides = meta.get("style_overrides") if isinstance(meta.get("style_overrides"), Mapping) else {}
+    raw = overrides.get("motion_pictures") if isinstance(overrides, Mapping) else None
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return {}
+    roots = [REPO_ROOT.resolve()]
+    try:
+        from ..utils.config import TEMP_DIR, OUTPUTS_DIR
+
+        roots.extend([Path(TEMP_DIR).resolve(), Path(OUTPUTS_DIR).resolve()])
+    except Exception:
+        pass
+    resolved_map: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        pic_id = str(item.get("id") or "").strip()
+        raw_path = str(item.get("path") or item.get("src") or "").strip()
+        if not pic_id or not raw_path:
+            continue
+        try:
+            candidate = Path(raw_path).expanduser().resolve()
+        except OSError:
+            continue
+        if not candidate.is_file():
+            continue
+        if not any(candidate.is_relative_to(root) for root in roots):
+            log.warning("motion picture %s rejected: outside allowed roots", pic_id)
+            continue
+        resolved_map[pic_id] = str(candidate)
+    return resolved_map
+
+
 def _remotion_props(
     document: Mapping[str, Any],
     *,
@@ -361,6 +642,15 @@ def _remotion_props(
     source["path"] = str(window)
     doc["source"] = source
     doc["duration"] = duration
+    # meta.style_overrides.motion_design / motion_cues are passed through
+    # untouched; only broll_cutaways is pruned to owner-resolved assets below.
+    meta_raw = doc.get("meta")
+    if isinstance(meta_raw, Mapping):
+        meta_copy = dict(meta_raw)
+        overrides_raw = meta_copy.get("style_overrides")
+        if isinstance(overrides_raw, Mapping):
+            meta_copy["style_overrides"] = dict(overrides_raw)
+        doc["meta"] = meta_copy
 
     cutaways = _brief_cutaways(doc)
     broll_urls: dict[str, str] = {}
@@ -390,6 +680,7 @@ def _remotion_props(
         "sfxUrls": _resolve_sfx_paths(doc),
         "matteUrls": _resolve_matte_paths(doc),
         "brollUrls": broll_urls,
+        "imageUrls": _resolve_motion_picture_paths(doc),
         "muted": False,
     }
 
@@ -403,6 +694,7 @@ def _render_with_remotion(
     output: Path,
     run_id: str,
     asset_paths: Mapping[str, Any] | None = None,
+    workers: int | None = None,
 ) -> Path:
     """Render the edit document with the Remotion CLI.
 
@@ -442,7 +734,17 @@ def _render_with_remotion(
         if browser:
             command.extend(["--browser", browser])
         env = dict(os.environ)
-        env.setdefault("REMOTION_CONCURRENCY", os.environ.get("EDIT_REMOTION_CONCURRENCY", "2"))
+        explicit_edit = (os.environ.get("EDIT_REMOTION_CONCURRENCY") or "").strip()
+        explicit_remotion = (os.environ.get("REMOTION_CONCURRENCY") or "").strip()
+        if explicit_edit:
+            concurrency = explicit_edit
+        elif explicit_remotion:
+            concurrency = explicit_remotion
+        elif workers is not None and int(workers) > 0:
+            concurrency = str(int(workers))
+        else:
+            concurrency = "2"
+        env["REMOTION_CONCURRENCY"] = concurrency
         timeout = float(os.environ.get("REMOTION_RENDER_TIMEOUT", "1800") or 1800)
         try:
             result = subprocess.run(
@@ -562,10 +864,43 @@ def _document_brief(document: Mapping[str, Any], has_brief: bool | None) -> bool
     return bool(_brief_cutaways(document))
 
 
-def _effective_engine(has_brief: bool) -> str:
+def _effective_engine(document: Mapping[str, Any], has_brief: bool) -> str:
+    # Explicit EDIT_RENDER_ENGINE always wins. Otherwise a new motion-template
+    # document prefers Remotion when its renderer is installed; older documents
+    # keep the historical brief / launch policy.
+    explicit = _explicit_render_engine()
+    if explicit is not None:
+        return explicit
+    if has_motion_templates(document):
+        try:
+            if _remotion_paths()[0] is not None:
+                return "remotion"
+        except Exception:
+            pass
     if remotion_enabled(has_brief):
         return "remotion"
     return edit_render_engine()
+
+
+def _ingest_render_sidecar(
+    document: Mapping[str, Any],
+    output: Path,
+    *,
+    require_evidence: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Read and verify a sibling ``<output>.sidecar.json`` if present."""
+    from ..services.edit_sidecar import parse_sidecar_json, validate_sidecar_payload
+
+    sidecar_file = output.with_suffix(output.suffix + ".sidecar.json")
+    raw_sidecar = parse_sidecar_json(sidecar_file.read_text(encoding="utf-8")) if sidecar_file.is_file() else None
+    if raw_sidecar is None:
+        if require_evidence:
+            raise RuntimeError("Missing render sidecar evidence")
+        return None, None
+    passed, errors, report = validate_sidecar_payload(raw_sidecar, document=document)
+    if require_evidence and not passed:
+        raise RuntimeError(f"Render sidecar QC failed: {', '.join(errors)}")
+    return dict(raw_sidecar), report
 
 
 def render_final_mp4_with_result(
@@ -582,6 +917,9 @@ def render_final_mp4_with_result(
     has_brief: bool | None = None,
     asset_paths: Mapping[str, Any] | None = None,
     force_remotion: bool = False,
+    owner_id: str | None = None,
+    asset_versions: Mapping[str, str] | None = None,
+    require_evidence: bool = False,
 ) -> EditRenderResult:
     """Render the approved ``edit.json`` once to ``output_path`` with telemetry.
 
@@ -599,8 +937,16 @@ def render_final_mp4_with_result(
     output.parent.mkdir(parents=True, exist_ok=True)
     source = Path(source_path)
     briefed = _document_brief(document, has_brief)
-    engine = "remotion" if force_remotion else _effective_engine(briefed)
-    cache_path = _render_cache_path(document, source, start, end, engine=engine)
+    engine = "remotion" if force_remotion else _effective_engine(document, briefed)
+    cache_path = _render_cache_path(
+        document,
+        source,
+        start,
+        end,
+        engine=engine,
+        owner_id=owner_id,
+        asset_versions=asset_versions,
+    )
     cache_enabled = use_cache and os.environ.get("EDIT_RENDER_CACHE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
     if cache_enabled and _cache_lookup(cache_path):
@@ -638,6 +984,7 @@ def render_final_mp4_with_result(
                     output=output,
                     run_id=run_id,
                     asset_paths=asset_paths,
+                    workers=workers,
                 )
             else:
                 result = _render_with_edit_document(
@@ -649,6 +996,10 @@ def render_final_mp4_with_result(
                     run_id=run_id,
                     workers=resolved_workers,
                 )
+            audio_normalized = normalize_audio_loudness(result)
+            sidecar_data, qc_report = _ingest_render_sidecar(
+                document, result, require_evidence=require_evidence
+            )
             if cache_enabled and motion_engine == engine:
                 _cache_store(result, cache_path)
             telemetry = EditRenderResult(
@@ -656,6 +1007,9 @@ def render_final_mp4_with_result(
                 render_path=motion_engine,
                 fallback_reason=motion_error_reason,
                 cache_hit=False,
+                sidecar=sidecar_data,
+                qc_report=qc_report,
+                audio_normalized=audio_normalized,
             )
             _LAST_RENDER_TELEMETRY = telemetry
             log.info("render_final_mp4 succeeded: render_path=%s output=%s", motion_engine, result)
@@ -738,6 +1092,9 @@ def render_final_mp4(
     has_brief: bool | None = None,
     asset_paths: Mapping[str, Any] | None = None,
     force_remotion: bool = False,
+    owner_id: str | None = None,
+    asset_versions: Mapping[str, str] | None = None,
+    require_evidence: bool = False,
 ) -> Path:
     """Render the approved ``edit.json`` once to ``output_path``.
 
@@ -757,6 +1114,9 @@ def render_final_mp4(
         has_brief=has_brief,
         asset_paths=asset_paths,
         force_remotion=force_remotion,
+        owner_id=owner_id,
+        asset_versions=asset_versions,
+        require_evidence=require_evidence,
     ).output_path
 
 
@@ -792,6 +1152,8 @@ def render_window_with_remotion(
 __all__ = [
     "EditRenderResult",
     "get_last_render_telemetry",
+    "has_motion_templates",
+    "normalize_audio_loudness",
     "render_final_mp4",
     "render_final_mp4_with_result",
     "render_window_with_remotion",

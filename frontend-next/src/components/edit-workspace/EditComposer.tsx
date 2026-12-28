@@ -8,7 +8,6 @@ import {
   Film,
   Folder,
   Layers,
-  Link2,
   Loader2,
   Mic,
   MicOff,
@@ -24,21 +23,19 @@ import {
   MAX_BRIEF_CHARS,
   effortLabel,
   isHttpsUrl,
-  isYouTubeUrl,
   tierLabel,
   type EditAccess,
   type EditEffort,
   type EditTier,
 } from "@/lib/edit-brief";
-import type { StoredProject } from "@/lib/projectStorage";
+import type { EditProjectRef } from "@/lib/edit-studio";
 import type { FormatBlueprint } from "@/types";
 import styles from "./edit-workspace.module.css";
 
 export interface SourceAttachment {
-  kind: "file" | "youtube";
+  kind: "file";
   label: string;
   file?: File;
-  url?: string;
 }
 
 export interface ReferenceAttachment {
@@ -60,7 +57,7 @@ export interface BrollAttachment {
 
 interface EditComposerProps {
   access: EditAccess;
-  projects: StoredProject[];
+  projects: EditProjectRef[];
   selectedProjectId: string | null;
   onSelectProject: (projectId: string | null) => void;
   prompt: string;
@@ -115,8 +112,7 @@ export default function EditComposer({
 }: EditComposerProps) {
   const [dragging, setDragging] = useState(false);
   const [openMenu, setOpenMenu] = useState<"project" | "attach" | "tier" | "effort" | null>(null);
-  const [tray, setTray] = useState<"youtube" | "reference" | null>(null);
-  const [youtubeDraft, setYoutubeDraft] = useState("");
+  const [tray, setTray] = useState<"reference" | null>(null);
   const [referenceDraft, setReferenceDraft] = useState("");
   const [trayError, setTrayError] = useState<string | null>(null);
   const [editingBrollTimingId, setEditingBrollTimingId] = useState<string | null>(null);
@@ -151,7 +147,7 @@ export default function EditComposer({
   }, [openMenu]);
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null;
-  const readyProjects = projects.filter((project) => project.status === "ready" && project.taskId);
+  const readyProjects = projects.filter((project) => project.status === "ready");
   const proInfo = access.tiers.find((item) => item.id === "pro");
   const proAvailable = Boolean(proInfo?.available);
   const activeModel = access.models?.find((item) => item.tier === tier);
@@ -200,18 +196,6 @@ export default function EditComposer({
     if (editingBrollTimingId === id) setEditingBrollTimingId(null);
   };
 
-  const applyYouTubeSource = () => {
-    const trimmed = youtubeDraft.trim();
-    if (!isYouTubeUrl(trimmed)) {
-      setTrayError("Paste a valid YouTube video or Shorts URL.");
-      return;
-    }
-    setTrayError(null);
-    onChangeSource({ kind: "youtube", label: trimmed, url: trimmed });
-    setYoutubeDraft("");
-    setTray(null);
-  };
-
   const applyReferenceLink = () => {
     const trimmed = referenceDraft.trim();
     if (!isHttpsUrl(trimmed)) {
@@ -230,11 +214,6 @@ export default function EditComposer({
     const file = event.dataTransfer.files?.[0];
     if (file) {
       acceptSourceFile(file);
-      return;
-    }
-    const text = event.dataTransfer.getData("text/plain")?.trim();
-    if (text && isYouTubeUrl(text)) {
-      onChangeSource({ kind: "youtube", label: text, url: text });
     }
   };
 
@@ -275,7 +254,7 @@ export default function EditComposer({
                   }}
                 >
                   <span className="truncate">{project.title}</span>
-                  <span className="text-[11px] text-[#6c7672]">{project.clips.length}</span>
+                  <span className="text-[11px] text-[#5a5e6b]">{project.sceneCount ?? 0}</span>
                 </button>
               ))}
             </div>
@@ -334,11 +313,7 @@ export default function EditComposer({
           <div className={styles.chipRow}>
             {source && (
               <span className={styles.attachChip}>
-                {source.kind === "youtube" ? (
-                  <Link2 size={12} className="text-[#38bdf8] shrink-0" aria-hidden="true" />
-                ) : (
-                  <Film size={12} className="text-[#38bdf8] shrink-0" aria-hidden="true" />
-                )}
+                <Film size={12} className="text-[#2546d8] shrink-0" aria-hidden="true" />
                 <span className="truncate max-w-[280px]">{source.label}</span>
                 <button
                   type="button"
@@ -364,8 +339,8 @@ export default function EditComposer({
                   className={`${styles.attachChip} flex-wrap`}
                   style={{ borderColor: "rgba(56, 189, 248, 0.3)", background: "rgba(56, 189, 248, 0.08)" }}
                 >
-                  <Layers size={12} className="text-[#38bdf8] shrink-0" aria-hidden="true" />
-                  <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] text-[#38bdf8]">
+                  <Layers size={12} className="text-[#2546d8] shrink-0" aria-hidden="true" />
+                  <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] text-[#2546d8]">
                     B-roll
                   </span>
                   <span className="truncate max-w-[180px]">{item.label}</span>
@@ -377,7 +352,7 @@ export default function EditComposer({
                         mode: item.mode === "fullscreen" ? "pip" : "fullscreen",
                       })
                     }
-                    className="rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-mono text-[#f3f5f4] hover:bg-white/20 cursor-pointer border-0"
+                    className="rounded bg-[#efeae0] px-1.5 py-0.5 text-[10.5px] font-mono text-[#141519] hover:bg-[#e6e1d6] cursor-pointer border-0"
                     title="Switch between Fullscreen cutaway and Picture-in-Picture"
                   >
                     {item.mode === "pip" ? "PiP" : "Full"}
@@ -387,7 +362,7 @@ export default function EditComposer({
                     aria-label={`Set cutaway timing for ${item.label}`}
                     aria-expanded={timingOpen}
                     onClick={() => setEditingBrollTimingId((cur) => (cur === item.id ? null : item.id))}
-                    className="inline-flex items-center gap-1 rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-mono text-[#a5aeaa] hover:bg-white/20 hover:text-[#f3f5f4] cursor-pointer border-0"
+                    className="inline-flex items-center gap-1 rounded bg-[#efeae0] px-1.5 py-0.5 text-[10.5px] font-mono text-[#5a5e6b] hover:bg-[#e6e1d6] hover:text-[#141519] cursor-pointer border-0"
                     title="Optional start/end seconds (leave blank for AI placement)"
                   >
                     <Clock size={10} />
@@ -402,7 +377,7 @@ export default function EditComposer({
                     <X size={12} />
                   </button>
                   {timingOpen && (
-                    <span className="flex items-center gap-1.5 w-full pt-1 text-[11px] text-[#a5aeaa]">
+                    <span className="flex items-center gap-1.5 w-full pt-1 text-[11px] text-[#5a5e6b]">
                       <span>Window (s):</span>
                       <input
                         type="number"
@@ -417,7 +392,7 @@ export default function EditComposer({
                             t0: raw === "" ? undefined : Math.max(0, Number(raw)),
                           });
                         }}
-                        className="w-14 rounded border border-white/15 bg-black/35 px-1.5 py-0.5 font-mono text-[11px] text-[#f3f5f4]"
+                        className="w-14 rounded border border-[#d3ccbd] bg-[#f6f3ec] px-1.5 py-0.5 font-mono text-[11px] text-[#141519]"
                       />
                       <span>to</span>
                       <input
@@ -433,7 +408,7 @@ export default function EditComposer({
                             t1: raw === "" ? undefined : Math.max(0, Number(raw)),
                           });
                         }}
-                        className="w-14 rounded border border-white/15 bg-black/35 px-1.5 py-0.5 font-mono text-[11px] text-[#f3f5f4]"
+                        className="w-14 rounded border border-[#d3ccbd] bg-[#f6f3ec] px-1.5 py-0.5 font-mono text-[11px] text-[#141519]"
                       />
                     </span>
                   )}
@@ -442,10 +417,10 @@ export default function EditComposer({
             })}
             {reference && (
               <span className={`${styles.attachChip} ${styles.attachChipRef}`}>
-                <Wand2 size={12} className="text-[#34d399] shrink-0" aria-hidden="true" />
+                <Wand2 size={12} className="text-[#2546d8] shrink-0" aria-hidden="true" />
                 <span className="truncate max-w-[220px]">Ref: {reference.label}</span>
                 {reference.blueprint ? (
-                  <span className="text-[11px] font-mono text-[#34d399] shrink-0">
+                  <span className="text-[11px] font-mono text-[#2546d8] shrink-0">
                     {reference.blueprint.recommended_style.toUpperCase()} · matched
                   </span>
                 ) : onAnalyzeReference && (reference.url || reference.file) ? (
@@ -453,7 +428,7 @@ export default function EditComposer({
                     type="button"
                     disabled={analyzingReference}
                     onClick={() => void onAnalyzeReference()}
-                    className="rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] text-[#f3f5f4] hover:bg-white/20 disabled:opacity-50 cursor-pointer border-0"
+                    className="rounded bg-[#efeae0] px-1.5 py-0.5 text-[10.5px] text-[#141519] hover:bg-[#e6e1d6] disabled:opacity-50 cursor-pointer border-0"
                   >
                     {analyzingReference ? "Scanning…" : "Match style"}
                   </button>
@@ -476,12 +451,6 @@ export default function EditComposer({
           value={prompt}
           maxLength={MAX_BRIEF_CHARS}
           onChange={(event) => onChangePrompt(event.target.value)}
-          onPaste={(event) => {
-            const pasted = event.clipboardData.getData("text")?.trim();
-            if (pasted && isYouTubeUrl(pasted) && !source) {
-              onChangeSource({ kind: "youtube", label: pasted, url: pasted });
-            }
-          }}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canSubmit) {
               event.preventDefault();
@@ -512,47 +481,9 @@ export default function EditComposer({
           </div>
         )}
 
-        {tray === "youtube" && (
-          <div className={styles.inlineTray}>
-            <div className="flex items-center justify-between text-xs text-[#a5aeaa]">
-              <span>Paste a YouTube video or Shorts URL</span>
-              <button
-                type="button"
-                aria-label="Close YouTube input"
-                className={styles.tabClose}
-                onClick={() => {
-                  setTray(null);
-                  setTrayError(null);
-                }}
-              >
-                <X size={13} />
-              </button>
-            </div>
-            <div className={styles.trayInputRow}>
-              <input
-                type="url"
-                value={youtubeDraft}
-                onChange={(event) => setYoutubeDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    applyYouTubeSource();
-                  }
-                }}
-                placeholder="https://www.youtube.com/watch?v=..."
-                className={styles.trayInput}
-                autoFocus
-              />
-              <button type="button" onClick={applyYouTubeSource} className={styles.trayBtn}>
-                Attach URL
-              </button>
-            </div>
-          </div>
-        )}
-
         {tray === "reference" && (
           <div className={styles.inlineTray}>
-            <div className="flex items-center justify-between text-xs text-[#a5aeaa]">
+            <div className="flex items-center justify-between text-xs text-[#5a5e6b]">
               <span>Reference video — show what pacing, captions, or vibe to match</span>
               <button
                 type="button"
@@ -653,19 +584,6 @@ export default function EditComposer({
                     onClick={() => {
                       setOpenMenu(null);
                       setTrayError(null);
-                      setTray("youtube");
-                    }}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Link2 size={14} /> Paste YouTube URL
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.popoverItem}
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setTrayError(null);
                       setTray("reference");
                     }}
                   >
@@ -692,7 +610,7 @@ export default function EditComposer({
                 <span>
                   {tier === "pro" ? "Opus 5.6" : "DeepSeek V4.1"}
                 </span>
-                <ChevronDown size={13} className="text-[#6c7672]" aria-hidden="true" />
+                <ChevronDown size={13} className="text-[#5a5e6b]" aria-hidden="true" />
               </button>
               {openMenu === "tier" && (
                 <div className={styles.pillPopover}>
@@ -712,10 +630,10 @@ export default function EditComposer({
                         }}
                       >
                         <div className="min-w-0">
-                          <div className="font-medium text-[#f3f5f4]">
+                          <div className="font-medium text-[#141519]">
                             {item.label} · {item.model_hint}
                           </div>
-                          <div className="text-[11px] text-[#6c7672]">
+                          <div className="text-[11px] text-[#5a5e6b]">
                             {item.id === "go"
                               ? "Fast Reels & Shorts edit planner"
                               : item.available
@@ -724,7 +642,7 @@ export default function EditComposer({
                           </div>
                         </div>
                         {!item.available && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-[#a5aeaa]">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#efeae0] text-[#5a5e6b]">
                             Later
                           </span>
                         )}
@@ -743,7 +661,7 @@ export default function EditComposer({
                 onClick={() => setOpenMenu((cur) => (cur === "effort" ? null : "effort"))}
               >
                 <span>{effortLabel(effort)}</span>
-                <ChevronDown size={13} className="text-[#6c7672]" aria-hidden="true" />
+                <ChevronDown size={13} className="text-[#5a5e6b]" aria-hidden="true" />
               </button>
               {openMenu === "effort" && (
                 <div className={styles.pillPopover} style={{ minWidth: 170 }}>
@@ -758,7 +676,7 @@ export default function EditComposer({
                       }}
                     >
                       <span>{effortLabel(level)}</span>
-                      <span className="text-[11px] text-[#6c7672]">
+                      <span className="text-[11px] text-[#5a5e6b]">
                         {level === "low" ? "0.5×" : level === "high" ? "1.5×" : "1×"}
                       </span>
                     </button>
@@ -773,7 +691,7 @@ export default function EditComposer({
                 className={styles.pillBtn}
                 onClick={() => brollFileRef.current?.click()}
               >
-                <Layers size={13} className="text-[#38bdf8]" aria-hidden="true" />
+                <Layers size={13} className="text-[#2546d8]" aria-hidden="true" />
                 <span>{broll.length > 0 ? `B-roll (${broll.length})` : "B-roll"}</span>
               </button>
             )}
@@ -786,14 +704,14 @@ export default function EditComposer({
                 setTray((cur) => (cur === "reference" ? null : "reference"));
               }}
             >
-              <Wand2 size={13} className="text-[#34d399]" aria-hidden="true" />
+              <Wand2 size={13} className="text-[#2546d8]" aria-hidden="true" />
               <span>{reference ? "Change ref" : "Reference"}</span>
             </button>
           </div>
 
           <div className={styles.composerRightControls}>
             {prompt.length > 1400 && (
-              <span className="text-[11px] font-mono text-[#6c7672]">
+              <span className="text-[11px] font-mono text-[#5a5e6b]">
                 {prompt.length}/{MAX_BRIEF_CHARS}
               </span>
             )}
@@ -827,7 +745,7 @@ export default function EditComposer({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-3 px-1 text-[11.5px] text-[#6c7672] flex-wrap">
+      <div className="flex items-center justify-between gap-3 px-1 text-[11.5px] text-[#5a5e6b] flex-wrap">
         <span>
           {tierLabel(tier)}
           {activeModel?.model ? ` (${activeModel.model})` : ""}
@@ -838,7 +756,7 @@ export default function EditComposer({
             ? `Uploading video… ${uploadProgress}%`
             : source
               ? `1 edit · ~${estimatedCredits} credits${broll.length > 0 ? ` · ${broll.length} B-roll` : ""}`
-              : "Save a direction draft or drop a video / YouTube link to render"}
+              : "Save a direction draft or upload a recording to render"}
         </span>
       </div>
     </div>

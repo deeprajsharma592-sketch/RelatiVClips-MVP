@@ -221,6 +221,84 @@ class Providers:
     hero_text: HeroTextProvider | None = None
     fx: FxProvider | None = None
     style_selection: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], dict[str, str]] | None = None
+    # Injected prompt->text function for the D2 story-beat director. Tests use
+    # this; production leaves it None so the live Go profile below is used.
+    director_request_fn: Callable[[str], str] | None = None
+    # Optional catalog graphic direction override. Receives the Pass 1 context
+    # (numbered words, beats, duration, layout, brief, density) and returns a
+    # plan dict shaped like ``graphic_direction.plan_graphics_for_clip``.
+    graphics: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None = None
+
+
+def _edit_offline() -> bool:
+    if os.getenv("RELATIV_EDIT_OFFLINE", "").strip().lower() in {"1", "true", "yes"}:
+        return True
+    return bool(os.getenv("PYTEST_CURRENT_TEST"))
+
+
+def _brief_tier_effort(clip_ctx: Mapping[str, Any]) -> tuple[str, str]:
+    brief = clip_ctx.get("brief") if isinstance(clip_ctx.get("brief"), Mapping) else {}
+    tier = str(brief.get("tier") or "").strip().lower() or "go"
+    try:
+        from ..services.edit_access import resolve_tier
+
+        tier = resolve_tier(tier)
+    except Exception:
+        if tier not in {"go", "pro"}:
+            tier = "go"
+    effort = str(brief.get("effort") or "medium").strip().lower()
+    if effort not in {"low", "medium", "high"}:
+        effort = "medium"
+    return tier, effort
+
+
+def _live_request_context(tier: str, effort: str) -> tuple[Callable[[str], str] | None, Any | None]:
+    """Return ``(prompt -> text, profile)`` when the Go/Pro profile is live.
+
+    Offline mode and pytest never create a paid request on their own; tests
+    inject ``Providers.director_request_fn`` / ``style_selection`` explicitly.
+    """
+    if _edit_offline():
+        return None, None
+    try:
+        from .edit_profiles import resolve_profile
+
+        profile = resolve_profile(tier, effort)
+        if not profile.available:
+            return None, None
+        return profile.request_fn(effort), profile
+    except Exception:
+        return None, None
+
+
+def _coerce_boxes(raw: Any) -> list[tuple[float, float, float, float]]:
+    """Extract normalised ``(x, y, w, h)`` boxes from context/detections."""
+    if isinstance(raw, Mapping):
+        raw = [raw]
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)):
+        return []
+    boxes: list[tuple[float, float, float, float]] = []
+    for item in raw:
+        if isinstance(item, Mapping):
+            box = item.get("face_box") or item.get("mouth_box") or item.get("box")
+            if box is None:
+                continue
+        else:
+            box = item
+        if isinstance(box, Mapping):
+            try:
+                x, y, w, h = (float(box["x"]), float(box["y"]), float(box["w"]), float(box["h"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+        elif isinstance(box, (list, tuple)) and len(box) == 4:
+            try:
+                x, y, w, h = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+            except (TypeError, ValueError):
+                continue
+        else:
+            continue
+        boxes.append((x, y, w, h))
+    return boxes
 
 
 # --------------------------------------------------------------------------- #
@@ -749,6 +827,8 @@ def run_edit_stages(
     pipeline_version: str = PIPELINE_VERSION,
     emit: bool = True,
     raise_on_error: bool = False,
+    cancel_token: threading.Event | None = None,
+    taste_rules: Sequence[Mapping[str, Any]] | None = None,
 ) -> EditRunResult:
     cache = cache or edit_cache()
     bus = bus or event_bus()
@@ -784,7 +864,14 @@ def run_edit_stages(
             raise EditStageError(stage, message)
         return result
 
+    def cancelled() -> EditRunResult | None:
+        if cancel_token is not None and cancel_token.is_set():
+            return fail("cancelled", "preview cancelled")
+        return None
+
     # ---------------------------------------------------------- clip_selected
+    if cancel_token is not None and cancel_token.is_set():
+        return fail("cancelled", "preview cancelled")
     started = time.perf_counter()
     try:
         if not Path(clip.source_path).is_file():
@@ -886,6 +973,10 @@ def run_edit_stages(
         },
     )
 
+    stop = cancelled()
+    if stop is not None:
+        return stop
+
     # ------------------------------------------------------------- layout_ready
     started = time.perf_counter()
     layout_key = cache.key(
@@ -950,6 +1041,10 @@ def run_edit_stages(
         },
     )
 
+    stop = cancelled()
+    if stop is not None:
+        return stop
+
     # Resolve style & director skills before segmentation, caption or FX work.
     # Cache the successful choice so warm runs do not spend another LLM request.
     from .director_pipeline import (
@@ -960,6 +1055,12 @@ def run_edit_stages(
     from .edit_llm import select_clip_style, heuristic_style_selection
 
     clip_ctx = dict(getattr(clip, "clip_context", None) or {})
+    effective_taste_rules: list[dict[str, Any]] = [
+        dict(rule)
+        for rule in (taste_rules if taste_rules is not None else clip_ctx.get("taste_rules") or [])
+        if isinstance(rule, Mapping)
+    ]
+    brief_tier, brief_effort = _brief_tier_effort(clip_ctx)
     context_packet = build_context_packet_from_clip(
         clip.clip_id,
         words=transcript,
@@ -1014,13 +1115,22 @@ def run_edit_stages(
             if providers.style_selection is not None:
                 selection = _call_style_selector(providers.style_selection)
             else:
-                selection = heuristic_style_selection(
-                    transcript,
-                    segments,
-                    clip_context=clip_ctx,
-                    context_packet=context_packet,
-                    skills=director_skills,
-                )
+                style_request_fn, _style_profile = _live_request_context(brief_tier, brief_effort)
+                if style_request_fn is not None:
+                    def _live_style(t, segs, **kwargs):
+                        return select_clip_style(
+                            t, segs, request_fn=style_request_fn, **kwargs
+                        )
+
+                    selection = _call_style_selector(_live_style)
+                else:
+                    selection = heuristic_style_selection(
+                        transcript,
+                        segments,
+                        clip_context=clip_ctx,
+                        context_packet=context_packet,
+                        skills=director_skills,
+                    )
             cache.put_json("style", selection_key, selection)
         style = selection["style"]
     else:
@@ -1033,6 +1143,10 @@ def run_edit_stages(
         )
         selection.update(style=style, style_reason="Explicit style requested by caller.")
     uses_depth = style in {"p2", "text-behind"}
+
+    stop = cancelled()
+    if stop is not None:
+        return stop
 
     # -------------------------------------------------------- hero_text_ready
     # Selection is cheap and deterministic. Start the optional GPU matte work
@@ -1094,6 +1208,10 @@ def run_edit_stages(
             clip_start=clip.start, source_sha=sha, cache=cache, fps=30,
         )
 
+    stop = cancelled()
+    if stop is not None:
+        return stop
+
     # ---------------------------------------------------------- captions_ready
     started = time.perf_counter()
     captions_key = cache.key(
@@ -1148,6 +1266,10 @@ def run_edit_stages(
             "compute_seconds": round(timing.compute_seconds, 4),
         },
     )
+
+    stop = cancelled()
+    if stop is not None:
+        return stop
 
     # ---------------------------------------------------------------- fx_ready
     started = time.perf_counter()
@@ -1294,6 +1416,10 @@ def run_edit_stages(
         },
     )
 
+    stop = cancelled()
+    if stop is not None:
+        return stop
+
     # ----------------------------------------------------------- preview_ready
     started = time.perf_counter()
     resolved_overrides = dict(style_overrides) if style_overrides else {}
@@ -1305,16 +1431,147 @@ def run_edit_stages(
         resolved_overrides["broll_cutaways"] = cutaways
     if skill_names and "director_skills" not in resolved_overrides:
         resolved_overrides["director_skills"] = list(skill_names)
+    # Preserve selection context for the motion design template resolver
+    # (e.g. content_type explainer / niche product pitch -> nightfall).
+    if clip_ctx.get("content_type") and "content_type" not in resolved_overrides:
+        resolved_overrides["content_type"] = str(clip_ctx.get("content_type"))
+    if clip_ctx.get("niche") and "niche" not in resolved_overrides:
+        resolved_overrides["niche"] = str(clip_ctx.get("niche"))
+    if brief is not None and "brief" not in resolved_overrides:
+        resolved_overrides["brief"] = brief
+    hero_win = [
+        (float(item.get("t0", 0.0)), float(item.get("t1", 0.0)))
+        for item in hero_text
+        if item.get("enabled", True)
+    ]
+    planned_overlays: list[dict[str, Any]] = []
+
+    # Two-pass story -> word-anchored catalog graphic direction. The heuristic
+    # and the DeepSeek 1214 pass share one deterministic validator, so the
+    # cached payload and warm runs are identical.
+    graphics_payload: dict[str, Any] = {
+        "source": "skipped",
+        "beats": [],
+        "graphics": [],
+        "skipped": [],
+        "errors": [],
+    }
+    graphics_key: str | None = None
+    if clip_ctx.get("enable_editing") is not False:
+        from .graphic_direction import (
+            GRAPHIC_DIRECTION_VERSION,
+            build_direction_context,
+            plan_graphics_for_clip,
+            resolve_direction_request_fn,
+        )
+        from .story_beats import build_story_beats, numbered_words
+
+        brief_raw = clip_ctx.get("brief") if isinstance(clip_ctx.get("brief"), Mapping) else None
+        density = resolved_overrides.get("graphics_density")
+        graphics_params: dict[str, Any] = {
+            "version": GRAPHIC_DIRECTION_VERSION,
+            "selector": "provider" if providers.graphics is not None else "story-direction",
+            "style": style,
+            "density": density,
+        }
+        if brief_raw:
+            graphics_params["brief"] = sha256_json(brief_raw)
+        graphics_key = cache.key(
+            "graphics",
+            source_sha=sha,
+            start=clip.start,
+            end=clip.end,
+            params=graphics_params,
+            deps={
+                "transcript": transcript_key,
+                "layout": layout_key,
+                "captions": captions_key,
+            },
+            pipeline_version=pipeline_version,
+        )
+        try:
+            cached_graphics, graphics_hit = cache.get_json("graphics", graphics_key)
+        except Exception:
+            cached_graphics, graphics_hit = None, False
+        if not graphics_hit or not isinstance(cached_graphics, Mapping):
+            graphics_started = time.perf_counter()
+            try:
+                hero_windows_for_graphics = [
+                    (float(item.get("t0", 0.0)), float(item.get("t1", 0.0)))
+                    for item in hero_text
+                    if item.get("enabled", True)
+                ]
+                if providers.graphics is not None:
+                    words = numbered_words(transcript, captions, duration=clip.duration)
+                    beats = build_story_beats(words, clip.duration)
+                    graphics_context = build_direction_context(
+                        words=words,
+                        beats=beats,
+                        duration=clip.duration,
+                        layout_segments=segments,
+                        brief=brief_raw,
+                        hero_windows=hero_windows_for_graphics,
+                        density=density,
+                    )
+                    raw_plan = providers.graphics(graphics_context)
+                    if not isinstance(raw_plan, Mapping):
+                        raise TypeError("graphics provider must return a mapping")
+                    cached_graphics = {
+                        "version": str(raw_plan.get("version") or GRAPHIC_DIRECTION_VERSION),
+                        "source": str(raw_plan.get("source") or "provider"),
+                        "beats": list(raw_plan.get("beats") or []),
+                        "graphics": list(raw_plan.get("graphics") or []),
+                        "skipped": list(raw_plan.get("skipped") or []),
+                        "errors": list(raw_plan.get("errors") or []),
+                    }
+                else:
+                    cached_graphics = plan_graphics_for_clip(
+                        transcript,
+                        captions=captions,
+                        layout_segments=segments,
+                        duration=clip.duration,
+                        brief=brief_raw,
+                        request_fn=resolve_direction_request_fn(clip_ctx),
+                        hero_windows=hero_windows_for_graphics,
+                        density=density,
+                    )
+                cache.put_json(
+                    "graphics",
+                    graphics_key,
+                    dict(cached_graphics),
+                    elapsed_s=time.perf_counter() - graphics_started,
+                    meta={
+                        "source_sha256": sha,
+                        "range": [clip.start, clip.end],
+                        "extra": {
+                            "clip_id": clip.clip_id,
+                            "source": cached_graphics.get("source"),
+                            "cues": len(cached_graphics.get("graphics") or []),
+                        },
+                    },
+                )
+            except Exception as graphics_error:  # direction must never fail the edit
+                log.warning("%s: graphic direction skipped (%s)", run_id, graphics_error)
+                cached_graphics = {
+                    "source": "error",
+                    "beats": [],
+                    "graphics": [],
+                    "skipped": [],
+                    "errors": [f"{type(graphics_error).__name__}: {graphics_error}"],
+                }
+        graphics_payload = dict(cached_graphics or {})
+        result.hashes["graphics"] = graphics_key
+        if graphics_payload.get("beats"):
+            resolved_overrides["story_beats"] = list(graphics_payload["beats"])
+        if graphics_payload.get("graphics"):
+            resolved_overrides["graphics"] = list(graphics_payload["graphics"])
+            resolved_overrides["graphics_source"] = str(graphics_payload.get("source") or "heuristic")
+
     if "director_overlays" not in resolved_overrides and clip_ctx.get("enable_editing") is not False:
         try:
             from composer.style import load_style as _load_style_cfg
 
             active_style_cfg = _load_style_cfg(style, resolved_overrides)
-            hero_win = [
-                (float(item.get("t0", 0.0)), float(item.get("t1", 0.0)))
-                for item in hero_text
-                if item.get("enabled", True)
-            ]
             planned_overlays = plan_director_overlays(
                 context_packet,
                 director_skills,
@@ -1329,6 +1586,179 @@ def run_edit_stages(
                 resolved_overrides["director_overlays"] = planned_overlays
         except Exception as exc:
             log.debug("%s: director overlay planning skipped (%s)", run_id, exc)
+
+    # ---- D2 story-beat direction (Go/DeepSeek, cached per content/brief) ----
+    # This is the real Edit path: extract beats first, propose feasible
+    # graphics, validate evidence/units/negation/anchors/mouth/matte, repair
+    # once or simplify to plain speaker footage, and apply learned taste rules.
+    director_decisions: list[dict[str, Any]] = []
+    director_beats: list[dict[str, Any]] = []
+    director_receipt: dict[str, Any] = {}
+    director_doc: dict[str, Any] | None = None
+    director_hit = False
+    if clip_ctx.get("enable_editing") is not False:
+        director_base = {
+            "style": style,
+            "clip_id": clip.clip_id,
+            "fps": 30,
+            "size": [1080, 1920],
+            "duration": clip.duration,
+            "source": {
+                "path": clip.source_path,
+                "sha256": sha,
+                **({"proxy_path": proxy_path} if proxy_path else {}),
+            },
+            "layout_segments": segments,
+            "captions": captions,
+            "matte_ranges": matte_ranges,
+            "hero_text": hero_text,
+            "fx": fx_payload.get("fx") or [],
+            "sfx": fx_payload.get("sfx") or [],
+            "meta": {
+                "schema_version": EDIT_SCHEMA_VERSION,
+                "niche": selection["niche"],
+                "style_reason": selection["style_reason"],
+                **({"style_overrides": resolved_overrides} if resolved_overrides else {}),
+            },
+        }
+        injected_request_fn = providers.director_request_fn
+        live_request_fn, live_profile = (None, None)
+        if injected_request_fn is None:
+            live_request_fn, live_profile = _live_request_context(brief_tier, brief_effort)
+        director_model_hint = (
+            live_profile.model
+            if live_profile is not None
+            else ("injected" if injected_request_fn is not None else "heuristic")
+        )
+        director_params: dict[str, Any] = {
+            "selector": "story-beats-v1",
+            "model": director_model_hint,
+            "tier": brief_tier,
+            "effort": brief_effort,
+            "fps": 30,
+            "brief": sha256_json(brief) if brief else None,
+            "taste_rules": sha256_json(effective_taste_rules) if effective_taste_rules else None,
+            "owned_assets": sorted(
+                str(item.get("asset_id") or "")
+                for item in (brief or {}).get("broll") or []
+                if isinstance(item, Mapping) and item.get("asset_id")
+            ) if isinstance(brief, Mapping) else [],
+            "has_face_boxes": bool(_coerce_boxes(clip_ctx.get("face_boxes"))),
+            "has_mouth_boxes": bool(_coerce_boxes(clip_ctx.get("mouth_boxes"))),
+        }
+        director_key = cache.key(
+            "director",
+            source_sha=sha,
+            start=clip.start,
+            end=clip.end,
+            params=director_params,
+            deps={
+                "transcript": transcript_key,
+                "layout": layout_key,
+                "captions": captions_key,
+                "fx": fx_key,
+                "hero_text": hero_key,
+                "matte": matte_key,
+            },
+            pipeline_version=pipeline_version,
+        )
+        cached_director, director_hit = cache.get_json("director", director_key)
+        if director_hit and isinstance(cached_director, Mapping):
+            director_doc = copy.deepcopy(cached_director.get("document"))
+            director_beats = list(cached_director.get("beats") or [])
+            director_decisions = list(cached_director.get("decisions") or [])
+            director_receipt = dict(cached_director.get("receipt") or {})
+        else:
+            try:
+                from .edit_director_v2 import direct_edit_v2
+
+                director_started = time.perf_counter()
+                face_boxes = _coerce_boxes(clip_ctx.get("face_boxes"))
+                mouth_boxes = _coerce_boxes(clip_ctx.get("mouth_boxes"))
+                if detections is not None:
+                    face_boxes = face_boxes or _coerce_boxes(
+                        [{"face_box": d.get("face_box")} for d in detections if isinstance(d, Mapping) and d.get("face_box")]
+                        if isinstance(detections, list)
+                        else detections.get("face_box") if isinstance(detections, Mapping) else []
+                    )
+                    mouth_boxes = mouth_boxes or _coerce_boxes(
+                        [{"mouth_box": d.get("mouth_box")} for d in detections if isinstance(d, Mapping) and d.get("mouth_box")]
+                        if isinstance(detections, list)
+                        else detections.get("mouth_box") if isinstance(detections, Mapping) else []
+                    )
+                owned_assets = tuple(director_params["owned_assets"])
+                updated_doc, director_beats, director_decisions, director_receipt = direct_edit_v2(
+                    director_base,
+                    transcript=transcript,
+                    owned_assets=owned_assets,
+                    face_boxes=face_boxes,
+                    mouth_boxes=mouth_boxes,
+                    taste_rules=effective_taste_rules,
+                    tier=brief_tier,
+                    effort=brief_effort,
+                    request_fn=injected_request_fn or live_request_fn,
+                    brief=brief if isinstance(brief, Mapping) else None,
+                )
+                director_doc = updated_doc
+                cache.put_json(
+                    "director",
+                    director_key,
+                    {
+                        "document": director_doc,
+                        "beats": director_beats,
+                        "decisions": director_decisions,
+                        "receipt": director_receipt,
+                    },
+                    elapsed_s=time.perf_counter() - director_started,
+                    meta={
+                        "source_sha256": sha,
+                        "range": [clip.start, clip.end],
+                        "extra": {"clip_id": clip.clip_id, "model": director_receipt.get("model")},
+                    },
+                )
+            except Exception as exc:
+                log.warning("%s: D2 director failed closed to heuristic overlays (%s)", run_id, exc)
+                director_receipt = {"model": "heuristic", "error": f"{type(exc).__name__}: {exc}"}
+
+        if director_doc is not None:
+            # Taste rules may have edited captions/fx; carry them forward.
+            captions = list(director_doc.get("captions") or captions)
+            fx_payload["fx"] = list(director_doc.get("fx") or fx_payload.get("fx") or [])
+            fx_payload["sfx"] = list(director_doc.get("sfx") or fx_payload.get("sfx") or [])
+            doc_overrides = (director_doc.get("meta") or {}).get("style_overrides")
+            if isinstance(doc_overrides, Mapping):
+                resolved_overrides = {**resolved_overrides, **dict(doc_overrides)}
+        if "director_overlays" not in (style_overrides or {}) and director_decisions:
+            try:
+                from .edit_director_v2 import decision_overlays
+
+                merged = decision_overlays(
+                    director_decisions,
+                    director_beats,
+                    base_overlays=planned_overlays,
+                    hero_windows=hero_win,
+                    duration=clip.duration,
+                )
+                if merged:
+                    resolved_overrides["director_overlays"] = merged
+                else:
+                    resolved_overrides.pop("director_overlays", None)
+            except Exception as exc:
+                log.debug("%s: decision overlay mapping skipped (%s)", run_id, exc)
+        if director_decisions or director_receipt:
+            resolved_overrides["director_decisions"] = director_decisions
+            # Document content must be byte-identical on warm cache runs, so
+            # cache-hit telemetry stays out of the document receipt.
+            resolved_overrides["director_receipt"] = {
+                **director_receipt,
+                "tier": brief_tier,
+                "effort": brief_effort,
+            }
+            backdrops = [
+                dict(d) for d in director_decisions if str(d.get("kind") or "") == "backdrop"
+            ]
+            if backdrops:
+                resolved_overrides["director_backdrops"] = backdrops
 
     document = {
         "style": style,
@@ -1360,6 +1790,33 @@ def run_edit_stages(
             },
         },
     }
+    saved_look = clip_ctx.get("saved_look")
+    if isinstance(saved_look, Mapping):
+        try:
+            from ..services.edit_preferences import apply_look_to_document
+
+            document = apply_look_to_document(document, saved_look, overwrite=True)
+        except Exception as exc:
+            log.debug("%s: saved look apply skipped (%s)", run_id, exc)
+    try:
+        from .design_system import apply_motion_design
+
+        motion_beats = (
+            resolved_overrides.get("story_beats")
+            or graphics_payload.get("beats")
+            or []
+        )
+        document = apply_motion_design(
+            document,
+            transcript=transcript,
+            captions=captions,
+            beats=motion_beats,
+            style=style,
+            hook_text=clip_ctx.get("hook_text"),
+        )
+        captions = list(document.get("captions") or captions)
+    except Exception as exc:
+        log.warning("%s: motion design skipped (%s)", run_id, exc)
     # Pydantic rejects null hashes for optional fields? They are Optional[str],
     # so drop None values to keep the document canonical.
     document["meta"]["hashes"] = {
@@ -1408,6 +1865,9 @@ def run_edit_stages(
     from .render_policy import edit_render_engine, remotion_enabled
 
     engine = "remotion" if remotion_enabled(bool(brief)) else edit_render_engine()
+    motion_cues = (
+        ((document.get("meta") or {}).get("style_overrides") or {}).get("motion_cues") or []
+    )
     publish(
         "preview_ready",
         {
@@ -1420,6 +1880,10 @@ def run_edit_stages(
             "captions": len(captions),
             "hero_text": sum(1 for item in hero_text if item.get("enabled")),
             "fx": len(document["fx"]),
+            "graphics": len(graphics_payload.get("graphics") or []),
+            "story_beats": len(graphics_payload.get("beats") or []),
+            "graphics_source": graphics_payload.get("source"),
+            "motion_templates": len(motion_cues),
             "render_engine": engine,
             "broll_cutaways": len(cutaways),
             "seconds": round(timing.seconds, 4),

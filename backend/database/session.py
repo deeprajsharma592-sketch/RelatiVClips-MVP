@@ -206,6 +206,12 @@ async def init_db():
             "CREATE INDEX IF NOT EXISTS ix_admin_passkeys_rp_id ON admin_passkeys(rp_id)"
         ))
         await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_edit_projects_user_clip ON edit_projects(user_id, clip_id)"
+        ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_edit_revisions_project_created ON edit_revisions(project_id, created_at)"
+        ))
+        await conn.execute(text(
             "ALTER TABLE outreach_campaigns ADD COLUMN IF NOT EXISTS message_format TEXT NOT NULL DEFAULT ''"
         ))
         await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS youtube_auto_upload JSONB"))

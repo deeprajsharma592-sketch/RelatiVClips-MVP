@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import threading
 import uuid
 import re
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal, Mapping
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +34,14 @@ from ..pipeline.edit_stages import (
     Providers,
     apply_brief_cutaways,
     run_edit_stages,
+)
+from ..pipeline.events import EDIT_STAGE_SEQUENCE
+from ..pipeline.look_audition import (
+    LOOK_ORDER,
+    apply_range_edit,
+    build_audition_variants,
+    edit_run_history,
+    select_audition_passage,
 )
 from ..pipeline.render_queue import final_render_queue, render_cache_key
 from ..services.clip_storage import resolve_clip_urls
@@ -69,6 +78,7 @@ class AnalyzeRequest(BaseModel):
     detections: Any | None = None
     proxy_path: str | None = None
     brief: dict[str, Any] | None = None
+    use_saved_look: bool = False
 
     @model_validator(mode="after")
     def _window(self):
@@ -80,6 +90,41 @@ class AnalyzeRequest(BaseModel):
 class ApproveRequest(BaseModel):
     trigger: Literal["approve", "download"] = "approve"
     require_remotion: bool = False
+    require_evidence: bool | None = None
+
+
+class AuditionRequest(BaseModel):
+    """Optional explicit passage; otherwise the 10–15 s selector runs."""
+
+    t0: float | None = Field(default=None, ge=0)
+    t1: float | None = Field(default=None, gt=0)
+    looks: list[Literal["original", "quiet", "illustrated"]] | None = None
+
+    @model_validator(mode="after")
+    def _range(self):
+        if (self.t0 is None) != (self.t1 is None):
+            raise ValueError("t0 and t1 must be sent together")
+        if self.t0 is not None and self.t1 is not None and self.t1 <= self.t0 + 0.1:
+            raise ValueError("t1 must be greater than t0 by at least 0.1s")
+        return self
+
+
+class RangeEditRequest(BaseModel):
+    t0: float = Field(ge=0)
+    t1: float = Field(gt=0)
+    transcript: dict[str, Any] | None = None
+    cut_map: Any | None = None
+    locks: list[Any] | None = None
+    density: float | None = Field(default=None, ge=0, le=1)
+    look: Literal["original", "quiet", "illustrated"] | None = None
+    push_history: bool = True
+    label: str = Field(default="", max_length=160)
+
+    @model_validator(mode="after")
+    def _range(self):
+        if self.t1 <= self.t0 + 0.1:
+            raise ValueError("t1 must be greater than t0 by at least 0.1s")
+        return self
 
 
 class ClipRenderRequest(BaseModel):
@@ -93,6 +138,7 @@ class ClipRenderRequest(BaseModel):
     end: float | None = Field(default=None, gt=0)
     trigger: Literal["approve", "download"] = "approve"
     require_remotion: bool = False
+    require_evidence: bool | None = None
 
 
 class EditBriefRequest(BaseModel):
@@ -371,17 +417,424 @@ async def delete_taste_rule(
     return {"success": True, "removed": removed}
 
 
-_STAGE_NAMES: tuple[str, ...] = (
-    "clip_selected",
-    "transcribed",
-    "layout_ready",
-    "captions_ready",
-    "matte_started",
-    "hero_text_ready",
-    "matte_ready",
-    "fx_ready",
-    "preview_ready",
-)
+class CreateProjectRequest(BaseModel):
+    clip_id: str = Field(..., min_length=1, max_length=120)
+    title: str = Field(default="", max_length=200)
+    look_version: str = Field(default="1.0.0", max_length=64)
+    document: dict[str, Any] | None = None
+    operation_id: str | None = Field(default=None, max_length=120)
+    actor: str = Field(default="user", pattern="^(user|model|system)$")
+
+
+class CommitRevisionRequest(BaseModel):
+    document: dict[str, Any]
+    base_revision_id: str | None = Field(default=None, max_length=36)
+    operation_id: str | None = Field(default=None, max_length=120)
+    actor: str = Field(default="user", pattern="^(user|model|system)$")
+    model_id: str | None = Field(default=None, max_length=120)
+    run_id: str | None = Field(default=None, max_length=120)
+
+
+class IngestSidecarRequest(BaseModel):
+    sidecar: dict[str, Any]
+
+
+class SaveLookRequest(BaseModel):
+    document: dict[str, Any]
+    name: str = Field(default="Custom Look", max_length=80)
+    look_version: str = Field(default="1.0.0", max_length=32)
+
+
+class ApplyLookRequest(BaseModel):
+    document: dict[str, Any]
+
+
+class ReferenceStyleRequest(BaseModel):
+    reference: dict[str, Any] | None = None
+
+
+class SoundCuesRequest(BaseModel):
+    events: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
+    fps: int = Field(default=30, ge=1, le=120)
+    lufs: float = Field(default=-18.0, ge=-40.0, le=-12.0)
+    quiet: bool = False
+
+
+def _serialize_project(project: Any) -> dict[str, Any]:
+    return {
+        "id": project.id,
+        "clip_id": project.clip_id,
+        "title": project.title,
+        "look_version": project.look_version,
+        "latest_revision_id": project.latest_revision_id,
+        "latest_revision_number": project.latest_revision_number,
+        "created_at": project.created_at.isoformat() if project.created_at else None,
+        "updated_at": project.updated_at.isoformat() if project.updated_at else None,
+    }
+
+
+def _serialize_revision(rev: Any, *, include_document: bool = False) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "id": rev.id,
+        "project_id": rev.project_id,
+        "revision_number": rev.revision_number,
+        "parent_revision_id": rev.parent_revision_id,
+        "operation_id": rev.operation_id,
+        "doc_hash": rev.doc_hash,
+        "schema_version": rev.schema_version,
+        "qc_verdict": rev.qc_verdict,
+        "actor": rev.actor,
+        "created_at": rev.created_at.isoformat() if rev.created_at else None,
+    }
+    if include_document:
+        payload["document"] = json.loads(rev.document_json)
+    if rev.qc_report_json:
+        payload["qc_report"] = json.loads(rev.qc_report_json)
+    return payload
+
+
+@router.post("/projects", status_code=201)
+async def create_edit_project(
+    request: CreateProjectRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Create an owner-scoped Edit project and optional initial revision."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    if request.document is not None:
+        _assert_document_size("document", request.document)
+    try:
+        project, revision = await edit_revisions.create_project(
+            session,
+            user_id=user.id,
+            clip_id=request.clip_id,
+            title=request.title,
+            look_version=request.look_version,
+            initial_document=request.document,
+            operation_id=request.operation_id,
+            actor=request.actor,
+        )
+    except edit_revisions.EditValidationError as error:
+        raise HTTPException(status_code=422, detail={"errors": error.errors}) from error
+    return {
+        "success": True,
+        "project": _serialize_project(project),
+        "revision": _serialize_revision(revision, include_document=True) if revision else None,
+    }
+
+
+@router.get("/projects/{project_id}")
+async def get_edit_project(
+    project_id: str,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return an owned Edit project."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        project = await edit_revisions.get_owned_project(
+            session, project_id=project_id, user_id=user.id
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    return {"success": True, "project": _serialize_project(project)}
+
+
+@router.get("/projects/{project_id}/revisions")
+async def list_edit_revisions(
+    project_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """List newest-first revisions for an owned Edit project."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        revisions = await edit_revisions.list_revisions(
+            session, project_id=project_id, user_id=user.id, limit=limit
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    return {
+        "success": True,
+        "project_id": project_id,
+        "revisions": [_serialize_revision(rev) for rev in revisions],
+    }
+
+
+@router.post("/projects/{project_id}/revisions", status_code=201)
+async def commit_edit_revision(
+    project_id: str,
+    request: CommitRevisionRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Validate and commit a new revision, deduplicating retries and rejecting stale bases."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    _assert_document_size("document", request.document)
+    try:
+        revision, replayed, correction_count = await edit_revisions.commit_revision(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            document=request.document,
+            base_revision_id=request.base_revision_id,
+            operation_id=request.operation_id,
+            actor=request.actor,
+            model_id=request.model_id,
+            run_id=request.run_id,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except edit_revisions.EditRevisionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except edit_revisions.EditValidationError as error:
+        raise HTTPException(status_code=422, detail={"errors": error.errors}) from error
+    return {
+        "success": True,
+        "replayed": replayed,
+        "correction_count": correction_count,
+        "revision": _serialize_revision(revision, include_document=True),
+    }
+
+
+@router.post("/projects/{project_id}/revisions/{revision_id}/sidecar")
+async def ingest_edit_sidecar(
+    project_id: str,
+    revision_id: str,
+    request: IngestSidecarRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Verify a renderer sidecar against the revision hash, canvas, frame count, and QC rubric."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        passed, report, revision = await edit_revisions.ingest_revision_sidecar(
+            session,
+            project_id=project_id,
+            revision_id=revision_id,
+            user_id=user.id,
+            sidecar=request.sidecar,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    return {
+        "success": passed,
+        "verdict": report.get("verdict"),
+        "report": report,
+        "revision": _serialize_revision(revision),
+    }
+
+
+class ApplyPatchRequest(BaseModel):
+    op: dict[str, Any]
+    base_revision_id: str = Field(..., min_length=1, max_length=36)
+    operation_id: str = Field(..., min_length=1, max_length=120)
+    actor: str = Field(default="user", pattern="^(user|model|system)$")
+
+
+class UndoRevisionRequest(BaseModel):
+    base_revision_id: str = Field(..., min_length=1, max_length=36)
+    operation_id: str = Field(..., min_length=1, max_length=120)
+    target_revision_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post("/projects/{project_id}/patches", status_code=201)
+async def apply_edit_patch(
+    project_id: str,
+    request: ApplyPatchRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Apply a scoped patch to an owned project, protecting locks and unrelated scenes."""
+    from ..services import edit_patches, edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        revision, replayed, correction_count, scene_hashes = await edit_revisions.apply_project_patch(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            op=request.op,
+            base_revision_id=request.base_revision_id,
+            operation_id=request.operation_id,
+            actor=request.actor,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except (edit_revisions.EditOwnershipError, edit_patches.LockedTargetError) as error:
+        status_code = 423 if isinstance(error, edit_patches.LockedTargetError) else 403
+        raise HTTPException(status_code=status_code, detail=str(error)) from error
+    except edit_revisions.EditRevisionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except (edit_patches.InvalidPatchTargetError, edit_revisions.EditValidationError) as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {
+        "success": True,
+        "replayed": replayed,
+        "correction_count": correction_count,
+        "scene_hashes": scene_hashes,
+        "revision": _serialize_revision(revision, include_document=True),
+    }
+
+
+@router.post("/projects/{project_id}/undo", status_code=201)
+async def undo_edit_revision(
+    project_id: str,
+    request: UndoRevisionRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Undo to the previous (or target) revision as a new append-only revision."""
+    from ..services import edit_revisions
+
+    _require_edit_beta(user)
+    try:
+        revision, replayed = await edit_revisions.undo_revision(
+            session,
+            project_id=project_id,
+            user_id=user.id,
+            base_revision_id=request.base_revision_id,
+            operation_id=request.operation_id,
+            target_revision_id=request.target_revision_id,
+        )
+    except edit_revisions.EditProjectNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except edit_revisions.EditOwnershipError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except edit_revisions.EditRevisionConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "success": True,
+        "replayed": replayed,
+        "revision": _serialize_revision(revision, include_document=True),
+    }
+
+
+@router.get("/preferences")
+async def get_edit_preferences(
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return the caller's owner-scoped Edit preferences (content-free Look, reference, cues)."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    return {
+        "success": True,
+        "preferences": await edit_preferences.load_preferences(session, user_id=user.id),
+    }
+
+
+@router.post("/preferences/look")
+async def save_edit_look(
+    request: SaveLookRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Extract and persist a content-free Look from an approved document."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    _assert_document_size("document", request.document)
+    try:
+        look = await edit_preferences.save_look_snapshot(
+            session,
+            user_id=user.id,
+            document=request.document,
+            name=request.name,
+            look_version=request.look_version,
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "look": look}
+
+
+@router.post("/preferences/look/apply")
+async def apply_saved_edit_look(
+    request: ApplyLookRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Apply the caller's saved Look to a new document without overwriting content."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    _assert_document_size("document", request.document)
+    try:
+        document, applied = await edit_preferences.apply_saved_look(
+            session, user_id=user.id, document=request.document
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "applied": applied, "document": document}
+
+
+@router.post("/preferences/reference")
+async def save_edit_reference_style(
+    request: ReferenceStyleRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Persist bounded reference-derived style parameters for this owner."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    try:
+        reference_style = await edit_preferences.save_reference_style(
+            session, user_id=user.id, reference=request.reference
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "reference_style": reference_style}
+
+
+@router.post("/preferences/sound-cues")
+async def derive_edit_sound_cues(
+    request: SoundCuesRequest,
+    user: UserModel = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Derive frame-aligned sound cues from approved events and persist the settings."""
+    from ..services import edit_preferences
+
+    _require_edit_beta(user)
+    try:
+        sound_cues = await edit_preferences.save_sound_cues(
+            session,
+            user_id=user.id,
+            events=request.events,
+            fps=request.fps,
+            lufs=request.lufs,
+            quiet=request.quiet,
+        )
+    except edit_preferences.EditPreferenceError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"success": True, "cues": sound_cues["cues"], "sound_cues": sound_cues}
+
+
+# Nominal Edit analysis events in emission order. ``stages`` in run/clip
+# payloads is a static contract shape, not proof every stage ran: use
+# ``result.timings`` or the event stream/snapshot for actual completion.
+_STAGE_NAMES: tuple[str, ...] = EDIT_STAGE_SEQUENCE
 
 
 @dataclass
@@ -395,8 +848,11 @@ class RunState:
     error: str = ""
     thread: threading.Thread | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    cancel_event: threading.Event = field(default_factory=threading.Event)
     brief: dict[str, Any] | None = None
     broll_assets: dict[str, str] = field(default_factory=dict)
+    taste_rules: list[dict[str, Any]] = field(default_factory=list)
+    saved_look: dict[str, Any] | None = None
 
 
 _RUNS: dict[str, RunState] = {}
@@ -415,7 +871,7 @@ def _allowed_roots() -> list[Path]:
     ]
 
 
-def _validated_source(path: str) -> Path:
+def _validated_source(path: str, *, user_id: str) -> Path:
     candidate = Path(path).expanduser()
     try:
         resolved = candidate.resolve()
@@ -425,6 +881,10 @@ def _validated_source(path: str) -> Path:
         raise HTTPException(status_code=400, detail="source_path is not a file")
     if not any(resolved.is_relative_to(root) for root in _allowed_roots()):
         raise HTTPException(status_code=403, detail="source_path is outside the allowed media roots")
+    if resolved.is_relative_to((Path(TEMP_DIR) / "uploads").resolve()):
+        owner = re.sub(r"[^A-Za-z0-9]", "", user_id)[:12] or "user"
+        if not resolved.name.startswith(owner + "_"):
+            raise HTTPException(status_code=403, detail="Choose your own uploaded recording.")
     return resolved
 
 
@@ -443,7 +903,11 @@ def _execute(run: RunState) -> None:
             }
 
         providers.layout = layout_provider
-    clip_context = {"brief": run.brief} if run.brief else None
+    clip_context: dict[str, Any] = {}
+    if run.brief:
+        clip_context["brief"] = run.brief
+    if run.saved_look:
+        clip_context["saved_look"] = run.saved_look
     try:
         result = run_edit_stages(
             ClipWindow(
@@ -459,11 +923,17 @@ def _execute(run: RunState) -> None:
             providers=providers,
             style=request.style,
             style_overrides=request.style_overrides,
+            cancel_token=run.cancel_event,
+            taste_rules=run.taste_rules or None,
         )
         with run.lock:
             run.result = result
-            run.status = "done" if result.ok else "failed"
-            run.error = "; ".join(result.errors)
+            if run.cancel_event.is_set():
+                run.status = "cancelled"
+                run.error = "preview cancelled"
+            else:
+                run.status = "done" if result.ok else "failed"
+                run.error = "; ".join(result.errors)
     except Exception as error:  # defensive: the stage runner normally returns errors
         with run.lock:
             run.status = "failed"
@@ -490,6 +960,28 @@ def _run_payload(run: RunState) -> dict[str, Any]:
             "result": run.result.as_dict() if run.result else None,
             "stages": list(_STAGE_NAMES),
         }
+
+
+def _resolve_require_evidence(requested: bool | None) -> bool:
+    """Explicit request flag wins; otherwise the EDIT_REQUIRE_EVIDENCE env knob."""
+    if requested is not None:
+        return bool(requested)
+    raw = os.getenv("EDIT_REQUIRE_EVIDENCE")
+    if raw is None:
+        return False
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _asset_versions(paths: Mapping[str, str] | None) -> dict[str, str]:
+    """Stable versions for owner-resolved assets, used to scope render caches."""
+    versions: dict[str, str] = {}
+    for key, raw in (paths or {}).items():
+        try:
+            stat = Path(str(raw)).stat()
+            versions[str(key)] = f"{stat.st_size}:{stat.st_mtime_ns}"
+        except OSError:
+            continue
+    return versions
 
 
 def _remember_job(job, user_id: str) -> None:
@@ -1055,7 +1547,7 @@ async def _resolve_clip_render_inputs(
     remote_url = generated["remote_url"] if generated is not None else None
     resolved_source: str | None = None
     if isinstance(raw_source, str) and raw_source:
-        resolved_source = str(_validated_source(raw_source))
+        resolved_source = str(_validated_source(raw_source, user_id=str(user.id)))
     elif not remote_url:
         raise HTTPException(
             status_code=400,
@@ -1132,18 +1624,44 @@ async def _resolve_clip_render_inputs(
     return document, resolved_source, None, start, end, clip_id, bool(doc_cutaways), broll_assets
 
 
+def _invited_user(user: UserModel = Depends(get_current_user)) -> UserModel:
+    # Reject non-testers before FastAPI opens the preferences session.
+    _require_edit_beta(user)
+    return user
+
+
 @router.post("/runs", status_code=202)
 async def start_run(
     request: AnalyzeRequest,
-    user: UserModel = Depends(get_current_user),
+    user: UserModel = Depends(_invited_user),
+    session: AsyncSession = Depends(get_session),
 ):
-    _require_edit_beta(user)
     from ..pipeline.library_media import resolve_brief_assets
 
-    source = _validated_source(request.source_path)
+    source = _validated_source(request.source_path, user_id=str(user.id))
+    if request.proxy_path:
+        _validated_source(request.proxy_path, user_id=str(user.id))
     # The document may include b-roll cutaways, but a brief only carries opaque
     # asset ids. Resolve them against this owner's staged uploads now.
     brief, broll_assets = resolve_brief_assets(user.id, sanitize_brief(request.brief))
+    # Load the caller's learned taste rules so a second upload actually uses
+    # them. A missing/offline table must never block a preview run.
+    taste_rules: list[dict[str, Any]] = []
+    saved_look: dict[str, Any] | None = None
+    if session is not None:
+        try:
+            taste_rules = await edit_taste_store.load_rules(session, user_id=str(user.id))
+        except Exception:
+            taste_rules = []
+        if request.use_saved_look:
+            try:
+                from ..services import edit_preferences
+
+                prefs = await edit_preferences.load_preferences(session, user_id=str(user.id))
+                if isinstance(prefs.get("look"), Mapping):
+                    saved_look = dict(prefs["look"])
+            except Exception:
+                saved_look = None
     run_id = f"edit_{uuid.uuid4().hex[:12]}"
     run = RunState(
         run_id=run_id,
@@ -1152,10 +1670,22 @@ async def start_run(
         user_id=str(user.id),
         brief=brief or None,
         broll_assets=broll_assets,
+        taste_rules=taste_rules,
+        saved_look=saved_look,
     )
     thread = threading.Thread(target=_execute, args=(run,), name=run_id, daemon=True)
     run.thread = thread
     with _RUNS_LOCK:
+        for older in _RUNS.values():
+            if (
+                older.user_id == str(user.id)
+                and older.request.clip_id == request.clip_id
+                and older.status == "running"
+            ):
+                older.cancel_event.set()
+                with older.lock:
+                    older.status = "cancelled"
+                    older.error = "superseded by newer preview"
         _RUNS[run_id] = run
     thread.start()
     return {
@@ -1173,14 +1703,189 @@ async def get_run(run_id: str, user: UserModel = Depends(get_current_user)):
     return _run_payload(_get_run(run_id, user_id=str(user.id)))
 
 
+@router.post("/runs/{run_id}/cancel")
+async def cancel_run(run_id: str, user: UserModel = Depends(_invited_user)):
+    """Cancel an in-flight preview run without charging credits or publishing."""
+    run = _get_run(run_id, user_id=str(user.id))
+    run.cancel_event.set()
+    with run.lock:
+        if run.status == "running":
+            run.status = "cancelled"
+            run.error = "preview cancelled"
+        status = run.status
+    return {"success": True, "run_id": run_id, "status": status, "charges": 0}
+
+
 @router.get("/runs/{run_id}/document")
-async def get_document(run_id: str, user: UserModel = Depends(get_current_user)):
-    _require_edit_beta(user)
+async def get_document(run_id: str, user: UserModel = Depends(_invited_user)):
     run = _get_run(run_id, user_id=str(user.id))
     with run.lock:
         if run.result is None or not run.result.ok or run.result.document is None:
             raise HTTPException(status_code=409, detail=run.error or "document is not ready")
         return JSONResponse(run.result.document)
+
+
+@router.post("/runs/{run_id}/audition")
+async def audition_run(
+    run_id: str,
+    request: AuditionRequest | None = None,
+    user: UserModel = Depends(_invited_user),
+):
+    """Return original / quiet / illustrated variants on one 10–15 s passage."""
+    run = _get_run(run_id, user_id=str(user.id))
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        document = copy.deepcopy(run.result.document)
+    duration = float(
+        document.get("duration")
+        or max(0.0, float(run.request.end) - float(run.request.start))
+    )
+    passage = None
+    if request is not None and request.t0 is not None and request.t1 is not None:
+        passage = {
+            "t0": round(float(request.t0), 3),
+            "t1": round(float(request.t1), 3),
+            "duration": round(float(request.t1) - float(request.t0), 3),
+            "band": "explicit",
+            "beat_ids": [],
+            "beats": [],
+            "has_claim": False,
+            "has_example": False,
+            "has_pause": False,
+            "reason": "Explicit audition passage supplied by the caller.",
+        }
+    looks = list(request.looks) if request is not None and request.looks else list(LOOK_ORDER)
+    try:
+        result = build_audition_variants(
+            document,
+            transcript=run.request.transcript,
+            captions=document.get("captions") or [],
+            layout_segments=document.get("layout_segments") or [],
+            duration=duration,
+            passage=passage,
+            looks=looks,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    for variant in result["variants"]:
+        variant["document"] = _public_edit_document(variant["document"])
+    result.update(
+        {
+            "success": True,
+            "run_id": run_id,
+            "clip_id": run.request.clip_id,
+            "proxy_audio_url": f"/api/v1/edit/{quote(run.request.clip_id, safe='')}/source",
+        }
+    )
+    return result
+
+
+@router.post("/runs/{run_id}/range-edit")
+async def range_edit_run(
+    run_id: str,
+    request: RangeEditRequest,
+    user: UserModel = Depends(_invited_user),
+):
+    """Rebuild only unlocked decisions intersecting ``[t0, t1]``."""
+    from schemas.edit import EditValidationError
+
+    run = _get_run(run_id, user_id=str(user.id))
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        current = copy.deepcopy(run.result.document)
+    try:
+        updated = apply_range_edit(
+            current,
+            t0=request.t0,
+            t1=request.t1,
+            updated_transcript=request.transcript,
+            cut_map=request.cut_map,
+            locked_spans=request.locks,
+            density=request.density,
+            look=request.look,
+        )
+    except (ValueError, EditValidationError) as error:
+        detail = str(error) if isinstance(error, ValueError) else "; ".join(error.errors)
+        raise HTTPException(status_code=422, detail=detail) from None
+    snapshot = None
+    with run.lock:
+        if request.push_history:
+            if not edit_run_history.list_snapshots(run_id, include_document=False):
+                edit_run_history.push_snapshot(
+                    run_id,
+                    current,
+                    label="initial",
+                    action="run",
+                )
+            snapshot = edit_run_history.push_snapshot(
+                run_id,
+                updated,
+                label=request.label or "range edit",
+                action="range_edit",
+                metadata={"t0": request.t0, "t1": request.t1},
+            )
+        run.result.document = updated
+    snapshots = edit_run_history.list_snapshots(run_id, include_document=False)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "range": {"t0": request.t0, "t1": request.t1},
+        "document": _public_edit_document(updated),
+        "snapshot": (
+            {key: value for key, value in snapshot.items() if key != "document"}
+            if snapshot
+            else None
+        ),
+        "snapshots": snapshots,
+    }
+
+
+@router.post("/runs/{run_id}/undo")
+async def undo_run(
+    run_id: str,
+    user: UserModel = Depends(_invited_user),
+):
+    """Restore the previous accepted document snapshot for this run."""
+    run = _get_run(run_id, user_id=str(user.id))
+    with run.lock:
+        if run.result is None or not run.result.ok or run.result.document is None:
+            raise HTTPException(status_code=409, detail=run.error or "document is not ready")
+        if not edit_run_history.list_snapshots(run_id, include_document=False):
+            edit_run_history.push_snapshot(
+                run_id,
+                run.result.document,
+                label="initial",
+                action="run",
+            )
+        restored = edit_run_history.undo_snapshot(run_id)
+        if restored is None:
+            raise HTTPException(status_code=409, detail="no snapshot available to undo")
+        run.result.document = copy.deepcopy(restored["document"])
+    snapshots = edit_run_history.list_snapshots(run_id, include_document=False)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "restored": {key: value for key, value in restored.items() if key != "document"},
+        "document": _public_edit_document(run.result.document),
+        "snapshots": snapshots,
+    }
+
+
+@router.get("/runs/{run_id}/history")
+async def get_run_history(
+    run_id: str,
+    user: UserModel = Depends(_invited_user),
+):
+    run = _get_run(run_id, user_id=str(user.id))
+    snapshots = edit_run_history.list_snapshots(run_id, include_document=False)
+    return {
+        "success": True,
+        "run_id": run_id,
+        "snapshots": snapshots,
+        "count": len(snapshots),
+    }
 
 
 @router.post("/runs/{run_id}/approve", status_code=202)
@@ -1197,6 +1902,8 @@ async def approve_render(
         raise HTTPException(status_code=409, detail=run.error or "document is not ready")
     document = result.document
     output = Path(OUTPUTS_DIR) / f"edit_{run_id}_{document['clip_id'][:24]}.mp4"
+    asset_versions = _asset_versions(run.broll_assets)
+    require_evidence = _resolve_require_evidence(request.require_evidence)
 
     def factory() -> Path:
         return render_final_mp4(
@@ -1209,13 +1916,16 @@ async def approve_render(
             has_brief=bool(run.brief),
             asset_paths=run.broll_assets or None,
             force_remotion=bool(request.require_remotion),
+            owner_id=str(user.id),
+            asset_versions=asset_versions,
+            require_evidence=require_evidence,
         )
 
-    render_params = (
-        {"engine": "remotion", "require_remotion": True}
-        if request.require_remotion
-        else None
-    )
+    render_params: dict[str, Any] = {}
+    if request.require_remotion:
+        render_params.update({"engine": "remotion", "require_remotion": True})
+    if require_evidence:
+        render_params["require_evidence"] = True
     job = final_render_queue().submit_edit_render(
         document,
         factory,
@@ -1413,6 +2123,9 @@ async def render_clip_edit(
     suffix = re.sub(r"[^A-Za-z0-9._-]+", "_", request.idempotency_key or uuid.uuid4().hex[:12])[:24]
     output = Path(OUTPUTS_DIR) / f"edit_{safe_clip_id}_{suffix}.mp4"
 
+    asset_versions = _asset_versions(broll_assets)
+    require_evidence = _resolve_require_evidence(request.require_evidence)
+
     def factory() -> Path:
         resolved = source_path or str(_materialize_remote_clip(clip_id, str(remote_url or "")))
         return render_final_mp4(
@@ -1425,6 +2138,9 @@ async def render_clip_edit(
             has_brief=has_brief,
             asset_paths=broll_assets or None,
             force_remotion=bool(request.require_remotion),
+            owner_id=str(user.id),
+            asset_versions=asset_versions,
+            require_evidence=require_evidence,
         )
 
     render_params: dict[str, Any] = {}
@@ -1433,6 +2149,8 @@ async def render_clip_edit(
     if request.require_remotion:
         render_params["engine"] = "remotion"
         render_params["require_remotion"] = True
+    if require_evidence:
+        render_params["require_evidence"] = True
     job = final_render_queue().submit_edit_render(
         document,
         factory,

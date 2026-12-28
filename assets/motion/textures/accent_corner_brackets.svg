@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160" fill="none">
+  <!-- Nightfall corner brackets for framing cards. Original RelatiV asset. -->
+  <g stroke="#F4F6FF" stroke-opacity="0.42" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 34 V14 A6 6 0 0 1 14 8 H34"/>
+    <path d="M206 8 H226 A6 6 0 0 1 232 14 V34"/>
+    <path d="M232 126 V146 A6 6 0 0 1 226 152 H206"/>
+    <path d="M34 152 H14 A6 6 0 0 1 8 146 V126"/>
+  </g>
+  <path d="M198 8 H226 A6 6 0 0 1 232 14 V42" stroke="#FFC857" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="232" cy="8" r="2.5" fill="#FFC857"/>
+  <path d="M8 118 V126 A6 6 0 0 0 14 132 H22" stroke="#6F8BFF" stroke-opacity="0.7" stroke-width="2" stroke-linecap="round"/>
+</svg>

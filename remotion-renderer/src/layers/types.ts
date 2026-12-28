@@ -52,9 +52,22 @@ export interface TrackClip {
   node_ids?: string[];
 }
 
+/**
+ * Semantic compositor bands per Charter §3.2 #2.
+ * Explicit `track.band` takes precedence over `(track.kind, node.kind)` inference.
+ */
+export type LayerBand =
+  | "background"
+  | "graphics"
+  | "person"
+  | "text"
+  | "overlay"
+  | "captions";
+
 export interface Track {
   id: string;
   kind: TrackKind;
+  band?: LayerBand;
   name?: string | null;
   hidden?: boolean;
   muted?: boolean;
@@ -91,13 +104,13 @@ export interface EditDocumentV2Input extends Omit<EditDocumentInput, "layout_seg
   audio_cues?: AudioCue[];
 }
 
-/** Mandated draw-order bands from bottom (0) to top (3). */
-export type LayerBand = "background" | "graphics" | "person" | "captions";
-
+/** Mandated draw-order bands from bottom (0) to top (5). */
 export const LAYER_BAND_ORDER: readonly LayerBand[] = [
   "background",
   "graphics",
   "person",
+  "text",
+  "overlay",
   "captions",
 ] as const;
 
@@ -105,7 +118,9 @@ export const LAYER_BAND_RANK: Readonly<Record<LayerBand, number>> = {
   background: 0,
   graphics: 1,
   person: 2,
-  captions: 3,
+  text: 3,
+  overlay: 4,
+  captions: 5,
 };
 
 export interface ResolvedLayerChild {

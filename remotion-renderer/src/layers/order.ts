@@ -227,7 +227,7 @@ export function buildLayerStack(
         const node = typeof nodeId === "string" ? nodeMap.get(nodeId) : undefined;
         if (!node) continue;
 
-        const band = deriveLayerBand(track.kind, node.kind);
+        const band = track.band ?? deriveLayerBand(track.kind, node.kind);
         if (!band) continue;
 
         const nodeT0 = finiteOr(node.t0, clampedClipT0);

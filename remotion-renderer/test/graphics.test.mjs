@@ -38,8 +38,8 @@ const FULL = { x: 0, y: 0, w: 1, h: 1 };
 const INTENTS = g.GRAPHIC_INTENTS;
 const CATALOG = g.CATALOG;
 
-test("catalog ships exactly twelve graphics and every intent is served", () => {
-  assert.equal(CATALOG.length, 12);
+test("catalog ships exactly fifteen graphics and every intent is served", () => {
+  assert.equal(CATALOG.length, 15);
   assert.equal(INTENTS.length, 12);
 
   const issues = g.catalogIssues();
@@ -92,7 +92,7 @@ test("ids are unique and match the scene-node id grammar", () => {
   const slotShapes = CATALOG.map((spec) =>
     spec.slots.map((slot) => `${slot.id}:${slot.maxChars}`).join("|"),
   );
-  assert.equal(slotShapes.length, 12);
+  assert.equal(slotShapes.length, 15);
   for (const spec of CATALOG) {
     const slotIds = spec.slots.map((slot) => slot.id);
     assert.equal(new Set(slotIds).size, slotIds.length, `${spec.id} repeats a slot id`);
@@ -179,7 +179,7 @@ test("a realistic talking head still gets a legal placement", () => {
     assert.ok(g.rectContains(SAFE, verdict.box));
   }
   // Most of the catalog has somewhere to live in a normal framing.
-  assert.ok(placed >= 6, `only ${placed}/12 graphics fit a typical talking head`);
+  assert.ok(placed >= 6, `only ${placed}/${CATALOG.length} graphics fit a typical talking head`);
 });
 
 test("pickGraphic is deterministic for the same seed", () => {

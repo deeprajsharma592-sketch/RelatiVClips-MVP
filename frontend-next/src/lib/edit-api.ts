@@ -558,3 +558,176 @@ export async function recordEditSignal(
     events: [{ kind, t_on_timeline: 0 }],
   });
 }
+
+/* ------------------------------------------------------------------------- */
+/* Look audition, density, range edits & undo (Slice 2/3/4)                  */
+/* ------------------------------------------------------------------------- */
+
+export type EditLookName = "original" | "quiet" | "illustrated";
+
+export interface AuditionVariant {
+  look: EditLookName;
+  label?: string;
+  density: number;
+  document: EditDocument;
+}
+
+export interface AuditionResponse {
+  run_id: string;
+  passage: { t0: number; t1: number; reason?: string };
+  variants: AuditionVariant[];
+}
+
+export interface RangeEditPayload {
+  t0: number;
+  t1: number;
+  look?: EditLookName;
+  density?: number;
+  label?: string;
+  push_history?: boolean;
+}
+
+export interface RangeEditResponse {
+  run_id: string;
+  document: EditDocument;
+  history_depth?: number;
+}
+
+export interface EditHistoryResponse {
+  run_id: string;
+  snapshots: Array<{ index: number; label?: string; created_at?: string }>;
+}
+
+const DENSITY_DROP_ORDER = ["gfx_list_reveal", "gfx_kinetic_stat", "gfx_chapter_card"] as const;
+
+/**
+ * Pure client-side Look + density + accessibility filter so Studio previews
+ * update immediately even in demo/offline mode or before a server round-trip.
+ */
+export function applyLocalLookAndDensity(
+  doc: EditDocument,
+  options: {
+    look?: EditLookName;
+    density?: number;
+    reducedMotion?: boolean;
+    muteDecorativeSfx?: boolean;
+  },
+): EditDocument {
+  const look = options.look ?? "illustrated";
+  const defaultDensity = look === "original" ? 0 : look === "quiet" ? 0.45 : 1;
+  const density = Math.max(0, Math.min(1, options.density ?? defaultDensity));
+  const rawOverrides = (doc.meta?.style_overrides || {}) as Record<string, unknown>;
+  const existingGraphics = Array.isArray(rawOverrides.graphics)
+    ? [...rawOverrides.graphics]
+    : [];
+
+  let filteredGraphics = existingGraphics;
+  if (density <= 0) {
+    filteredGraphics = [];
+  } else if (density < 1 && existingGraphics.length > 0) {
+    const targetCount = Math.max(1, Math.round(existingGraphics.length * density));
+    const dropped = new Set<string>();
+    const byDropPriority = [...existingGraphics].sort((a, b) => {
+      const ia = DENSITY_DROP_ORDER.indexOf(a.spec_id as (typeof DENSITY_DROP_ORDER)[number]);
+      const ib = DENSITY_DROP_ORDER.indexOf(b.spec_id as (typeof DENSITY_DROP_ORDER)[number]);
+      const ra = ia === -1 ? 99 : ia;
+      const rb = ib === -1 ? 99 : ib;
+      return ra - rb;
+    });
+    for (const cue of byDropPriority) {
+      if (existingGraphics.length - dropped.size <= targetCount) break;
+      dropped.add(cue.id);
+    }
+    filteredGraphics = existingGraphics.filter((cue) => !dropped.has(cue.id));
+  }
+
+  const reducedMotion = Boolean(options.reducedMotion);
+  const muteSfx = Boolean(options.muteDecorativeSfx);
+
+  return {
+    ...doc,
+    fx: reducedMotion ? doc.fx.filter((item) => item.type !== "punch_zoom" && item.type !== "shake") : doc.fx,
+    sfx: muteSfx ? [] : doc.sfx,
+    meta: {
+      ...(doc.meta || {}),
+      style_overrides: {
+        ...rawOverrides,
+        look,
+        density,
+        reduced_motion: reducedMotion,
+        mute_decorative_sfx: muteSfx,
+        graphics: filteredGraphics,
+      },
+    },
+  };
+}
+
+export async function auditionEditRun(
+  runId: string,
+  opts?: { t0?: number; t1?: number; looks?: EditLookName[] },
+): Promise<AuditionResponse> {
+  const response = await fetch(
+    apiPath(`/api/v1/edit/runs/${encodeURIComponent(runId)}/audition`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(opts ?? {}),
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  if (!response.ok) throw new Error(await errorDetail(response));
+  const body = await readJson(response);
+  if (!body || typeof body !== "object") throw new Error("Audition returned no data.");
+  return body as AuditionResponse;
+}
+
+export async function applyRangeEdit(
+  runId: string,
+  payload: RangeEditPayload,
+): Promise<RangeEditResponse> {
+  const response = await fetch(
+    apiPath(`/api/v1/edit/runs/${encodeURIComponent(runId)}/range-edit`),
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  if (!response.ok) throw new Error(await errorDetail(response));
+  const body = await readJson(response);
+  if (!body || typeof body !== "object") throw new Error("Range edit returned no data.");
+  return body as RangeEditResponse;
+}
+
+export async function undoEditRun(runId: string): Promise<RangeEditResponse> {
+  const response = await fetch(
+    apiPath(`/api/v1/edit/runs/${encodeURIComponent(runId)}/undo`),
+    {
+      method: "POST",
+      credentials: "include",
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  if (!response.ok) throw new Error(await errorDetail(response));
+  const body = await readJson(response);
+  if (!body || typeof body !== "object") throw new Error("Undo returned no data.");
+  return body as RangeEditResponse;
+}
+
+export async function fetchEditRunHistory(runId: string): Promise<EditHistoryResponse> {
+  const response = await fetch(
+    apiPath(`/api/v1/edit/runs/${encodeURIComponent(runId)}/history`),
+    {
+      credentials: "include",
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    },
+  );
+  if (!response.ok) throw new Error(await errorDetail(response));
+  const body = await readJson(response);
+  if (!body || typeof body !== "object") throw new Error("History returned no data.");
+  return body as EditHistoryResponse;
+}

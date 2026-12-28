@@ -1,9 +1,10 @@
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import { build as esbuild } from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -125,13 +126,40 @@ function findBrowserExecutable(explicit) {
   return undefined;
 }
 
+async function loadMeasurementBuilder() {
+  const bundled = await esbuild({
+    entryPoints: [path.join(rootDir, "src", "measurements.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+  });
+  const modUrl = `data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString("base64")}`;
+  return await import(modUrl);
+}
+
+function defaultSidecarPath(outPath) {
+  return `${path.resolve(outPath)}.sidecar.json`;
+}
+
+function parseStillsList(raw) {
+  if (!raw || typeof raw !== "string") return [];
+  return raw
+    .split(",")
+    .map((part) => Number(part.trim()))
+    .filter((n) => Number.isInteger(n) && n >= 0);
+}
+
 const args = parseArgs(process.argv.slice(2));
 if (!args.props || !args.out) {
-  console.error("Usage: node scripts/render.mjs --props <props.json> --out <output.mp4>");
+  console.error(
+    "Usage: node scripts/render.mjs --props <props.json> --out <output.mp4> [--sidecar <path>] [--stills 0,60,100] [--stills-dir <dir>]",
+  );
   process.exit(2);
 }
 
-const rawProps = JSON.parse(readFileSync(path.resolve(args.props), "utf8"));
+const rawPropsText = readFileSync(path.resolve(args.props), "utf8");
+const rawProps = JSON.parse(rawPropsText);
 const allowedFiles = new Map();
 let nextIndex = 0;
 
@@ -160,6 +188,19 @@ const brollTokens = {};
 for (const [key, val] of Object.entries(rawProps.brollUrls || {})) {
   brollTokens[key] = registerLocalFile(val, "broll");
 }
+const imageTokens = {};
+for (const [key, val] of Object.entries(rawProps.imageUrls || {})) {
+  imageTokens[key] = registerLocalFile(val, "image");
+}
+
+const outPath = path.resolve(args.out);
+mkdirSync(path.dirname(outPath), { recursive: true });
+
+const sidecarPath = args.sidecar ? path.resolve(args.sidecar) : defaultSidecarPath(outPath);
+const stills = parseStillsList(args.stills);
+const stillsDir = args["stills-dir"]
+  ? path.resolve(args["stills-dir"])
+  : path.join(path.dirname(outPath), "stills");
 
 const server = await startScopedMediaServer(allowedFiles);
 try {
@@ -183,7 +224,32 @@ try {
         .filter(([, tok]) => Boolean(tok))
         .map(([k, tok]) => [k, resolveTokenUrl(tok)]),
     ),
+    imageUrls: Object.fromEntries(
+      Object.entries(imageTokens)
+        .filter(([, tok]) => Boolean(tok))
+        .map(([k, tok]) => [k, resolveTokenUrl(tok)]),
+    ),
   };
+
+  // Emit Charter §4.0 measurement sidecar alongside every render.
+  const { buildMeasurementSidecar, extractRawFieldJson, hashRawJsonDocument } =
+    await loadMeasurementBuilder();
+  const rawDocJson = extractRawFieldJson(rawPropsText, "doc");
+  const documentHash =
+    typeof rawProps.document_hash === "string" && rawProps.document_hash.trim()
+      ? rawProps.document_hash.trim()
+      : rawDocJson
+        ? hashRawJsonDocument(rawDocJson)
+        : undefined;
+  const sidecar = buildMeasurementSidecar(
+    {
+      ...rawProps,
+      matteUrls: inputProps.matteUrls,
+      brollUrls: inputProps.brollUrls,
+      sfxUrls: inputProps.sfxUrls,
+    },
+    documentHash ? { documentHash } : undefined,
+  );
 
   const prebundledDir = path.resolve(process.env.REMOTION_BUNDLE_DIR || path.join(rootDir, ".bundle"));
   const serveUrl = existsSync(path.join(prebundledDir, "index.html"))
@@ -204,6 +270,10 @@ try {
     ...(browserExecutable ? { browserExecutable } : {}),
   });
 
+  sidecar.canvas = [composition.width, composition.height];
+  sidecar.fps = composition.fps;
+  sidecar.frame_count = composition.durationInFrames;
+
   await renderMedia({
     composition,
     serveUrl,
@@ -212,11 +282,30 @@ try {
     audioBitrate: "192k",
     crf,
     pixelFormat: "yuv420p",
-    outputLocation: path.resolve(args.out),
+    outputLocation: outPath,
     inputProps,
     concurrency,
     ...(browserExecutable ? { browserExecutable } : {}),
   });
+
+  if (stills.length > 0) {
+    mkdirSync(stillsDir, { recursive: true });
+    for (const rawFrame of stills) {
+      const clampedFrame = Math.max(0, Math.min(composition.durationInFrames - 1, rawFrame));
+      const frameFile = path.join(stillsDir, `frame-${String(clampedFrame).padStart(4, "0")}.png`);
+      await renderStill({
+        composition,
+        serveUrl,
+        output: frameFile,
+        frame: clampedFrame,
+        inputProps,
+        ...(browserExecutable ? { browserExecutable } : {}),
+      });
+    }
+  }
+
+  mkdirSync(path.dirname(sidecarPath), { recursive: true });
+  writeFileSync(sidecarPath, `${JSON.stringify(sidecar, null, 2)}\n`, "utf8");
 } finally {
   await server.close();
 }

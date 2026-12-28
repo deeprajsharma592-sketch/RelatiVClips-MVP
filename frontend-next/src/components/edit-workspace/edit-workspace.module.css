@@ -1,22 +1,22 @@
 .workspace {
-  --ew-bg: #0b0d0d;
-  --ew-rail: #0f1212;
-  --ew-surface: #141717;
-  --ew-card: #171a1a;
-  --ew-elev: #1d2121;
-  --ew-border: rgba(255, 255, 255, 0.08);
-  --ew-border-strong: rgba(255, 255, 255, 0.16);
-  --ew-text: #f3f5f4;
-  --ew-text-2: #a5aeaa;
-  --ew-muted: #6c7672;
-  --ew-mint: #34d399;
-  --ew-mint-soft: rgba(52, 211, 153, 0.14);
-  --ew-pro: #f97316;
-  --ew-pro-soft: rgba(249, 115, 22, 0.14);
-  --ew-go: #38bdf8;
-  --ew-go-soft: rgba(56, 189, 248, 0.14);
-  --ew-danger: #fb7185;
-  --ew-danger-soft: rgba(251, 113, 133, 0.14);
+  --ew-bg: #faf8f3;
+  --ew-rail: #f6f3ec;
+  --ew-surface: #ffffff;
+  --ew-card: #ffffff;
+  --ew-elev: #efeae0;
+  --ew-border: #e6e1d6;
+  --ew-border-strong: #d3ccbd;
+  --ew-text: #141519;
+  --ew-text-2: #5a5e6b;
+  --ew-muted: #6c707d;
+  --ew-mint: #2546d8;
+  --ew-mint-soft: rgba(37, 70, 216, 0.09);
+  --ew-pro: #c2410c;
+  --ew-pro-soft: rgba(194, 65, 12, 0.1);
+  --ew-go: #2546d8;
+  --ew-go-soft: rgba(37, 70, 216, 0.08);
+  --ew-danger: #be123c;
+  --ew-danger-soft: rgba(190, 18, 60, 0.1);
 
   min-height: 100vh;
   background: var(--ew-bg);
@@ -61,7 +61,7 @@
 }
 
 .brandBadge:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
 }
 
 .editTag {
@@ -69,9 +69,9 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  color: var(--ew-mint);
-  background: var(--ew-mint-soft);
-  border: 1px solid rgba(52, 211, 153, 0.28);
+  color: #2546d8;
+  background: rgba(37, 70, 216, 0.09);
+  border: 1px solid rgba(37, 70, 216, 0.24);
   border-radius: 6px;
   padding: 2px 6px;
 }
@@ -109,7 +109,7 @@
 
 .tabButton:hover {
   color: var(--ew-text);
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
 }
 
 .tabButtonActive {
@@ -129,7 +129,7 @@
 
 .tabClose:hover {
   color: var(--ew-text);
-  background: rgba(255, 255, 255, 0.08);
+  background: #e6e1d6;
 }
 
 .topBarRight {
@@ -150,7 +150,7 @@
   font-weight: 500;
   color: var(--ew-text-2);
   border: 1px solid var(--ew-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: #f6f3ec;
   text-decoration: none;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
@@ -158,7 +158,7 @@
 .studioSwitchLink:hover {
   color: var(--ew-text);
   border-color: var(--ew-border-strong);
-  background: rgba(255, 255, 255, 0.06);
+  background: #efeae0;
 }
 
 .creditsPill {
@@ -204,7 +204,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: var(--ew-mint);
-  color: #062118;
+  color: #faf8f3;
   font-size: 10px;
   font-weight: 700;
   display: inline-grid;
@@ -261,7 +261,7 @@
   padding: 0 40px 0 30px;
   border-radius: 8px;
   border: 1px solid var(--ew-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: #f6f3ec;
   color: var(--ew-text);
   font-size: 12.5px;
   outline: none;
@@ -273,7 +273,7 @@
 
 .searchInput:focus {
   border-color: var(--ew-border-strong);
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
 }
 
 .kbdHint {
@@ -311,7 +311,7 @@
 }
 
 .railItem:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
   color: var(--ew-text);
 }
 
@@ -343,7 +343,7 @@
 }
 
 .railMiniBtn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: #efeae0;
   color: var(--ew-text);
 }
 
@@ -364,7 +364,7 @@
 }
 
 .treeRow:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
   color: var(--ew-text);
 }
 
@@ -385,12 +385,12 @@
 }
 
 .treeChild:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
   color: var(--ew-text);
 }
 
 .treeChildActive {
-  background: rgba(52, 211, 153, 0.12);
+  background: rgba(37, 70, 216, 0.09);
   color: var(--ew-text);
 }
 
@@ -414,7 +414,7 @@
 
 .mediaBinChip:hover {
   color: var(--ew-text-2);
-  background: rgba(255, 255, 255, 0.04);
+  background: #f6f3ec;
 }
 
 .mediaBinChipActive {
@@ -511,6 +511,14 @@
   gap: 28px;
 }
 
+.studioStageInner {
+  max-width: 1380px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
 .greetingBlock {
   display: flex;
   flex-direction: column;
@@ -564,7 +572,7 @@
 }
 
 .projectPill:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
   color: var(--ew-text);
 }
 
@@ -613,7 +621,7 @@
 
 .composerCardDragging {
   border-color: var(--ew-mint);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  box-shadow: 0 0 0 3px rgba(37, 70, 216, 0.14);
 }
 
 .chipRow {
@@ -636,8 +644,8 @@
 }
 
 .attachChipRef {
-  border-color: rgba(52, 211, 153, 0.3);
-  background: rgba(52, 211, 153, 0.08);
+  border-color: rgba(37, 70, 216, 0.3);
+  background: rgba(37, 70, 216, 0.07);
 }
 
 .composerTextarea {
@@ -665,7 +673,7 @@
   padding: 8px 10px;
   border-radius: 10px;
   background: var(--ew-mint-soft);
-  border: 1px solid rgba(52, 211, 153, 0.28);
+  border: 1px solid rgba(37, 70, 216, 0.28);
   font-size: 12.5px;
   color: var(--ew-text);
 }
@@ -729,7 +737,7 @@
 }
 
 .micBtnActive {
-  border-color: rgba(52, 211, 153, 0.6);
+  border-color: rgba(37, 70, 216, 0.6);
   background: var(--ew-mint-soft);
   color: var(--ew-mint);
 }
@@ -739,8 +747,8 @@
   height: 34px;
   border-radius: 999px;
   border: none;
-  background: var(--ew-text);
-  color: #0b0d0d;
+  background: var(--ew-mint);
+  color: #faf8f3;
   display: inline-grid;
   place-items: center;
   cursor: pointer;
@@ -787,10 +795,10 @@
   bottom: calc(100% + 8px);
   min-width: 230px;
   padding: 6px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--ew-border-strong);
-  background: #141717;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgba(20, 21, 25, 0.14);
   z-index: 30;
   display: flex;
   flex-direction: column;
@@ -814,11 +822,11 @@
 }
 
 .popoverItem:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: #efeae0;
 }
 
 .popoverItemActive {
-  background: rgba(255, 255, 255, 0.08);
+  background: #e6e1d6;
 }
 
 .inlineTray {
@@ -868,7 +876,7 @@
 }
 
 .trayBtn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: #e6e1d6;
 }
 
 /* ── Analytics Strip (This week) ────────────────────────────────── */
@@ -933,11 +941,9 @@
 
 .kpiCard {
   position: relative;
-  border-radius: 14px;
+  border-radius: 10px;
   border: 1px solid var(--ew-border);
-  background:
-    radial-gradient(rgba(52, 211, 153, 0.15) 1px, transparent 1px) 0 0 / 8px 8px,
-    linear-gradient(180deg, rgba(23, 26, 26, 0.96) 0%, rgba(16, 21, 20, 0.98) 100%);
+  background: var(--ew-surface);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -985,7 +991,7 @@
 }
 
 .kpiBadgeMuted {
-  background: rgba(255, 255, 255, 0.05);
+  background: #efeae0;
   color: var(--ew-text-2);
 }
 
@@ -1007,12 +1013,12 @@
   gap: 12px;
   padding: 10px 12px;
   border-radius: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid #f6f3ec;
   transition: background-color 120ms ease;
 }
 
 .postRow:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: #f6f3ec;
 }
 
 .postPrimary {
@@ -1085,7 +1091,7 @@
 
 .actionTextBtn:hover {
   color: var(--ew-text);
-  background: rgba(255, 255, 255, 0.06);
+  background: #efeae0;
 }
 
 /* ── Mobile Drawer & Gate ───────────────────────────────────────── */
@@ -1099,8 +1105,8 @@
 
 .gateShell {
   min-height: 100vh;
-  background: #0b0d0d;
-  color: #f3f5f4;
+  background: #faf8f3;
+  color: #141519;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1109,9 +1115,9 @@
 .gateCard {
   max-width: 440px;
   width: 100%;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #141717;
+  border-radius: 10px;
+  border: 1px solid #e6e1d6;
+  background: #ffffff;
   padding: 24px;
   display: flex;
   flex-direction: column;

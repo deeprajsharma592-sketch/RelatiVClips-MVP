@@ -272,3 +272,39 @@ test("buildLayerStack and resolveTransition are deterministic across repeated ru
   const trB = layersMod.resolveTransition(doc, 118, 30);
   assert.deepEqual(trA, trB);
 });
+
+test("buildLayerStack honors explicit Track.band over (track.kind, node.kind) inference (Charter §3.2 #2)", () => {
+  const doc = {
+    clip_id: "explicit_bands",
+    fps: 30,
+    duration: 5,
+    scene: [
+      { id: "n_video_as_overlay", kind: "video", t0: 0, t1: 5, src: "/tmp/card.webm" },
+      { id: "n_person_cutout", kind: "video", t0: 0, t1: 5, src: "/tmp/person.webm" },
+      { id: "n_backdrop", kind: "shape", t0: 0, t1: 5 },
+      { id: "n_bg", kind: "video", t0: 0, t1: 5, src: "/tmp/bg.mp4" },
+      { id: "n_text_band", kind: "text", t0: 0, t1: 5, text: "HERO" },
+      { id: "n_caps", kind: "text", t0: 0, t1: 5, text: "CAP" },
+    ],
+    tracks: [
+      { id: "t_caps", kind: "text", band: "captions", clips: [{ id: "c1", t0: 0, t1: 5, node_ids: ["n_caps"] }] },
+      // Intentionally kind: "overlay" + node.kind: "video" which would infer "person",
+      // overridden explicitly to band: "overlay" so it draws ABOVE person cutout.
+      { id: "t_ov", kind: "overlay", band: "overlay", clips: [{ id: "c2", t0: 0, t1: 5, node_ids: ["n_video_as_overlay"] }] },
+      { id: "t_person", kind: "overlay", band: "person", clips: [{ id: "c3", t0: 0, t1: 5, node_ids: ["n_person_cutout"] }] },
+      { id: "t_text", kind: "text", band: "text", clips: [{ id: "c4", t0: 0, t1: 5, node_ids: ["n_text_band"] }] },
+      { id: "t_gfx", kind: "overlay", band: "graphics", clips: [{ id: "c5", t0: 0, t1: 5, node_ids: ["n_backdrop"] }] },
+      { id: "t_bg", kind: "video", band: "background", clips: [{ id: "c6", t0: 0, t1: 5, node_ids: ["n_bg"] }] },
+    ],
+  };
+
+  const stack = layersMod.buildLayerStack(doc);
+  assert.deepEqual(
+    stack.map((l) => l.band),
+    ["background", "graphics", "person", "text", "overlay", "captions"],
+  );
+  assert.deepEqual(
+    stack.map((l) => l.nodeId),
+    ["n_bg", "n_backdrop", "n_person_cutout", "n_text_band", "n_video_as_overlay", "n_caps"],
+  );
+});

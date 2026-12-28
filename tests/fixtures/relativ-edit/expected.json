@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "project_id": "project-example",
+  "revision_id": "revision-1",
+  "owner_id": "owner-1",
+  "look": {
+    "id": "illustrated",
+    "version": 1,
+    "seed": 1214
+  },
+  "frame_count": 360,
+  "scenes": [
+    {
+      "id": "intro",
+      "frames": [
+        0,
+        60
+      ],
+      "locked": true
+    },
+    {
+      "id": "list",
+      "frames": [
+        60,
+        180
+      ],
+      "locked": false
+    },
+    {
+      "id": "proof",
+      "frames": [
+        180,
+        270
+      ],
+      "locked": false
+    },
+    {
+      "id": "return",
+      "frames": [
+        270,
+        360
+      ],
+      "locked": true
+    }
+  ],
+  "graphic": {
+    "id": "list-1",
+    "spec_id": "gfx_list_reveal",
+    "kind": "overlay",
+    "scene_id": "list",
+    "anchors": [
+      {
+        "word_id": "w0",
+        "text": "Claim",
+        "source_seconds": 2.0,
+        "frame": 60
+      },
+      {
+        "word_id": "w1",
+        "text": "Proof",
+        "source_seconds": 3.3333333333333335,
+        "frame": 100
+      },
+      {
+        "word_id": "w2",
+        "text": "Cut",
+        "source_seconds": 5.0,
+        "frame": 150
+      }
+    ]
+  },
+  "asset": {
+    "id": "proof",
+    "owner_id": "owner-1",
+    "version": 1,
+    "missing_fallback": "speaker"
+  },
+  "tracks": [
+    {
+      "id": "speaker",
+      "frames": [
+        0,
+        360
+      ],
+      "face": [
+        0.25,
+        0.2,
+        0.5,
+        0.32
+      ],
+      "mouth": [
+        0.4,
+        0.44,
+        0.2,
+        0.04
+      ]
+    }
+  ],
+  "mattes": []
+}

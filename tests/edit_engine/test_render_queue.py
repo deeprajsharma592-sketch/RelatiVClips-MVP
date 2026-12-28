@@ -133,7 +133,7 @@ def test_only_one_render_runs_at_a_time(cache, queue, tmp_path):
     assert queue.stats()["max_concurrent"] == 1
 
 
-def test_failure_is_not_cached_and_emits_error(cache, bus, queue):
+def test_failure_is_not_cached_and_emits_error(cache, bus, queue, tmp_path):
     def factory():
         raise RuntimeError("ffmpeg died")
 
@@ -147,6 +147,17 @@ def test_failure_is_not_cached_and_emits_error(cache, bus, queue):
     events = bus.history("clip")
     assert any(event.stage == "error" for event in events)
     assert queue.stats()["failed"] == 1
+
+    def recover():
+        output = tmp_path / "retry.mp4"
+        output.write_bytes(b"recovered")
+        return output
+
+    retry = queue.enqueue(cache_key="fail-key", clip_id="clip", factory=recover,
+                          approved=True, trigger="approve")
+    assert retry.job_id != job.job_id
+    assert queue.wait(retry.job_id, timeout=5).status == "done"
+    assert cache.get_file("render", "fail-key").read_bytes() == b"recovered"
 
 
 def test_render_key_is_stable_and_invalidates_on_edit_change(cache):

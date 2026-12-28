@@ -50,6 +50,7 @@ __all__ = [
     "catalog_entries",
     "inflate_rect",
     "load_catalog",
+    "matte_covering",
     "mouth_box_for_face",
     "placement_box",
     "rect_contains",
@@ -359,6 +360,74 @@ def spec_class(spec_id: str, snapshot: Mapping[str, Any] | None = None) -> str:
 # --------------------------------------------------------------------------- #
 
 
+def _matte_value(item: Any, key: str, default: Any = None) -> Any:
+    if isinstance(item, Mapping):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
+def _matte_entries(source: Any) -> Sequence[Any]:
+    """Return raw matte ranges from a document, model, mapping or sequence."""
+    if isinstance(source, Mapping):
+        raw = source.get("matte_ranges")
+    elif isinstance(source, (list, tuple)):
+        raw = source
+    else:
+        raw = getattr(source, "matte_ranges", None)
+    return raw if isinstance(raw, (list, tuple)) else ()
+
+
+def _finite_seconds(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def matte_covering(doc: Any, t0: Any, t1: Any) -> bool:
+    """Does an accepted, enabled matte cover the whole span ``[t0, t1]``?
+
+    Mirrors the contract in docs/EDIT-PIVOT.md §3.3. A range counts only when
+    ``enabled`` is literally true and ``qc.accepted`` is literally true; a
+    boolean-ish string or number cannot approve a matte. Ranges may be
+    contiguous: their union must cover every instant of ``[t0, t1]`` with no
+    gap. Fail closed on malformed inputs. ``doc`` can be an edit document
+    mapping, a model with ``matte_ranges``, or a raw range sequence.
+    """
+    start_span = _finite_seconds(t0)
+    end_span = _finite_seconds(t1)
+    if start_span is None or end_span is None or end_span <= start_span + EPS:
+        return False
+    intervals: list[tuple[float, float]] = []
+    for item in _matte_entries(doc):
+        if _matte_value(item, "enabled", True) is not True:
+            continue
+        qc = _matte_value(item, "qc", None)
+        if qc is None or _matte_value(qc, "accepted", False) is not True:
+            continue
+        m0 = _finite_seconds(_matte_value(item, "t0", None))
+        m1 = _finite_seconds(_matte_value(item, "t1", None))
+        if m0 is None or m1 is None or m1 <= m0:
+            continue
+        clipped_0 = max(start_span, m0)
+        clipped_1 = min(end_span, m1)
+        if clipped_1 <= clipped_0 + EPS:
+            continue
+        intervals.append((clipped_0, clipped_1))
+    if not intervals:
+        return False
+    intervals.sort()
+    cursor = start_span
+    for start, end in intervals:
+        if start > cursor + EPS:
+            return False
+        if end > cursor:
+            cursor = end
+        if cursor >= end_span - EPS:
+            return True
+    return cursor >= end_span - EPS
+
+
 def validate_graphic_choice(
     spec_id: str,
     kind: str,
@@ -367,6 +436,10 @@ def validate_graphic_choice(
     mouth_box: Any,
     *,
     matte_accepted: bool | None = None,
+    doc: Any = None,
+    matte_ranges: Any = None,
+    t0: Any = None,
+    t1: Any = None,
 ) -> tuple[bool, str | None]:
     """May `spec_id` be used for this shot? `(ok, reason)`.
 
@@ -376,11 +449,16 @@ def validate_graphic_choice(
 
     Boxes are normalised canvas rects: mappings with `x/y/w/h`, or `(x, y, w, h)`.
 
-    `matte_accepted` states whether the range has an accepted matte. It defaults
-    to `None`, which infers the answer from `face_box` — a tracked face box is
-    only ever passed when a matte for it was accepted. Pass `False` explicitly
-    when a shot has a face but its matte range was disabled; the backdrop is then
-    refused with `matte_required`.
+    Backdrops cover a whole span and require an accepted, enabled matte for
+    every instant of it. Pass `doc` (or `matte_ranges`) with the shot's `t0`
+    and `t1` to run the whole-span gate; a partial or gapped range is refused
+    with `matte_required`.
+
+    `matte_accepted` is the legacy proxy used by existing callers when no
+    document/range list is supplied. It defaults to `None`, which infers the
+    answer from `face_box` — a tracked face box is only ever passed when a
+    matte for it was accepted. Pass `False` explicitly when a shot has a face
+    but its matte range was disabled; the backdrop is then refused.
     """
     # Unknown ids raise (never silently return false): an invalid id is a bug in
     # the picker, not a property of this shot.
@@ -408,9 +486,16 @@ def validate_graphic_choice(
 
     if kind == BACKDROP_KIND:
         # §3.1: a backdrop requires an accepted matte range. No matte, no plate.
-        matte = face is not None if matte_accepted is None else matte_accepted
-        if not matte:
-            return (False, "matte_required")
+        # §3.3: when the document/ranges are supplied, the accepted matte must
+        # cover the whole [t0, t1] span; no proxy can waive a gap.
+        if doc is not None or matte_ranges is not None:
+            source = matte_ranges if matte_ranges is not None else doc
+            if matte_accepted is False or not matte_covering(source, t0, t1):
+                return (False, "matte_required")
+        else:
+            matte = face is not None if matte_accepted is None else matte_accepted
+            if not matte:
+                return (False, "matte_required")
         return _validate_backdrop(spec, face, area)
 
     return _validate_overlay(spec, face, area, mouth)
