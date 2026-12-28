@@ -481,3 +481,5 @@ export window. /edit?workspace=classic keeps the regular workflow available.
 Riv GO selects TH1, TH2 or TH3 from speech through OpenRouter unless a tester
 chooses manually. Faceless uses a selected visual mode and a supplied or generated
 English script. See docs/EDIT_API.md. Keep the existing cutoff and free-job priority.
+For interrupted private uploads, reattach the same recording and use Retry upload.
+The owner-scoped job retains its original settings and expires after 30 minutes if unsubmitted.

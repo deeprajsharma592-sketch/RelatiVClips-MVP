@@ -1,3 +1,4 @@
+import { uploadParts } from "@/app/edit/playground/upload";
 import { it, expect, vi, afterEach, beforeEach } from "vitest";
 import { GET, POST } from "@/app/api/edit/playground/export/route";
 import { exportDeadline } from "@/app/edit/playground/window";
@@ -156,3 +157,39 @@ it("forwards direction only for Riv GO auto style selection", async () => {
   ).toBe(201);
   expect(insert.mock.calls[0][0].spec.direction).toBe("punchy tech");
 });
+
+it("delivers a 132348778-byte recording in 43 parts and recovers a failed binary request", async () => {
+  const bytes = 132348778;
+  const uploads = Array.from({ length: 43 }, (_, i) =>
+    "https://fixture.r2.cloudflarestorage.com/bucket/playground-v1/job/" + i);
+  from.mockReturnValue({
+    select() { return this; },
+    eq() { return this; },
+    maybeSingle: async () => ({ data: { uploads, bytes } }),
+  });
+  const received = new Map<number, number>();
+  vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+    const i = uploads.indexOf(url.href);
+    const part = new Uint8Array(init.body as ArrayBuffer);
+    expect(part[0]).toBe(i);
+    received.set(i, part.length);
+    return Response.json({});
+  });
+  const media = new Uint8Array(bytes);
+  for (let i = 0; i < 43; i++) media[i * 3145728] = i;
+  const file = new File([media], "fixture.MOV");
+  const progress = vi.fn();
+  await uploadParts(file, "job", async (path, body) => {
+    if (path.endsWith("part=1") && body instanceof Blob) throw Error("Interrupted");
+    const binary = body instanceof Blob;
+    const response = await POST(new Request(origin + "/api/edit/playground/export" + path, {
+      method: "POST",
+      headers: { origin, "content-type": binary ? "application/octet-stream" : "application/json" },
+      body: binary ? body : JSON.stringify(body),
+    }));
+    expect(response.status).toBe(200);
+  }, progress);
+  expect(received.size).toBe(43);
+  expect([...received.values()].reduce((a, b) => a + b, 0)).toBe(bytes);
+  expect(progress).toHaveBeenLastCalledWith("Upload complete. Starting render…");
+}, 15000);

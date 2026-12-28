@@ -385,3 +385,11 @@ topic. Both can incur model charges using LOQ's existing OPENROUTER_API_KEY.
 No model call is needed for fixed talking-head styles or supplied scripts.
 The selected style drives the existing local motion templates. Model errors
 fail the job. For an offline check run python3 -m pytest deploy/playground/test_riv.py.
+
+### Interrupted Riv GO uploads
+On /edit, reattach the original file and click Retry upload before the pending
+job expires (30 minutes from creation). Check the byte count. The client resends
+all parts under the same owner and job ID using the original settings. A failed
+binary request retries as base64 JSON through the same authenticated route.
+Each decoded part must match its expected length. Only a complete set of successful
+responses triggers submission. After expiry, start a new edit.

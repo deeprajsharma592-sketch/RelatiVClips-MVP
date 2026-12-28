@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Band, Choice, Cue, Style } from "./plan";
 import { exportDeadline } from "./window";
+import { uploadParts } from "./upload";
 import s from "./play.module.css";
 type Spec = {
   direction?: string;
@@ -15,6 +16,7 @@ type Spec = {
 };
 type Job = {
   id: string;
+  bytes: number;
   phase: string;
   detail: string;
   download: string | null;
@@ -29,6 +31,7 @@ async function request(path = "", body?: Blob | object) {
     body
       ? {
           method: "POST",
+          signal: AbortSignal.timeout(90000),
           headers: {
             "Content-Type":
               body instanceof Blob
@@ -39,7 +42,7 @@ async function request(path = "", body?: Blob | object) {
         }
       : { cache: "no-store" },
   );
-  const data = await res.json();
+  const data = await res.json().catch(() => { throw Error(`Export request failed (HTTP ${res.status}).`); });
   if (!res.ok) throw Error(data.error || "Export unavailable.");
   return data;
 }
@@ -105,8 +108,11 @@ export default function Export({
       clearTimeout(timer);
     };
   }, [upload]);
+  const interrupted = active && !active.submitted &&
+    ["waiting", "uploading"].includes(active.phase);
+  const matches = !!file && file.size === active?.bytes;
   async function start() {
-    if (!file) return;
+    if (!file || upload || (active && (!interrupted || !matches))) return;
     setUpload("Waiting for relativserver…");
     setError("");
     try {
@@ -124,27 +130,7 @@ export default function Export({
       }
       if (job.phase !== "uploading")
         throw Error("Worker busy. Retry when ready.");
-      const size = 3 * 1024 * 1024;
-      const total = Math.ceil(file.size / size);
-      for (let i = 0; i < total; i += 2) {
-        setUpload("Uploading " + Math.floor((i / total) * 100) + "%");
-        await Promise.all(
-          [i, i + 1]
-            .filter((k) => k < total)
-            .map(async (k) => {
-              const part = file.slice(k * size, (k + 1) * size);
-              for (let retry = 0; ; retry++) {
-                try {
-                  await request("?id=" + job.id + "&part=" + k, part);
-                  return;
-                } catch (e) {
-                  if (retry >= 2) throw e;
-                  await pause(1500);
-                }
-              }
-            }),
-        );
-      }
+      await uploadParts(file, job.id, request, setUpload);
       await request("", { submit: job.id });
       setUploadTarget(null);
     } catch (e) {
@@ -154,8 +140,8 @@ export default function Export({
     }
   }
   const resume =
-    !!active &&
-    !active.submitted &&
+    interrupted &&
+    matches &&
     uploadTarget?.id === active.id &&
     uploadTarget?.file === file;
   if (closed)
@@ -241,19 +227,23 @@ export default function Export({
               MiB.
             </p>
           )}
-        {active &&
-          !active.submitted &&
-          !upload &&
-          !resume &&
-          active.phase === "uploading" && (
-            <p>Interrupted uploads expire after 30 minutes.</p>
-          )}
+        {interrupted && !upload && (
+          <div>
+            <p>Upload incomplete. Reattach the original recording ({active.bytes.toLocaleString()} bytes) to retry with the original edit settings. Uploads expire after 30 minutes.</p>
+            {(children || !resume) && (
+              <button type="button" className="rounded-md bg-[#34d399] px-3 py-2 text-black disabled:opacity-50"
+                disabled={!matches || offline || disabled} onClick={start}>
+                Retry upload
+              </button>
+            )}
+          </div>
+        )}
         {offline && <p role="alert">Temporary export session unavailable.</p>}
         {error && <p role="alert">{error}</p>}
         {jobs.map((j) => (
           <div key={j.id} aria-live="polite">
             <p>
-              {j.detail} · {j.id.slice(0, 6)}
+              {j.phase === "uploading" ? (j.submitted ? "Queued for rendering" : "Awaiting upload") : j.detail} · {j.id.slice(0, 6)}
             </p>
             {j.transcript?.[0]?.direction && (
               <p>

@@ -7,7 +7,7 @@ export const maxDuration = 60;
 const partSize = 3 * 1024 * 1024;
 const fail = (status: number, error: string) =>
   Response.json({ error }, { status });
-const fields = "id,phase,detail,submitted,download,updated_at,transcript";
+const fields = "id,bytes,phase,detail,submitted,download,updated_at,transcript";
 async function access() {
   const client = await createSupabaseServerClient();
   const {
@@ -38,12 +38,12 @@ export async function POST(req: Request) {
   const a = await access();
   if (!a) return fail(403, "Sign in with a playground account.");
   const type = req.headers.get("content-type");
-  if (type === "application/octet-stream") {
-    const params = new URL(req.url).searchParams;
+  const params = new URL(req.url).searchParams;
+  if (type === "application/octet-stream" || (type === "application/json" && params.has("part"))) {
     const id = params.get("id"),
       i = Number(params.get("part"));
-    if (!id || !Number.isInteger(i) || i < 0) return fail(400, "Invalid part.");
-    const { data } = await a.client
+    if (!id || !params.get("part") || !Number.isInteger(i) || i < 0) return fail(400, "Invalid part.");
+    const { data, error } = await a.client
       .from("playground_exports")
       .select("uploads,bytes")
       .eq("owner_id", a.owner)
@@ -51,6 +51,7 @@ export async function POST(req: Request) {
       .eq("phase", "uploading")
       .eq("submitted", false)
       .maybeSingle();
+    if (error) return fail(503, "Could not read upload session. Retry upload.");
     const target = data?.uploads?.[i];
     if (!target) return fail(409, "Upload is not ready.");
     const url = new URL(target);
@@ -60,7 +61,17 @@ export async function POST(req: Request) {
       !url.pathname.endsWith("/playground-v1/" + id + "/" + i)
     )
       return fail(400, "Invalid upload destination.");
-    const body = await req.arrayBuffer();
+    let body: ArrayBuffer;
+    if (type === "application/json") {
+      const encoded = (await req.json().catch(() => null))?.base64;
+      if (typeof encoded !== "string" || encoded.length > 4 * 1024 * 1024)
+        return fail(400, "Invalid encoded part.");
+      const decoded = Buffer.from(encoded, "base64");
+      if (decoded.toString("base64") !== encoded) return fail(400, "Invalid encoded part.");
+      body = new Uint8Array(decoded).buffer;
+    } else {
+      body = await req.arrayBuffer();
+    }
     if (body.byteLength !== Math.min(partSize, data.bytes - i * partSize))
       return fail(400, "Incorrect part size.");
     const response = await fetch(url, {
@@ -68,10 +79,11 @@ export async function POST(req: Request) {
       body,
       redirect: "error",
       signal: AbortSignal.timeout(50000),
-    });
+    }).catch(() => null);
+    if (!response) return fail(504, "Storage transfer timed out. Retry upload.");
     return response.ok
       ? Response.json({ ok: true })
-      : fail(502, "Storage unavailable.");
+      : fail(502, `Storage rejected part ${i + 1} (HTTP ${response.status}).`);
   }
   if (type !== "application/json") return fail(415, "Expected JSON.");
   const body = await req.json().catch(() => null);
