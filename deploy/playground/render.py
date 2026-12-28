@@ -39,8 +39,14 @@ def main():
     spec=json.loads(Path('spec.json').read_text())
     riv = spec.get('riv')
     if riv == 'narrate':
-        from riv import narration
-        lines = narration(spec['style'], Path('source'))
+        from riv import narration, PrivacyBlocked, VoiceUnavailable
+        print('Generating HeyGen Free narration', flush=True)
+        try:
+            lines = narration(spec['style'], Path('source'))
+        except PrivacyBlocked:
+            raise SystemExit(41)
+        except VoiceUnavailable:
+            raise SystemExit(42)
         spec['plan'] = None
     info=probe('source')
     duration=float(info['format']['duration'])

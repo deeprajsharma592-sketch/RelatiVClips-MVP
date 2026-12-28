@@ -16,6 +16,7 @@ function PrivateComposer(props: Props) {
     "choose" | "th1" | "th2" | "th3" | "faceless"
   >("choose");
   const [mode, setMode] = useState<keyof typeof modes>("editorial_collage");
+  const [voice, setVoice] = useState("bram");
   const [write, setWrite] = useState(false);
   const [format, setFormat] = useState("9:16");
   const [band, setBand] = useState<Band>("Lower");
@@ -28,6 +29,7 @@ function PrivateComposer(props: Props) {
       new File(
         [
           JSON.stringify({
+            voice,
             script: write ? "" : prompt,
             topic: write ? prompt : "",
           }),
@@ -35,7 +37,7 @@ function PrivateComposer(props: Props) {
         "script.json",
         { type: "application/json" },
       ),
-    [prompt, write],
+    [prompt, write, voice],
   );
   const style = faceless ? mode : skill === "choose" ? "th1" : skill;
   const conflict =
@@ -52,8 +54,8 @@ function PrivateComposer(props: Props) {
     conflict ||
     (faceless
       ? write || !prompt.trim()
-        ? "Riv GO writes the script · English voice"
-        : "Your script · English voice"
+        ? "Riv GO writes the script · HeyGen Free"
+        : "Your script · HeyGen Free"
       : !file
         ? "Attach a video with + to render."
         : skill === "choose"
@@ -82,6 +84,28 @@ function PrivateComposer(props: Props) {
             {Object.entries(modes).map(([id, title]) => (
               <option key={id} value={id}>
                 {title}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="HeyGen Free narrator"
+            value={voice}
+            onChange={(e) => setVoice(e.target.value)}
+          >
+            {[
+              "bram",
+              "nadine",
+              "tabitha",
+              "gareth",
+              "noelle",
+              "meredith",
+              "sabrina",
+              "lucian",
+              "weston",
+              "vincent",
+            ].map((v) => (
+              <option key={v} value={v}>
+                {v[0].toUpperCase() + v.slice(1)}
               </option>
             ))}
           </select>

@@ -36,6 +36,10 @@ async def state(db,row,phase,detail):
                      row['id'],phase,detail)
 
 
+class VoiceError(Exception):
+    pass
+
+
 class YieldToClips(Exception):
     pass
 
@@ -76,9 +80,14 @@ async def process(db,row):
                         if not line:
                             break
                         note=line.decode(errors='ignore').strip()
-                        if note in ('Transcribing speech on GPU','Compositing and encoding H.264 on RTX 5050','Export verified'):
+                        if note in ('Generating HeyGen Free narration','Transcribing speech on GPU','Compositing and encoding H.264 on RTX 5050','Export verified'):
                             await state(db,row,'rendering',note)
-                    if await child.wait():
+                    status = await child.wait()
+                    if status == 41:
+                        raise VoiceError('OpenRouter privacy settings block HeyGen Free. No audio generated.')
+                    if status == 42:
+                        raise VoiceError('HeyGen Free narration unavailable. Retry later or use a voice recording.')
+                    if status:
                         raise RuntimeError('Render failed')
             finally:
                 if child.returncode is None:
@@ -129,6 +138,8 @@ async def tick(db):
         await state(db,row,'rendering','Reading private upload')
         try:
             await process(db,row)
+        except VoiceError as exc:
+            await state(db,row,'failed',str(exc))
         except YieldToClips:
             await state(db,row,'rendering','Waiting for free clips')
             return False

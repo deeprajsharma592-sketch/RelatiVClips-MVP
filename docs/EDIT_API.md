@@ -448,3 +448,19 @@ Cinematic drift uses source footage. Editorial cutouts replace the image and use
 the supplied title. Local scene and export review check unmuted audio for
 sustained silence, low level and likely clipping. Timecoded observations can
 accompany model requests. These checks cannot evaluate a narrator's acting.
+
+### HeyGen Free rollout
+The temporary LOQ renderer sends a single script to OpenRouter audio/speech
+using heygen/heygen-voice-1-turbo:free and the selected stock voice (Bram by
+default). Only the script and speech options go to TTS. The response must
+contain mono 44.1 kHz signed 16-bit PCM and native word boundaries. Cues derive
+from timings after synthesis. No Flite or paid fallback is used.
+
+An operator-approved OPENROUTER_TTS_API_KEY in the LOQ service dotenv file takes
+precedence over OPENROUTER_API_KEY for narration only. Never relax shared data
+policy for a voice. A key from the same account may inherit the same restrictions.
+Exit 41 indicates an OpenRouter ZDR block. Exit 42 indicates an unavailable or
+invalid timed speech response. Before deploying the UI or restarting the private
+worker, verify a non-sensitive supplied script with the approved free endpoint,
+listen to the output and check timing. Keep the existing session cutoff. Never
+restart the free clipping service to apply this change.

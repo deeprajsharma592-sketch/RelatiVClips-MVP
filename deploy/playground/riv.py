@@ -1,7 +1,8 @@
 """Temporary Riv GO direction and narration for the private Edit queue."""
 import json
 from pathlib import Path
-import subprocess
+import base64
+import math
 import wave
 
 MODES = {'map_explainer', 'parallax_story', '3d_explainer', 'editorial_collage', 'roblox_story'}
@@ -55,26 +56,90 @@ def narration(mode, source):
     if not text or len(text) > 3200 or not text.isprintable() and any(
             not c.isprintable() and not c.isspace() for c in text):
         raise ValueError('Invalid script')
-    phrases = []
-    for line in text.splitlines():
-        words = line.split()
-        while words:
-            end = next((i+1 for i,w in enumerate(words[:7]) if w.endswith(('.', '?', '!', ','))), min(7,len(words)))
-            phrases.append(' '.join(words[:end]))
-            words = words[end:]
-    if not 1 <= len(phrases) <= 120 or any(len(s)>100 for s in phrases):
-        raise ValueError('Script too long')
-    cues = []
-    with wave.open('voice.wav','wb') as out:
-        out.setparams((1,2,24000,0,'NONE','not compressed'))
-        for phrase in phrases:
-            Path('phrase.txt').write_text(phrase)
-            pcm = subprocess.check_output(['ffmpeg','-nostdin','-v','error','-f','lavfi',
-                '-i','flite=textfile=phrase.txt:voice=slt','-ar','24000','-ac','1','-f','s16le','-'],timeout=12)
-            if not pcm:
-                raise ValueError('Empty speech')
-            cues.append({'start':out.tell()/24000, 'text':phrase})
-            out.writeframes(pcm)
-    Path('voice.wav').replace(source)
-    cues[0]['direction'] = mode.replace('_',' ').title() + (' · Your script' if brief['script'].strip() else ' · Riv GO script')
+    voice = brief.get("voice", "bram")
+    if voice not in VOICES:
+        raise ValueError("Unknown narrator")
+    try:
+        data = speak(text, voice)
+        pcm = base64.b64decode(data["audio"], validate=True)
+        duration = len(pcm) / (2 * RATE)
+        if len(pcm) % 2 or not 0.3 <= duration <= 300 or not any(pcm):
+            raise ValueError("Invalid PCM")
+        cues, words = align(data["words"], duration)
+    except PrivacyBlocked:
+        raise
+    except Exception:
+        raise VoiceUnavailable("HeyGen Free could not produce timed audio") from None
+    with wave.open("voice.wav", "wb") as out:
+        out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+        out.writeframes(pcm)
+    Path("timings.json").write_text(json.dumps(words, ensure_ascii=False))
+    Path("voice.wav").replace(source)
+    cues[0]["direction"] = f"{mode.replace('_', ' ').title()} · HeyGen Free · {voice.title()}"
     return cues
+
+
+MODEL = "heygen/heygen-voice-1-turbo:free"
+RATE = 44100
+VOICES = ("bram", "nadine", "tabitha", "gareth", "noelle", "meredith", "sabrina", "lucian", "weston", "vincent")
+
+
+class VoiceUnavailable(RuntimeError):
+    pass
+
+
+class PrivacyBlocked(VoiceUnavailable):
+    pass
+
+
+def speak(text, voice):
+    import httpx
+    from dotenv import dotenv_values
+    config = dotenv_values(Path.home() / "relativ server/.env")
+    key = config.get("OPENROUTER_TTS_API_KEY") or config["OPENROUTER_API_KEY"]
+    response = httpx.post(
+        "https://openrouter.ai/api/v1/audio/speech",
+        headers={"Authorization": "Bearer " + key},
+        json={"model": MODEL, "voice": voice, "input": text,
+              "response_format": "pcm", "timestamp_granularities": ["word"],
+              "provider": {"allow_fallbacks": False}},
+        timeout=100,
+    )
+    if not response.is_success:
+        if "ZDR violation" in response.text:
+            raise PrivacyBlocked("OpenRouter privacy policy blocks HeyGen Free")
+        raise VoiceUnavailable("HeyGen Free unavailable")
+    return response.json()
+
+
+def align(raw, duration):
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("No word boundaries")
+    words, cues, group = [], [], []
+    for item in raw:
+        text = (item.get("word") or item.get("text") or "").strip()
+        start, end = float(item["start"]), float(item["end"])
+        if not text:
+            continue
+        if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end <= duration + .12):
+            raise ValueError("Bad word timing")
+        start = max(start, words[-1]["t1"] if words else 0)
+        end = min(end, duration)
+        if start >= end:
+            raise ValueError("Overlapping word boundaries")
+        word = {"id": f"w_{len(words)}", "w": text, "t0": start, "t1": end}
+        words.append(word)
+        group.append(word)
+        if len(group) >= 6 or text.endswith((".", "?", "!", ",")) or end - group[0]["t0"] >= 2.6:
+            cues.append(caption(group))
+            group = []
+    if group:
+        cues.append(caption(group))
+    if not cues:
+        raise ValueError("No speech")
+    return cues, words
+
+
+def caption(group):
+    return {"start": group[0]["t0"], "end": group[-1]["t1"],
+            "text": " ".join(w["w"] for w in group)}
