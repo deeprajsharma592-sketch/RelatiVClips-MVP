@@ -1,0 +1,252 @@
+"use client";
+import { useEffect, useState, useRef } from "react";
+import type { Band, Choice, Cue, Style } from "./plan";
+import { exportDeadline } from "./window";
+import s from "./play.module.css";
+type Spec = {
+  style: Style;
+  format: string;
+  band: Band;
+  calm: boolean;
+  lines: Cue[];
+  plan: Choice[] | null;
+};
+type Job = {
+  id: string;
+  phase: string;
+  detail: string;
+  download: string | null;
+  submitted: boolean;
+  transcript: Cue[] | null;
+};
+const endpoint = "/api/edit/playground/export";
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+async function request(path = "", body?: Blob | object) {
+  const res = await fetch(
+    endpoint + path,
+    body
+      ? {
+          method: "POST",
+          headers: {
+            "Content-Type":
+              body instanceof Blob
+                ? "application/octet-stream"
+                : "application/json",
+          },
+          body: body instanceof Blob ? body : JSON.stringify(body),
+        }
+      : { cache: "no-store" },
+  );
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || "Export unavailable.");
+  return data;
+}
+export default function Export({
+  file,
+  spec,
+  duration,
+  director,
+  disabled,
+  sample,
+  onTranscript,
+}: {
+  file: File | null;
+  spec: Spec;
+  duration: number;
+  director: string;
+  disabled: boolean;
+  sample: boolean;
+  onTranscript: (s: string) => void;
+}) {
+  const [closed, setClosed] = useState(false);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [auto, setAuto] = useState(true);
+  const [upload, setUpload] = useState("");
+  const [error, setError] = useState("");
+  const [offline, setOffline] = useState(false);
+  const active = jobs.find((j) => !["failed", "done"].includes(j.phase));
+  const pending = useRef<{ file: File; id: string } | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    const remaining = exportDeadline - Date.now();
+    const expiry = setTimeout(() => setClosed(true), Math.max(0, remaining));
+    if (remaining <= 0) return () => clearTimeout(expiry);
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const data = await request();
+        if (stopped) return;
+        setJobs(data.jobs);
+        setOffline(false);
+        if (data.jobs.some((j: Job) => !["done", "failed"].includes(j.phase)))
+          timer = setTimeout(refresh, 5000);
+      } catch {
+        if (!stopped) {
+          setOffline(true);
+          timer = setTimeout(refresh, 15000);
+        }
+      }
+    }
+    if (!upload) void refresh();
+    return () => {
+      clearTimeout(expiry);
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [upload]);
+  async function start() {
+    if (!file) return;
+    setUpload("Waiting for relativserver…");
+    setError("");
+    try {
+      let job: Job =
+        active ??
+        (await request("", { bytes: file.size, spec: { ...spec, auto } }));
+      pending.current = { file, id: job.id };
+      for (let n = 0; job.phase === "waiting" && n < 60; n++) {
+        await pause(3000);
+        const data = await request();
+        job = data.jobs.find((j: Job) => j.id === job.id) ?? job;
+      }
+      if (job.phase !== "uploading")
+        throw Error("Worker busy. Retry when ready.");
+      const size = 3 * 1024 * 1024;
+      const total = Math.ceil(file.size / size);
+      for (let i = 0; i < total; i += 2) {
+        setUpload("Uploading " + Math.floor((i / total) * 100) + "%");
+        await Promise.all(
+          [i, i + 1]
+            .filter((k) => k < total)
+            .map(async (k) => {
+              const part = file.slice(k * size, (k + 1) * size);
+              for (let retry = 0; ; retry++) {
+                try {
+                  await request("?id=" + job.id + "&part=" + k, part);
+                  return;
+                } catch (e) {
+                  if (retry >= 2) throw e;
+                  await pause(1500);
+                }
+              }
+            }),
+        );
+      }
+      await request("", { submit: job.id });
+      pending.current = null;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed.");
+    } finally {
+      setUpload("");
+    }
+  }
+  const [resume, setResume] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() =>
+      setResume(
+        !!active &&
+          !active.submitted &&
+          pending.current?.id === active.id &&
+          pending.current?.file === file,
+      ),
+    );
+    return () => cancelAnimationFrame(id);
+  }, [active, file]);
+  if (closed) return null;
+  const invalid =
+    !file ||
+    duration > 300 ||
+    duration < 0.3 ||
+    file.size > 268435456 ||
+    (!auto && (!spec.lines.length || sample));
+  return (
+    <div className={s.memory}>
+      <h2>Export MP4</h2>
+      <p>
+        Until 2:30 am IST, 29 Dec · LOQ · 1080p at 30 fps · 5 min or 256 MiB
+        max. Free clips go first.
+      </p>
+      <select
+        aria-label="Export timing"
+        value={auto ? "auto" : "script"}
+        onChange={(e) => setAuto(e.target.value === "auto")}
+        disabled={!!upload || !!active}
+      >
+        <option value="auto">Auto · GPU speech and local direction</option>
+        <option value="script">Script · {director}</option>
+      </select>
+      <p>
+        {auto
+          ? "Whisper replaces the sample and times captions to your speech."
+          : "Uses the current script and selected director. Replace the sample text first."}{" "}
+        Uses the current caption and motion settings.
+      </p>
+      <button
+        className={s.save}
+        disabled={
+          !!upload || offline || disabled || invalid || (!!active && !resume)
+        }
+        onClick={start}
+      >
+        {upload ||
+          (active
+            ? resume
+              ? "Retry upload"
+              : "Job in progress"
+            : "Upload and render")}
+      </button>
+      <p>
+        Uploads private media only when you click. Keep this tab open during
+        upload. Downloads expire after one hour or when the session ends.
+      </p>
+      {file && (duration > 300 || file.size > 268435456 || duration < 0.3) && (
+        <p role="alert">
+          Choose a recording between 0.3 seconds and 5 minutes, up to 256 MiB.
+        </p>
+      )}
+      {active &&
+        !active.submitted &&
+        !upload &&
+        !resume &&
+        active.phase === "uploading" && (
+          <p>Interrupted uploads expire after 30 minutes.</p>
+        )}
+      {offline && <p role="alert">Temporary export session unavailable.</p>}
+      {error && <p role="alert">{error}</p>}
+      {jobs.map((j) => (
+        <div key={j.id} aria-live="polite">
+          <p>
+            {j.detail} · {j.id.slice(0, 6)}
+          </p>
+          {j.download && (
+            <div className={s.buttons}>
+              <a
+                className={s.save}
+                style={{ padding: "8px 12px", borderRadius: 6 }}
+                href={j.download}
+                referrerPolicy="no-referrer"
+              >
+                Download MP4
+              </a>
+              {j.transcript && j.transcript.length <= 24 && (
+                <button
+                  onClick={() => {
+                    onTranscript(
+                      j
+                        .transcript!.map(
+                          (l, i) => "[" + (i ? l.start : 0) + "] " + l.text,
+                        )
+                        .join("\n"),
+                    );
+                    setAuto(false);
+                  }}
+                >
+                  Use transcript
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

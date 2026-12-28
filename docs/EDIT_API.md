@@ -321,7 +321,7 @@ editorial collage and block story sketches. Use the sample or a local recording.
 Enter up to 24 lines of at most 100 characters each, evenly spaced or prefixed
 with increasing starts in seconds beginning at [0]. Check the footage and caption
 alignment manually. The browser sketches are illustrative compositing previews.
-No speech recognition, synthetic voice, external assets or export job runs here.
+Local previews use no speech recognition, synthetic voice or external assets.
 
 Save caption position and motion per account and style on this browser. Reset
 removes that local entry. No production taste rules, graphs, jobs or credit
@@ -334,3 +334,34 @@ chooses an allowlisted model and validates motion, focus and line count. A faile
 request leaves the existing preview available. Verify gateway access before
 using confidential scripts. Run npx vitest run src/lib/playground.test.ts from
 frontend-next for offline checks. Roll back by reverting the playground commit.
+
+### Temporary LOQ export test
+
+The two verified testers can choose Upload and render until 2026-12-28 21:00 UTC
+(02:30 IST on 29 December). Private files must include audio, run 0.3–300 seconds
+and fit 256 MiB. Use MP4 with speech for TH1–3 or recorded narration for Faceless.
+Auto uses local Whisper, grouping timed words into captions and applying local
+direction. Script exports use the current text, timings and selected plan. During
+a two-model comparison the last selected director is named in the Script option.
+Verify captions before sharing. No retake removal, TTS, stock sourcing or learned
+production memory is applied. Local style settings apply to the export.
+
+The authenticated export route creates an owner-scoped playground_exports row,
+forwards 3 MiB chunks to worker-signed R2 destinations and marks the row submitted.
+Leave the tab open until submission. Reload to see recent jobs. Interrupted uploads
+expire after 30 minutes. The worker deletes input parts after processing, issues a
+one-hour download and purges expired objects and rows when idle. Only test media
+and temporary queue data are in scope for cleanup.
+
+LOQ uses ~/relativ-play-v1, the existing Python environment, cached CUDA Whisper,
+Node 22 with @napi-rs/canvas 0.1.80 and the standalone clip_storage.py helper.
+Compile draw.ts and plan.ts together as CommonJS targeting ES2022 into the worker
+directory. start.sh worker.py install applies queue.sql before the session.
+The deadline file contains the absolute Unix expiry matching window.ts. Only
+link the user service at runtime. Check systemctl --user status relativ-playground
+and relativ-free-worker separately. No tunnel, public port or API restart is needed.
+The worker checks free jobs between render stages and while composing, relinquishes
+its own render process group when busy, and retries from the original upload.
+At expiry it revokes queue access, purges remaining objects, drops the dedicated
+test table and exits. If interrupted, restart only the temporary worker with the
+original expired deadline to finish cleanup. Do not extend the session implicitly.

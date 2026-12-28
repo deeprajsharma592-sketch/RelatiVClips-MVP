@@ -1,0 +1,15 @@
+[Unit]
+Description=RelatiV private playground export
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/relativ-play-v1
+ExecStart=/bin/bash start.sh worker.py
+Restart=on-failure
+RestartSec=15
+Nice=18
+CPUQuota=300%
+MemoryMax=4G
+UMask=0077
+NoNewPrivileges=true
+TimeoutStopSec=20

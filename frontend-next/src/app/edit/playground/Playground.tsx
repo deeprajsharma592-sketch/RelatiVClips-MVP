@@ -21,6 +21,7 @@ import {
   type Choice,
   type Band,
 } from "./plan";
+import Export from "./Export";
 import { draw } from "./draw";
 import s from "./play.module.css";
 
@@ -293,7 +294,7 @@ export default function Playground({ owner }: { owner: string }) {
                 Remove file
               </button>
             ) : (
-              <p>12-second sample · Media stays on this device.</p>
+              <p>12-second sample · Choose a recording to export.</p>
             )}
             <label>
               Script or transcript
@@ -322,10 +323,28 @@ export default function Playground({ owner }: { owner: string }) {
               </select>
             </label>
           </fieldset>
+          <Export
+            file={file}
+            spec={{
+              style,
+              format,
+              ...prefs,
+              lines,
+              plan: lane === "local" ? null : plan,
+            }}
+            duration={duration}
+            director={name(lane)}
+            disabled={!!busy}
+            sample={script === sample}
+            onTranscript={(text) => {
+              reset();
+              setScript(text);
+            }}
+          />
           <h2>Director</h2>
           <p>
             Each run sends the script and style to Vercel AI Gateway and may
-            incur model fees. No production render.
+            incur model fees. Rendering is separate.
           </p>
           <div className={s.buttons}>
             {(Object.keys(models) as Model[]).map((id) => (

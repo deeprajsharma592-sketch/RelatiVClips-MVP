@@ -469,5 +469,8 @@ Azure Edit uses REMOTION_CONCURRENCY=1. A plain FFmpeg fallback is not a complet
 ## Private Edit playground
 Keep /edit/playground and POST /api/edit/playground limited to the two verified
 accounts in frontend-next/src/lib/playground-access.ts independently of beta
-or admin flags. Media and style preferences stay in the browser. Only explicit
-director runs send script text and style to AI Gateway. See docs/EDIT_API.md.
+or admin flags. Local previews stay in the browser. Only explicit director runs
+send script text and style to AI Gateway. The temporary /api/edit/playground/export
+route stages private media in R2 for a runtime-only LOQ worker until 2026-12-28
+21:00 UTC. Free jobs preempt test renders. Never enable this test worker on boot.
+See docs/EDIT_API.md and deploy/playground/.

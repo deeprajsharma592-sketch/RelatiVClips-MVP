@@ -1,0 +1,149 @@
+import { exportDeadline } from "@/app/edit/playground/window";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { playgroundAccess } from "@/lib/playground-access";
+import { styles, bands, validPlan } from "@/app/edit/playground/plan";
+
+export const maxDuration = 60;
+const partSize = 3 * 1024 * 1024;
+const fail = (status: number, error: string) =>
+  Response.json({ error }, { status });
+const fields = "id,phase,detail,submitted,download,updated_at,transcript";
+async function access() {
+  const client = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await client.auth.getUser();
+  return user && playgroundAccess(user) ? { client, owner: user.id } : null;
+}
+export async function GET() {
+  if (Date.now() >= exportDeadline) return fail(410, "Export test ended.");
+  const a = await access();
+  if (!a) return fail(403, "Sign in with a playground account.");
+  const { data, error } = await a.client
+    .from("playground_exports")
+    .select(fields)
+    .eq("owner_id", a.owner)
+    .order("created_at", { ascending: false })
+    .limit(4);
+  if (error) return fail(503, "Export queue unavailable.");
+  return Response.json(
+    { jobs: data },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}
+export async function POST(req: Request) {
+  if (req.headers.get("origin") !== new URL(req.url).origin)
+    return fail(403, "Same-site requests only.");
+  if (Date.now() >= exportDeadline) return fail(410, "Export test ended.");
+  const a = await access();
+  if (!a) return fail(403, "Sign in with a playground account.");
+  const type = req.headers.get("content-type");
+  if (type === "application/octet-stream") {
+    const params = new URL(req.url).searchParams;
+    const id = params.get("id"),
+      i = Number(params.get("part"));
+    if (!id || !Number.isInteger(i) || i < 0) return fail(400, "Invalid part.");
+    const { data } = await a.client
+      .from("playground_exports")
+      .select("uploads,bytes")
+      .eq("owner_id", a.owner)
+      .eq("id", id)
+      .eq("phase", "uploading")
+      .eq("submitted", false)
+      .maybeSingle();
+    const target = data?.uploads?.[i];
+    if (!target) return fail(409, "Upload is not ready.");
+    const url = new URL(target);
+    if (
+      url.protocol !== "https:" ||
+      !url.hostname.endsWith(".r2.cloudflarestorage.com") ||
+      !url.pathname.endsWith("/playground-v1/" + id + "/" + i)
+    )
+      return fail(400, "Invalid upload destination.");
+    const body = await req.arrayBuffer();
+    if (body.byteLength !== Math.min(partSize, data.bytes - i * partSize))
+      return fail(400, "Incorrect part size.");
+    const response = await fetch(url, {
+      method: "PUT",
+      body,
+      redirect: "error",
+      signal: AbortSignal.timeout(50000),
+    });
+    return response.ok
+      ? Response.json({ ok: true })
+      : fail(502, "Storage unavailable.");
+  }
+  if (type !== "application/json") return fail(415, "Expected JSON.");
+  const body = await req.json().catch(() => null);
+  if (typeof body?.submit === "string") {
+    const { data, error } = await a.client
+      .from("playground_exports")
+      .update({ submitted: true })
+      .eq("owner_id", a.owner)
+      .eq("id", body.submit)
+      .eq("phase", "uploading")
+      .select(fields)
+      .single();
+    return error ? fail(409, "Could not start render.") : Response.json(data);
+  }
+  const { spec, bytes } = body ?? {};
+  if (
+    !Number.isSafeInteger(bytes) ||
+    bytes < 1 ||
+    bytes > 268435456 ||
+    !spec ||
+    typeof spec.style !== "string" ||
+    !Object.hasOwn(styles, spec.style) ||
+    !bands.includes(spec.band) ||
+    typeof spec.calm !== "boolean" ||
+    !["9:16", "16:9", "1:1"].includes(spec.format) ||
+    typeof spec.auto !== "boolean"
+  )
+    return fail(400, "Invalid export settings.");
+  const { style, band, calm, format, auto } = spec;
+  const lines = auto ? [] : spec.lines;
+  if (
+    !auto &&
+    (!Array.isArray(lines) ||
+      !lines.length ||
+      lines.length > 24 ||
+      lines.some(
+        (l) =>
+          !l ||
+          typeof l.text !== "string" ||
+          !l.text.trim() ||
+          l.text.length > 100 ||
+          !Number.isFinite(l.start),
+      ) ||
+      (spec.plan != null &&
+        !validPlan(
+          spec.plan,
+          lines.map((l) => l.text),
+        )))
+  )
+    return fail(400, "Review your caption timings and director plan.");
+  const { data, error } = await a.client
+    .from("playground_exports")
+    .insert({
+      bytes,
+      spec: {
+        style,
+        band,
+        calm,
+        format,
+        auto,
+        lines,
+        plan: auto ? null : (spec.plan ?? null),
+      },
+    })
+    .select(fields)
+    .single();
+  if (error)
+    return fail(
+      409,
+      error.code === "23505"
+        ? "An export is already active."
+        : "Could not queue export.",
+    );
+  return Response.json(data, { status: 201 });
+}
