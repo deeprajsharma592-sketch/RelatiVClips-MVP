@@ -134,6 +134,7 @@ it.each(["deepseek", "glm"] as const)(
           choices: [{ message: { content: JSON.stringify({ beats }) } }],
         }),
       );
+    vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
     vi.stubGlobal("fetch", gateway);
     const res = await POST(request(model));
     const body = gateway.mock.calls[0][1].body;

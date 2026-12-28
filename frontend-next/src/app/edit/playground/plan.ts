@@ -28,7 +28,7 @@ export const styles = {
 };
 export type Style = keyof typeof styles;
 export const models = {
-  deepseek: "deepseek/deepseek-v4.1-flash-1214",
+  deepseek: "deepseek-v4.1-flash-1214",
   glm: "zai/glm-5.4",
 };
 export type Model = keyof typeof models;

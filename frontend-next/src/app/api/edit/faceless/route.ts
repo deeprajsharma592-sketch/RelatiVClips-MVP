@@ -1,4 +1,4 @@
-import { getVercelOidcTokenSync } from "@vercel/oidc";
+import { requestEdit } from "../provider";
 import { models } from "@/app/edit/playground/plan";
 import {
   parseDirection,
@@ -84,36 +84,25 @@ export async function POST(req: Request) {
       projectType,
       "Faceless",
     );
-    const response = await fetch(
-      "https://ai-gateway.vercel.sh/v1/chat/completions",
+    const response = await requestEdit(
+      models.deepseek,
       {
-        method: "POST",
-        headers: {
-          Authorization:
-            "Bearer " +
-            (process.env.AI_GATEWAY_API_KEY || getVercelOidcTokenSync()),
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(50000)]),
-        cache: "no-store",
-        body: JSON.stringify({
-          model: models.deepseek,
-          max_tokens: 4500,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: instructions },
-            {
-              role: "user",
-              content: JSON.stringify({
-                script: script.trim(),
-                topic: topic.trim(),
-                projectType,
-                feedback,
-              }),
-            },
-          ],
-        }),
+        max_tokens: 4500,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: instructions },
+          {
+            role: "user",
+            content: JSON.stringify({
+              script: script.trim(),
+              topic: topic.trim(),
+              projectType,
+              feedback,
+            }),
+          },
+        ],
       },
+      AbortSignal.any([req.signal, AbortSignal.timeout(50000)]),
     );
     if (!response.ok)
       return fail(

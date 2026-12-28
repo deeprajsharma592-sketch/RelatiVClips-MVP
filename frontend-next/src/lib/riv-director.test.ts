@@ -28,6 +28,7 @@ it("denies unverified users before calling a model", async () => {
   expect((await POST(req())).status).toBe(403);
 });
 it.each([1.5, 4])("checks proposed zoom %s", async (zoom) => {
+  vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
   vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
   getUser.mockResolvedValue({
     data: {
@@ -82,6 +83,7 @@ it("sends only explicit image attachments with Pro and validates a storyboard", 
       },
     },
   });
+  vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
   vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
   const beats = [
     { at: 0, title: "Opening", effect: "kinetic" },
@@ -119,7 +121,8 @@ it.each([true, false])(
         },
       },
     });
-    vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
+    vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
+  vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
     const review = {
       scene: 1,
       time: 0,

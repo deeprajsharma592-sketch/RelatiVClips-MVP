@@ -68,6 +68,7 @@ function mockTester(
 }
 
 function mockGateway(content: unknown, ok = true, status = 200) {
+  vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
   vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
   const send = vi.fn(async () =>
     ok
@@ -227,8 +228,11 @@ describe("/api/edit/director model routing, vision payload, and prompt vocabular
     expect(res.status).toBe(200);
     expect(send).toHaveBeenCalledTimes(1);
 
-    const [, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
     const body = JSON.parse(String(init.body));
+    expect(url).toBe("https://models.jarvislabs.net/v1/chat/completions");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer jarvis-test");
+    expect(body.reasoning_effort).toBe("none");
     expect(body.model).toBe(models.deepseek);
     expect(body.response_format).toEqual({ type: "json_object" });
 

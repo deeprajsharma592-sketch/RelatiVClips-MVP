@@ -51,6 +51,7 @@ function tester(id: string) {
       },
     },
   });
+  vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
   vi.stubEnv("AI_GATEWAY_API_KEY", "fixture");
   const gateway = vi.fn(
     async (...args: [string, RequestInit]) =>

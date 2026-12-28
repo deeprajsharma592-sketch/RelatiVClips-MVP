@@ -353,7 +353,7 @@ export default function Playground({ owner }: { owner: string }) {
           />
           <h2>Director</h2>
           <p>
-            Each run sends the script and style to Vercel AI Gateway and may
+            Each run sends the script and style to JarvisLabs (DeepSeek) or Vercel AI Gateway (GLM) and may
             incur model fees. Rendering is separate.
           </p>
           <div className={s.buttons}>

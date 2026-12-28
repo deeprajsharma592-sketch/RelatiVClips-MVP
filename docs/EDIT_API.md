@@ -328,7 +328,7 @@ removes that local entry. No production taste rules, graphs, jobs or credit
 balances are touched. Memory off uses default settings. Memory on uses current
 draft settings or saved preferences. Compare both models with identical settings.
 
-Each Run button submits one bounded script to Vercel AI Gateway using Vercel
+Each Run button submits one bounded script to JarvisLabs for DeepSeek or Vercel AI Gateway for GLM using Vercel
 OIDC or a server-only AI_GATEWAY_API_KEY. Provider charges may apply. The server
 chooses an allowlisted model and validates motion, focus and line count. A failed
 request leaves the existing preview available. Verify gateway access before
@@ -426,7 +426,7 @@ local audio for sustained low energy. Review the cut before applying it.
 Exact instructions such as "Zoom to 1.25x", "Split here", "Mute", "Title: Launch"
 and "Trim first 0.4s" run locally. Other messages send the request, scene values,
 relative playhead, project brief and recent chat context to POST /api/edit/director.
-The authenticated route uses the configured Vercel AI Gateway for Riv GO. Calls
+The authenticated route uses JarvisLabs DeepSeek Flash 1214 for Riv GO with the production-only RIV_JARVISLABS_API_KEY. Calls
 may incur model charges. Optional frame sharing is described below. Suggestions affect one
 scene or propose multiple storyboard beats and require Apply.
 
@@ -500,7 +500,7 @@ from frontend-next. Tests stub the model provider.
 Inspect scene decodes six frames locally. The explicit Send 6 frames checkbox
 attaches JPEG samples to the next chat request only. The server accepts at most
 six inline JPEGs and a fixed GO or Pro model choice. Riv GO uses DeepSeek and
-Riv Pro selects anthropic/claude-opus-5.6. Both use AI Gateway, may incur charges
+Riv Pro selects anthropic/claude-opus-5.6. Pro uses AI Gateway. Both may incur charges
 and require provider access. No audio or complete recording is sent. Review any
 proposed storyboard (2–8 beats within the selection) before applying it.
 
@@ -551,7 +551,7 @@ Keep the session deadline and free clipping priority.
 ### Create Faceless video in Studio
 From /edit choose Create Faceless video. Enter a topic or supply the script.
 Plan shots with Riv GO sends text and enabled owner-scoped review examples for
-one Director and Art Director request through AI Gateway. Planning may incur
+one Director and Art Director request through JarvisLabs. Planning may incur
 model charges. POST /api/edit/faceless accepts script, topic, projectType and
 learn. Use 4–360 words and at most 3,200 characters for supplied scripts, or
 up to 500 characters for a topic. Inspect the story, look and shot list.
