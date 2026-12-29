@@ -4,9 +4,13 @@ import asyncio
 from dataclasses import asdict
 import json
 import logging
+import math
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 from time import monotonic
@@ -28,6 +32,14 @@ STAGES = ("Starting processing", "Analyzing source", "Finding moments", "Prepari
           "Extracting clips", "Transcribing audio", "Selecting stories", "Framing clips",
           "Rendering clips", "Saving clips")
 FAILED = "Processing failed. Please retry later."
+_FACELESS_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_FACELESS_STAGE_LABELS = {
+    1: "Planning 2D story",
+    3: "Generating 2D keyframes",
+    5: "Synthesizing narration",
+    7: "Rendering 2D video",
+    9: "Saving video",
+}
 
 
 def child_retry(returncode):
@@ -67,6 +79,8 @@ def failure(exc):
         ("All clip render tasks timed out", "Clip rendering timed out. Try fewer clips."),
         ("We couldn't transcribe", "Transcription unavailable. Please retry later."),
         ("Transcription failed", "Transcription unavailable. Please retry later."),
+        ("FACELESS_RENDER_FAILED", "Faceless 2D video rendering failed. Your credits were refunded. Please retry."),
+        ("Narration synthesis failed", "Narration synthesis failed. Your credits were refunded. Please retry."),
         ("R2", "Media storage unavailable. Please retry later."),
     ):
         if message.startswith(prefix):
@@ -74,7 +88,333 @@ def failure(exc):
     return dict(error=FAILED)
 
 
+def _faceless_frame_map(plan: dict, frames: list) -> dict[str, Path]:
+    """Reject incomplete image jobs before TTS and let dispatch refund the reservation."""
+    frame_map: dict[str, Path] = {}
+    for item in frames or ():
+        if isinstance(item, dict):
+            fid = str(item.get("frame_id") or item.get("id") or "").strip()
+            is_fallback = bool(item.get("fallback"))
+            raw_path = item.get("path")
+        else:
+            fid = str(getattr(item, "frame_id", "") or "").strip()
+            is_fallback = bool(getattr(item, "fallback", False))
+            raw_path = getattr(item, "path", None)
+        if fid and not is_fallback and raw_path:
+            candidate = Path(str(raw_path))
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                frame_map[fid] = candidate
+
+    expected = {frame["id"] for frame in plan.get("keyframes") or []}
+    beats = plan.get("beats") or []
+    if not expected or not expected.issubset(frame_map) or not beats or any(
+        beat.get("frame_id") not in frame_map for beat in beats
+    ):
+        raise RuntimeError("FACELESS_RENDER_FAILED: incomplete image set")
+    return frame_map
+
+
+def _faceless_graphic_card(plan: dict, text: str, index: int, work_dir: Path) -> Path:
+    """Typeset a real slide for each beat of an explicit image-free story."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    words = text.split()
+    if not words:
+        raise RuntimeError("FACELESS_RENDER_FAILED: empty graphic card")
+    palette = (plan.get("visual_bible") or {}).get("palette") or {}
+    accent = str(palette.get("highlight") or "")
+    if not _FACELESS_HEX_COLOR_RE.fullmatch(accent):
+        accent = "#F4B942"
+    canvas = Image.new("RGB", (1080, 1920), "#111318")
+    draw = ImageDraw.Draw(canvas)
+    fonts = Path(__file__).parent / "assets" / "fonts"
+    face = "NotoSansDevanagari-Bold.ttf" if any("\u0900" <= c <= "\u097f" for c in text) else "Inter-Bold.ttf"
+    for size in range(94, 33, -6):
+        font = ImageFont.truetype(str(fonts / face), size)
+        lines = [words[0]]
+        for word in words[1:]:
+            line = lines[-1] + " " + word
+            if font.getlength(line) <= 880:
+                lines[-1] = line
+            else:
+                lines.append(word)
+        body = "\n".join(lines)
+        left, top, right, bottom = draw.multiline_textbbox((0, 0), body, font=font, spacing=18)
+        if right - left <= 884 and bottom - top <= 1080:
+            break
+    else:
+        raise RuntimeError("FACELESS_RENDER_FAILED: graphic card text does not fit")
+    y = (1800 - (bottom - top)) // 2
+    draw.rectangle((96, y - 64, 240, y - 48), fill=accent)
+    draw.multiline_text((96, y - top), body, font=font, fill="#FAF8F3", spacing=18)
+    path = work_dir / f"card-{index}.png"
+    canvas.save(path)
+    return path
+
+
+def _faceless_audio_duration(path: Path) -> float:
+    """Word boundaries can end early or be missing. Measure the delivered track."""
+    from .utils.config import FFPROBE_PATH
+    import wave
+
+    try:
+        if path.suffix.lower() == ".wav":
+            with wave.open(str(path), "rb") as audio:
+                duration = audio.getnframes() / audio.getframerate()
+        else:
+            probe = subprocess.run(
+                [FFPROBE_PATH, "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=nw=1:nk=1", str(path)],
+                capture_output=True, text=True, check=True, timeout=20,
+            )
+            duration = float(probe.stdout)
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("Invalid duration")
+        return duration
+    except (OSError, EOFError, wave.Error, ValueError, subprocess.SubprocessError) as exc:
+        raise RuntimeError("Narration synthesis failed: cannot measure audio duration") from exc
+
+
+def _render_faceless_2d_video(
+    plan: dict,
+    frames: list,
+    audio_path: Path,
+    duration_s: float,
+    work_dir: Path,
+) -> tuple[Path, Path]:
+    """Render a pure-2D 1080x1920 H.264/AAC Faceless story MP4 + JPEG thumbnail via FFmpeg."""
+    from .utils.config import FFMPEG_PATH
+
+    ffmpeg_bin = FFMPEG_PATH or "ffmpeg"
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    audio_file = Path(audio_path)
+    if not audio_file.is_file() or audio_file.stat().st_size == 0:
+        raise RuntimeError("FACELESS_RENDER_FAILED: narration audio file is missing or empty")
+
+    total_duration = max(1.0, float(duration_s or 1.0))
+
+    frame_map = _faceless_frame_map(plan, frames) if frames else {}
+
+    def _run_ffmpeg(cmd: list[str], stage: str) -> None:
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+        except Exception as exc:
+            raise RuntimeError(f"FACELESS_RENDER_FAILED: {stage} failed to start: {exc}") from exc
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+            raise RuntimeError(f"FACELESS_RENDER_FAILED: {stage} failed: {err[-300:]}")
+
+    beats = list(plan.get("beats") or [])
+    if not beats:
+        beats = [{"id": "b1", "frame_id": "", "text": plan.get("script") or ""}]
+
+    weights = [max(1, len(str(beat.get("text") or "").split())) for beat in beats]
+    total_weight = sum(weights) or len(beats)
+    beat_durations = [max(0.25, total_duration * (w / total_weight)) for w in weights]
+    if len(beat_durations) > 1:
+        prefix = sum(beat_durations[:-1])
+        if total_duration - prefix >= 0.25:
+            beat_durations[-1] = total_duration - prefix
+    # Slight visual tail slack so `-shortest` ends cleanly on the narration track.
+    beat_durations[-1] += 0.15
+
+    segment_inputs: list[tuple[Path, float]] = []
+    for beat, seg_dur in zip(beats, beat_durations):
+        fid = str(beat.get("frame_id") or "").strip()
+        img_path = frame_map.get(fid) if fid else None
+        if img_path is None:
+            img_path = _faceless_graphic_card(
+                plan, str(beat.get("text") or ""), len(segment_inputs), work_dir,
+            )
+        segment_inputs.append((img_path, seg_dur))
+
+    video_path = work_dir / "faceless_story.mp4"
+    thumb_path = work_dir / "thumb.jpg"
+
+    render_cmd: list[str] = [ffmpeg_bin, "-y"]
+    filter_parts: list[str] = []
+    for idx, (img_path, seg_dur) in enumerate(segment_inputs):
+        render_cmd.extend(["-loop", "1", "-t", f"{seg_dur:.3f}", "-i", str(img_path)])
+        out_label = "vout" if len(segment_inputs) == 1 else f"v{idx}"
+        # Match the preview's focal point for punch-ins. Graphic cards already
+        # contain text laid out for the entire portrait frame.
+        crop = (beats[idx].get("crop") or {}) if frame_map else {}
+        scale = max(1.0, min(1.9, float(crop.get("scale", 1))))
+        x = max(0.08, min(0.92, float(crop.get("x", 0.5))))
+        y = max(0.08, min(0.92, float(crop.get("y", 0.5))))
+        filter_parts.append(
+            f"[{idx}:v]scale={round(1080 * scale)}:{round(1920 * scale)}:force_original_aspect_ratio=increase,"
+            f"crop=1080:1920:iw*{x}-540:ih*{y}-960,setsar=1,fps=30,format=yuv420p[{out_label}]"
+        )
+    audio_idx = len(segment_inputs)
+    render_cmd.extend(["-i", str(audio_file)])
+    if len(segment_inputs) > 1:
+        concat_inputs = "".join(f"[v{idx}]" for idx in range(len(segment_inputs)))
+        filter_parts.append(f"{concat_inputs}concat=n={len(segment_inputs)}:v=1:a=0[vout]")
+
+    render_cmd.extend(
+        [
+            "-filter_complex", ";".join(filter_parts),
+            "-map", "[vout]",
+            "-map", f"{audio_idx}:a:0",
+            "-c:v", "libx264",
+            "-preset", "veryfast",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-shortest",
+            "-movflags", "+faststart",
+            str(video_path),
+        ]
+    )
+    _run_ffmpeg(render_cmd, "2D video composition")
+
+    if not video_path.is_file() or video_path.stat().st_size == 0:
+        raise RuntimeError("FACELESS_RENDER_FAILED: rendered MP4 file is missing or empty")
+
+    _run_ffmpeg(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-i", str(video_path),
+            "-vframes", "1",
+            "-q:v", "2",
+            str(thumb_path),
+        ],
+        "thumbnail extraction",
+    )
+    if not thumb_path.is_file() or thumb_path.stat().st_size == 0:
+        raise RuntimeError("FACELESS_RENDER_FAILED: thumbnail JPEG was not produced")
+
+    return video_path, thumb_path
+
+
+async def _run_faceless_story_job(claim, progress) -> dict:
+    """Isolated pure-2D Faceless story worker pipeline (zero Three.js/WebGL)."""
+    from .pipeline.faceless.images import DEFAULT_IMAGE_MODEL, generate_keyframes
+    from .pipeline.faceless.story import generate_story_plan, normalize_style
+    from .services.faceless_voice import resolve_faceless_voice
+
+    options = dict((claim.payload or {}).get("options") or {})
+    job_root = os.environ.get("RELATIV_JOB_DIR")
+    work_dir = (
+        Path(job_root) / "faceless"
+        if job_root
+        else Path(tempfile.mkdtemp(prefix="relativ-faceless-"))
+    )
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    include_images = bool(options.get("include_images", True))
+    image_model = str(options.get("image_model") or DEFAULT_IMAGE_MODEL).strip()
+    if not include_images:
+        image_model = "none"
+    style = normalize_style(options.get("style"))
+
+    progress("Planning 2D story", step=1)
+    plan = await asyncio.to_thread(
+        generate_story_plan,
+        str(options.get("topic") or "").strip(),
+        script=str(options.get("script") or "").strip(),
+        style=style,
+        niche=str(options.get("niche") or "crime_heist").strip(),
+        goal=str(options.get("goal") or "max_views").strip(),
+        ending_type=str(options.get("ending_type") or "cliffhanger_ab").strip(),
+        language=str(options.get("language") or "en").strip() or "en",
+        part_number=int(options.get("part_number") or 1),
+        previous_choice=str(options.get("previous_choice") or "").strip(),
+        image_model=image_model,
+        keyframe_count=int(options.get("keyframe_count") or 6),
+    )
+
+    # A generic demo script is suitable for offline previews only. Never spend
+    # the customer's image budget or settle a topic-only job against it.
+    if plan.get("fallback") and not str(options.get("script") or "").strip():
+        raise RuntimeError("FACELESS_RENDER_FAILED: story provider unavailable")
+
+    progress("Generating 2D keyframes", step=3)
+    frames = []
+    if include_images and image_model.lower() != "none":
+        frames_dir = work_dir / "frames"
+        frames_dir.mkdir(parents=True, exist_ok=True)
+        frames = await asyncio.to_thread(
+            generate_keyframes,
+            plan.get("keyframes") or [],
+            visual_bible=plan.get("visual_bible"),
+            model=image_model,
+            cache_dir=frames_dir,
+            max_workers=3,
+        )
+
+        _faceless_frame_map(plan, frames)
+
+    progress("Synthesizing narration", step=5)
+    audio_dir = work_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        voice_result = await asyncio.to_thread(
+            resolve_faceless_voice,
+            plan["script"],
+            output_dir=audio_dir,
+            language=plan["language"],
+            voice=options.get("voice"),
+            allow_paid_fallback=True,
+        )
+    except Exception as exc:
+        raise RuntimeError(f"Narration synthesis failed: {exc}") from exc
+
+    audio_path = Path(voice_result.audio_path)
+    if not audio_path.is_file() or audio_path.stat().st_size == 0:
+        raise RuntimeError("Narration synthesis failed: audio output file is missing or empty")
+    duration_s = await asyncio.to_thread(_faceless_audio_duration, audio_path)
+
+    progress("Rendering 2D video", step=7)
+    video_path, thumb_path = await asyncio.to_thread(
+        _render_faceless_2d_video,
+        plan,
+        frames,
+        audio_path,
+        duration_s,
+        work_dir,
+    )
+
+    clip_id = str(uuid.uuid4())
+    sibling_thumb = video_path.with_name(f"{clip_id}_thumb.jpg")
+    if thumb_path.is_file() and thumb_path.resolve() != sibling_thumb.resolve():
+        shutil.copyfile(thumb_path, sibling_thumb)
+
+    rounded_duration = round(duration_s, 3)
+    return {
+        "clip_id": clip_id,
+        "file_path": str(video_path),
+        "thumb_path": str(thumb_path),
+        "start": 0.0,
+        "end": rounded_duration,
+        "duration_s": rounded_duration,
+        "viral_title": str(plan["title"])[:200],
+        "caption": plan["script"],
+        "description": plan.get("winning_angle") or "",
+        "hashtags": f"#{plan['style']} #relativ",
+        "file_size_mb": round(video_path.stat().st_size / (1024 * 1024), 3),
+        "edit_document": {
+            "version": 2,
+            "kind": "faceless_story",
+            "style": plan["style"],
+            "title": plan["title"],
+            "keyframe_count": len(plan.get("keyframes") or []),
+            "beat_count": len(plan.get("beats") or []),
+        },
+    }
+
+
 async def _orchestrate(claim, progress, on_clip):
+    if claim.kind == "faceless_story":
+        return [await _run_faceless_story_job(claim, progress)]
     execution_id = str(uuid.uuid4())
     if claim.kind == "edit":
         from .pipeline.take_edit import run_edit
@@ -248,7 +588,10 @@ async def supervise(claim, directory):
                          else {1: "Loading recording", 3: "Transcribing full recording",
                                5: "Editing pauses and retakes", 7: "Rendering finished video",
                                9: "Saving video"}.get(step, "Preparing Edit")
-                         if claim.kind == "edit" else STAGES[step])
+                         if claim.kind == "edit"
+                         else _FACELESS_STAGE_LABELS.get(step, "Preparing Faceless story")
+                         if claim.kind == "faceless_story"
+                         else STAGES[step])
                 owned = await asyncio.wait_for(dispatch.heartbeat(
                     claim, step=step, progress=step * 10, label=label), timeout=30)
                 if not owned:

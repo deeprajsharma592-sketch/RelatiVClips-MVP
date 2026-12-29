@@ -1,5 +1,6 @@
+import { claimEditRequest } from "../quota";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { playgroundAccess } from "@/lib/playground-access";
+import { playgroundAccess, playgroundCohortAccess } from "@/lib/playground-access";
 import { narrate, voices } from "@/lib/riv-speech";
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -59,7 +60,11 @@ export async function POST(req: Request) {
   active.add(user.id);
   recent.set(user.id, now);
   try {
-    return await narrate(trimmed, voice, key, req.signal);
+    const denied = await claimEditRequest(client, user);
+    if (denied) return denied;
+    // This preview endpoint has no credit settlement. Public users keep
+    // access to the free voices even if paid fallback is enabled for testers.
+    return await narrate(trimmed, voice, key, req.signal, playgroundCohortAccess(user));
   } finally {
     active.delete(user.id);
   }

@@ -165,38 +165,38 @@ export default function ClipEditorModal({
   if (!clip) return null;
   return (
     <AnimatePresence>
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[80] bg-[#08090C] text-[#F4F1E8]">
-        <header className="flex h-16 items-center justify-between border-b border-white/[0.09] bg-[#0B0C0F] px-3 sm:px-5">
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[80] bg-[#0E0F12] text-[#F2EFE9]">
+        <header className="flex h-16 items-center justify-between border-b border-[#F2EFE9]/[0.08] bg-[#15171C] px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={onClose} className="grid size-9 shrink-0 place-items-center border border-white/10 text-[#96989E] hover:bg-white/5 hover:text-white"><X className="size-4" /></button>
+            <button type="button" onClick={onClose} aria-label="Close clip editor" className="grid size-9 shrink-0 place-items-center rounded-lg border border-[#F2EFE9]/[0.08] bg-[#1D2028] text-[#F2EFE9]/[0.62] transition hover:border-[#F2EFE9]/[0.16] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"><X className="size-4" /></button>
             <div className="min-w-0">
-              <div className="truncate text-sm font-semibold">Clip {String(index + 1).padStart(2, "0")} · {clip.viral_title || "Untitled cut"}</div>
-              <div className="mt-0.5 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.14em] text-[#66686F]">
-                <span>{isDirty ? "Unsaved edit" : "Changes saved"}</span><span>·</span><span>{editedDuration.toFixed(1)} sec</span>
+              <div className="truncate text-sm font-semibold tabular-nums text-[#F2EFE9]">Clip {String(index + 1).padStart(2, "0")} · {clip.viral_title || "Untitled cut"}</div>
+              <div className="mt-0.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-[#F2EFE9]/50">
+                <span className={isDirty ? "text-[#E8A849]" : ""}>{isDirty ? "Unsaved edit" : "Changes saved"}</span><span>·</span><span>{editedDuration.toFixed(1)} sec</span>
               </div>
             </div>
           </div>
-          <button type="button" onClick={save} disabled={isRendering} className="flex h-10 items-center gap-2 bg-[#E7B84B] px-3.5 text-xs font-bold text-black transition hover:bg-[#F0C96A] disabled:cursor-wait disabled:opacity-70 sm:px-5">
+          <button type="button" onClick={save} disabled={isRendering} className="flex h-10 items-center gap-2 rounded-lg bg-[#4D74FF] px-3.5 text-xs font-semibold tabular-nums text-[#F2EFE9] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] disabled:cursor-wait disabled:opacity-70 sm:px-5 motion-reduce:transition-none">
             {isRendering ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
             <span className="hidden sm:inline">{isRendering ? `Rendering ${Math.round(renderProgress)}%` : "Save & Render HD"}</span>
           </button>
         </header>
 
-        {error && <div className="absolute top-16 inset-x-0 z-50 flex items-center justify-between border-b border-[#F26D6D]/30 bg-[#2A1014] px-5 py-2 text-xs text-[#FFB7BE]"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
+        {error && <div className="absolute top-16 inset-x-0 z-50 flex items-center justify-between border-b border-rose-500/30 bg-rose-950/90 px-5 py-2 text-xs text-rose-200 backdrop-blur-sm"><span>{error}</span><button type="button" onClick={() => setError(null)} className="rounded px-2 py-0.5 font-medium text-rose-100 hover:bg-rose-900/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]">Dismiss</button></div>}
 
         <div className="grid h-[calc(100vh-64px)] grid-cols-1 overflow-y-auto lg:grid-cols-[272px_minmax(420px,1fr)_330px] lg:grid-rows-[minmax(0,1fr)_152px] lg:overflow-hidden">
-          <aside className="order-3 border-r border-white/[0.08] bg-[#101116] lg:order-none lg:min-h-0 lg:overflow-y-auto">
-            <div className="grid grid-cols-2 border-b border-white/[0.08]">
-              <button onClick={() => setTool("captions")} className={`flex h-12 items-center justify-center gap-2 text-xs ${tool === "captions" ? "border-b border-[#4FD1C5] text-white" : "text-[#777980]"}`}><Captions className="size-3.5" /> Captions</button>
-              <button onClick={() => setTool("crop")} className={`flex h-12 items-center justify-center gap-2 text-xs ${tool === "crop" ? "border-b border-[#4FD1C5] text-white" : "text-[#777980]"}`}><Crop className="size-3.5" /> Frame</button>
+          <aside className="order-3 border-r border-[#F2EFE9]/[0.08] bg-[#15171C] lg:order-none lg:min-h-0 lg:overflow-y-auto">
+            <div className="grid grid-cols-2 border-b border-[#F2EFE9]/[0.08]">
+              <button type="button" onClick={() => setTool("captions")} className={`flex h-12 items-center justify-center gap-2 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#4D74FF] ${tool === "captions" ? "border-b-2 border-[#4D74FF] bg-[#1D2028]/50 font-medium text-[#F2EFE9]" : "text-[#F2EFE9]/[0.62] hover:bg-[#1D2028]/30 hover:text-[#F2EFE9]"}`}><Captions className="size-3.5" /> Captions</button>
+              <button type="button" onClick={() => setTool("crop")} className={`flex h-12 items-center justify-center gap-2 text-xs transition focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#4D74FF] ${tool === "crop" ? "border-b-2 border-[#4D74FF] bg-[#1D2028]/50 font-medium text-[#F2EFE9]" : "text-[#F2EFE9]/[0.62] hover:bg-[#1D2028]/30 hover:text-[#F2EFE9]"}`}><Crop className="size-3.5" /> Frame</button>
             </div>
             <div className="p-4">
               {tool === "captions" ? <CaptionStyleControls value={style} onChange={(next) => { setStyle(next); setDirty(true); }} /> : <LayoutSelector value={layout} onChange={(next) => { setLayout(next); setDirty(true); }} />}
             </div>
           </aside>
 
-          <main className="order-1 relative flex min-h-[620px] items-center justify-center bg-[#0A0B0E] px-4 py-6 lg:order-none lg:min-h-0">
-            <div aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-white/[0.025]" />
+          <main className="order-1 relative flex min-h-[620px] items-center justify-center bg-[#0E0F12] px-4 py-6 lg:order-none lg:min-h-0">
+            <div aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-[#F2EFE9]/[0.04]" />
             <VideoPlayerCanvas
               ref={playerRef}
               videoUrl={src}
@@ -215,7 +215,7 @@ export default function ClipEditorModal({
             />
           </main>
 
-          <aside className="order-4 min-h-[460px] border-l border-white/[0.08] bg-[#101116] lg:order-none lg:min-h-0">
+          <aside className="order-4 min-h-[460px] border-l border-[#F2EFE9]/[0.08] bg-[#15171C] lg:order-none lg:min-h-0">
             <TranscriptEditor words={words} currentTime={currentTime} onSeek={seek} onChange={(next) => { setWords(next); setDirty(true); }} />
           </aside>
 
@@ -229,7 +229,7 @@ export default function ClipEditorModal({
           </div>
         </div>
 
-        {isRendering && <div className="pointer-events-none absolute inset-x-0 top-[63px] z-50 h-0.5 bg-white/5"><motion.div className="h-full bg-[#4FD1C5]" animate={{ width: `${renderProgress}%` }} /></div>}
+        {isRendering && <div className="pointer-events-none absolute inset-x-0 top-[63px] z-50 h-0.5 bg-[#F2EFE9]/[0.08]"><motion.div className="h-full bg-[#4D74FF]" animate={{ width: `${renderProgress}%` }} /></div>}
       </motion.div>
     </AnimatePresence>
   );

@@ -1,13 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import LoadingMark from "@/components/LoadingMark";
-import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, BriefcaseBusiness, Clock3, Command, Cpu, FileText, Film, Fingerprint, Gauge, KeyRound, Layers3, LockKeyhole, LogOut, Mail, MessageSquareQuote, RefreshCw, Send, ShieldCheck, ThumbsUp, Users, WalletCards, XCircle, AlertTriangle } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BarChart3, BriefcaseBusiness, CheckCircle2, Clapperboard, Clock3, Command, Cpu, Database, FileText, Film, Fingerprint, Gauge, KeyRound, Layers3, LockKeyhole, LogOut, Mail, MessageSquareQuote, RefreshCw, Send, ShieldCheck, SlidersHorizontal, Sparkles, ThumbsUp, Users, WalletCards, XCircle, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { jobDelivery } from "@/lib/jobDelivery";
 import { diagnosticChips, hiddenDiagnosticCount } from "@/lib/jobDiagnostics";
-import { AdminApiError, fetchAdminOverview, fetchAdminPasskeyStatus, fetchAdminRecords, loginWithAdminPasskey, registerAdminPasskey, requestAdmin2faChallenge, sendSmtpTest, startAdminRecovery, verifyAdmin2faChallenge, type AdminCollection, type AdminOverview, type AdminRecords } from "@/lib/admin";
+import { AdminApiError, fetchAdminEditOps, fetchAdminOverview, fetchAdminPasskeyStatus, fetchAdminRecords, loginWithAdminPasskey, registerAdminPasskey, requestAdmin2faChallenge, sendSmtpTest, startAdminRecovery, verifyAdmin2faChallenge, type AdminCollection, type AdminEditOps, type AdminOverview, type AdminRecords } from "@/lib/admin";
 import OutreachPanel from "./OutreachPanel";
 import styles from "./admin.module.css";
 
@@ -502,27 +502,41 @@ const COLLECTIONS: Array<{ id: AdminCollection | "overview"; label: string; icon
   { id: "audit_logs", label: "Audit logs", icon: ShieldCheck },
 ];
 
-type AdminView = AdminCollection | "overview" | "outreach" | "feedback";
+type AdminRoom = "command" | "edit_ops" | "credits_users" | "outreach";
+type AdminView = AdminCollection | "overview" | "edit_ops" | "outreach" | "feedback";
 
-const NAV_SECTIONS: Array<{ label: string; items: Array<{ id: AdminView; label: string; icon: typeof Gauge }> }> = [
+const ROOMS: Array<{ id: AdminRoom; label: string; shortLabel: string; defaultView: AdminView; icon: typeof Gauge }> = [
+  { id: "command", label: "Command & Health", shortLabel: "Command", defaultView: "overview", icon: Gauge },
+  { id: "edit_ops", label: "Edit & Faceless Ops", shortLabel: "Edit Ops", defaultView: "edit_ops", icon: Clapperboard },
+  { id: "credits_users", label: "Credits, Packs & Users", shortLabel: "Credits & Users", defaultView: "users", icon: WalletCards },
+  { id: "outreach", label: "Outreach", shortLabel: "Outreach", defaultView: "outreach", icon: Send },
+];
+
+function roomForView(view: AdminView): AdminRoom {
+  if (view === "edit_ops") return "edit_ops";
+  if (view === "users") return "credits_users";
+  if (view === "outreach" || view === "feedback" || view === "support_messages") return "outreach";
+  return "command";
+}
+
+const OUTREACH_SUBTABS: Array<{ id: "outreach" | "feedback" | "support_messages"; label: string; icon: typeof Send }> = [
+  { id: "outreach", label: "Outreach Agent", icon: Send },
+  { id: "feedback", label: "User Feedback", icon: MessageSquareQuote },
+  { id: "support_messages", label: "Support Messages", icon: Mail },
+];
+
+const NAV_SECTIONS: Array<{ room: AdminRoom; label: string; items: Array<{ id: AdminView; label: string; icon: typeof Gauge }> }> = [
   {
-    label: "CONTROL ROOM",
+    room: "command",
+    label: "COMMAND & HEALTH",
     items: [
       { id: "overview", label: "Overview", icon: Gauge },
-      { id: "users", label: "Accounts", icon: Users },
       { id: "system", label: "System & spend", icon: Cpu },
       { id: "audit_logs", label: "Audit logs", icon: ShieldCheck },
     ],
   },
   {
-    label: "GROWTH",
-    items: [
-      { id: "outreach", label: "Outreach Agent", icon: Send },
-      { id: "feedback", label: "User feedback", icon: MessageSquareQuote },
-      { id: "support_messages", label: "Support messages", icon: Mail },
-    ],
-  },
-  {
+    room: "command",
     label: "PIPELINE",
     items: [
       { id: "jobs", label: "Processing jobs", icon: Activity },
@@ -532,17 +546,484 @@ const NAV_SECTIONS: Array<{ label: string; items: Array<{ id: AdminView; label: 
     ],
   },
   {
+    room: "command",
     label: "MARKETPLACE",
     items: [
       { id: "campaigns", label: "Campaigns", icon: Layers3 },
       { id: "submissions", label: "Clip submissions", icon: BriefcaseBusiness },
       { id: "brand_contacts", label: "Brand contacts", icon: Mail },
-  { id: "support_messages", label: "Support messages", icon: Mail },
       { id: "quotes", label: "Campaign quotes", icon: WalletCards },
       { id: "applications", label: "Clipper applications", icon: FileText },
     ],
   },
+  {
+    room: "edit_ops",
+    label: "EDIT & FACELESS OPS",
+    items: [
+      { id: "edit_ops", label: "Readiness & Gates", icon: Clapperboard },
+    ],
+  },
+  {
+    room: "credits_users",
+    label: "CREDITS, PACKS & USERS",
+    items: [
+      { id: "users", label: "Packs & Accounts", icon: Users },
+    ],
+  },
+  {
+    room: "outreach",
+    label: "OUTREACH & INBOX",
+    items: [
+      { id: "outreach", label: "Outreach Agent", icon: Send },
+      { id: "feedback", label: "User feedback", icon: MessageSquareQuote },
+      { id: "support_messages", label: "Support messages", icon: Mail },
+    ],
+  },
 ];
+
+function formatHoursRemaining(hours: number): string {
+  if (!Number.isFinite(hours)) return "—";
+  const rounded = Math.round(hours * 10) / 10;
+  const formatted = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(rounded);
+  if (Math.abs(rounded) >= 24) {
+    const days = Math.floor(Math.abs(rounded) / 24);
+    const sign = rounded < 0 ? "-" : "";
+    return `${formatted}h (${sign}${days}d)`;
+  }
+  return `${formatted}h`;
+}
+
+function formatPlanPrice(cents: number): string {
+  if (!cents || cents <= 0) return "Free";
+  return `$${(cents / 100).toLocaleString("en-US", {
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}/mo`;
+}
+
+function formatSourceLimit(seconds: number): string {
+  if (!seconds || seconds <= 0) return "—";
+  if (seconds >= 3600) {
+    const hrs = seconds / 3600;
+    return `${Number.isInteger(hrs) ? hrs : hrs.toFixed(1)}h`;
+  }
+  return `${Math.round(seconds / 60)}m`;
+}
+
+function imageRoutingMeta(routing: string): { label: string; tone: "ok" | "blue" | "warn" } {
+  if (routing === "loq_bridge") return { label: "LOQ Image Bridge", tone: "ok" };
+  if (routing === "openrouter") return { label: "OpenRouter", tone: "blue" };
+  if (routing === "unconfigured") return { label: "Unconfigured", tone: "warn" };
+  return { label: routing || "Unknown", tone: "blue" };
+}
+
+function EditOpsRoom({
+  ops,
+  loading,
+  error,
+  onRefresh,
+}: {
+  ops: AdminEditOps | null;
+  loading: boolean;
+  error: string;
+  onRefresh: () => void;
+}) {
+  const routing = ops ? imageRoutingMeta(ops.faceless_readiness.image_routing) : null;
+  const cutoffClass = !ops
+    ? styles.cutoffBanner
+    : ops.jarvis_cutoff.expired
+    ? `${styles.cutoffBanner} ${styles.cutoffBannerDanger}`
+    : ops.jarvis_cutoff.warning
+    ? `${styles.cutoffBanner} ${styles.cutoffBannerWarn}`
+    : styles.cutoffBanner;
+
+  return (
+    <div className={styles.content}>
+      <section className={styles.opsHeader}>
+        <div>
+          <p className={styles.eyebrow}>Room 02 · Edit &amp; Faceless Ops</p>
+          <h1>Edit &amp; Faceless operations.</h1>
+          <p>Live launch gate posture, Talking Head vs. Faceless pipeline readiness, image routing, and the JarvisLabs Economy cutoff watchdog.</p>
+        </div>
+        <div className={styles.opsActions}>
+          {ops && (
+            <span className={ops.jobs.db_available ? styles.pillOk : styles.pillWarn}>
+              <Database size={11} />
+              {ops.jobs.db_available ? "DB connected" : "DB unavailable"}
+            </span>
+          )}
+          <button type="button" className={styles.outlineButton} onClick={onRefresh} disabled={loading}>
+            <RefreshCw size={13} className={loading ? styles.spinning : ""} />
+            {loading ? "Refreshing…" : "Refresh ops"}
+          </button>
+        </div>
+      </section>
+
+      {error && (
+        <div className={styles.opsErrorBox} role="alert">
+          <span><AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: "7px" }} />{error}</span>
+          <button type="button" className={styles.outlineButton} onClick={onRefresh}>
+            <RefreshCw size={12} /> Retry
+          </button>
+        </div>
+      )}
+
+      {loading && !ops ? (
+        <div className={styles.opsLoadingBox}>
+          <LoadingMark size={34} />
+          <span>Loading Edit &amp; Faceless telemetry…</span>
+        </div>
+      ) : ops ? (
+        <>
+          <section className={cutoffClass} aria-label="JarvisLabs Economy cutoff watchdog">
+            <div className={styles.cutoffLead}>
+              <span className={styles.cutoffIcon}>
+                {ops.jarvis_cutoff.expired || ops.jarvis_cutoff.warning ? <AlertTriangle size={17} /> : <Clock3 size={17} />}
+              </span>
+              <div>
+                <h2>
+                  JarvisLabs Economy compute
+                </h2>
+                <p>
+                  {ops.jarvis_cutoff.expired
+                    ? "The Economy allocation has expired. Check worker capacity before accepting more jobs."
+                    : ops.jarvis_cutoff.warning
+                    ? "Economy compute expires on January 1 at midnight IST. Check worker capacity before then."
+                    : "The compute allocation expires on January 1, 2027 at midnight IST."}
+                </p>
+              </div>
+            </div>
+            <div className={styles.cutoffMeta}>
+              <div className={styles.cutoffStat}>
+                <span>Hours remaining</span>
+                <strong>{formatHoursRemaining(ops.jarvis_cutoff.hours_remaining)}</strong>
+              </div>
+              <div className={styles.cutoffStat}>
+                <span>Cutoff ISO</span>
+                <strong>{ops.jarvis_cutoff.cutoff_iso}</strong>
+              </div>
+              <span className={ops.jarvis_cutoff.expired ? styles.pillDanger : ops.jarvis_cutoff.warning ? styles.pillWarn : styles.pillOk}>
+                {ops.jarvis_cutoff.expired ? "Expired" : ops.jarvis_cutoff.warning ? "Warning" : "Within window"}
+              </span>
+            </div>
+          </section>
+
+          <section className={styles.opsCard} style={{ marginBottom: "14px" }} aria-label="Recent Edit and Faceless job counts">
+            <div className={styles.opsCardHead}>
+              <div>
+                <h2>Recent Edit &amp; Faceless job volume</h2>
+                <p>Persisted pipeline job totals and 7-day rolling counts from the database.</p>
+              </div>
+              <span className={ops.jobs.db_available ? styles.pillOk : styles.pillOff}>
+                <Database size={11} />
+                {ops.jobs.db_available ? "Live DB readout" : "DB offline"}
+              </span>
+            </div>
+            <div className={styles.opsMetricRow}>
+              <div className={styles.opsMetricTile}>
+                <span>Edit jobs · all time</span>
+                <strong>{ops.jobs.db_available ? number(ops.jobs.edit_total) : "—"}</strong>
+                <small>Talking head &amp; studio edits</small>
+              </div>
+              <div className={styles.opsMetricTile}>
+                <span>Edit jobs · last 7d</span>
+                <strong>{ops.jobs.db_available ? number(ops.jobs.edit_last_7d) : "—"}</strong>
+                <small>Rolling 7-day volume</small>
+              </div>
+              <div className={styles.opsMetricTile}>
+                <span>Faceless jobs · all time</span>
+                <strong>{ops.jobs.db_available ? number(ops.jobs.faceless_total) : "—"}</strong>
+                <small>Submitted story jobs</small>
+              </div>
+              <div className={styles.opsMetricTile}>
+                <span>Faceless jobs · last 7d</span>
+                <strong>{ops.jobs.db_available ? number(ops.jobs.faceless_last_7d) : "—"}</strong>
+                <small>Rolling 7-day volume</small>
+              </div>
+            </div>
+          </section>
+
+          <section className={styles.opsGrid}>
+            <article className={styles.opsCard} aria-label="Talking Head pipeline and launch gate checklist">
+              <div className={styles.opsCardHead}>
+                <div>
+                  <h2>Talking Head · Launch Gate Checklist</h2>
+                  <p>Live feature flags controlling `/edit` beta access, Pro capabilities, and Remotion skills mode.</p>
+                </div>
+                <span className={styles.panelIcon}><SlidersHorizontal size={16} /></span>
+              </div>
+              <div className={styles.statusList}>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Beta gate<code>EDIT_BETA_GATE</code></span>
+                  <span className={ops.launch_gate.edit_beta_gate ? styles.pillWarn : styles.pillOk}>
+                    {ops.launch_gate.edit_beta_gate ? "Gated" : "Open"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Public launch<code>EDIT_PUBLIC_LAUNCH</code></span>
+                  <span className={ops.launch_gate.edit_public_launch ? styles.pillOk : styles.pillOff}>
+                    {ops.launch_gate.edit_public_launch ? "Launched" : "Off"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Faceless cloud jobs<code>FACELESS_BETA_GATE</code></span>
+                  <span className={ops.launch_gate.faceless_jobs_private === false ? styles.pillOk : styles.pillWarn}>
+                    {ops.launch_gate.faceless_jobs_private === false ? "Open" : "Invite only"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Edit Pro tier<code>EDIT_PRO_ENABLED</code></span>
+                  <span className={ops.launch_gate.edit_pro_enabled ? styles.pillOk : styles.pillOff}>
+                    {ops.launch_gate.edit_pro_enabled ? "Enabled" : "Disabled"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Beta allowlist emails<code>beta_email_count</code></span>
+                  <span className={styles.statusVal}>{number(ops.launch_gate.beta_email_count)}</span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Remotion skills mode<code>remotion_skills_mode</code></span>
+                  <span className={styles.pillBlue}>{ops.launch_gate.remotion_skills_mode || "—"}</span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Default edit tier<code>default_tier</code></span>
+                  <span className={styles.pillBlue}>{ops.launch_gate.default_tier || "—"}</span>
+                </div>
+              </div>
+            </article>
+
+            <article className={styles.opsCard} aria-label="Faceless pipeline readiness and image routing">
+              <div className={styles.opsCardHead}>
+                <div>
+                  <h2>Faceless Pipeline Readiness</h2>
+                  <p>Provider credentials, LOQ vs. OpenRouter image routing, active image model, and TTS fallback.</p>
+                </div>
+                <span className={styles.panelIcon}><Sparkles size={16} /></span>
+              </div>
+              <div className={styles.statusList}>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>LOQ vs OpenRouter routing<code>image_routing</code></span>
+                  <span className={routing?.tone === "ok" ? styles.pillOk : routing?.tone === "warn" ? styles.pillWarn : styles.pillBlue}>
+                    {routing?.label}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Active image model<code>active_image_model</code></span>
+                  <span className={styles.statusVal}><code>{ops.faceless_readiness.active_image_model || "—"}</code></span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>JarvisLabs configured<code>jarvislabs_configured</code></span>
+                  <span className={ops.faceless_readiness.jarvislabs_configured ? styles.pillOk : styles.pillOff}>
+                    {ops.faceless_readiness.jarvislabs_configured ? "Configured" : "Not configured"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>OpenRouter configured<code>openrouter_configured</code></span>
+                  <span className={ops.faceless_readiness.openrouter_configured ? styles.pillOk : styles.pillOff}>
+                    {ops.faceless_readiness.openrouter_configured ? "Configured" : "Not configured"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>LOQ image bridge<code>loq_image_bridge_configured</code></span>
+                  <span className={ops.faceless_readiness.loq_image_bridge_configured ? styles.pillOk : styles.pillOff}>
+                    {ops.faceless_readiness.loq_image_bridge_configured ? "Connected" : "Off"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Paid TTS fallback<code>paid_tts_fallback_enabled</code></span>
+                  <span className={ops.faceless_readiness.paid_tts_fallback_enabled ? styles.pillOk : styles.pillOff}>
+                    {ops.faceless_readiness.paid_tts_fallback_enabled ? "Enabled" : "Disabled"}
+                  </span>
+                </div>
+                <div className={styles.statusRow}>
+                  <span className={styles.statusKey}>Offline mode<code>offline_mode</code></span>
+                  <span className={ops.faceless_readiness.offline_mode ? styles.pillWarn : styles.pillOk}>
+                    {ops.faceless_readiness.offline_mode ? "Offline active" : "Online"}
+                  </span>
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <footer className={styles.pageFooter}>
+            <span>RELATIV · EDIT &amp; FACELESS OPS</span>
+            <span>Readout reflects live environment configuration and database job counts.</span>
+            <span>Snapshot · {timeLabel(ops.generated_at)}</span>
+          </footer>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function CreditsUsersRoom({
+  ops,
+  loading,
+  error,
+  onRefresh,
+}: {
+  ops: AdminEditOps | null;
+  loading: boolean;
+  error: string;
+  onRefresh: () => void;
+}) {
+  const packEntries = ops ? Object.entries(ops.pricing.packs || {}) : [];
+  const planEntries = ops ? Object.entries(ops.pricing.plans || {}) : [];
+  const facelessRateEntries = ops ? Object.entries(ops.pricing.faceless_credits || {}) : [];
+  const kleinCapEntries = ops ? Object.entries(ops.pricing.faceless_monthly_klein_cap || {}) : [];
+
+  return (
+    <div className={styles.content}>
+      <section className={styles.opsHeader}>
+        <div>
+          <p className={styles.eyebrow}>Room 03 · Credits, Packs &amp; Users</p>
+          <h1>Credits, packs &amp; accounts.</h1>
+          <p>Live credit pack economics, subscription plan tiers, faceless credit rates, monthly Klein cap guardrails, and user accounts.</p>
+        </div>
+        <div className={styles.opsActions}>
+          <button type="button" className={styles.outlineButton} onClick={onRefresh} disabled={loading}>
+            <RefreshCw size={13} className={loading ? styles.spinning : ""} />
+            {loading ? "Refreshing pricing…" : "Refresh pricing"}
+          </button>
+        </div>
+      </section>
+
+      {error && (
+        <div className={styles.opsErrorBox} role="alert">
+          <span><AlertTriangle size={14} style={{ verticalAlign: "-2px", marginRight: "7px" }} />Pricing readout unavailable: {error}</span>
+          <button type="button" className={styles.outlineButton} onClick={onRefresh}>
+            <RefreshCw size={12} /> Retry
+          </button>
+        </div>
+      )}
+
+      {loading && !ops ? (
+        <div className={styles.opsLoadingBox}>
+          <LoadingMark size={30} />
+          <span>Loading live credit packs and plan guardrails…</span>
+        </div>
+      ) : ops ? (
+        <section className={styles.pricingGrid} aria-label="Credit packs, plans, and Klein cap guardrails">
+          <article className={styles.opsCard}>
+            <div className={styles.opsCardHead}>
+              <div>
+                <h2>Credit packs</h2>
+                <p>One-time Starter, Creator, and India regional top-up packs.</p>
+              </div>
+              <span className={styles.pillBlue}>{packEntries.length} packs</span>
+            </div>
+            <div className={styles.tableWrap}>
+              <table className={styles.pricingTable}>
+                <thead>
+                  <tr><th>Pack</th><th>Credits</th><th>Currency</th><th>Price</th></tr>
+                </thead>
+                <tbody>
+                  {packEntries.map(([key, pack]) => (
+                    <tr key={key}>
+                      <td><strong>{pack.label}</strong> <code>{key}</code></td>
+                      <td>{number(pack.credits)}</td>
+                      <td>{pack.currency}</td>
+                      <td><strong>{pack.display_price}</strong></td>
+                    </tr>
+                  ))}
+                  {!packEntries.length && (
+                    <tr><td colSpan={4}>No credit packs configured.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article className={styles.opsCard}>
+            <div className={styles.opsCardHead}>
+              <div>
+                <h2>Subscription plans</h2>
+                <p>Monthly entitlements, source duration limits, and worker concurrency.</p>
+              </div>
+              <span className={styles.pillBlue}>{planEntries.length} plans</span>
+            </div>
+            <div className={styles.tableWrap}>
+              <table className={styles.pricingTable}>
+                <thead>
+                  <tr><th>Plan</th><th>Price</th><th>Credits</th><th>Clips</th><th>Limit</th><th>Conc.</th></tr>
+                </thead>
+                <tbody>
+                  {planEntries.map(([key, plan]) => (
+                    <tr key={key}>
+                      <td><strong style={{ textTransform: "capitalize" }}>{key}</strong></td>
+                      <td>{formatPlanPrice(plan.price_cents)}</td>
+                      <td>{number(plan.credits)}</td>
+                      <td>{number(plan.clips)}</td>
+                      <td>{formatSourceLimit(plan.source_limit_seconds)}</td>
+                      <td>{plan.concurrency}×</td>
+                    </tr>
+                  ))}
+                  {!planEntries.length && (
+                    <tr><td colSpan={6}>No subscription plans configured.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article className={styles.opsCard}>
+            <div className={styles.opsCardHead}>
+              <div>
+                <h2>Faceless credit rates</h2>
+                <p>Per-render and per-redraw credit costs across BYO, Budget, and Standard tiers.</p>
+              </div>
+              <span className={styles.pillOk}><CheckCircle2 size={11} /> Active rates</span>
+            </div>
+            <div className={styles.tableWrap}>
+              <table className={styles.pricingTable}>
+                <thead>
+                  <tr><th>Tier</th><th>Render</th><th>Redraw</th><th>Image model</th></tr>
+                </thead>
+                <tbody>
+                  {facelessRateEntries.map(([key, tier]) => (
+                    <tr key={key}>
+                      <td><strong>{tier.label}</strong> <code>{key}</code></td>
+                      <td>{number(tier.credits)} cr</td>
+                      <td>{number(tier.redraw_credits)} cr</td>
+                      <td><code>{tier.image_model}</code></td>
+                    </tr>
+                  ))}
+                  {!facelessRateEntries.length && (
+                    <tr><td colSpan={4}>No faceless credit tiers configured.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article className={styles.opsCard}>
+            <div className={styles.opsCardHead}>
+              <div>
+                <h2>Faceless monthly Klein cap guardrails</h2>
+                <p>Hard per-plan monthly ceiling on Klein image-generation faceless runs.</p>
+              </div>
+              <span className={styles.pillWarn}>Monthly caps</span>
+            </div>
+            <div className={styles.kleinCapGrid}>
+              {kleinCapEntries.map(([planKey, cap]) => (
+                <div key={planKey} className={styles.kleinCapChip}>
+                  <span>{planKey}</span>
+                  <strong>{number(cap)}</strong>
+                  <small>Klein runs / mo</small>
+                </div>
+              ))}
+              {!kleinCapEntries.length && (
+                <span style={{ color: "#969CA8", fontSize: "11px" }}>No monthly Klein caps reported.</span>
+              )}
+            </div>
+          </article>
+        </section>
+      ) : null}
+
+      <RecordsView key="users" collection="users" />
+    </div>
+  );
+}
 
 function RecordsView({ collection }: { collection: AdminCollection }) {
   const [query, setQuery] = useState("");
@@ -605,13 +1086,95 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
   const successRate = data.jobs.success_rate;
   const studioEmail = (authUser?.email || "").trim().toLowerCase();
   const accountMismatch = Boolean(studioEmail && controlRoomAccount && !sameAccount(studioEmail, controlRoomAccount));
+  const activeRoom = roomForView(activeView);
+  const activeRoomDef = ROOMS.find((room) => room.id === activeRoom) || ROOMS[0];
   const activeLabel = NAV_SECTIONS.flatMap((section) => section.items).find((item) => item.id === activeView)?.label || "Overview";
+
+  const [editOps, setEditOps] = useState<AdminEditOps | null>(null);
+  const [editOpsLoading, setEditOpsLoading] = useState(false);
+  const [editOpsError, setEditOpsError] = useState("");
+  const [editOpsAttempted, setEditOpsAttempted] = useState(false);
+
+  const loadEditOps = useCallback(async () => {
+    setEditOpsLoading(true);
+    setEditOpsAttempted(true);
+    try {
+      const next = await fetchAdminEditOps();
+      setEditOps(next);
+      setEditOpsError("");
+    } catch (err) {
+      setEditOpsError(err instanceof Error ? err.message : "Could not load Edit & Faceless ops.");
+    } finally {
+      setEditOpsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if ((activeRoom !== "edit_ops" && activeRoom !== "credits_users") || editOpsAttempted) return;
+    let alive = true;
+    fetchAdminEditOps()
+      .then((next) => {
+        if (!alive) return;
+        setEditOps(next);
+        setEditOpsError("");
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setEditOpsError(err instanceof Error ? err.message : "Could not load Edit & Faceless ops.");
+      })
+      .finally(() => {
+        if (!alive) return;
+        setEditOpsAttempted(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeRoom, editOpsAttempted]);
+
+  const editOpsBusy = editOpsLoading || ((activeRoom === "edit_ops" || activeRoom === "credits_users") && !editOpsAttempted);
+
+  function handleRoomSelect(roomId: AdminRoom) {
+    const room = ROOMS.find((item) => item.id === roomId);
+    if (!room) return;
+    if (roomId === "outreach" && activeRoom === "outreach") return;
+    onView(room.defaultView);
+  }
+
+  function handleRoomKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const nextIndex = (index + delta + ROOMS.length) % ROOMS.length;
+    onView(ROOMS[nextIndex].defaultView);
+    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs?.[nextIndex]?.focus();
+  }
+
+  function handleSubTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    event.preventDefault();
+    const delta = event.key === "ArrowRight" ? 1 : -1;
+    const nextIndex = (index + delta + OUTREACH_SUBTABS.length) % OUTREACH_SUBTABS.length;
+    onView(OUTREACH_SUBTABS[nextIndex].id);
+    const tabs = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    tabs?.[nextIndex]?.focus();
+  }
+
+  function handleGlobalRefresh() {
+    onRefresh();
+    if (activeRoom === "edit_ops" || activeRoom === "credits_users") {
+      void loadEditOps();
+    }
+  }
+
+  const jarvisAlert = Boolean(editOps?.jarvis_cutoff.expired || editOps?.jarvis_cutoff.warning);
+
   return <div className={styles.appShell}>
     <aside className={styles.sidebar}>
       <div className={styles.sideBrand}><span className={styles.logoMark} aria-hidden="true" /><span>RelatiV<small>CONTROL ROOM</small></span></div>
       {NAV_SECTIONS.map((section) => <div key={section.label}>
         <div className={styles.sideSection}>{section.label}</div>
-        <nav className={styles.sideNav} aria-label={section.label === "GROWTH" ? "Growth sections" : "Admin sections"}>{section.items.map(({ id, label, icon: Icon }) => <button key={id} className={`${styles.navItem} ${activeView === id ? styles.navActive : ""}`} onClick={() => onView(id)}><Icon size={17} />{label}{id === "jobs" && data.jobs.active_now > 0 && <span className={styles.navCount}>{data.jobs.active_now}</span>}</button>)}</nav>
+        <nav className={styles.sideNav} aria-label={section.label}>{section.items.map(({ id, label, icon: Icon }) => <button key={id} className={`${styles.navItem} ${activeView === id ? styles.navActive : ""}`} onClick={() => onView(id)}><Icon size={17} />{label}{id === "jobs" && data.jobs.active_now > 0 && <span className={styles.navCount}>{data.jobs.active_now}</span>}</button>)}</nav>
       </div>)}
       <div className={styles.sidebarBottom}>
         <Link className={styles.studioLink} href="/dashboard"><Film size={15} />Open creator studio<ArrowUpRight size={13} /></Link>
@@ -624,8 +1187,8 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
             padding: "10px 11px",
             marginBottom: "8px",
             borderRadius: "8px",
-            border: `1px solid ${accountMismatch ? "#4a432a" : "#2a3140"}`,
-            background: accountMismatch ? "#2a2618" : "#1e232e",
+            border: `1px solid ${accountMismatch ? "#4a432a" : "#242833"}`,
+            background: accountMismatch ? "#2a2618" : "#15171C",
           }}
         >
           <div style={identityRowStyle}><span>Studio</span><strong style={identityValueStyle}>{studioEmail || "—"}</strong></div>
@@ -638,9 +1201,46 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
 
     <main className={styles.mainPanel} id="overview">
       <header className={styles.topbar}>
-        <div className={styles.breadcrumb}><Command size={15} /><span>RelatiV</span><b>/</b><strong>{activeLabel}</strong></div>
-        <div className={styles.topActions}><span className={styles.updated}><span />Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><button className={styles.refreshButton} onClick={onRefresh} disabled={refreshing} aria-label="Refresh dashboard"><RefreshCw size={16} className={refreshing ? styles.spinning : ""} /></button><button className={styles.avatar} aria-label="Founder account">D</button></div>
+        <div className={styles.breadcrumb}>
+          <Command size={15} />
+          <span>RelatiV</span>
+          <b>/</b>
+          <span>{activeRoomDef.label}</span>
+          {activeLabel.toLowerCase() !== activeRoomDef.label.toLowerCase() && (
+            <>
+              <b>/</b>
+              <strong>{activeLabel}</strong>
+            </>
+          )}
+        </div>
+        <div className={styles.topActions}><span className={styles.updated}><span />Updated {updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><button className={styles.refreshButton} onClick={handleGlobalRefresh} disabled={refreshing || editOpsBusy} aria-label="Refresh dashboard"><RefreshCw size={16} className={refreshing || editOpsBusy ? styles.spinning : ""} /></button><button className={styles.avatar} aria-label="Founder account">D</button></div>
       </header>
+
+      <div className={styles.roomBar} role="tablist" aria-label="Control Room spaces">
+        {ROOMS.map((room, index) => {
+          const Icon = room.icon;
+          const selected = activeRoom === room.id;
+          return (
+            <button
+              key={room.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              className={`${styles.roomTab} ${selected ? styles.roomTabActive : ""}`}
+              onClick={() => handleRoomSelect(room.id)}
+              onKeyDown={(event) => handleRoomKeyDown(event, index)}
+            >
+              <Icon size={15} />
+              <span>{room.label}</span>
+              {room.id === "edit_ops" && jarvisAlert && (
+                <span className={styles.roomTabBadge}>
+                  {editOps?.jarvis_cutoff.expired ? "Expired" : "Cutoff"}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
       {accountMismatch && (
         <div role="status" style={{ ...identityWarnStyle, margin: "16px 27px 0" }}>
@@ -652,7 +1252,49 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
         </div>
       )}
 
-      {activeView === "overview" ? <div className={styles.content}>
+      {activeRoom === "edit_ops" ? (
+        <EditOpsRoom
+          ops={editOps}
+          loading={editOpsBusy}
+          error={editOpsError}
+          onRefresh={() => void loadEditOps()}
+        />
+      ) : activeRoom === "credits_users" ? (
+        <CreditsUsersRoom
+          ops={editOps}
+          loading={editOpsBusy}
+          error={editOpsError}
+          onRefresh={() => void loadEditOps()}
+        />
+      ) : activeRoom === "outreach" ? (
+        <div className={styles.content}>
+          <div className={styles.subTabBar} role="tablist" aria-label="Outreach room views">
+            {OUTREACH_SUBTABS.map((tab, index) => {
+              const Icon = tab.icon;
+              const selected = activeView === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={`${styles.subTab} ${selected ? styles.subTabActive : ""}`}
+                  onClick={() => onView(tab.id)}
+                  onKeyDown={(event) => handleSubTabKeyDown(event, index)}
+                >
+                  <Icon size={14} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          {activeView === "support_messages" ? (
+            <RecordsView key="support_messages" collection="support_messages" />
+          ) : (
+            <OutreachPanel section={activeView === "feedback" ? "feedback" : "outreach"} />
+          )}
+        </div>
+      ) : activeView === "overview" ? <div className={styles.content}>
         <section className={styles.welcomeRow}>
           <div><p className={styles.eyebrow}>{new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</p><h1>Your platform, at a glance.</h1><p className={styles.subhead}>The signal behind every short-form story.</p></div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
@@ -725,7 +1367,7 @@ function Dashboard({ data, onRefresh, onLogout, refreshing, updatedAt, activeVie
         </section>
 
         <footer className={styles.pageFooter}><span>RELATIV SYSTEMS</span><span>All-time totals reflect records persisted by the current backend.</span><span>API · {timeLabel(data.generated_at)}</span></footer>
-      </div> : activeView === "outreach" || activeView === "feedback" ? <div className={styles.content}><OutreachPanel section={activeView} /></div> : <div className={styles.content}><RecordsView collection={activeView} /></div>}
+      </div> : <div className={styles.content}><RecordsView key={activeView} collection={activeView as AdminCollection} /></div>}
     </main>
   </div>;
 }

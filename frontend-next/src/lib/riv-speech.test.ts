@@ -4,7 +4,7 @@ import { POST } from "@/app/api/edit/narration/route";
 
 const getUser = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServerClient: async () => ({ auth: { getUser } }),
+  createSupabaseServerClient: async () => ({ auth: { getUser }, rpc: async () => ({ data: true }) }),
 }));
 
 const pcm = Buffer.alloc(88200, 0x11);
@@ -537,3 +537,102 @@ it("trims leading and trailing whitespace before enforcing the 3,200-character l
   const tooLongRes = await POST(request({ script: `  ${"x".repeat(3201)}  ` }));
   expect(tooLongRes.status).toBe(400);
 });
+it("never spends on public narration even when cohort fallback is enabled", async () => {
+  vi.stubEnv("OPENROUTER_TTS_API_KEY", "fixture");
+  vi.stubEnv("OPENROUTER_TTS_PAID_FALLBACK", "1");
+  vi.stubEnv("EDIT_PUBLIC_LAUNCH", "1");
+  vi.stubEnv("EDIT_ALLOWED_EMAILS", "");
+  getUser.mockResolvedValueOnce({
+    data: { user: { id: "public-user", email: "public@example.com", email_confirmed_at: "yes" } },
+  });
+  failCount = 2;
+  const res = await POST(request({ script: "Hello world" }));
+  expect(res.status).toBe(502);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect((await res.json()).error).toContain("All three free narrators");
+});
+
+it("falls back to paid OpenAI TTS and resamples 24kHz PCM to 44.1kHz WAV when all free models fail", async () => {
+  vi.stubEnv("OPENROUTER_TTS_PAID_FALLBACK", "1");
+  vi.stubEnv("OPENROUTER_TTS_PAID_MODEL", "");
+  class FailRealtimeSocket extends FakeSocket {
+    override send(raw: string) {
+      const data = JSON.parse(raw);
+      if (data.flushContext) this.onclose();
+    }
+  }
+  vi.stubGlobal("WebSocket", FailRealtimeSocket);
+
+  // 0.5s of 24kHz mono 16-bit PCM sine wave (12,000 samples = 24,000 bytes)
+  const srcRate = 24000;
+  const srcSamples = srcRate / 2;
+  const pcm24 = Buffer.alloc(srcSamples * 2);
+  for (let i = 0; i < srcSamples; i++) {
+    const val = Math.round(Math.sin((2 * Math.PI * 440 * i) / srcRate) * 12000);
+    pcm24.writeInt16LE(val, i * 2);
+  }
+
+  fetchMock
+    .mockResolvedValueOnce(new Response("down", { status: 404 })) // HeyGen free
+    .mockResolvedValueOnce(
+      new Response(pcm24, {
+        status: 200,
+        headers: { "content-type": "audio/pcm" },
+      }),
+    );
+
+  const res = await narrate(
+    "Hello world",
+    "nadine",
+    "fixture",
+    new AbortController().signal,
+    true,
+  );
+  expect(res.status).toBe(200);
+  expect(res.headers.get("X-Riv-Voice")).toBe("nadine / OpenAI Fallback");
+  expect(res.headers.get("X-Riv-Paid-Fallback")).toBe("1");
+  expect(res.headers.has("X-Riv-Timing-Ms")).toBe(false);
+
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const paidBody = JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(paidBody).toEqual({
+    model: "openai/gpt-4o-mini-tts",
+    input: "Hello world",
+    voice: "coral",
+    response_format: "pcm",
+  });
+
+  const wav = Buffer.from(await res.arrayBuffer());
+  expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
+  expect(wav.toString("ascii", 8, 12)).toBe("WAVE");
+  expect(wav.readUInt32LE(24)).toBe(44100);
+  expect(wav.readUInt16LE(22)).toBe(1);
+  expect(wav.readUInt16LE(34)).toBe(16);
+  // 0.5s at 44,100 Hz mono 16-bit = 22,050 samples = 44,100 bytes
+  expect(wav.readUInt32LE(40)).toBe(44100);
+  expect(wav.length).toBe(44 + 44100);
+});
+it.each([undefined, "", "unknown", "0", "false", "FALSE", "off", "no"])(
+  "skips paid TTS fallback when OPENROUTER_TTS_PAID_FALLBACK=%s",
+  async (flag) => {
+    vi.stubEnv("OPENROUTER_TTS_PAID_FALLBACK", flag);
+    class FailRealtimeSocket extends FakeSocket {
+      override send(raw: string) {
+        const data = JSON.parse(raw);
+        if (data.flushContext) this.onclose();
+      }
+    }
+    vi.stubGlobal("WebSocket", FailRealtimeSocket);
+
+    const res = await narrate(
+      "Hello world",
+      "bram",
+      "fixture",
+      new AbortController().signal,
+      true,
+    );
+    expect(res.status).toBe(502);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((await res.json()).error).toContain("All three free narrators");
+  },
+);

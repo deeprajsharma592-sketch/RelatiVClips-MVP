@@ -1,3 +1,4 @@
+import { claimEditRequest } from "../quota";
 import { editorialMemory } from "@/app/edit/studio/review";
 import { requestEdit } from "../provider";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -71,6 +72,8 @@ export async function POST(req: Request) {
   if (Date.now() - (recent.get(key) ?? 0) < 4000)
     return fail(429, "Wait a few seconds and retry.");
   recent.set(key, Date.now());
+  const denied = await claimEditRequest(client, user, tier === "pro");
+  if (denied) return denied;
   try {
     const { data } =
       learn === true

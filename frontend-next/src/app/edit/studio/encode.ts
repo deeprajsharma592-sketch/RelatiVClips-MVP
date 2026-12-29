@@ -11,11 +11,21 @@ import {
   canEncodeAudio,
 } from "mediabunny";
 import { duration, lengthOf, paint, type Shot } from "./cut";
+import type { FacelessShotTiming, FacelessStoryPlan } from "./faceless-story";
+import { findTimingAtTime, paintFaceless2D } from "./faceless-2d";
+
+export type StoryboardEncodeBundle = {
+  plan: FacelessStoryPlan;
+  timings: FacelessShotTiming[];
+  images: Map<string, HTMLImageElement>;
+};
+
 export async function encode(
   file: File,
   shots: Shot[],
   progress: (p: number) => void,
   signal: AbortSignal,
+  storyboard?: StoryboardEncodeBundle,
 ) {
   if (!shots.length) throw Error("No scenes to export.");
   const total = duration(shots);
@@ -34,7 +44,11 @@ export async function encode(
   try {
     signal.throwIfAborted();
     const track = await input.getPrimaryVideoTrack();
-    const narrated = file.type === "audio/wav";
+    const isWav =
+      file.type === "audio/wav" ||
+      file.type === "audio/x-wav" ||
+      /\.wav$/i.test(file.name);
+    const narrated = isWav;
     if (!narrated && (!track || !(await track.canDecode())))
       throw Error("This browser cannot decode this video. Try H.264 MP4.");
     const sink =
@@ -101,9 +115,27 @@ export async function encode(
         ),
       );
       if (!sink) {
+        const ctx2d =
+          storyboard && isWav && storyboard.timings.length > 0
+            ? canvas.getContext("2d")
+            : null;
         for (const t of times) {
           signal.throwIfAborted();
-          paint(canvas, canvas, shot, t);
+          if (ctx2d && storyboard) {
+            const activeTiming =
+              findTimingAtTime(storyboard.timings, t, shot.beatId) ??
+              storyboard.timings[0];
+            paintFaceless2D(ctx2d, {
+              width: canvas.width,
+              height: canvas.height,
+              plan: storyboard.plan,
+              timing: activeTiming,
+              time: t,
+              image: storyboard.images.get(activeTiming.frameId) ?? null,
+            });
+          } else {
+            paint(canvas, canvas, shot, t);
+          }
           await video.add(
             frame / 30,
             Math.max(1e-6, Math.min(1 / 30, total - frame / 30)),

@@ -34,7 +34,7 @@ import { cameraMoves, type CameraMove } from "./direction";
 import { effects, type Effect } from "./motion";
 import { scriptCuts } from "./faceless";
 import { closeStage, loadStage, physical } from "./stage";
-import { mixNarration, type Mix } from "./sound";
+import { mixNarration, type BeatSfxCue, type Mix } from "./sound";
 import { Working, History, Receipt, estimateTime, type Post } from "./Session";
 import StylePad from "./StylePad";
 import FilmMaker from "./FilmMaker";
@@ -44,6 +44,16 @@ import { detect, inspectQuality, type Sample } from "./inspect";
 import { preference, vote, type Taste } from "./taste";
 import { reelDirections } from "./reel-directions";
 import { storyboard } from "./cut";
+import {
+  compileStoryboardTimings,
+  FACELESS_IMAGE_MODELS,
+  FACELESS_STYLES,
+} from "./faceless-story";
+import {
+  findTimingAtTime,
+  loadStoryboardImages,
+  paintFaceless2D,
+} from "./faceless-2d";
 import css from "./studio.module.css";
 const clock = (t: number) =>
   Math.floor(t / 60) +
@@ -53,18 +63,10 @@ const clock = (t: number) =>
   (Math.floor(t * 10) % 10);
 const message = (err: unknown) =>
   err instanceof Error ? err.message : "Unable to complete the edit.";
-const isFacelessDraft = (d: Draft) =>
-  Boolean(d.narration) || d.skill === "faceless";
-export default function Studio({
-  owner,
-  posts = [],
-  initial,
-  brief = "",
-  startWithPrompt = false,
-  startFaceless = false,
-  mode = "all",
-  exit,
-}: {
+// Review skills are editable. Only generated projects carry narration or a storyboard.
+const isFacelessDraft = (draft: Draft) => Boolean(draft.narration || draft.storyboard);
+
+type StudioProps = {
   owner: string;
   posts?: Post[];
   initial?: File;
@@ -73,7 +75,29 @@ export default function Studio({
   startFaceless?: boolean;
   mode?: "all" | "talking-head" | "faceless";
   exit: () => void;
-}) {
+};
+
+export default function Studio(props: StudioProps) {
+  const mode = props.mode ?? "all";
+  return (
+    <Workspace
+      key={JSON.stringify([props.owner, mode])}
+      {...props}
+      initial={mode === "faceless" ? undefined : props.initial}
+    />
+  );
+}
+
+function Workspace({
+  owner,
+  posts = [],
+  initial,
+  brief = "",
+  startWithPrompt = false,
+  startFaceless = false,
+  mode = "all",
+  exit,
+}: StudioProps) {
   const allowTalkingHead = mode !== "faceless";
   const allowFaceless = mode !== "talking-head";
   const [projects, setProjects] = useState<Draft[]>([]);
@@ -82,7 +106,6 @@ export default function Studio({
   );
   const [started] = useState(() => Date.now());
   const [running, run] = useState(!!initial && startWithPrompt);
-  const estimate = estimateTime(projects);
   const [opening, setOpening] = useState(!!initial);
   const [making, setMaking] = useState(
     allowFaceless && (startFaceless || mode === "faceless"),
@@ -96,6 +119,7 @@ export default function Studio({
           ),
     [mode, projects],
   );
+  const estimate = estimateTime(visibleProjects);
   const [warning, warn] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const once = useRef(false);
@@ -312,6 +336,7 @@ export default function Studio({
         />
       ) : current ? (
         <Editor
+          allowFaceless={allowFaceless}
           autoSend={running && current.file === initial}
           started={started}
           finish={() => run(false)}
@@ -368,6 +393,7 @@ export default function Studio({
   );
 }
 function Editor({
+  allowFaceless,
   started,
   finish,
   posts,
@@ -378,6 +404,7 @@ function Editor({
   save,
 }: {
   owner: string;
+  allowFaceless: boolean;
   started: number;
   finish: () => void;
   posts: Post[];
@@ -432,38 +459,6 @@ function Editor({
   const [preview, toggle] = useState(false);
   const base = history[version],
     shots = proposal && preview ? proposal : base;
-  const [mixed, setMixed] = useState<{
-    source: Shot[];
-    mix: Mix;
-    audio: File;
-  } | null>(null);
-  const mix = draft.narration ? draft.mix : undefined;
-  const audioFile =
-    mix && (mix.music || mix.effects)
-      ? mixed?.source === shots && mixed.mix === mix
-        ? mixed.audio
-        : null
-      : file;
-  useEffect(() => {
-    if (!mix || (!mix.music && !mix.effects)) return;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      void mixNarration(file, shots, mix, ctrl.signal)
-        .then((audio) => {
-          if (!ctrl.signal.aborted) setMixed({ source: shots, mix, audio });
-        })
-        .catch(() => {
-          if (!ctrl.signal.aborted) {
-            setMixed({ source: shots, mix, audio: file });
-            fail("Sound mix unavailable. Using voice only.");
-          }
-        });
-    }, 100);
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [file, mix, shots]);
   const [time, setTime] = useState(0),
     [playing, play] = useState(false);
   const [prompt, ask] = useState(autoSend ? draft.brief.trim() : ""),
@@ -485,13 +480,92 @@ function Editor({
   const sampler = useRef<HTMLVideoElement>(null);
   const controller = useRef<AbortController | null>(null);
   const feed = useRef<HTMLDivElement>(null);
+  const draftSb = draft.storyboard;
+  const [sbImages, setSbImages] = useState<Map<string, HTMLImageElement>>(
+    () => new Map(),
+  );
+  useEffect(() => {
+    if (!draftSb?.frames) return;
+    let active = true;
+    void loadStoryboardImages(draftSb.frames).then((loaded) => {
+      if (active) setSbImages(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [draftSb?.frames]);
   const total = duration(shots),
     { i, source, offset } = locate(shots, time),
     shot = shots[i];
+  const sbDuration = Math.max(
+    mediaDuration || 0,
+    draftSb?.duration || 0,
+    total || 0,
+  );
+  const sbTimings = useMemo(
+    () =>
+      draftSb
+        ? compileStoryboardTimings(
+            draftSb.plan,
+            sbDuration,
+            draftSb.wordStarts,
+          )
+        : [],
+    [draftSb, sbDuration],
+  );
+  const beatSfxCues = useMemo<BeatSfxCue[] | undefined>(() => {
+    if (!draftSb || !sbTimings.length) return undefined;
+    const beatById = new Map(draftSb.plan.beats.map((b) => [b.id, b]));
+    const cues: BeatSfxCue[] = [];
+    for (const timing of sbTimings) {
+      const beat = beatById.get(timing.beatId);
+      if (beat?.sfx) {
+        cues.push({ start: timing.start, end: timing.end, sfx: beat.sfx });
+      }
+    }
+    return cues.length > 0 ? cues : undefined;
+  }, [draftSb, sbTimings]);
+  const [mixed, setMixed] = useState<{
+    source: Shot[];
+    mix: Mix;
+    cues: BeatSfxCue[] | undefined;
+    audio: File;
+  } | null>(null);
+  const mix = draft.narration ? draft.mix : undefined;
+  const audioFile =
+    mix && (mix.music || mix.effects)
+      ? mixed?.source === shots &&
+        mixed.mix === mix &&
+        mixed.cues === beatSfxCues
+        ? mixed.audio
+        : null
+      : file;
+  useEffect(() => {
+    if (!mix || (!mix.music && !mix.effects)) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      void mixNarration(file, shots, mix, ctrl.signal, beatSfxCues)
+        .then((audio) => {
+          if (!ctrl.signal.aborted)
+            setMixed({ source: shots, mix, cues: beatSfxCues, audio });
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) {
+            setMixed({ source: shots, mix, cues: beatSfxCues, audio: file });
+            fail("Sound mix unavailable. Using voice only.");
+          }
+        });
+    }, 100);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [file, mix, shots, beatSfxCues]);
   const needsStage =
-    shots.some((s) => physical.includes(s.effect ?? "")) ||
-    draft.skill === "Faceless" ||
-    !!draft.narration;
+    !draftSb &&
+    (shots.some((s) => physical.includes(s.effect ?? "")) ||
+      draft.skill === "Faceless" ||
+      !!draft.narration);
   useEffect(() => {
     if (stageReady || stageFailed || !needsStage) return;
     let active = true;
@@ -545,7 +619,7 @@ function Editor({
     setShare(false);
     const ctrl = (controller.current = new AbortController());
     try {
-      if (physical.includes(shot.effect ?? "")) await loadStage();
+      if (!draftSb && physical.includes(shot.effect ?? "")) await loadStage();
       if (ctrl.signal.aborted) return;
       const { frames, quality } = await inspectQuality(
         audioFile ?? file,
@@ -614,7 +688,10 @@ function Editor({
   }, [file, audioFile]);
   useEffect(() => () => controller.current?.abort(), []);
   useEffect(() => {
-    if (!(audioOnly || file.type.startsWith("audio/")) || !(mediaDuration > 0))
+    if (
+      !(audioOnly || file.type.startsWith("audio/")) ||
+      !(mediaDuration > 0 || (draftSb && sbDuration > 0))
+    )
       return;
     let active = true;
     queueMicrotask(() => {
@@ -627,9 +704,23 @@ function Editor({
       const list: string[] = [];
       for (const tileShot of shots) {
         const tileTime = (tileShot.start + tileShot.end) / 2;
-        ctx.fillStyle = "#070809";
-        ctx.fillRect(0, 0, tile.width, tile.height);
-        paint(tile, tile, tileShot, tileTime);
+        if (draftSb && sbTimings.length > 0) {
+          const activeTiming =
+            findTimingAtTime(sbTimings, tileTime, tileShot.beatId) ??
+            sbTimings[0];
+          paintFaceless2D(ctx, {
+            width: tile.width,
+            height: tile.height,
+            plan: draftSb.plan,
+            timing: activeTiming,
+            time: tileTime,
+            image: sbImages.get(activeTiming.frameId) ?? null,
+          });
+        } else {
+          ctx.fillStyle = "#0E0F12";
+          ctx.fillRect(0, 0, tile.width, tile.height);
+          paint(tile, tile, tileShot, tileTime);
+        }
         list.push(tile.toDataURL("image/jpeg", 0.65));
       }
       frames(list);
@@ -637,7 +728,18 @@ function Editor({
     return () => {
       active = false;
     };
-  }, [audioOnly, file, mediaDuration, shots, total, stageReady]);
+  }, [
+    audioOnly,
+    file,
+    mediaDuration,
+    shots,
+    total,
+    stageReady,
+    draftSb,
+    sbDuration,
+    sbTimings,
+    sbImages,
+  ]);
   useEffect(() => {
     if (feed.current && !autoSend)
       feed.current.scrollTop =
@@ -648,16 +750,32 @@ function Editor({
   useEffect(() => {
     const v = player.current!,
       c = canvas.current!;
-    const w = v.videoWidth || 1080,
-      h = v.videoHeight || 1920;
+    const w = draftSb ? 1080 : v.videoWidth || 1080,
+      h = draftSb ? 1920 : v.videoHeight || 1920;
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
     function draw() {
+      if (draftSb && sbTimings.length > 0) {
+        const ctx = c.getContext("2d");
+        if (!ctx) return;
+        const activeTime = v.readyState >= 2 ? v.currentTime : source;
+        const activeTiming =
+          findTimingAtTime(sbTimings, activeTime, shot.beatId) ?? sbTimings[0];
+        paintFaceless2D(ctx, {
+          width: c.width,
+          height: c.height,
+          plan: draftSb.plan,
+          timing: activeTiming,
+          time: activeTime,
+          image: sbImages.get(activeTiming.frameId) ?? null,
+        });
+        return;
+      }
       if (v.readyState >= 2) {
         if (!v.videoWidth) {
           const ctx = c.getContext("2d");
           if (ctx) {
-            ctx.fillStyle = "#070809";
+            ctx.fillStyle = "#0E0F12";
             ctx.fillRect(0, 0, c.width, c.height);
           }
         }
@@ -665,8 +783,8 @@ function Editor({
       }
     }
     v.onloadeddata = () => {
-      const nextW = v.videoWidth || 1080,
-        nextH = v.videoHeight || 1920;
+      const nextW = draftSb ? 1080 : v.videoWidth || 1080,
+        nextH = draftSb ? 1920 : v.videoHeight || 1920;
       if (c.width !== nextW) c.width = nextW;
       if (c.height !== nextH) c.height = nextH;
       if (!playing && Math.abs(v.currentTime - source) > 0.001)
@@ -683,7 +801,7 @@ function Editor({
       v.onloadeddata = null;
       v.onseeked = null;
     };
-  }, [shot, source, playing, stageReady, audioFile]);
+  }, [shot, source, playing, stageReady, audioFile, draftSb, sbTimings, sbImages]);
   const startAt = useRef(0);
   function seek(t: number) {
     play(false);
@@ -733,14 +851,31 @@ function Editor({
           return;
         }
         if (!v.seeking && v.readyState >= 2) {
-          if (!v.videoWidth) {
+          if (draftSb && sbTimings.length > 0) {
             const ctx = c.getContext("2d");
             if (ctx) {
-              ctx.fillStyle = "#070809";
-              ctx.fillRect(0, 0, c.width, c.height);
+              const activeTiming =
+                findTimingAtTime(sbTimings, v.currentTime, s.beatId) ??
+                sbTimings[0];
+              paintFaceless2D(ctx, {
+                width: c.width,
+                height: c.height,
+                plan: draftSb.plan,
+                timing: activeTiming,
+                time: v.currentTime,
+                image: sbImages.get(activeTiming.frameId) ?? null,
+              });
             }
+          } else {
+            if (!v.videoWidth) {
+              const ctx = c.getContext("2d");
+              if (ctx) {
+                ctx.fillStyle = "#0E0F12";
+                ctx.fillRect(0, 0, c.width, c.height);
+              }
+            }
+            paint(c, v, s, v.currentTime);
           }
-          paint(c, v, s, v.currentTime);
           setTime(pos.offset + Math.max(0, v.currentTime - s.start));
         }
         raf = requestAnimationFrame(tick);
@@ -752,7 +887,7 @@ function Editor({
       cancelAnimationFrame(raf);
       v.pause();
     };
-  }, [playing, shots, total]);
+  }, [playing, shots, total, draftSb, sbTimings, sbImages]);
   function reset() {
     setLocalLook(null);
     setBaseNote("");
@@ -1054,7 +1189,7 @@ function Editor({
       wait(false);
     }
   }
-  const canOfferLooks = !audioOnly && !draft.narration && !writing && ready &&
+  const canOfferLooks = !audioOnly && !draft.narration && !draftSb && !writing && ready &&
     (!proposal || !!localLook) && !thinking && progress === null && !autoSend;
   const looks = useMemo(
     () => canOfferLooks ? reelDirections(base, projectType, taste) : [],
@@ -1069,11 +1204,22 @@ function Editor({
     fail("");
     const ctrl = (controller.current = new AbortController());
     try {
-      if (base.some((s) => physical.includes(s.effect ?? "")))
+      if (
+        !draftSb &&
+        base.some((s) => physical.includes(s.effect ?? ""))
+      )
         await loadStage();
       if (ctrl.signal.aborted) return;
       const { encode } = await import("./encode");
-      const blob = await encode(audioFile, base, report, ctrl.signal);
+      const blob = await encode(
+        audioFile,
+        base,
+        report,
+        ctrl.signal,
+        draftSb && sbTimings.length > 0
+          ? { plan: draftSb.plan, timings: sbTimings, images: sbImages }
+          : undefined,
+      );
       if (ctrl.signal.aborted) return;
       try {
         const { quality } = await inspectQuality(blob, base, ctrl.signal, true);
@@ -1349,7 +1495,7 @@ function Editor({
             </p>
           )}
         </fieldset>
-        {stageFailed && (
+        {!draftSb && stageFailed && (
           <button onClick={() => setStageFailed(false)}>
             3D loading failed · Retry
           </button>
@@ -1451,6 +1597,36 @@ function Editor({
                 Voice only
               </button>
             </fieldset>
+          )}
+          {draftSb && (
+            <section
+              className={css.directorCard}
+              aria-label="Pure-2D storyboard summary"
+            >
+              <div className={css.directorMeta}>
+                <span className={css.directorBadge}>
+                  {FACELESS_STYLES[draftSb.plan.style].label}
+                </span>
+                <span className={css.directorTag}>
+                  {FACELESS_IMAGE_MODELS[draftSb.plan.costEstimate.imageTier].label}
+                </span>
+                <span
+                  className={css.directorTag}
+                  style={{ fontVariantNumeric: "tabular-nums" }}
+                >
+                  ${draftSb.plan.costEstimate.totalUsd.toFixed(2)} ·{" "}
+                  {draftSb.plan.costEstimate.credits} cr
+                </span>
+                {draftSb.plan.endingType === "cliffhanger_ab" && (
+                  <span className={css.directorBadge}>A/B cliffhanger</span>
+                )}
+              </div>
+              <p>
+                <b>Pure-2D render</b>{" "}
+                {Object.keys(draftSb.frames).length} keyframe stills ·{" "}
+                {sbTimings.length} beats · $0 server GPU export.
+              </p>
+            </section>
           )}
           {draft.narration && (
             <section
@@ -1588,13 +1764,15 @@ function Editor({
             )}
             {!proposal && !thinking && (
               <div className={css.review}>
-                <button
-                  aria-pressed={writing}
-                  disabled={locked}
-                  onClick={() => writeScript(!writing)}
-                >
-                  {writing ? "Back to chat" : "Faceless shots"}
-                </button>
+                {allowFaceless && (
+                  <button
+                    aria-pressed={writing}
+                    disabled={locked}
+                    onClick={() => writeScript(!writing)}
+                  >
+                    {writing ? "Back to chat" : "Faceless shots"}
+                  </button>
+                )}
                 {writing ? (
                   <p>
                     Paste narration below. Use one line per beat. Add [0] and

@@ -74,11 +74,11 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
   );
 
   return (
-    <div className="relative mx-auto aspect-[9/16] h-[min(58vh,640px)] min-h-[440px] overflow-hidden border border-white/10 bg-black shadow-[0_28px_80px_rgba(0,0,0,.55)]">
+    <div className="relative mx-auto aspect-[9/16] h-[min(58vh,640px)] min-h-[440px] overflow-hidden rounded-xl border border-[#F2EFE9]/[0.12] bg-[#0E0F12] shadow-[0_28px_80px_rgba(0,0,0,0.65)]">
       {layout === "blur_fit" ? (
         <>
           <video src={videoUrl} muted aria-hidden className="absolute inset-0 h-full w-full scale-125 object-cover blur-2xl opacity-55" />
-          <div className="absolute inset-0 bg-black/25" />
+          <div className="absolute inset-0 bg-[#0E0F12]/30" />
           <video
             ref={primary}
             src={videoUrl}
@@ -93,18 +93,18 @@ const VideoPlayerCanvas = forwardRef<HTMLVideoElement, {
         </>
       ) : layout === "split_stack" ? (
         <>
-          <div className="absolute inset-x-0 top-0 h-1/2 overflow-hidden border-b border-black">{media}</div>
+          <div className="absolute inset-x-0 top-0 h-1/2 overflow-hidden border-b border-[#0E0F12]">{media}</div>
           <video ref={secondary} src={videoUrl} muted playsInline aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 w-full object-cover object-right" />
         </>
       ) : media}
 
       <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
-        <span className="border border-white/10 bg-black/55 px-2 py-1 font-mono text-[9px] tracking-[0.16em] text-white/60 backdrop-blur">LIVE · 1080 × 1920</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F2EFE9]/[0.12] bg-[#0E0F12]/75 px-2.5 py-1 font-mono text-[9px] tabular-nums tracking-[0.12em] text-[#F2EFE9]/80 backdrop-blur-sm"><span className="size-1.5 rounded-full bg-[#E8A849]" />LIVE · 1080 × 1920</span>
       </div>
 
       {phrase.length > 0 && (
         <div className={`pointer-events-none absolute inset-x-4 z-20 flex justify-center text-center ${POSITION[style.positionY]}`}>
-          <div className={style.preset === "minimal" ? "bg-black/70 px-3 py-1.5 backdrop-blur-sm" : "px-2 py-1"}>
+          <div className={style.preset === "minimal" ? "rounded-md bg-[#0E0F12]/75 px-3 py-1.5 backdrop-blur-sm" : "px-2 py-1"}>
             {phrase.map((word) => {
               const active = word.id === activeId;
               const display = style.uppercase ? word.w.toUpperCase() : word.w;

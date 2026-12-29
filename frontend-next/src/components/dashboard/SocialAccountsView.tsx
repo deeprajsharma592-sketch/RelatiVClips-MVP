@@ -141,7 +141,7 @@ const PLATFORMS: PlatformCard[] = [
     id: "tiktok",
     label: "TikTok",
     subtitle: "Short-form video publishing",
-    accentClass: "bg-[#010101] text-white",
+    accentClass: "bg-[#0B0C0E] text-[#F2EFE9] ring-1 ring-[#F2EFE9]/15",
     status: "live",
   },
   {
@@ -155,7 +155,7 @@ const PLATFORMS: PlatformCard[] = [
     id: "x",
     label: "X",
     subtitle: "Posts, threads & audience insights",
-    accentClass: "bg-[#141519] text-white",
+    accentClass: "bg-[#0B0C0E] text-[#F2EFE9] ring-1 ring-[#F2EFE9]/15",
     status: "soon",
     soonCopy: "X publishing is planned after OAuth review.",
   },
@@ -170,7 +170,7 @@ const PLATFORMS: PlatformCard[] = [
     id: "threads",
     label: "Threads",
     subtitle: "Threads video posts & insights",
-    accentClass: "bg-[#101010] text-white",
+    accentClass: "bg-[#0B0C0E] text-[#F2EFE9] ring-1 ring-[#F2EFE9]/15",
     status: "soon",
     soonCopy: "Threads publishing is on the roadmap.",
   },
@@ -418,12 +418,12 @@ export default function SocialAccountsView({
   return (
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
       {/* Clean Header */}
-      <div className="flex flex-col gap-3 border-b border-[#141519]/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#F2EFE9]/[0.08] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#F2EFE9]">
             Social accounts
           </h1>
-          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#666E7D]">
+          <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#F2EFE9]/62">
             Connect your accounts to schedule posts and track performance.
           </p>
         </div>
@@ -431,7 +431,7 @@ export default function SocialAccountsView({
           <button
             type="button"
             onClick={onOpenCalendar}
-            className="inline-flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3.5 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:bg-[#FAF8F3] transition cursor-pointer"
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-3.5 text-xs font-medium text-[#F2EFE9] transition hover:border-[#F2EFE9]/22 hover:bg-[#242833] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
             <Calendar size={14} />
             <span>Open calendar</span>
@@ -440,17 +440,17 @@ export default function SocialAccountsView({
       </div>
 
       {oauthError && (
-        <p role="alert" className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+        <p role="alert" className="rounded-lg border border-rose-500/25 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-300">
           {connectionErrorMessage(oauthError)}
         </p>
       )}
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-500/25 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-300">
           <span>{error}{!hasLoaded ? " — Reconnecting automatically…" : ""}</span>
           <button
             type="button"
             onClick={() => { setError(null); setLoading(!hasLoaded); setReload((v) => v + 1); }}
-            className="shrink-0 rounded-md border border-rose-600/25 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer"
+            className="shrink-0 rounded-md border border-rose-500/30 bg-[#15171C] px-2.5 py-1 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
             Retry now
           </button>
@@ -463,7 +463,7 @@ export default function SocialAccountsView({
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-48 animate-pulse rounded-xl border border-[#141519]/[0.08] bg-white"
+              className="h-48 animate-pulse motion-reduce:animate-none rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C]"
             />
           ))}
         </div>
@@ -479,7 +479,7 @@ export default function SocialAccountsView({
             return (
               <div
                 key={plat.id}
-                className="flex flex-col justify-between rounded-xl border border-[#141519]/10 bg-white p-5 shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#141519]/20 hover:shadow-[0_10px_28px_rgba(20,21,25,0.07)]"
+                className="flex flex-col justify-between rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.28)] transition hover:border-[#F2EFE9]/16"
               >
                 {/* Top row */}
                 <div className="flex items-start justify-between gap-3">
@@ -488,7 +488,7 @@ export default function SocialAccountsView({
                       <img
                         src={acc.avatar_url}
                         alt={acc.name}
-                        className="h-10 w-10 rounded-lg object-cover border border-[#141519]/10 shrink-0"
+                        className="h-10 w-10 rounded-lg object-cover border border-[#F2EFE9]/12 shrink-0"
                       />
                     ) : (
                       <div
@@ -499,44 +499,44 @@ export default function SocialAccountsView({
                     )}
 
                     <div className="min-w-0">
-                      <h2 className="truncate text-sm font-semibold text-[#141519]">
+                      <h2 className="truncate text-sm font-semibold text-[#F2EFE9]">
                         {acc ? acc.name : plat.label}
                       </h2>
-                      <p className="truncate text-xs text-[#666E7D]">
+                      <p className="truncate text-xs text-[#F2EFE9]/60">
                         {acc ? acc.handle : plat.subtitle}
                       </p>
                     </div>
                   </div>
 
                   {isSoon ? (
-                    <span className="rounded-full border border-amber-600/25 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 shrink-0">
+                    <span className="rounded-full border border-[#E8A849]/30 bg-[#E8A849]/15 px-2.5 py-0.5 text-[11px] font-medium text-[#E8A849] shrink-0">
                       Coming soon
                     </span>
                   ) : acc ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-600/25 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 shrink-0">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 shrink-0">
                       <CheckCircle2 size={11} />
                       Connected
                     </span>
                   ) : (
-                    <span className="rounded-full border border-[#141519]/10 bg-[#FAF8F3] px-2.5 py-0.5 text-[11px] font-medium text-[#666E7D] shrink-0">
+                    <span className="rounded-full border border-[#F2EFE9]/10 bg-[#1D2028] px-2.5 py-0.5 text-[11px] font-medium text-[#F2EFE9]/55 shrink-0">
                       {unavailable ? "Unavailable" : "Not linked"}
                     </span>
                   )}
                 </div>
 
                 {/* Middle metadata */}
-                <div className="my-4 rounded-lg border border-[#141519]/[0.08] bg-[#FAF8F3] px-3.5 py-2.5 text-xs">
+                <div className="my-4 rounded-lg border border-[#F2EFE9]/[0.07] bg-[#0E0F12]/70 px-3.5 py-2.5 text-xs">
                   {acc ? (
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#666E7D]">Audience</span>
-                      <span className="font-semibold text-[#141519]">{acc.followers}</span>
+                      <span className="text-[#F2EFE9]/55">Audience</span>
+                      <span className="font-semibold text-[#F2EFE9] tabular-nums">{acc.followers}</span>
                     </div>
                   ) : isSoon ? (
-                    <p className="text-[#4B5260] leading-relaxed">
+                    <p className="text-[#F2EFE9]/62 leading-relaxed">
                       {plat.soonCopy}
                     </p>
                   ) : (
-                    <p className="text-[#4B5260] leading-relaxed">
+                    <p className="text-[#F2EFE9]/62 leading-relaxed">
                       {plat.id === "youtube"
                         ? unavailable
                           ? "YouTube connections are currently unavailable for this account."
@@ -547,8 +547,8 @@ export default function SocialAccountsView({
                   )}
                   {acc && (
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[#666E7D]">Capabilities</span>
-                      <span className="text-[#4B5260]">
+                      <span className="text-[#F2EFE9]/55">Capabilities</span>
+                      <span className="text-[#F2EFE9]/75">
                         {acc.can_publish
                           ? acc.platform === "youtube"
                             ? "Publish clips + Analytics"
@@ -563,9 +563,9 @@ export default function SocialAccountsView({
 
                 {/* Bottom actions */}
                 {acc ? (
-                  <div className="flex items-center justify-between border-t border-[#141519]/[0.08] pt-3">
+                  <div className="flex items-center justify-between border-t border-[#F2EFE9]/[0.08] pt-3">
                     {acc.platform === "youtube" ? (
-                      <span className="text-[11px] text-[#4B5260]">
+                      <span className="text-[11px] text-[#F2EFE9]/60">
                         Each YouTube upload is confirmed separately.
                       </span>
                     ) : (
@@ -577,8 +577,8 @@ export default function SocialAccountsView({
                           onChange={() => handleToggleAutoPublish(acc)}
                           className="sr-only peer"
                         />
-                        <div className="relative h-4 w-7 rounded-full bg-[#D6D0C2] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full" />
-                        <span className="text-xs text-[#4B5260]">Auto-post scheduled clips</span>
+                        <div className="relative h-4 w-7 rounded-full bg-[#2B303C] after:absolute after:top-[2px] after:left-[2px] after:h-3 after:w-3 after:rounded-full after:bg-[#F2EFE9] after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#4D74FF]" />
+                        <span className="text-xs text-[#F2EFE9]/70">Auto-post scheduled clips</span>
                       </label>
                     )}
 
@@ -587,7 +587,7 @@ export default function SocialAccountsView({
                         type="button"
                         onClick={() => connect(platform, acc)}
                         disabled={isBusy || submitting || unavailable}
-                        className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] transition cursor-pointer"
+                        className="rounded-md px-2 py-1 text-[11px] text-[#F2EFE9]/55 hover:bg-[#1D2028] hover:text-[#F2EFE9] transition cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                         title={unavailable ? "YouTube reconnection unavailable" : plat.id === "youtube" ? "Reconnect YouTube" : "Update API credentials"}
                       >
                         <KeyRound size={13} />
@@ -596,16 +596,16 @@ export default function SocialAccountsView({
                         type="button"
                         onClick={() => handleRefresh(acc)}
                         disabled={isBusy}
-                        className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] transition cursor-pointer"
+                        className="rounded-md px-2 py-1 text-[11px] text-[#F2EFE9]/55 hover:bg-[#1D2028] hover:text-[#F2EFE9] transition cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                         title="Refresh channel stats"
                       >
-                        <RefreshCw size={13} className={isBusy ? "animate-spin" : ""} />
+                        <RefreshCw size={13} className={isBusy ? "animate-spin motion-reduce:animate-none" : ""} />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleDisconnect(acc)}
                         disabled={isBusy}
-                        className="rounded-md px-2 py-1 text-[11px] text-[#666E7D] hover:bg-rose-50 hover:text-rose-700 transition cursor-pointer"
+                        className="rounded-md px-2 py-1 text-[11px] text-[#F2EFE9]/55 hover:bg-rose-500/15 hover:text-rose-300 transition cursor-pointer disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                         title="Disconnect account"
                       >
                         <Trash2 size={13} />
@@ -616,7 +616,7 @@ export default function SocialAccountsView({
                   <button
                     type="button"
                     disabled
-                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#141519]/10 bg-[#F1EDE4] text-xs font-semibold text-[#8A8F99] cursor-not-allowed"
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md border border-[#F2EFE9]/[0.08] bg-[#1D2028]/60 text-xs font-semibold text-[#F2EFE9]/35 cursor-not-allowed"
                   >
                     <Clock3 size={14} />
                     <span>Coming soon</span>
@@ -626,7 +626,7 @@ export default function SocialAccountsView({
                     type="button"
                     disabled={submitting || unavailable}
                     onClick={() => connect(platform)}
-                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#4D74FF] text-xs font-semibold text-[#F2EFE9] hover:bg-[#3D64F0] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                   >
                     <Plus size={14} />
                     <span>{unavailable ? "YouTube unavailable" : "Connect " + plat.label}</span>
@@ -638,29 +638,40 @@ export default function SocialAccountsView({
         </div>
       )}
 
-      <p className="text-[11px] leading-relaxed text-[#666E7D]">
+      <p className="text-[11px] leading-relaxed text-[#F2EFE9]/50">
         Instagram is in token-connect early access while Meta App Review is
         pending. Platforms marked Coming soon don’t accept credentials yet.
       </p>
 
       {/* Connect / API Credentials Modal */}
       {modalPlatform && modalCopy && modalCard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl border border-[#141519]/12 bg-white p-6 shadow-[0_24px_64px_rgba(20,21,25,0.22)]">
-            <div className="flex items-center justify-between border-b border-[#141519]/10 pb-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#07080B]/80 p-4 backdrop-blur-md"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !submitting) setModalPlatform(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="connect-social-modal-title"
+            className="w-full max-w-md rounded-xl border border-[#F2EFE9]/10 bg-[#15171C] p-6 text-[#F2EFE9] shadow-[0_28px_80px_rgba(0,0,0,0.65)]"
+          >
+            <div className="flex items-center justify-between border-b border-[#F2EFE9]/[0.08] pb-4">
               <div className="flex items-center gap-2.5">
                 <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${modalCard.accentClass}`}>
                   <PlatformMark platform={modalPlatform} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[#141519]">{modalCopy.title}</h3>
-                  <p className="text-[11px] text-[#666E7D]">{modalCopy.subtitle}</p>
+                  <h3 id="connect-social-modal-title" className="text-sm font-semibold text-[#F2EFE9]">{modalCopy.title}</h3>
+                  <p className="text-[11px] text-[#F2EFE9]/60">{modalCopy.subtitle}</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setModalPlatform(null)}
-                className="rounded-md p-1 text-[#666E7D] hover:bg-[#141519]/[0.06] hover:text-[#141519] cursor-pointer"
+                aria-label="Close"
+                className="rounded-md p-1.5 text-[#F2EFE9]/60 hover:bg-[#1D2028] hover:text-[#F2EFE9] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
                 <X size={16} />
               </button>
@@ -674,37 +685,37 @@ export default function SocialAccountsView({
                       type="button"
                       disabled={submitting}
                       onClick={() => handleOAuth("instagram")}
-                      className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#141519] text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer disabled:opacity-50"
+                      className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-[#4D74FF] text-xs font-semibold text-[#F2EFE9] hover:bg-[#3D64F0] transition cursor-pointer disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                     >
                       <Link2 size={14} />
                       <span>Continue with Meta</span>
                     </button>
                   ) : (
-                    <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260]">
-                      <p className="font-semibold text-[#141519]">Meta OAuth — coming soon</p>
+                    <div className="rounded-lg border border-[#F2EFE9]/[0.08] bg-[#1D2028] px-3 py-2.5 text-[11px] leading-relaxed text-[#F2EFE9]/70">
+                      <p className="font-semibold text-[#F2EFE9]">Meta OAuth — coming soon</p>
                       <p>We are waiting on Meta App Review. Until then, connect with a token below.</p>
                     </div>
                   )}
                   <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-[#141519]/[0.08]" />
-                    <span className="mx-3 text-[10px] uppercase tracking-wider text-[#666E7D]">
+                    <div className="flex-grow border-t border-[#F2EFE9]/[0.08]" />
+                    <span className="mx-3 text-[10px] font-medium text-[#F2EFE9]/50">
                       {oauthAvailable.instagram ? "or enter API credentials" : "Connect with a token"}
                     </span>
-                    <div className="flex-grow border-t border-[#141519]/[0.08]" />
+                    <div className="flex-grow border-t border-[#F2EFE9]/[0.08]" />
                   </div>
                 </>
               )}
 
               <form onSubmit={handleConnectSubmit} className="space-y-3" autoComplete="off">
-                <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-3 py-2.5 text-[11px] leading-relaxed text-[#4B5260] space-y-1">
-                  <p className="font-semibold text-[#141519]">Where to get this token:</p>
+                <div className="rounded-lg border border-[#F2EFE9]/[0.08] bg-[#1D2028] px-3 py-2.5 text-[11px] leading-relaxed text-[#F2EFE9]/70 space-y-1">
+                  <p className="font-semibold text-[#F2EFE9]">Where to get this token:</p>
                   <p>{modalCopy.hint}</p>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
                     <a
                       href={modalCopy.docsUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-block underline decoration-[#141519]/30 hover:text-[#2546D8]"
+                      className="inline-block text-[#8BA6FF] underline decoration-[#8BA6FF]/40 hover:text-[#4D74FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] rounded"
                     >
                       {modalCopy.docsLabel}
                     </a>
@@ -713,7 +724,7 @@ export default function SocialAccountsView({
                         href={modalCopy.secondaryDocsUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-block underline decoration-[#141519]/30 hover:text-[#2546D8]"
+                        className="inline-block text-[#8BA6FF] underline decoration-[#8BA6FF]/40 hover:text-[#4D74FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] rounded"
                       >
                         {modalCopy.secondaryDocsLabel}
                       </a>
@@ -721,7 +732,7 @@ export default function SocialAccountsView({
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                  <label className="mb-1 block text-[11px] font-medium text-[#F2EFE9]/70">
                     Access token
                   </label>
                   <input
@@ -731,16 +742,16 @@ export default function SocialAccountsView({
                     value={accessTokenInput}
                     onChange={(e) => setAccessTokenInput(e.target.value)}
                     placeholder="Paste access token"
-                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
+                    className="h-9 w-full rounded-md border border-[#F2EFE9]/12 bg-[#0E0F12] px-3 text-xs text-[#F2EFE9] placeholder-[#F2EFE9]/35 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/20 focus:outline-none font-mono"
                   />
                   {modalPlatform === "instagram" && (
-                    <p className="mt-1 text-[10px] leading-relaxed text-[#8A6A1F]">
+                    <p className="mt-1 text-[10px] leading-relaxed text-[#E8A849]">
                       Short-lived tokens stop publishing after about an hour. Use the extended 60-day token for scheduled posts.
                     </p>
                   )}
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#4B5260]">
+                  <label className="mb-1 block text-[11px] font-medium text-[#F2EFE9]/70">
                     {modalCopy.channelLabel}
                   </label>
                   <input
@@ -749,12 +760,12 @@ export default function SocialAccountsView({
                     value={channelIdInput}
                     onChange={(e) => setChannelIdInput(e.target.value)}
                     placeholder={modalCopy.channelPlaceholder}
-                    className="h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] placeholder-[#8A919E] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none font-mono"
+                    className="h-9 w-full rounded-md border border-[#F2EFE9]/12 bg-[#0E0F12] px-3 text-xs text-[#F2EFE9] placeholder-[#F2EFE9]/35 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/20 focus:outline-none font-mono"
                   />
                 </div>
 
                 {modalError && (
-                  <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
+                  <p className="rounded-md border border-rose-500/25 bg-rose-500/15 px-3 py-2 text-[11px] font-medium text-rose-300">
                     {modalError}
                   </p>
                 )}
@@ -763,16 +774,16 @@ export default function SocialAccountsView({
                   <button
                     type="button"
                     onClick={() => setModalPlatform(null)}
-                    className="h-9 rounded-md border border-[#141519]/12 px-3.5 text-xs font-medium text-[#4B5260] hover:bg-[#FAF8F3] hover:text-[#141519] cursor-pointer"
+                    className="h-9 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-3.5 text-xs font-medium text-[#F2EFE9]/80 hover:border-[#F2EFE9]/22 hover:text-[#F2EFE9] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
+                    className="inline-flex h-9 items-center gap-2 rounded-md bg-[#4D74FF] px-4 text-xs font-semibold text-[#F2EFE9] hover:bg-[#3D64F0] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                   >
-                    {submitting && <Loader2 size={13} className="animate-spin" />}
+                    {submitting && <Loader2 size={13} className="animate-spin motion-reduce:animate-none" />}
                     <span>Save &amp; Verify</span>
                   </button>
                 </div>

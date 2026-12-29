@@ -56,6 +56,67 @@ PLAN_CATALOG = {
 # fallbacks defined in backend.llm.chain.
 GO_LLM_MODEL = "claude-haiku-5-5"
 
+FACELESS_SCRIPT_ONLY_CREDITS = 100
+FACELESS_BUDGET_STORY_CREDITS = 200
+FACELESS_STANDARD_STORY_CREDITS = 500
+FACELESS_FRAME_REDRAW_SCHNELL_CREDITS = 30
+FACELESS_FRAME_REDRAW_KLEIN_CREDITS = 100
+FACELESS_CREDITS_CATALOG = {
+    "byo": {
+        "credits": FACELESS_SCRIPT_ONLY_CREDITS,
+        "label": "BYO Images (Script + Storyboard)",
+        "image_model": "none",
+        "redraw_credits": 0,
+    },
+    "budget": {
+        "credits": FACELESS_BUDGET_STORY_CREDITS,
+        "label": "Budget (FLUX.1 Schnell)",
+        "image_model": "black-forest-labs/flux.1-schnell",
+        "redraw_credits": FACELESS_FRAME_REDRAW_SCHNELL_CREDITS,
+    },
+    "standard": {
+        "credits": FACELESS_STANDARD_STORY_CREDITS,
+        "label": "Standard (FLUX.2 Klein 4B)",
+        "image_model": "black-forest-labs/flux.2-klein-4b",
+        "redraw_credits": FACELESS_FRAME_REDRAW_KLEIN_CREDITS,
+    },
+}
+
+STARTER_PACK_CREDITS = 10_000
+CREATOR_PACK_CREDITS = 24_000
+INDIA_PACK_CREDITS = 12_000
+
+CREDIT_PACK_CATALOG = {
+    "starter_pack": {
+        "label": "Starter Pack",
+        "credits": STARTER_PACK_CREDITS,
+        "price_usd_cents": 900,
+        "currency": "USD",
+        "display_price": "$9",
+    },
+    "creator_pack": {
+        "label": "Creator Pack",
+        "credits": CREATOR_PACK_CREDITS,
+        "price_usd_cents": 1900,
+        "currency": "USD",
+        "display_price": "$19",
+    },
+    "india_pack": {
+        "label": "India Pack",
+        "credits": INDIA_PACK_CREDITS,
+        "price_inr_paise": 49_900,
+        "currency": "INR",
+        "display_price": "₹499",
+    },
+}
+
+# Monthly FLUX.2 Klein 4B Faceless story cap per plan to preserve >55% margin on Max.
+FACELESS_MONTHLY_KLEIN_CAP = {
+    "go": 35,
+    "pro": 80,
+    "max": 160,
+}
+
 
 def source_limit_seconds(plan_tier: str, *, is_admin: bool = False) -> int | None:
     if is_admin:
@@ -94,9 +155,13 @@ def subscription_ended(user) -> bool:
     current period and keeps access until ``polar_current_period_end``.
     """
     status = str(getattr(user, "polar_subscription_status", "") or "").strip().lower()
-    if status in {"canceled", "revoked", "ended", "incomplete_expired", "unpaid"}:
+    if status in {"revoked", "ended", "incomplete_expired", "unpaid"}:
         return True
     period_end = getattr(user, "polar_current_period_end", None)
+    if status == "canceled" and (
+        period_end is None or not getattr(user, "polar_cancel_at_period_end", False)
+    ):
+        return True
     if period_end is not None:
         if period_end.tzinfo is None:
             period_end = period_end.replace(tzinfo=timezone.utc)

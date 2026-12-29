@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import type { Clip } from "@/types";
 import { apiPath } from "@/lib/apiBase";
 
@@ -21,18 +21,19 @@ export default function ClipThumbnail({
   alt?: string;
   className: string;
 }) {
-  const candidates = useMemo(() => {
-    const urls = [
-      sourceUrl ? normalizeThumbnailUrl(sourceUrl) : "",
-      clip?.thumbnail_url ? normalizeThumbnailUrl(clip.thumbnail_url) : "",
-      clip?.clip_id ? apiPath(`/thumbnail/${encodeURIComponent(clip.clip_id)}`) : "",
-    ];
-    return [...new Set(urls.filter(Boolean))];
-  }, [sourceUrl, clip?.thumbnail_url, clip?.clip_id]);
-  const [candidateIndex, setCandidateIndex] = useState(0);
+  const urls = [
+    sourceUrl ? normalizeThumbnailUrl(sourceUrl) : "",
+    clip?.thumbnail_url ? normalizeThumbnailUrl(clip.thumbnail_url) : "",
+    clip?.clip_id ? apiPath(`/thumbnail/${encodeURIComponent(clip.clip_id)}`) : "",
+  ];
+  const candidates = [...new Set(urls.filter(Boolean))];
+  const candidatesKey = candidates.join("|");
+  const [failedState, setFailedState] = useState<{ key: string; index: number }>({
+    key: candidatesKey,
+    index: 0,
+  });
 
-  useEffect(() => setCandidateIndex(0), [candidates]);
-
+  const candidateIndex = failedState.key === candidatesKey ? failedState.index : 0;
   const src = candidates[candidateIndex];
   if (!src) return null;
   return (
@@ -41,7 +42,12 @@ export default function ClipThumbnail({
       alt={alt}
       className={className}
       loading="lazy"
-      onError={() => setCandidateIndex((index) => index + 1)}
+      onError={() =>
+        setFailedState((prev) => ({
+          key: candidatesKey,
+          index: prev.key === candidatesKey ? prev.index + 1 : 1,
+        }))
+      }
     />
   );
 }

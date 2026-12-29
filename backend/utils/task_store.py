@@ -199,6 +199,17 @@ class TaskStore:
         """Retrieve task by ID."""
         return self._tasks.get(task_id)
 
+    def has_user_clip(self, user_id: str, clip_id: str) -> bool:
+        """Check locally published clips while legacy persistence is pending."""
+        with self._lock:
+            return any(
+                clip.get("clip_id") == clip_id
+                for task in self._tasks.values()
+                if task.get("user_id") == user_id
+                for field in ("partial_clips", "clips")
+                for clip in task.get(field) or []
+            )
+
     async def get_persisted_status(self, task_id: str, *, user_id: str | None = None) -> Optional[dict]:
         """Read durable task state after a worker restart without caching it."""
         from ..database.session import async_session

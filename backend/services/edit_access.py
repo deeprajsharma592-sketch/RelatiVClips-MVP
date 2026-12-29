@@ -41,8 +41,16 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def public_launch_enabled() -> bool:
+    return os.getenv("EDIT_PUBLIC_LAUNCH", "").strip() == "1"
+
+
+def faceless_gate_enabled() -> bool:
+    return os.getenv("FACELESS_BETA_GATE", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
 def beta_gate_enabled() -> bool:
-    return _env_flag("EDIT_BETA_GATE", True)
+    return not public_launch_enabled() and _env_flag("EDIT_BETA_GATE", True)
 
 
 def beta_emails() -> frozenset[str]:
@@ -51,7 +59,8 @@ def beta_emails() -> frozenset[str]:
         values = _DEFAULT_BETA_EMAILS
     else:
         values = tuple(part.strip() for part in raw.split(",") if part.strip())
-    return frozenset(value.lower() for value in values)
+    cohort = os.getenv("EDIT_ALLOWED_EMAILS", "").split(",")
+    return frozenset(value.strip().lower() for value in (*values, *cohort) if value.strip())
 
 
 def is_edit_beta_user(email: str | None, *, is_admin: bool = False) -> bool:
@@ -91,7 +100,7 @@ def access_payload(email: str | None, *, is_admin: bool = False) -> dict[str, An
     tiers = available_tiers()
     return {
         "allowed": allowed,
-        "remotion_skills": allowed and (email or "").strip().lower() in _DEFAULT_BETA_EMAILS,
+        "remotion_skills": allowed and (public_launch_enabled() or (email or "").strip().lower() in beta_emails()),
         "gate_enabled": beta_gate_enabled(),
         "default_tier": resolve_tier(None),
         "tiers": [
@@ -209,6 +218,7 @@ __all__ = [
     "beta_gate_enabled",
     "default_tier",
     "is_edit_beta_user",
+    "public_launch_enabled",
     "pro_enabled",
     "resolve_tier",
     "sanitize_brief",
@@ -219,7 +229,7 @@ __all__ = [
 def check_skill_access(user, brief):
     from fastapi import HTTPException
 
-    if brief.get("skill") and (user.email or "").strip().lower() not in _DEFAULT_BETA_EMAILS:
+    if brief.get("skill") and not public_launch_enabled() and (user.email or "").strip().lower() not in beta_emails():
         raise HTTPException(403, "Remotion skills are invite-only.")
     if brief.get("skill") == "faceless":
         for entry in brief.get("broll", []):

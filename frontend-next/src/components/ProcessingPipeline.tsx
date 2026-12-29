@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useEffectEvent, useState } from "react";
 import ProcessingLogs from "./ProcessingLogs";
-import BentoCard from "./BentoCard";
 import type { ProcessStep, StatusResponse } from "@/types";
 import { pollUntilComplete } from "@/lib/api";
+import { formatEstimatedDuration } from "@/lib/timeEstimate";
 
 interface ProcessingPipelineProps {
   taskId: string;
@@ -13,168 +12,68 @@ interface ProcessingPipelineProps {
   onError: (error: string) => void;
 }
 
-const PIPELINE_STEPS: ProcessStep[] = [
-  { label: "DOWNLOADING_VIDEO", status: "pending" },
-  { label: "ANALYZING_AUDIO", status: "pending" },
-  { label: "TRANSCRIBING", status: "pending" },
-  { label: "SELECTING_CLIPS", status: "pending" },
-  { label: "DETECTING_FACES", status: "pending" },
-  { label: "RENDERING", status: "pending" },
-];
+export default function ProcessingPipeline(props: ProcessingPipelineProps) {
+  return <TaskProgress key={props.taskId} {...props} />;
+}
 
-const STEP_KEYS = [
-  "DOWNLOADING_VIDEO",
-  "ANALYZING_AUDIO",
-  "TRANSCRIBING",
-  "SELECTING_CLIPS",
-  "DETECTING_FACES",
-  "RENDERING",
-];
-
-export default function ProcessingPipeline({
-  taskId,
-  onComplete,
-  onError,
-}: ProcessingPipelineProps) {
-  const [steps, setSteps] = useState<ProcessStep[]>(PIPELINE_STEPS);
-  const [progress, setProgress] = useState(0);
-  const [currentLog, setCurrentLog] = useState("Queued for processing...");
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [estimateSeconds, setEstimateSeconds] = useState(60);
-
-  const formatEta = useCallback((secs: number) => {
-    if (secs <= 0) return "finishing…";
-    if (secs < 60) return "under 1 min";
-    const mins = Math.ceil(secs / 60);
-    return `${mins} min`;
-  }, []);
+function TaskProgress({ taskId, onComplete, onError }: ProcessingPipelineProps) {
+  const [report, setReport] = useState<StatusResponse>();
+  const [error, setError] = useState("");
+  const complete = useEffectEvent(onComplete);
+  const fail = useEffectEvent(onError);
 
   useEffect(() => {
-    let cancelled = false;
-
-    const run = async () => {
-      try {
-        const response = await pollUntilComplete(
-          taskId,
-          (pct, _status, stepName, response) => {
-            if (cancelled) return;
-            setProgress(pct);
-            setCurrentLog(stepName || `Processing... ${pct}%`);
-            if (response?.time_elapsed_seconds != null) {
-              setElapsedSeconds(response.time_elapsed_seconds);
-            }
-            if (response?.time_estimate_seconds != null) {
-              setEstimateSeconds((prev) => {
-                const next = Number(response.time_estimate_seconds);
-                // The server already rounds + smooths; add a 15s display
-                // deadband so the number never twitches between polls.
-                return Math.abs(next - prev) >= 15 ? next : prev;
-              });
-            }
-
-            const stepIndex = stepName
-              ? STEP_KEYS.findIndex((k) =>
-                  stepName.toLowerCase().includes(k.toLowerCase().replace(/_/g, " "))
-                )
-              : Math.min(Math.floor(pct / 17), STEP_KEYS.length - 1);
-
-            const effectiveIdx = stepIndex >= 0 ? stepIndex : Math.min(Math.floor(pct / 17), STEP_KEYS.length - 1);
-
-            setSteps((prev) =>
-              prev.map((step, i) => ({
-                ...step,
-                status:
-                  i < effectiveIdx
-                    ? "done"
-                    : i === effectiveIdx
-                      ? "active"
-                      : "pending",
-              }))
-            );
-          }
-        );
-
-        if (cancelled) return;
-
-        setSteps((prev) =>
-          prev.map((s) => ({ ...s, status: "done" as const }))
-        );
-        setProgress(100);
-        setCurrentLog("100% - Pipeline complete");
-
-        onComplete(response);
-      } catch (err) {
-        if (!cancelled) {
-          setCurrentLog(err instanceof Error ? err.message : "Pipeline error");
-          onError(err instanceof Error ? err.message : "Unknown processing error");
-        }
+    let disposed = false;
+    pollUntilComplete(taskId, (_, status, _step, response) => {
+      // The shared poller stops on complete or failed only.
+      if (disposed) throw new Error("Stopped watching this job");
+      setReport(response);
+      if (status === "cancelled") throw new Error("Processing cancelled");
+    }).then((response) => {
+      if (!disposed) {
+        setReport(response);
+        complete(response);
       }
-    };
+    }, (reason) => {
+      if (disposed) return;
+      const message = reason instanceof Error && reason.message || "Could not retrieve processing status.";
+      setError(message);
+      fail(message);
+    });
+    return () => { disposed = true; };
+  }, [taskId]);
 
-    run();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [taskId, onComplete, onError]);
+  const done = report?.status === "complete";
+  const failed = report?.status === "failed";
+  const progress = done ? 100 : report?.progress;
+  const elapsed = report?.time_elapsed_seconds;
+  const remaining = report?.time_estimate_seconds;
+  const step = report?.step_name || report?.current_step;
+  const steps: ProcessStep[] = [];
+  if (failed) steps.push({ label: step || "Processing", status: "error" });
+  else if (done) steps.push({ label: "Processing", status: "done" });
+  else if (!error && report?.status === "processing") steps.push({ label: step || "Processing", status: "active" });
+  else if (!error && report?.status === "queued") steps.push({ label: "Queued", status: "pending" });
 
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key={taskId}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="space-y-6"
-      >
-        <BentoCard colSpan={8} glow="accent">
-          <div className="mb-8">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-mono text-accent">[Σ]</span>
-                <h2 className="text-lg font-display font-bold text-white">Quantum Processing Pipeline</h2>
-              </div>
-              <span className="font-mono text-sm text-accent-secondary">{progress}%</span>
-            </div>
-            <div className="w-full h-1 bg-border rounded-full overflow-hidden">
-              <motion.div
-                className="h-full bg-gradient-to-r from-accent to-accent-secondary"
-                initial={{ width: "0%" }}
-                animate={{ width: `${progress}%` }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-              />
-            </div>
-          </div>
-          <ProcessingLogs steps={steps} currentLog={currentLog} />
-        </BentoCard>
-
-        <BentoCard colSpan={4} glow="secondary">
-          <div className="space-y-6">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-mono text-accent-secondary">[η]</span>
-              <span className="text-sm font-display text-white font-semibold">Processing Metrics</span>
-            </div>
-            {[
-              { label: "Progress", symbol: "η", value: `${progress}%` },
-              { label: "Elapsed", symbol: "Δt", value: `${elapsedSeconds}s` },
-              {
-                label: "Est. remaining",
-                symbol: "ε",
-                value: formatEta(estimateSeconds),
-              },
-              { label: "Active Step", symbol: "φ", value: steps.find(s => s.status === "active")?.label || "—" },
-            ].map((metric) => (
-              <div key={metric.symbol} className="flex items-center justify-between p-3 bg-bg-base border border-border rounded-[4px]">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-accent-secondary">[{metric.symbol}]</span>
-                  <span className="text-xs text-text-muted">{metric.label}</span>
-                </div>
-                <span className="font-mono text-xs text-text-primary">{metric.value}</span>
-              </div>
-            ))}
-          </div>
-        </BentoCard>
-      </motion.div>
-    </AnimatePresence>
+    <section className="space-y-4 rounded-xl border border-white/15 bg-[#0E0F12] p-5 text-[#F2EFE9]">
+      <h2 className="text-lg font-semibold">Video processing</h2>
+      {error && <p role="alert" className="break-words text-rose-300">{error}</p>}
+      {!error && progress != null && Number.isFinite(progress) && progress >= 0 && progress <= 100 && (
+        <div className="flex items-center gap-3 text-sm tabular-nums text-blue-200">
+          <progress aria-label="Processing progress" className="h-2 min-w-0 flex-1 accent-blue-400" value={progress} max={100} />
+          {progress}%
+        </div>
+      )}
+      {!error && (
+        <div className="flex flex-wrap gap-4 text-sm tabular-nums text-zinc-300">
+          {elapsed != null && elapsed >= 0 && <span>{formatEstimatedDuration(elapsed)} elapsed</span>}
+          {!done && remaining != null && remaining >= 0 && (
+            <span>{remaining === 0 ? "Taking longer than estimated" : `Est. ${formatEstimatedDuration(remaining)} left`}</span>
+          )}
+        </div>
+      )}
+      {(!error || failed) && <ProcessingLogs steps={steps} currentLog={report ? report.honest_message || undefined : "Checking job status…"} />}
+    </section>
   );
 }

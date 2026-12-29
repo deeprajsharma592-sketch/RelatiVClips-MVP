@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -9,10 +10,22 @@ from typing import Any, Callable, Mapping, Sequence
 from ...services.faceless_voice import LANGUAGE_SPECS, language_font_stack, normalize_language
 from .photos import match_photos
 from .scripts.check import CAMERA_MOVES, FACELESS_MODES, check, check_script_anti_slop
+from .story import (
+    LEGACY_MODE_MAP,
+    STYLE_PRESETS,
+    estimate_story_cost,
+    generate_story_plan,
+    normalize_style,
+    validate_story_plan,
+)
 
+logger = logging.getLogger(__name__)
 REF = Path(__file__).parent / "references"
 
 MODE_PALETTES: dict[str, dict[str, str]] = {
+    "xperiment_diary": dict(STYLE_PRESETS["xperiment_diary"]["palette"]),
+    "noir_thriller": dict(STYLE_PRESETS["noir_thriller"]["palette"]),
+    "cutaway_explainer": dict(STYLE_PRESETS["cutaway_explainer"]["palette"]),
     "map_explainer": {
         "bg": "#0B5CC8",
         "secondary": "#062B3A",
@@ -51,6 +64,9 @@ MODE_PALETTES: dict[str, dict[str, str]] = {
 }
 
 _MODE_SCENE_CYCLES: dict[str, list[str]] = {
+    "xperiment_diary": ["hostel_wide", "desk_detail", "experiment_result", "diary_close"],
+    "noir_thriller": ["noir_establishing", "rule_clue", "shadow_escalation", "cliffhanger_reveal"],
+    "cutaway_explainer": ["cutaway_wide", "layer_slice", "pressure_point", "failure_proof"],
     "map_explainer": ["satellite_relief", "blueprint_desk", "cutaway_room", "hero_prop"],
     "parallax_story": ["ink_establishing", "parallax_push", "silhouette_clash", "twist_reveal"],
     "3d_explainer": ["pbr_cutaway", "xray_mechanism", "tactical_diorama", "macro_proof"],
@@ -84,49 +100,37 @@ def generate_faceless_script(
     language: str = "en",
     request_fn: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
-    """Run DeepSeek V4.1 1214 Pass 1 & Pass 2 (3 divergent angles -> sharpen 1 anti-slop script)."""
+    """Generate a pure-2D Faceless script + storyboard plan (backwards-compatible shape)."""
     resolved_mode = mode if mode in FACELESS_MODES else "editorial_collage"
     lang = normalize_language(language)
-    lang_label = LANGUAGE_SPECS[lang]["label"]
-
-    if request_fn is not None:
-        engine_doc = (REF / "deepseek-story-and-visual-engine.md").read_text(encoding="utf-8")
-        prompt = (
-            f"{engine_doc}\n\n"
-            f"Target Mode: {resolved_mode}\n"
-            f"Target Language: {lang} ({lang_label})\n"
-            f"Topic / Brief: {topic_or_prompt.strip()[:800]}\n\n"
-            "First pitch 3 distinct angles internally (mechanism, human irony, experimental POV), "
-            "reject all banned openers, and return ONLY JSON: "
-            "{\"winning_angle\": str, \"hook_type\": str, \"script\": str}."
-        )
-        raw = request_fn(prompt).strip()
-        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
-        parsed = json.loads(cleaned)
-        script = str(parsed.get("script") or "").strip()
-        check_script_anti_slop(script)
-        return {
-            "mode": resolved_mode,
-            "language": lang,
-            "winning_angle": str(parsed.get("winning_angle") or ""),
-            "hook_type": str(parsed.get("hook_type") or "anomaly"),
-            "script": script,
-        }
-
-    # Deterministic offline draft obeying anti-slop rules
-    clean_topic = " ".join((topic_or_prompt or "hidden system design").split())
-    script = (
-        f"In the first two seconds, {clean_topic} looks completely ordinary. "
-        "Look closer at the tiny edge where every number flips. "
-        "One small constraint changes the entire outcome in real time."
+    wrapped_fn = (
+        (lambda messages: request_fn("\n\n".join(str(m.get("content") or "") for m in messages)))
+        if request_fn is not None
+        else None
     )
-    check_script_anti_slop(script)
+    plan = generate_story_plan(
+        topic_or_prompt,
+        style=normalize_style(resolved_mode),
+        language=lang,
+        request_fn=wrapped_fn,
+    )
     return {
         "mode": resolved_mode,
+        "style": plan["style"],
         "language": lang,
-        "winning_angle": "experimental micro-constraint",
-        "hook_type": "anomaly",
-        "script": script,
+        "title": plan["title"],
+        "winning_angle": plan["winning_angle"],
+        "hook_type": plan["hook_type"],
+        "script": plan["script"],
+        "visual_bible": plan["visual_bible"],
+        "keyframes": plan["keyframes"],
+        "beats": plan["beats"],
+        "choice_card": plan["choice_card"],
+        "anti_slop_issues": plan["anti_slop_issues"],
+        "fallback": plan["fallback"],
+        "provider": plan["provider"],
+        "model": plan["model"],
+        "cost_estimate": plan["cost_estimate"],
     }
 
 
@@ -252,19 +256,28 @@ def direct(
             candidate = json.loads(cleaned)
             check(source, candidate)
             plan = candidate
-        except Exception:
+        except Exception as exc:
+            logger.warning("Faceless direct() LLM plan failed; using heuristic plan: %s", exc)
             plan = None
 
     if plan is None:
         plan = _heuristic_faceless_plan(words, mode=resolved_mode, language=resolved_lang)
 
     timeline = compile_plan(source, plan, duration)
+    resolved_style = normalize_style(resolved_mode)
+    timeline["style_preset"] = resolved_style
+    visual_bible = (brief or {}).get("visual_bible")
+    if isinstance(visual_bible, Mapping):
+        timeline["visual_bible"] = dict(visual_bible)
     match_photos(timeline, (brief or {}).get("broll") or [])
     meta = dict(doc.get("meta") or {})
     overrides = dict(meta.get("style_overrides") or {})
     overrides["faceless"] = timeline
     overrides["faceless_mode"] = resolved_mode
+    overrides["faceless_style"] = resolved_style
     overrides["faceless_language"] = resolved_lang
+    if isinstance(visual_bible, Mapping):
+        overrides["faceless_visual_bible"] = dict(visual_bible)
     meta["style_overrides"] = overrides
     doc["meta"] = meta
     doc.update(fx=[], sfx=[], hero_text=[], matte_ranges=[])

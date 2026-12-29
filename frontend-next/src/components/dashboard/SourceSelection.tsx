@@ -154,14 +154,40 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
       <fieldset disabled={rangeLocked} onChange={onEditRange}
         className="min-w-0 disabled:opacity-65 disabled:[&_input]:cursor-not-allowed">
       <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 truncate font-semibold" title={preview?.title}>{preview?.title || "Source video"}</span>
-        {!full && <button type="button" className="cursor-pointer text-xs text-blue-700" onClick={() => { onEditRange?.(); percentRangeRef.current = [0, 100]; setPercentRange([0, 100]); setTimes(["0:00:00", duration ? formatTime(duration) : ""]); }}>Reset</button>}
-        {remove && <button type="button" aria-label="Remove source video" title="Remove source video" onClick={remove}
-          className="cursor-pointer rounded-lg bg-[#f2f3f6] p-2 hover:bg-red-50 hover:text-red-600"><Trash2 size={15} /></button>}
+        <span className="min-w-0 flex-1 truncate font-semibold text-[#F2EFE9]" title={preview?.title}>{preview?.title || "Source video"}</span>
+        {!full && (
+          <button
+            type="button"
+            className="cursor-pointer rounded text-xs font-medium text-[#7C9BFF] transition-colors hover:text-[#9CB3FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
+            onClick={() => {
+              onEditRange?.();
+              percentRangeRef.current = [0, 100];
+              setPercentRange([0, 100]);
+              setTimes(["0:00:00", duration ? formatTime(duration) : ""]);
+            }}
+          >
+            Reset
+          </button>
+        )}
+        {remove && (
+          <button
+            type="button"
+            aria-label="Remove source video"
+            title="Remove source video"
+            onClick={remove}
+            className="cursor-pointer rounded-lg border border-[#F2EFE9]/10 bg-[#15171C] p-2 text-[#F2EFE9]/65 transition-colors hover:border-[#EF4444]/35 hover:bg-[#EF4444]/14 hover:text-[#F87171] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
+          >
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
+        )}
       </div>
-      <div className="mt-2 mb-2 flex justify-between text-xs">
+      <div className="mt-2 mb-2 flex justify-between text-xs text-[#F2EFE9]/[0.62]">
         <span>Adjust range</span>
-        {duration ? <span>{formatTime(duration)}</span> : <span>{preview === undefined ? "Loading duration…" : "Drag handles or enter times"}</span>}
+        {duration ? (
+          <span className="font-mono tabular-nums text-[#F2EFE9]/75">{formatTime(duration)}</span>
+        ) : (
+          <span>{preview === undefined ? "Loading duration…" : "Drag handles or enter times"}</span>
+        )}
       </div>
       <div className={styles.track}>
         {Array.from({ length: 10 }, (_, i) => {
@@ -202,55 +228,55 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
           onChange={e => change(i, e.target.value)}
           onBlur={() => { const n = readTime(times[i]); if (Number.isFinite(n)) change(i, formatTime(n)); }}
           onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />)}
-        <span>{hasPercentTrim ? `${percentRange[0]}% – ${percentRange[1]}% selected` : valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
+        <span className="tabular-nums">{hasPercentTrim ? `${percentRange[0]}% – ${percentRange[1]}% selected` : valid ? formatSelection(end - start) : full ? "Full video" : awaitingEnd ? "Loading duration…" : "Check times"}</span>
       </div>
-      {!full && !valid && !hasPercentTrim && !awaitingEnd && <p role="alert" className="text-xs text-red-600">Enter a start and a later end within this video (h:mm:ss).</p>}
+      {!full && !valid && !hasPercentTrim && !awaitingEnd && <p role="alert" className="text-xs text-[#F87171]">Enter a start and a later end within this video (h:mm:ss).</p>}
       {id && preview === null && !duration && !valid && (
-        <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-amber-700">
+        <p role="alert" className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-[#E8A849]">
           <span>Couldn’t verify video length. Retry or enter start &amp; end times under 60 min.</span>
           <button
             type="button"
             onClick={() => { setPreview(undefined); setRetryAttempt(n => n + 1); }}
-            className="cursor-pointer underline font-semibold text-[#2546D8] hover:text-[#1d39b8]"
+            className="cursor-pointer rounded font-semibold text-[#7C9BFF] underline hover:text-[#9CB3FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
             Retry
           </button>
         </p>
       )}
       {overLimit && (
-        <p role="alert" className="mt-1.5 text-[11px] font-medium text-red-600">
+        <p role="alert" className="mt-1.5 text-[11px] font-medium tabular-nums text-[#E8A849]">
           Selection is over 60 min ({formatTime(valid ? selectedSeconds : duration ?? 0)}). Drag the playheads or enter start &amp; end times under 60 min to continue.
         </p>
       )}
       {!overLimit && !full && valid && (
-        <p className="mt-1.5 text-[11px] text-[#2546D8]">
+        <p className="mt-1.5 text-[11px] tabular-nums text-[#7C9BFF]">
           Clips will only be generated from {formatTime(start)} to {formatTime(end)}.
         </p>
       )}
       </fieldset>
       <fieldset disabled={folderLocked} className="min-w-0 disabled:opacity-65">
-      <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
-        <span className="mb-1.5 block font-semibold">Destination folder</span>
+      <div className="mt-3 border-t border-[#F2EFE9]/[0.08] pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+        <span className="mb-1.5 block font-semibold text-[#F2EFE9]/82">Destination folder</span>
         <button type="button" aria-label="Destination folder" aria-expanded={open && !folderLocked}
           className={styles.folder} onClick={() => setOpen(!open)}>
           <FolderThumb project={selected} />
-          <span className="flex-1 truncate">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : folder ? "Saved Clip Vault folder" : "New folder for this video")}</span>
-          <ChevronDown size={16} />
+          <span className="flex-1 truncate text-[#F2EFE9]">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : folder ? "Saved Clip Vault folder" : "New folder for this video")}</span>
+          <ChevronDown size={16} className="text-[#F2EFE9]/55" aria-hidden="true" />
         </button>
-        {open && !folderLocked && <div className="mt-1 max-h-48 space-y-1 overflow-y-auto overscroll-contain">
+        {open && !folderLocked && <div className="mt-1.5 max-h-48 space-y-1 overflow-y-auto overscroll-contain">
           {folder && <button type="button" className={styles.folder} onClick={() => { onFolder(undefined); setOpen(false); }}>
             <FolderThumb /> New folder for this video
           </button>}
           {folders?.map(p => <button key={p.id} type="button" className={styles.folder}
             aria-pressed={folder === p.taskId} onClick={() => { onFolder(p.taskId); setOpen(false); }}>
             <FolderThumb project={p} />
-            <span className="min-w-0 flex-1 break-words">{formatProjectTitle(p.title)}</span>
-            <span className="shrink-0 text-gray-500">{p.clips.length} clips</span>
+            <span className="min-w-0 flex-1 break-words text-[#F2EFE9]">{formatProjectTitle(p.title)}</span>
+            <span className="shrink-0 tabular-nums text-[#F2EFE9]/55">{p.clips.length} clips</span>
           </button>)}
-          {folders?.length === 0 && <p className="p-2">No completed folders in Clip Vault yet.</p>}
+          {folders?.length === 0 && <p className="p-2 text-[#F2EFE9]/55">No completed folders in Clip Vault yet.</p>}
         </div>}
       </div>
-      {folders === null && <p className="mt-2 text-xs text-[#666e7d]">Couldn’t load saved folders. Reopen Clip Settings to retry.</p>}
+      {folders === null && <p className="mt-2 text-xs text-[#F2EFE9]/55">Couldn’t load saved folders. Reopen Clip Settings to retry.</p>}
       </fieldset>
     </section>
   );
@@ -259,8 +285,8 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
 function FolderThumb({ project }: { project?: StoredProject }) {
   const src = project?.sourceThumbnailUrl || (project?.sourceVideoId
     ? `https://i.ytimg.com/vi/${project.sourceVideoId}/mqdefault.jpg` : project?.clips[0]?.thumbnail_url);
-  return <span className="relative grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded bg-blue-50 text-blue-600">
-    <FolderOpen size={16} />
+  return <span className="relative grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded border border-[#F2EFE9]/10 bg-[#0E0F12] text-[#7C9BFF]">
+    <FolderOpen size={16} aria-hidden="true" />
     {project && <ClipThumbnail clip={project.clips[0]} sourceUrl={src} className="absolute inset-0 h-full w-full object-cover" />}
   </span>;
 }

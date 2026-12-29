@@ -90,6 +90,18 @@ afterEach(() => {
 });
 
 describe("/api/edit/director origin, content-type, auth and header gates", () => {
+  it("keeps premium requests private even when Edit is open", async () => {
+    vi.stubEnv("EDIT_PUBLIC_LAUNCH", "1");
+    vi.stubEnv("EDIT_ALLOWED_EMAILS", "");
+    vi.stubEnv("EDIT_BETA_EMAILS", "");
+    mockTester(nextUserId("public-pro"));
+    const send = mockGateway(JSON.stringify({ reply: "ok", change: null }));
+    const res = await POST(makeRequest({ tier: "pro" }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain("Riv GO");
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("rejects mismatched origins and disallowed content-types with 403 before auth", async () => {
     const send = mockGateway(JSON.stringify({ reply: "ok", change: null }));
 

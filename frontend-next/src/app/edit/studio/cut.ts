@@ -3,6 +3,7 @@ export type Shot = {
   camera?: import("./direction").CameraMove;
   reason?: string;
   beat?: number;
+  beatId?: string;
   effect?: Effect;
   start: number;
   end: number;

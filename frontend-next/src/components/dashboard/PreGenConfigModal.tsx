@@ -12,8 +12,9 @@ import ClipSizePreview from "./ClipSizePreview";
 import type { ClipRatio } from "@/lib/clipSize";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { changedSettings, locksFor, savedRange, type LiveSettings } from "@/lib/liveClipSettings";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   X,
   Zap,
@@ -121,7 +122,7 @@ const ACCENT_COLORS = [
 
 export default function PreGenConfigModal(props: PreGenConfigModalProps) {
   const { user } = useAuth();
-  if (!props.isOpen) return null;
+  if (!props.isOpen || typeof document === "undefined") return null;
   return props.taskId
     ? <ActiveSettings key={props.taskId} {...props} taskId={props.taskId} />
     : <SettingsForm key={user?.id} {...props} owner={user?.id} />;
@@ -150,21 +151,33 @@ function ActiveSettings(props: PreGenConfigModalProps & { taskId: string }) {
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [taskId]);
-  if (!job) return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4">
-      <div role="status" className="rounded-xl bg-white p-5 text-sm">
-        {error || "Loading clip settings…"}
-        <button type="button" onClick={props.onClose} className="ml-4 text-blue-700">Close</button>
-      </div>
-    </div>
-  );
+  if (!job) {
+    return createPortal(
+      <div className="fixed inset-0 z-50 grid place-items-center bg-[#07080B]/80 p-4 backdrop-blur-md">
+        <div role="status" className="rounded-xl border border-[#F2EFE9]/10 bg-[#15171C] p-5 text-sm text-[#F2EFE9] shadow-[0_24px_64px_rgba(0,0,0,0.6)]">
+          {error || "Loading clip settings…"}
+          <button
+            type="button"
+            onClick={props.onClose}
+            className="ml-4 cursor-pointer rounded font-medium text-[#7C9BFF] hover:text-[#9CB3FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
+          >
+            Close
+          </button>
+        </div>
+      </div>,
+      document.body
+    );
+  }
   return <SettingsForm {...props} videoUrl={job.url || props.videoUrl} job={job} refreshError={error} />;
 }
 
 function LockedNote({ children }: { children: string }) {
-  return <p className="flex items-center gap-1.5 text-xs font-medium text-[#555e70]">
-    <LockKeyhole size={13} aria-hidden />{children}
-  </p>;
+  return (
+    <p className="flex items-center gap-1.5 text-xs font-medium text-[#F2EFE9]/[0.62]">
+      <LockKeyhole size={13} className="text-[#E8A849]" aria-hidden />
+      {children}
+    </p>
+  );
 }
 
 function useFinishing(owner: string | undefined, key: FinishingKey, initial: boolean) {
@@ -188,6 +201,7 @@ function SettingsForm({
   refreshError,
   initialPreview,
 }: PreGenConfigModalProps & { owner?: string; job?: LiveSettings; refreshError?: string }) {
+  const prefersReducedMotion = useReducedMotion();
   const locks = locksFor(job?.phase);
   const isEditingActiveJob = !!job;
   const hasYouTubeSource = Boolean(extractYouTubeVideoId(videoUrl));
@@ -230,7 +244,23 @@ function SettingsForm({
   const creditsPerClip = BASE_CREDITS_PER_CLIP + (enableEditing ? EDIT_POLISH_CREDITS_PER_CLIP : 0);
   const totalCredits = job?.reserved ?? clipCount * creditsPerClip;
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !uploading) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen, uploading, onClose]);
+
+  if (!isOpen || typeof document === "undefined") return null;
 
   const waitingForDuration = !job && !locks.range && checkingDuration;
   const invalidRange = !locks.range && sourceRange === null && (!job || rangeEdited);
@@ -294,45 +324,52 @@ function SettingsForm({
     }
   };
 
-  return (
+  return createPortal(
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#07080B]/80 p-3 backdrop-blur-md sm:p-5">
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
+          initial={prefersReducedMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          exit={prefersReducedMotion ? undefined : { opacity: 0 }}
           onClick={uploading ? undefined : onClose}
           className="absolute inset-0 cursor-pointer"
         />
 
         {/* Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 14 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.97, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 14 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
-          role="dialog" aria-modal="true" aria-labelledby="clip-settings-title"
-          className="relative w-full max-w-[850px] bg-white border border-[#141519]/10 rounded-2xl shadow-[0_32px_80px_rgba(20,21,25,0.28)] p-5 sm:p-7 overflow-y-auto max-h-[92vh] z-10 font-sans"
+          exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.97, y: 12 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clip-settings-title"
+          className="relative z-10 max-h-[92vh] w-full max-w-[850px] overflow-y-auto rounded-2xl border border-[#F2EFE9]/10 bg-[#15171C] p-5 font-sans text-[#F2EFE9] shadow-[0_32px_90px_rgba(0,0,0,0.72)] sm:p-7"
         >
-          {/* Subtle Glow */}
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-72 h-72 bg-blue-500/[0.09] rounded-full blur-3xl pointer-events-none" />
+          {/* Subtle top edge cobalt hairline */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#4D74FF]/50 to-transparent"
+          />
 
           {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-[#141519]/10">
+          <div className="flex items-center justify-between border-b border-[#F2EFE9]/[0.08] pb-4">
             <div>
-              <h2 id="clip-settings-title" className="text-base sm:text-lg font-bold text-[#141519] tracking-tight flex items-center gap-2">
-                <Sliders size={16} className="text-blue-600" />
+              <h2 id="clip-settings-title" className="flex items-center gap-2 text-base font-bold tracking-tight text-[#F2EFE9] sm:text-lg">
+                <Sliders size={16} className="text-[#4D74FF]" aria-hidden="true" />
                 Clip Settings
               </h2>
               {isEditingActiveJob && (
-                <p className="mt-0.5 text-xs text-[#666E7D]">
-                  <span role="status">{job?.phase === "locked" ? "Settings are locked for this run." :
+                <p className="mt-0.5 text-xs text-[#F2EFE9]/[0.62]">
+                  <span role="status">
+                    {job?.phase === "locked" ? "Settings are locked for this run." :
                     job?.phase === "render" ? "Rendering clips. You can still change the destination folder." :
                     job?.phase === "segments" ? "Downloading segments. Captions and clip size are still editable." :
                     job?.phase === "selection" ? "Selecting clips. Captions, size and finishing are still editable." :
                     job?.phase === "source" ? "Processing the source. The trim range is locked." :
-                    "Queued. You can adjust the range until source processing starts."}</span>
+                    "Queued. You can adjust the range until source processing starts."}
+                  </span>
                 </p>
               )}
             </div>
@@ -340,346 +377,384 @@ function SettingsForm({
             <button
               type="button"
               onClick={uploading ? undefined : onClose}
-              className="w-8 h-8 rounded-full bg-[#F6F3EC] hover:bg-[#EDE8DD] text-[#666E7D] hover:text-[#141519] flex items-center justify-center transition cursor-pointer"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-[#F2EFE9]/10 bg-[#1D2028] text-[#F2EFE9]/68 transition-colors hover:border-[#F2EFE9]/20 hover:bg-[#262A35] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               aria-label="Close modal"
             >
-              <X size={15} />
+              <X size={15} aria-hidden="true" />
             </button>
           </div>
 
           <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
             <div inert={!!uploading || !!refreshError} className="min-w-0 space-y-4">
               {locks.range && <LockedNote>Source range locked for processing</LockedNote>}
-              <SourceSelection key={locks.range ? "fixed" : "editable"} url={videoUrl}
-                remove={job ? undefined : onRemove} onRange={setSourceRange}
+              <SourceSelection
+                key={locks.range ? "fixed" : "editable"}
+                url={videoUrl}
+                remove={job ? undefined : onRemove}
+                onRange={setSourceRange}
                 onDurationLoading={setCheckingDuration}
-                rangeLocked={locks.range} folderLocked={locks.folder} initialRange={savedRange(job)}
+                rangeLocked={locks.range}
+                folderLocked={locks.folder}
+                initialRange={savedRange(job)}
                 onEditRange={() => setRangeEdited(true)}
-                folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
+                folder={folderTaskId}
+                onFolder={setFolderTaskId}
+                initialPreview={initialPreview}
+              />
               {job && <LockedNote>Assets, clip count and copyright check are set at submission.</LockedNote>}
               <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
-                <ClipAssetPicker selected={assets} lockedCount={job?.asset_count}
-                  onChange={items => { setAssets(items); setAssetError(""); }} />
+                <ClipAssetPicker
+                  selected={assets}
+                  lockedCount={job?.asset_count}
+                  onChange={items => { setAssets(items); setAssetError(""); }}
+                />
               </fieldset>
               {locks.niche && <LockedNote>Content niche locked for clip selection</LockedNote>}
               <fieldset disabled={locks.niche} className="min-w-0 disabled:opacity-65 disabled:[&_select]:cursor-not-allowed">
-              {/* 1. Niche Dropdown (No Emojis) */}
-              <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
-                  <Layers size={13} className="text-blue-600" />
-                  Content Niche
-                </label>
-                <div className="relative">
-                  <select
-                    aria-label="Content niche"
-                    value={template}
-                    onChange={(e) => setTemplate(e.target.value as RecipeConfig["template"])}
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
-                  >
-                    {!NICHE_OPTIONS.some(opt => opt.value === template) && <option value={template}>{template}</option>}
-                    {NICHE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value} className="bg-white text-[#141519] py-1">
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
-                    <ChevronDown size={14} />
-                  </div>
-                </div>
-              </div>
-
-              </fieldset>
-              <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
-              <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Film size={13} className="text-blue-600" />
-                    Number of Clips
-                  </span>
-
-                </label>
-                <div className="grid grid-cols-4 gap-2">
-                  {[1, 2, 3, 4].map((count) => {
-                    const isSelected = clipCount === count;
-                    return (
-                      <button
-                        key={count}
-                        type="button"
-                        onClick={() => setClipCount(count)}
-                        aria-pressed={isSelected}
-                        className={`h-10 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                          isSelected
-                            ? "bg-[#2546D8] border-[#2546D8] text-white"
-                            : "bg-white border-[#141519]/10 text-[#4B5260] hover:border-[#141519]/20 hover:text-[#141519]"
-                        }`}
-                      >
-                        {count} {count === 1 ? "Clip" : "Clips"}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              </fieldset>
-
-              {locks.render && <LockedNote>Captions and clip size locked for rendering</LockedNote>}
-              <fieldset disabled={locks.render} className="min-w-0 space-y-4 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed disabled:[&_select]:cursor-not-allowed">
-              {/* 2. Caption style + language cards */}
-              <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
-                  <Type size={13} className="text-cyan-600" />
-                  Caption Style
-                </label>
-                <div className="relative">
-                  <select
-                    aria-label="Caption style"
-                    value={captionPreset}
-                    onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
-                  >
-                    {!CAPTION_PRESETS.some(p => p.id === captionPreset) && <option value={captionPreset}>{captionPreset}</option>}
-                    {CAPTION_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-white text-[#141519] py-1">
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
-                    <ChevronDown size={14} />
-                  </div>
-                </div>
-              </div>
-
-              <fieldset className="space-y-2">
-                <legend className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                  Caption language
-                </legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {CAPTION_LANGUAGE_CARDS.map((lang) => {
-                    const isSelected = captionLanguage === lang.value;
-                    return (
-                      <button
-                        key={lang.value}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => setCaptionLanguage(lang.value)}
-                        className={`group overflow-hidden rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                          isSelected
-                            ? "border-[#2546D8] bg-white ring-2 ring-[#2546D8]/15"
-                            : "border-[#141519]/10 bg-[#FAF8F3] hover:border-[#141519]/25"
-                        }`}
-                      >
-                        <span className="flex h-14 items-center justify-center rounded-lg bg-[#17181B] px-1">
-                          <span
-                            className={`text-center font-extrabold leading-none text-white ${
-                              lang.value === "hi" ? "text-[19px]" : "text-[18px]"
-                            }`}
-                          >
-                            {lang.preview}
-                          </span>
-                        </span>
-                        <span className="mt-2 flex items-center justify-between">
-                          <span className="text-[12px] font-semibold text-[#141519]">{lang.label}</span>
-                          {isSelected && <Check size={12} className="text-[#2546D8]" />}
-                        </span>
-                        <span className="mt-0.5 block text-[10px] leading-snug text-[#666E7D]">
-                          {lang.note}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-[#666E7D]">Applies to captions, titles and descriptions. Audio stays original.</p>
-              </fieldset>
-
-              {/* 3. Captions: Position Dropdown & Accent Color Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {/* Position */}
+                {/* 1. Niche Dropdown */}
                 <div className="space-y-1.5">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                    Caption Position
+                  <label className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                    <Layers size={13} className="text-[#4D74FF]" aria-hidden="true" />
+                    Content Niche
                   </label>
                   <div className="relative">
                     <select
-                      value={captionPosition}
-                      onChange={(e) =>
-                        setCaptionPosition(e.target.value as "auto" | "lower" | "middle" | "upper")
-                      }
-                      className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
+                      aria-label="Content niche"
+                      value={template}
+                      onChange={(e) => setTemplate(e.target.value as RecipeConfig["template"])}
+                      className="h-11 w-full cursor-pointer appearance-none rounded-xl border border-[#F2EFE9]/12 bg-[#0E0F12] px-3.5 pr-10 text-xs font-medium text-[#F2EFE9] outline-none transition-colors hover:border-[#F2EFE9]/24 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                     >
-                      {POSITION_OPTIONS.map((pos) => (
-                        <option key={pos.value} value={pos.value} className="bg-white text-[#141519] py-1">
-                          {pos.label}
+                      {!NICHE_OPTIONS.some(opt => opt.value === template) && (
+                        <option value={template} className="bg-[#15171C] text-[#F2EFE9]">{template}</option>
+                      )}
+                      {NICHE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value} className="bg-[#15171C] py-1 text-[#F2EFE9]">
+                          {opt.label}
                         </option>
                       ))}
                     </select>
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
-                      <ChevronDown size={14} />
+                    <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#F2EFE9]/55">
+                      <ChevronDown size={14} aria-hidden="true" />
                     </div>
                   </div>
                 </div>
+              </fieldset>
 
-                {/* Accent Color Swatches */}
+              <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
                 <div className="space-y-1.5">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                    Accent Color
+                  <label className="flex items-center justify-between text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                    <span className="flex items-center gap-1.5">
+                      <Film size={13} className="text-[#4D74FF]" aria-hidden="true" />
+                      Number of Clips
+                    </span>
                   </label>
-                  <div className="h-11 px-3 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between">
-                    {ACCENT_COLORS.map((color) => {
-                      const isSelected = colorway === color.name;
+                  <div className="grid grid-cols-4 gap-2">
+                    {[1, 2, 3, 4].map((count) => {
+                      const isSelected = clipCount === count;
                       return (
                         <button
-                          key={color.name}
+                          key={count}
                           type="button"
-                          onClick={() => setColorway(color.name)}
-                          title={color.label}
-                          className={`w-6 h-6 rounded-full transition-transform cursor-pointer relative flex items-center justify-center ${
-                            isSelected ? "scale-115 ring-2 ring-[#141519] ring-offset-2 ring-offset-[#FAF8F3]" : "hover:scale-105 opacity-80"
+                          onClick={() => setClipCount(count)}
+                          aria-pressed={isSelected}
+                          className={`h-10 cursor-pointer rounded-xl border text-xs font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+                            isSelected
+                              ? "border-[#4D74FF] bg-[#4D74FF] text-white shadow-[0_4px_14px_rgba(77,116,255,0.28)]"
+                              : "border-[#F2EFE9]/10 bg-[#1D2028] text-[#F2EFE9]/75 hover:border-[#F2EFE9]/22 hover:text-[#F2EFE9]"
                           }`}
-                          style={{ backgroundColor: color.hex }}
                         >
-                          {isSelected && <Check size={11} className={color.name === "white" || color.name === "yellow" ? "text-black" : "text-white"} />}
+                          {count} {count === 1 ? "Clip" : "Clips"}
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              </div>
-
               </fieldset>
-              {locks.finishing && <LockedNote>Finishing locked for segment downloads</LockedNote>}
-              <fieldset disabled={locks.finishing} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
-              {/* 4. AI Polish, Finishing & End Screen */}
-              <div className="pt-2 space-y-3">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
-                  <Film size={13} className="text-amber-600" />
-                  Finishing
-                </label>
 
-                {SHOW_AI_POLISH && <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#141519]">
-                      <span>AI motion &amp; polish</span>
-                      <span className="rounded-full bg-blue-50 border border-blue-600/25 px-2 py-0.5 text-[10px] font-mono font-semibold text-blue-700">
-                        +50 credits/clip
-                      </span>
+              {locks.render && <LockedNote>Captions and clip size locked for rendering</LockedNote>}
+              <fieldset disabled={locks.render} className="min-w-0 space-y-4 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed disabled:[&_select]:cursor-not-allowed">
+                {/* 2. Caption style + language cards */}
+                <div className="space-y-1.5">
+                  <label className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                    <Type size={13} className="text-[#4D74FF]" aria-hidden="true" />
+                    Caption Style
+                  </label>
+                  <div className="relative">
+                    <select
+                      aria-label="Caption style"
+                      value={captionPreset}
+                      onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
+                      className="h-11 w-full cursor-pointer appearance-none rounded-xl border border-[#F2EFE9]/12 bg-[#0E0F12] px-3.5 pr-10 text-xs font-medium text-[#F2EFE9] outline-none transition-colors hover:border-[#F2EFE9]/24 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
+                    >
+                      {!CAPTION_PRESETS.some(p => p.id === captionPreset) && (
+                        <option value={captionPreset} className="bg-[#15171C] text-[#F2EFE9]">{captionPreset}</option>
+                      )}
+                      {CAPTION_PRESETS.map((p) => (
+                        <option key={p.id} value={p.id} className="bg-[#15171C] py-1 text-[#F2EFE9]">
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#F2EFE9]/55">
+                      <ChevronDown size={14} aria-hidden="true" />
                     </div>
-
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="AI Motion & Director Polish (+50 credits/clip)"
-                    aria-checked={enableEditing}
-                    onClick={() => setEnableEditing(!enableEditing)}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      enableEditing ? "bg-blue-600" : "bg-[#D6D0C2]"
-                    }`}
-                  >
-                    <div
-                      className={`w-5 h-5 rounded-full bg-white shadow-md transition-transform transform ${
-                        enableEditing ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>}
-
-                <fieldset disabled={!!job} className="min-w-0 disabled:opacity-70 disabled:[&_button]:cursor-not-allowed">
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5">
-                  <div>
-                    <div className="text-xs font-semibold text-[#141519]">Copyright risk review</div>
-                    <p id="copyright-help" className="mt-1 text-xs leading-relaxed text-[#4B5260]">
-                      Flags possible third-party music, footage or unclear ownership. We limit flagged clips to 59 seconds and pause YouTube auto-upload for your review.
-                      <span className="mt-1 block font-medium">This review can miss copyrighted content. It cannot confirm permission or prevent claims, blocks or strikes.</span>
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Copyright risk review"
-                    aria-describedby="copyright-help"
-                    aria-checked={copyrightCheck}
-                    onClick={() => setCopyrightCheck(!copyrightCheck)}
-                    className={`h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${copyrightCheck ? "bg-[#2546D8]" : "bg-[#D6D0C2]"}`}
-                  >
-                    <span className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${copyrightCheck ? "translate-x-5" : "translate-x-0"}`} />
-                  </button>
                 </div>
+
+                <fieldset className="space-y-2">
+                  <legend className="text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                    Caption language
+                  </legend>
+                  <div className="grid grid-cols-3 gap-2">
+                    {CAPTION_LANGUAGE_CARDS.map((lang) => {
+                      const isSelected = captionLanguage === lang.value;
+                      return (
+                        <button
+                          key={lang.value}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => setCaptionLanguage(lang.value)}
+                          className={`group cursor-pointer overflow-hidden rounded-xl border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+                            isSelected
+                              ? "border-[#4D74FF] bg-[#1D2028] ring-2 ring-[#4D74FF]/25"
+                              : "border-[#F2EFE9]/10 bg-[#1D2028]/55 hover:border-[#F2EFE9]/22 hover:bg-[#1D2028]"
+                          }`}
+                        >
+                          <span className="flex h-14 items-center justify-center rounded-lg border border-[#F2EFE9]/[0.06] bg-[#0E0F12] px-1">
+                            <span
+                              className={`text-center font-extrabold leading-none text-[#F2EFE9] ${
+                                lang.value === "hi" ? "text-[19px]" : "text-[18px]"
+                              }`}
+                            >
+                              {lang.preview}
+                            </span>
+                          </span>
+                          <span className="mt-2 flex items-center justify-between">
+                            <span className="text-[12px] font-semibold text-[#F2EFE9]">{lang.label}</span>
+                            {isSelected && <Check size={12} className="text-[#4D74FF]" aria-hidden="true" />}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] leading-snug text-[#F2EFE9]/55">
+                            {lang.note}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs text-[#F2EFE9]/55">Applies to captions, titles and descriptions. Audio stays original.</p>
                 </fieldset>
 
-                {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
-                <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-semibold text-[#141519]">
-                      Blurred outro · 4s
+                {/* 3. Captions: Position Dropdown & Accent Color Row */}
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  {/* Position */}
+                  <div className="space-y-1.5">
+                    <label className="text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                      Caption Position
+                    </label>
+                    <div className="relative">
+                      <select
+                        value={captionPosition}
+                        onChange={(e) =>
+                          setCaptionPosition(e.target.value as "auto" | "lower" | "middle" | "upper")
+                        }
+                        className="h-11 w-full cursor-pointer appearance-none rounded-xl border border-[#F2EFE9]/12 bg-[#0E0F12] px-3.5 pr-10 text-xs font-medium text-[#F2EFE9] outline-none transition-colors hover:border-[#F2EFE9]/24 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
+                      >
+                        {POSITION_OPTIONS.map((pos) => (
+                          <option key={pos.value} value={pos.value} className="bg-[#15171C] py-1 text-[#F2EFE9]">
+                            {pos.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#F2EFE9]/55">
+                        <ChevronDown size={14} aria-hidden="true" />
+                      </div>
                     </div>
-
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={includeThumbnailOutro}
-                    onClick={() => setIncludeThumbnailOutro(!includeThumbnailOutro)}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      includeThumbnailOutro ? "bg-blue-600" : "bg-[#D6D0C2]"
-                    }`}
-                  >
-                    <div
-                      className={`w-5 h-5 rounded-full bg-white shadow-md transition-transform transform ${
-                        includeThumbnailOutro ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
-                </div>
 
-                {/* Natural ending · 5s */}
-                <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-semibold text-[#141519]">
-                      Natural ending · 5s
+                  {/* Accent Color Swatches */}
+                  <div className="space-y-1.5">
+                    <label className="text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                      Accent Color
+                    </label>
+                    <div className="flex h-11 items-center justify-between rounded-xl border border-[#F2EFE9]/12 bg-[#0E0F12] px-3">
+                      {ACCENT_COLORS.map((color) => {
+                        const isSelected = colorway === color.name;
+                        return (
+                          <button
+                            key={color.name}
+                            type="button"
+                            onClick={() => setColorway(color.name)}
+                            title={color.label}
+                            aria-label={`${color.label} accent`}
+                            aria-pressed={isSelected}
+                            className={`relative flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] motion-reduce:transform-none ${
+                              isSelected
+                                ? "scale-110 ring-2 ring-[#F2EFE9] ring-offset-2 ring-offset-[#0E0F12]"
+                                : "opacity-80 hover:scale-105 hover:opacity-100"
+                            }`}
+                            style={{ backgroundColor: color.hex }}
+                          >
+                            {isSelected && (
+                              <Check
+                                size={11}
+                                aria-hidden="true"
+                                className={color.name === "white" || color.name === "yellow" ? "text-[#0E0F12]" : "text-white"}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={includeNaturalTail}
-                    onClick={() => setIncludeNaturalTail(!includeNaturalTail)}
-                    className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      includeNaturalTail ? "bg-blue-600" : "bg-[#D6D0C2]"
-                    }`}
-                  >
-                    <div
-                      className={`w-5 h-5 rounded-full bg-white shadow-md transition-transform transform ${
-                        includeNaturalTail ? "translate-x-5" : "translate-x-0"
-                      }`}
-                    />
-                  </button>
                 </div>
+              </fieldset>
 
-              </div>
+              {locks.finishing && <LockedNote>Finishing locked for segment downloads</LockedNote>}
+              <fieldset disabled={locks.finishing} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
+                {/* 4. AI Polish, Finishing & End Screen */}
+                <div className="space-y-3 pt-2">
+                  <label className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-[#F2EFE9]/82">
+                    <Film size={13} className="text-[#E8A849]" aria-hidden="true" />
+                    Finishing
+                  </label>
+
+                  {SHOW_AI_POLISH && (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2EFE9]/[0.08] bg-[#1D2028]/75 p-3.5">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#F2EFE9]">
+                          <span>AI motion &amp; polish</span>
+                          <span className="rounded-full border border-[#4D74FF]/35 bg-[#4D74FF]/14 px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#9CB3FF]">
+                            +50 credits/clip
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label="AI Motion & Director Polish (+50 credits/clip)"
+                        aria-checked={enableEditing}
+                        onClick={() => setEnableEditing(!enableEditing)}
+                        className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+                          enableEditing ? "bg-[#4D74FF]" : "border border-[#F2EFE9]/15 bg-[#0E0F12]"
+                        }`}
+                      >
+                        <div
+                          className={`h-5 w-5 transform rounded-full bg-[#F2EFE9] shadow-md transition-transform motion-reduce:transition-none ${
+                            enableEditing ? "translate-x-5" : "translate-x-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  )}
+
+                  <fieldset disabled={!!job} className="min-w-0 disabled:opacity-70 disabled:[&_button]:cursor-not-allowed">
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2EFE9]/[0.08] bg-[#1D2028]/75 p-3.5">
+                      <div>
+                        <div className="text-xs font-semibold text-[#F2EFE9]">Copyright risk review</div>
+                        <p id="copyright-help" className="mt-1 text-xs leading-relaxed text-[#F2EFE9]/[0.62]">
+                          Flags possible third-party music, footage or unclear ownership. We limit flagged clips to 59 seconds and pause YouTube auto-upload for your review.
+                          <span className="mt-1 block font-medium text-[#F2EFE9]/78">This review can miss copyrighted content. It cannot confirm permission or prevent claims, blocks or strikes.</span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label="Copyright risk review"
+                        aria-describedby="copyright-help"
+                        aria-checked={copyrightCheck}
+                        onClick={() => setCopyrightCheck(!copyrightCheck)}
+                        className={`h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+                          copyrightCheck ? "bg-[#4D74FF]" : "border border-[#F2EFE9]/15 bg-[#0E0F12]"
+                        }`}
+                      >
+                        <span
+                          className={`block h-5 w-5 rounded-full bg-[#F2EFE9] shadow transition-transform motion-reduce:transition-none ${
+                            copyrightCheck ? "translate-x-5" : "translate-x-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  </fieldset>
+
+                  {/* Blurred Thumbnail Outro Toggle */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2EFE9]/[0.08] bg-[#1D2028]/75 p-3.5">
+                    <div>
+                      <div className="text-xs font-semibold text-[#F2EFE9]">
+                        Blurred outro · 4s
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Blurred outro · 4s"
+                      aria-checked={includeThumbnailOutro}
+                      onClick={() => setIncludeThumbnailOutro(!includeThumbnailOutro)}
+                      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+                        includeThumbnailOutro ? "bg-[#4D74FF]" : "border border-[#F2EFE9]/15 bg-[#0E0F12]"
+                      }`}
+                    >
+                      <div
+                        className={`h-5 w-5 transform rounded-full bg-[#F2EFE9] shadow-md transition-transform motion-reduce:transition-none ${
+                          includeThumbnailOutro ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Natural ending · 5s */}
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#F2EFE9]/[0.08] bg-[#1D2028]/75 p-3.5">
+                    <div>
+                      <div className="text-xs font-semibold text-[#F2EFE9]">
+                        Natural ending · 5s
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Natural ending · 5s"
+                      aria-checked={includeNaturalTail}
+                      onClick={() => setIncludeNaturalTail(!includeNaturalTail)}
+                      className={`relative h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+                        includeNaturalTail ? "bg-[#4D74FF]" : "border border-[#F2EFE9]/15 bg-[#0E0F12]"
+                      }`}
+                    >
+                      <div
+                        className={`h-5 w-5 transform rounded-full bg-[#F2EFE9] shadow-md transition-transform motion-reduce:transition-none ${
+                          includeNaturalTail ? "translate-x-5" : "translate-x-0"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
               </fieldset>
             </div>
 
-            <ClipSizePreview disabled={locks.render || !!uploading || !!refreshError} key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}>
-              {job ? <p className="text-sm font-semibold tabular-nums">{totalCredits} credits reserved</p> : (
+            <ClipSizePreview
+              disabled={locks.render || !!uploading || !!refreshError}
+              key={videoUrl}
+              url={videoUrl}
+              ratio={aspectRatio}
+              onChange={setAspectRatio}
+            >
+              {job ? (
+                <p className="text-sm font-semibold tabular-nums text-[#F2EFE9]">{totalCredits} credits reserved</p>
+              ) : (
                 <details>
-                  <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-bold">
-                    <Zap size={16} className="fill-amber-400 text-amber-400" />
-                    {totalCredits} credits
-                    <span className="ml-auto text-xs font-normal text-white/70">Details</span>
-                    <ChevronDown size={14} />
+                  <summary className="flex cursor-pointer items-center gap-1.5 rounded text-sm font-bold tabular-nums text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]">
+                    <Zap size={16} className="fill-[#E8A849] text-[#E8A849]" aria-hidden="true" />
+                    <span>{totalCredits} credits</span>
+                    <span className="ml-auto text-xs font-normal text-[#F2EFE9]/[0.62]">Details</span>
+                    <ChevronDown size={14} className="text-[#F2EFE9]/[0.62]" aria-hidden="true" />
                   </summary>
-                  <div className="mt-2 space-y-1 text-xs text-white/75">
+                  <div className="mt-2 space-y-1 text-xs tabular-nums text-[#F2EFE9]/72">
                     <p>Clips · {clipCount} × {BASE_CREDITS_PER_CLIP}</p>
                     {enableEditing && <p>AI polish · {clipCount} × {EDIT_POLISH_CREDITS_PER_CLIP}</p>}
                   </div>
                 </details>
               )}
-              {refreshError && <p role="alert" className="text-sm text-amber-200">{refreshError}</p>}
-              {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
+              {refreshError && <p role="alert" className="text-sm text-[#E8A849]">{refreshError}</p>}
+              {assetError && <p role="alert" className="text-sm text-[#F87171]">{assetError}</p>}
               {invalidRange && !waitingForDuration && !assetError && (
-                <p role="alert" className="text-xs text-amber-200">
+                <p role="alert" className="text-xs text-[#E8A849]">
                   Select a valid range under 60 min to generate clips.
                 </p>
               )}
@@ -688,7 +763,7 @@ function SettingsForm({
                 aria-live="polite"
                 disabled={!!uploading || !template || !aspectRatio || !clipCount || invalidRange || waitingForDuration || !!refreshError}
                 onClick={handleStart}
-                className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full cursor-pointer rounded-xl bg-[#4D74FF] py-3 text-sm font-bold tabular-nums text-white transition-colors hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] disabled:cursor-not-allowed disabled:opacity-55"
               >
                 {uploading || (waitingForDuration
                   ? "Checking video length…"
@@ -700,6 +775,7 @@ function SettingsForm({
           </div>
         </motion.div>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

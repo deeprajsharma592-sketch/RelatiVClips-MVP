@@ -7,15 +7,27 @@
       420px
     );
   grid-template-rows: 54px minmax(0, 1fr);
-  background: #0d0f10;
-  color: #e7ecea;
+  background: #0E0F12;
+  color: #F2EFE9;
   font:
     14px var(--font-geist-sans, system-ui),
     Arial,
     sans-serif;
-  --edge: 1px solid #282e2c;
-  --mint: #65e5b4;
-  --dim: #99a6a1;
+  --bg: #0E0F12;
+  --surface: #15171C;
+  --elevated: #1D2028;
+  --ink: #F2EFE9;
+  --dim: #A3A7B3;
+  --muted: #8A8F9E;
+  --accent: #4D74FF;
+  --accent-hover: #6486FF;
+  --accent-soft: rgba(77, 116, 255, 0.14);
+  --accent-border: rgba(77, 116, 255, 0.35);
+  --amber: #E8A849;
+  --amber-soft: rgba(232, 168, 73, 0.14);
+  --amber-border: rgba(232, 168, 73, 0.35);
+  --edge: 1px solid #262A35;
+  --edge-strong: 1px solid #2E3340;
   color-scheme: dark;
 }
 .shell nav,
@@ -33,6 +45,7 @@
 .shell nav {
   grid-column: 1;
   padding: 8px;
+  background: var(--surface);
   border-bottom: var(--edge);
 }
 .shell nav span,
@@ -46,10 +59,12 @@
 .shell h3 {
   margin: 24px 0 10px;
   font-weight: 500;
+  color: var(--muted);
 }
 .shell aside {
   grid-row: 2;
   padding: 16px 10px;
+  background: var(--surface);
   overflow: auto;
 }
 .shell button,
@@ -63,7 +78,7 @@
 }
 .shell button:enabled:hover,
 .shell select:hover {
-  background: #29302e;
+  background: var(--elevated);
 }
 .shell button:disabled {
   opacity: 0.38;
@@ -71,8 +86,10 @@
 }
 .shell button:focus-visible,
 .shell input:focus-visible,
+.shell select:focus-visible,
 .shell textarea:focus-visible {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .shell button svg,
 .shell header svg {
@@ -81,33 +98,33 @@
   flex-shrink: 0;
 }
 .shell .primary {
-  background: var(--mint);
-  color: #071c15;
+  background: var(--accent);
+  color: var(--ink);
   font-weight: 600;
   padding: 8px 13px;
 }
 .shell .primary:enabled:hover {
-  background: #a1f7d6;
+  background: var(--accent-hover);
 }
 .shell aside > .primary {
   width: 100%;
 }
 .shell .secondary {
-  background: #171c1b;
-  color: #e7ecea;
-  border: var(--edge);
+  background: var(--elevated);
+  color: var(--ink);
+  border: var(--edge-strong);
   font-weight: 500;
   padding: 8px 13px;
 }
 .shell .secondary:enabled:hover {
-  background: #232a28;
-  border-color: #3a4440;
-  color: var(--mint);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--ink);
 }
 .shell .secondary[data-active="true"] {
-  background: #192822;
-  border-color: #2f5b4a;
-  color: var(--mint);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--ink);
 }
 .shell aside > .secondary {
   width: 100%;
@@ -126,8 +143,9 @@
   margin-top: 6px;
 }
 .item[data-active="true"] {
-  background: #192822;
-  color: var(--mint);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--ink);
 }
 .item button:first-child {
   min-width: 0;
@@ -141,7 +159,7 @@
   text-overflow: ellipsis;
 }
 .shell strong {
-  color: #eef3f1;
+  color: var(--ink);
   font-size: 14px;
   flex: 1;
 }
@@ -159,10 +177,12 @@
   text-align: center;
   gap: 16px;
   justify-items: center;
+  background: var(--bg);
 }
 .empty h1 {
   font-size: 27px;
   letter-spacing: -1px;
+  color: var(--ink);
 }
 .empty p {
   color: var(--dim);
@@ -175,23 +195,26 @@
 }
 .edit {
   grid-column: 2;
+  background: var(--bg);
 }
 .chat {
   grid-column: 3;
-  background: #121514;
+  background: var(--surface);
 }
 .shell header {
   height: 54px;
   flex-shrink: 0;
   border-bottom: var(--edge);
+  background: var(--surface);
   padding: 0 16px;
+  font-variant-numeric: tabular-nums;
 }
 .stage {
   flex: 1;
   min-height: 190px;
   display: grid;
   place-items: center;
-  background: #070809;
+  background: #0E0F12;
   padding: 14px;
   position: relative;
   overflow: hidden;
@@ -205,8 +228,9 @@
 .stage b {
   position: absolute;
   top: 12px;
-  background: #10352e;
-  color: var(--mint);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
   padding: 6px 10px;
   border-radius: 5px;
   font-size: 12px;
@@ -215,12 +239,13 @@
   padding: 6px 14px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  background: var(--surface);
   border-block: var(--edge);
 }
 .row input {
   min-width: 30px;
   flex: 1;
-  accent-color: var(--mint);
+  accent-color: var(--accent);
   height: 4px;
 }
 .tracks {
@@ -242,13 +267,14 @@
   min-width: 0;
   gap: 0;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .film button {
   height: 54px;
-  background: #313936;
+  background: var(--elevated);
 }
 .film button[data-active="true"] {
-  outline: 2px solid var(--mint);
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .film span {
@@ -261,24 +287,25 @@
   position: absolute;
   left: 5px;
   top: 5px;
-  background: #080909ba;
+  background: rgba(14, 15, 18, 0.82);
+  color: var(--ink);
   padding: 2px 6px;
   border-radius: 4px;
 }
 .track button {
-  background: #2c2740;
-  color: #d4caff;
+  background: var(--accent-soft);
+  color: var(--ink);
   height: 24px;
 }
 .track:nth-child(3) button {
-  background: #163b33;
-  color: #9ce7d0;
+  background: var(--amber-soft);
+  color: var(--amber);
 }
 .tracks i {
   position: absolute;
   inset-block: -7px;
   width: 2px;
-  background: white;
+  background: var(--ink);
   pointer-events: none;
 }
 .controls,
@@ -287,12 +314,14 @@
   padding: 10px 16px;
   border-top: var(--edge);
   gap: 5px;
+  font-variant-numeric: tabular-nums;
 }
 .controls input,
 .controls button,
 .controls select {
-  background: #1b201e;
-  color: #dae1df;
+  background: var(--elevated);
+  color: var(--ink);
+  border: 1px solid #262A35;
   border-radius: 5px;
 }
 .controls input {
@@ -314,17 +343,17 @@
 }
 .feed p[data-user="true"] {
   padding: 10px 14px;
-  background: #242b28;
+  background: var(--elevated);
   border-radius: 12px 12px 2px 12px;
   margin-left: 12px;
 }
 .chat header svg {
-  color: var(--mint);
+  color: var(--accent);
 }
 .chat form {
   margin: 14px;
-  background: #1b201e;
-  border: 1px solid #343c39;
+  background: var(--elevated);
+  border: var(--edge-strong);
   border-radius: 14px;
   padding: 12px;
 }
@@ -336,9 +365,10 @@
   width: 100%;
   min-height: 78px;
   padding: 5px;
+  color: var(--ink);
 }
 .shell [role="alert"] {
-  color: #ffb698;
+  color: var(--amber);
   padding: 8px 14px;
   overflow-wrap: anywhere;
 }
@@ -407,12 +437,12 @@
 }
 .taste {
   margin: 14px 0;
-  color: #bdcec8;
+  color: var(--dim);
   font-size: 13px;
 }
 .taste summary {
   cursor: pointer;
-  color: var(--mint);
+  color: var(--accent-hover);
 }
 .taste label {
   display: block;
@@ -420,11 +450,12 @@
 }
 .taste input:not([type="checkbox"]) {
   display: block;
-  background: #090d0b;
+  background: var(--bg);
+  border: var(--edge-strong);
   padding: 8px;
   width: 100%;
   border-radius: 6px;
-  color: white;
+  color: var(--ink);
 }
 .samples {
   display: grid;
@@ -436,15 +467,16 @@
   display: block;
   padding: 0;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 .samples span {
   display: block;
   height: 78px;
-  background: center/contain no-repeat #060808;
+  background: center/contain no-repeat #0E0F12;
 }
 .samples p {
   grid-column: 1/-1;
-  color: #ffd697;
+  color: var(--amber);
   font-size: 12px;
 }
 .note,
@@ -453,32 +485,34 @@
   padding: 9px 12px;
 }
 .note {
-  color: var(--mint);
+  color: var(--accent-hover);
 }
 .chat select {
-  background: #1b2521;
-  color: white;
+  background: var(--elevated);
+  color: var(--ink);
   font-size: 14px;
 }
 .chat .review button {
-  background: #202a26;
+  background: var(--elevated);
+  border: var(--edge);
 }
 .chat .review .primary {
-  background: var(--mint);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .feedback {
   margin: auto;
-  background: #121715;
-  color: #e7ecea;
+  background: var(--surface);
+  color: var(--ink);
   width: min(450px, 94vw);
   max-height: 85dvh;
-  border: var(--edge);
+  border: var(--edge-strong);
   border-radius: 12px;
   padding: 18px;
   font-size: 14px;
 }
 .feedback::backdrop {
-  background: #050706b8;
+  background: rgba(14, 15, 18, 0.78);
 }
 .feedback div,
 .feedback label {
@@ -489,7 +523,7 @@
 }
 .feedback time,
 .feedback [role="status"] {
-  color: var(--mint);
+  color: var(--amber);
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
@@ -500,7 +534,9 @@
 }
 .feedback select,
 .feedback textarea {
-  background: #202724;
+  background: var(--elevated);
+  color: var(--ink);
+  border: var(--edge-strong);
   min-width: 0;
   padding: 10px;
   border-radius: 6px;
@@ -520,7 +556,7 @@
 .feedback label {
   cursor: pointer;
   padding: 6px;
-  accent-color: var(--mint);
+  accent-color: var(--accent);
 }
 .feedback article {
   border-top: var(--edge);
@@ -569,6 +605,7 @@
   grid-column: 2/-1;
   grid-row: 1/-1;
   overflow: auto;
+  background: var(--bg);
   border-left: var(--edge);
   padding: 5vh clamp(16px, 5vw, 80px) 0;
 }
@@ -580,10 +617,11 @@
   font-size: clamp(26px, 3vw, 40px);
   letter-spacing: -0.04em;
   margin: 32px 0 12px;
+  color: var(--ink);
 }
 .maker p {
   line-height: 1.55;
-  color: #a7b8b1;
+  color: var(--dim);
   margin: 8px 0 15px;
 }
 .maker fieldset {
@@ -593,8 +631,9 @@
 }
 .maker textarea,
 .maker select {
-  border: var(--edge);
-  background: #171c1b;
+  border: var(--edge-strong);
+  background: var(--elevated);
+  color: var(--ink);
 }
 .maker textarea {
   width: 100%;
@@ -612,8 +651,9 @@
   padding: 14px 0;
 }
 .choices button[aria-pressed="true"] {
-  color: var(--mint);
-  background: #16332c;
+  color: var(--ink);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
 }
 .beat {
   border-top: var(--edge);
@@ -629,12 +669,12 @@
 .action {
   position: sticky;
   bottom: 0;
-  background: #0d0f10;
+  background: var(--bg);
   padding: 16px 0 24px;
   border-top: var(--edge);
 }
 .action [role="alert"] {
-  color: #ffafa2;
+  color: var(--amber);
 }
 .action button {
   margin-left: auto;
@@ -650,10 +690,10 @@
   margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.45;
-  color: #a7b8b1;
+  color: var(--dim);
 }
 .reason b {
-  color: var(--mint);
+  color: var(--accent-hover);
   font-size: 11px;
   font-weight: 600;
   margin-right: 6px;
@@ -662,7 +702,7 @@
   margin-top: 14px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: #1b201e;
+  background: var(--elevated);
   border: var(--edge);
   font-size: 12.5px;
   line-height: 1.5;
@@ -682,9 +722,10 @@
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
-  background: #16332c;
-  color: var(--mint);
-  border: 1px solid #264f44;
+  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid var(--accent-border);
+  font-variant-numeric: tabular-nums;
 }
 .directorTag {
   display: inline-flex;
@@ -692,23 +733,24 @@
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
-  color: #bdcec8;
-  background: #121514;
+  color: var(--dim);
+  background: var(--surface);
   border: var(--edge);
+  font-variant-numeric: tabular-nums;
 }
 .directorCard p {
   margin: 0;
-  color: #cfd8d5;
+  color: var(--dim);
 }
 .directorCard b {
-  color: #eef3f1;
+  color: var(--ink);
   font-weight: 600;
   margin-right: 4px;
 }
 .directorIssues {
   margin: 2px 0 0;
   padding-left: 16px;
-  color: #ffd697;
+  color: var(--amber);
   font-size: 12px;
   display: grid;
   gap: 3px;
@@ -721,7 +763,7 @@
   min-width: 0;
 }
 .mix legend {
-  color: var(--mint);
+  color: var(--accent-hover);
   padding: 0 5px;
 }
 .mix label {
@@ -732,7 +774,7 @@
   padding: 5px 0;
 }
 .mix input {
-  accent-color: var(--mint);
+  accent-color: var(--accent);
   width: 100%;
   min-width: 0;
 }
@@ -750,7 +792,7 @@
   grid-row: 1/-1;
   position: relative;
   min-height: 0;
-  background: radial-gradient(ellipse at 50% 75%, #17201f 0%, #0d1011 65%);
+  background: radial-gradient(ellipse at 50% 75%, #1D2028 0%, #0E0F12 65%);
 }
 .shell[data-working="true"] > .edit,
 .shell[data-working="true"] > .edit + .chat {
@@ -761,25 +803,25 @@
   pointer-events: none;
 }
 .shell .chat {
-  background: #121314;
+  background: var(--surface);
 }
 .chat header {
   letter-spacing: -0.01em;
   font-weight: 550;
-  color: #f3f6f5;
+  color: var(--ink);
   gap: 10px;
 }
 .chat header select {
   background: transparent;
 }
 .chat form {
-  background: #1c1d1f;
-  border-color: #333538;
+  background: var(--elevated);
+  border-color: #2E3340;
   border-radius: 19px;
   margin: 10px 14px 16px;
 }
 .chat form:focus-within {
-  border-color: #568779;
+  border-color: var(--accent);
 }
 .chat textarea {
   min-height: 46px;
@@ -790,8 +832,8 @@
   border-radius: 50%;
 }
 .feed p[data-user="true"] {
-  background: #1c1e20;
-  border: 1px solid #2d2f32;
+  background: var(--elevated);
+  border: 1px solid #262A35;
   border-radius: 16px;
   padding: 14px;
   margin-left: 0;
@@ -799,8 +841,8 @@
 .receipt,
 .insight {
   margin: 18px 0 8px;
-  background: #18191c;
-  border: 1px solid #2c2d30;
+  background: var(--elevated);
+  border: var(--edge);
   border-radius: 15px;
   padding: 14px;
 }
@@ -813,14 +855,15 @@
 }
 .receipt svg,
 .insight svg {
-  color: var(--mint);
+  color: var(--accent);
 }
 .receipt small {
   margin-left: auto;
-  color: #9b9fa8;
+  color: var(--muted);
   font:
     12px ui-monospace,
     monospace;
+  font-variant-numeric: tabular-nums;
 }
 .receipt > div {
   display: flex;
@@ -829,23 +872,23 @@
 }
 .receipt i {
   height: 6px;
-  background: #7acbff;
+  background: #4D74FF;
   border-radius: 2px;
   flex: 1;
   max-width: 34px;
 }
 .receipt i:nth-child(3n) {
-  background: #ff7792;
+  background: #E8A849;
 }
 .receipt i:nth-child(4n) {
-  background: #aa9afa;
+  background: #6486FF;
 }
 .receipt i:last-child {
-  background: #56ddb1;
+  background: #F2EFE9;
 }
 .feed .receipt p,
 .feed .insight p {
-  color: #b5b8bf;
+  color: var(--dim);
   font-size: 13px;
   margin-top: 9px;
 }
@@ -864,7 +907,7 @@
 .toolbox summary {
   padding: 12px;
   cursor: pointer;
-  color: #c1c6c9;
+  color: var(--dim);
   font-size: 13px;
 }
 .toolbox .review {
@@ -932,16 +975,19 @@
   text-align: left;
   white-space: normal;
   height: auto;
-  background: #202a26;
+  background: var(--elevated);
   padding: 9px 12px;
-  border: 1px solid transparent;
+  border: 1px solid #262A35;
 }
 .looks small {
   display: block;
   margin-top: 3px;
-  color: #c1cdc7;
+  color: var(--dim);
   font-size: 12px;
   line-height: 1.4;
 }
 .chat .looks button[aria-pressed="true"],
-.chat .looks button:focus-visible { border-color: var(--mint); }
+.chat .looks button:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}

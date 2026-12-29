@@ -982,8 +982,11 @@ def test_status_endpoint_strips_internal_edit_and_broll_paths(monkeypatch: pytes
     monkeypatch.setattr(db_session, "_DB_AVAILABLE", False)
     monkeypatch.setenv("PIPELINE_ROLE", "legacy")
 
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(auth_router, "get_current_user", AsyncMock(return_value=SimpleNamespace(id="owner")))
     with task_store._lock:
         task_store._tasks["task_status_clean"] = {
+            "user_id": "owner",
             "task_id": "task_status_clean",
             "status": TaskStatus.COMPLETE,
             "clips": [

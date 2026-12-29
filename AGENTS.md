@@ -565,7 +565,7 @@ with live dogfooding of 2D Faceless stories on Instagram Reels and YouTube Short
 starting **December 30, 2026**.
 
 - **Dec 31 product scope (strictly separated 2-mode architecture — no mixing in frontend or backend, no 3D in Faceless):**
-  - Clicking **Edit** in the dashboard opens `/edit`, a 2-card selector screen
+  - Clicking **Edit** in the dashboard opens a two-card dialog. Direct visits to `/edit` use a selector
     (`EditModeHub.tsx`) that routes into two completely separate surfaces:
   1. **Talking Head Edits (`/edit/talking-head`):** local pause-trimmed base cut
      → 3 directions ranked by acquired user taste, niche and goal (backed by
@@ -574,28 +574,52 @@ starting **December 30, 2026**.
      Backend: `backend/routers/edit_router.py` + `backend/pipeline/{th1,th2,th3}.py`.
   2. **Faceless Videos (`/edit/faceless`):** `deepseek-v4.1-flash-1214` on
      JarvisLabs (optional Claude Sonnet 5.6 story pass) writes the viral story
-     + locked visual bible + storyboard (`@saveo.house` noir/comic, `Zack D. Films`
-     3D-look cutaway 2D stills, editorial collage) → 6–7 OpenRouter 2D stills
-     animated in pure 2D (browser Canvas/MediaBunny at `$0` server render cost,
-     Azure/LOQ Remotion fallback) + reliable TTS fallback. Drop Three.js /
-     real-time 3D scenes from Faceless for now. Keep Faceless isolated under
-     `/api/edit/faceless/*`, `/api/edit/narration`, and dedicated backend module
-     `backend/routers/faceless_router.py` (`/api/v1/faceless/*`) +
-     `backend/pipeline/faceless/` — never mix Faceless logic into Talking Head.
+     + locked visual bible + storyboard (`noir_thriller` / `@saveo.house`,
+     `cutaway_explainer` / `Zack D. Films` 2D stills, `editorial_collage`, `xperiment_diary`) →
+     6–7 OpenRouter 2D stills animated in pure 2D (browser-first MediaBunny
+     export at `$0` server render cost via
+     `frontend-next/src/app/edit/studio/{faceless-story,faceless-2d}.ts`, with
+     pure-2D Remotion fallback in
+     `remotion-renderer/src/{PhotoScene,FacelessComposition}.tsx` — no
+     `ExplainerWorld`/Three.js, optional `sourceSrc` in `scripts/render.mjs`)
+     + TTS fallback (free OpenRouter TTS with paid fallback option). Keep
+     Faceless isolated under `/api/edit/faceless/*` (including
+     `frontend-next/src/app/api/edit/faceless/images/route.ts`),
+     `/api/edit/narration`, `backend/routers/faceless_router.py`
+     (`/api/v1/faceless/*`), `backend/pipeline/faceless/{story,images}.py`, and
+     `FACELESS_*` credit constants in `backend/services/entitlements.py` — never
+     mix Faceless logic into Talking Head.
 - **Completed (Dec 29):** Interactive Studio at `/edit?workspace=studio` now
   produces one local pause-trimmed base cut, ranks up to 3 local editing
   directions (`frontend-next/src/app/edit/studio/reel-directions.ts`) with
   instant preview/compare/apply/discard/undo/redo and MediaBunny MP4 export at
   zero AI API cost, plus stricter server validation and unit tests for
   `/api/edit/director` and `/api/edit/reviews`.
-- **Remaining before Dec 31 launch (outside Siddharth's video QC):** open the
-  4 founder-only gates (`playground-access.ts`, `edit_access.py` beta +
-  `remotion_skills`, `deploy/playground/reviews.sql` RLS, and `/edit` entry/SEO),
-  add durable quotas/credit guardrails on `/api/edit/*` (and keep `pro` Opus
-  restricted), verify Vercel/Supabase/Azure rollout order and the
-  `2027-01-01 00:00 IST` JarvisLabs safety cutoff, and run live authenticated
-  E2E checks.
+- **Access and billing.** Keep `EDIT_PUBLIC_LAUNCH=0` and `FACELESS_BETA_GATE=1`
+  until rollout. Mirror `EDIT_BETA_EMAILS` and `EDIT_ALLOWED_EMAILS` across the web
+  and API hosts. See [launch checks](docs/REELS-FIRST-CUT.md) for RLS and routing.
+  Paid voice fallback requires explicit opt-in. Status, logs and media require
+  ownership in legacy and durable modes. Preserve short-lived download tickets.
+- **Faceless jobs.** The durable API queues `faceless_story` to existing free or
+  premium workers. Reserve 100 credits for cards, 200 for Budget and 500 for Standard.
+  Go, Pro and Max Standard caps are 35, 80 and 160 per UTC month. Update
+  `backend/services/entitlements.py` and the Studio estimates together.
+  Razorpay captured payments grant credits once. The India pack grants 12,000
+  credits without changing the plan. Keep scheduled Polar cancellations active
+  through the paid period. USD packs are catalog entries only.
+- **Before launch.** Verify paid provider limits, the Economy compute cutoff,
+  authenticated production flows and worker availability. Do not publish,
+  enable public access or incur charges without authorization.
 - **Saved for January 2027 (Phase 2):** VBASE-style local CLI/harness for
   on-device rendering & clipping with BYO Claude/ChatGPT auth **or** managed
   RelatiV API access under the **Riv GO** plan, plus GPU-hosted 2D image gen.
   See [the launch and test plan](docs/REELS-FIRST-CUT.md).
+
+## Public Edit request limits
+
+Apply `deploy/playground/edit_quota.sql` before opening public Edit. The four
+unmetered AI routes share ten requests per UTC day for each non-cohort user.
+Keep Pro Director and alternate playground models private. See
+[rollout and tests](docs/REELS-FIRST-CUT.md) for the distinction between
+browser previews and metered cloud jobs. Preserve successful frames on retry,
+measure cloud narration before rendering and keep offline voice tests local.

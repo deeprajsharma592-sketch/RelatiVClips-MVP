@@ -42,7 +42,7 @@ def _is_admin(user) -> bool:
 def pool_for(user):
     if _is_admin(user):
         return "premium"
-    if (user.polar_subscription_status or "").lower() in {"ended", "revoked", "canceled", "expired"}:
+    if (user.polar_subscription_status or "").lower() == "expired":
         return "free"
     return "premium" if normalize_plan_key(effective_plan_tier(user)) else "free"
 
@@ -384,7 +384,9 @@ async def expire_one():
     async with db.async_session() as session, session.begin():
         expired = or_(and_(TaskModel.status == "processing", TaskModel.lease_until <= _now(),
                            or_(TaskModel.attempts >= MAX_ATTEMPTS, TaskModel.created_at <= cutoff,
-                               TaskModel.clips_selected > 0)),
+                               # Selection alone is not delivery. A crashed worker
+                               # may have published a clip before selection was saved.
+                               TaskModel.job_payload["delivered"].as_string().is_not(None))),
                       and_(TaskModel.status == "queued", TaskModel.created_at <= cutoff))
         row = await session.scalar(select(TaskModel).where(TaskModel.worker_pool.in_(POOLS), expired)
                                    .limit(1).with_for_update(skip_locked=True))
@@ -508,7 +510,7 @@ async def consume_settings(claim, phase):
 
 
 def settings_phase(row):
-    if row.status not in ACTIVE or row.job_kind in ("local", "edit") or (row.job_payload or {}).get("delivered"):
+    if row.status not in ACTIVE or row.job_kind != "youtube" or (row.job_payload or {}).get("delivered"):
         return "locked"
     if row.status == "queued":
         return "queued"

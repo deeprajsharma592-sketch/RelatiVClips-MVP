@@ -89,7 +89,7 @@ export default function InteractiveTierCards({
   return (
     <div className={`w-full ${className}`}>
       {sale && <ChristmasReward />}
-      <p className="mb-4 text-center text-xs sm:text-sm text-[#4B5260]">
+      <p className="mb-4 text-center text-xs sm:text-sm text-(color:--text-secondary)">
         USD prices. Local prices and taxes may vary.
         {sale && " Check your discount before paying."}
       </p>
@@ -99,7 +99,7 @@ export default function InteractiveTierCards({
           return (
             <article
               key={tier.id}
-              className="group flex flex-col overflow-hidden rounded-[26px] border border-[#141519]/12 bg-white shadow-[0_18px_48px_rgba(20,21,25,0.08)]"
+              className="group flex flex-col overflow-hidden rounded-[26px] border border-(color:--border-interactive) bg-(--surface-elevated) shadow-[0_18px_48px_rgba(20,21,25,0.08)]"
             >
               <div className="relative h-36 sm:h-[200px] lg:h-[235px] overflow-hidden">
                 <Image
@@ -118,21 +118,21 @@ export default function InteractiveTierCards({
                 </h3>
               </div>
               <div className="flex flex-1 flex-col p-5 sm:p-6">
-                <div className="border-b border-[#141519]/10 pb-4">
-                  <p className="text-sm text-[#4B5260]">
+                <div className="border-b border-(color:--border-subtle) pb-4">
+                  <p className="text-sm text-(color:--text-secondary)">
                     {tier.clipsCount}
                     {tier.id === "creator_pro" && monthly ? " / month" : ""}
                   </p>
                   <div className="mt-2 flex flex-wrap items-baseline gap-2 tabular-nums">
-                    {sale && <s className="text-sm text-[#666E7D]">{base}</s>}
-                    <span className="font-display text-4xl font-semibold tracking-tight text-[#103F35]">
+                    {sale && <s className="text-sm text-(color:--text-muted)">{base}</s>}
+                    <span className="font-display text-4xl font-semibold tracking-tight text-[color:light-dark(#103F35,#F2EFE9)]">
                       {price}
                     </span>
-                    <span className="text-sm text-[#4B5260]">
+                    <span className="text-sm text-(color:--text-secondary)">
                       {monthly ? "/mo" : "once"}
                     </span>
                   </div>
-                  <p className="mt-2 min-h-9 text-xs leading-5 text-[#4B5260]">
+                  <p className="mt-2 min-h-9 text-xs leading-5 text-(color:--text-secondary)">
                     {terms}
                   </p>
                 </div>
@@ -140,9 +140,9 @@ export default function InteractiveTierCards({
                   {tier.features.map((feature) => (
                     <li
                       key={feature}
-                      className="flex items-center gap-2.5 text-sm text-[#4B5260]"
+                      className="flex items-center gap-2.5 text-sm text-(color:--text-secondary)"
                     >
-                      <Check className="h-4 w-4 shrink-0 text-emerald-700" />
+                      <Check className="h-4 w-4 shrink-0 text-[color:light-dark(#047857,#6ee7b7)]" />
                       {feature}
                     </li>
                   ))}
@@ -151,7 +151,7 @@ export default function InteractiveTierCards({
                   type="button"
                   onClick={(event) => checkout(event, tier)}
                   disabled={loadingPlan !== null}
-                  className="mt-6 flex h-11 w-full items-center justify-center rounded-full bg-[#141519] text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8] disabled:cursor-wait disabled:opacity-70"
+                  className="mt-6 flex h-11 w-full items-center justify-center rounded-full bg-[light-dark(#141519,#365ad5)] text-sm font-semibold text-[#FAF8F3] transition-colors hover:bg-[#2546D8] disabled:cursor-wait disabled:opacity-70"
                 >
                   {loadingPlan === tier.id ? (
                     <Loader2 className="h-4 w-4 animate-spin" />

@@ -1,7 +1,7 @@
 """Founder-only platform overview endpoints."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import os
@@ -37,13 +37,22 @@ from ..database.models import (
     TaskModel,
     UserModel,
 )
-from ..database.session import get_session
+from ..database import session as _db_session_module
+from ..database.session import async_session, get_session
 from ..routers.auth_router import get_current_user
-from ..services import clip_diagnostics
+from ..services import clip_diagnostics, edit_access, entitlements, faceless_voice
 from ..services.email_service import OutgoingEmail, send_via_smtp, send_with_status
 from ..utils.admin_access import is_admin_email, is_allowed_admin_identity
 from ..utils.audit import record_audit_event
 from ..store import intake
+
+try:
+    from ..pipeline.faceless.images import DEFAULT_IMAGE_MODEL as _DEFAULT_FACELESS_IMAGE_MODEL
+except Exception:
+    _DEFAULT_FACELESS_IMAGE_MODEL = "black-forest-labs/flux.2-klein-4b"
+
+_DEFAULT_ASYNC_SESSION = async_session
+JARVIS_ECONOMY_CUTOFF_ISO = "2027-01-01T00:00:00+05:30"
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -134,7 +143,7 @@ async def admin_overview(
         )
         recent_tasks.append({
             "id": task.task_id,
-            "source": "YouTube" if is_youtube else "Video job",
+            "source": "YouTube" if is_youtube else "Faceless" if kind == "faceless_story" else "Video job",
             "clips_saved": int(saved_count),
             "clips_requested": task.clips_requested,
             "status": task.status,
@@ -178,6 +187,158 @@ async def admin_overview(
         "generated_at": now.isoformat() + "Z",
         "refresh_interval_seconds": 15,
     }
+
+
+def _env_truthy(name: str) -> bool:
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def build_edit_ops_snapshot(
+    now: datetime | None = None,
+    job_counts: dict[str, int | bool] | None = None,
+) -> dict:
+    """Build a secret-free live snapshot of Edit & Faceless config, cutoff, pricing, and job telemetry."""
+    if now is None:
+        now_utc = datetime.now(timezone.utc)
+    elif now.tzinfo is None:
+        now_utc = now.replace(tzinfo=timezone.utc)
+    else:
+        now_utc = now.astimezone(timezone.utc)
+
+    edit_beta_gate = bool(edit_access.beta_gate_enabled())
+    beta_email_count = len(edit_access.beta_emails())
+    edit_pro_enabled = bool(edit_access.pro_enabled())
+    edit_public_launch = edit_access.public_launch_enabled()
+    if edit_public_launch:
+        remotion_skills_mode = "public_open"
+    elif edit_beta_gate:
+        remotion_skills_mode = "beta_allowlist_only"
+    else:
+        remotion_skills_mode = "gate_disabled_allowlist_skills"
+
+    jarvislabs_configured = bool(
+        os.getenv("JARVISLABS_API_KEY", "").strip()
+        or os.getenv("EDIT_GO_API_KEY", "").strip()
+        or os.getenv("EDIT_LLM_API_KEY", "").strip()
+    )
+    openrouter_configured = bool(os.getenv("OPENROUTER_API_KEY", "").strip())
+    loq_image_bridge_configured = bool(os.getenv("LOQ_IMAGE_BASE_URL", "").strip())
+    paid_tts_fallback_enabled = bool(faceless_voice._paid_tts_enabled())
+    active_image_model = _DEFAULT_FACELESS_IMAGE_MODEL
+    if loq_image_bridge_configured:
+        image_routing = "loq_bridge"
+    elif openrouter_configured:
+        image_routing = "openrouter"
+    else:
+        image_routing = "unconfigured"
+    offline_mode = _env_truthy("RELATIV_EDIT_OFFLINE")
+
+    cutoff_dt = datetime.fromisoformat(JARVIS_ECONOMY_CUTOFF_ISO)
+    delta_hours = (cutoff_dt - now_utc).total_seconds() / 3600.0
+    hours_remaining = round(max(0.0, delta_hours), 2)
+    expired = delta_hours <= 0
+    warning = delta_hours < 48.0
+    jobs: dict[str, int | bool] = {
+        "edit_total": 0,
+        "edit_last_7d": 0,
+        "faceless_total": 0,
+        "faceless_last_7d": 0,
+        "db_available": False,
+    }
+    if job_counts:
+        jobs.update(job_counts)
+
+    return {
+        "launch_gate": {
+            "edit_beta_gate": edit_beta_gate,
+            "faceless_jobs_private": edit_beta_gate or edit_access.faceless_gate_enabled(),
+            "beta_email_count": beta_email_count,
+            "edit_pro_enabled": edit_pro_enabled,
+            "edit_public_launch": edit_public_launch,
+            "remotion_skills_mode": remotion_skills_mode,
+            "default_tier": edit_access.default_tier(),
+        },
+        "faceless_readiness": {
+            "jarvislabs_configured": jarvislabs_configured,
+            "openrouter_configured": openrouter_configured,
+            "loq_image_bridge_configured": loq_image_bridge_configured,
+            "paid_tts_fallback_enabled": paid_tts_fallback_enabled,
+            "active_image_model": active_image_model,
+            "image_routing": image_routing,
+            "offline_mode": offline_mode,
+        },
+        "jarvis_cutoff": {
+            "cutoff_iso": JARVIS_ECONOMY_CUTOFF_ISO,
+            "hours_remaining": hours_remaining,
+            "expired": expired,
+            "warning": warning,
+            "override_set": False,  # The Economy controller uses a fixed expiry.
+        },
+        "pricing": {
+            "plans": dict(entitlements.PLAN_CATALOG),
+            "packs": dict(getattr(entitlements, "CREDIT_PACK_CATALOG", {})),
+            "faceless_credits": dict(getattr(entitlements, "FACELESS_CREDITS_CATALOG", {})),
+            "faceless_monthly_klein_cap": dict(
+                getattr(
+                    entitlements,
+                    "FACELESS_MONTHLY_KLEIN_CAP",
+                    {"go": 35, "pro": 80, "max": 160},
+                )
+            ),
+        },
+        "jobs": jobs,
+        "generated_at": now_utc.replace(tzinfo=None).isoformat() + "Z",
+    }
+
+
+@router.get("/edit-ops")
+async def admin_edit_ops(
+    _admin: UserModel = Depends(require_admin),
+) -> dict:
+    """Return live RelatiV Edit & Faceless operational readiness, gates, and job counts."""
+    now_utc = datetime.now(timezone.utc)
+    now_naive = now_utc.replace(tzinfo=None)
+    week_ago = now_naive - timedelta(days=7)
+
+    job_counts: dict[str, int | bool] = {
+        "edit_total": 0,
+        "edit_last_7d": 0,
+        "faceless_total": 0,
+        "faceless_last_7d": 0,
+        "db_available": False,
+    }
+    session_factory = (
+        async_session
+        if async_session is not _DEFAULT_ASYNC_SESSION
+        else _db_session_module.async_session
+    )
+    try:
+        async with session_factory() as session:
+            edit_total = await _count(session, TaskModel, TaskModel.job_kind == "edit")
+            edit_last_7d = await _count(
+                session,
+                TaskModel,
+                TaskModel.job_kind == "edit",
+                TaskModel.created_at >= week_ago,
+            )
+            faceless_total = await _count(session, TaskModel, TaskModel.job_kind.in_(("faceless_story", "faceless")))
+            faceless_last_7d = await _count(
+                session,
+                TaskModel,
+                TaskModel.job_kind.in_(("faceless_story", "faceless")),
+                TaskModel.created_at >= week_ago,
+            )
+        job_counts = {
+            "edit_total": edit_total,
+            "edit_last_7d": edit_last_7d,
+            "faceless_total": faceless_total,
+            "faceless_last_7d": faceless_last_7d,
+            "db_available": True,
+        }
+    except Exception:
+        pass
+
+    return build_edit_ops_snapshot(now=now_utc, job_counts=job_counts)
 
 
 def _iso(value):

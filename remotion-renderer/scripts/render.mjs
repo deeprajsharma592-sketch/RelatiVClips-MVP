@@ -146,8 +146,11 @@ function registerLocalFile(filePath, hint = "media") {
   return token;
 }
 
-const sourceToken = rawProps.sourceSrc ? registerLocalFile(rawProps.sourceSrc, "source") : "";
-if (!sourceToken) throw new Error("Remotion requires a readable local source video");
+let sourceToken = "";
+if (rawProps.sourceSrc) {
+  sourceToken = registerLocalFile(rawProps.sourceSrc, "source");
+  if (!sourceToken) throw new Error("Remotion requires a readable local source video");
+}
 const sfxTokens = {};
 for (const [key, val] of Object.entries(rawProps.sfxUrls || {})) {
   sfxTokens[key] = registerLocalFile(val, "sfx");
@@ -171,7 +174,7 @@ try {
 
   const inputProps = {
     ...rawProps,
-    sourceSrc: resolveTokenUrl(sourceToken),
+    sourceSrc: sourceToken ? resolveTokenUrl(sourceToken) : "",
     sfxUrls: Object.fromEntries(
       Object.entries(sfxTokens)
         .filter(([, tok]) => Boolean(tok))

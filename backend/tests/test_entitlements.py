@@ -69,3 +69,17 @@ def test_plan_survives_without_a_polar_period():
     user = _subscription(polar_subscription_status="none", polar_current_period_end=None)
     assert subscription_ended(user) is False
     assert effective_plan_tier(user) == "creator_go"
+
+
+def test_canceled_webhook_keeps_paid_period_only_until_expiry():
+    user = _subscription(polar_subscription_status="canceled", polar_cancel_at_period_end=True)
+    assert effective_plan_tier(user) == "creator_go"
+    user.polar_current_period_end = datetime.utcnow() - timedelta(seconds=1)
+    assert effective_plan_tier(user) == "free"
+    user.polar_current_period_end = None
+    assert effective_plan_tier(user) == "free"
+
+
+def test_revocation_overrides_scheduled_cancellation():
+    user = _subscription(polar_subscription_status="revoked", polar_cancel_at_period_end=True)
+    assert effective_plan_tier(user) == "free"

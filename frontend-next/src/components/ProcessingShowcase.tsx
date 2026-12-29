@@ -80,7 +80,9 @@ export default function ProcessingShowcase() {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(48);
+  const [duration, setDuration] = useState(0);
+  const [error, setError] = useState("");
+  const [buffering, setBuffering] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [activePhaseIndex, setActivePhaseIndex] = useState(0);
 
@@ -109,17 +111,31 @@ export default function ProcessingShowcase() {
   }, []);
 
   const handleLoadedMetadata = () => {
-    if (videoRef.current && videoRef.current.duration) {
+    if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
       setDuration(videoRef.current.duration);
     }
+  };
+
+  const play = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (error) {
+      setError("");
+      video.load();
+    }
+    video.play().catch((reason) => {
+      if (reason?.name !== "AbortError") {
+        setBuffering(false);
+        setError("Could not play the demo.");
+      }
+    });
   };
 
   // Play / Pause toggle
   const togglePlay = () => {
     if (!videoRef.current) return;
-    if (videoRef.current.paused) {
-      videoRef.current.play();
-      setIsPlaying(true);
+    if (error || videoRef.current.paused) {
+      play();
     } else {
       videoRef.current.pause();
       setIsPlaying(false);
@@ -132,8 +148,7 @@ export default function ProcessingShowcase() {
     videoRef.current.currentTime = seconds;
     setCurrentTime(seconds);
     if (videoRef.current.paused) {
-      videoRef.current.play();
-      setIsPlaying(true);
+      play();
     }
   };
 
@@ -162,13 +177,13 @@ export default function ProcessingShowcase() {
   // Autoplay when entering viewport (muted)
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || error) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting && videoRef.current) {
-            videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+            videoRef.current.play().catch(() => { /* Autoplay may require a click. */ });
           } else if (videoRef.current && !videoRef.current.paused) {
             videoRef.current.pause();
             setIsPlaying(false);
@@ -180,7 +195,7 @@ export default function ProcessingShowcase() {
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [error]);
 
   const activePhase = PHASES[activePhaseIndex];
 
@@ -189,7 +204,7 @@ export default function ProcessingShowcase() {
       {/* ── Main Elevated Widescreen Stage ── */}
       <div
         ref={containerRef}
-        className="relative rounded-2xl sm:rounded-3xl border border-[#141519]/12 bg-[#07090e] shadow-[0_24px_64px_rgba(20,21,25,0.2)] overflow-hidden group"
+        className="relative rounded-2xl sm:rounded-3xl border border-white/15 bg-[#07090e] shadow-[0_24px_64px_rgba(20,21,25,0.2)] overflow-hidden group"
       >
         {/* Subtle Ambient Backlight Dispersion */}
         <div
@@ -212,28 +227,29 @@ export default function ProcessingShowcase() {
         {/* Top Status Bar & Phase Navigator Pills */}
         <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 bg-black/60 backdrop-blur-md border-b border-white/[0.08]">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
+            {isPlaying && !buffering && <span className="w-2 h-2 rounded-full bg-cyan-400 motion-safe:animate-pulse" />}
             <span className="font-mono text-xs font-semibold tracking-wider text-white">
-              AI TRANSFORMATION ENGINE
+              VIDEO DEMO
             </span>
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono text-zinc-400">
-              {activePhase.badge}
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono text-zinc-300">
+              {error ? "UNAVAILABLE" : activePhase.badge}
             </span>
           </div>
 
           {/* Interactive Phase Navigation Pills */}
           <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-1 sm:pb-0 scrollbar-none">
             {PHASES.map((phase, idx) => {
-              const isActive = activePhaseIndex === idx;
+              const isActive = !error && duration > 0 && activePhaseIndex === idx;
               return (
                 <button
                   key={phase.id}
                   type="button"
+                  disabled={!duration || !!error || phase.time >= duration}
                   onClick={() => seekTo(phase.time)}
                   className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                     isActive
                       ? "bg-white text-black shadow-md shadow-white/20 font-semibold scale-[1.02]"
-                      : "bg-white/[0.03] hover:bg-white/[0.08] text-zinc-400 hover:text-white border border-white/[0.06]"
+                      : "bg-white/[0.03] hover:bg-white/[0.08] text-zinc-300 hover:text-white border border-white/[0.06]"
                   }`}
                 >
                   <phase.icon className={`w-3.5 h-3.5 ${isActive ? "text-black" : "text-cyan-400"}`} />
@@ -254,30 +270,50 @@ export default function ProcessingShowcase() {
             preload="metadata"
             onTimeUpdate={handleTimeUpdate}
             onLoadedMetadata={handleLoadedMetadata}
-            onPlay={() => setIsPlaying(true)}
-            onPause={() => setIsPlaying(false)}
+            onWaiting={() => setBuffering(true)}
+            onCanPlay={() => setBuffering(false)}
+            onPlaying={() => {
+              setError("");
+              setBuffering(false);
+              setIsPlaying(true);
+            }}
+            onError={() => {
+              setBuffering(false);
+              setIsPlaying(false);
+              setDuration(0);
+              setCurrentTime(0);
+              setError("Video demo unavailable.");
+            }}
+            onPause={() => { setIsPlaying(false); setBuffering(false); }}
             onClick={togglePlay}
             className="w-full h-full object-contain cursor-pointer"
           />
 
           {/* Frosted Play/Pause Overlay Button (visible on hover or when paused) */}
-          {(!isPlaying || currentTime === 0) && (
-            <motion.div
+          {error ? (
+            <div role="alert" className="absolute text-center text-sm text-rose-200">
+              {error}
+              <button type="button" onClick={play} className="mx-auto mt-3 block rounded-md bg-white px-4 py-2 text-black">Retry</button>
+            </div>
+          ) : buffering ? (
+            <span role="status" className="absolute rounded bg-black/85 px-3 py-2 text-white">Loading demo…</span>
+          ) : !isPlaying && (
+            <motion.button type="button" aria-label="Play demo"
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="absolute inset-0 m-auto w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-xl border border-white/30 flex items-center justify-center transition-all shadow-2xl hover:scale-105 active:scale-95 cursor-pointer z-10"
+              className="absolute inset-0 m-auto w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-black/70 hover:bg-black/85 backdrop-blur-xl border border-white/30 flex items-center justify-center transition-all shadow-2xl hover:scale-105 active:scale-95 cursor-pointer z-10"
               onClick={togglePlay}
             >
               <Play className="w-8 h-8 sm:w-10 sm:h-10 text-white ml-1 fill-white" />
-            </motion.div>
+            </motion.button>
           )}
 
           {/* Current Phase Lower-Third Badge */}
-          <div className="absolute bottom-16 sm:bottom-20 left-4 sm:left-6 z-10 pointer-events-none">
+          <div hidden={!!error || buffering || !isPlaying} className="absolute bottom-16 sm:bottom-20 left-4 sm:left-6 z-10 pointer-events-none">
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 text-xs text-zinc-200 shadow-xl">
               <span className="w-2 h-2 rounded-full bg-cyan-400" />
               <span className="font-semibold text-white">{activePhase.label}:</span>
-              <span className="text-zinc-400 max-w-xs sm:max-w-md truncate">{activePhase.desc}</span>
+              <span className="text-zinc-300 max-w-xs sm:max-w-md truncate">{activePhase.desc}</span>
             </div>
           </div>
         </div>
@@ -286,20 +322,22 @@ export default function ProcessingShowcase() {
         <div className="relative z-20 px-4 sm:px-6 py-3.5 bg-black/75 backdrop-blur-xl border-t border-white/[0.08] flex flex-col gap-2.5">
           {/* Timeline Scrubber */}
           <div className="flex items-center gap-3">
-            <span className="font-mono text-xs text-zinc-400 w-10 text-right">
+            <span className="font-mono text-xs text-zinc-300 w-10 text-right">
               {formatTime(currentTime)}
             </span>
             <input
               type="range"
               min="0"
-              max={duration || 48}
+              aria-label="Demo playback position"
+              disabled={!duration || !!error}
+              max={duration}
               step="0.1"
               value={currentTime}
               onChange={(e) => seekTo(parseFloat(e.target.value))}
-              className="flex-1 h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-cyan-400 focus:outline-none"
+              className="flex-1 h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-cyan-400 focus-visible:outline-blue-300"
             />
-            <span className="font-mono text-xs text-zinc-500 w-10">
-              {formatTime(duration)}
+            <span className="font-mono text-xs text-zinc-300 w-10">
+              {duration ? formatTime(duration) : "–:––"}
             </span>
           </div>
 
@@ -310,7 +348,7 @@ export default function ProcessingShowcase() {
                 type="button"
                 onClick={togglePlay}
                 className="w-8 h-8 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center transition-all cursor-pointer shadow-sm"
-                title={isPlaying ? "Pause" : "Play"}
+                title={error ? "Retry" : isPlaying ? "Pause" : "Play"}
               >
                 {isPlaying ? (
                   <Pause className="w-4 h-4 fill-black" />
@@ -321,6 +359,7 @@ export default function ProcessingShowcase() {
 
               <button
                 type="button"
+                disabled={!duration || !!error}
                 onClick={restart}
                 className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 text-zinc-300 hover:text-white flex items-center justify-center transition-all cursor-pointer border border-white/10"
                 title="Restart demonstration"
@@ -349,9 +388,9 @@ export default function ProcessingShowcase() {
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="hidden sm:inline-block text-xs font-sans text-zinc-500">
+              {duration > 0 && !error && <span className="hidden sm:inline-block text-xs font-sans text-zinc-300">
                 Click any phase to jump directly
-              </span>
+              </span>}
               <button
                 type="button"
                 onClick={toggleFullscreen}
@@ -367,41 +406,41 @@ export default function ProcessingShowcase() {
 
       {/* ── Stage Phase Summary Cards ── */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-        <div className="rounded-2xl border border-[#141519]/10 bg-white p-5 space-y-2 shadow-sm">
+        <div className="rounded-2xl border border-white/15 bg-[#191B22] p-5 space-y-2 shadow-sm">
           <div className="flex items-center gap-2 text-cyan-400 text-xs font-mono font-semibold">
             <span className="w-2 h-2 rounded-full bg-cyan-400" />
             <span>01 · SOURCE INGESTION</span>
           </div>
-          <h4 className="font-display font-semibold text-[#141519] text-sm sm:text-base">
+          <h4 className="font-display font-semibold text-[#F2EFE9] text-sm sm:text-base">
             Long-Form Candidate Detection
           </h4>
-          <p className="text-xs text-[#4B5260] leading-relaxed font-sans">
+          <p className="text-xs text-zinc-300 leading-relaxed font-sans">
             Scans audio waveforms and transcription boundaries to find where compelling hooks and self-contained arguments begin and end.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#141519]/10 bg-white p-5 space-y-2 shadow-sm">
+        <div className="rounded-2xl border border-white/15 bg-[#191B22] p-5 space-y-2 shadow-sm">
           <div className="flex items-center gap-2 text-violet-400 text-xs font-mono font-semibold">
             <span className="w-2 h-2 rounded-full bg-violet-400" />
             <span>02 · INTELLIGENT REFRAMING</span>
           </div>
-          <h4 className="font-display font-semibold text-[#141519] text-sm sm:text-base">
+          <h4 className="font-display font-semibold text-[#F2EFE9] text-sm sm:text-base">
             Dynamic Speaker Centering
           </h4>
-          <p className="text-xs text-[#4B5260] leading-relaxed font-sans">
+          <p className="text-xs text-zinc-300 leading-relaxed font-sans">
             Converts 16:9 landscape footage into stacked split-screen podcasts or action-tracked 9:16 vertical video without losing context.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-[#141519]/10 bg-white p-5 space-y-2 shadow-sm">
-          <div className="flex items-center gap-2 text-amber-700 text-xs font-mono font-semibold">
+        <div className="rounded-2xl border border-white/15 bg-[#191B22] p-5 space-y-2 shadow-sm">
+          <div className="flex items-center gap-2 text-amber-300 text-xs font-mono font-semibold">
             <span className="w-2 h-2 rounded-full bg-amber-600" />
             <span>03 · MULTI-PLATFORM OUTPUT</span>
           </div>
-          <h4 className="font-display font-semibold text-[#141519] text-sm sm:text-base">
+          <h4 className="font-display font-semibold text-[#F2EFE9] text-sm sm:text-base">
             Viral Polish & 1-Click Publishing
           </h4>
-          <p className="text-xs text-[#4B5260] leading-relaxed font-sans">
+          <p className="text-xs text-zinc-300 leading-relaxed font-sans">
             Burns word-level animated subtitles, evaluates hook scores, and delivers 1080p clips ready for YouTube Shorts, TikTok, and Reels.
           </p>
         </div>

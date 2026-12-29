@@ -556,3 +556,70 @@ async def test_source_thumbnail_owner_uses_the_bearer_account(two_identity_app, 
     # B's passkey cookie must not let A's bearer read B's source frame.
     foreign_thumb = await client.get(f"/source-thumbnail/{ADMIN_TASK}", headers=studio_headers)
     assert foreign_thumb.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["legacy", "api"])
+async def test_task_and_media_ownership_and_signed_delivery(two_identity_app, monkeypatch, role):
+    from backend.routers.local_router import progress_logs
+
+    monkeypatch.setenv("PIPELINE_ROLE", role)
+    monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://relativclips.com")
+    client = two_identity_app["client"]
+    outputs = two_identity_app["outputs"]
+    headers = {"Authorization": f"Bearer {STUDIO_BEARER}"}
+    for task_id in (STUDIO_TASK, ADMIN_TASK):
+        monkeypatch.setitem(progress_logs, task_id, ["Rendering"])
+        (outputs / f"{task_id}-clip-0.mp4").write_bytes(b"test-video")
+        (outputs / f"{task_id}-clip-0_thumb.jpg").write_bytes(b"test-image")
+        (outputs / f"{task_id}_source.jpg").write_bytes(b"test-source")
+
+    for template in (
+        "/status/{}", "/logs/{}", "/source-thumbnail/{}", "/thumbnail/{}-clip-0",
+        "/download/{}-clip-0", "/api/v1/download-ticket/{}-clip-0",
+    ):
+        own = template.format(STUDIO_TASK)
+        assert (await client.get(own)).status_code == 401
+        assert (await client.get(own, headers=headers)).status_code == 200
+        assert (await client.get(template.format(ADMIN_TASK), headers=headers)).status_code == 404
+
+    ticket = await client.get(f"/api/v1/download-ticket/{STUDIO_TASK}-clip-0", headers=headers)
+    assert (await client.get(ticket.json()["url"])).content == b"test-video"
+
+
+@pytest.mark.asyncio
+async def test_legacy_partial_clip_requires_its_in_memory_owner(two_identity_app, monkeypatch):
+    from backend.utils.task_store import task_store
+
+    monkeypatch.setenv("PIPELINE_ROLE", "legacy")
+    client = two_identity_app["client"]
+    headers = {"Authorization": f"Bearer {STUDIO_BEARER}"}
+    (two_identity_app["outputs"] / "partial.mp4").write_bytes(b"partial")
+    task = {"user_id": STUDIO_USER["id"], "partial_clips": [{"clip_id": "partial"}]}
+    monkeypatch.setitem(task_store._tasks, "pending", task)
+    assert (await client.get("/download/partial", headers=headers)).content == b"partial"
+    assert (await client.get("/logs/pending", headers=headers)).status_code == 200
+    for owner in (ADMIN_USER["id"], None):
+        task["user_id"] = owner
+        for path in ("/download/partial", "/status/pending", "/logs/pending"):
+            assert (await client.get(path, headers=headers)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_edit_ops_counts_durable_faceless_jobs(session, monkeypatch):
+    from backend.routers import admin_router
+
+    now = datetime.utcnow()
+    for kind, age in (("faceless_story", 0), ("faceless_story", 8), ("edit", 1), ("youtube", 1)):
+        session.add(TaskModel(task_id=f"{kind}-{age}", job_kind=kind, status="complete",
+                              url="fixture", created_at=now - timedelta(days=age)))
+    await session.commit()
+    monkeypatch.setattr(admin_router, "async_session", async_sessionmaker(session.bind))
+    monkeypatch.setenv("EDIT_PUBLIC_LAUNCH", "1")
+    monkeypatch.setenv("FACELESS_BETA_GATE", "1")
+    ops = await admin_router.admin_edit_ops(_admin())
+    assert ops["launch_gate"]["faceless_jobs_private"]
+    assert ops["jobs"] == {
+        "edit_total": 1, "edit_last_7d": 1, "faceless_total": 2,
+        "faceless_last_7d": 1, "db_available": True,
+    }

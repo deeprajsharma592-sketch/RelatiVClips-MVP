@@ -17,12 +17,12 @@ export default function LayoutSelector({ value, onChange }: { value: FramingLayo
           key={id}
           type="button"
           onClick={() => onChange(id)}
-          className={`flex w-full items-center gap-3 border p-3 text-left transition ${value === id ? "border-[#4FD1C5]/60 bg-[#4FD1C5]/[0.07]" : "border-white/[0.08] hover:border-white/20"}`}
+          className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] motion-reduce:transition-none ${value === id ? "border-[#4D74FF] bg-[#4D74FF]/[0.14]" : "border-[#F2EFE9]/[0.08] bg-[#1D2028]/60 hover:border-[#F2EFE9]/[0.16] hover:bg-[#1D2028]"}`}
         >
-          <Icon className={`size-4 ${value === id ? "text-[#4FD1C5]" : "text-[#777980]"}`} />
+          <Icon className={`size-4 shrink-0 ${value === id ? "text-[#4D74FF]" : "text-[#F2EFE9]/50"}`} />
           <span>
-            <span className="block text-xs font-semibold text-[#ECEAE3]">{label}</span>
-            <span className="mt-0.5 block text-[10px] text-[#777980]">{detail}</span>
+            <span className="block text-xs font-semibold text-[#F2EFE9]">{label}</span>
+            <span className="mt-0.5 block text-[11px] text-[#F2EFE9]/[0.62]">{detail}</span>
           </span>
         </button>
       ))}

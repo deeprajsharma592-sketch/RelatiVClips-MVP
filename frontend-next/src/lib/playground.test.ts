@@ -1,5 +1,5 @@
 import { it, expect, vi, afterEach } from "vitest";
-import { playgroundAccess } from "./playground-access";
+import { playgroundAccess, playgroundCohortAccess } from "./playground-access";
 import {
   cues,
   localPlan,
@@ -23,10 +23,14 @@ const tester = {
   email_confirmed_at: "2026-12-28",
 };
 afterEach(() => {
+  delete process.env.EDIT_PUBLIC_LAUNCH;
+  delete process.env.EDIT_ALLOWED_EMAILS;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 it("requires one of two verified accounts regardless of wider beta access", () => {
+  delete process.env.EDIT_PUBLIC_LAUNCH;
+  delete process.env.EDIT_ALLOWED_EMAILS;
   expect(playgroundAccess(tester)).toBe(true);
   expect(
     playgroundAccess({ ...tester, email: "DeeprajSharma592@gmail.com" }),
@@ -37,6 +41,42 @@ it("requires one of two verified accounts regardless of wider beta access", () =
     { ...tester, email_confirmed_at: undefined },
     { ...tester, is_anonymous: true },
     { ...tester, email: "other@example.org" },
+  ])
+    expect(playgroundAccess(user)).toBe(false);
+});
+it("allows founders plus EDIT_ALLOWED_EMAILS cohort while still blocking strangers and unverified users", () => {
+  process.env.EDIT_ALLOWED_EMAILS = "alice@example.com, Bob@Example.com , , ";
+  expect(playgroundAccess(tester)).toBe(true);
+  expect(
+    playgroundAccess({ ...tester, email: "deeprajsharma592@gmail.com" }),
+  ).toBe(true);
+  expect(playgroundAccess({ ...tester, email: "alice@example.com" })).toBe(
+    true,
+  );
+  expect(playgroundAccess({ ...tester, email: "bob@example.com" })).toBe(true);
+  expect(playgroundAccess({ ...tester, email: "ALICE@EXAMPLE.COM" })).toBe(
+    true,
+  );
+  for (const user of [
+    null,
+    { ...tester, email: "stranger@example.org" },
+    { ...tester, email: "alice@example.com", email_confirmed_at: undefined },
+    { ...tester, email: "bob@example.com", is_anonymous: true },
+  ])
+    expect(playgroundAccess(user)).toBe(false);
+});
+it("allows any confirmed non-anonymous user when EDIT_PUBLIC_LAUNCH=1", () => {
+  process.env.EDIT_PUBLIC_LAUNCH = "1";
+  expect(playgroundAccess(tester)).toBe(true);
+  expect(playgroundAccess({ ...tester, email: "stranger@example.org" })).toBe(
+    true,
+  );
+  for (const user of [
+    null,
+    undefined,
+    { ...tester, email: "stranger@example.org", email_confirmed_at: undefined },
+    { ...tester, email: "stranger@example.org", is_anonymous: true },
+    { ...tester, email_confirmed_at: "" },
   ])
     expect(playgroundAccess(user)).toBe(false);
 });
@@ -144,3 +184,16 @@ it.each(["deepseek", "glm"] as const)(
     expect((await POST(request(model))).status).toBe(429);
   },
 );
+
+it("keeps unmetered previews private during public launch", () => {
+  vi.stubEnv("EDIT_PUBLIC_LAUNCH", "1");
+  vi.stubEnv("EDIT_BETA_EMAILS", "beta@example.org");
+  try {
+    expect(playgroundAccess(tester)).toBe(true);
+    expect(playgroundCohortAccess(tester)).toBe(false);
+    expect(playgroundCohortAccess({ ...tester, email: "Beta@example.org" })).toBe(true);
+    expect(playgroundCohortAccess({ ...tester, email: "beta@example.org", is_anonymous: true })).toBe(false);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

@@ -56,6 +56,7 @@ from .routers import (
     dashboard_router,
     email_auth_router,
     billing_router,
+    razorpay_router,
     campaigns_router,
     claims_router,
     clips_router,
@@ -74,6 +75,7 @@ from .routers import (
     # AGENT 3: additive SSE stage events; the polling /status route is untouched.
     events_router,
     edit_router,
+    faceless_router,
     format_router,
 )
 from .caching import cache_router
@@ -301,6 +303,7 @@ if not is_supabase_auth_configured():
     # Configured Supabase deployments must use Supabase Auth flows.
     app.include_router(email_auth_router.router)
 app.include_router(billing_router.router)
+app.include_router(razorpay_router.router)
 app.include_router(campaigns_router.router)
 app.include_router(claims_router.router)
 app.include_router(clips_router.router)
@@ -322,6 +325,7 @@ app.include_router(cache_router, prefix="/api/v1")
 app.include_router(events_router.router)
 # AGENT 3: typed edit pipeline (analyze -> edit.json -> approve once -> render).
 app.include_router(edit_router.router)
+app.include_router(faceless_router.router)
 # T0: reference-format analysis + "Next Step: Copy Video Format" apply.
 app.include_router(format_router.router)
 app.include_router(format_router.edit_alias_router)
@@ -880,27 +884,24 @@ async def get_active_processing_tasks(request: Request):
 @app.get("/status/{task_id}", response_model=StatusResponse)
 @app.get("/api/v1/status/{task_id}", response_model=StatusResponse)
 async def get_status(task_id: str, request: Request):
-    status = None
-    if dispatch.role() == "api":
-        from .database.session import async_session
+    from .database.session import async_session
 
-        async with async_session() as session:
-            user_id = (await auth_router.get_current_user(request, session)).id
+    async with async_session() as session:
+        user_id = (await auth_router.get_current_user(request, session)).id
+    status = None
+    if dispatch.role() == "legacy":
+        task = task_store.get_task(task_id)
+        if task is not None:
+            if task.get("user_id") != user_id:
+                raise HTTPException(404, "Task not found")
+            status = task_store.get_task_status(task_id)
+    if not status:
         try:
             status = await task_store.get_persisted_status(task_id, user_id=user_id)
         except Exception:
             raise HTTPException(503, "Task status is temporarily unavailable. Please retry.")
-        if not status:
-            raise HTTPException(404, "Task not found")
-    else:
-        status = task_store.get_task_status(task_id)
     if not status:
-        try:
-            status = await task_store.get_persisted_status(task_id)
-        except Exception:
-            raise HTTPException(status_code=503, detail="Task status is temporarily unavailable. Please retry.")
-    if not status:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise HTTPException(404, "Task not found")
 
     # Sanitize clips: strip raw host filesystem paths from public response
     from .services.source_guard import public_status
@@ -941,7 +942,8 @@ async def get_status(task_id: str, request: Request):
 
 
 @app.get("/logs/{task_id}")
-async def get_logs(task_id: str):
+async def get_logs(task_id: str, request: Request):
+    await _require_media_owner(request, task_id=task_id)
     # Lazy import: these are router-internal dicts, avoid loading at startup
     from .routers.local_router import progress_logs as local_logs
     from .routers.youtube_router import progress_logs as youtube_logs
@@ -1303,8 +1305,6 @@ async def _lookup_cloud_clip(
 
 
 async def _require_media_owner(request: Request, *, clip_id=None, task_id=None, user_id=None, session=None):
-    if dispatch.role() != "api":
-        return
     from sqlalchemy import select
     from .database.session import async_session
     from .database.models import ClipModel, TaskModel
@@ -1312,13 +1312,26 @@ async def _require_media_owner(request: Request, *, clip_id=None, task_id=None, 
     async with (nullcontext(session) if session is not None else async_session()) as session:
         if user_id is None:
             user_id = (await auth_router.get_current_user(request, session)).id
-        query = select(TaskModel.task_id).where(TaskModel.user_id == user_id)
+        query = select(TaskModel.user_id)
         if clip_id is not None:
             query = query.join(ClipModel).where(ClipModel.clip_id == clip_id)
         else:
             query = query.where(TaskModel.task_id == task_id)
-        if not await session.scalar(query):
-            raise HTTPException(404, "Media not found")
+        row = (await session.execute(query)).one_or_none()
+        if row is not None:
+            if row[0] == user_id:
+                return
+        elif dispatch.role() == "legacy":
+            # A local render can publish a partial clip before its first DB row.
+            # Never override a persisted owner or infer ownership from a filename.
+            if clip_id is not None:
+                if task_store.has_user_clip(user_id, clip_id):
+                    return
+            else:
+                task = task_store.get_task(task_id)
+                if task and task.get("user_id") == user_id:
+                    return
+        raise HTTPException(404, "Media not found")
 
 
 @app.api_route("/download/{clip_id}", methods=["GET", "HEAD"])

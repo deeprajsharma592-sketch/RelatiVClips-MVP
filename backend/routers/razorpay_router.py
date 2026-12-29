@@ -11,15 +11,32 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..database.models import CreditTransactionModel, UserModel
 from ..database.session import get_session
-from ..services.entitlements import GO_MONTHLY_CREDITS
+from ..services.entitlements import (
+    GO_MONTHLY_CREDITS,
+    INDIA_PACK_CREDITS,
+    MAX_MONTHLY_CREDITS,
+    PRO_MONTHLY_CREDITS,
+)
 from .auth_router import get_current_user
 
 router = APIRouter(prefix="/api", tags=["razorpay"])
 
 PLANS = {
     "creator_go": {"amount": 49_900, "label": "RelatiV Go", "credits": GO_MONTHLY_CREDITS},
-    "creator_pro": {"amount": 89_900, "label": "RelatiV Pro"},
-    "creator_premium": {"amount": 199_900, "label": "RelatiV Premium"},
+    "creator_pro": {"amount": 89_900, "label": "RelatiV Pro", "credits": PRO_MONTHLY_CREDITS},
+    "creator_premium": {"amount": 199_900, "label": "RelatiV Premium", "credits": MAX_MONTHLY_CREDITS},
+    "india_pack": {
+        "amount": 49_900,
+        "label": "RelatiV India Credit Pack",
+        "credits": INDIA_PACK_CREDITS,
+        "is_pack": True,
+    },
+}
+
+PLAN_TIERS = {
+    "creator_go": "go",
+    "creator_pro": "pro",
+    "creator_premium": "max",
 }
 
 
@@ -81,7 +98,11 @@ async def create_order(request: Request, user=Depends(get_current_user)):
         "amount": amount, "currency": "INR", "receipt": receipt,
         "notes": {
             "relativ_user_id": str(user.id),
-            "purpose": "creator_plan" if plan else "one_time_payment",
+            "purpose": (
+                "credit_pack" if (plan and plan.get("is_pack"))
+                else "creator_plan" if plan
+                else "one_time_payment"
+            ),
             "relativ_plan": plan_key or "custom",
         },
     })
@@ -120,21 +141,26 @@ async def verify_payment(
     plan = PLANS.get(plan_key)
     credits_granted = int((plan or {}).get("credits", 0))
     if credits_granted:
-        reference = f"razorpay:{payment_id}:plan-credit"
+        is_pack = bool((plan or {}).get("is_pack"))
+        reference = f"razorpay:{payment_id}:{'credit-pack' if is_pack else 'plan-credit'}"
+        # Serialize grants before checking the ledger. Authentication may
+        # have cached this user before another transaction changed the balance.
+        locked_user = (await session.execute(
+            select(UserModel).where(UserModel.id == user.id)
+            .with_for_update().execution_options(populate_existing=True)
+        )).scalar_one()
         prior = await session.execute(
             select(CreditTransactionModel).where(CreditTransactionModel.reference_id == reference)
         )
         if prior.scalar_one_or_none() is None:
-            locked_user = (await session.execute(
-                select(UserModel).where(UserModel.id == user.id).with_for_update()
-            )).scalar_one()
             locked_user.credit_balance += credits_granted
-            locked_user.plan_tier = "go" if plan_key == "creator_go" else plan_key.replace("creator_", "")
+            if not is_pack:
+                locked_user.plan_tier = PLAN_TIERS.get(plan_key, plan_key.replace("creator_", ""))
             session.add(CreditTransactionModel(
                 user_id=locked_user.id,
                 amount=credits_granted,
                 balance_after=locked_user.credit_balance,
-                kind="plan_credit_grant",
+                kind="credit_pack_grant" if is_pack else "plan_credit_grant",
                 reference_id=reference,
                 details={"plan": plan_key, "payment_id": payment_id, "order_id": order_id},
             ))

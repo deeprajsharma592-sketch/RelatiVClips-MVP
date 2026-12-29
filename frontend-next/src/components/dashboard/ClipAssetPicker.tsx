@@ -29,20 +29,20 @@ function PickerDialog({ owner, selected, onChange, close }: Props & { owner: str
   return (
     <dialog ref={dialog} aria-labelledby="choose-assets" onCancel={close}
       onClick={e => { if (e.target === dialog.current) close(); }}
-      className="m-auto w-[min(720px,94vw)] rounded-2xl bg-white text-[#141519] shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-sm">
+      className="m-auto w-[min(720px,94vw)] rounded-2xl border border-[#F2EFE9]/10 bg-[#15171C] text-[#F2EFE9] shadow-[0_24px_80px_rgba(0,0,0,0.75)] backdrop:bg-[#0E0F12]/80 backdrop:backdrop-blur-sm">
       <div className="flex max-h-[85dvh] flex-col">
-        <header className="flex items-center justify-between border-b border-black/10 px-5 py-4">
-          <h2 id="choose-assets" className="flex items-center gap-2 text-lg font-bold tracking-tight"><Images size={19} className="text-[#2546D8]" /> Select assets</h2>
-          <button type="button" onClick={close} aria-label="Close asset picker" className="cursor-pointer rounded-full bg-black/5 p-2"><X size={16} /></button>
+        <header className="flex items-center justify-between border-b border-[#F2EFE9]/[0.08] px-5 py-4">
+          <h2 id="choose-assets" className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#F2EFE9]"><Images size={19} className="text-[#4D74FF]" /> Select assets</h2>
+          <button type="button" onClick={close} aria-label="Close asset picker" className="cursor-pointer rounded-full border border-[#F2EFE9]/[0.08] bg-[#1D2028] p-2 text-[#F2EFE9]/[0.62] transition hover:border-[#F2EFE9]/[0.16] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"><X size={16} /></button>
         </header>
         <div className="overflow-y-auto overscroll-contain p-5">
-          {error ? <p role="alert">Couldn’t open your Asset Library. Please try again.</p>
-            : !items ? <p role="status">Loading assets…</p>
-            : !items.length ? <p className="py-8 text-center text-sm">Upload files to Asset Library in this browser to use them here.</p>
+          {error ? <p role="alert" className="text-sm text-rose-300">Couldn’t open your Asset Library. Please try again.</p>
+            : !items ? <p role="status" className="text-sm text-[#F2EFE9]/[0.62]">Loading assets…</p>
+            : !items.length ? <p className="py-8 text-center text-sm text-[#F2EFE9]/[0.62]">Upload files to Asset Library in this browser to use them here.</p>
             : <>
               <div className="mb-4 flex justify-between text-sm">
-                <span className="text-[#666E7D]" aria-live="polite">{draft.length} of {items.length} selected</span>
-                <button type="button" className="cursor-pointer font-semibold text-[#2546D8]"
+                <span className="tabular-nums text-[#F2EFE9]/[0.62]" aria-live="polite">{draft.length} of {items.length} selected</span>
+                <button type="button" className="cursor-pointer rounded font-semibold text-[#4D74FF] transition hover:text-[#7694FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                   onClick={() => setDraft(all ? [] : items.map(a => a.id))}>{all ? "Clear all" : "Select all"}</button>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -51,10 +51,10 @@ function PickerDialog({ owner, selected, onChange, close }: Props & { owner: str
               </div>
             </>}
         </div>
-        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-black/10 px-5 py-4 text-sm font-semibold">
-          <button type="button" className="cursor-pointer px-2 py-2" onClick={close}>Cancel</button>
+        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-[#F2EFE9]/[0.08] bg-[#0E0F12]/50 px-5 py-4 text-sm font-semibold">
+          <button type="button" className="cursor-pointer rounded-lg px-3 py-2 text-[#F2EFE9]/[0.62] transition hover:bg-[#1D2028] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]" onClick={close}>Cancel</button>
           <button type="button" disabled={!items || (!draft.length && !selected.length)}
-            className="cursor-pointer rounded-xl bg-[#2546D8] px-4 py-2.5 text-white disabled:opacity-40"
+            className="cursor-pointer rounded-xl bg-[#4D74FF] px-4 py-2.5 tabular-nums text-[#F2EFE9] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] disabled:opacity-40"
             onClick={() => {
               onChange(draft.map(id => items!.find(a => a.id === id)!));
               close();
@@ -71,11 +71,11 @@ export default function ClipAssetPicker({ selected, onChange, lockedCount }: Pro
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-[#4B5260]">
-          <Images size={14} className="text-blue-600" /> Asset Library
+        <h3 className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-[#F2EFE9]/80">
+          <Images size={14} className="text-[#4D74FF]" /> Asset Library
         </h3>
         <button type="button" aria-haspopup="dialog" disabled={!user} onClick={() => setOpen(true)}
-          className="cursor-pointer rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100">
+          className="cursor-pointer rounded-lg border border-[#4D74FF]/35 bg-[#4D74FF]/[0.14] px-3 py-2 text-xs font-semibold tabular-nums text-[#F2EFE9] transition hover:border-[#4D74FF]/65 hover:bg-[#4D74FF]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] disabled:opacity-40">
           {lockedCount !== undefined ? `${lockedCount} selected` : selected.length ? `Edit selection (${selected.length})` : "Select assets"}
         </button>
       </div>
@@ -83,11 +83,11 @@ export default function ClipAssetPicker({ selected, onChange, lockedCount }: Pro
         <div className="flex flex-wrap gap-1.5">
           {selected.map(asset => <button key={asset.id} type="button" aria-label={`Remove ${asset.file.name} from selection`}
             onClick={() => onChange(selected.filter(a => a.id !== asset.id))}
-            className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg bg-[#f1f3f8] px-2 py-1.5 text-xs">
-            <span className="max-w-40 truncate">{asset.file.name}</span><X size={12} />
+            className="flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-[#F2EFE9]/[0.08] bg-[#1D2028] px-2.5 py-1.5 text-xs text-[#F2EFE9] transition hover:border-[#F2EFE9]/[0.16] hover:bg-[#1D2028]/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]">
+            <span className="max-w-40 truncate">{asset.file.name}</span><X size={12} className="text-[#F2EFE9]/50" />
           </button>)}
         </div>
-        <p className="text-xs text-[#666E7D]">Each clip uses the selected images and muted videos as overlays. Audio plays under the original sound.</p>
+        <p className="text-xs text-[#F2EFE9]/[0.62]">Each clip uses the selected images and muted videos as overlays. Audio plays under the original sound.</p>
       </>}
       {open && user && <PickerDialog owner={user.id} selected={selected} onChange={onChange} close={() => setOpen(false)} />}
     </section>

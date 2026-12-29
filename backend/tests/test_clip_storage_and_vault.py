@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -480,6 +480,8 @@ class TestModelsAndPersistence:
         from backend.main import app, task_store
         from httpx import ASGITransport, AsyncClient
 
+        monkeypatch.setattr("backend.routers.auth_router.get_current_user", AsyncMock(return_value=SimpleNamespace(id="owner")))
+        monkeypatch.setattr(task_store, "get_task", lambda _: {"user_id": "owner"})
         monkeypatch.setattr(
             task_store,
             "get_task_status",
@@ -599,7 +601,9 @@ class TestVaultAndCloudFallbackRoutes:
 
         @asynccontextmanager
         async def fake_session():
-            yield AsyncMock()
+            session = AsyncMock()
+            session.execute.return_value = Mock(one_or_none=lambda: ("user-42",))
+            yield session
 
         monkeypatch.setattr(db_session, "async_session", fake_session)
 
@@ -654,7 +658,16 @@ class TestVaultAndCloudFallbackRoutes:
         from backend import main as backend_main
         from backend.routers import auth_router
 
-        monkeypatch.setitem(backend_main.app.dependency_overrides, auth_router.get_session, lambda: AsyncMock())
+        from backend.database import session as db_session
+
+        session = AsyncMock()
+        session.execute.return_value = Mock(one_or_none=lambda: ("user-42",))
+        @asynccontextmanager
+        async def fake_session():
+            yield session
+
+        monkeypatch.setattr(db_session, "async_session", fake_session)
+        monkeypatch.setitem(backend_main.app.dependency_overrides, auth_router.get_session, lambda: session)
         monkeypatch.setattr(auth_router, "get_current_user", AsyncMock(return_value=SimpleNamespace(id="user-42")))
 
         (tmp_path / "local_clip.mp4").write_bytes(b"local-mp4-data")

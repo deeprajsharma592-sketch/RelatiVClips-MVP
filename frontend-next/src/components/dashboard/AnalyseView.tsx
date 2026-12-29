@@ -167,15 +167,15 @@ export default function AnalyseView({
   return (
     <div className="space-y-6 pb-16">
       {/* Header */}
-      <div className="flex flex-col gap-4 border-b border-[#141519]/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-[#F2EFE9]/[0.08] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#F2EFE9]">
             Analytics
           </h1>
-          <p className="mt-1.5 max-w-xl text-xs leading-5 text-[#666E7D]">
+          <p className="mt-1.5 max-w-xl text-xs leading-5 text-[#F2EFE9]/62">
             Track views and watch time across your connected channels.
             {lastUpdated && (
-              <span className="ml-2 text-[11px] text-[#8A919E] tabular-nums">
+              <span className="ml-2 text-[11px] text-[#F2EFE9]/45 tabular-nums">
                 Updated {new Date(lastUpdated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Auto-refreshes every 60s
               </span>
             )}
@@ -186,15 +186,15 @@ export default function AnalyseView({
           <button
             type="button"
             onClick={connectYouTube} disabled={connecting}
-            className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:bg-[#FAF8F3] cursor-pointer"
+            className="flex h-9 items-center gap-2 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-3 text-xs font-medium text-[#F2EFE9] transition hover:border-[#F2EFE9]/22 hover:bg-[#242833] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
-            {connecting ? <Loader2 size={14} className="animate-spin" /> : <YoutubeIcon className="h-4 w-4 text-red-600" />}
+            {connecting ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <YoutubeIcon className="h-4 w-4 text-red-500" />}
             <span>{data?.accounts?.some((a) => a.platform === "youtube") ? "Reconnect YouTube" : "Connect YouTube"}</span>
           </button>
           <button
             type="button"
             onClick={cycleDays}
-            className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:text-[#141519] cursor-pointer"
+            className="flex h-9 items-center gap-2 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-3 text-xs font-medium text-[#F2EFE9]/75 transition hover:border-[#F2EFE9]/22 hover:text-[#F2EFE9] cursor-pointer tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
             <CalendarDays size={14} />
             <span>Last {days} days</span>
@@ -202,7 +202,7 @@ export default function AnalyseView({
           <button
             type="button"
             onClick={cyclePlatform}
-            className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-3 text-xs font-medium text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:text-[#141519] cursor-pointer capitalize"
+            className="flex h-9 items-center gap-2 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-3 text-xs font-medium text-[#F2EFE9]/75 transition hover:border-[#F2EFE9]/22 hover:text-[#F2EFE9] cursor-pointer capitalize focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
             <Filter size={14} />
             <span>{platform === "all" ? "All platforms" : platform}</span>
@@ -211,62 +211,63 @@ export default function AnalyseView({
             type="button"
             onClick={() => loadAnalytics(true)}
             disabled={loading || refreshing}
-            className="grid h-9 w-9 place-items-center rounded-md border border-[#141519]/12 bg-white text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:text-[#141519] cursor-pointer"
+            className="grid h-9 w-9 place-items-center rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] text-[#F2EFE9]/75 transition hover:border-[#F2EFE9]/22 hover:text-[#F2EFE9] disabled:opacity-45 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
             title="Refresh analytics"
+            aria-label="Refresh analytics"
           >
-            <RefreshCw size={14} className={loading || refreshing ? "animate-spin" : ""} />
+            <RefreshCw size={14} className={loading || refreshing ? "animate-spin motion-reduce:animate-none" : ""} />
           </button>
         </div>
       </div>
 
 
       {error && (
-        <div className="rounded-lg border border-rose-600/25 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800">
+        <div className="rounded-lg border border-rose-500/25 bg-rose-500/15 px-4 py-2.5 text-xs font-medium text-rose-300">
           {error}
         </div>
       )}
 
       {/* Not Connected Empty State */}
       {!loading && !error && (!data || !data.connected) ? (
-        <div className="relative min-h-[480px] overflow-hidden rounded-xl border border-[#141519]/10 bg-white">
-          <div className="absolute inset-x-0 top-0 grid grid-cols-4 border-b border-[#141519]/[0.08] opacity-70">
+        <div className="relative min-h-[480px] overflow-hidden rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C]">
+          <div className="absolute inset-x-0 top-0 grid grid-cols-4 border-b border-[#F2EFE9]/[0.08] opacity-75">
             {["Views", "Watch time", "Retention", "Published"].map((label) => (
-              <div key={label} className="border-r border-[#141519]/[0.08] p-5 last:border-r-0">
-                <p className="text-[10px] font-medium text-[#666E7D]">{label}</p>
-                <div className="mt-3 h-5 w-20 rounded bg-[#EDE8DD]" />
+              <div key={label} className="border-r border-[#F2EFE9]/[0.08] p-5 last:border-r-0">
+                <p className="text-[10px] font-medium text-[#F2EFE9]/50">{label}</p>
+                <div className="mt-3 h-5 w-20 rounded bg-[#1D2028]" />
               </div>
             ))}
           </div>
           <div
-            className="absolute inset-x-8 bottom-20 top-32 opacity-30"
+            className="absolute inset-x-8 bottom-20 top-32"
             style={{
               backgroundImage:
-                "linear-gradient(rgba(20,21,25,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(20,21,25,.05) 1px, transparent 1px)",
+                "linear-gradient(rgba(242,239,233,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(242,239,233,0.06) 1px, transparent 1px)",
               backgroundSize: "100% 25%, 16.66% 100%",
             }}
           />
           <div className="relative z-10 mx-auto flex min-h-[480px] max-w-md flex-col items-center justify-center px-6 text-center">
-            <span className="grid h-11 w-11 place-items-center rounded-full border border-[#141519]/10 bg-[#FAF8F3] text-[#B45309]">
+            <span className="grid h-11 w-11 place-items-center rounded-full border border-[#E8A849]/30 bg-[#E8A849]/15 text-[#E8A849]">
               <Link2 size={18} />
             </span>
-            <h2 className="mt-4 text-base font-semibold text-[#141519]">Connect where you publish</h2>
-            <p className="mt-2 text-xs leading-5 text-[#666E7D]">
+            <h2 className="mt-4 text-base font-semibold text-[#F2EFE9]">Connect where you publish</h2>
+            <p className="mt-2 text-xs leading-5 text-[#F2EFE9]/62">
               Connect YouTube or Instagram to see views, watch time, and video performance.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={connectYouTube} disabled={connecting}
-                className="flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
+                className="flex h-9 items-center gap-2 rounded-md bg-[#4D74FF] px-4 text-xs font-semibold text-[#F2EFE9] transition hover:bg-[#3D64F0] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
-                {connecting ? <Loader2 size={14} className="animate-spin" /> : <YoutubeIcon />}
+                {connecting ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : <YoutubeIcon />}
                 <span>Connect YouTube</span>
               </button>
               {onConnectAccount && (
                 <button
                   type="button"
                   onClick={onConnectAccount}
-                  className="flex h-9 items-center gap-2 rounded-md border border-[#141519]/12 bg-white px-4 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:bg-[#FAF8F3] cursor-pointer"
+                  className="flex h-9 items-center gap-2 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-4 text-xs font-medium text-[#F2EFE9] transition hover:border-[#F2EFE9]/22 hover:bg-[#242833] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                 >
                   <span>Social accounts</span>
                   <MoveUpRight size={13} />
@@ -279,7 +280,7 @@ export default function AnalyseView({
         <div className="space-y-5">
           {/* API Notes */}
           {notes.length > 0 && (
-            <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] px-4 py-2.5 text-[11px] text-[#4B5260]">
+            <div className="rounded-lg border border-[#F2EFE9]/[0.08] bg-[#1D2028]/70 px-4 py-2.5 text-[11px] text-[#F2EFE9]/70 space-y-1">
               {notes.map(note => <p key={note}>{note}</p>)}
             </div>
           )}
@@ -287,80 +288,91 @@ export default function AnalyseView({
           {/* KPI Strip */}
           <div className={`grid grid-cols-2 gap-3 ${hasYoutube ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-4"}`}>
             {hasYoutube && (
-              <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-                <p className="text-[11px] font-medium text-[#666E7D]">YouTube views · All time</p>
-                <p className="mt-2 text-2xl font-semibold text-[#141519]">
+              <div className="rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+                <p className="text-[11px] font-medium text-[#F2EFE9]/58">YouTube views · All time</p>
+                <p className="mt-2 text-2xl font-semibold text-[#F2EFE9] tabular-nums">
                   {loading ? "—" : summary?.youtube_channel_views?.toLocaleString() ?? "—"}
                 </p>
               </div>
             )}
-            <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">{useUploads ? "Recent upload views" : reach ? "Sum of daily reach" : "Reported views"}</p>
-              <p className="mt-2 text-2xl font-semibold text-[#141519]">
+            <div className="rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+              <p className="text-[11px] font-medium text-[#F2EFE9]/58">{useUploads ? "Recent upload views" : reach ? "Sum of daily reach" : "Reported views"}</p>
+              <p className="mt-2 text-2xl font-semibold text-[#F2EFE9] tabular-nums">
                 {loading ? "—" : formatNumber(display.value)}
               </p>
             </div>
-            <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">
+            <div className="rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+              <p className="text-[11px] font-medium text-[#F2EFE9]/58">
                 {reach ? "Likes on listed posts" : "Watch time"}
               </p>
-              <p className="mt-2 text-2xl font-semibold text-[#141519]">
+              <p className="mt-2 text-2xl font-semibold text-[#F2EFE9] tabular-nums">
                 {loading ? "—" : reach ? formatNumber(videos.reduce((sum, v) => sum + v.likes, 0))
                   : pending ? "—" : formatWatchTime(summary?.watch_time_minutes)}
               </p>
             </div>
-            <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">
+            <div className="rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+              <p className="text-[11px] font-medium text-[#F2EFE9]/58">
                 {reach ? "Comments on listed posts" : "Avg retention"}
               </p>
-              <p className="mt-2 text-2xl font-semibold text-[#141519]">
+              <p className="mt-2 text-2xl font-semibold text-[#F2EFE9] tabular-nums">
                 {loading ? "—" : reach ? formatNumber(videos.reduce((sum, v) => sum + v.comments, 0))
                   : pending ? "—" : reported && summary?.avg_retention_pct != null ? `${summary.avg_retention_pct}%` : "—"}
               </p>
             </div>
-            <div className="rounded-xl border border-[#141519]/10 bg-white p-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <p className="text-[11px] font-medium text-[#666E7D]">{display.youtubeOnly ? "Channel videos · All time" : "Uploads in period"}</p>
-              <p className="mt-2 text-2xl font-semibold text-[#141519]">
+            <div className="rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+              <p className="text-[11px] font-medium text-[#F2EFE9]/58">{display.youtubeOnly ? "Channel videos · All time" : "Uploads in period"}</p>
+              <p className="mt-2 text-2xl font-semibold text-[#F2EFE9] tabular-nums">
                 {loading ? "—" : formatNumber(display.youtubeOnly ? summary?.published_count : videos.length)}
               </p>
             </div>
           </div>
 
           {/* Chart */}
-          <div className="rounded-xl border border-[#141519]/10 bg-white p-5 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
+          <div className="rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] p-5 shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-xs font-semibold text-[#141519]">
+              <h2 className="text-xs font-semibold text-[#F2EFE9]">
                 {useUploads ? "Views by recent upload" : `Daily ${display.metric}`}
               </h2>
-              <span className="text-[11px] font-medium text-[#666E7D]">
+              <span className="text-[11px] font-medium text-[#F2EFE9]/58 tabular-nums">
                 {chartItems.length} data points
               </span>
             </div>
 
             {chartItems.length === 0 ? (
-              <div className="flex h-40 items-center justify-center text-xs text-[#666E7D]">
+              <div className="flex h-40 items-center justify-center text-xs text-[#F2EFE9]/55">
                 No {display.metric} data returned for this period yet.
               </div>
             ) : (
-              <div className="flex h-44 items-stretch gap-2 overflow-x-auto pt-4">
+              <div
+                className="flex h-48 items-stretch gap-2 overflow-x-auto pt-4"
+                style={{
+                  backgroundImage:
+                    "linear-gradient(rgba(242,239,233,0.08) 1px, transparent 1px)",
+                  backgroundSize: "100% 25%",
+                  backgroundPosition: "0 1.25rem",
+                }}
+              >
                 {chartItems.map((item, idx) => {
-                  const heightPct = item.value ? Math.max(1, item.value / maxChartVal * 100) : 0;
+                  const heightPct = item.value ? Math.max(2, (item.value / maxChartVal) * 100) : 0;
                   return (
                     <div
                       key={`${item.label}-${idx}`}
-                      className="flex min-w-12 flex-1 flex-col items-center gap-1.5"
+                      className="group relative flex min-w-12 flex-1 flex-col items-center gap-1.5"
                     >
-                      <span className="max-w-full text-[10px] text-[#666E7D] truncate">
+                      <span className="max-w-full text-[10px] text-[#F2EFE9]/65 tabular-nums truncate">
                         {formatNumber(item.value)}
                       </span>
-                      <div className="flex w-full flex-1 items-end justify-center">
+                      <div className="relative flex w-full flex-1 items-end justify-center border-b border-[#F2EFE9]/10">
                         <div
-                          className="w-full max-w-[36px] rounded-t bg-[#2546D8]/75 hover:bg-[#2546D8] transition"
+                          className="w-full max-w-[36px] rounded-t bg-[#4D74FF]/80 transition group-hover:bg-[#4D74FF]"
                           style={{ height: `${heightPct}%` }}
                           title={`${item.label}: ${item.value.toLocaleString()} ${display.metric}`}
                         />
+                        <div className="pointer-events-none absolute -top-8 left-1/2 z-10 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-2 py-1 text-[10px] font-medium text-[#F2EFE9] shadow-lg tabular-nums group-hover:block">
+                          {item.label}: {item.value.toLocaleString()}
+                        </div>
                       </div>
-                      <span className="w-full truncate text-center text-[10px] text-[#666E7D]">
+                      <span className="w-full truncate text-center text-[10px] text-[#F2EFE9]/58 tabular-nums">
                         {item.label}
                       </span>
                     </div>
@@ -415,21 +427,21 @@ function UploadList({ initial, pages, hasYoutube }: {
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-      <div className="border-b border-[#141519]/[0.08] px-5 py-3.5">
-        <h2 className="text-xs font-semibold text-[#141519]">Published content · Lifetime totals ({videos.length})</h2>
-        {hasYoutube && <p className="mt-1 text-[11px] text-[#666E7D]">YouTube uploads include all dates. Other platforms follow the selected period.</p>}
+    <div className="overflow-hidden rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] shadow-[0_2px_10px_rgba(0,0,0,0.25)]">
+      <div className="border-b border-[#F2EFE9]/[0.08] px-5 py-3.5">
+        <h2 className="text-xs font-semibold text-[#F2EFE9] tabular-nums">Published content · Lifetime totals ({videos.length})</h2>
+        {hasYoutube && <p className="mt-1 text-[11px] text-[#F2EFE9]/58">YouTube uploads include all dates. Other platforms follow the selected period.</p>}
       </div>
 
       {videos.length === 0 ? (
-        <div className="p-8 text-center text-xs text-[#666E7D]">
+        <div className="p-8 text-center text-xs text-[#F2EFE9]/55">
           No uploads available.
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[680px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-[#141519]/[0.08] bg-[#FAF8F3]/70 text-[11px] font-medium text-[#666E7D]">
+              <tr className="border-b border-[#F2EFE9]/[0.08] bg-[#1D2028]/60 text-[11px] font-medium text-[#F2EFE9]/58">
                 <th className="py-2.5 pl-5 pr-4 font-medium">Video</th>
                 <th className="w-28 px-3 py-2.5 font-medium">Visibility</th>
                 <th className="w-32 px-3 py-2.5 font-medium">Date</th>
@@ -438,7 +450,7 @@ function UploadList({ initial, pages, hasYoutube }: {
                 <th className="w-24 py-2.5 pl-3 pr-5 text-right font-medium">Comments</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#141519]/[0.07]">
+            <tbody className="divide-y divide-[#F2EFE9]/[0.06]">
               {videos.map((v) => {
                 const durationLabel = formatDurationBadge(v.duration_seconds);
                 const vis = (v.visibility || "").toLowerCase();
@@ -453,10 +465,10 @@ function UploadList({ initial, pages, hasYoutube }: {
                 const dateSub = vis === "private" ? "Uploaded" : "Published";
 
                 return (
-                  <tr key={v.platform + v.id} className="group transition hover:bg-[#FAF8F3]">
+                  <tr key={v.platform + v.id} className="group transition hover:bg-[#1D2028]/55">
                     <td className="py-3 pl-5 pr-4 align-top">
                       <div className="flex items-start gap-3.5 min-w-0">
-                        <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md border border-[#141519]/10 bg-[#EDE8DD]">
+                        <div className="relative h-14 w-24 shrink-0 overflow-hidden rounded-md border border-[#F2EFE9]/10 bg-[#0E0F12]">
                           {v.thumbnail_url ? (
                             <img
                               loading="lazy"
@@ -466,7 +478,7 @@ function UploadList({ initial, pages, hasYoutube }: {
                             />
                           ) : null}
                           {durationLabel && (
-                            <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums text-white">
+                            <span className="absolute bottom-1 right-1 rounded bg-[#07080B]/85 px-1 py-0.5 text-[10px] font-medium leading-none tabular-nums text-[#F2EFE9]">
                               {durationLabel}
                             </span>
                           )}
@@ -483,12 +495,12 @@ function UploadList({ initial, pages, hasYoutube }: {
                                 href={v.url}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="truncate text-[13px] font-semibold text-[#141519] hover:text-[#2546D8] hover:underline"
+                                className="truncate text-[13px] font-semibold text-[#F2EFE9] hover:text-[#8BA6FF] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] rounded"
                               >
                                 {v.title}
                               </a>
                             ) : (
-                              <p className="truncate text-[13px] font-semibold text-[#141519]">{v.title}</p>
+                              <p className="truncate text-[13px] font-semibold text-[#F2EFE9]">{v.title}</p>
                             )}
                             {v.url && (
                               <a
@@ -496,14 +508,14 @@ function UploadList({ initial, pages, hasYoutube }: {
                                 target="_blank"
                                 rel="noreferrer"
                                 aria-label={`Open ${v.title}`}
-                                className="rounded p-1 text-[#666E7D] opacity-0 transition hover:bg-[#141519]/[0.06] hover:text-[#141519] group-hover:opacity-100 focus:opacity-100"
+                                className="rounded p-1 text-[#F2EFE9]/50 opacity-0 transition hover:bg-[#1D2028] hover:text-[#F2EFE9] group-hover:opacity-100 focus:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                               >
                                 <ExternalLink size={12} />
                               </a>
                             )}
                           </div>
                           {v.description && (
-                            <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#666E7D]">
+                            <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[#F2EFE9]/58">
                               {v.description}
                             </p>
                           )}
@@ -511,35 +523,35 @@ function UploadList({ initial, pages, hasYoutube }: {
                       </div>
                     </td>
 
-                    <td className="px-3 py-3.5 align-top text-xs text-[#141519]">
+                    <td className="px-3 py-3.5 align-top text-xs text-[#F2EFE9]/85">
                       <span className="inline-flex items-center gap-1.5">
                         {vis === "private" ? (
-                          <Lock size={13} className="text-[#666E7D]" />
+                          <Lock size={13} className="text-[#F2EFE9]/50" />
                         ) : vis === "unlisted" ? (
-                          <Link2 size={13} className="text-[#666E7D]" />
+                          <Link2 size={13} className="text-[#F2EFE9]/50" />
                         ) : visLabel === "Public" ? (
-                          <Globe size={13} className="text-emerald-600" />
+                          <Globe size={13} className="text-emerald-400" />
                         ) : null}
                         <span>{visLabel}</span>
                       </span>
                     </td>
 
                     <td className="px-3 py-3.5 align-top">
-                      <div className="text-xs font-medium tabular-nums text-[#141519]">
+                      <div className="text-xs font-medium tabular-nums text-[#F2EFE9]">
                         {formatStudioDate(v.published_at)}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#666E7D]">{dateSub}</div>
+                      <div className="mt-0.5 text-[11px] text-[#F2EFE9]/55">{dateSub}</div>
                     </td>
 
-                    <td className="px-3 py-3.5 text-right align-top text-xs font-medium tabular-nums text-[#141519]">
+                    <td className="px-3 py-3.5 text-right align-top text-xs font-medium tabular-nums text-[#F2EFE9]">
                       {formatNumber(v.platform === "instagram" ? null : v.views)}
                     </td>
 
-                    <td className="px-3 py-3.5 text-right align-top text-xs font-medium tabular-nums text-[#141519]">
+                    <td className="px-3 py-3.5 text-right align-top text-xs font-medium tabular-nums text-[#F2EFE9]">
                       {formatNumber(v.likes)}
                     </td>
 
-                    <td className="py-3.5 pl-3 pr-5 text-right align-top text-xs font-medium tabular-nums text-[#141519]">
+                    <td className="py-3.5 pl-3 pr-5 text-right align-top text-xs font-medium tabular-nums text-[#F2EFE9]">
                       {formatNumber(v.comments)}
                     </td>
                   </tr>
@@ -550,9 +562,14 @@ function UploadList({ initial, pages, hasYoutube }: {
         </div>
       )}
       {next && (
-        <div className="border-t border-[#141519]/10 p-3 text-center text-xs">
-          {failed && <p role="alert">Could not load older uploads. Please try again.</p>}
-          <button type="button" disabled={busy} onClick={loadMore} className="p-2 font-semibold text-[#2546D8] disabled:opacity-50">
+        <div className="border-t border-[#F2EFE9]/[0.08] p-3 text-center text-xs">
+          {failed && <p role="alert" className="mb-1 text-rose-300">Could not load older uploads. Please try again.</p>}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={loadMore}
+            className="rounded-md p-2 font-semibold text-[#8BA6FF] hover:text-[#4D74FF] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
+          >
             {busy ? "Loading…" : "Load older YouTube uploads"}
           </button>
         </div>

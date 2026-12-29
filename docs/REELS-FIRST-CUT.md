@@ -2,9 +2,9 @@
 
 **Target launch date:** December 31, 2026 (Web App at `relativclips.com/edit`, open to signed-in users behind credit/quota caps).  
 **Dogfooding start:** December 30, 2026 (post live 2D Faceless story reels from RelatiV Edit to Deepraj's & Siddharth's Instagram Reels and YouTube Shorts accounts).  
-**Architecture decision (Siddharth + Deepraj):** Reels-first combined Web App with **strict frontend and backend separation between two modes (no 3D in Faceless for launch)**. Clicking **Edit** in the dashboard opens `/edit` — a dedicated **2-card mode selector screen** (`Talking Head Edits` and `Faceless Videos`) so the two workflows never mix:
-1. **Talking Head Edits (`/edit/talking-head`):** Upload → instant local pause-trimmed base cut → 3 directions ranked by **acquired creator taste + niche + goal** (backed by `TH1`, `TH2`, `TH3` + manual override) → 1 Remotion render. Isolated API/pipeline boundary: `/api/edit/director`, `/api/edit/reviews`, `backend/routers/edit_router.py`, `backend/pipeline/{th1,th2,th3}.py`.
-2. **Faceless Videos (`/edit/faceless`, `@saveo.house` + `Zack D. Films` 2D-still pipeline — zero 3D engine):** 1-line idea or script → **`deepseek-v4.1-flash-1214` (JarvisLabs)** (optional Claude Sonnet 5.6 Showrunner pass for flagship story scripts) generates viral story + locked `visual_bible` + storyboard JSON (supports `@saveo.house` noir comic + binary `A/B` cliffhanger, `Zack D. Films` stylized 3D cutaway look rendered as 2D stills, and editorial collage) → 6–7 consistent 9:16 2D illustrations via OpenRouter (`FLUX.2 Klein` / `FLUX.1 Schnell`, verified via `usage.cost`) → pure 2D motion (Ken Burns push/pan, detail punch-in crops, grain, vignette, evidence/callout/choice cards, word-synced captions, suspense score, SFX) rendered **browser-first via MediaBunny/WebCodecs (`$0` server render cost)** with Azure/LOQ Remotion fallback + reliable TTS fallback + 1-click IG/YT Shorts publish. Isolated API/pipeline boundary: `/api/edit/faceless/*`, `/api/edit/narration`, and dedicated backend router `backend/routers/faceless_router.py` (`/api/v1/faceless/*`) + `backend/pipeline/faceless/`.
+**Architecture decision (Siddharth + Deepraj):** Reels-first combined Web App with **strict frontend and backend separation between two modes (no 3D in Faceless for launch)**. Dashboard **Edit** opens a two-card dialog. The direct `/edit` route offers the same choices (`Talking Head Edits` and `Faceless Videos`) so the two workflows never mix:
+1. **Talking Head Edits** at `/edit/talking-head` use the uploaded recording. Interactive Studio offers local pause cleanup, up to three directions ranked by project type and taste, and browser MP4 export. Remotion skills use a separate render path.
+2. **Faceless Videos** at `/edit/faceless` start from a topic or script. Story planning supports noir, cutaway, editorial and XPERIMENT diary styles. The browser can animate graphic cards or permitted image previews and export with MediaBunny. A batch retry keeps successful frames. Cloud jobs create their own frames from the submitted story settings. They require at least four frames, so a three-frame preview can differ from cloud output. Cloud workers measure narration duration before rendering and reject a generic fallback story when the creator supplied no script. Review the result in Clip Vault before publishing.
 
 ## Advancements completed (December 29, 2026)
 
@@ -20,15 +20,40 @@
 
 ## Remaining pre-launch checklist for December 31 (excluding Siddharth's video QC)
 
-### 1. Access gates, RLS & entry point (currently locked to 2 founder emails in 4 places)
-- `frontend-next/src/lib/playground-access.ts`: Replace the 2-email allowlist with the launch gate (all verified signed-in users, plan check, or launch cohort) for `/edit`, `/edit?workspace=studio`, and `/api/edit/{director,faceless,narration,reviews}`.
-- `backend/services/edit_access.py`: Set `EDIT_BETA_GATE=0` (or launch cohort) on Azure AND lift the hardcoded `_DEFAULT_BETA_EMAILS` check on `remotion_skills` / `check_skill_access` if recorded Remotion skills (`TH1`/`TH2`/`TH3`/`Faceless`) are included at launch.
-- `deploy/playground/reviews.sql`: Apply migration in production Supabase and update `riv_review_owner` RLS policy to `owner_id = auth.uid()` (currently hardcodes the 2 founder emails in `USING` and `WITH CHECK`).
-- `frontend-next/src/app/edit/page.tsx` & `EditWorkspace.tsx`: Unify the default `/edit` entry path (users currently hit 3 split paths: `/edit`, `/edit?workspace=studio`, `/edit?workspace=classic`), remove expired `exportDeadline` (`2026-12-28T21:00:00Z`) dead LOQ UI, and update `robots: { index: false, follow: false }` + invite-only metadata when going public.
+### 1. Access, storage and queue rollout
+
+- Default to private. Set the same `EDIT_BETA_EMAILS` on Next and FastAPI to replace
+  the founder list. An empty string removes those defaults. `EDIT_ALLOWED_EMAILS`
+  adds a cohort on both hosts. The private review policy still has its own list.
+- After approval, apply `deploy/playground/reviews_launch.sql` to the existing
+  reviews table for owner-only access by non-anonymous users. Reapply
+  `deploy/playground/reviews.sql` to restore founder-only access.
+- `EDIT_PUBLIC_LAUNCH=1` opens Edit and Remotion skills. The older backend
+  `EDIT_BETA_GATE=0` by itself does not open the Next app or Remotion skills.
+  Leave `FACELESS_BETA_GATE=1` until both worker pools have the new code. Set
+  it to 0 on the API to admit wider metered cloud jobs when Edit is open.
+  Direct backend generation and Next image previews stay private.
+- `POST /api/v1/faceless/jobs` needs `PIPELINE_ROLE=api`. Reuse the same
+  idempotency key on network retries. A completed job appears in Clip Vault.
+  Card, Budget and Standard jobs reserve 100, 200 and 500 credits. Incomplete
+  image sets fail and return the reservation. Standard usage counts queued,
+  processing and complete jobs in the UTC month for Go (35), Pro (80), Max (160).
+  Arabic and Japanese graphic cards use browser export until worker fonts ship.
+- The optional `LOQ_IMAGE_BASE_URL` must serve `POST /v1/images` privately.
+  Configure `LOQ_IMAGE_TOKEN` if required. The client lock at
+  `LOQ_IMAGE_LOCK_PATH` coordinates callers on one host only. A remote bridge
+  must serialize its own GPU workloads. Local lock contention fails the job
+  without paid overflow. Bridge failures can use OpenRouter when configured.
+  Validate latency and memory on the actual LOQ before enabling this route.
+- Leave `OPENROUTER_TTS_PAID_FALLBACK=0` on web and workers unless paid
+  fallback is approved. The admin page reports API settings only. Verify the
+  separate web and worker environments during rollout.
+- To roll back, close both public gates and let active jobs settle before
+  removing worker support. Check signed downloads and owner-only task access.
 
 ### 2. Cost guardrails, credits & instrumentation
-- Add durable per-user quotas or credit checks to `/api/edit/director`, `/api/edit/faceless`, and `/api/edit/narration` (currently only an in-memory 4–5s cooldown per serverless instance, which does not cap spend across Vercel instances).
-- Keep `tier: "pro"` (Claude Opus 5.6 via AI Gateway) restricted to paid/admin plans so free traffic cannot trigger Pro spend.
+- Apply `deploy/playground/edit_quota.sql` before opening Edit. It creates a per-account counter and an authenticated RPC. For non-cohort users Director, Faceless planning, narration and the legacy playground share 10 accepted requests per UTC day, including failed provider attempts. Internal retries share the original claim. The RPC returns a decision under a row lock. Routes return 429 on exhaustion or 503 if the counter is unavailable. Existing short cooldowns remain. The limit is a provisional launch default. Adjust it in the migration and reapply before changing the allowance.
+- Pro Director and non-DeepSeek playground models remain cohort-only until plan entitlements are wired. Cohort testing skips the daily counter. Metered cloud jobs retain separate credit accounting.
 - Instrument per-reel cost, latency, provider fallback rate, and export completion rate from day 1.
 - Verify `/api/edit/narration` free OpenRouter TTS (`HeyGen` → `Inworld`) rate-limit/outage UX if Narrated Faceless is public on Dec 31.
 

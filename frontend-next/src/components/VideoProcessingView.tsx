@@ -35,7 +35,7 @@ function resolveThumbnailSrc(value?: string | null): string | null {
 
 export default function VideoProcessingView({
   thumbnailUrl,
-  progress = 25,
+  progress,
   videoTitle,
   estimatedRemainingSeconds,
   estimatedTotalSeconds,
@@ -70,46 +70,43 @@ export default function VideoProcessingView({
     setFallbackState({ src: resolvedInput, mode: "none" });
   };
 
-  // Cross lines count calculation (strictly non-percentage)
-  // Increases smoothly based on progress or elapsed seconds
-  const simulatedRatio = Math.min(0.96, Math.max(0.08, (progress || 15) / 100));
-  const activeCrosses = Math.min(
-    TOTAL_CROSSES,
-    Math.max(2, Math.floor(simulatedRatio * TOTAL_CROSSES))
-  );
+  const percent = progress != null && Number.isFinite(progress)
+    ? Math.max(0, Math.min(100, progress))
+    : undefined;
+  const activeCrosses = Math.floor(((percent ?? 0) / 100) * TOTAL_CROSSES);
 
-  const hasRemaining = typeof estimatedRemainingSeconds === "number" && estimatedRemainingSeconds >= 0;
-  const hasTotal = typeof estimatedTotalSeconds === "number" && estimatedTotalSeconds > 0;
-  const estimate = hasRemaining ? estimatedRemainingSeconds : estimatedTotalSeconds;
+  const hasRemaining = typeof estimatedRemainingSeconds === "number" && Number.isFinite(estimatedRemainingSeconds) && estimatedRemainingSeconds >= 0;
+  const hasTotal = typeof estimatedTotalSeconds === "number" && Number.isFinite(estimatedTotalSeconds) && estimatedTotalSeconds > 0;
+  const estimate = hasRemaining ? estimatedRemainingSeconds : hasTotal ? estimatedTotalSeconds : null;
   const clipLabel =
     typeof clipsRequested === "number" && clipsRequested > 0
       ? `${clipsReady}/${clipsRequested} ${clipsRequested === 1 ? "clip" : "clips"}`
       : null;
 
   return (
-    <div className="w-full pb-6 sm:pb-9 font-sans select-none">
+    <div className="w-full rounded-xl bg-[#0E0F12] p-4 sm:p-6 font-sans select-none">
       {clipsReady > 0 && (
-        <p role="status" className="mb-2 text-sm font-medium text-[#141519]">
+        <p role="status" className="mb-2 text-sm font-medium text-[#F2EFE9]">
           {clipsReady === 1 ? "First clip ready to preview" : `${clipsReady} clips ready to preview`}
         </p>
       )}
-      {(typeof estimate === "number" && estimate >= 0) || onCancel || (canEditSettings && onEditSettings) ? (
+      {estimate != null || clipLabel || elapsedSeconds > 0 || onCancel || (canEditSettings && onEditSettings) ? (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-5">
-          {typeof estimate === "number" && estimate >= 0 ? (
+          {estimate != null || clipLabel || elapsedSeconds > 0 ? (
             <div
               data-testid="processing-time-estimate"
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#2546D8] tabular-nums"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-blue-300 tabular-nums"
             >
-              <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
+              {estimate != null && <span className="inline-flex items-center gap-2 text-[15px] font-semibold sm:text-lg">
                 <Clock className="size-4 shrink-0 sm:size-5" aria-hidden="true" />
                 <span>
                   {estimate === 0 ? "Taking longer than estimated" : (
-                    <>Est. {formatEstimatedDuration(estimate)}{hasRemaining && " left"}</>
+                    <>Est. {formatEstimatedDuration(estimate)}{hasRemaining ? " left" : " total"}</>
                   )}
                 </span>
-              </span>
+              </span>}
               <span className="text-xs font-medium sm:text-sm">
-                {[hasTotal && hasRemaining && elapsedSeconds > 0 && `${formatEstimatedDuration(elapsedSeconds)} elapsed`, clipLabel]
+                {[elapsedSeconds > 0 && `${formatEstimatedDuration(elapsedSeconds)} elapsed`, clipLabel]
                   .filter(Boolean).join(" · ")}
               </span>
             </div>
@@ -121,7 +118,7 @@ export default function VideoProcessingView({
                 type="button"
                 onClick={onEditSettings}
                 disabled={isCancelling}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#141519]/12 bg-[#FAF8F3] px-3 py-1.5 text-xs font-medium text-[#141519] transition hover:border-[#2546D8]/40 hover:text-[#2546D8] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-[#232630] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] transition hover:border-blue-300 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <SlidersHorizontal className="size-3.5" aria-hidden="true" />
                 <span>Clip settings</span>
@@ -132,7 +129,7 @@ export default function VideoProcessingView({
                 type="button"
                 onClick={() => setConfirmingCancel(true)}
                 disabled={isCancelling}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-rose-600/25 bg-rose-50/70 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100/80 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-rose-600/25 bg-rose-950/60 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-900 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isCancelling ? (
                   <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -150,22 +147,18 @@ export default function VideoProcessingView({
         <div
           role="alertdialog"
           aria-label="Confirm cancel generation"
-          className="mb-4 flex flex-col gap-3 rounded-xl border border-rose-600/20 bg-rose-50/80 px-4 py-3 text-xs text-[#141519] sm:flex-row sm:items-center sm:justify-between"
+          className="mb-4 flex flex-col gap-3 rounded-xl border border-rose-600/20 bg-[#301820] px-4 py-3 text-xs text-[#F2EFE9] sm:flex-row sm:items-center sm:justify-between"
         >
-          <p className="leading-relaxed text-[#4B5260]">
-            <strong className="font-semibold text-[#141519]">Cancel this generation?</strong>{" "}
-            {clipsReady > 0
-              ? "Finished clips will be kept and unused credits will be refunded."
-              : (progress || 0) < 25
-              ? "Processing just started — all reserved credits will be refunded."
-              : "Credits for compute used so far will be deducted and the remaining balance refunded."}
+          <p className="leading-relaxed text-zinc-300">
+            <strong className="font-semibold text-[#F2EFE9]">Cancel this generation?</strong>{" "}
+            Any refund depends on the work already completed.
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               disabled={isCancelling}
               onClick={() => setConfirmingCancel(false)}
-              className="cursor-pointer rounded-lg border border-[#141519]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#141519] hover:bg-[#FAF8F3] disabled:opacity-50"
+              className="cursor-pointer rounded-lg border border-white/20 bg-[#191B22] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] hover:bg-[#232630] disabled:opacity-50"
             >
               Keep processing
             </button>
@@ -185,9 +178,10 @@ export default function VideoProcessingView({
         </div>
       )}
       {/* ── Centerpiece: Submitted Video Thumbnail in 16:9 Frame ── */}
-      <div className="relative aspect-video w-full max-w-2xl mx-auto rounded-2xl overflow-hidden border border-[#141519]/15 bg-[#0B0C10] shadow-[0_18px_48px_rgba(20,21,25,0.22)] group">
+      <div className="relative aspect-video w-full max-w-2xl mx-auto rounded-2xl overflow-hidden border border-white/20 bg-[#0B0C10] shadow-[0_18px_48px_rgba(20,21,25,0.22)] group">
         {/* Background Image / Slate */}
         {imgSrc ? (
+          // eslint-disable-next-line @next/next/no-img-element -- Remote thumbnails use a source-specific fallback.
           <img
             src={imgSrc}
             alt={videoTitle || "Submitted video thumbnail"}
@@ -200,10 +194,10 @@ export default function VideoProcessingView({
             <div className="absolute inset-0 bg-[radial-gradient(#27272a_1px,transparent_1px)] [background-size:20px_20px] opacity-40 pointer-events-none" />
             <div className="flex flex-col items-center gap-2 text-zinc-500 z-10">
               <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center">
-                <Video className="w-5 h-5 text-zinc-400" />
+                <Video className="w-5 h-5 text-zinc-300" />
               </div>
-              <span className="text-[11px] font-mono tracking-wider uppercase text-zinc-400">
-                Analyzing Video Stream
+              <span className="text-[11px] font-mono tracking-wider uppercase text-zinc-300">
+                Preview unavailable
               </span>
             </div>
           </div>
@@ -217,7 +211,7 @@ export default function VideoProcessingView({
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/80 backdrop-blur-md border border-white/15 text-white shadow-lg max-w-full">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
             <span className="text-[10px] sm:text-[11px] font-mono tracking-wider text-zinc-200 font-medium uppercase truncate">
-              {stepName || "Processing"}
+              {isCancelling ? "Cancelling…" : stepName || "Processing"}
             </span>
           </div>
         </div>
@@ -258,11 +252,10 @@ export default function VideoProcessingView({
           transition={{ duration: 3.2, repeat: Infinity, ease: "linear" }}
         />
 
-        {/* ── CROSS LAYOUT: SMALL CROSS LINES INCREASING WITH TIME ── */}
+        {percent != null && (
         <div className="absolute bottom-3 left-3 right-3 z-30 pointer-events-none">
-          <div className="p-2 sm:p-2.5 rounded-xl bg-black/80 backdrop-blur-md border border-white/10 shadow-xl">
-            {/* Array of Small Cross Lines (+) filling up over time */}
-            <div className="flex items-center justify-between gap-1 w-full overflow-hidden px-1">
+          <div role="progressbar" aria-label="Video processing" aria-valuenow={percent} className="p-2 sm:p-2.5 rounded-xl bg-black/80 backdrop-blur-md border border-white/10 shadow-xl">
+            <div aria-hidden="true" className="flex items-center justify-between w-full overflow-hidden px-1">
               {Array.from({ length: TOTAL_CROSSES }).map((_, i) => {
                 const isActive = i < activeCrosses;
                 const isLeading = i === activeCrosses - 1;
@@ -285,6 +278,7 @@ export default function VideoProcessingView({
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

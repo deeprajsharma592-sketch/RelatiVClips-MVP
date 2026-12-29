@@ -1,3 +1,4 @@
+import { claimEditRequest } from "../quota";
 import { requestEdit } from "../provider";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { playgroundAccess } from "@/lib/playground-access";
@@ -18,9 +19,8 @@ export async function POST(req: Request) {
     !req.headers.get("content-type")?.startsWith("application/json")
   )
     return fail(403, "Same-site requests only.");
-  const {
-    data: { user },
-  } = await (await createSupabaseServerClient()).auth.getUser();
+  const client = await createSupabaseServerClient();
+  const { data: { user } } = await client.auth.getUser();
   if (!user || !playgroundAccess(user))
     return fail(403, "Sign in with a playground account.");
   const raw = await req.text();
@@ -42,6 +42,8 @@ export async function POST(req: Request) {
   if (Date.now() - (last.get(key) ?? 0) < 5000)
     return fail(429, "Wait five seconds before retrying.");
   last.set(key, Date.now());
+  const denied = await claimEditRequest(client, user, model !== "deepseek");
+  if (denied) return denied;
   try {
     const response = await requestEdit(
       models[model as Model],

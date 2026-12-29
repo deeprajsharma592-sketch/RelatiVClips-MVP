@@ -88,6 +88,7 @@ async def test_status_recovers_from_database_and_sanitizes_paths(monkeypatch):
     from backend.main import app, task_store
     from httpx import ASGITransport, AsyncClient
 
+    monkeypatch.setattr("backend.routers.auth_router.get_current_user", AsyncMock(return_value=SimpleNamespace(id="owner")))
     monkeypatch.setattr(task_store, "get_task_status", lambda _: None)
     recover = AsyncMock(return_value={
         "task_id": "persisted", "status": "complete", "progress": 100,
@@ -97,6 +98,7 @@ async def test_status_recovers_from_database_and_sanitizes_paths(monkeypatch):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/status/persisted")
     assert response.status_code == 200
+    recover.assert_awaited_once_with("persisted", user_id="owner")
     clip = response.json()["clips"][0]
     assert "file_path" not in clip
     assert clip["download_url"] == "/download/clip"
@@ -108,6 +110,7 @@ async def test_status_distinguishes_missing_task_from_database_outage(monkeypatc
     from backend.main import app, task_store
     from httpx import ASGITransport, AsyncClient
 
+    monkeypatch.setattr("backend.routers.auth_router.get_current_user", AsyncMock(return_value=SimpleNamespace(id="owner")))
     monkeypatch.setattr(task_store, "get_task_status", lambda _: None)
     monkeypatch.setattr(task_store, "get_persisted_status", AsyncMock(
         return_value=None, side_effect=RuntimeError("database unavailable") if db_error else None,

@@ -37,17 +37,17 @@ export default function ClipPlaceholder({
   }
 
   return (
-    <article className="relative min-w-0 rounded-2xl border border-[#141519]/10 bg-white p-2 sm:p-3 shadow-xs">
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-[#141519]/10 bg-[#EDE8DD]">
+    <article className="relative min-w-0 rounded-2xl border border-(color:--border-subtle) bg-(--surface-primary) p-2 sm:p-3 shadow-xs">
+      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl border border-(color:--border-subtle) bg-(--surface-secondary)">
         <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-white/[0.07] via-transparent to-white/[0.02]" />
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-[#666E7D]">
-          <Loader2 className="h-5 w-5 animate-spin text-[#B45309]" />
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-(color:--text-muted)">
+          <Loader2 className="h-5 w-5 animate-spin text-(color:--studio-live)" />
           <span className="font-mono text-[10px] uppercase tracking-wider">{label}</span>
         </div>
       </div>
       <div className="mt-2 space-y-2">
-        <div className="h-3 w-3/4 animate-pulse rounded bg-[#EDE8DD]" />
-        <div className="h-3 w-1/2 animate-pulse rounded bg-[#F3EFE6]" />
+        <div className="h-3 w-3/4 animate-pulse rounded bg-(--surface-secondary)" />
+        <div className="h-3 w-1/2 animate-pulse rounded bg-(--color-bg-tint)" />
       </div>
     </article>
   );

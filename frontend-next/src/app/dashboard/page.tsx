@@ -2,8 +2,8 @@
 
 /**
  * /dashboard — RelatiV Creative Studio Master Dashboard
- * Design standard: warm light studio surface (cream base, white cards, cobalt accent),
- * crisp edges (rounded-lg / rounded-xl), zero cheesy grids, zero double navbar.
+ * Design standard: Film-Editing Bay / Nocturnal Creative Studio
+ * (#0E0F12 canvas, #15171C deck, #1D2028 console, #F2EFE9 ink, #4D74FF cobalt).
  */
 
 import React, { Suspense, useState, useEffect, useRef, Component, type ErrorInfo, type ReactNode } from "react";
@@ -29,6 +29,7 @@ import DashboardLoading from "@/components/dashboard/DashboardLoading";
 import StudioHeader from "@/components/dashboard/StudioHeader";
 import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
+import EditModeModal from "@/components/dashboard/EditModeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import ClipPlaceholder from "@/components/ClipPlaceholder";
@@ -150,6 +151,7 @@ function DashboardContent() {
 
   // Modals
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip] = useState<Clip | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
@@ -889,15 +891,15 @@ function DashboardContent() {
     const placeholderCount = Math.max(0, totalCount - readyCount);
     return (
     <div className="space-y-4 pt-2">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#141519]/10 pb-4">
+      <div className="flex flex-col justify-between gap-3 border-b border-[#F2EFE9]/[0.08] pb-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-[#141519]">
+          <h2 className="text-base font-semibold text-[#F2EFE9] sm:text-lg">
             {project.title && project.title !== "My Clips Project"
               ? formatProjectTitle(project.title)
               : "Give me highlight compilations of all the exciting moments in this video"}{" "}
-            <span className="text-[#666E7D] font-normal">({readyCount}{totalCount > readyCount ? ` / ${totalCount}` : ""})</span>
+            <span className="font-normal tabular-nums text-[#F2EFE9]/55">({readyCount}{totalCount > readyCount ? ` / ${totalCount}` : ""})</span>
           </h2>
-          <span suppressHydrationWarning className="text-xs text-[#666E7D] mt-0.5 block">
+          <span suppressHydrationWarning className="mt-0.5 block text-xs text-[#F2EFE9]/55">
             Generated {project.createdAt ? new Date(project.createdAt).toLocaleDateString() : "Today"} · 1080×1920 Vertical HD
           </span>
         </div>
@@ -911,9 +913,9 @@ function DashboardContent() {
                   setPublishSelectProjectId(null);
                   setPublishSelectedClipId("");
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#4B5260] hover:text-[#141519] transition cursor-pointer"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#F2EFE9]/[0.12] bg-[#15171C] px-3 py-1.5 text-xs font-medium text-[#F2EFE9]/72 transition hover:border-[#F2EFE9]/[0.2] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="h-3.5 w-3.5" />
                 <span>Cancel</span>
               </button>
               <button
@@ -926,9 +928,9 @@ function DashboardContent() {
                   setPublishSelectedClipId("");
                   startScheduling(chosen, true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#2546D8] text-white shadow-[0_1px_2px_rgba(37,70,216,0.25)] transition hover:bg-[#1E3BB8] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#4D74FF] px-3.5 py-1.5 text-xs font-semibold text-[#F2EFE9] shadow-[0_4px_14px_rgba(77,116,255,0.28)] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 className="h-3.5 w-3.5" />
                 <span>Select</span>
               </button>
             </>
@@ -941,27 +943,28 @@ function DashboardContent() {
                 setPublishSelectProjectId(project.id);
                 setPublishSelectedClipId("");
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#141519]/12 bg-white text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#F2EFE9]/[0.12] bg-[#15171C] px-3 py-1.5 text-xs font-medium text-[#F2EFE9] shadow-[0_1px_2px_rgba(0,0,0,0.28)] transition hover:border-[#4D74FF]/55 hover:bg-[#4D74FF]/[0.14] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Share2 className="w-3.5 h-3.5" />
+              <Share2 className="h-3.5 w-3.5" />
               <span>Publish to Socials</span>
             </button>
           )}
 
           <button
+            type="button"
             onClick={() => {
               if (project.clips?.[0]) handleRequestDownload(project.clips[0]);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold bg-[#141519] text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#4D74FF] px-4 py-1.5 text-xs font-semibold text-[#F2EFE9] shadow-[0_4px_14px_rgba(77,116,255,0.25)] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="h-3.5 w-3.5" />
             <span>Download All</span>
           </button>
         </div>
       </div>
 
       {publishSelectProjectId === project.id && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-[#2546D8]/25 bg-[#EEF1FD] px-3.5 py-2 text-xs text-[#2546D8]">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[#4D74FF]/30 bg-[#4D74FF]/[0.12] px-3.5 py-2 text-xs text-[#C8D7FF]">
           <span className="font-medium">
             {publishSelectedClipId
               ? "1 clip selected — click Select to set title, description & publish."
@@ -1073,40 +1076,44 @@ function DashboardContent() {
 
   if (!mounted) {
     return (
-      <div className="flex min-h-screen bg-[#F6F3EC] text-[#141519] items-center justify-center font-sans">
+      <div className="flex min-h-screen items-center justify-center bg-[#0E0F12] font-sans text-[#F2EFE9]">
         <DashboardLoading />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen text-[#141519] selection:bg-[#2546D8] selection:text-white font-sans">
-      {/* ── Studio Sidebar (Flush to top, sharp edges) ── */}
+    <div className="flex min-h-screen font-sans text-[#F2EFE9] selection:bg-[#4D74FF] selection:text-[#F2EFE9]">
+      {/* ── Studio Sidebar (Dark creative console rail) ── */}
       <StudioSidebar
         activeTab={activeTab}
         onSelectTab={(t) => setActiveTab(t)}
+        onOpenEdit={() => setIsEditModalOpen(true)}
       />
 
       {/* ── Main Studio Stage ── */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         {/* Top Header & Upgrade Banner */}
-        <StudioHeader onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
+        <StudioHeader
+          onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
+          onOpenEdit={() => setIsEditModalOpen(true)}
+        />
 
         {/* Content Pane */}
-        <main className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
+        <main className="mx-auto w-full min-w-0 max-w-[1480px] flex-1 space-y-8 p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10">
           {paymentSucceeded && (
-            <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              <div><span className="font-semibold">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
+            <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+              <div><span className="font-semibold text-emerald-100">Checkout complete.</span> Your balance updates once RelatiV receives the payment confirmation.</div>
             </div>
           )}
           {jobNotice && (
-            <div role="status" className="mx-auto flex max-w-[1120px] items-center justify-between gap-3 rounded-xl border border-[#2546D8]/20 bg-[#EEF1FD]/70 px-4 py-3 text-xs font-medium text-[#141519]">
+            <div role="status" className="mx-auto flex max-w-[1120px] items-center justify-between gap-3 rounded-xl border border-[#4D74FF]/30 bg-[#4D74FF]/[0.12] px-4 py-3 text-xs font-medium text-[#F2EFE9]">
               <span>{jobNotice}</span>
               <button
                 type="button"
                 onClick={() => setJobNotice(null)}
-                className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-xs font-semibold text-[#2546D8] hover:bg-white/70"
+                className="shrink-0 cursor-pointer rounded-md px-2 py-1 text-xs font-semibold text-[#9DB6FF] transition hover:bg-[#F2EFE9]/[0.08] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
                 Dismiss
               </button>
@@ -1117,7 +1124,7 @@ function DashboardContent() {
             hidden={activeTab !== "home"}
             className={activeTab === "home" ? "mx-auto max-w-[1120px] space-y-6 sm:space-y-7" : "hidden"}
           >
-              <h1 className={`${styles.headline} text-balance text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#141519]`}>Make a clip from any long video.</h1>
+              <h1 className={`${styles.headline} text-balance text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#F2EFE9]`}>Make a clip from any long video.</h1>
               {/* Studio Central Hero Intake Station */}
               <StudioHero
                 ref={heroRef}
@@ -1145,6 +1152,7 @@ function DashboardContent() {
                   router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}${assetsQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
+                onOpenEdit={() => setIsEditModalOpen(true)}
               />
 
               {/* ── Reopened job: neutral until the API confirms it owns the link ── */}
@@ -1152,16 +1160,16 @@ function DashboardContent() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="flex items-center gap-3 rounded-xl border border-[#2546D8]/20 bg-white px-4 py-3 text-sm text-[#4B5260] shadow-[0_6px_20px_rgba(20,21,25,0.05)]"
+                  className="flex items-center gap-3 rounded-xl border border-[#4D74FF]/30 bg-[#15171C] px-4 py-3 text-sm text-[#F2EFE9]/72 shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
                 >
-                  <RefreshCw className="h-4 w-4 shrink-0 text-[#2546D8] motion-safe:animate-spin" aria-hidden="true" />
+                  <RefreshCw className="h-4 w-4 shrink-0 text-[#4D74FF] motion-safe:animate-spin" aria-hidden="true" />
                   <span>Checking your job… Your clips stay saved while we reconnect.</span>
                 </div>
               )}
 
               {/* ── ACTIVE GENERATION / WAITING STATE (Only when actively processing and project is not ready) ── */}
               {isGenerating && (!activeProject || (activeProject.status !== "ready" && (activeProject.clips?.length || 0) === 0)) && (
-                <div className="rounded-2xl border border-[#141519]/10 bg-white p-4 sm:p-6 shadow-[0_16px_42px_rgba(20,21,25,0.07)]">
+                <div className="rounded-2xl border border-[#F2EFE9]/[0.09] bg-[#15171C] p-4 shadow-[0_20px_50px_rgba(0,0,0,0.48)] sm:p-6">
                   <VideoProcessingView
                     thumbnailUrl={
                       processingThumbnailUrl ||
@@ -1196,7 +1204,7 @@ function DashboardContent() {
                   {projects.filter((p) => p.status === "processing").map((proj) => (
                     <div
                       key={proj.id}
-                      className="flex items-center justify-between gap-4 rounded-xl border border-[#2546D8]/20 bg-white px-4 py-3 shadow-[0_6px_20px_rgba(20,21,25,0.05)]"
+                      className="flex items-center justify-between gap-4 rounded-xl border border-[#E8A849]/30 bg-[#15171C] px-4 py-3 shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         {proj.sourceThumbnailUrl ? (
@@ -1204,26 +1212,26 @@ function DashboardContent() {
                           <img
                             src={proj.sourceThumbnailUrl}
                             alt=""
-                            className="h-12 w-20 shrink-0 rounded-lg object-cover bg-[#EDE8DD]"
+                            className="h-12 w-20 shrink-0 rounded-lg bg-[#1D2028] object-cover"
                           />
                         ) : (
-                          <span className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-[#EEF1FD] text-[#2546D8]">
+                          <span className="grid h-12 w-20 shrink-0 place-items-center rounded-lg bg-[#1D2028] text-[#4D74FF]">
                             <Video className="h-5 w-5" />
                           </span>
                         )}
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EEF1FD] px-2 py-0.5 text-[11px] font-semibold text-[#2546D8]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#2546D8] animate-pulse" />
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E8A849]/25 bg-[#E8A849]/[0.14] px-2 py-0.5 text-[11px] font-semibold text-[#E8A849]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#E8A849] motion-safe:animate-pulse" />
                               Processing
                             </span>
                             {typeof proj.progress === "number" && proj.progress > 0 && (
-                              <span className="text-xs font-medium text-[#666E7D] tabular-nums">
+                              <span className="text-xs font-medium tabular-nums text-[#F2EFE9]/62">
                                 {Math.min(99, Math.round(proj.progress))}%
                               </span>
                             )}
                           </div>
-                          <p className="mt-1 truncate text-sm font-semibold text-[#141519]">
+                          <p className="mt-1 truncate text-sm font-semibold text-[#F2EFE9]">
                             {formatProjectTitle(proj.title)}
                           </p>
                         </div>
@@ -1234,14 +1242,14 @@ function DashboardContent() {
                             type="button"
                             disabled={isCancelling}
                             onClick={() => void handleCancelJob(proj.taskId!, proj.id)}
-                            className="rounded-lg border border-rose-600/25 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer disabled:opacity-50"
+                            className="cursor-pointer rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400 disabled:opacity-50"
                           >
                             Cancel
                           </button>
                           <button
                             type="button"
                             onClick={() => router.replace(`/dashboard?taskId=${encodeURIComponent(proj.taskId!)}`)}
-                            className="rounded-lg bg-[#141519] px-3.5 py-2 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] transition cursor-pointer"
+                            className="cursor-pointer rounded-lg bg-[#4D74FF] px-3.5 py-2 text-xs font-semibold text-[#F2EFE9] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                           >
                             View progress
                           </button>
@@ -1254,42 +1262,43 @@ function DashboardContent() {
 
               {/* ── Error Banner ── */}
               {generationError && !isGenerating && (
-                <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-600/20 flex items-center justify-between gap-3 text-xs font-medium text-rose-800">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs font-medium text-rose-200">
                   <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
                     <span>{generationError}</span>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setGenerationError(null)}
-                    className="text-xs font-semibold text-rose-800 hover:text-rose-950 underline cursor-pointer"
+                    className="cursor-pointer text-xs font-semibold text-rose-300 underline hover:text-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
                   >
                     Dismiss
                   </button>
                 </div>
               )}
 
-              {generationSummary && homeProject && homeProject === activeProject && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
+              {generationSummary && homeProject && homeProject === activeProject && <p role="status" className="text-sm text-[#F2EFE9]/68">{generationSummary}</p>}
               {homeProject && renderProjectClips(homeProject, false, isGenerating && homeProject === activeProject ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
               {showSamples && !isGenerating && !isCheckingJob(activeJobPhase) && !homeProject && (
                 <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
-                  <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl bg-linear-to-b from-[#9AB8FF] via-[#7566C2] to-[#202355] shadow-md">
+                  <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl border border-[#F2EFE9]/12 bg-linear-to-b from-[#2B46A4] via-[#172145] to-[#0E0F12] shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
                     <svg viewBox="0 0 54 96" className="absolute inset-0 size-full">
-                      <circle cx="37" cy="25" r="10" fill="#FFE4B8" />
-                      <path d="M0 49 15 29 35 49 46 38 54 43V96H0Z" fill="#484AA1" />
-                      <path d="M0 52 21 62 54 43V96H0Z" fill="#202355" />
-                      <path d="M7 88H47" stroke="white" strokeOpacity=".35" strokeWidth="2" />
-                      <path d="M7 88H24" stroke="white" strokeWidth="2" />
+                      <circle cx="37" cy="25" r="9" fill="#E8A849" fillOpacity="0.88" />
+                      <path d="M0 49 15 29 35 49 46 38 54 43V96H0Z" fill="#1D2B5E" />
+                      <path d="M0 52 21 62 54 43V96H0Z" fill="#111526" />
+                      <path d="M7 88H47" stroke="#F2EFE9" strokeOpacity=".28" strokeWidth="2" />
+                      <path d="M7 88H25" stroke="#4D74FF" strokeWidth="2" />
                     </svg>
-                    <div className="relative mx-auto mt-8 grid size-6 place-items-center rounded-full bg-white text-accent">
+                    <div className="relative mx-auto mt-8 grid size-6 place-items-center rounded-full bg-[#F2EFE9] text-[#0E0F12]">
                       <Play size={12} className="ml-0.5 fill-current" />
                     </div>
-                    <span className="relative mt-2 block text-[7px] font-extrabold tracking-tight text-white">THE <span className="text-[#FFE4B8]">MOMENT</span></span>
+                    <span className="relative mt-2 block text-[7px] font-extrabold tracking-tight text-[#F2EFE9]">THE <span className="text-[#E8A849]">MOMENT</span></span>
                   </div>
-                  <h2 className="text-base font-semibold tracking-tight text-[#141519] sm:text-lg">Your clips will show up here</h2>
-                  <p className="mt-1 text-sm leading-5 text-text-secondary">Paste a video link or upload footage to create your first set of clips.</p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-text-secondary">
+                  <h2 className="text-base font-semibold tracking-tight text-[#F2EFE9] sm:text-lg">Your clips will show up here</h2>
+                  <p className="mt-1 text-sm leading-5 text-[#F2EFE9]/62">Paste a video link or upload footage to create your first set of clips.</p>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-[#F2EFE9]/62">
                     <span>Try a sample:</span>
                     {SAMPLE_VIDEOS.map(({ label, url }) => (
                       <button key={label} type="button" className={styles.chip} aria-label={`Try a sample: ${label}`} onClick={() => heroRef.current?.fillSample(url)}>
@@ -1307,15 +1316,15 @@ function DashboardContent() {
                 <button
                   type="button"
                   onClick={() => setVaultProjectId(null)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-[#141519]/12 bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:bg-[#FAF8F3] hover:text-[#141519]"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#F2EFE9]/[0.12] bg-[#15171C] px-2.5 py-1.5 text-xs font-medium text-[#F2EFE9]/72 shadow-[0_1px_2px_rgba(0,0,0,0.28)] transition hover:border-[#F2EFE9]/[0.2] hover:bg-[#1D2028] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                 >
                   <ArrowLeft size={14} aria-hidden="true" />
                   Back to Clip Vault
                 </button>
                 {vaultProject.clips?.length ? renderProjectClips(vaultProject, true) : (
-                  <div className="rounded-xl border border-[#141519]/10 bg-white px-5 py-8">
-                    <h2 className="text-lg font-medium">{vaultProject.title}</h2>
-                    <p className="mt-2 text-sm text-[#666E7D]">
+                  <div className="rounded-xl border border-[#F2EFE9]/[0.09] bg-[#15171C] px-5 py-8">
+                    <h2 className="text-lg font-medium text-[#F2EFE9]">{vaultProject.title}</h2>
+                    <p className="mt-2 text-sm text-[#F2EFE9]/62">
                       {vaultProject.status === "processing" ? "This project is still generating clips." : "There are no clips in this folder yet."}
                     </p>
                   </div>
@@ -1356,24 +1365,25 @@ function DashboardContent() {
 
           {/* TAB 5: BRAND KIT (PRO GATED) */}
           {activeTab === "brand-kit" && (
-            <div className="rounded-xl border border-[#141519]/10 bg-white p-10 text-center space-y-4 shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-              <div className="w-10 h-10 rounded-lg bg-[#FAF8F3] border border-[#141519]/10 text-[#4B5260] flex items-center justify-center mx-auto">
-                <Palette className="w-5 h-5" />
+            <div className="space-y-4 rounded-xl border border-[#F2EFE9]/[0.09] bg-[#15171C] p-10 text-center shadow-[0_16px_42px_rgba(0,0,0,0.4)]">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg border border-[#F2EFE9]/[0.1] bg-[#1D2028] text-[#F2EFE9]/72">
+                <Palette className="h-5 w-5" />
               </div>
-              <div className="max-w-sm mx-auto space-y-1.5">
-                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-600/25">
-                  👑 Pro Feature
+              <div className="mx-auto max-w-sm space-y-1.5">
+                <span className="inline-flex rounded-full border border-[#4D74FF]/30 bg-[#4D74FF]/[0.14] px-2.5 py-0.5 text-[11px] font-semibold text-[#9DB6FF]">
+                  Pro Feature
                 </span>
-                <h2 className="text-base font-bold text-[#141519]">Brand Kits & Custom Watermarks</h2>
-                <p className="text-xs text-[#666E7D]">
+                <h2 className="text-base font-bold text-[#F2EFE9]">Brand Kits & Custom Watermarks</h2>
+                <p className="text-xs text-[#F2EFE9]/62">
                   Set custom brand fonts, logo stamps, and remove default watermark exports across all generated clips.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsUpgradeModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#141519] text-[#FAF8F3] font-semibold text-xs hover:bg-[#2546D8] transition cursor-pointer"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#4D74FF] px-4 py-2 text-xs font-semibold text-[#F2EFE9] shadow-[0_4px_14px_rgba(77,116,255,0.28)] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
-                <Crown className="w-3.5 h-3.5" />
+                <Crown className="h-3.5 w-3.5" />
                 <span>See Pro Studio pricing</span>
               </button>
             </div>
@@ -1437,6 +1447,11 @@ function DashboardContent() {
       </div>
 
       {/* ── MODALS ── */}
+      <EditModeModal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+      />
+
       <UpgradeModal
         isOpen={isUpgradeModalOpen}
         onClose={() => setIsUpgradeModalOpen(false)}
@@ -1503,8 +1518,8 @@ function ClipCard({
       ? clip.story_score
       : typeof legacyScore === "number" && legacyScore > 0
       ? legacyScore
-      : Math.max(72, 91 - index * 5);
-  const durationSec = clip.duration_s || 60;
+      : null;
+  const durationSec = clip.duration_s || 0;
   const mins = Math.floor(durationSec / 60);
   const secs = Math.floor(durationSec % 60).toString().padStart(2, "0");
 
@@ -1524,8 +1539,8 @@ function ClipCard({
       data-clip-card={clip.clip_id || `clip-${index}`}
       className={`relative min-w-0 rounded-2xl border p-2 transition-colors sm:p-3 has-[details[open]]:z-40 ${
         isSelected
-          ? "border-[#2546D8] bg-[#F5F7FF]"
-          : "border-transparent hover:border-[#141519]/10 hover:bg-white/70 focus-within:border-[#141519]/10 focus-within:bg-white/70"
+          ? "border-[#4D74FF] bg-[#4D74FF]/[0.12]"
+          : "border-transparent hover:border-[#F2EFE9]/[0.1] hover:bg-[#15171C]/90 focus-within:border-[#F2EFE9]/[0.1] focus-within:bg-[#15171C]/90"
       }`}
     >
       <button
@@ -1533,8 +1548,8 @@ function ClipCard({
         onClick={onSelect}
         aria-pressed={selectionMode ? isSelected : undefined}
         aria-label={selectionMode ? `${isSelected ? "Deselect" : "Select"} ${title}` : `Preview ${title}`}
-        className={`group relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-xl bg-[#EDE8DD] text-[#8A919E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${
-          isSelected ? "ring-2 ring-[#2546D8] ring-offset-2 ring-offset-[#F5F7FF]" : ""
+        className={`group relative block aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-xl bg-[#1D2028] text-[#F2EFE9]/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${
+          isSelected ? "ring-2 ring-[#4D74FF] ring-offset-2 ring-offset-[#0E0F12]" : ""
         }`}
       >
         <div className="absolute inset-0 flex items-center justify-center">
@@ -1550,26 +1565,26 @@ function ClipCard({
             aria-hidden="true"
             className={`absolute top-2.5 right-2.5 grid h-6 w-6 place-items-center rounded-full border-2 text-xs font-bold shadow-sm transition ${
               isSelected
-                ? "border-[#2546D8] bg-[#2546D8] text-white"
-                : "border-white bg-black/35 text-transparent"
+                ? "border-[#4D74FF] bg-[#4D74FF] text-[#F2EFE9]"
+                : "border-[#F2EFE9]/75 bg-black/50 text-transparent"
             }`}
           >
             ✓
           </span>
         ) : (
-          <span className="absolute inset-0 grid place-items-center bg-black/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true">
-            <span className="grid h-11 w-11 place-items-center rounded-full bg-white text-black">
+          <span className="absolute inset-0 grid place-items-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-[#F2EFE9] text-[#0E0F12] shadow-lg">
               <Play className="ml-0.5 h-4 w-4 fill-current" />
             </span>
           </span>
         )}
-        <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 font-mono text-[10px] text-white">
-          {mins}:{secs}
+        <span className="absolute right-2 bottom-2 rounded border border-[#F2EFE9]/10 bg-[#0E0F12]/85 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#F2EFE9]">
+          {durationSec > 0 ? `${mins}:${secs}` : "—"}
         </span>
       </button>
 
       <div className="mt-2 flex items-start justify-between gap-1">
-        <h3 className="min-w-0 text-sm font-semibold leading-snug text-[#141519] sm:text-base" title={title}>
+        <h3 className="min-w-0 text-sm font-semibold leading-snug text-[#F2EFE9] sm:text-base" title={title}>
           <span className="line-clamp-2">{title}</span>
         </h3>
         <details
@@ -1587,11 +1602,11 @@ function ClipCard({
         >
           <summary
             aria-label={`Actions for ${title}`}
-            className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-lg text-[#4B5260] hover:bg-[#141519]/[0.06] hover:text-[#141519] [&::-webkit-details-marker]:hidden"
+            className="grid h-8 w-8 cursor-pointer list-none place-items-center rounded-lg text-[#F2EFE9]/55 transition-colors hover:bg-[#F2EFE9]/[0.08] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] [&::-webkit-details-marker]:hidden"
           >
             <EllipsisVertical className="h-5 w-5" aria-hidden="true" />
           </summary>
-          <div className="absolute right-0 top-full z-40 mt-1 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-[#141519]/12 bg-white p-1 shadow-[0_14px_38px_rgba(20,21,25,0.14)]">
+          <div className="absolute top-full right-0 z-40 mt-1 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-[#F2EFE9]/[0.12] bg-[#1D2028] p-1 shadow-[0_18px_48px_rgba(0,0,0,0.58)]">
             {actions.map(({ label, icon: Icon, run }) => (
               <button
                 key={label}
@@ -1604,7 +1619,7 @@ function ClipCard({
                   }
                   run();
                 }}
-                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#323741] hover:bg-[#F6F3EC] focus-visible:bg-[#F6F3EC]"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#F2EFE9]/82 transition-colors hover:bg-[#F2EFE9]/[0.07] hover:text-[#F2EFE9] focus-visible:bg-[#F2EFE9]/[0.07] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="truncate">{label}</span>
@@ -1613,11 +1628,11 @@ function ClipCard({
           </div>
         </details>
       </div>
-      <div className="mt-1 text-xs font-medium text-[#666E7D]">Clip score <span className="font-semibold text-[#B45309]">{score}</span></div>
+      <div className="mt-1 text-xs font-medium text-[#F2EFE9]/58">Clip score <span className="font-semibold tabular-nums text-[#7A9BFF]">{score ?? "—"}</span></div>
       <VaultSourceLink href={sourceHref} elevated={false} />
       {clip.copyright_check && (
         <button type="button" onClick={onSelect}
-          className={`mt-1 text-left text-xs font-semibold underline-offset-2 hover:underline ${clip.copyright_check.hold || clip.copyright_check.reported ? "text-amber-800" : "text-[#2546D8]"}`}>
+          className={`mt-1 cursor-pointer text-left text-xs font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${clip.copyright_check.hold || clip.copyright_check.reported ? "text-[#E8A849]" : "text-[#7A9BFF]"}`}>
           {clip.copyright_check.reported ? "Copyright claim reported" : clip.copyright_check.hold ? "Review rights · Auto-upload held" : "Copyright check · Lower risk"}
         </button>
       )}
@@ -1645,32 +1660,34 @@ class DashboardErrorBoundary extends Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#F6F3EC] flex flex-col items-center justify-center p-6 text-center text-[#141519] font-sans">
-          <div className="max-w-md space-y-4 rounded-2xl border border-[#141519]/10 bg-white p-8 shadow-[0_16px_42px_rgba(20,21,25,0.08)]">
-            <div className="w-12 h-12 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 text-[#B45309] flex items-center justify-center mx-auto">
-              <AlertCircle className="w-6 h-6" />
+        <div className="flex min-h-screen flex-col items-center justify-center bg-[#0E0F12] p-6 text-center font-sans text-[#F2EFE9]">
+          <div className="max-w-md space-y-4 rounded-2xl border border-[#F2EFE9]/[0.1] bg-[#15171C] p-8 shadow-[0_20px_54px_rgba(0,0,0,0.55)]">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[#E8A849]/30 bg-[#1D2028] text-[#E8A849]">
+              <AlertCircle className="h-6 w-6" />
             </div>
-            <h1 className="text-lg font-bold text-[#141519]">Studio Session Recovered</h1>
-            <p className="text-xs text-[#666E7D] leading-relaxed">
+            <h1 className="text-lg font-bold text-[#F2EFE9]">Studio Session Recovered</h1>
+            <p className="text-xs leading-relaxed text-[#F2EFE9]/62">
               A temporary browser state occurred. Click below to refresh your workspace.
             </p>
-            <div className="pt-2 flex flex-col gap-2">
+            <div className="flex flex-col gap-2 pt-2">
               <button
+                type="button"
                 onClick={() => {
                   this.setState({ hasError: false, error: null });
                   window.location.reload();
                 }}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#141519] text-[#FAF8F3] font-semibold text-xs hover:bg-[#2546D8] transition cursor-pointer"
+                className="w-full cursor-pointer rounded-lg bg-[#4D74FF] px-4 py-2.5 text-xs font-semibold text-[#F2EFE9] transition hover:bg-[#3D64F0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
                 Reload Studio
               </button>
               <button
+                type="button"
                 onClick={() => {
                   clearAllStoredProjects();
                   this.setState({ hasError: false, error: null });
                   window.location.href = "/dashboard";
                 }}
-                className="w-full py-2 px-4 rounded-lg bg-white border border-[#141519]/12 text-[#4B5260] hover:text-[#141519] font-medium text-xs transition cursor-pointer"
+                className="w-full cursor-pointer rounded-lg border border-[#F2EFE9]/[0.12] bg-[#1D2028] px-4 py-2 text-xs font-medium text-[#F2EFE9]/72 transition hover:border-[#F2EFE9]/[0.2] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
                 Reset Studio Cache
               </button>

@@ -221,6 +221,140 @@ function realtime(
   });
 }
 
+const paidVoiceMap: Record<string, string> = {
+  bram: "onyx",
+  gareth: "ash",
+  lucian: "echo",
+  weston: "fable",
+  vincent: "ballad",
+  nadine: "coral",
+  tabitha: "sage",
+  noelle: "nova",
+  meredith: "shimmer",
+  sabrina: "alloy",
+};
+
+function mapPaidVoice(voice: string): string {
+  return paidVoiceMap[voice] ?? "alloy";
+}
+
+function resamplePcm16Mono(
+  pcm: Buffer,
+  fromRate: number,
+  toRate: number,
+): Buffer {
+  if (fromRate === toRate) return pcm;
+  const inSamples = pcm.length >> 1;
+  if (inSamples < 2) return Buffer.alloc(0);
+  const outSamples = Math.max(1, Math.round((inSamples * toRate) / fromRate));
+  const out = Buffer.allocUnsafe(outSamples * 2);
+  const ratio = (inSamples - 1) / Math.max(1, outSamples - 1);
+  for (let i = 0; i < outSamples; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const s0 = pcm.readInt16LE(idx * 2);
+    const s1 = idx + 1 < inSamples ? pcm.readInt16LE((idx + 1) * 2) : s0;
+    const sample = Math.max(
+      -32768,
+      Math.min(32767, Math.round(s0 + (s1 - s0) * frac)),
+    );
+    out.writeInt16LE(sample, i * 2);
+  }
+  return out;
+}
+
+function parsePaidSampleRate(res: Response): number {
+  const headerRate = Number(res.headers.get("x-sample-rate"));
+  if (
+    Number.isFinite(headerRate) &&
+    headerRate >= 8000 &&
+    headerRate <= 96000
+  ) {
+    return Math.round(headerRate);
+  }
+  const ctMatch = res.headers.get("content-type")?.match(/rate=(\d{4,6})/i);
+  if (ctMatch) {
+    const parsed = Number(ctMatch[1]);
+    if (Number.isFinite(parsed) && parsed >= 8000 && parsed <= 96000) {
+      return Math.round(parsed);
+    }
+  }
+  // OpenAI gpt-4o-mini-tts PCM output is 24,000 Hz mono 16-bit signed LE PCM.
+  return 24000;
+}
+
+async function openAiFallback(
+  script: string,
+  voice: string,
+  key: string,
+  signal: AbortSignal,
+): Promise<Buffer> {
+  const model =
+    process.env.OPENROUTER_TTS_PAID_MODEL?.trim() || "openai/gpt-4o-mini-tts";
+  const res = await fetch("https://openrouter.ai/api/v1/audio/speech", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + key,
+    },
+    body: JSON.stringify({
+      model,
+      input: script,
+      voice: mapPaidVoice(voice),
+      response_format: "pcm",
+    }),
+    signal,
+    redirect: "error",
+    cache: "no-store",
+  });
+  if (!res.ok || !res.body) {
+    await res.body?.cancel().catch(() => {});
+    throw Error("Paid fallback unavailable");
+  }
+  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+  const isJson = contentType.includes("application/json");
+  const maxBytes = isJson ? maxJson : limit;
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    await res.body.cancel().catch(() => {});
+    throw Error("Speech too long");
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw Error("Speech too long");
+    }
+    chunks.push(value);
+  }
+  const rawBuf = Buffer.concat(chunks);
+  let pcm = rawBuf;
+  if (isJson) {
+    const data = JSON.parse(rawBuf.toString("utf8"));
+    if (!data || typeof data !== "object" || data.error) {
+      throw Error("Paid fallback failed");
+    }
+    pcm = decode(data.audio);
+  }
+  const sourceRate = parsePaidSampleRate(res);
+  if (
+    pcm.length % 2 ||
+    pcm.length < sourceRate * 2 * 0.3 ||
+    pcm.length > sourceRate * 2 * 300 ||
+    !pcm.some((v) => v !== 0) ||
+    pcm.toString("ascii", 0, 4) === "RIFF"
+  ) {
+    throw Error("Invalid paid fallback audio");
+  }
+  return resamplePcm16Mono(pcm, sourceRate, rate);
+}
+
 function wav(pcm: Buffer) {
   const header = Buffer.alloc(44);
   header.write("RIFF", 0);
@@ -254,6 +388,7 @@ export async function narrate(
   voice: string,
   key: string,
   request: AbortSignal,
+  allowPaidFallback = false,
 ) {
   for (const [index, model] of models.entries()) {
     if (request.aborted) break;
@@ -310,10 +445,40 @@ export async function narrate(
       // Never return provider bodies or combine fragments from different narrators.
     }
   }
+  const paidFallbackRaw =
+    process.env.OPENROUTER_TTS_PAID_FALLBACK?.trim().toLowerCase() ?? "";
+  const paidEnabled =
+    allowPaidFallback &&
+    !request.aborted &&
+    ["1", "true", "on", "yes"].includes(paidFallbackRaw);
+  if (paidEnabled) {
+    const signal = AbortSignal.any([request, AbortSignal.timeout(35000)]);
+    try {
+      const pcm = await openAiFallback(script, voice, key, signal);
+      signal.throwIfAborted();
+      if (
+        pcm.length % 2 === 0 &&
+        pcm.length >= rate * 2 * 0.3 &&
+        pcm.length <= limit &&
+        pcm.some((v) => v !== 0)
+      ) {
+        const headers = new Headers({
+          "Content-Type": "audio/wav",
+          "Cache-Control": "private, no-store",
+          "X-Riv-Voice": `${voice} / OpenAI Fallback`,
+          "X-Riv-Paid-Fallback": "1",
+        });
+        return new Response(wav(pcm), { headers });
+      }
+    } catch {
+      // Fall through to concise 502 without leaking provider details.
+    }
+  }
   return Response.json(
     {
-      error:
-        "All three free narrators are unavailable. Retry later or use a recording.",
+      error: paidEnabled
+        ? "Narration providers are unavailable. Retry later or use a recording."
+        : "All three free narrators are unavailable. Retry later or use a recording.",
     },
     { status: 502 },
   );

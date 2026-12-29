@@ -44,12 +44,69 @@ export interface AdminRecords {
   page_size: number;
 }
 
+export interface AdminEditOps {
+  launch_gate: {
+    edit_beta_gate: boolean;
+    beta_email_count: number;
+    edit_pro_enabled: boolean;
+    edit_public_launch: boolean;
+    faceless_jobs_private: boolean;
+    remotion_skills_mode: string;
+    default_tier: string;
+  };
+  faceless_readiness: {
+    jarvislabs_configured: boolean;
+    openrouter_configured: boolean;
+    loq_image_bridge_configured: boolean;
+    paid_tts_fallback_enabled: boolean;
+    active_image_model: string;
+    image_routing: "loq_bridge" | "openrouter" | "unconfigured" | string;
+    offline_mode: boolean;
+  };
+  jarvis_cutoff: {
+    cutoff_iso: string;
+    hours_remaining: number;
+    expired: boolean;
+    warning: boolean;
+    override_set: boolean;
+  };
+  pricing: {
+    plans: Record<string, { credits: number; clips: number; price_cents: number; source_limit_seconds: number; concurrency: number }>;
+    packs: Record<string, { label: string; credits: number; price_usd_cents?: number; price_inr_paise?: number; currency: string; display_price: string }>;
+    faceless_credits: Record<string, { credits: number; label: string; image_model: string; redraw_credits: number }>;
+    faceless_monthly_klein_cap: Record<string, number>;
+  };
+  jobs: {
+    edit_total: number;
+    edit_last_7d: number;
+    faceless_total: number;
+    faceless_last_7d: number;
+    db_available: boolean;
+  };
+  generated_at: string;
+}
+
 export class AdminApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
     super(message);
     this.status = status;
   }
+}
+
+export async function fetchAdminEditOps(): Promise<AdminEditOps> {
+  const response = await fetch(apiPath("/api/v1/admin/edit-ops"), {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let message = "Could not load Edit & Faceless ops.";
+    try {
+      message = (await response.json()).detail || message;
+    } catch {}
+    throw new AdminApiError(message, response.status);
+  }
+  return response.json();
 }
 
 export async function fetchAdminOverview(): Promise<AdminOverview> {

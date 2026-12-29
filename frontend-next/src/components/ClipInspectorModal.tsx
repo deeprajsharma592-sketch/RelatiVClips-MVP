@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -52,17 +52,17 @@ function CopyrightReview({ clipId, report, onSaved }: {
     }
   }
   return (
-    <section className="space-y-2 rounded-lg border border-[#141519]/10 bg-[#FAF8F3] p-3 text-xs leading-relaxed text-[#4B5260]">
-      <h3 className="font-semibold text-[#141519]">
+    <section className="space-y-2 rounded-lg border border-(color:--border-subtle) bg-(--color-bg-deep) p-3 text-xs leading-relaxed text-(color:--text-secondary)">
+      <h3 className="font-semibold text-(color:--text-primary)">
         {reported ? "Copyright claim reported" : report.hold ? "Review rights before posting" : "Copyright check · Lower risk"}
       </h3>
       <ul className="list-disc space-y-1 pl-4">
         {report.reasons.map(reason => <li key={reason}>{reason}</li>)}
       </ul>
-      {report.hold && <p className="font-semibold text-amber-800">Automatic YouTube upload held.{report.shortened && " Export shortened to stay under 59 seconds."}</p>}
+      {report.hold && <p className="font-semibold text-[color:light-dark(#92400e,#fcd34d)]">Automatic YouTube upload held.{report.shortened && " Export shortened to stay under 59 seconds."}</p>}
       <p>{report.reference_count ? `Compared with ${report.reference_count} local references.` : "No reference footage was checked."} YouTube may still issue a claim.</p>
       <p>{reported ? "Future checks on your account will flag overlapping footage." : "If YouTube claimed this clip, flag this section for your future checks."}</p>
-      <button type="button" disabled={saving} onClick={toggleReport} className="font-semibold text-[#2546D8] hover:underline disabled:opacity-60">
+      <button type="button" disabled={saving} onClick={toggleReport} className="font-semibold text-[color:light-dark(#2546D8,#9EB5FF)] hover:underline disabled:opacity-60">
         {saving ? "Saving…" : reported ? "Undo claim report" : "Report a claim"}
       </button>
       {error && <p role="alert">Couldn’t save this report. Try again from Clip Vault.</p>}
@@ -95,15 +95,21 @@ function formatTime(seconds: number): string {
   return `${m}:${s}`;
 }
 
-export default function ClipInspectorModal({
+export default function ClipInspectorModal(props: ClipInspectorModalProps) {
+  const { clip, index, isOpen } = props;
+  if (!isOpen || !clip) return null;
+
+  return <ClipInspector key={JSON.stringify([clip.clip_id || clip.file_path, index])} {...props} clip={clip} />;
+}
+
+function ClipInspector({
   clip,
   index,
-  isOpen,
   onClose,
   onRequestDownload,
   onClaimSaved,
   onOpenEditor,
-}: ClipInspectorModalProps) {
+}: ClipInspectorModalProps & { clip: Clip }) {
   const [liked, setLiked] = useState<"heart" | "dislike" | null>(null);
   const [showDislikePopup, setShowDislikePopup] = useState(false);
   const [showScheduler, setShowScheduler] = useState(false);
@@ -112,7 +118,7 @@ export default function ClipInspectorModal({
   // Playback state
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(60);
+  const [duration, setDuration] = useState(clip.duration_s || 60);
   const [videoLoading, setVideoLoading] = useState(true);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [overrideUrl, setOverrideUrl] = useState<string | null>(null);
@@ -120,8 +126,8 @@ export default function ClipInspectorModal({
 
   // YouTube upload state. Every upload needs its own confirmation; nothing
   // here can schedule, repeat, or auto-publish a post.
-  const [scheduleTitle, setScheduleTitle] = useState("");
-  const [scheduleCaption, setScheduleCaption] = useState("");
+  const [scheduleTitle, setScheduleTitle] = useState(() => cleanClipTitle(clip, index));
+  const [scheduleCaption, setScheduleCaption] = useState(() => formatPostDescription(clip));
   const [schedulePrivacy, setSchedulePrivacy] = useState<"public" | "unlisted" | "private">("private");
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleSuccess, setScheduleSuccess] = useState(false);
@@ -130,44 +136,15 @@ export default function ClipInspectorModal({
 
   // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
   // Skip fetching a ticket when the clip already carries a direct HTTPS URL.
-  const hasDirectHttpDownload = Boolean(clip?.download_url && clip.download_url.startsWith("http"));
-  const directUrl = useDirectMediaUrl(isOpen && !hasDirectHttpDownload ? (clip?.clip_id ?? null) : null);
+  const hasDirectHttpDownload = Boolean(clip.download_url?.startsWith("http"));
+  const directUrl = useDirectMediaUrl(hasDirectHttpDownload ? null : clip.clip_id ?? null);
 
-  useEffect(() => {
-    if (clip) {
-      setScheduleTitle(cleanClipTitle(clip, index));
-      setScheduleCaption(formatPostDescription(clip));
-      setScheduleSuccess(false);
-      setScheduleError(null);
-      setSchedulePrivacy("private");
-      setShowScheduler(false);
-      setCurrentTime(0);
-      setDuration(clip.duration_s || 60);
-      setVideoLoading(true);
-      setVideoError(null);
-      setOverrideUrl(null);
-      retriedTicketRef.current = false;
-      setLiked(null);
-      setShowDislikePopup(false);
-    }
-  }, [clip, index]);
-
-  if (!isOpen || !clip) return null;
-
-  const score = Math.round(
-    typeof clip.hook_score === "number" && clip.hook_score > 0
-      ? clip.hook_score
-      : typeof clip.story_score === "number" && clip.story_score > 0
-      ? clip.story_score
-      : typeof (clip as any).score === "number" && (clip as any).score > 0
-      ? (clip as any).score
-      : Math.max(72, 91 - index * 5)
-  );
-
-  const hookGrade = score >= 90 ? "A" : score >= 80 ? "A-" : "B+";
-  const flowGrade = score >= 88 ? "A-" : "B+";
-  const valueGrade = score >= 85 ? "A-" : "B";
-  const trendGrade = score >= 85 ? "A-" : "B";
+  const legacyScore = (clip as Clip & { score?: unknown }).score;
+  const metric = [
+    { label: "Hook", value: clip.hook_score },
+    { label: "Story", value: clip.story_score },
+    { label: "Score", value: legacyScore },
+  ].find(({ value }) => typeof value === "number" && value > 0 && value <= 100);
 
   // Direct-from-origin streaming keeps MP4 bytes off the Vercel edge proxy.
   // Avoid firing a slow proxy request before a direct ticket resolves when clip_id is present.
@@ -348,12 +325,12 @@ export default function ClipInspectorModal({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 12 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="relative w-full max-w-5xl bg-white border border-[#141519]/10 rounded-2xl shadow-[0_28px_80px_rgba(20,21,25,0.24)] overflow-hidden flex flex-col text-[#141519] font-sans z-10"
+          className="relative w-full max-w-5xl bg-(--surface-primary) border border-(color:--border-subtle) rounded-2xl shadow-[0_28px_80px_rgba(20,21,25,0.24)] overflow-hidden flex flex-col text-(color:--text-primary) font-sans z-10"
         >
           {/* Close button top right */}
           <button
             onClick={onClose}
-            className="absolute top-4 right-4 z-20 p-1.5 rounded-lg text-[#666E7D] hover:text-[#141519] hover:bg-[#141519]/[0.06] transition cursor-pointer"
+            className="absolute top-4 right-4 z-20 p-1.5 rounded-lg text-(color:--text-muted) hover:text-(color:--text-primary) hover:bg-(--surface-secondary) transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -371,8 +348,8 @@ export default function ClipInspectorModal({
                     title="Favorite clip"
                     className={`p-1.5 rounded-lg border transition cursor-pointer ${
                       liked === "heart"
-                        ? "bg-rose-50 border-rose-600/40 text-rose-600"
-                        : "border-[#141519]/10 text-[#666E7D] hover:text-rose-600 hover:border-rose-600/30"
+                        ? "bg-rose-500/10 border-rose-600/40 text-[color:light-dark(#be123c,#fda4af)]"
+                        : "border-(color:--border-subtle) text-(color:--text-muted) hover:text-[color:light-dark(#be123c,#fda4af)] hover:border-rose-600/30"
                     }`}
                   >
                     <Heart className="w-4 h-4" />
@@ -382,8 +359,8 @@ export default function ClipInspectorModal({
                     title="Not interested / dislike"
                     className={`p-1.5 rounded-lg border transition cursor-pointer ${
                       liked === "dislike"
-                        ? "bg-[#EDE8DD] border-[#141519]/20 text-[#141519]"
-                        : "border-[#141519]/10 text-[#666E7D] hover:text-[#141519] hover:border-[#141519]/20"
+                        ? "bg-(--surface-secondary) border-(color:--border-interactive) text-(color:--text-primary)"
+                        : "border-(color:--border-subtle) text-(color:--text-muted) hover:text-(color:--text-primary) hover:border-(color:--border-interactive)"
                     }`}
                   >
                     <ThumbsDown className="w-4 h-4" />
@@ -398,37 +375,19 @@ export default function ClipInspectorModal({
                   />
                 </div>
 
-                {/* Score Number: 89/100 */}
-                <div className="flex items-baseline gap-1 my-1">
-                  <span className="text-3xl sm:text-4xl font-extrabold text-[#15803D] tracking-tight leading-none font-mono">
-                    {score}
-                  </span>
-                  <span className="text-xs font-mono text-[#8A919E] font-normal">/100</span>
-                </div>
-
-                {/* Pillar Ratings (Hook, Flow, Value, Trend) */}
-                <div className="space-y-1.5 text-xs font-sans mt-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{hookGrade}</span>
-                    <span className="text-[#666E7D] text-xs font-medium">Hook</span>
+                {metric && typeof metric.value === "number" && (
+                  <div className="mt-2 text-xs text-(color:--text-muted)">
+                    <div>{metric.label}</div>
+                    <span className="font-mono text-2xl font-bold text-(color:--text-primary)">
+                      {Math.round(metric.value)}
+                    </span>
+                    <span className="font-mono">/100</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{flowGrade}</span>
-                    <span className="text-[#666E7D] text-xs font-medium">Flow</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{valueGrade}</span>
-                    <span className="text-[#666E7D] text-xs font-medium">Value</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[#15803D] font-bold w-6 font-mono text-xs">{trendGrade}</span>
-                    <span className="text-[#666E7D] text-xs font-medium">Trend</span>
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* 9:16 Video Frame */}
-              <div className="relative aspect-[9/16] w-full max-w-[270px] bg-[#0B0C10] rounded-xl overflow-hidden border border-[#141519]/25 shadow-[0_18px_40px_rgba(20,21,25,0.22)] shrink-0 mx-auto">
+              <div className="relative aspect-[9/16] w-full max-w-[270px] bg-[#0B0C10] rounded-xl overflow-hidden border border-(color:--border-interactive) shadow-[0_18px_40px_rgba(20,21,25,0.22)] min-w-0 mx-auto">
                 {/* LOW-RES PREVIEW Badge matching screenshot */}
                 <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none">
                   <span className="px-2 py-0.5 rounded text-[10px] font-sans font-bold bg-black/60 text-zinc-300 border border-white/10 backdrop-blur-sm uppercase tracking-wider">
@@ -473,7 +432,7 @@ export default function ClipInspectorModal({
                     <button
                       type="button"
                       onClick={() => void handleRetryVideo()}
-                      className="rounded-md bg-white px-3 py-1.5 text-[11px] font-semibold text-[#141519] hover:bg-white/90 cursor-pointer"
+                      className="rounded-md bg-(--surface-primary) px-3 py-1.5 text-[11px] font-semibold text-(color:--text-primary) hover:bg-(--color-bg-deep) cursor-pointer"
                     >
                       Retry video
                     </button>
@@ -492,7 +451,7 @@ export default function ClipInspectorModal({
             {/* ── CENTER: Clip Title, Description & Hashtags (4 cols) ── */}
             <div className="lg:col-span-4 space-y-4">
               {/* Title */}
-              <h2 className="text-base sm:text-lg font-bold text-[#141519] leading-snug line-clamp-2 pr-6">
+              <h2 className="text-base sm:text-lg font-bold text-(color:--text-primary) leading-snug line-clamp-2 pr-6">
                 #{index + 1} {displayTitle}
               </h2>
 
@@ -501,30 +460,30 @@ export default function ClipInspectorModal({
               )}
 
               {/* Sub-bar with Description label */}
-              <div className="flex items-center justify-between text-xs border-b border-[#141519]/10 pb-2.5">
-                <span className="font-semibold text-[#141519]">Description</span>
+              <div className="flex items-center justify-between text-xs border-b border-(color:--border-subtle) pb-2.5">
+                <span className="font-semibold text-(color:--text-primary)">Description</span>
               </div>
 
               {/* Timestamp Range & Description + Hashtags */}
               <div className="space-y-2">
-                <div className="font-mono text-xs text-[#8A919E] font-semibold">
+                <div className="font-mono text-xs text-(color:--text-muted) font-semibold">
                   [00:00 - {totalDurationStr}]
                 </div>
 
-                <div className="text-xs text-[#323741] leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
-                  <p className="text-[#323741] leading-relaxed">
+                <div className="text-xs text-(color:--text-secondary) leading-relaxed max-h-[340px] overflow-y-auto pr-2 space-y-3">
+                  <p className="text-(color:--text-secondary) leading-relaxed">
                     {clipDescriptionText}
                   </p>
-                  <p className="text-emerald-700 font-medium">
+                  <p className="text-[color:light-dark(#047857,#6ee7b7)] font-medium">
                     {clipSearchHashtags(clip)}
                   </p>
                 </div>
 
                 <button
                   onClick={handleCopyCaption}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-[#FAF8F3] hover:bg-[#F1EDE3] border border-[#141519]/10 text-[#141519] transition cursor-pointer mt-2"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-(--color-bg-deep) hover:bg-(--surface-secondary) border border-(color:--border-subtle) text-(color:--text-primary) transition cursor-pointer mt-2"
                 >
-                  {copiedCaption ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedCaption ? <Check className="w-3.5 h-3.5 text-[color:light-dark(#047857,#6ee7b7)]" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedCaption ? "Copied to Clipboard" : "Copy Title & Description"}</span>
                 </button>
               </div>
@@ -537,18 +496,18 @@ export default function ClipInspectorModal({
                   {/* Primary: publish one confirmed clip to YouTube */}
                   <button
                     onClick={() => void openYouTubePanel()}
-                    className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-[#141519] hover:bg-[#2546D8] text-[#FAF8F3] text-xs font-semibold transition-colors cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-[light-dark(#141519,#365ad5)] hover:bg-[#2546D8] text-[#FAF8F3] text-xs font-semibold transition-colors cursor-pointer text-left"
                   >
-                    <YouTubeIcon className="w-4 h-4 shrink-0 text-red-500" aria-hidden="true" />
+                    <YouTubeIcon className="w-4 h-4 shrink-0 text-white" aria-hidden="true" />
                     <span>Publish to YouTube</span>
                   </button>
 
                   {/* Secondary: Download */}
                   <button
                     onClick={handleDownloadClick}
-                    className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-white hover:bg-[#FAF8F3] border border-[#141519]/12 text-[#141519] text-xs font-semibold transition-colors cursor-pointer text-left"
+                    className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-(--surface-primary) hover:bg-(--color-bg-deep) border border-(color:--border-interactive) text-(color:--text-primary) text-xs font-semibold transition-colors cursor-pointer text-left"
                   >
-                    <Download className="w-4 h-4 shrink-0 text-[#4B5260]" aria-hidden="true" />
+                    <Download className="w-4 h-4 shrink-0 text-(color:--text-secondary)" aria-hidden="true" />
                     <span>Download MP4</span>
                   </button>
 
@@ -556,9 +515,9 @@ export default function ClipInspectorModal({
                   {onOpenEditor && (
                     <button
                       onClick={() => onOpenEditor(clip)}
-                      className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-white hover:bg-[#FAF8F3] border border-[#141519]/12 text-[#141519] text-xs font-semibold transition-colors cursor-pointer text-left"
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-(--surface-primary) hover:bg-(--color-bg-deep) border border-(color:--border-interactive) text-(color:--text-primary) text-xs font-semibold transition-colors cursor-pointer text-left"
                     >
-                      <Pencil className="w-4 h-4 shrink-0 text-[#4B5260]" aria-hidden="true" />
+                      <Pencil className="w-4 h-4 shrink-0 text-(color:--text-secondary)" aria-hidden="true" />
                       <span>Open in Studio Editor</span>
                     </button>
                   )}
@@ -567,17 +526,17 @@ export default function ClipInspectorModal({
                 /* YouTube upload panel: one clip, one visible confirmation. */
                 <form
                   onSubmit={handleScheduleSubmit}
-                  className="p-4 rounded-xl bg-[#FAF8F3] border border-rose-600/25 space-y-3.5"
+                  className="p-4 rounded-xl bg-(--color-bg-deep) border border-rose-600/25 space-y-3.5"
                 >
-                  <div className="flex items-center justify-between pb-2 border-b border-[#141519]/10">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-rose-700">
+                  <div className="flex items-center justify-between pb-2 border-b border-(color:--border-subtle)">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[color:light-dark(#be123c,#fda4af)]">
                       <YouTubeIcon className="w-4 h-4 text-red-500" />
                       <span>Publish to YouTube</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setShowScheduler(false)}
-                      className="text-[11px] text-[#666E7D] hover:text-[#141519] cursor-pointer"
+                      className="text-[11px] text-(color:--text-muted) hover:text-(color:--text-primary) cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -585,27 +544,27 @@ export default function ClipInspectorModal({
 
                   {scheduleSuccess ? (
                     <div className="py-5 text-center space-y-2">
-                      <div className="w-9 h-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+                      <div className="w-9 h-9 rounded-full bg-emerald-500/10 text-[color:light-dark(#047857,#6ee7b7)] flex items-center justify-center mx-auto">
                         <Check className="w-5 h-5" />
                       </div>
-                      <div className="text-xs font-bold text-[#141519]">Upload submitted to YouTube</div>
-                      <p className="text-[11px] text-[#666E7D] leading-relaxed">
+                      <div className="text-xs font-bold text-(color:--text-primary)">Upload submitted to YouTube</div>
+                      <p className="text-[11px] text-(color:--text-muted) leading-relaxed">
                         This clip is being uploaded to {youtubeChannel?.handle || "your channel"} as you
                         confirmed it. Check the calendar for status.
                       </p>
                       <button
                         type="button"
                         onClick={() => setShowScheduler(false)}
-                        className="mt-2 text-xs font-medium text-emerald-700 hover:underline cursor-pointer"
+                        className="mt-2 text-xs font-medium text-[color:light-dark(#047857,#6ee7b7)] hover:underline cursor-pointer"
                       >
                         Back to clip details
                       </button>
                     </div>
                   ) : (
                     <>
-                      <div className="rounded-lg border border-[#141519]/10 bg-white px-2.5 py-2 text-[11px]">
-                        <p className="text-[10px] font-mono uppercase text-[#666E7D]">Channel</p>
-                        <p className="font-semibold text-[#141519]">
+                      <div className="rounded-lg border border-(color:--border-subtle) bg-(--surface-primary) px-2.5 py-2 text-[11px]">
+                        <p className="text-[10px] font-mono uppercase text-(color:--text-muted)">Channel</p>
+                        <p className="font-semibold text-(color:--text-primary)">
                           {youtubeChannel === undefined
                             ? "Checking connection…"
                             : youtubeChannel
@@ -615,7 +574,7 @@ export default function ClipInspectorModal({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
+                        <label className="text-[10px] font-mono text-(color:--text-muted) uppercase">
                           Short Title
                         </label>
                         <input
@@ -623,14 +582,14 @@ export default function ClipInspectorModal({
                           value={scheduleTitle}
                           onChange={(e) => setScheduleTitle(e.target.value)}
                           maxLength={100}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-(--input-background) border border-(color:--border-interactive) text-xs text-(color:--text-primary) focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
                           placeholder="Viral Hook Title #Shorts"
                           required
                         />
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
+                        <label className="text-[10px] font-mono text-(color:--text-muted) uppercase">
                           YouTube visibility
                         </label>
                         <select
@@ -638,19 +597,19 @@ export default function ClipInspectorModal({
                           onChange={(e) =>
                             setSchedulePrivacy(e.target.value as "public" | "unlisted" | "private")
                           }
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-(--input-background) border border-(color:--border-interactive) text-xs text-(color:--text-primary) focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15"
                         >
                           <option value="private">Private — only you can see it</option>
                           <option value="unlisted">Unlisted — anyone with the link</option>
                           <option value="public">Public — visible on YouTube</option>
                         </select>
-                        <p className="text-[10px] text-[#666E7D]">
+                        <p className="text-[10px] text-(color:--text-muted)">
                           RelatiV does not choose this for you.
                         </p>
                       </div>
 
                       <div className="space-y-1">
-                        <label className="text-[10px] font-mono text-[#666E7D] uppercase">
+                        <label className="text-[10px] font-mono text-(color:--text-muted) uppercase">
                           Description & Hashtags
                         </label>
                         <textarea
@@ -658,11 +617,11 @@ export default function ClipInspectorModal({
                           value={scheduleCaption}
                           onChange={(e) => setScheduleCaption(e.target.value)}
                           maxLength={5000}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-[#141519]/12 text-xs text-[#141519] focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15 resize-none font-sans"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-(--input-background) border border-(color:--border-interactive) text-xs text-(color:--text-primary) focus:outline-none focus:border-rose-600 focus:ring-2 focus:ring-rose-600/15 resize-none font-sans"
                         />
                       </div>
 
-                      <p className="rounded-lg border border-rose-600/20 bg-rose-50 px-2.5 py-2 text-[10px] leading-relaxed text-rose-900">
+                      <p className="rounded-lg border border-rose-600/20 bg-rose-500/10 px-2.5 py-2 text-[10px] leading-relaxed text-[color:light-dark(#be123c,#fda4af)]">
                         Confirming uploads this one clip to{" "}
                         <strong>{youtubeChannel?.handle || "your channel"}</strong> with the title,
                         description and visibility above. RelatiV will not post anything else and does
@@ -670,7 +629,7 @@ export default function ClipInspectorModal({
                       </p>
 
                       {scheduleError && (
-                        <p className="rounded-lg border border-rose-600/25 bg-rose-50 px-2.5 py-2 text-[11px] font-medium text-rose-800">
+                        <p className="rounded-lg border border-rose-600/25 bg-rose-500/10 px-2.5 py-2 text-[11px] font-medium text-[color:light-dark(#be123c,#fda4af)]">
                           {scheduleError}
                         </p>
                       )}

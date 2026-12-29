@@ -107,21 +107,21 @@ export default function YouTubePublishDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#07080B]/80 p-4 backdrop-blur-md"
       onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="youtube-publish-title"
-        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[#141519]/12 bg-white p-5 shadow-[0_24px_64px_rgba(20,21,25,0.22)] sm:p-6"
+        className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-[#F2EFE9]/10 bg-[#15171C] p-5 text-[#F2EFE9] shadow-[0_28px_80px_rgba(0,0,0,0.65)] sm:p-6"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 pb-3">
+        <div className="flex items-start justify-between gap-3 border-b border-[#F2EFE9]/[0.08] pb-3.5">
           <div>
-            <h2 id="youtube-publish-title" className="text-base font-semibold text-[#141519]">
+            <h2 id="youtube-publish-title" className="text-base font-semibold tracking-[-0.02em] text-[#F2EFE9]">
               Publish to YouTube
             </h2>
-            <p className="mt-1 text-xs text-[#666E7D]">
+            <p className="mt-1 text-xs text-[#F2EFE9]/62">
               Check the clip and the exact text below. Only this video will be uploaded.
             </p>
           </div>
@@ -130,20 +130,20 @@ export default function YouTubePublishDialog({
             onClick={onClose}
             disabled={busy}
             aria-label="Close"
-            className="rounded-md p-1 text-[#666E7D] hover:text-[#141519] disabled:opacity-50 cursor-pointer"
+            className="rounded-md p-1.5 text-[#F2EFE9]/60 transition hover:bg-[#1D2028] hover:text-[#F2EFE9] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
           >
             <X size={16} />
           </button>
         </div>
 
         {queued ? (
-          <div className="space-y-4 py-6 text-sm text-[#141519]">
-            <p className="flex items-center gap-2 font-semibold text-emerald-700">
+          <div className="space-y-4 py-6 text-sm text-[#F2EFE9]">
+            <p className="flex items-center gap-2 font-semibold text-emerald-300">
               <CheckCircle2 size={18} /> Upload submitted
             </p>
-            <p className="text-xs leading-relaxed text-[#4B5260]">
-              RelatiV is uploading this clip to <strong>{channelName}</strong> as{" "}
-              <strong>{VISIBILITY_COPY[visibility].split(" — ")[0].toLowerCase()}</strong>. Track it in
+            <p className="text-xs leading-relaxed text-[#F2EFE9]/70">
+              RelatiV is uploading this clip to <strong className="text-[#F2EFE9]">{channelName}</strong> as{" "}
+              <strong className="text-[#F2EFE9]">{VISIBILITY_COPY[visibility].split(" — ")[0].toLowerCase()}</strong>. Track it in
               the calendar; YouTube processes new Shorts for a few minutes.
             </p>
             {queued.publish_results?.youtube?.post_url && (
@@ -151,7 +151,7 @@ export default function YouTubePublishDialog({
                 href={queued.publish_results.youtube.post_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2546D8]"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8BA6FF] hover:text-[#4D74FF] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] rounded"
               >
                 Open on YouTube <ExternalLink size={12} />
               </a>
@@ -160,7 +160,7 @@ export default function YouTubePublishDialog({
               <button
                 type="button"
                 onClick={onClose}
-                className="h-9 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] hover:bg-[#2546D8] cursor-pointer"
+                className="h-9 rounded-md bg-[#4D74FF] px-4 text-xs font-semibold text-[#F2EFE9] transition hover:bg-[#3D64F0] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
               >
                 Done
               </button>
@@ -169,7 +169,7 @@ export default function YouTubePublishDialog({
         ) : (
           <div className="space-y-4 pt-4">
             <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-              <div className="overflow-hidden rounded-lg bg-[#141519]">
+              <div className="overflow-hidden rounded-lg border border-[#F2EFE9]/[0.08] bg-[#0E0F12]">
                 {clip.videoUrl?.startsWith("https://") ? (
                   <video
                     src={clip.videoUrl}
@@ -182,31 +182,31 @@ export default function YouTubePublishDialog({
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={clip.thumb} alt="" className="aspect-[9/16] w-full object-cover" />
                 ) : (
-                  <div className="grid aspect-[9/16] place-items-center text-xs text-white/60">No preview</div>
+                  <div className="grid aspect-[9/16] place-items-center text-xs text-[#F2EFE9]/45">No preview</div>
                 )}
               </div>
 
               <div className="space-y-3">
-                <div className="rounded-lg border border-[#141519]/10 bg-[#FAF8F3] p-3 text-xs">
-                  <p className="text-[10px] font-medium uppercase tracking-wide text-[#666E7D]">Channel</p>
-                  <p className="mt-0.5 font-semibold text-[#141519]">{channelName}</p>
-                  <p className="mt-1 text-[11px] text-[#4B5260]">
+                <div className="rounded-lg border border-[#F2EFE9]/[0.08] bg-[#1D2028] p-3 text-xs">
+                  <p className="text-[11px] font-medium text-[#F2EFE9]/55">Channel</p>
+                  <p className="mt-0.5 font-semibold text-[#F2EFE9]">{channelName}</p>
+                  <p className="mt-1 text-[11px] text-[#F2EFE9]/62">
                     {channel.platform_account_id || "YouTube"} · Shorts
                   </p>
                 </div>
 
-                <label className="block text-[11px] font-medium text-[#4B5260]">
+                <label className="block text-[11px] font-medium text-[#F2EFE9]/70">
                   Title
                   <input
                     value={title}
                     onChange={event => setTitle(event.target.value)}
                     maxLength={100}
-                    className="mt-1 h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
+                    className="mt-1 h-9 w-full rounded-md border border-[#F2EFE9]/12 bg-[#0E0F12] px-3 text-xs text-[#F2EFE9] placeholder:text-[#F2EFE9]/35 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/20 focus:outline-none"
                   />
-                  <span className="mt-1 block text-[10px] text-[#8A919E]">{title.length}/100</span>
+                  <span className="mt-1 block text-[10px] text-[#F2EFE9]/45 tabular-nums">{title.length}/100</span>
                 </label>
 
-                <label className="block text-[11px] font-medium text-[#4B5260]">
+                <label className="block text-[11px] font-medium text-[#F2EFE9]/70">
                   Description
                   <textarea
                     value={description}
@@ -216,40 +216,44 @@ export default function YouTubePublishDialog({
                     }}
                     rows={4}
                     maxLength={5000}
-                    className="mt-1 w-full rounded-md border border-[#141519]/12 bg-white px-3 py-2 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
+                    className="mt-1 w-full rounded-md border border-[#F2EFE9]/12 bg-[#0E0F12] px-3 py-2 text-xs text-[#F2EFE9] placeholder:text-[#F2EFE9]/35 focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/20 focus:outline-none"
                   />
-                  {loadingCopy && <span className="mt-1 block text-[10px] text-[#8A919E]">Writing a description…</span>}
+                  {loadingCopy && <span className="mt-1 block text-[10px] text-[#F2EFE9]/50">Writing a description…</span>}
                 </label>
 
-                <label className="block text-[11px] font-medium text-[#4B5260]">
+                <label className="block text-[11px] font-medium text-[#F2EFE9]/70">
                   Visibility
                   <select
                     value={visibility}
                     onChange={event => setVisibility(event.target.value as YouTubeVisibility)}
-                    className="mt-1 h-9 w-full rounded-md border border-[#141519]/12 bg-white px-3 text-xs text-[#141519] focus:border-[#2546D8] focus:ring-2 focus:ring-[#2546D8]/15 focus:outline-none"
+                    className="mt-1 h-9 w-full rounded-md border border-[#F2EFE9]/12 bg-[#0E0F12] px-3 text-xs text-[#F2EFE9] focus:border-[#4D74FF] focus:ring-2 focus:ring-[#4D74FF]/20 focus:outline-none [color-scheme:dark]"
                   >
                     {(["private", "unlisted", "public"] as YouTubeVisibility[]).map(value => (
-                      <option key={value} value={value}>{VISIBILITY_COPY[value]}</option>
+                      <option key={value} value={value} className="bg-[#15171C] text-[#F2EFE9]">{VISIBILITY_COPY[value]}</option>
                     ))}
                   </select>
                 </label>
               </div>
             </div>
 
-            <div className="flex items-start gap-2 rounded-lg border border-[#2546D8]/20 bg-[#F5F7FF] p-3 text-[11px] leading-relaxed text-[#2B3550]">
-              <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#2546D8]" />
+            <div className="flex items-start gap-2.5 rounded-lg border border-[#4D74FF]/25 bg-[#4D74FF]/10 p-3 text-[11px] leading-relaxed text-[#F2EFE9]/80">
+              <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#8BA6FF]" />
               <p>
-                By confirming, you ask RelatiV to upload this one clip to <strong>{channelName}</strong>{" "}
-                as <strong>{VISIBILITY_COPY[visibility]}</strong> with the title and description shown
+                By confirming, you ask RelatiV to upload this one clip to <strong className="text-[#F2EFE9]">{channelName}</strong>{" "}
+                as <strong className="text-[#F2EFE9]">{VISIBILITY_COPY[visibility]}</strong> with the title and description shown
                 above. RelatiV will not post anything else, and will not publish on a schedule.
               </p>
             </div>
 
-            {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
+            {error && (
+              <p role="alert" className="rounded-md border border-rose-500/25 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-300">
+                {error}
+              </p>
+            )}
             {isYouTubeUploadLimitError(error) && <YouTubeUploadLimitNotice />}
 
-            <div className="flex flex-col-reverse gap-2 border-t border-[#141519]/10 pt-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[10px] text-[#8A919E]">
+            <div className="flex flex-col-reverse gap-2 border-t border-[#F2EFE9]/[0.08] pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[10px] text-[#F2EFE9]/45">
                 This confirmation expires in 10 minutes and can be used once.
               </p>
               <div className="flex items-center justify-end gap-2">
@@ -257,7 +261,7 @@ export default function YouTubePublishDialog({
                   type="button"
                   onClick={onClose}
                   disabled={busy}
-                  className="h-9 rounded-md border border-[#141519]/12 px-3 text-xs font-medium text-[#4B5260] hover:text-[#141519] disabled:opacity-50 cursor-pointer"
+                  className="h-9 rounded-md border border-[#F2EFE9]/12 bg-[#1D2028] px-3.5 text-xs font-medium text-[#F2EFE9]/80 transition hover:border-[#F2EFE9]/22 hover:text-[#F2EFE9] disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                 >
                   Cancel
                 </button>
@@ -265,9 +269,9 @@ export default function YouTubePublishDialog({
                   type="button"
                   onClick={confirmUpload}
                   disabled={busy || !channel.can_publish}
-                  className="flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:opacity-60 cursor-pointer"
+                  className="flex h-9 items-center gap-2 rounded-md bg-[#4D74FF] px-4 text-xs font-semibold text-[#F2EFE9] transition hover:bg-[#3D64F0] disabled:opacity-60 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF]"
                 >
-                  {busy && <Loader2 size={13} className="animate-spin" />}
+                  {busy && <Loader2 size={13} className="animate-spin motion-reduce:animate-none" />}
                   {busy ? "Submitting…" : "Confirm and publish"}
                 </button>
               </div>

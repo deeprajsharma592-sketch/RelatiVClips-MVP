@@ -29,7 +29,7 @@
   content: "";
   width: 6px;
   height: 6px;
-  background: var(--mint);
+  background: var(--accent, #4D74FF);
   border-radius: 50%;
 }
 .pad {
@@ -75,23 +75,24 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  border: 2px solid #cdffee;
+  border: 2px solid #dbe5ff;
   transform: translate(-50%, 50%);
-  background: var(--mint);
+  background: var(--accent, #4D74FF);
   box-shadow:
-    0 0 0 4px #45fabb33,
-    0 0 20px 6px #22d799aa;
+    0 0 0 4px #4d74ff33,
+    0 0 20px 6px #4d74ffaa;
 }
 .field input {
   width: 1px;
   height: 1px;
   opacity: 0;
 }
-.pad:focus-within {
-  outline: 2px solid var(--mint);
+.pad:has(input:focus-visible) {
+  outline-offset: 2px;
+  outline: 2px solid var(--accent, #4D74FF);
 }
-.card:has(input:first-of-type:focus) .value span:first-child,
-.card:has(input:last-of-type:focus) .value span:last-child {
-  color: var(--mint);
+.card:has(input:first-of-type:focus-visible) .value span:first-child,
+.card:has(input:last-of-type:focus-visible) .value span:last-child {
+  color: #9cb3ff;
   text-decoration: underline;
 }

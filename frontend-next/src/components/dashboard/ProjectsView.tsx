@@ -37,7 +37,7 @@ function ProjectThumbnail({ project }: { project: StoredProject }) {
     <ClipThumbnail
       clip={clipThumb}
       sourceUrl={url}
-      className="absolute inset-0 h-full w-full object-contain transition duration-500 group-hover:scale-[1.03]"
+      className="absolute inset-0 h-full w-full object-contain transition duration-500 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
     />
   );
 }
@@ -57,37 +57,42 @@ export default function ProjectsView({ ownerId, projects, sourceLinks, onSelectP
 
   return (
     <div className="space-y-8 pb-16">
-      <div className="flex flex-col gap-5 border-b border-[#141519]/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div><h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">Clip Vault</h1><p className="mt-1 text-xs text-[#666E7D]">Every source, cut and export from this workspace.</p></div>
-        <label className="flex h-9 w-full items-center gap-2 rounded-md border border-[#141519]/10 bg-white px-3 sm:w-64">
-          <Search size={14} className="text-[#666E7D]" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects" className="w-full bg-transparent text-xs text-[#141519] outline-none placeholder:text-[#8A919E]" />
+      <div className="flex flex-col gap-5 border-b border-[#F2EFE9]/[0.08] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div><h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#F2EFE9]">Clip Vault</h1><p className="mt-1 text-xs text-[#F2EFE9]/[0.62]">Every source, cut and export from this workspace.</p></div>
+        <label className="flex h-9 w-full items-center gap-2 rounded-lg border border-[#F2EFE9]/[0.08] bg-[#15171C] px-3 transition focus-within:border-[#4D74FF]/50 focus-within:bg-[#1D2028] sm:w-64">
+          <Search size={14} className="text-[#F2EFE9]/45" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects" className="w-full bg-transparent text-xs text-[#F2EFE9] outline-none placeholder:text-[#F2EFE9]/40" />
         </label>
       </div>
 
-      <div className="flex items-center gap-7 border-b border-[#141519]/10 text-sm">
-        {(["all", "ready", "processing"] as const).map((item) => <button key={item} onClick={() => setTab(item)} className={`relative pb-3 capitalize ${tab === item ? "text-[#141519] after:absolute after:inset-x-0 after:-bottom-px after:h-px after:bg-[#2546D8]" : "text-[#666E7D] hover:text-[#141519]"}`}>{item === "all" ? "All" : item}</button>)}
+      <div className="flex items-center gap-7 border-b border-[#F2EFE9]/[0.08] text-sm">
+        {(["all", "ready", "processing"] as const).map((item) => <button key={item} onClick={() => setTab(item)} className={`relative rounded-sm pb-3 capitalize transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] ${tab === item ? "font-medium text-[#F2EFE9] after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-[#4D74FF]" : "text-[#F2EFE9]/[0.62] hover:text-[#F2EFE9]"}`}>{item === "all" ? "All" : item}</button>)}
       </div>
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between"><h2 className="text-sm font-medium text-[#4B5260]">Source videos <span className="text-[#666E7D]">{visible.length}</span></h2><span className="text-[11px] text-[#666E7D]">7-day media vault</span></div>
+        <div className="flex items-center justify-between"><h2 className="text-sm font-medium text-[#F2EFE9]/80">Source videos <span className="ml-1 tabular-nums text-[#F2EFE9]/45">{visible.length}</span></h2><span className="text-[11px] tabular-nums text-[#F2EFE9]/45">7-day media vault</span></div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <button onClick={onNewClip} className="grid min-h-52 place-items-center rounded-xl border border-dashed border-[#141519]/20 bg-[#FAF8F3] text-[#4B5260] transition hover:border-[#2546D8]/50 hover:bg-[#F5F7FF] hover:text-[#141519]">
-            <span className="text-center"><Plus size={22} className="mx-auto mb-2" /><b className="block text-xs font-medium">Start a new project</b><small className="mt-1 block text-[10px] text-[#666E7D]">YouTube link or local video</small></span>
+          <button onClick={onNewClip} className="grid min-h-52 place-items-center rounded-xl border border-dashed border-[#F2EFE9]/[0.16] bg-[#15171C]/70 text-[#F2EFE9]/[0.62] transition hover:border-[#4D74FF]/50 hover:bg-[#4D74FF]/[0.08] hover:text-[#F2EFE9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] motion-reduce:transition-none">
+            <span className="text-center"><Plus size={22} className="mx-auto mb-2" /><b className="block text-xs font-medium text-[#F2EFE9]">Start a new project</b><small className="mt-1 block text-[10px] text-[#F2EFE9]/45">YouTube link or local video</small></span>
           </button>
           {visible.map((project) => {
             const StateIcon = project.status === "ready" ? CircleCheck : project.status === "failed" ? CircleAlert : Clock3;
+            const statusTone = project.status === "processing"
+              ? "border-[#E8A849]/35 text-[#E8A849]"
+              : project.status === "failed"
+                ? "border-rose-400/35 text-rose-300"
+                : "border-[#F2EFE9]/15 text-[#F2EFE9]";
             return (
-              <article key={project.id} className="group relative overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#141519]/25 hover:shadow-[0_10px_28px_rgba(20,21,25,0.08)]">
-                <button type="button" aria-label={`Open ${project.title}`} onClick={() => onSelectProject(project.id)} className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#2546D8]" />
-                <div className="relative aspect-video overflow-hidden bg-[#EDE8DD]"><div className="grid h-full place-items-center text-[#8A919E]"><Video size={28} /></div><ProjectThumbnail project={project} /><span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[#141519]/85 px-2 py-1 text-[10px] font-medium text-white backdrop-blur-sm"><StateIcon size={11} />{project.status}</span>{(project.clips?.length || 0) > 0 && <span className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-1 text-[10px] font-medium text-white">{project.clips.length} {project.clips.length === 1 ? "clip" : "clips"}</span>}</div>
-                <div className="flex items-start justify-between gap-3 p-3"><div className="min-w-0"><h3 className="truncate text-xs font-semibold text-[#141519]">{project.title}</h3><p className="mt-1 text-[10px] text-[#666E7D]">{project.clips?.length || 0} clips · {new Date(project.createdAt).toLocaleDateString()}</p>
+              <article key={project.id} className="group relative overflow-hidden rounded-xl border border-[#F2EFE9]/[0.08] bg-[#15171C] shadow-[0_2px_10px_rgba(0,0,0,0.28)] transition hover:border-[#4D74FF]/40 hover:bg-[#1D2028]/75 hover:shadow-[0_12px_32px_rgba(0,0,0,0.45)] motion-reduce:transition-none">
+                <button type="button" aria-label={`Open ${project.title}`} onClick={() => onSelectProject(project.id)} className="absolute inset-0 z-10 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#4D74FF]" />
+                <div className="relative aspect-video overflow-hidden bg-[#0E0F12]"><div className="grid h-full place-items-center text-[#F2EFE9]/25"><Video size={28} /></div><ProjectThumbnail project={project} /><span className={`absolute left-2 top-2 flex items-center gap-1 rounded-full border bg-[#0E0F12]/85 px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm ${statusTone}`}><StateIcon size={11} />{project.status}</span>{(project.clips?.length || 0) > 0 && <span className="absolute bottom-2 right-2 rounded-md border border-[#F2EFE9]/10 bg-[#0E0F12]/85 px-2 py-0.5 text-[10px] font-medium tabular-nums text-[#F2EFE9] backdrop-blur-sm">{project.clips.length} {project.clips.length === 1 ? "clip" : "clips"}</span>}</div>
+                <div className="flex items-start justify-between gap-3 p-3"><div className="min-w-0"><h3 className="truncate text-xs font-semibold text-[#F2EFE9]">{project.title}</h3><p className="mt-1 text-[10px] tabular-nums text-[#F2EFE9]/[0.62]">{project.clips?.length || 0} clips · {new Date(project.createdAt).toLocaleDateString()}</p>
                   <VaultSourceLink href={folderSourceUrl(project, sourceLinks)} />
-                </div><button onClick={(event) => remove(event, project.id)} aria-label="Delete project" className="relative z-20 text-[#8A919E] opacity-0 transition hover:text-rose-600 focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></button></div>
+                </div><button onClick={(event) => remove(event, project.id)} aria-label="Delete project" className="relative z-20 rounded-md p-1 text-[#F2EFE9]/45 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4D74FF] group-hover:opacity-100"><Trash2 size={14} /></button></div>
               </article>
             );
           })}
         </div>
-        {visible.length === 0 && projects.length > 0 && <p className="py-8 text-center text-xs text-[#666E7D]">No projects match this view.</p>}
+        {visible.length === 0 && projects.length > 0 && <p className="py-8 text-center text-xs text-[#F2EFE9]/[0.62]">No projects match this view.</p>}
       </section>
     </div>
   );
