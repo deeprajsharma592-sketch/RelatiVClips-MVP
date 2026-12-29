@@ -623,3 +623,39 @@ Roll out the rebuilt worker before the API. Check the two tester addresses again
 EDIT_BETA_EMAILS when configured. Verify an allowed response and a completed
 recording before expanding access. Roll back the API first to hide the controls,
 drain outstanding Edit jobs, then roll back the worker. Vercel deploys only the UI.
+
+### Private creative controls for recorded skills
+
+In Standard edit, choose TH1, TH2, TH3 or Faceless and enter a direction.
+The gated access response includes `motion_library` when Remotion skills are
+available. Each reference is an original graphic with a preview, intent,
+keywords and entrance direction. The 100 entries in `shared/edit-library.json`
+combine 20 graphic families and five entrances. Rebuild the contact sheet and
+ID index together from `remotion-renderer/` with a local Chromium executable
+in `REMOTION_BROWSER_PATH` and `node src/library/preview-sprite.mjs`.
+
+The optional `brief.creative` object supports an exact motion ID, auto or off,
+slow/balanced/fast pacing, a hex accent, modern/editorial/display titles,
+none/paper/grain/grid textures and off/soft/full effects. Auto matches phrases
+in the edited transcript to catalog keywords locally after the skill planner
+runs. A fixed choice repeats at eligible phrases. Pacing affects accent spacing
+and duration. Sixteen synthesized one-shots cover eight sound families and
+duck under timed speech. Save my style stores defaults per user in this browser.
+The retention checkbox is separate and starts unchecked.
+
+For timestamp revisions, opt in before submission. The worker hard-links
+eligible clean frames under `temp/edit-revisions` on the API's shared volume.
+The limit is 256 MiB per recording, with at least 2 GiB free. Lookup expires
+six hours after framing. The premium worker sweeps expired links every five
+minutes while available. Missing storage or a failed link leaves the finished
+MP4 available. Only the owner can revise cues. Seek the original, shift a cue,
+change its color or select a replacement, then export to see the changes.
+The server uses the stored speech, duration, scene plan and assets. It rejects
+overlap and out-of-bounds changes. A missing clean source returns HTTP 409.
+Revisions are separate exports. No external reference collection or automatic
+learning from prior approvals is included.
+
+Run `python -m pytest backend/tests/test_creative_workflow.py backend/tests/test_edit_library.py backend/tests/test_edit_revisions.py -q`
+with backend dependencies. Run the renderer checks above and the frontend
+Vitest suite. Deploy renderer assets, worker and API together in that order
+before using the new controls. Keep private access unchanged.

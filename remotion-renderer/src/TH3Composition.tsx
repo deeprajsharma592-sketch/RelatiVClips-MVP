@@ -37,6 +37,7 @@ export interface TH3Plan {
   style: "TH3";
   title: string;
   runs: TH3Run[];
+  words?: Array<{ text: string; start: number; end: number }>;
 }
 
 const fonts = resolveMotionDesign(undefined);
@@ -148,7 +149,7 @@ export const TH3Composition: React.FC<RelatiVEditProps & { plan: TH3Plan }> = ({
             <div style={{ fontSize: 40, opacity: 0.78, marginBottom: 14, fontWeight: 500 }}>
               {plan.title}
             </div>
-            <div style={{ fontSize: 88, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.02 }}>
+            <div data-riv-title="" style={{ fontSize: 88, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.02 }}>
               {run.title}
             </div>
           </div>
@@ -158,7 +159,7 @@ export const TH3Composition: React.FC<RelatiVEditProps & { plan: TH3Plan }> = ({
       {/* Flat kinetic words */}
       {(layout === "flat_blue" || layout === "flat_white") && (
         <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", padding: 80 }}>
-          <div
+          <div data-riv-title=""
             style={{
               fontFamily: layout === "flat_white" ? "Playfair Display, Georgia, serif" : "Inter, sans-serif",
               fontStyle: layout === "flat_white" ? "italic" : "normal",
@@ -221,7 +222,7 @@ export const TH3Composition: React.FC<RelatiVEditProps & { plan: TH3Plan }> = ({
         >
           <div style={{ fontSize: 44, fontWeight: 600, opacity: 0.9 }}>{run.title}</div>
           {captionBeat?.labels?.length ? (
-            <div
+            <div data-riv-title=""
               style={{
                 fontFamily: "Playfair Display, Georgia, serif",
                 fontStyle: "italic",

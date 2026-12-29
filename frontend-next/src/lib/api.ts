@@ -184,6 +184,7 @@ export interface EditBrollBriefItem {
 }
 
 export interface EditSubmissionBrief {
+  creative?: import("./creative-profile").Profile & { revisions?: boolean };
   skill?: "th1" | "th2" | "th3" | "faceless";
   faceless_mode?: string;
   language?: string;

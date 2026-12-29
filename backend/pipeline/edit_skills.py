@@ -35,4 +35,10 @@ def direct_skill(name, document, words, brief, caller=None):
         options["assets"] = [item["asset_id"] for item in brief.get("broll", [])
                              if item.get("asset_id")]
     planner = {"th1": th1, "th2": th2, "th3": th3, "faceless": faceless}[name]
-    return planner.direct(document, words, brief, caller, **options)
+    document = planner.direct(document, words, brief, caller, **options)
+    if brief.get("creative"):
+        from .edit_library import plan_library
+        overrides = document["meta"]["style_overrides"]
+        overrides["creative"] = brief["creative"]
+        overrides["library_cues"] = plan_library(document, brief)
+    return document

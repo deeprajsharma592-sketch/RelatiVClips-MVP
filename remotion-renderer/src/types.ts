@@ -328,7 +328,23 @@ export interface EditMotionCue {
   [key: string]: unknown;
 }
 
+export type LibraryCue = {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  color: string;
+  sound: string;
+};
+
 export interface EditStyleOverrides {
+  creative?: {
+    font?: string;
+    texture?: string;
+    sound?: string;
+    color?: string;
+  };
+  library_cues?: LibraryCue[];
   th1?: import("./th1-math").TH1Plan;
   th2?: import("./TH2Composition").TH2Plan;
   th3?: import("./TH3Composition").TH3Plan;

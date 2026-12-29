@@ -136,6 +136,9 @@ async def edit_access(user: UserModel = Depends(get_current_user)):
     payload["models"] = models
     default_tier = resolve_tier(None)
     payload["default_tier"] = default_tier if default_tier in seen else "go"
+    if payload.get("remotion_skills"):
+        from ..pipeline.edit_library import catalog
+        payload["motion_library"] = catalog()
     payload["brief_max_chars"] = MAX_PROMPT_CHARS
     return payload
 
@@ -421,6 +424,9 @@ def _validated_source(path: str) -> Path:
         resolved = candidate.resolve()
     except OSError as error:
         raise HTTPException(status_code=400, detail=f"invalid source path: {error}") from None
+    from ..services.edit_revision_source import ROOT as revision_root
+    if resolved.is_relative_to(revision_root.resolve()):
+        raise HTTPException(403, "Use the owned clip to revise its recording.")
     if not resolved.is_file():
         raise HTTPException(status_code=400, detail="source_path is not a file")
     if not any(resolved.is_relative_to(root) for root in _allowed_roots()):
@@ -983,6 +989,17 @@ async def _lookup_generated_clip(clip_id: str, user: UserModel) -> dict[str, Any
             ((document.get("meta") or {}).get("style_overrides") or {}).get("broll_cutaways")
         )
 
+    overrides = (document.get("meta") or {}).get("style_overrides") or {}
+    if overrides.get("creative"):
+        # Never replace the retained take with an in-memory or client-supplied
+        # path. The worker only retains opted-in takes for their original owner.
+        if not owner_id or str(owner_id) != str(user.id):
+            raise HTTPException(403, "Not authorized for this edit")
+        from ..services.edit_revision_source import lookup
+        clean_source = None
+        if (getattr(db_task, "job_kind", None) == "edit"
+                and overrides["creative"].get("revisions") is True and overrides.get("library_cues")):
+            clean_source = lookup(clip_id)
     if clean_source is None:
         meta = dict(document.get("meta") or {})
         meta.setdefault("baked_layers", ["layout", "captions", "hero", "fx"])
@@ -1041,6 +1058,17 @@ async def _resolve_clip_render_inputs(
 
     run = _find_latest_run_for_clip(clip_id, user_id=str(user.id))
     generated = None if run is not None else await _lookup_generated_clip(clip_id, user)
+
+    if generated and ((generated["document"].get("meta") or {}).get("style_overrides") or {}).get("creative"):
+        if not generated["clean_source"]:
+            raise HTTPException(409, "The clean recording has expired. The finished MP4 is still available.")
+        from ..pipeline.creative_profile import revise_motion
+        try:
+            document = revise_motion(generated["document"], document)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise HTTPException(422, "Invalid motion revision. Reload the original edit.") from exc
+        return (document, str(generated["clean_source"]), None, 0., float(document["duration"]),
+                generated["task_id"], True, generated["broll_assets"])
 
     raw_source = request.source_path
     if not raw_source and isinstance(document.get("source"), dict):
@@ -1415,7 +1443,7 @@ async def render_clip_edit(
         await _resolve_clip_render_inputs(clip_id, request, user=user)
     )
     safe_clip_id = re.sub(r"[^A-Za-z0-9._-]+", "_", clip_id)[:24] or "clip"
-    suffix = re.sub(r"[^A-Za-z0-9._-]+", "_", request.idempotency_key or uuid.uuid4().hex[:12])[:24]
+    suffix = uuid.uuid4().hex[:24]
     output = Path(OUTPUTS_DIR) / f"edit_{safe_clip_id}_{suffix}.mp4"
 
     def factory() -> Path:

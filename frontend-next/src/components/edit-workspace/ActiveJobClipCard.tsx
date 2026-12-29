@@ -1,5 +1,6 @@
 "use client";
 
+import { CueEditor } from "./CreativeControls";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Download, Film, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import RemotionEditPreview, { type CompositionHandle } from "@/components/studio/RemotionEditPreview";
@@ -46,6 +47,7 @@ function attachedThumbnailUrl(clip: Clip): string | undefined {
 }
 
 interface ActiveJobClipCardProps {
+  library?: import("@/lib/creative-profile").Reference[];
   clip: Clip;
   jobStatus: TaskStatus;
   brollUrls?: Record<string, string>;
@@ -53,11 +55,13 @@ interface ActiveJobClipCardProps {
 }
 
 export default function ActiveJobClipCard({
+  library,
   clip,
   jobStatus,
   brollUrls,
   onOpenInStudio,
 }: ActiveJobClipCardProps) {
+  const originalRef = useRef<HTMLVideoElement>(null);
   const previewRef = useRef<CompositionHandle>(null);
   const directClipUrl = useDirectMediaUrl(clip.clip_id);
 
@@ -122,14 +126,19 @@ export default function ActiveJobClipCard({
         if (!active) return;
         if (result.ok && result.doc) {
           const parsed = readEditDocument(result.doc, clip.clip_id);
-          const clean = await resolveEditCleanSource(clip.clip_id, result, parsed.doc);
+          const settings = parsed.doc.meta?.style_overrides;
+          const clean = settings?.creative
+            ? null
+            : await resolveEditCleanSource(clip.clip_id, result, parsed.doc);
           if (!active) return;
           setEditState({
             loadedKey: fetchKey,
             doc: parsed.doc,
             cleanSourceUrl: clean,
             sfxUrls: result.sfxUrls,
-            serverReady: result.sourceAvailable !== false,
+            serverReady: settings?.creative
+              ? settings.creative.revisions === true && !!settings.library_cues?.length && result.sourceAvailable === true
+              : result.sourceAvailable !== false,
             error: null,
           });
         } else {
@@ -175,6 +184,8 @@ export default function ActiveJobClipCard({
     [clip, editDoc, fallbackClipUrl],
   );
 
+  const settings = activeDoc.meta?.style_overrides;
+  const cues = settings?.library_cues;
   const previewResolution = useMemo(
     () =>
       resolvePreviewLayersForSource(activeDoc, {
@@ -233,7 +244,7 @@ export default function ActiveJobClipCard({
             <span>{formatEditTime(activeDoc.duration)}</span>
             {editServerReady && (
               <span className="rounded border border-emerald-400/25 bg-emerald-400/10 px-1.5 py-0.5 text-[9.5px] text-emerald-300">
-                {cleanSourceUrl ? "Remotion live" : "Edit synced"}
+                {settings?.creative ? "Original export" : cleanSourceUrl ? "Remotion live" : "Edit synced"}
               </span>
             )}
             {cutaways.length > 0 && (
@@ -246,7 +257,10 @@ export default function ActiveJobClipCard({
         {editLoading && <Loader2 size={13} className="animate-spin text-[#6c7672] shrink-0" />}
       </div>
 
-      {previewSourceUrl ? (
+      {settings?.creative && fallbackClipUrl ? (
+        <video ref={originalRef} src={fallbackClipUrl} poster={posterUrl} controls playsInline preload="metadata"
+          className="mx-auto w-full max-w-[260px] rounded-xl" />
+      ) : previewSourceUrl ? (
         <div className="relative">
           <RemotionEditPreview
             ref={previewRef}
@@ -283,6 +297,37 @@ export default function ActiveJobClipCard({
         </div>
       )}
 
+      {cues?.length && library?.length && editServerReady ? (
+        <CueEditor
+          cues={cues}
+          library={library}
+          duration={activeDoc.duration}
+          disabled={editLoading || exporting || renderInFlight}
+          seek={(time) => {
+            if (originalRef.current) originalRef.current.currentTime = time;
+          }}
+          apply={(next) => {
+            setEditState((prev) => ({
+              ...prev,
+              doc: {
+                ...activeDoc,
+                meta: {
+                  ...activeDoc.meta,
+                  style_overrides: { ...settings, library_cues: next },
+                },
+              },
+            }));
+            setRenderJobId(null);
+            setRenderStatus(null);
+            setRenderError(null);
+          }}
+        />
+      ) : null}
+      {cues?.length && settings?.creative?.revisions && !editServerReady ? (
+        <p className="text-xs text-amber-200">
+          The original is available. The clean source for revisions is unavailable or expired.
+        </p>
+      ) : null}
       {editError && (
         <p className="m-0 text-[11px] text-amber-300/90">{editError}</p>
       )}

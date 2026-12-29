@@ -112,6 +112,9 @@ async def _stage(claim, clips):
     with pipeline_metrics.timed("storage"):
         rows = await asyncio.to_thread(worker_media.stage_clips, claim.task_id, claim.token, clips)
     for row, clip in zip(rows, clips, strict=True):
+        if claim.kind == "edit" and clip.get("remotion_rendered") is True:
+            from .services.edit_revision_source import retain
+            await asyncio.to_thread(retain, clip, row)
         row["remotion_rendered"] = clip.get("remotion_rendered") is True
         row["hyperframes_rendered"] = clip.get("hyperframes_rendered") is True
     return rows
@@ -301,8 +304,13 @@ async def serve():
     for signum in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(signum, stopping.set)
     log.info("Ready for %s jobs", pool)
+    next_cleanup = 0.0
     while not stopping.is_set():
         try:
+            if pool == "premium" and monotonic() >= next_cleanup:
+                from .services.edit_revision_source import expire
+                await asyncio.to_thread(expire)
+                next_cleanup = monotonic() + 300
             claim = await dispatch.claim_next(pool)
             HEALTH.touch()
             if claim:

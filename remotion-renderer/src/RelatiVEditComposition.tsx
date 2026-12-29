@@ -56,7 +56,37 @@ import { borderCss } from "./templates/nightfall/theme";
 import { modeEnvelopeAt, videoStageGeometry } from "./templates/video-mode";
 import type { EditMotionCue, RelatiVEditProps } from "./types";
 
+import { MotionAccent } from "./library";
+import { CreativeFinish } from "./CreativeFinish";
+
 export const RelatiVEditComposition: React.FC<RelatiVEditProps> = (props) => {
+  const overrides = props.doc.meta?.style_overrides;
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  if (!overrides?.creative || !Array.isArray(overrides.library_cues)) return <BaseEdit {...props} />;
+
+  const { creative, library_cues: cues, th1, th2, th3, faceless } = overrides;
+  const speech = (th1 ?? th2 ?? th3 ?? faceless)?.words;
+  const cue = cues.find(c => frame >= Math.round(c.start * fps) && frame < Math.round(c.end * fps));
+  const split = th2?.runs?.some(run =>
+    run.layout === "podcast_split" && frame / fps >= run.t0 && frame / fps < run.t1
+  );
+  const offset = th1 ? -70 : split ? -230 : 0;
+  return <AbsoluteFill data-riv-finish="true">
+    <BaseEdit {...props} />
+    {cue && <div style={{
+      position: "absolute", inset: 0, width: 1080, height: 1920, transformOrigin: "top left",
+      transform: `scale(${width / 1080},${height / 1920}) translateY(${offset}px)`,
+    }}>
+      <MotionAccent id={cue.id} text={cue.text} color={cue.color} fps={fps}
+        frame={frame - Math.round(cue.start * fps)}
+        duration={Math.max(1, Math.round(cue.end * fps) - Math.round(cue.start * fps))} />
+    </div>}
+    <CreativeFinish creative={creative} cues={cues} speech={speech} muted={!!props.muted} />
+  </AbsoluteFill>;
+};
+
+const BaseEdit: React.FC<RelatiVEditProps> = (props) => {
   const overrides = props.doc.meta?.style_overrides;
   const plan = overrides?.th1;
   if (plan?.style === "TH1" && plan.runs?.length) {

@@ -139,7 +139,7 @@ export const FacelessComposition: React.FC<RelatiVEditProps & { plan: FacelessPl
           backgroundColor: palette.accent, transform: `scaleX(${clamp(p * 4, 0, 1)})` }} />
 
         {/* Hero Visual Anchor / Highlighter / Route / Stamp */}
-        <div
+        <div data-riv-title=""
           style={{
             fontSize: 84,
             fontWeight: 900,

@@ -72,6 +72,8 @@ import {
   type ConnectedAccount,
   type ScheduledPost,
 } from "@/lib/socials";
+import { CreativeControls } from "./CreativeControls";
+import { defaults, savedProfile } from "@/lib/creative-profile";
 import ActiveJobClipCard from "./ActiveJobClipCard";
 import Studio from "@/app/edit/studio/Studio";
 import RivStudio from "@/app/edit/RivStudio";
@@ -164,6 +166,8 @@ export default function EditWorkspace({ interactive = false, playground = false,
   const { user, loading: authLoading } = useAuth();
 
   const [skill, setSkill] = useState<NonNullable<EditSubmissionBrief["skill"]> | "">("");
+  const [revisions, setRevisions] = useState(false);
+  const [creative, setCreative] = useState(defaults);
   const [mode, setMode] = useState("editorial_collage");
   const [language, setLanguage] = useState("en");
   const [access, setAccess] = useState<EditAccess | null>(null);
@@ -231,6 +235,8 @@ export default function EditWorkspace({ interactive = false, playground = false,
     fetchEditAccess()
       .then((payload) => {
         if (!active) return;
+        setCreative(savedProfile(user.id, payload.motion_library ?? []));
+        setRevisions(false);
         setAccess(payload);
         setTier(payload.default_tier || "go");
         setAccessError(null);
@@ -668,6 +674,9 @@ export default function EditWorkspace({ interactive = false, playground = false,
       const brollBrief = buildBrollBriefItems(resolvedBroll);
       const briefPayload: EditSubmissionBrief = {
         ...(selected ? { skill: selected } : {}),
+        ...(selected && access?.motion_library?.length
+          ? { creative: { ...creative, revisions: revisions && creative.motion !== "off" } }
+          : {}),
         ...(selected === "faceless" ? { faceless_mode: mode, language } : {}),
         prompt: effectivePrompt,
         tier,
@@ -727,7 +736,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
           step: "Queued for RelatiV Edit…",
           clips: [],
         });
-        setStatusMessage("Edit job queued — live Remotion preview will appear below when ready.");
+        setStatusMessage("Edit queued. The finished video will appear below.");
         return;
       }
 
@@ -1433,6 +1442,16 @@ export default function EditWorkspace({ interactive = false, playground = false,
                     </>}
                   </div>
                 )}
+                {!interactive && user?.id && skill && access?.motion_library?.length ? (
+                  <>
+                    <CreativeControls key={user.id} profile={creative} change={setCreative}
+                      library={access.motion_library} owner={user.id} />
+                    {creative.motion !== "off" && <label className="flex items-center justify-center gap-2 text-xs mb-3">
+                      <input type="checkbox" disabled={submitting} checked={revisions} onChange={(e) => setRevisions(e.target.checked)} />
+                      Allow timestamp revisions · Keep a clean copy for up to 6 hours
+                    </label>}
+                  </>
+                ) : null}
                 <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined} onFaceless={interactive ? () => setStudioOpen("faceless") : undefined}
                   access={access}
                   projects={projects}
@@ -1512,6 +1531,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                       <div className="grid grid-cols-1 gap-3 pt-1">
                         {activeJob.clips.map((clip) => (
                           <ActiveJobClipCard
+                            library={access?.motion_library}
                             key={clip.clip_id}
                             clip={clip}
                             jobStatus={activeJob.status}

@@ -44,6 +44,7 @@ export interface EditModelInfo {
 
 export interface EditAccess {
   remotion_skills?: boolean;
+  motion_library?: import("./creative-profile").Reference[];
   allowed: boolean;
   gate_enabled: boolean;
   default_tier: EditTier;

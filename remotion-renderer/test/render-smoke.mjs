@@ -97,16 +97,36 @@ test("renders all four skill plans with source audio at reduced portrait resolut
     writeFileSync(props, JSON.stringify({
       sourceSrc: source, brollUrls: { cutaway: broll },
       doc: { clip_id: key, fps: 10, duration: 1, size: [270, 480], layout_segments: [],
-        meta: { style_overrides: { [key]: { ...plan, words, style: key.toUpperCase() } } } },
+        meta: { style_overrides: { [key]: { ...plan, words, style: key.toUpperCase() },
+          creative:{font:"editorial",texture:"paper",sound:"soft",color:"#ef7042"},
+          library_cues:[{id:"trend-trace",text:"Look",start:0,end:1,color:"#ef7042",sound:"rise"}] } } },
     }));
     execFileSync(process.execPath, ["scripts/render.mjs", "--props", props, "--out", output],
       { timeout: 120000 });
     const pcm = ffmpeg("-i", output, "-ac", "1", "-ar", "8000", "-f", "s16le", "-");
     assert.ok(pcm.length >= 15000 && pcm.some((v) => v !== 0), key + " source audio");
+    // The fixture voice is a pure 350 Hz tone. Isolate the high-frequency
+    // sweep to verify the library effect reaches the output and ends on time.
+    const highs = ffmpeg("-i", output, "-af", "highpass=f=1700,highpass=f=1700", "-ac", "1",
+      "-ar", "8000", "-f", "s16le", "-");
+    const energy = (start) => {
+      let total = 0;
+      for (let i = start; i < start + 1600; i++) total += highs.readInt16LE(i * 2) ** 2;
+      return total;
+    };
+    assert.ok(energy(2000) > 2 * energy(5200), key + " library effect missing");
     const frames = ffmpeg("-i", output, "-vf", "scale=54:96", "-f", "rawvideo", "-pix_fmt", "rgb24", "-");
     const stride = 54 * 96 * 3;
     assert.equal(frames.length, stride * 10, key + " frame count");
     const pixel = (i, x, y) => [...frames.subarray(i * stride + 3 * (y * 54 + x), i * stride + 3 * (y * 54 + x + 1))];
+    // Check the actual graphic in the MP4, independently of the base layout.
+    const rgb = ffmpeg("-ss", "0.6", "-i", output, "-frames:v", "1",
+      "-vf", "crop=180:38:45:" + (key === "th1" ? 270 : 288), "-pix_fmt", "rgb24", "-f", "rawvideo", "-");
+    let accentPixels = 0;
+    for (let i = 0; i < rgb.length; i += 3) {
+      if (rgb[i] > 155 && rgb[i+1] > 65 && rgb[i+1] < 165 && rgb[i+2] < 110) accentPixels++;
+    }
+    assert.ok(accentPixels > 12, key + " warm accent missing: " + accentPixels);
     const [r, g, b] = pixel(6, 7, 12);
     if (key === "th1") assert.ok(g > 180, "light board");
     if (key === "th2") assert.ok(r > b + 100, "staged red cutaway");

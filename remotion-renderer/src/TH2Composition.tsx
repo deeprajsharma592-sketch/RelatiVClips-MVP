@@ -41,6 +41,7 @@ export interface TH2Plan {
   palette?: Record<string, string>;
   typography?: Record<string, unknown>;
   runs: TH2Run[];
+  words?: Array<{ text: string; start: number; end: number }>;
 }
 
 const fonts = resolveMotionDesign(undefined);
@@ -287,7 +288,7 @@ export const TH2Composition: React.FC<RelatiVEditProps & { plan: TH2Plan }> = ({
             {run.support_words}
           </div>
         )}
-        <div
+        <div data-riv-title=""
           style={{
             fontFamily: "Playfair Display, Georgia, serif",
             fontStyle: layout === "aroll" ? "italic" : "normal",

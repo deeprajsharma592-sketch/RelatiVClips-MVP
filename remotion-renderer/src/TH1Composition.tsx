@@ -65,7 +65,7 @@ function Headline({title, age, layout, opacity = 1}: {title: string; age: number
         fontWeight: split ? 800 : 700, opacity: intro,
         transform: `translateY(${(1-intro)*22}px)`,
       }} />}
-      <div style={{width: "max-content", margin: "0 auto", opacity: reveal, transform: `translateY(${(1-reveal)*34}px)`}}>
+      <div data-riv-title="" style={{width: "max-content", margin: "0 auto", opacity: reveal, transform: `translateY(${(1-reveal)*34}px)`}}>
         <Line text={payoff} size={split ? 80 : 95} style={{color: split ? "#FFD766" : undefined}} />
         {!split && <div style={{height: 8, background: "#E32032", borderRadius: 5, marginTop: 10,
           transformOrigin: "left", transform: `scaleX(${easeOut((age - 0.24) / 0.4)})`}} />}

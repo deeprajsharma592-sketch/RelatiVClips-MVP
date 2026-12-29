@@ -1,0 +1,89 @@
+.panel {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 680px;
+  margin: 12px auto;
+  padding: 14px;
+  background: #faf8f3;
+  color: #141519;
+  text-align: left;
+  border: 1px solid #dad6cf;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.panel legend {
+  background: #faf8f3;
+  padding: 3px 8px;
+  border-radius: 5px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.panel label {
+  display: grid;
+  gap: 4px;
+  text-transform: capitalize;
+}
+.panel :is(select, input, button) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid #dcd8cd;
+  background: white;
+  color: #141519;
+  border-radius: 5px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.panel input[type="search"] {
+  flex: 1 1 180px;
+}
+.panel button,
+.panel select {
+  cursor: pointer;
+  text-transform: capitalize;
+}
+.panel button[aria-pressed="true"] {
+  border-color: #2546d8;
+  background: #e8edff;
+  color: #1639be;
+}
+.panel :focus-visible {
+  outline: 2px solid #2546d8;
+  outline-offset: 2px;
+}
+.panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(115px, 100%), 1fr));
+  gap: 6px;
+  max-height: 254px;
+  overflow: auto;
+  padding: 4px;
+}
+.grid button {
+  height: auto;
+  font-size: 12px;
+  padding: 4px;
+}
+.thumb {
+  display: block;
+  aspect-ratio: 16/9;
+  background: url("/edit-motion.webp") 0 0/1000% 1000%;
+  border-radius: 3px;
+  margin-bottom: 5px;
+}

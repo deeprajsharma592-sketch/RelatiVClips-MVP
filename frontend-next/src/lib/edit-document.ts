@@ -55,6 +55,8 @@ export interface BrollCutaway {
 }
 
 export interface EditStyleOverrides {
+  library_cues?: import("./creative-profile").Cue[];
+  creative?: import("./creative-profile").Profile & { revisions?: boolean };
   style?: PrimaryStyleId;
   zoom_every_sec?: number[];
   punch_scale?: number;

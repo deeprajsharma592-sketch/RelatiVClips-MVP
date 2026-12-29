@@ -539,3 +539,11 @@ The durable Edit worker compiles TH1, TH2, TH3 or Faceless after transcript reti
 Preserve the compiled plan through final export and fail on Remotion errors.
 Deploy the worker image before the API advertises support. Browser Riv GO stays local.
 See docs/EDIT_API.md for verification and limitations.
+
+### Private Remotion creative controls
+
+Recorded Edit skills use `shared/edit-library.json` for motion references.
+Keep its ID order, frontend preview sheet and index synchronized. Retain clean
+frames for timestamp revisions only on explicit opt-in, on the shared temp
+volume, with owner checks and six-hour expiry. See `docs/EDIT_API.md` for
+regeneration, storage limits, testing and rollout.

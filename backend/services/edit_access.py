@@ -180,6 +180,9 @@ def sanitize_brief(value: Mapping[str, Any] | None) -> dict[str, Any]:
     skill = selected_skill(value)
     if skill:
         clean["skill"] = skill
+        if value.get("creative"):
+            from ..pipeline.creative_profile import clean_profile
+            clean["creative"] = clean_profile(value["creative"])
         if skill == "faceless":
             from ..pipeline.faceless import resolve_mode
             clean["faceless_mode"] = resolve_mode({"faceless_mode": str(value.get("faceless_mode") or "")})
