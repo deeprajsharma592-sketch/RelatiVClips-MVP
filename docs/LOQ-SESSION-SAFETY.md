@@ -1,9 +1,15 @@
 # LOQ session safety
 
 The LOQ user service runs `scripts/yt_cookie_keeper.py --loop` under Xvfb
-with Playwright in the keeper environment. The metadata probe uses the
-same `scripts/free_worker_ytdlp.sh` wrapper, Node 22 path and pinned runtime
-as the free worker. Keep `scripts/yt_session_validation.py` beside the keeper.
+with Playwright in the keeper environment. The audio probe runs
+`scripts/yt_media_probe.py` with the listener venv, yt-agent options, Node 22
+and FFmpeg. Keep it and `scripts/yt_session_validation.py` beside the keeper.
+Use a short authorized CANARY_URL. The probe requests a test sample, requires
+100 ms of decoded audio, discards the sample and never starts a clipping job.
+Production uses `--browser-profile` with the dedicated operator profile.
+After manual sign-in, close the interactive browser and signal readiness
+with `touch ~/.relativ-youtube-login-ready` as the service user. The file
+import workflow below applies only to deployments without browser profile mode.
 The older YTDLP_BIN and PROFILE_DIR overrides no longer control this service.
 
 ## Operator workflow
@@ -17,7 +23,7 @@ The older YTDLP_BIN and PROFILE_DIR overrides no longer control this service.
 3. Check `systemctl --user is-active relativ-yt-keeper.service` and the
    sanitized state in STATUS_PATH (default `~/.relativ-yt-status.json`).
    A running service may be waiting for input. Only `verified` means the
-   last browser check and metadata probe succeeded. It does not guarantee
+   last browser check and audio probe succeeded. It does not guarantee
    that a video can be downloaded.
 4. A rejected live session stops automatic reuse. A rejected replacement
    preserves the prior verified file. Browser and probe errors trigger retries.
@@ -25,14 +31,14 @@ The older YTDLP_BIN and PROFILE_DIR overrides no longer control this service.
 
 The keeper only imports YouTube-scoped cookies. Structural validation is
 a preflight check. An explicit signed-in browser state and a successful
-metadata simulation are both required. Publication uses a same-filesystem
+audio decode are both required. Publication uses a same-filesystem
 atomic replacement with owner read-only permissions. The owner can still
 replace files in the directory. This is protection against accidental writes,
 not a security boundary against the host administrator.
 
 ## Media runtime on LOQ
 
-The keeper checks metadata with its own runtime. Both residential listeners
+The audio probe and both residential listeners
 import yt-agent from the repository's `venv`. In that environment, pair
 `yt-dlp==2026.12.12` with `yt-dlp-ejs==0.9.0` as pinned in
 `backend/requirements.txt`. Keep Node 22 on the listener PATH in
@@ -55,8 +61,8 @@ and AAC with ffprobe. A cache hit alone does not exercise challenge solving.
 
 ## Recovery and monitoring
 
-The default metadata check runs every 900 seconds. Export runs every 21600
-seconds. Check for existing CANARY_INTERVAL or EXPORT_INTERVAL overrides on
+Each successful check publishes the exact candidate tested. The shorter of
+CANARY_INTERVAL and EXPORT_INTERVAL sets the cadence (default 900 seconds). Check for existing CANARY_INTERVAL or EXPORT_INTERVAL overrides on
 the user service. Three attempts include the initial check, then retries
 after 30 and 60 seconds. After exhaustion, only a verified session may retry
 after a 900-second cooldown. The loop accepts a new import during waits.
@@ -70,13 +76,13 @@ a new authorized import. A restart alone cannot restore missing credentials.
 
 ## Staged rollout
 
-1. Run the offline tests below. On LOQ install the keeper, validator and
-   health script together. Keep the existing wrapper and runtime. Restart
+1. Run the offline tests below. On LOQ install the keeper, validator, media probe and
+   health script together. Keep the listener runtime. Restart
    the keeper with `systemctl --user restart relativ-yt-keeper.service`.
 2. Follow the import steps above when required. Check
    `python3 scripts/yt_keeper_health.py` after verification and again after
    a full check interval. Exit zero requires a verified status no older
-   than 20 minutes. Match --max-age-seconds to any custom check interval.
+   than 20 minutes with audio_verified set to true. Match --max-age-seconds to any custom check interval.
 3. From the LOQ repository root, install the optional user timer below.
    The unit assumes the default LOQ checkout and status path. Override
    WorkingDirectory and STATUS_PATH if the keeper uses custom paths.
@@ -102,7 +108,7 @@ Never replay an explicit sign-in failure or create another paid job without
 the customer's consent. Verify reservation and refund ledger entries before
 confirming reimbursement. Collect task ID and time only, never login data.
 
-A verified metadata check cannot prove media availability. Compare actual
+Successful canary audio does not guarantee access to other videos. Compare actual
 yt-agent completions and failures across distinct videos. A single 403 or
 an unhealthy keeper alone must not disable submissions. A media CDN 403 is
 retried once at the job level after 30 seconds because it is usually a stale
@@ -113,7 +119,7 @@ the pause occurs before credit reservation. Keep upload independent.
 
 For rollback disable the timer with
 `systemctl --user disable --now relativ-yt-health.timer`, restore the prior
-keeper and validator together, and restart the keeper. Never roll back the
+keeper, health check and validator together, and restart the keeper. Never roll back the
 live session file from Git.
 
 To stop refreshes use `systemctl --user stop relativ-yt-keeper.service`.

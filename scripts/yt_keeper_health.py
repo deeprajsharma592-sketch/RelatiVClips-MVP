@@ -4,7 +4,7 @@
 ``scripts/yt_cookie_keeper.py`` atomically republishes a small JSON document
 after every verification attempt::
 
-    {"ok": bool, "message": str, "updated_at": float}   # updated_at = epoch seconds
+    {"audio_verified": bool, "ok": bool, "message": str, "updated_at": float}   # updated_at = epoch seconds
 
 ``message`` is one of the keeper's own status tokens (``verified``,
 ``checking``, ``awaiting_manual_import``, ``incomplete_session``,
@@ -191,7 +191,7 @@ def check_status_file(
     tests and otherwise comes from :func:`time.time`. The check is fail-closed:
     anything unrecognized is classified as ``malformed`` or ``unhealthy`` and
     never as healthy. Only ``ok is True`` with ``message == "verified"`` and a
-    fresh timestamp counts as healthy.
+    confirmed audio and a fresh timestamp count as healthy.
     """
 
     if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, int):
@@ -225,7 +225,7 @@ def check_status_file(
     if message not in KNOWN_STATUSES:
         # An unrecognized token is a contract violation: never echo it.
         return StatusReport(REASON_UNKNOWN_STATUS, EXIT_UNHEALTHY, age_seconds)
-    if payload.get("ok") is not True or message != VERIFIED:
+    if payload.get("ok") is not True or message != VERIFIED or payload.get("audio_verified") is not True:
         return StatusReport(REASON_UNHEALTHY, EXIT_UNHEALTHY, age_seconds)
     if age > max_age_seconds:
         return StatusReport(REASON_STALE, EXIT_STALE, age_seconds)

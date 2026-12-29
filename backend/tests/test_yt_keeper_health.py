@@ -75,7 +75,7 @@ def status(
 ) -> dict[str, Any]:
     """A status document shaped exactly like the keeper's ``report()`` output."""
 
-    return {"ok": ok, "message": message, "updated_at": updated_at}
+    return {"audio_verified": ok, "ok": ok, "message": message, "updated_at": updated_at}
 
 
 def check(path: Path, *, max_age_seconds: int = DEFAULT_MAX_AGE_SECONDS) -> StatusReport:
@@ -108,7 +108,7 @@ def test_healthy_report_allows_small_age(tmp_path: Path) -> None:
 def test_integer_epoch_is_accepted(tmp_path: Path) -> None:
     path = write_status(
         tmp_path / "status.json",
-        {"ok": True, "message": VERIFIED, "updated_at": int(NOW) - 5},
+        {"audio_verified": True, "ok": True, "message": VERIFIED, "updated_at": int(NOW) - 5},
     )
 
     assert check(path).exit_code == EXIT_HEALTHY
@@ -592,3 +592,9 @@ def test_negative_age_is_reported_for_future(tmp_path: Path) -> None:
     assert report.exit_code == EXIT_FUTURE
     assert report.age_seconds == -7200
     assert math.isfinite(report.age_seconds)
+
+
+def test_metadata_only_status_cannot_pass(tmp_path):
+    legacy = status()
+    del legacy["audio_verified"]
+    assert check(write_status(tmp_path / "old", legacy)).exit_code == EXIT_UNHEALTHY

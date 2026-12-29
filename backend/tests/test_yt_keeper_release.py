@@ -41,7 +41,8 @@ def test_canary_writes_disposable_copy_only(tmp_path, session, monkeypatch):
     live = tmp_path / "live"
     observed = []
     def run(args, **kw):
-        path = Path(args[args.index("--cookies") + 1])
+        assert args[1:3] == ["-m", "scripts.yt_media_probe"]
+        path = Path(args[3])
         observed.append(path)
         path.write_text("rewritten")
         return SimpleNamespace(returncode=0, stdout=b"fixture", stderr=b"")
@@ -84,3 +85,24 @@ def test_previews_isolated_and_cleaned_on_failure(tmp_path, monkeypatch):
     live.unlink()
     with config.preview_cookie_args() as missing:
         assert missing == []
+
+
+@pytest.mark.parametrize("code, expected", [(10, "manual_sign_in_required"),
+                                            (11, "runtime_unavailable"), (12, "probe_failed")])
+def test_media_failure_preserves_session(tmp_path, session, monkeypatch, code, expected):
+    live = tmp_path / "live"
+    live.write_bytes(b"previous")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=code))
+    probe = lambda path: keeper.canary(path, "test", "https://www.youtube.com/", 1)
+    assert keeper.publish(*session, live, probe) == expected
+    assert live.read_bytes() == b"previous"
+
+
+def test_audio_required_even_when_downloader_succeeds(tmp_path):
+    from scripts.yt_media_probe import decodes_audio
+    sample = tmp_path / "sample"
+    sample.write_bytes(b"<html>metadata only</html>")
+    assert not decodes_audio(sample)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc",
+                    "-t", "0.25", "-f", "wav", str(sample)], check=True)
+    assert decodes_audio(sample)

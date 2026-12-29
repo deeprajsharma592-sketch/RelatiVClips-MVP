@@ -4,7 +4,7 @@
 Trust rules, in order of importance:
 
 * A session is only ever published after the browser confirms sign-in *and* a
-  metadata canary succeeds. The live file is never written from unverified
+  decodable audio canary succeeds. The live file is never written from unverified
   state, so a transient failure always leaves the last verified jar intact.
 * The keeper only retries the live jar when it was previously verified by this
   keeper (durable marker in the status file plus an unchanged file). An explicit
@@ -39,7 +39,7 @@ else:
 DEFAULT_EXPORT_INTERVAL = 21600
 DEFAULT_CANARY_INTERVAL = 900
 DEFAULT_IMPORT_POLL = 30
-DEFAULT_CANARY_TIMEOUT = 90
+DEFAULT_CANARY_TIMEOUT = 210
 DEFAULT_RECOVERY_ATTEMPTS = 3
 DEFAULT_RECOVERY_BACKOFF = 30
 DEFAULT_RECOVERY_BACKOFF_MAX = 600
@@ -101,34 +101,48 @@ def signed_in(page):
             and page.evaluate("() => window.ytcfg?.get?.('LOGGED_IN') === true") is True)
 
 
+def wait_for_login_state(page):
+    """Wait for the YouTube account flag. Missing configuration is inconclusive."""
+    origin = urlsplit(page.url)
+    if origin.scheme != "https" or origin.hostname != "www.youtube.com":
+        print("[yt-keeper] browser requires operator verification", flush=True)
+        return "manual_sign_in_required"
+    try:
+        page.wait_for_function(
+            "() => typeof window.ytcfg?.get?.('LOGGED_IN') === 'boolean'",
+            timeout=15000,
+        )
+    except Exception:
+        print("[yt-keeper] browser login state unavailable", flush=True)
+        return "browser_error"
+    return None
+
+
 def canary(candidate, executable, url, timeout):
-    # The CLI saves its jar on exit. Only a disposable copy is writable.
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "probe.txt"
         shutil.copyfile(candidate, probe)
+        env = dict(os.environ, PATH=f"{Path.home()}/node22/bin:{os.environ.get('PATH', '')}")
+        env.pop("PYTHONPATH", None)
         try:
             result = subprocess.run(
-                [str(executable), "--ignore-config", "--cookies", str(probe), "--no-playlist",
-                 "--simulate", "--retries", "0", "--extractor-retries", "0", "--print", "%(id)s", url],
-                capture_output=True, timeout=timeout,
+                [str(executable), "-m", "scripts.yt_media_probe", str(probe), url],
+                cwd=Path(executable).parent.parent.parent, env=env,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
             )
         except subprocess.TimeoutExpired:
             return "timeout"
         except OSError:
             return "runtime_unavailable"
-        error = result.stderr.lower()
-        if b"not a bot" in error or b"sign in" in error:
-            return "manual_sign_in_required"
-        if b"no supported javascript runtime" in error:
-            return "runtime_unavailable"
-        if result.returncode or not result.stdout.strip():
-            return "probe_failed"
-        return "verified"
+        return {0: "verified", 10: "manual_sign_in_required",
+                11: "runtime_unavailable"}.get(result.returncode, "probe_failed")
 
 
-def publish(context, page, live, probe, *, refresh=True):
+def publish(context, page, live, probe):
     if not signed_in(page):
+        print("[yt-keeper] browser signed out", flush=True)
         return "manual_sign_in_required"
+    print("[yt-keeper] browser signed in", flush=True)
     fresh = [item for item in context.cookies() if valid_domain(item.get("domain"))]
     if not valid_auth(fresh):
         return "incomplete_session"
@@ -139,7 +153,9 @@ def publish(context, page, live, probe, *, refresh=True):
         if not valid_auth(parse_netscape(candidate)):
             return "incomplete_session"
         status = probe(candidate)
-        if status == "verified" and refresh:
+        if status == "manual_sign_in_required":
+            print("[yt-keeper] audio probe requires sign-in", flush=True)
+        if status == "verified":
             candidate.replace(live)
         return status
 
@@ -237,34 +253,44 @@ def verify_loop(cookies, live, probe, args, stopping, report, incoming=None):
     from playwright.sync_api import sync_playwright
     # Start clean so a previous account cannot make an invalid import appear signed in.
     published_file = None
-    next_export = next_check = 0
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(headless=False)
+            if args.browser_profile:
+                # Dedicated operator profile only. Never point this at a personal browser.
+                browser = playwright.chromium.launch_persistent_context(
+                    str(Path.home() / ".relativ-youtube-browser"), channel="chrome",
+                    headless=False, chromium_sandbox=True,
+                    # Keep the same OS credential store as the interactive Chrome launcher.
+                    ignore_default_args=["--password-store=basic", "--use-mock-keychain"],
+                )
+            else:
+                browser = playwright.chromium.launch(headless=False)
             try:
-                context = browser.new_context()
-                context.add_cookies(cookies)
+                if args.browser_profile:
+                    context = browser
+                else:
+                    context = browser.new_context()
+                    context.add_cookies(cookies)
                 page = context.new_page()
                 while not stopping.is_set():
                     if incoming is not None and incoming.is_file() and not incoming.is_symlink():
                         return IMPORT_PENDING
                     page.goto("https://www.youtube.com/", wait_until="domcontentloaded", timeout=45000)
-                    refresh = time.monotonic() >= next_export
-                    if not refresh and live_identity(live) != published_file:
+                    state_error = wait_for_login_state(page)
+                    if state_error:
+                        report(state_error)
+                        return state_error
+                    if published_file is not None and live_identity(live) != published_file:
                         report("incomplete_session")
                         return "incomplete_session"
-                    status = publish(context, page, live, probe, refresh=refresh)
-                    if refresh and status == "verified":
+                    status = publish(context, page, live, probe)
+                    if status == "verified":
                         published_file = live_identity(live)
                     report(status)
                     if status != "verified" or not args.loop:
                         return status
-                    now = time.monotonic()
-                    if refresh:
-                        next_export = now + args.export_interval
-                    next_check = now + args.canary_interval
                     outcome = interruptible_wait(
-                        stopping, max(1, min(next_check, next_export) - now), incoming)
+                        stopping, min(args.canary_interval, args.export_interval), incoming)
                     if outcome == IMPORT_PENDING:
                         return IMPORT_PENDING
                     if outcome == "stopped":
@@ -281,9 +307,64 @@ def verify_loop(cookies, live, probe, args, stopping, report, incoming=None):
     return "stopped"
 
 
+def profile_loop(previous, live, probe, args, stopping, report):
+    """A completed manual login or an unchanged verified profile authorizes startup."""
+    ready = Path.home() / ".relativ-youtube-login-ready"
+    profile = Path.home() / ".relativ-youtube-browser"
+    if profile.is_symlink() or not profile.is_dir() or profile.stat().st_uid != os.getuid():
+        raise RuntimeError("Dedicated YouTube profile missing or unsafe")
+    profile.chmod(0o700)
+    verified = previous.get("browser_profile") is True and live_is_trusted(previous, live)
+    allowed = verified
+    attempts = 0
+    while not stopping.is_set():
+        if ready.is_file() and not ready.is_symlink() and ready.stat().st_uid == os.getuid():
+            ready.unlink()
+            allowed = True
+            attempts = 0
+        if not allowed:
+            report("manual_sign_in_required")
+            if not args.loop:
+                return 1
+            interruptible_wait(stopping, args.import_poll, ready)
+            continue
+
+        def update(status):
+            nonlocal verified, attempts
+            if status == "verified":
+                verified = True
+                attempts = 0
+            elif status in AUTH_REJECTIONS:
+                verified = False
+            report(status)
+
+        update("checking")
+        result = verify_loop(None, live, probe, args, stopping, update, ready)
+        if result == "stopped":
+            return 0
+        if not args.loop:
+            return int(result != "verified")
+        if result == IMPORT_PENDING:
+            continue
+        if result in AUTH_REJECTIONS:
+            allowed = False
+            continue
+        attempts += 1
+        if attempts >= args.recovery_attempts:
+            allowed = verified
+            attempts = 0
+            delay = args.recovery_cooldown
+        else:
+            delay = backoff_delay(attempts, args.recovery_backoff, args.recovery_backoff_max)
+        if allowed:
+            interruptible_wait(stopping, delay, ready)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--loop", action="store_true")
+    parser.add_argument("--browser-profile", action="store_true")
     defaults = (("export_interval", DEFAULT_EXPORT_INTERVAL),
                 ("canary_interval", DEFAULT_CANARY_INTERVAL),
                 ("import_poll", DEFAULT_IMPORT_POLL),
@@ -305,7 +386,7 @@ def main():
     status_file = Path(os.getenv("STATUS_PATH", Path.home() / ".relativ-yt-status.json"))
     if len({p.resolve() for p in [live, incoming, status_file]}) != 3:
         parser.error("Session, import and status paths must be distinct")
-    wrapper = root / "scripts/free_worker_ytdlp.sh"
+    runtime = root / "venv/bin/python"
     url = os.getenv("CANARY_URL", "https://www.youtube.com/watch?v=jNQXAC9IVRw")
     stopping = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -320,12 +401,14 @@ def main():
         elif status in AUTH_REJECTIONS and origin == "live":
             trusted_file = None
         payload = {"ok": status == "verified", "message": status, "updated_at": time.time(),
-                   "verified_file": trusted_file}
+                   "verified_file": trusted_file, "audio_verified": status == "verified"}
+        if args.browser_profile:
+            payload["browser_profile"] = True
         atomic_write(status_file, json.dumps(payload))
         print("[yt-keeper]", status, flush=True)
 
     def probe(candidate):
-        return canary(candidate, wrapper, url, args.canary_timeout)
+        return canary(candidate, runtime, url, args.canary_timeout)
 
     with status_file.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -333,6 +416,11 @@ def main():
         trusted_file = live_identity(live) if live_is_trusted(previous, live) else None
         origin = None
         attempts = 0
+        if args.browser_profile:
+            origin = "live"
+            if previous.get("browser_profile") is not True:
+                trusted_file = None
+            return profile_loop(previous, live, probe, args, stopping, report)
         if trusted_file is None:
             report("awaiting_manual_import")
         pending = None

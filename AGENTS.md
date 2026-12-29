@@ -252,10 +252,10 @@ Notes:
   yt-agent 0.3.0 drops extra options. Apply the in-memory cookie jar and Node
   runtime in the authenticated default and window builders. Keep JS-less and
   iOS public. Pin yt-dlp and yt-dlp-ejs together in the listener venv and keep
-  Node 22 on PATH. The keeper's isolated runtime does not supply listener EJS.
+  Node 22 on PATH. Use the listener venv for the keeper audio probe.
   On LOQ, the optional `relativ-yt-keeper.service` waits for an operator-provided
-  import, verifies a YouTube-specific session and runs a disposable metadata
-  probe before publishing. A rejected session requires manual intervention.
+  import or dedicated browser login. Require decoded test audio via
+  `scripts/yt_media_probe.py` and atomically publish the tested jar each check. A rejected session requires manual intervention.
   Never pass the live jar to a CLI. See `docs/LOQ-SESSION-SAFETY.md`.
 - **LOQ failures:** Only explicit sign-in challenges map to authentication errors.
   Use numeric or callable yt-dlp retry delays in the Python adapter.
