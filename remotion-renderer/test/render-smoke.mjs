@@ -121,7 +121,7 @@ test("renders all four skill plans with source audio at reduced portrait resolut
     const pixel = (i, x, y) => [...frames.subarray(i * stride + 3 * (y * 54 + x), i * stride + 3 * (y * 54 + x + 1))];
     // Check the actual graphic in the MP4, independently of the base layout.
     const rgb = ffmpeg("-ss", "0.6", "-i", output, "-frames:v", "1",
-      "-vf", "crop=180:38:45:" + (key === "th1" ? 270 : 288), "-pix_fmt", "rgb24", "-f", "rawvideo", "-");
+      "-vf", "crop=180:38:45:" + (key === "th1" ? 270 : key === "faceless" ? 390 : 288), "-pix_fmt", "rgb24", "-f", "rawvideo", "-");
     let accentPixels = 0;
     for (let i = 0; i < rgb.length; i += 3) {
       if (rgb[i] > 155 && rgb[i+1] > 65 && rgb[i+1] < 165 && rgb[i+2] < 110) accentPixels++;
@@ -137,4 +137,24 @@ test("renders all four skill plans with source audio at reduced portrait resolut
     }
     if (key === "faceless") assert.ok(b > r && g > 30, "map background");
   }
+});
+
+test("Faceless shows a staged .image and restores 3D art on the next phrase", context => {
+  const dir = mkdtempSync(join(tmpdir(), "relativ-photo-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "take.mp4");
+  const photo = join(dir, "still.image");
+  const props = join(dir, "props.json");
+  const out = join(dir, "result.mp4");
+  ffmpeg("-f","lavfi","-i","color=blue:s=270x480:r=10:d=2","-c:v","libx264",source);
+  writeFileSync(photo, ffmpeg("-f","lavfi","-i","color=lime:s=300x300","-frames:v","1","-c:v","png","-f","image2pipe","-"));
+  const words = ["Earth","DNA"].map((text,i)=>({text,start:i,end:i+1}));
+  const runs = words.map(({text},i)=>({first:i,last:i,t0:i,t1:i+1,hero_label:text,asset:i?"missing":"still"}));
+  const faceless = {style:"FACELESS",mode:"3d_explainer",language:"en",words,runs};
+  writeFileSync(props,JSON.stringify({sourceSrc:source,muted:true,brollUrls:{still:photo},
+    doc:{clip_id:"photos",fps:10,duration:2,size:[270,480],layout_segments:[],meta:{style_overrides:{faceless}}}}));
+  execFileSync(process.execPath,["scripts/render.mjs","--props",props,"--out",out],{timeout:120000});
+  const pixel = t => ffmpeg("-ss",t,"-i",out,"-frames:v","1","-vf","crop=24:24:120:140,scale=1:1","-pix_fmt","rgb24","-f","rawvideo","-");
+  assert.ok(pixel("0.6")[1]>210);
+  assert.ok(pixel("1.6")[1]<210);
 });

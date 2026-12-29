@@ -68,6 +68,10 @@ def brief_cutaways(brief: Mapping[str, Any] | None, duration: float) -> list[dic
     """
     if not isinstance(brief, Mapping):
         return []
+    # Faceless places a matched photo in the scene itself, never in a
+    # second generic cutaway at an unrelated timestamp.
+    if brief.get("skill") == "faceless":
+        return []
     entries = brief.get("broll")
     if not isinstance(entries, list):
         return []

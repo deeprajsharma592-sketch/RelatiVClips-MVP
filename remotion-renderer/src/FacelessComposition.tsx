@@ -1,3 +1,5 @@
+import { ExplainerWorld } from "./ExplainerWorld";
+import { PhotoScene, stagedPhoto } from "./PhotoScene";
 import { EditorialCollage } from "./EditorialCollage";
 import React from "react";
 import { AbsoluteFill, Audio, useCurrentFrame, useVideoConfig } from "remotion";
@@ -14,6 +16,7 @@ export interface FacelessRun {
   camera_move: string;
   palette: string;
   hero_label: string;
+  asset?: string;
   why?: string;
 }
 
@@ -43,7 +46,7 @@ function activeRun(runs: FacelessRun[], t: number): FacelessRun {
 
 export const FacelessComposition: React.FC<
   RelatiVEditProps & { plan: FacelessPlan }
-> = ({ plan, sourceSrc, muted = false }) => {
+> = ({ plan, brollUrls, sourceSrc, muted = false }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   useMotionFonts(fonts, true);
@@ -52,6 +55,8 @@ export const FacelessComposition: React.FC<
   const run = activeRun(plan.runs, t);
   const p = clamp((t - run.t0) / Math.max(0.1, run.t1 - run.t0), 0, 1);
 
+  const photo = stagedPhoto(run.asset, brollUrls);
+  const index = plan.runs.indexOf(run);
   const palette = plan.palette || {
     bg: "#0B5CC8",
     secondary: "#062B3A",
@@ -94,7 +99,17 @@ export const FacelessComposition: React.FC<
     >
       {sourceSrc && <Audio src={sourceSrc} muted={muted} />}
 
-      {plan.mode === "editorial_collage" ? (
+      {photo ? (
+        <PhotoScene
+          src={photo}
+          index={index}
+          p={p}
+          label={run.hero_label}
+          paper={plan.mode === "editorial_collage"}
+        />
+      ) : plan.mode === "3d_explainer" ? (
+        <ExplainerWorld run={run} p={p} text={captionWords} index={index} />
+      ) : plan.mode === "editorial_collage" ? (
         <EditorialCollage
           run={run}
           p={p}
@@ -111,8 +126,7 @@ export const FacelessComposition: React.FC<
             }}
           >
             {/* Mode-specific tactical grid / desk / horizon lines */}
-            {(plan.mode === "map_explainer" ||
-              plan.mode === "3d_explainer") && (
+            {plan.mode === "map_explainer" && (
               <div
                 style={{
                   position: "absolute",

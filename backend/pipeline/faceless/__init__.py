@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from ...services.faceless_voice import LANGUAGE_SPECS, language_font_stack, normalize_language
+from .photos import match_photos
 from .scripts.check import CAMERA_MOVES, FACELESS_MODES, check, check_script_anti_slop
 
 REF = Path(__file__).parent / "references"
@@ -258,6 +259,7 @@ def direct(
         plan = _heuristic_faceless_plan(words, mode=resolved_mode, language=resolved_lang)
 
     timeline = compile_plan(source, plan, duration)
+    match_photos(timeline, (brief or {}).get("broll") or [])
     meta = dict(doc.get("meta") or {})
     overrides = dict(meta.get("style_overrides") or {})
     overrides["faceless"] = timeline

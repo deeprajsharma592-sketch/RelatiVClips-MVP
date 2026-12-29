@@ -22,6 +22,9 @@ import { useSpeechToText } from "@/hooks/useSpeechToText";
 import { BASE_CREDITS_PER_CLIP, POLISH_CREDITS_PER_CLIP } from "@/lib/creator-pricing";
 import {
   MAX_BRIEF_CHARS,
+  MAX_BROLL_CLIPS,
+  isScenePhoto,
+  photoKeywords,
   effortLabel,
   isHttpsUrl,
   isYouTubeUrl,
@@ -72,6 +75,7 @@ interface EditComposerProps {
   onChangeEffort: (effort: EditEffort) => void;
   source: SourceAttachment | null;
   onChangeSource: (source: SourceAttachment | null) => void;
+  scenePhotos?: boolean;
   broll?: BrollAttachment[];
   onChangeBroll?: (items: BrollAttachment[]) => void;
   reference: ReferenceAttachment | null;
@@ -102,6 +106,7 @@ export default function EditComposer({
   onChangeEffort,
   source,
   onChangeSource,
+  scenePhotos = false,
   broll = [],
   onChangeBroll,
   reference,
@@ -172,15 +177,20 @@ export default function EditComposer({
 
   const acceptBrollFiles = (fileList: FileList | null | undefined) => {
     if (!fileList || fileList.length === 0 || !onChangeBroll) return;
+    if (scenePhotos && broll.length + fileList.length > MAX_BROLL_CLIPS) {
+      setTrayError("Choose up to six photos per edit.");
+      return;
+    }
     const valid: BrollAttachment[] = [];
     for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith("video/") && !/\.(mp4|mov|webm|mkv|avi)$/i.test(file.name)) {
-        setTrayError("B-roll clips must be video files (MP4, MOV, WEBM, or MKV).");
+      if (scenePhotos ? !isScenePhoto(file) : !file.type.startsWith("video/") && !/\.(mp4|mov|webm|mkv|avi)$/i.test(file.name)) {
+        setTrayError(scenePhotos ? "Choose JPG, PNG or WebP photos." : "B-roll clips must be video files (MP4, MOV, WEBM, or MKV).");
+        if (scenePhotos) return;
         continue;
       }
       valid.push({
         id: `broll_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        label: file.name,
+        label: scenePhotos ? photoKeywords(file.name) : file.name,
         file,
         mode: "fullscreen",
       });
@@ -198,6 +208,7 @@ export default function EditComposer({
 
   const removeBrollItem = (id: string) => {
     if (!onChangeBroll) return;
+    setTrayError(null);
     onChangeBroll(broll.filter((item) => item.id !== id));
     if (editingBrollTimingId === id) setEditingBrollTimingId(null);
   };
@@ -230,6 +241,10 @@ export default function EditComposer({
     event.preventDefault();
     setDragging(false);
     const file = event.dataTransfer.files?.[0];
+    if (scenePhotos && isScenePhoto(file)) {
+      acceptBrollFiles(event.dataTransfer.files);
+      return;
+    }
     if (file) {
       acceptSourceFile(file);
       return;
@@ -283,6 +298,11 @@ export default function EditComposer({
             </div>
           )}
         </div>
+        {scenePhotos && (
+          <p className="text-xs text-[#a5aeaa]">
+            Add up to six photos you own. Enter words spoken in the scene or use the clock to pin a photo by time. Unmatched photos are skipped.
+          </p>
+        )}
         {loq?.controls}
       </div>
 
@@ -308,7 +328,7 @@ export default function EditComposer({
         <input
           ref={brollFileRef}
           type="file"
-          accept="video/*"
+          accept={scenePhotos ? ".jpg,.jpeg,.png,.webp" : "video/*"}
           multiple
           className="sr-only"
           onChange={(event) => {
@@ -353,6 +373,7 @@ export default function EditComposer({
               </span>
             )}
             {broll.map((item) => {
+              const photo = isScenePhoto(item.file);
               const timingOpen = editingBrollTimingId === item.id;
               const hasTiming =
                 typeof item.t0 === "number" &&
@@ -368,8 +389,19 @@ export default function EditComposer({
                 >
                   <Layers size={12} className="text-[#38bdf8] shrink-0" aria-hidden="true" />
                   <span className="text-[10.5px] font-mono uppercase tracking-[0.06em] text-[#38bdf8]">
-                    B-roll
+                    {photo ? "Photo" : "B-roll"}
                   </span>
+                  {photo ? (
+                    <input
+                      aria-label={`Spoken keywords for ${item.file?.name}`}
+                      placeholder="Spoken keywords"
+                      title={item.file?.name}
+                      value={item.label}
+                      maxLength={60}
+                      className="w-36 rounded border border-white/20 bg-black/30 px-2 py-1"
+                      onChange={event => updateBrollItem(item.id, {label: event.target.value})}
+                    />
+                  ) : <>
                   <span className="truncate max-w-[180px]">{item.label}</span>
                   <button
                     type="button"
@@ -384,16 +416,17 @@ export default function EditComposer({
                   >
                     {item.mode === "pip" ? "PiP" : "Full"}
                   </button>
+                  </>}
                   <button
                     type="button"
                     aria-label={`Set cutaway timing for ${item.label}`}
                     aria-expanded={timingOpen}
                     onClick={() => setEditingBrollTimingId((cur) => (cur === item.id ? null : item.id))}
                     className="inline-flex items-center gap-1 rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-mono text-[#a5aeaa] hover:bg-white/20 hover:text-[#f3f5f4] cursor-pointer border-0"
-                    title="Optional start/end seconds (leave blank for AI placement)"
+                    title={photo ? "Pin to the scene containing this second" : "Optional start/end seconds (leave blank for AI placement)"}
                   >
                     <Clock size={10} />
-                    <span>{hasTiming ? `${item.t0}–${item.t1}s` : "Auto"}</span>
+                    <span>{photo && item.t0 !== undefined ? `${item.t0}s` : hasTiming ? `${item.t0}–${item.t1}s` : "Auto"}</span>
                   </button>
                   <button
                     type="button"
@@ -405,7 +438,7 @@ export default function EditComposer({
                   </button>
                   {timingOpen && (
                     <span className="flex items-center gap-1.5 w-full pt-1 text-[11px] text-[#a5aeaa]">
-                      <span>Window (s):</span>
+                      <span>{photo ? "Scene time (s)" : "Window (s)"}</span>
                       <input
                         type="number"
                         min={0}
@@ -421,6 +454,7 @@ export default function EditComposer({
                         }}
                         className="w-14 rounded border border-white/15 bg-black/35 px-1.5 py-0.5 font-mono text-[11px] text-[#f3f5f4]"
                       />
+                      {!photo && <>
                       <span>to</span>
                       <input
                         type="number"
@@ -437,6 +471,7 @@ export default function EditComposer({
                         }}
                         className="w-14 rounded border border-white/15 bg-black/35 px-1.5 py-0.5 font-mono text-[11px] text-[#f3f5f4]"
                       />
+                      </>}
                     </span>
                   )}
                 </span>
@@ -645,7 +680,7 @@ export default function EditComposer({
                       }}
                     >
                       <span className="flex items-center gap-2">
-                        <Layers size={14} /> Add B-roll video
+                        <Layers size={14} /> {scenePhotos ? "Add scene photos" : "Add B-roll video"}
                       </span>
                     </button>
                   )}
@@ -777,7 +812,7 @@ export default function EditComposer({
                 onClick={() => brollFileRef.current?.click()}
               >
                 <Layers size={13} className="text-[#38bdf8]" aria-hidden="true" />
-                <span>{broll.length > 0 ? `B-roll (${broll.length})` : "B-roll"}</span>
+                <span>{scenePhotos ? "Photos" : "B-roll"}{broll.length ? ` (${broll.length})` : ""}</span>
               </button>
             )}
 

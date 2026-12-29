@@ -50,6 +50,8 @@ import { createEditBrief, fetchEditAccess, fetchEditBriefs } from "@/lib/edit-ap
 import {
   buildBrief,
   buildBrollBriefItems,
+  isScenePhoto,
+  photoKeywords,
   MAX_BROLL_CLIPS,
   loadLocalBriefs,
   mergeBriefs,
@@ -171,6 +173,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
   const [mode, setMode] = useState("editorial_collage");
   const [language, setLanguage] = useState("en");
   const [access, setAccess] = useState<EditAccess | null>(null);
+  const scenePhotos = !interactive && !!access?.remotion_skills && skill === "faceless";
   const [accessLoading, setAccessLoading] = useState(true);
   const [accessError, setAccessError] = useState<string | null>(null);
 
@@ -484,7 +487,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
     setMobileRailOpen(false);
   }, []);
 
-  const attachVideoAsBroll = useCallback((file: File, idHint?: string) => {
+  const attachAsBroll = useCallback((file: File, idHint?: string) => {
     setBroll((prev) => {
       if (prev.some((existing) => existing.file === file || (idHint && existing.id === idHint))) {
         return prev;
@@ -493,7 +496,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
         ...prev,
         {
           id: idHint || `broll_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-          label: file.name,
+          label: isScenePhoto(file) ? photoKeywords(file.name) : file.name,
           file,
           mode: "fullscreen",
         },
@@ -516,9 +519,11 @@ export default function EditWorkspace({ interactive = false, playground = false,
     await accessAssets("readwrite", (store) => store.put(item));
     const refreshed = await listAssets(user.id);
     setAssets(refreshed);
-    if (file.type.startsWith("video/")) {
-      if (source || mediaBin === "assets") {
-        attachVideoAsBroll(file, item.id);
+    if (scenePhotos && isScenePhoto(file)) {
+      attachAsBroll(file, `asset:${item.id}`);
+    } else if (file.type.startsWith("video/") && !(scenePhotos && source)) {
+      if (!scenePhotos && (source || mediaBin === "assets")) {
+        attachAsBroll(file, item.id);
       } else {
         setSource({ kind: "file", label: file.name, file });
       }
@@ -571,7 +576,15 @@ export default function EditWorkspace({ interactive = false, playground = false,
   const handleSubmit = async () => {
     if (submitting) return;
     const selected = !interactive && access?.remotion_skills ? skill : "";
-    if (selected && selected !== "th2" && broll.length) {
+    if (scenePhotos && broll.some(item => !isScenePhoto(item.file) || (!item.label.trim() && item.t0 === undefined))) {
+      setErrorMessage("Use JPG, PNG or WebP photos with a spoken keyword or a scene time.");
+      return;
+    }
+    if (!scenePhotos && broll.some(item => isScenePhoto(item.file))) {
+      setErrorMessage("Choose Faceless or remove the attached photos.");
+      return;
+    }
+    if (!scenePhotos && selected && selected !== "th2" && broll.length) {
       setErrorMessage("Use TH2 or Standard for attached B-roll, or remove the attachments.");
       return;
     }
@@ -582,7 +595,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
       return;
     }
     if (broll.length > MAX_BROLL_CLIPS || broll.some((item) => (item.file?.size ?? 0) > maxFileSize)) {
-      setErrorMessage(`Choose up to ${MAX_BROLL_CLIPS} B-roll videos, each at most 100 MB.`);
+      setErrorMessage(`Choose up to ${MAX_BROLL_CLIPS} attachments, each at most 100 MB.`);
       return;
     }
     if (broll.some(({ t0, t1 }) => t1 !== undefined && t1 - (t0 ?? 0) < 0.2)) {
@@ -1223,9 +1236,11 @@ export default function EditWorkspace({ interactive = false, playground = false,
                       if (item.kind === "ref" && item.url) {
                         setReference({ label: item.name, url: item.url });
                       } else if (item.kind === "asset" && item.file) {
-                        if (item.file.type.startsWith("video/")) {
-                          if (mediaBin === "assets" || source !== null) {
-                            attachVideoAsBroll(item.file, item.id);
+                        if (scenePhotos && isScenePhoto(item.file)) {
+                          attachAsBroll(item.file, item.id);
+                        } else if (item.file.type.startsWith("video/")) {
+                          if (!scenePhotos && (mediaBin === "assets" || source !== null)) {
+                            attachAsBroll(item.file, item.id);
                           } else {
                             setSource({ kind: "file", label: item.name, file: item.file });
                           }
@@ -1242,7 +1257,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                         <button
                           type="button"
                           title={
-                            isVideoAsset && (mediaBin === "assets" || source !== null)
+                            isVideoAsset && !scenePhotos && (mediaBin === "assets" || source !== null)
                               ? `Add ${item.name} as B-roll`
                               : `Attach ${item.name}`
                           }
@@ -1263,7 +1278,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                           </div>
                           <span className={styles.mediaLabel}>{item.name}</span>
                         </button>
-                        {isVideoAsset && item.file && (
+                        {!scenePhotos && isVideoAsset && item.file && (
                           <div className="flex items-center gap-1 px-1 pb-1">
                             <button
                               type="button"
@@ -1279,7 +1294,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                             <button
                               type="button"
                               onClick={() => {
-                                attachVideoAsBroll(item.file!, item.id);
+                                attachAsBroll(item.file!, item.id);
                                 setActiveTabId("home");
                                 setMobileRailOpen(false);
                               }}
@@ -1465,6 +1480,7 @@ export default function EditWorkspace({ interactive = false, playground = false,
                   onChangeEffort={setEffort}
                   source={source}
                   onChangeSource={setSource}
+                  scenePhotos={scenePhotos}
                   broll={broll}
                   onChangeBroll={setBroll}
                   reference={reference}

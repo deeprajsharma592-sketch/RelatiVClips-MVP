@@ -71,7 +71,7 @@ export const RelatiVEditComposition: React.FC<RelatiVEditProps> = (props) => {
   const split = th2?.runs?.some(run =>
     run.layout === "podcast_split" && frame / fps >= run.t0 && frame / fps < run.t1
   );
-  const offset = faceless?.mode === "editorial_collage" ? 405 : th1 ? -70 : split ? -230 : 0;
+  const offset = faceless ? 405 : th1 ? -70 : split ? -230 : 0;
   return <AbsoluteFill data-riv-finish="true">
     <BaseEdit {...props} />
     {cue && <div style={{

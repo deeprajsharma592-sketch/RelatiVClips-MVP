@@ -366,6 +366,14 @@ def _remotion_props(
     broll_urls: dict[str, str] = {}
     kept_cutaways: list[dict[str, Any]] = []
     provided = asset_paths if isinstance(asset_paths, Mapping) else {}
+    faceless = ((doc.get("meta") or {}).get("style_overrides") or {}).get("faceless")
+    if isinstance(faceless, Mapping):
+        for run in faceless.get("runs") or []:
+            token = run.get("asset") if isinstance(run, Mapping) else None
+            if isinstance(token, str) and token.endswith(".image") and token in provided:
+                candidate = Path(str(provided[token]))
+                if candidate.is_file():
+                    broll_urls[token] = str(candidate)
     for cutaway in cutaways:
         key = str(cutaway.get("src") or cutaway.get("id") or "")
         candidate = Path(str(provided.get(key) or ""))

@@ -608,7 +608,7 @@ plan requires Remotion, even with a different default for ordinary clips.
 
 - TH1 needs a configured worker Edit model and a valid educational plan.
   Trusted pretrimmed media jobs are supported by scripts/th1_render.py offline.
-- TH2 accepts owner-resolved B-roll. Other skill submissions reject attachments.
+- TH2 accepts owner-resolved B-roll. Faceless accepts owner-resolved photos. TH1 and TH3 reject attachments.
 - TH2, TH3 and Faceless can use deterministic plans when model output is unavailable.
   Faceless offers five treatments sharing template elements. Mode selection does
   not source maps, construct arbitrary 3D worlds or translate a recording.
@@ -670,3 +670,23 @@ caption track. Optional library accents sit below captions. The recording
 supplies audio only. This is a small keyword-based illustration set with
 limited language coverage. It does not retrieve archival photos or verify
 claims. Test with `node --test test/editorial.test.mjs` in remotion-renderer.
+
+### Faceless photos and 3D scenes
+
+In the private recorded workflow, select Faceless and attach up to six JPG,
+PNG or WebP photos you have rights to use. Replace filename keywords with
+words spoken in the recording, or pin a photo to a second on the edited
+timeline. A pin takes priority over matching words. Each entry can fill one
+scene and each scene can use one photo. Unmatched entries are skipped.
+The planner matches labels locally. It does not analyze image content or
+source online photos. Only the owner-resolved asset ID enters the plan.
+
+The renderer rotates between a taped print, a full-width torn print and
+a circular crop. Matched photos replace the scene artwork in any Faceless
+mode. Unmatched scenes keep the mode's artwork. The 3D explainer projects
+a moving orbital model, double helix or layered processor on a CPU canvas.
+Selection uses phrase keywords and falls back to rotating these three
+illustrations. These scenes are illustrative and are not scientific simulations.
+Use the existing Remotion smoke suite and backend/tests/test_faceless_photos.py
+for the upload-to-render contract. Deploy the renderer and worker before
+the API and UI. Keep API and worker temp storage shared.

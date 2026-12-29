@@ -279,3 +279,12 @@ export function buildBrollBriefItems(items: BrollBriefSourceItem[]): BrollBriefO
   }
   return out;
 }
+
+export function isScenePhoto(file?: Pick<File, "name" | "type">): boolean {
+  return !!file && /\.(jpe?g|png|webp)$/i.test(file.name) &&
+    (!file.type || /^image\/(jpeg|png|webp)$/i.test(file.type));
+}
+
+export function photoKeywords(name: string): string {
+  return name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim().slice(0, 60);
+}

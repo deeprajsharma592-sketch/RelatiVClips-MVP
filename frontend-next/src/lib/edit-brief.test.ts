@@ -7,6 +7,8 @@ import {
   effortLabel,
   isEditEffort,
   isEditTier,
+  isScenePhoto,
+  photoKeywords,
   isHttpsUrl,
   isYouTubeUrl,
   loadLocalBriefs,
@@ -396,6 +398,26 @@ describe("buildBrollBriefItems", () => {
     expect(items).toEqual([
       { asset_id: "ast_1", label: "Drone shot.mp4", mode: "fullscreen", t0: 1.26, t1: 4.5 },
       { asset_id: "ast_2", label: "Chart", mode: "pip" },
+    ]);
+  });
+});
+
+describe("Faceless scene photos", () => {
+  it("limits the picker to supported image files", () => {
+    expect(isScenePhoto({ name: "City.JPG", type: "image/jpeg" })).toBe(true);
+    expect(isScenePhoto({ name: "City.png", type: "" })).toBe(true);
+    expect(isScenePhoto({ name: "City.webp", type: "image/webp" })).toBe(true);
+    expect(isScenePhoto({ name: "City.svg", type: "image/svg+xml" })).toBe(false);
+    expect(isScenePhoto({ name: "City.jpg", type: "video/mp4" })).toBe(false);
+  });
+
+  it("passes spoken keywords without timing and preserves an explicit zero pin", () => {
+    expect(buildBrollBriefItems([
+      { assetId: "a.image", label: photoKeywords("Space_station-orbit.jpeg") },
+      { assetId: "b.image", label: "Launch", t0: 0 },
+    ])).toEqual([
+      { asset_id: "a.image", label: "Space station orbit", mode: "fullscreen" },
+      { asset_id: "b.image", label: "Launch", mode: "fullscreen", t0: 0 },
     ]);
   });
 });

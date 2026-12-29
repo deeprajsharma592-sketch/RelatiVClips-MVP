@@ -221,7 +221,13 @@ def check_skill_access(user, brief):
 
     if brief.get("skill") and (user.email or "").strip().lower() not in _DEFAULT_BETA_EMAILS:
         raise HTTPException(403, "Remotion skills are invite-only.")
-    if brief.get("skill") in {"th1", "th3", "faceless"} and brief.get("broll"):
+    if brief.get("skill") == "faceless":
+        for entry in brief.get("broll", []):
+            if not entry["asset_id"].endswith(".image"):
+                raise HTTPException(422, "Faceless accepts photos only.")
+            if not entry.get("label") and "t0" not in entry:
+                raise HTTPException(422, "Add a spoken keyword or scene time to each photo.")
+    if brief.get("skill") in {"th1", "th3"} and brief.get("broll"):
         raise HTTPException(422, "Use TH2 or Standard for attached B-roll.")
 
 
