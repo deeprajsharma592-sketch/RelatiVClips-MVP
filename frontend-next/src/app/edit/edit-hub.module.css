@@ -1,0 +1,258 @@
+.shell {
+  min-height: 100dvh;
+  background: #faf8f3;
+  color: #141519;
+  display: flex;
+  flex-direction: column;
+}
+
+.top {
+  height: 60px;
+  padding: 0 24px;
+  border-bottom: 1px solid rgba(20, 21, 25, 0.08);
+  background: #faf8f3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.brandGroup {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(20, 21, 25, 0.1);
+  background: #ffffff;
+  color: #323741;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.backLink:hover {
+  border-color: rgba(20, 21, 25, 0.24);
+  color: #141519;
+}
+
+.backLink:focus-visible {
+  outline: 2px solid #2546d8;
+  outline-offset: 2px;
+}
+
+.divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(20, 21, 25, 0.12);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  color: #141519;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: rgba(37, 70, 216, 0.1);
+  color: #2546d8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 48px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 32px;
+}
+
+.header {
+  max-width: 600px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #2546d8;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(26px, 3.2vw, 34px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  color: #141519;
+}
+
+.subtitle {
+  margin: 4px 0 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #4b5260;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 26px;
+  border-radius: 14px;
+  border: 1px solid rgba(20, 21, 25, 0.1);
+  background: #ffffff;
+  color: #141519;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(20, 21, 25, 0.04);
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms ease;
+}
+
+.card:hover {
+  border-color: #2546d8;
+  box-shadow: 0 10px 28px rgba(20, 21, 25, 0.08);
+  transform: translateY(-2px);
+}
+
+.card:focus-visible {
+  outline: 2px solid #2546d8;
+  outline-offset: 3px;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.iconBox {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #f6f3ec;
+  border: 1px solid rgba(20, 21, 25, 0.08);
+  color: #2546d8;
+  display: grid;
+  place-items: center;
+}
+
+.modeTag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #f6f3ec;
+  color: #4b5260;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #141519;
+}
+
+.cardDesc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #4b5260;
+}
+
+.features {
+  margin: 0;
+  padding: 16px 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(20, 21, 25, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.features li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #323741;
+}
+
+.features svg {
+  color: #2546d8;
+  flex-shrink: 0;
+}
+
+.cta {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #f6f3ec;
+  color: #141519;
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.card:hover .cta {
+  background: #2546d8;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .main {
+    padding: 32px 16px 48px;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

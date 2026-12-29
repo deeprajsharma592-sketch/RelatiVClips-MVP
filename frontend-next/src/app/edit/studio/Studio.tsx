@@ -53,6 +53,8 @@ const clock = (t: number) =>
   (Math.floor(t * 10) % 10);
 const message = (err: unknown) =>
   err instanceof Error ? err.message : "Unable to complete the edit.";
+const isFacelessDraft = (d: Draft) =>
+  Boolean(d.narration) || d.skill === "faceless";
 export default function Studio({
   owner,
   posts = [],
@@ -60,6 +62,7 @@ export default function Studio({
   brief = "",
   startWithPrompt = false,
   startFaceless = false,
+  mode = "all",
   exit,
 }: {
   owner: string;
@@ -68,8 +71,11 @@ export default function Studio({
   brief?: string;
   startWithPrompt?: boolean;
   startFaceless?: boolean;
+  mode?: "all" | "talking-head" | "faceless";
   exit: () => void;
 }) {
+  const allowTalkingHead = mode !== "faceless";
+  const allowFaceless = mode !== "talking-head";
   const [projects, setProjects] = useState<Draft[]>([]);
   const [current, setCurrent] = useState<{ draft: Draft; file: File } | null>(
     null,
@@ -78,7 +84,18 @@ export default function Studio({
   const [running, run] = useState(!!initial && startWithPrompt);
   const estimate = estimateTime(projects);
   const [opening, setOpening] = useState(!!initial);
-  const [making, setMaking] = useState(startFaceless);
+  const [making, setMaking] = useState(
+    allowFaceless && (startFaceless || mode === "faceless"),
+  );
+  const visibleProjects = useMemo(
+    () =>
+      mode === "all"
+        ? projects
+        : projects.filter((d) =>
+            mode === "faceless" ? isFacelessDraft(d) : !isFacelessDraft(d),
+          ),
+    [mode, projects],
+  );
   const [warning, warn] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const once = useRef(false);
@@ -201,40 +218,52 @@ export default function Studio({
         <button onClick={exit}>
           <ArrowLeft /> RelatiV Edit
         </button>
-        <span>Studio</span>
+        <span>
+          {mode === "talking-head"
+            ? "Talking Head Edits"
+            : mode === "faceless"
+              ? "Faceless Videos"
+              : "Studio"}
+        </span>
       </nav>
       <aside inert={running}>
-        <button
-          disabled={opening}
-          className={css.primary}
-          onClick={() => picker.current?.click()}
-        >
-          <Plus /> Import video
-        </button>
-        <button
-          disabled={opening}
-          data-active={making}
-          className={css.secondary}
-          onClick={() => {
-            warn("");
-            setMaking(true);
-          }}
-        >
-          <Clapperboard /> Create Faceless
-        </button>
-        <input
-          ref={picker}
-          type="file"
-          hidden
-          accept="video/*"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void add(f);
-            e.target.value = "";
-          }}
-        />
+        {allowTalkingHead && (
+          <button
+            disabled={opening}
+            className={css.primary}
+            onClick={() => picker.current?.click()}
+          >
+            <Plus /> Import video
+          </button>
+        )}
+        {allowFaceless && (
+          <button
+            disabled={opening}
+            data-active={making}
+            className={mode === "faceless" ? css.primary : css.secondary}
+            onClick={() => {
+              warn("");
+              setMaking(true);
+            }}
+          >
+            <Clapperboard /> Create Faceless
+          </button>
+        )}
+        {allowTalkingHead && (
+          <input
+            ref={picker}
+            type="file"
+            hidden
+            accept="video/*"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void add(f);
+              e.target.value = "";
+            }}
+          />
+        )}
         <h3>On this device</h3>
-        {projects.map((d) => (
+        {visibleProjects.map((d) => (
           <div
             key={d.id}
             className={css.item}
@@ -268,11 +297,17 @@ export default function Studio({
             Opening your recording…
           </main>
         )
-      ) : making ? (
+      ) : making && allowFaceless ? (
         <FilmMaker
           owner={owner}
           initial={current ? "" : brief}
-          back={() => setMaking(false)}
+          back={() => {
+            if (mode === "faceless" && !current) {
+              exit();
+              return;
+            }
+            setMaking(false);
+          }}
           finish={finishFaceless}
         />
       ) : current ? (
@@ -286,6 +321,23 @@ export default function Studio({
           {...current}
           save={save}
         />
+      ) : mode === "faceless" ? (
+        <main className={css.empty}>
+          <Clapperboard size={40} />
+          <h1>Create a Faceless video</h1>
+          <p>Start from a one-line story idea or script for Reels &amp; Shorts</p>
+          <div className={css.emptyActions}>
+            <button
+              className={css.primary}
+              onClick={() => {
+                warn("");
+                setMaking(true);
+              }}
+            >
+              Create a Faceless video
+            </button>
+          </div>
+        </main>
       ) : (
         <main className={css.empty}>
           <Film size={40} />
@@ -298,15 +350,17 @@ export default function Studio({
             >
               Choose video
             </button>
-            <button
-              className={css.secondary}
-              onClick={() => {
-                warn("");
-                setMaking(true);
-              }}
-            >
-              Create a Faceless video
-            </button>
+            {allowFaceless && (
+              <button
+                className={css.secondary}
+                onClick={() => {
+                  warn("");
+                  setMaking(true);
+                }}
+              >
+                Create a Faceless video
+              </button>
+            )}
           </div>
         </main>
       )}

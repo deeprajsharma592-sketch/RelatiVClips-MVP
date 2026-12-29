@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import EditPage from "./page";
+import EditModeHub from "./EditModeHub";
 import Direct from "./studio/Direct";
+import TalkingHeadPage from "./talking-head/page";
+import TalkingHeadEntry from "./talking-head/TalkingHeadEntry";
+import FacelessPage from "./faceless/page";
+import FacelessEntry from "./faceless/FacelessEntry";
 import EditComingSoon from "@/components/edit-workspace/EditComingSoon";
 import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
 import { safeAuthDestination } from "@/lib/auth-destination";
@@ -12,7 +17,10 @@ vi.mock("@/lib/supabase/config", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: () => ({ auth: { getUser } }),
 }));
+vi.mock("./EditModeHub", () => ({ default: () => null }));
 vi.mock("./studio/Direct", () => ({ default: () => null }));
+vi.mock("./talking-head/TalkingHeadEntry", () => ({ default: () => null }));
+vi.mock("./faceless/FacelessEntry", () => ({ default: () => null }));
 vi.mock("@/components/edit-workspace/EditComingSoon", () => ({
   default: () => null,
 }));
@@ -31,27 +39,52 @@ async function open(account: unknown, workspace?: string) {
 }
 
 describe("production editor access", () => {
-  it("returns from sign-in to Edit", () =>
-    expect(safeAuthDestination("/edit")).toBe("/edit"));
+  it("returns from sign-in to Edit modes", () => {
+    expect(safeAuthDestination("/edit")).toBe("/edit");
+    expect(safeAuthDestination("/edit/talking-head")).toBe("/edit/talking-head");
+    expect(safeAuthDestination("/edit/faceless")).toBe("/edit/faceless");
+  });
+
   it.each(["deeprajsharma592@gmail.com", "siddharthc050505@gmail.com"])(
-    "allows %s in all editor views",
+    "allows %s into the 2-card hub and separated Talking Head / Faceless routes",
     async (email) => {
       const tester = { ...user, email };
-      const page = await open(tester);
-      expect(page.type).toBe(EditWorkspace);
-      expect(page.props).toMatchObject({ interactive: true, playground: true });
+      const hub = await open(tester);
+      expect(hub.type).toBe(EditModeHub);
+
+      getUser.mockResolvedValueOnce({ data: { user: tester } });
+      const talkingHead = await TalkingHeadPage();
+      expect(talkingHead.type).toBe(TalkingHeadEntry);
+      expect(talkingHead.props.owner).toBe(user.id);
+
+      getUser.mockResolvedValueOnce({ data: { user: tester } });
+      const faceless = await FacelessPage();
+      expect(faceless.type).toBe(FacelessEntry);
+      expect(faceless.props.owner).toBe(user.id);
+
       const studio = await open(tester, "studio");
       expect(studio.type).toBe(Direct);
       expect(studio.props.owner).toBe(user.id);
-      expect((await open(tester, "classic")).props).toMatchObject({
+
+      const classic = await open(tester, "classic");
+      expect(classic.type).toBe(EditWorkspace);
+      expect(classic.props).toMatchObject({
         interactive: false,
         playground: true,
         loq: false,
       });
+
+      const interactive = await open(tester, "interactive");
+      expect(interactive.type).toBe(EditWorkspace);
+      expect(interactive.props).toMatchObject({
+        interactive: true,
+        playground: true,
+      });
     },
   );
+
   it.each([undefined, "studio", "classic", "other"])(
-    "keeps every other account outside %s",
+    "keeps every other account outside /edit (%s)",
     async (workspace) => {
       const tester = { ...user, email: "deeprajsharma592@gmail.com" };
       for (const account of [
@@ -64,6 +97,16 @@ describe("production editor access", () => {
         expect((await open(account, workspace)).type).toBe(EditComingSoon);
     },
   );
+
+  it("keeps unauthorized accounts outside /edit/talking-head and /edit/faceless", async () => {
+    for (const account of [null, user]) {
+      getUser.mockResolvedValueOnce({ data: { user: account } });
+      expect((await TalkingHeadPage()).type).toBe(EditComingSoon);
+      getUser.mockResolvedValueOnce({ data: { user: account } });
+      expect((await FacelessPage()).type).toBe(EditComingSoon);
+    }
+  });
+
   it("keeps the editor closed when auth fails", async () => {
     getUser.mockRejectedValueOnce(new Error("offline"));
     expect((await EditPage({ searchParams: Promise.resolve({}) })).type).toBe(

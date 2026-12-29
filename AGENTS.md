@@ -564,17 +564,24 @@ Target launch date for **RelatiV Edit** (Web App) is **December 31, 2026**,
 with live dogfooding of 2D Faceless stories on Instagram Reels and YouTube Shorts
 starting **December 30, 2026**.
 
-- **Dec 31 product scope (2 modes, no 3D in Faceless):**
-  1. **Talking Head:** local pause-trimmed base cut → 3 directions ranked by
-     acquired user taste, niche and goal (backed by `TH1`/`TH2`/`TH3` + manual
-     override) → 1 Remotion render.
-  2. **2D Faceless Story:** `deepseek-v4.1-flash-1214` on JarvisLabs (with
-     optional Claude Sonnet 5.6 story pass) writes the viral story + locked
-     visual bible + storyboard (supporting `@saveo.house` noir/comic,
-     `Zack D. Films` 3D-look cutaway stills, and editorial collage) → 6–7
-     OpenRouter 2D stills animated in pure 2D (browser Canvas/MediaBunny at `$0`
-     server render cost, Azure/LOQ Remotion fallback) + reliable TTS fallback.
-     Drop Three.js / real-time 3D scenes from Faceless for now.
+- **Dec 31 product scope (strictly separated 2-mode architecture — no mixing in frontend or backend, no 3D in Faceless):**
+  - Clicking **Edit** in the dashboard opens `/edit`, a 2-card selector screen
+    (`EditModeHub.tsx`) that routes into two completely separate surfaces:
+  1. **Talking Head Edits (`/edit/talking-head`):** local pause-trimmed base cut
+     → 3 directions ranked by acquired user taste, niche and goal (backed by
+     `TH1`/`TH2`/`TH3` + manual override) → 1 Remotion render. Frontend APIs:
+     `/api/edit/director`, `/api/edit/reviews` (and future `/api/edit/talking-head/*`).
+     Backend: `backend/routers/edit_router.py` + `backend/pipeline/{th1,th2,th3}.py`.
+  2. **Faceless Videos (`/edit/faceless`):** `deepseek-v4.1-flash-1214` on
+     JarvisLabs (optional Claude Sonnet 5.6 story pass) writes the viral story
+     + locked visual bible + storyboard (`@saveo.house` noir/comic, `Zack D. Films`
+     3D-look cutaway 2D stills, editorial collage) → 6–7 OpenRouter 2D stills
+     animated in pure 2D (browser Canvas/MediaBunny at `$0` server render cost,
+     Azure/LOQ Remotion fallback) + reliable TTS fallback. Drop Three.js /
+     real-time 3D scenes from Faceless for now. Keep Faceless isolated under
+     `/api/edit/faceless/*`, `/api/edit/narration`, and dedicated backend module
+     `backend/routers/faceless_router.py` (`/api/v1/faceless/*`) +
+     `backend/pipeline/faceless/` — never mix Faceless logic into Talking Head.
 - **Completed (Dec 29):** Interactive Studio at `/edit?workspace=studio` now
   produces one local pause-trimmed base cut, ranks up to 3 local editing
   directions (`frontend-next/src/app/edit/studio/reel-directions.ts`) with

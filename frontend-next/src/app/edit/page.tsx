@@ -1,16 +1,15 @@
 import Direct from "./studio/Direct";
+import EditModeHub from "./EditModeHub";
+import { getEditOwner } from "./access";
 import { exportDeadline } from "./playground/window";
-import { playgroundAccess } from "@/lib/playground-access";
 import type { Metadata } from "next";
 import EditComingSoon from "@/components/edit-workspace/EditComingSoon";
 import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
-import { getSupabasePublicConfig } from "@/lib/supabase/config";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "RelatiV Edit",
   description:
-    "Drop a long recording, say how you want it cut, and get a post-ready vertical short. RelatiV Edit is opening to invited creators first.",
+    "Choose Talking Head Edits or Faceless Videos to create post-ready vertical shorts in RelatiV Edit.",
   robots: { index: false, follow: false },
 };
 
@@ -23,29 +22,25 @@ export default async function EditPage({
 }: {
   searchParams: Promise<{ workspace?: string }>;
 }) {
-  if (!getSupabasePublicConfig()) {
-    return <EditComingSoon />;
-  }
-
-  let owner = "";
-  try {
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.auth.getUser();
-    if (!error && data.user?.id && playgroundAccess(data.user))
-      owner = data.user.id;
-  } catch {
-    return <EditComingSoon />;
-  }
-
+  const owner = await getEditOwner();
   if (!owner) return <EditComingSoon />;
   const { workspace } = await searchParams;
+  if (!workspace) return <EditModeHub />;
   if (workspace === "studio") return <Direct owner={owner} />;
-  const interactive = workspace !== "classic";
+  if (workspace === "classic") {
+    return (
+      <EditWorkspace
+        interactive={false}
+        playground
+        loq={false}
+      />
+    );
+  }
   return (
     <EditWorkspace
-      interactive={interactive}
+      interactive
       playground
-      loq={interactive && isExportSessionOpen()}
+      loq={isExportSessionOpen()}
     />
   );
 }
