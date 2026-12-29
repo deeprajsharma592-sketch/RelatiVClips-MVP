@@ -60,6 +60,13 @@ export async function POST(req: Request) {
   const input = { scene, playhead, context, prompt };
   if (JSON.stringify(input).length > 12000)
     return fail(413, "Shorten the scene context.");
+  if (playhead < 0 || playhead > scene.end - scene.start)
+    return fail(400, "Check your scene and request.");
+  try {
+    revise([scene], 0, {});
+  } catch {
+    return fail(400, "Check your scene and request.");
+  }
   const key = user.id;
   if (Date.now() - (recent.get(key) ?? 0) < 4000)
     return fail(429, "Wait a few seconds and retry.");
@@ -121,6 +128,7 @@ export async function POST(req: Request) {
       : trimmed;
     const { reply, change, beats } = JSON.parse(content);
     if (typeof reply !== "string" || !reply.trim()) throw Error();
+    if (beats != null && change != null) throw Error();
     if (beats != null) storyboard([scene], 0, beats);
     if (change != null) revise([scene], 0, change);
     return Response.json({

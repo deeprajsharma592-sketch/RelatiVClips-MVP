@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import {
   ArrowLeft,
   ArrowUp,
@@ -42,6 +42,7 @@ import { Feedback } from "./Feedback";
 import { TastePanel } from "./TastePanel";
 import { detect, inspectQuality, type Sample } from "./inspect";
 import { preference, vote, type Taste } from "./taste";
+import { reelDirections } from "./reel-directions";
 import { storyboard } from "./cut";
 import css from "./studio.module.css";
 const clock = (t: number) =>
@@ -370,6 +371,8 @@ function Editor({
       fail("Taste could not be saved."),
     );
   }
+  const [localLook, setLocalLook] = useState<string | null>(null);
+  const [baseNote, setBaseNote] = useState("");
   const [summary, describe] = useState("");
   const [proposal, setProposal] = useState<Shot[] | null>(null);
   const [preview, toggle] = useState(false);
@@ -697,6 +700,8 @@ function Editor({
     };
   }, [playing, shots, total]);
   function reset() {
+    setLocalLook(null);
+    setBaseNote("");
     play(false);
     toggle(false);
     setProposal(null);
@@ -782,7 +787,7 @@ function Editor({
       wait(false);
     }
   }
-  async function roughCut(first = false) {
+  async function roughCut(first = false, prepare = false) {
     if (locked) return;
     play(false);
     wait(true);
@@ -806,6 +811,13 @@ function Editor({
           (total - duration(next)).toFixed(1) +
           "s of quiet audio."
         : "No long pauses found in scene " + (i + 1) + ".";
+      if (prepare) {
+        if (next) commit(next);
+        setBaseNote(next
+          ? `Base cut · Removed ${(total - duration(next)).toFixed(1)}s of quiet audio.`
+          : "No long pauses found. Keeping the original timing.");
+        return;
+      }
       if (first && next) {
         firstEdit(next, draft.brief.trim());
         return;
@@ -988,6 +1000,14 @@ function Editor({
       wait(false);
     }
   }
+  const canOfferLooks = !audioOnly && !draft.narration && !writing && ready &&
+    (!proposal || !!localLook) && !thinking && progress === null && !autoSend;
+  const looks = useMemo(
+    () => canOfferLooks ? reelDirections(base, projectType, taste) : [],
+    [base, canOfferLooks, projectType, taste],
+  );
+
+  const canPrepare = base.length === 1 && !version && !baseNote && !proposal;
   async function download() {
     if (!audioFile) return;
     play(false);
@@ -1080,7 +1100,7 @@ function Editor({
           <video hidden ref={sampler} playsInline muted />
           <video hidden ref={player} playsInline preload="auto" />
           <canvas ref={canvas} aria-label="Edited video preview" />
-          {preview && <b>Previewing Riv’s suggestion</b>}
+          {preview && <b>{localLook ? "Previewing " + localLook : "Previewing Riv’s suggestion"}</b>}
         </div>
         <div className={css.row}>
           <button
@@ -1302,6 +1322,34 @@ function Editor({
           Scene {i + 1} · {clock(time)}
         </header>
         <div ref={feed} className={css.feed}>
+          {canOfferLooks && (canPrepare || baseNote || looks.length > 0) && (
+            <section className={css.looks} aria-label="Reel directions">
+              {canPrepare && (
+                <button onClick={() => void roughCut(false, true)}>
+                  <Scissors size={15} /> Make base cut
+                  <small>Trim long pauses locally. Undo anytime.</small>
+                </button>
+              )}
+              {baseNote && <span role="status">{baseNote}</span>}
+              {looks.length > 0 && <strong>Preview a direction</strong>}
+              {looks.map(({ name, detail, shots: next }) => (
+                <button key={name} aria-pressed={localLook === name && preview}
+                  onClick={() => {
+                    play(false);
+                    setShare(false);
+                    fail("");
+                    setLocalLook(name);
+                    setProposal(next);
+                    describe(name + " · " + detail);
+                    record(next.find((s, index) => s.effect !== base[index]?.effect)?.effect ?? null);
+                    toggle(true);
+                    setTime(time >= total ? 0 : time);
+                  }}>
+                  {name}<small>{detail}</small>
+                </button>
+              ))}
+            </section>
+          )}
           <TastePanel
             taste={taste}
             updateTaste={updateTaste}
@@ -1527,7 +1575,7 @@ function Editor({
                 play(false);
                 toggle(!preview);
                 setTime(
-                  Math.min(
+                  localLook ? time : Math.min(
                     duration(
                       base.slice(
                         0,
@@ -1539,7 +1587,7 @@ function Editor({
                 );
               }}
             >
-              {preview ? "Original" : "Preview"}
+              {preview ? (localLook ? "Base cut" : "Original") : "Preview"}
             </button>
             <button className={css.primary} onClick={() => commit(proposal)}>
               Apply

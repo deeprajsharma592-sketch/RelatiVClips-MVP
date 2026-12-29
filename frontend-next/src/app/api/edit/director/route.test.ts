@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { models } from "@/app/edit/playground/plan";
+import { revise, storyboard, type Shot } from "@/app/edit/studio/cut";
 import { POST } from "./route";
 
 const { from, getUser } = vi.hoisted(() => ({
@@ -176,6 +177,11 @@ describe("/api/edit/director payload limits and per-user throttling", () => {
       { scene: { ...validScene, start: -0.5 } },
       { scene: { ...validScene, end: 300.1 } },
       { scene: { ...validScene, start: 5, end: 5.05 } },
+      { scene: { ...validScene, zoom: 4 } },
+      { scene: { ...validScene, muted: "yes" } },
+      { scene: { ...validScene, title: 1 } },
+      { playhead: -1 },
+      { playhead: 13 },
       { playhead: Number.NaN },
       { frames: [`data:image/jpeg;base64,/9j/${"A".repeat(150000)}`] },
     ];
@@ -378,6 +384,14 @@ describe("/api/edit/director code-fence parsing, revise/storyboard validation, a
     const invalidPayloads = [
       "not json at all",
       JSON.stringify({ reply: "   ", change: null }),
+      JSON.stringify({
+        reply: "Ambiguous result",
+        change: { zoom: 1.1 },
+        beats: [
+          { at: 0, effect: "push", title: "" },
+          { at: 4, effect: "focus", title: "" },
+        ],
+      }),
       JSON.stringify({ reply: "Bad camera", change: { camera: "fly" } }),
       JSON.stringify({ reply: "Bad effect", change: { effect: "hologram" } }),
       JSON.stringify({ reply: "Unknown field", change: { speed: 2 } }),
@@ -603,5 +617,310 @@ describe("/api/edit/director account-scoped riv_reviews filtering", () => {
     const body = String(init.body);
     expect(body).toContain("General fallback note");
     expect(body).not.toContain("Scoped explainer note");
+  });
+});
+
+describe("/api/edit/director Studio payload contract and upstream failure regressions", () => {
+  const studioShots: Shot[] = [
+    { start: 0, end: 4, zoom: 1, muted: false, title: "Intro", effect: "push" },
+    {
+      start: 4,
+      end: 16,
+      zoom: 1.15,
+      muted: false,
+      title: "Core idea",
+      effect: "rail",
+      camera: "track",
+      reason: "Establish route",
+      beat: 1,
+    },
+    { start: 16, end: 22, zoom: 1, muted: false, title: "Outro" },
+  ];
+
+  const sixFrames = Array.from(
+    { length: 6 },
+    (_, i) => `data:image/jpeg;base64,/9j/FRAME${i}==`,
+  );
+
+  function studioRequestPayload(overrides: Record<string, unknown> = {}) {
+    return {
+      prompt: "Turn this scene into a 3-beat chip and turbine explainer",
+      learn: true,
+      projectType: "tutorial",
+      skill: "Faceless",
+      tier: "go",
+      frames: sixFrames,
+      scene: studioShots[1],
+      playhead: 2.5,
+      context: JSON.stringify({
+        brief: "Explain how silicon powers grid turbines.",
+        preferences: "Prefer Exploded assembly. Avoid Word spotlight",
+        projectType: "tutorial",
+        sampledSeconds: [0.26, 3.52, 7.7, 12.1, 16.72, 21.23],
+        quality: [
+          "No obvious visual issues in six sampled frames. Check framing and title readability between samples.",
+        ],
+        previousScene: studioShots[0],
+        nextScene: studioShots[2],
+        sceneNumber: 2,
+        count: studioShots.length,
+        duration: 22,
+        previous: ["You · Tighten intro", "Scene 1 · push"],
+      }),
+      ...overrides,
+    };
+  }
+
+  it("accepts the full Studio.tsx payload (6 frames, Shot metadata, JSON context), truncates long replies, and returns Studio-applicable beats/changes", async () => {
+    const userId = nextUserId("studio-contract");
+    mockTester(userId);
+    from.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn(async () => ({ data: [], error: null })),
+    });
+    const longReply = "R".repeat(750);
+    const beats = [
+      { at: 0, effect: "chip", camera: "macro", title: "Silicon die" },
+      { at: 4, effect: "turbine", camera: "wide", title: "Wind farm" },
+      { at: 8, effect: "clock", camera: "orbit", title: "Peak load" },
+    ];
+    const send = mockGateway(
+      JSON.stringify({ reply: longReply, change: null, beats }),
+    );
+
+    const res = await POST(makeRequest(studioRequestPayload()));
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data).toEqual({
+      reply: "R".repeat(600),
+      reviewCount: 0,
+      reviewUnavailable: false,
+      change: null,
+      beats,
+    });
+
+    // Returned beats must apply cleanly via Studio.tsx storyboard()
+    const nextShots = storyboard(studioShots, 1, data.beats);
+    expect(nextShots).toHaveLength(studioShots.length - 1 + beats.length);
+    expect(nextShots.slice(1, 4).map((s) => [s.effect, s.camera])).toEqual([
+      ["chip", "macro"],
+      ["turbine", "wide"],
+      ["clock", "orbit"],
+    ]);
+
+    // Verify all 6 frames + custom asset vocabulary reached JarvisLabs
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://models.jarvislabs.net/v1/chat/completions");
+    expect(init.redirect).toBe("error");
+    expect(init.cache).toBe("no-store");
+    const upstreamBody = JSON.parse(String(init.body));
+    const systemPrompt: string = upstreamBody.messages[0].content;
+    for (const asset of ["clock", "chip", "satellite", "helix", "turbine"]) {
+      expect(systemPrompt).toContain(asset);
+    }
+    expect(upstreamBody.messages[1].content).toHaveLength(7);
+    expect(upstreamBody.messages[1].content[0]).toEqual({
+      type: "text",
+      text: expect.any(String),
+    });
+    expect(upstreamBody.messages[1].content.slice(1)).toEqual(
+      sixFrames.map((frame) => ({ type: "image_url", image_url: { url: frame } })),
+    );
+  });
+
+  it("verifies tier=pro Vercel AI Gateway routing, no-op advice changes, and Studio revise() compatibility", async () => {
+    mockTester(nextUserId("studio-pro-advice"));
+    const send = mockGateway(
+      JSON.stringify({
+        reply: "Current framing is clear; try trimming 1s if you want a faster hook.",
+        change: {},
+      }),
+    );
+
+    const controller = new AbortController();
+    const req = new Request(`${origin}/api/edit/director`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify(
+        studioRequestPayload({ learn: false, tier: "pro", frames: [] }),
+      ),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data).toEqual({
+      reply:
+        "Current framing is clear; try trimming 1s if you want a faster hook.",
+      reviewCount: 0,
+      reviewUnavailable: false,
+      change: {},
+      beats: null,
+    });
+    expect(revise(studioShots, 1, data.change)).toEqual(studioShots);
+
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://ai-gateway.vercel.sh/v1/chat/completions");
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      "Bearer fixture",
+    );
+    expect(init.redirect).toBe("error");
+    expect(init.cache).toBe("no-store");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init.signal?.aborted).toBe(true);
+
+    const upstreamBody = JSON.parse(String(init.body));
+    expect(upstreamBody.model).toBe("anthropic/claude-opus-5.6");
+    expect(upstreamBody.reasoning_effort).toBeUndefined();
+  });
+
+  it("rejects non-object JSON payloads with 400 and invalid beat camera values with 502", async () => {
+    const send = mockGateway(JSON.stringify({ reply: "ok", change: null }));
+
+    for (const raw of ["null", "[]", '"just a string"', "42"]) {
+      mockTester(nextUserId("non-obj"));
+      const res = await POST(makeRequest(raw));
+      expect(res.status).toBe(400);
+    }
+    expect(send).not.toHaveBeenCalled();
+
+    mockTester(nextUserId("bad-beat-camera"));
+    mockGateway(
+      JSON.stringify({
+        reply: "Invalid camera move",
+        change: null,
+        beats: [
+          { at: 0, effect: "chip", camera: "dolly", title: "First" },
+          { at: 4, effect: "rail", camera: "track", title: "Second" },
+        ],
+      }),
+    );
+    const badBeatRes = await POST(makeRequest());
+    expect(badBeatRes.status).toBe(502);
+    expect(await badBeatRes.json()).toEqual({
+      error: "No usable proposal. Try a shorter, more specific request.",
+    });
+  });
+
+  it("handles upstream AI gateway HTTP errors, network throws, malformed responses, and missing credentials with 502", async () => {
+    // Non-2xx gateway responses map to unavailable message
+    for (const status of [401, 429, 500, 503]) {
+      mockTester(nextUserId(`gw-http-${status}`));
+      mockGateway("", false, status);
+      const res = await POST(makeRequest({ tier: status === 429 ? "pro" : "go" }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({
+        error: "Riv is unavailable. Manual editing is still available.",
+      });
+    }
+
+    // Network rejection / timeout from fetch
+    mockTester(nextUserId("gw-throw"));
+    vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+    const netErr = await POST(makeRequest());
+    expect(netErr.status).toBe(502);
+    expect(await netErr.json()).toEqual({
+      error: "No usable proposal. Try a shorter, more specific request.",
+    });
+
+    // 200 OK with non-JSON or missing/non-string choices content
+    const malformedResponses = [
+      () => new Response("<html>502 Bad Gateway</html>", { status: 200 }),
+      () => Response.json({}),
+      () => Response.json({ choices: [] }),
+      () => Response.json({ choices: [{ message: { content: null } }] }),
+      () =>
+        Response.json({
+          choices: [{ message: { content: [{ type: "text", text: "hi" }] } }],
+        }),
+    ];
+    for (const buildResponse of malformedResponses) {
+      mockTester(nextUserId("gw-malformed"));
+      vi.stubEnv("RIV_JARVISLABS_API_KEY", "jarvis-test");
+      vi.stubGlobal("fetch", vi.fn(async () => buildResponse()));
+      const res = await POST(makeRequest());
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({
+        error: "No usable proposal. Try a shorter, more specific request.",
+      });
+    }
+
+    // Missing credentials for tier=go and tier=pro fail before calling fetch
+    const spyFetch = vi.fn();
+    vi.stubGlobal("fetch", spyFetch);
+
+    mockTester(nextUserId("missing-jarvis-key"));
+    vi.stubEnv("RIV_JARVISLABS_API_KEY", "   ");
+    const missingGo = await POST(makeRequest({ tier: "go" }));
+    expect(missingGo.status).toBe(502);
+
+    mockTester(nextUserId("missing-pro-key"));
+    vi.stubEnv("AI_GATEWAY_API_KEY", "");
+    vi.stubEnv("VERCEL_OIDC_TOKEN", "");
+    const missingPro = await POST(makeRequest({ tier: "pro" }));
+    expect(missingPro.status).toBe(502);
+
+    expect(spyFetch).not.toHaveBeenCalled();
+  });
+
+  it("handles riv_reviews DB error responses gracefully and fails closed on DB promise rejection", async () => {
+    // Supabase error object with data: null still calls gateway with reviewUnavailable: true
+    mockTester(nextUserId("db-err-obj"));
+    from.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn(async () => ({
+        data: null,
+        error: { message: "permission denied" },
+      })),
+    });
+    const sendOk = mockGateway(
+      JSON.stringify({ reply: "Proceeded without feedback", change: null }),
+    );
+    const softRes = await POST(makeRequest({ learn: true }));
+    expect(softRes.status).toBe(200);
+    expect(await softRes.json()).toEqual({
+      reply: "Proceeded without feedback",
+      reviewCount: 0,
+      reviewUnavailable: true,
+      change: null,
+      beats: null,
+    });
+    expect(sendOk).toHaveBeenCalledTimes(1);
+
+    // Rejected riv_reviews promise (e.g. AbortSignal.timeout(2500)) aborts the request with 502
+    mockTester(nextUserId("db-reject"));
+    from.mockReturnValue({
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      abortSignal: vi.fn(async () => {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }),
+    });
+    const sendSkipped = mockGateway(
+      JSON.stringify({ reply: "Should not be reached", change: null }),
+    );
+    const hardRes = await POST(makeRequest({ learn: true }));
+    expect(hardRes.status).toBe(502);
+    expect(await hardRes.json()).toEqual({
+      error: "No usable proposal. Try a shorter, more specific request.",
+    });
+    expect(sendSkipped).not.toHaveBeenCalled();
   });
 });

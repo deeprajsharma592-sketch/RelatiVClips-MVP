@@ -918,3 +918,30 @@
     transform: translateX(10px);
   }
 }
+
+.looks {
+  display: grid;
+  gap: 6px;
+  padding: 14px 0;
+  font-size: 13px;
+  border-bottom: var(--edge);
+}
+.looks strong { margin-top: 6px; }
+.chat .looks button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  background: #202a26;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+}
+.looks small {
+  display: block;
+  margin-top: 3px;
+  color: #c1cdc7;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.chat .looks button[aria-pressed="true"],
+.chat .looks button:focus-visible { border-color: var(--mint); }

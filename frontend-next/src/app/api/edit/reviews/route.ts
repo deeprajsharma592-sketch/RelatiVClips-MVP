@@ -17,9 +17,8 @@ async function handle(req: Request) {
     data: { user },
   } = await client.auth.getUser();
   if (!user || !playgroundAccess(user)) return fail(403);
-  const table = client.from("riv_reviews");
   if (req.method === "GET") {
-    const { data, error } = await table
+    const { data, error } = await client.from("riv_reviews")
       .select("id,review")
       .eq("owner_id", user.id)
       .order("created_at", { ascending: false })
@@ -47,7 +46,7 @@ async function handle(req: Request) {
   )
     return fail(400);
   if (req.method === "DELETE") {
-    const { error } = await table
+    const { error } = await client.from("riv_reviews")
       .delete()
       .eq("owner_id", user.id)
       .eq("id", body.id);
@@ -55,7 +54,7 @@ async function handle(req: Request) {
   }
   const review = cleanReview(body.review);
   if (!review) return fail(400);
-  const { error } = await table.insert({ id: body.id, review });
+  const { error } = await client.from("riv_reviews").insert({ id: body.id, review });
   return error && error.code !== "23505"
     ? fail(503)
     : Response.json({ ok: true });

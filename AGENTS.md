@@ -557,3 +557,9 @@ Faceless can place up to six owner-resolved photos by spoken keywords or
 edited scene time. Keep photo IDs in the Faceless runs and out of generic
 B-roll cutaways. The 3D explainer uses CPU-rendered orbit, helix and processor
 illustrations. See `docs/EDIT_API.md` for matching and fallback behavior.
+
+## Reel first cut
+
+Interactive Studio at /edit?workspace=studio keeps pause cleanup, direction
+previews and MP4 export local. See [the test plan](docs/REELS-FIRST-CUT.md)
+for the authenticated director and feedback checks.
