@@ -659,3 +659,14 @@ Run `python -m pytest backend/tests/test_creative_workflow.py backend/tests/test
 with backend dependencies. Run the renderer checks above and the frontend
 Vitest suite. Deploy renderer assets, worker and API together in that order
 before using the new controls. Keep private access unchanged.
+
+### Faceless editorial collage
+
+The editorial_collage renderer selects original SVG artwork from the timed
+phrase. A single supported numeric percentage can drive a ring. Time and
+money keywords select a clock or coin stack. Other phrases use an eye or
+quotation mark. The paper and highlighter animate independently of the
+caption track. Optional library accents sit below captions. The recording
+supplies audio only. This is a small keyword-based illustration set with
+limited language coverage. It does not retrieve archival photos or verify
+claims. Test with `node --test test/editorial.test.mjs` in remotion-renderer.

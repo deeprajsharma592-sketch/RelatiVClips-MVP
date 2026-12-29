@@ -547,3 +547,7 @@ Keep its ID order, frontend preview sheet and index synchronized. Retain clean
 frames for timestamp revisions only on explicit opt-in, on the shared temp
 volume, with owner checks and six-hour expiry. See `docs/EDIT_API.md` for
 regeneration, storage limits, testing and rollout.
+
+Faceless editorial collage uses frame-driven illustrations in
+`remotion-renderer/src/EditorialCollage.tsx`. Keep the source footage hidden
+and use transcript-backed percentages only. See `docs/EDIT_API.md`.
