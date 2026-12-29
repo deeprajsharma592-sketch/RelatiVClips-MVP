@@ -558,8 +558,22 @@ edited scene time. Keep photo IDs in the Faceless runs and out of generic
 B-roll cutaways. The 3D explainer uses CPU-rendered orbit, helix and processor
 illustrations. See `docs/EDIT_API.md` for matching and fallback behavior.
 
-## Reel first cut
+## Reel first cut & RelatiV Edit Dec 31 launch
 
-Interactive Studio at /edit?workspace=studio keeps pause cleanup, direction
-previews and MP4 export local. See [the test plan](docs/REELS-FIRST-CUT.md)
-for the authenticated director and feedback checks.
+Target launch date for **RelatiV Edit** is **December 31, 2026** using the
+combined reels-first architecture (Deepraj's execution engine and skills +
+Siddharth's content-driven direction/intelligence layer).
+
+- **Completed (Dec 29):** Interactive Studio at `/edit?workspace=studio` now
+  produces one local pause-trimmed base cut, ranks up to 3 local editing
+  directions (`frontend-next/src/app/edit/studio/reel-directions.ts`) with
+  instant preview/compare/apply/discard/undo/redo and MediaBunny MP4 export at
+  zero AI API cost, plus stricter server validation and unit tests for
+  `/api/edit/director` and `/api/edit/reviews`.
+- **Remaining before Dec 31 launch (outside Siddharth's video QC):** open the
+  4 founder-only gates (`playground-access.ts`, `edit_access.py` beta +
+  `remotion_skills`, `deploy/playground/reviews.sql` RLS, and `/edit` entry/SEO),
+  add durable quotas/credit guardrails on `/api/edit/*` (and keep `pro` Opus
+  restricted), verify Vercel/Supabase/Azure rollout order and the
+  `2027-01-01 00:00 IST` JarvisLabs safety cutoff, and run live authenticated
+  E2E checks. See [the launch and test plan](docs/REELS-FIRST-CUT.md).

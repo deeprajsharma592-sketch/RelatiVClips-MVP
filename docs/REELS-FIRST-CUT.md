@@ -1,4 +1,44 @@
-# Reel implementation and test plan
+# Reel implementation and December 31 launch plan
+
+**Target launch date:** December 31, 2026.  
+**Architecture decision (Siddharth + Deepraj):** Reels-first combined architecture — keep Deepraj's execution engine, Remotion skills (`TH1`, `TH2`, `TH3`, `Faceless`), and browser Studio rendering; layer Siddharth's content-driven direction proposals and editorial intelligence on top. Generate one playable base cut first, preview up to three directions on that same timeline locally, and render/export once.
+
+## Advancements completed (December 29, 2026)
+
+- **Local base cut + 3 reel directions (`frontend-next/src/app/edit/studio/reel-directions.ts`, `Studio.tsx`, `studio.module.css`):**
+  - Import saves version 1 locally in per-account IndexedDB and plays immediately.
+  - **Make base cut** trims quiet pauses locally with full Undo/Redo and zero AI API calls.
+  - Up to 3 ranked local directions preview on the same canvas timeline, compare against **Base cut**, apply as one revision, or discard cleanly.
+  - Export encodes the chosen timeline once via MediaBunny/WebCodecs (verified 12s fixture → 8.4s 540×960 H.264/AAC MP4 with zero `/api/edit/*` calls).
+- **Hardened Studio API validation & tests (`frontend-next/src/app/api/edit/director/route.ts`, `reviews/route.ts`):**
+  - Tightened scene/playhead/JSON/UUID validation before hitting paid providers or Supabase.
+  - Added automated suites (`reel-directions.test.ts`, `director/route.test.ts`, `reviews/route.test.ts`; 514 frontend tests passing, TypeScript and production build passing).
+- **Not yet verified live:** Authenticated live DeepSeek response (`RIV_JARVISLABS_API_KEY`) and production Supabase `riv_reviews` sync require signed-in production/tester checks.
+
+## Remaining pre-launch checklist for December 31 (excluding Siddharth's video QC)
+
+### 1. Access gates, RLS & entry point (currently locked to 2 founder emails in 4 places)
+- `frontend-next/src/lib/playground-access.ts`: Replace the 2-email allowlist with the launch gate (all verified signed-in users, plan check, or launch cohort) for `/edit`, `/edit?workspace=studio`, and `/api/edit/{director,faceless,narration,reviews}`.
+- `backend/services/edit_access.py`: Set `EDIT_BETA_GATE=0` (or launch cohort) on Azure AND lift the hardcoded `_DEFAULT_BETA_EMAILS` check on `remotion_skills` / `check_skill_access` if recorded Remotion skills (`TH1`/`TH2`/`TH3`/`Faceless`) are included at launch.
+- `deploy/playground/reviews.sql`: Apply migration in production Supabase and update `riv_review_owner` RLS policy to `owner_id = auth.uid()` (currently hardcodes the 2 founder emails in `USING` and `WITH CHECK`).
+- `frontend-next/src/app/edit/page.tsx` & `EditWorkspace.tsx`: Unify the default `/edit` entry path (users currently hit 3 split paths: `/edit`, `/edit?workspace=studio`, `/edit?workspace=classic`), remove expired `exportDeadline` (`2026-12-28T21:00:00Z`) dead LOQ UI, and update `robots: { index: false, follow: false }` + invite-only metadata when going public.
+
+### 2. Cost guardrails, credits & instrumentation
+- Add durable per-user quotas or credit checks to `/api/edit/director`, `/api/edit/faceless`, and `/api/edit/narration` (currently only an in-memory 4–5s cooldown per serverless instance, which does not cap spend across Vercel instances).
+- Keep `tier: "pro"` (Claude Opus 5.6 via AI Gateway) restricted to paid/admin plans so free traffic cannot trigger Pro spend.
+- Instrument per-reel cost, latency, provider fallback rate, and export completion rate from day 1.
+- Verify `/api/edit/narration` free OpenRouter TTS (`HeyGen` → `Inworld`) rate-limit/outage UX if Narrated Faceless is public on Dec 31.
+
+### 3. Production environment, deployment order & Jan 1 cutoff check
+- **Vercel:** Confirm `RIV_JARVISLABS_API_KEY` (and `OPENROUTER_TTS_API_KEY` + Node 26 runtime if Narrated Faceless ships) is configured in production env.
+- **Azure (if recorded Remotion skills ship on Dec 31):** Build and smoke-test `remotion-renderer` (Node 22 + Chromium + `shared/edit-library.json` sprite sheet), deploy **worker** first (with `EDIT_GO_API_KEY` / `EDIT_LLM_API_KEY` and shared `temp/edit-revisions` volume), then **API**, then **Vercel UI**.
+- **JarvisLabs safety cutoff:** Review the `2027-01-01 00:00 IST` JarvisLabs Economy cutoff noted in `AGENTS.md` so production renders do not unexpectedly stop hours after a Dec 31 launch.
+
+### 4. Live non-mocked E2E verification before opening the gate
+- Authenticated `POST /api/edit/director` → `200` against live DeepSeek on JarvisLabs.
+- Authenticated `POST`/`GET`/`DELETE /api/edit/reviews` → `200` against production Supabase.
+- End-to-end recorded Remotion export (`TH1`/`TH2`/`TH3`/`Faceless`) on Azure worker → R2 download → playable MP4.
+- Cross-browser WebCodecs / MediaBunny check (Chrome, Safari, Firefox) with a clear unsupported-browser fallback message.
 
 ## Execution order
 
