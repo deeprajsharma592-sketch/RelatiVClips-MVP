@@ -1,5 +1,6 @@
 import type { ProjectType } from "./taste";
 import type { Shot } from "./cut";
+import type { FacelessStoryboard } from "./faceless-story";
 export type Draft = {
   id: string;
   name: string;
@@ -18,6 +19,7 @@ export type Draft = {
     issues: string[];
     aligned: boolean;
   };
+  storyboard?: FacelessStoryboard;
   reviews?: import("./review").Review[];
   projectType?: ProjectType;
 };

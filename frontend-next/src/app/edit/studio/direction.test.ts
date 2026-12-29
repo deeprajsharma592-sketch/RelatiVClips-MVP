@@ -8,7 +8,7 @@ const { getUser, from } = vi.hoisted(() => ({
   from: vi.fn(),
 }));
 vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServerClient: async () => ({ auth: { getUser }, from }),
+  createSupabaseServerClient: async () => ({ rpc: async () => ({ data: true }), auth: { getUser }, from }),
 }));
 const origin = "https://www.relativclips.com";
 const plan = {

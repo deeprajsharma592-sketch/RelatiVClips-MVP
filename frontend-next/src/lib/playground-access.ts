@@ -16,3 +16,4 @@ export function playgroundAccess(
     testers.has(user.email?.toLowerCase() ?? ""),
   );
 }
+export const playgroundCohortAccess = playgroundAccess;

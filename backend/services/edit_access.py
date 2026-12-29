@@ -41,6 +41,10 @@ def _env_flag(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def faceless_gate_enabled() -> bool:
+    return _env_flag("FACELESS_BETA_GATE", True)
+
+
 def beta_gate_enabled() -> bool:
     return _env_flag("EDIT_BETA_GATE", True)
 

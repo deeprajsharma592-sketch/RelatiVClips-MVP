@@ -522,12 +522,21 @@ Temporary Faceless narration tries free HeyGen Voice Turbo, then free Inworld
 Realtime TTS-2 Flash, then free Inworld Realtime TTS-2. Do not relax account
 privacy settings or switch to paid models on failure. See docs/EDIT_API.md.
 
+### Private 2D Faceless rollout
+
+Keep /edit/faceless and its direct provider endpoints limited to the two testers.
+Apply deploy/playground/faceless_quota.sql first. Azure and Next share 36 daily
+preview units per account. Do not count an Azure request twice. Private cloud
+jobs run on Azure and reserve 100, 200 or 500 credits for cards, Budget or
+Standard. Keep browser export available with local stills and WAV. Cloud render
+rebuilds the script with FFmpeg. See docs/FACELESS-ROLLOUT.md.
+
 ### Narrated Faceless Studio
 The two verified testers can create films from /edit without the temporary worker.
 Keep POST /api/edit/faceless (GO planning) and /api/edit/narration (free speech)
 server-gated. Configure OPENROUTER_TTS_API_KEY only as a production server secret.
 Use Node 26 for authenticated realtime WebSockets. Keep the free-only provider
-order and account privacy settings. Three.js loads on demand for physical shots.
+order and account privacy settings. New Faceless films use the browser's 2D canvas only.
 WAV drafts use the browser for preview, critique and MP4 export. See docs/EDIT_API.md.
 Narrated Studio projects keep the original mono PCM16 44.1 kHz WAV. Mix music
 and scene effects locally for both playback and export. Keep custom Three.js

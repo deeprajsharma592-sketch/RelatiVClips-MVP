@@ -1,3 +1,4 @@
+import { claimEditRequest } from "../quota";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { playgroundAccess } from "@/lib/playground-access";
 import { narrate, voices } from "@/lib/riv-speech";
@@ -56,6 +57,8 @@ export async function POST(req: Request) {
       429,
       "Wait for the current narration to finish before retrying.",
     );
+  const denied = await claimEditRequest(client, user);
+  if (denied) return denied;
   active.add(user.id);
   recent.set(user.id, now);
   try {

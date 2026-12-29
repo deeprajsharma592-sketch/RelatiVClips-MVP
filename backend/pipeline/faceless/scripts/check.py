@@ -6,10 +6,13 @@ import re
 from typing import Any, Mapping
 
 FACELESS_MODES = {
+    "xperiment_diary",
+    "noir_thriller",
+    "cutaway_explainer",
+    "editorial_collage",
     "map_explainer",
     "parallax_story",
     "3d_explainer",
-    "editorial_collage",
     "roblox_story",
 }
 
@@ -24,10 +27,20 @@ CAMERA_MOVES = {
 
 BANNED_OPENERS = (
     "have you ever wondered",
+    "have you ever",
     "imagine a world",
+    "imagine if",
     "did you know",
     "let's dive in",
+    "lets dive in",
+    "in today's video",
+    "in todays video",
     "in this video",
+    "here's why",
+    "heres why",
+    "and here's the crazy part",
+    "hey guys",
+    "welcome back",
     "today we're talking about",
     "today we are talking about",
 )
@@ -41,7 +54,7 @@ def _require(ok: bool, reason: str) -> None:
 
 
 def check_script_anti_slop(script: str) -> None:
-    cleaned = " ".join((script or "").strip().lower().split())
+    cleaned = " ".join((script or "").strip().lower().replace("\u2019", "'").split())
     _require(bool(cleaned), "empty faceless script")
     for banned in BANNED_OPENERS:
         _require(not cleaned.startswith(banned), f"banned AI-slop opener: {banned!r}")

@@ -114,3 +114,36 @@ def effective_plan_tier(user) -> str:
     if subscription_ended(user):
         return "free"
     return user.plan_tier
+
+
+FACELESS_SCRIPT_ONLY_CREDITS = 100
+FACELESS_BUDGET_STORY_CREDITS = 200
+FACELESS_STANDARD_STORY_CREDITS = 500
+FACELESS_FRAME_REDRAW_SCHNELL_CREDITS = 30
+FACELESS_FRAME_REDRAW_KLEIN_CREDITS = 100
+FACELESS_CREDITS_CATALOG = {
+    "byo": {
+        "credits": FACELESS_SCRIPT_ONLY_CREDITS,
+        "label": "BYO Images (Script + Storyboard)",
+        "image_model": "none",
+        "redraw_credits": 0,
+    },
+    "budget": {
+        "credits": FACELESS_BUDGET_STORY_CREDITS,
+        "label": "Budget (FLUX.1 Schnell)",
+        "image_model": "black-forest-labs/flux.1-schnell",
+        "redraw_credits": FACELESS_FRAME_REDRAW_SCHNELL_CREDITS,
+    },
+    "standard": {
+        "credits": FACELESS_STANDARD_STORY_CREDITS,
+        "label": "Standard (FLUX.2 Klein 4B)",
+        "image_model": "black-forest-labs/flux.2-klein-4b",
+        "redraw_credits": FACELESS_FRAME_REDRAW_KLEIN_CREDITS,
+    },
+}
+
+FACELESS_MONTHLY_KLEIN_CAP = {
+    "go": 35,
+    "pro": 80,
+    "max": 160,
+}

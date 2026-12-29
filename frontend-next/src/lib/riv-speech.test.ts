@@ -4,7 +4,7 @@ import { POST } from "@/app/api/edit/narration/route";
 
 const getUser = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server", () => ({
-  createSupabaseServerClient: async () => ({ auth: { getUser } }),
+  createSupabaseServerClient: async () => ({ rpc: async () => ({ data: true }), auth: { getUser } }),
 }));
 
 const pcm = Buffer.alloc(88200, 0x11);

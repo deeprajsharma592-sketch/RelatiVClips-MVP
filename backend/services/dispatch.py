@@ -508,7 +508,7 @@ async def consume_settings(claim, phase):
 
 
 def settings_phase(row):
-    if row.status not in ACTIVE or row.job_kind in ("local", "edit") or (row.job_payload or {}).get("delivered"):
+    if row.status not in ACTIVE or row.job_kind in ("local", "edit", "faceless_story") or (row.job_payload or {}).get("delivered"):
         return "locked"
     if row.status == "queued":
         return "queued"
