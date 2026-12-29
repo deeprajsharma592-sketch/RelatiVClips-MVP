@@ -903,7 +903,8 @@ async def get_status(task_id: str, request: Request):
         raise HTTPException(status_code=404, detail="Task not found")
 
     # Sanitize clips: strip raw host filesystem paths from public response
-    sanitized = dict(status)
+    from .services.source_guard import public_status
+    sanitized = public_status(status)
     if "clips" in sanitized and isinstance(sanitized["clips"], list):
         clean_clips = []
         for c in sanitized["clips"]:

@@ -174,7 +174,7 @@ def test_exact_payoff_trims_post_punch_spillover():
     assert error is None and result['end'] == 20
 
 
-@pytest.mark.parametrize("failure", ["truncated", "timeout", "empty", "no_reserves"])
+@pytest.mark.parametrize("failure", ["truncated", "timeout", "empty", "empty_list", "no_reserves"])
 def test_moment_pipeline_checks_reserves_on_director_failure(monkeypatch, tmp_path, failure):
     from backend.pipeline.moment_detector import Moment
     from backend.routers import youtube_router
@@ -194,6 +194,8 @@ def test_moment_pipeline_checks_reserves_on_director_failure(monkeypatch, tmp_pa
 
     def director(prompt, provider_override=None):
         calls.append(prompt)
+        if failure == "empty_list":
+            return '{"status":"ok","clips":[]}', "mock"
         if failure == "timeout":
             raise TimeoutError("private provider details")
         return ("" if failure == "empty" else '{"status":"ok","clips":[{"start_line":', "mock")

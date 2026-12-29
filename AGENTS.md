@@ -244,9 +244,10 @@ Notes:
   source timestamps on segments and words. Deploy API and rendering workers together for range changes.
   Verify running Azure containers against the release checkout with
   `bash scripts/check-range-deployment.sh` (no generation or credit use).
-- **YouTube story selection:** On director errors, empty text or unparseable replies,
+- **YouTube story selection:** On director errors, empty text, empty pick lists or unparseable replies,
   validate transcript reserves and use local social copy. Keep best-effort labels
   and fail with `NO_COMPLETE_STORIES` if no span qualifies.
+- **YouTube verification:** After a sign-in failure, block the same owner and video for 15 minutes before reserving credits. Keep Upload available. Allowlist public status errors. See `docs/STORY-RECOVERY.md`.
 - **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag.
   yt-agent 0.3.0 drops extra options. Apply the in-memory cookie jar and Node
   runtime in the authenticated default and window builders. Keep JS-less and

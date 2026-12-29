@@ -115,6 +115,17 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
         response = _response(prior)
         await session.commit()
         return response
+    if kind == "youtube":
+        from .source_guard import CHALLENGE, OLD_CHALLENGE, recently_blocked, youtube_id
+        video = youtube_id(source)
+        if video:
+            blocked = await session.scalars(select(TaskModel.url).where(
+                TaskModel.user_id == user_id, TaskModel.status == "failed",
+                TaskModel.error.in_((CHALLENGE, OLD_CHALLENGE)),
+                TaskModel.updated_at >= _now() - timedelta(minutes=15),
+            ))
+            if recently_blocked(video, blocked):
+                raise HTTPException(409, "YouTube requested verification. Use Upload or retry 15 minutes after the last failed attempt.")
     if os.getenv("PIPELINE_PAUSED", "0") == "1" or os.getenv(f"PIPELINE_{pool.upper()}_PAUSED", "0") == "1":
         raise HTTPException(503, "Processing is temporarily paused. Please retry later.", headers={"Retry-After": "60"})
     maximum = source_limit_seconds(plan, is_admin=user.is_admin or is_admin_email(user.email))

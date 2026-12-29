@@ -36,6 +36,10 @@ def child_retry(returncode):
 
 
 def failure(exc):
+    from .services.source_guard import CHALLENGE
+
+    if str(exc).startswith("YOUTUBE_AUTH_EXPIRED"):
+        return dict(error=CHALLENGE)
     message = str(exc)
     if "couldn't download the audio" in message:
         return dict(error="Couldn't download YouTube audio. Please retry or upload the video.", retry=True)
@@ -53,11 +57,10 @@ def failure(exc):
         ("Video duration unavailable", "Video duration unavailable. Enter exact start and end timestamps."),
         ("YOUTUBE_FORMAT_UNAVAILABLE", "No compatible video format was available. Use Upload with the original file."),
         ("GPU_RENDER_UNAVAILABLE", "GPU rendering is temporarily unavailable. Your credits were not used. Please retry in a few minutes."),
-        ("YOUTUBE_AUTH_EXPIRED", "YouTube requires sign-in for this link. Use Upload to clip the original video file."),
         ("Video unavailable", "This video is unavailable or was removed. Try a different link."),
         ("No usable speech", "No usable speech or clip moments found. Try a different video."),
         ("Caption translation unavailable", "Caption translation unavailable. Please retry."),
-        ("NO_COMPLETE_STORIES", "No complete stories found. Try a different video."),
+        ("NO_COMPLETE_STORIES", "No standalone clip passed the checks. Try a longer section with clear speech."),
         ("STORY_SELECTION_FAILED", "Story selection failed. Please retry later."),
         ("Rendering produced zero", "Video rendering failed. Please retry or upload the source."),
         ("No rendered clips", "No playable clips were rendered. Try a different source."),

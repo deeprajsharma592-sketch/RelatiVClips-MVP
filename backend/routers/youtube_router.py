@@ -1199,7 +1199,7 @@ def _run_moment_pipeline(
             _bridge("taste", f"Director unavailable ({type(exc).__name__})", step=4, sub_progress=0.86)
             picks = None
 
-        if picks is None:
+        if not picks:
             provider_used = None
             _bridge("taste", "Checking transcript reserves without a paid retry", step=4, sub_progress=0.87)
             # No director assessment. Only consider prefiltered transcript spans
@@ -1320,7 +1320,7 @@ def _run_moment_pipeline(
             picks.extend(extra)
             _bridge("taste", f"Recovered {len(extra)} unused transcript stories, "
                              f"{len(picks)} of {target_clip_count} requested")
-        if not picks and filtered_candidates and ordered_picks:
+        if not picks and filtered_candidates:
             # Last resort for a total miss. Never reuse a weak reject to pad a partial set.
             from ..segmentation.recovery import transcript_reserves
             picks = select_checked_stories(
