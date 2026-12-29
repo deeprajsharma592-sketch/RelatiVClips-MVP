@@ -130,6 +130,7 @@ def select_checked_stories(
     """Keep passing stories, repair missing ones locally, then fill up to target (+ optional render reserves)."""
     selected = []
     goal = int(target) + max(0, int(reserve_count))
+    limit = min(CLIP_DURATION_HARD_MAX, max_duration or CLIP_DURATION_HARD_MAX)
 
     def add_distinct(candidate):
         bounded = bounded_story(candidate, window, duration, max_duration)
@@ -163,7 +164,7 @@ def select_checked_stories(
         for pick in group:
             candidate, reason = segmentation.refine_clip_candidate(pick, units)
             if candidate:
-                candidate, reason = apply_length_policy(candidate)
+                candidate, reason = apply_length_policy(candidate, max_duration_s=limit)
             if candidate:
                 refined.append(candidate)
             else:
@@ -245,18 +246,32 @@ def recover_story_boundaries(picks, units, *, window=None, duration=0, max_durat
             continue
         first, last = core[0], core[-1]
         spans = []
-        for left in range(max(0, first - 3), first + 1):
-            for right in range(last, min(len(nearby), last + 4)):
-                span = nearby[left:right + 1]
-                # Do not bridge a long silence, scene transition or missing transcript.
+        if (end - start) > limit:
+            # Story exceeds max_duration (e.g. 59s copyright cap): keep the opening
+            # hook and try trimming trailing sentence units until it fits <= limit.
+            for right in range(last, first - 1, -1):
+                span = nearby[first:right + 1]
+                if (span[-1].end - span[0].start) > limit:
+                    continue
                 if any(b.start - a.end > 3 or a.boundary_type == "scene_cut"
                        for a, b in zip(span, span[1:])):
                     continue
-                if span[0].start > start + 1.5 or span[-1].end < end - 1.5:
-                    continue
                 spans.append(span)
+            ordered_spans = sorted(spans, key=lambda s: -(s[-1].end - s[0].start))
+        else:
+            for left in range(max(0, first - 3), first + 1):
+                for right in range(last, min(len(nearby), last + 4)):
+                    span = nearby[left:right + 1]
+                    # Do not bridge a long silence, scene transition or missing transcript.
+                    if any(b.start - a.end > 3 or a.boundary_type == "scene_cut"
+                           for a, b in zip(span, span[1:])):
+                        continue
+                    if span[0].start > start + 1.5 or span[-1].end < end - 1.5:
+                        continue
+                    spans.append(span)
+            ordered_spans = sorted(spans, key=lambda s: s[-1].end - s[0].start)
 
-        for span in sorted(spans, key=lambda s: s[-1].end - s[0].start):
+        for span in ordered_spans:
             proposal = {**pick, "start": span[0].start, "end": span[-1].end}
             refined, _ = segmentation.refine_clip_candidate(proposal, span)
             if not refined or not lower <= refined["start"] < refined["end"] <= upper:

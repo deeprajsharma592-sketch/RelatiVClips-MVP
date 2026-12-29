@@ -851,14 +851,16 @@ def detect_moments(
         transcript = {**transcript, "segments": normalize_transcript_segments(transcript["segments"])}
         info["source"] = "captions"
         info["transcript"] = transcript
-        # Prefer explicit source duration when present; fallback to last caption end.
+        # Enrich true video duration before falling back to last caption end
+        # (captions often stop early before silent/music outros).
         segs = transcript["segments"]
-        info["duration_s"] = float(transcript.get("duration_s") or segs[-1].get("end", 0))
+        info["duration_s"] = float(transcript.get("duration_s") or 0)
         if transcript.get("title") and not info.get("title"):
             info["title"] = str(transcript["title"]).strip()
         if transcript.get("channel") and not info.get("channel"):
             info["channel"] = str(transcript["channel"]).strip()
         _enrich_youtube_metadata(source, info)
+        info["duration_s"] = max(float(info.get("duration_s") or 0), float(segs[-1].get("end", 0)))
         if isinstance(info.get("transcript"), dict):
             if info.get("title") and not info["transcript"].get("title"):
                 info["transcript"]["title"] = info["title"]
@@ -936,7 +938,7 @@ def detect_moments(
             extract_duration = get_video_duration(str(audio_path))
             if extract_duration <= 0:
                 raise ValueError("Selected timestamps exceed the video duration.")
-            duration = source_seconds or max(float(window[1]), float(window[0]) + extract_duration)
+            duration = source_seconds or (float(window[0]) + extract_duration)
         elif max_source_duration_s or window or source_percent:
             from .ingestion import get_video_duration
             duration = get_video_duration(str(audio_path))

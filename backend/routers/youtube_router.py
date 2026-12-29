@@ -610,10 +610,9 @@ async def run_youtube_orchestrator(
         def duration_lookup():
             from ..pipeline.source_window import youtube_id
             video_id = youtube_id(url)
-            try:
-                return _source_preview(video_id)["duration"] if video_id else 0
-            except (OSError, ValueError, subprocess.SubprocessError):
-                return 0  # Resolve percentages against the audio if metadata is unavailable.
+            if not video_id:
+                return 0
+            return _lookup_duration_sync(video_id)
 
         return detect_moments(
             source=url,
@@ -636,7 +635,11 @@ async def run_youtube_orchestrator(
         window = resolve_percent(creative_options["source_percent"], source_duration)
         creative_options["source_window"] = window
     # Keep absolute source timestamps for downloads, but budget only the selection.
-    selected_duration = window[1] - window[0] if window else source_duration
+    if window:
+        effective_end = min(window[1], source_duration) if source_duration > 0 else window[1]
+        selected_duration = max(0.0, effective_end - window[0])
+    else:
+        selected_duration = source_duration
     task_store.update_task(task_id, source_duration_s=selected_duration)
     if max_source_duration_s and selected_duration > max_source_duration_s:
         subject = "Selected range" if window else "Video"
@@ -1211,18 +1214,22 @@ def _run_moment_pipeline(
                 max_duration=budget, reserve_count=backfill_reserves,
                 report=lambda msg: _bridge("taste", msg),
             )
+            ordered_picks = list(picks)
         else:
             _bridge("taste", f"Selection provider: {provider_used}", step=4, sub_progress=0.86)
             _bridge("taste", f"LLM ({provider_used}) suggested {len(picks)} candidate story arcs",
                     step=4, sub_progress=0.92)
 
             from ..taste.staged_selection import recover_omitted_candidates
-            picks = recover_omitted_candidates(
-                picks, filtered_candidates, target_clip_count,
-                lambda recovery: call_with_fallback(recovery, provider_override=llm_provider_preference),
-                lambda raw: parse_moment_response(raw, transcript_segments=transcript_segs_for_prompt),
-                prompt, report=lambda msg: _bridge("taste", msg),
-            )
+            try:
+                picks = recover_omitted_candidates(
+                    picks, filtered_candidates, target_clip_count,
+                    lambda recovery: call_with_fallback(recovery, provider_override=llm_provider_preference),
+                    lambda raw: parse_moment_response(raw, transcript_segments=transcript_segs_for_prompt),
+                    prompt, report=lambda msg: _bridge("taste", msg),
+                )
+            except Exception as exc:
+                _bridge("taste", f"Omitted candidate recovery skipped ({type(exc).__name__})")
 
             # 2e. Boundary refinement + Length policy + Dedup + Check pass
             chosen_count = sum(1 for p in picks if p.get("chosen") is not False)
@@ -1655,7 +1662,9 @@ def _run_moment_pipeline(
     for missing in range(len(final_clips), target_clip_count):
         clip_diagnostics.record(missing, "selection", "NO_COMPLETE_STORIES")
     if not final_clips:
-        raise RuntimeError("No complete clips in the selected time range.")
+        if active_window:
+            raise RuntimeError("No complete clips in the selected time range.")
+        raise RuntimeError("NO_COMPLETE_STORIES: No standalone clip passed the checks.")
 
     # 3b. Re-fetch VIDEO for the LLM-picked moments. The audio-only surgical
     # pass above is great for cheap LLM scoring, but the renderer needs
@@ -2656,7 +2665,7 @@ def _source_preview(video_id: str) -> dict:
     with preview_cookie_args() as cookie_args:
         cmd.extend(cookie_args)
         cmd.append(f"https://www.youtube.com/watch?v={video_id}")
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=6, check=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=8, check=True)
     data = json.loads(result.stdout)
     duration = int(data.get("duration") or 0)
     if duration <= 0 or data.get("is_live"):
@@ -2695,6 +2704,37 @@ async def youtube_preview(video_id: str, user: UserModel = Depends(get_current_u
     return data
 
 
+def _lookup_duration_sync(video_id: str) -> int:
+    """Resolve source video duration synchronously for worker trim/percent jobs."""
+    try:
+        res = preview_service.residential_preview_sync(video_id)
+        if res and res.get("duration"):
+            return int(res["duration"])
+    except Exception:
+        pass
+    try:
+        data = _source_preview(video_id)
+        if data and data.get("duration"):
+            return int(data["duration"])
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        pass
+    try:
+        fallback = preview_service.watch_page(video_id)
+        if fallback and fallback.get("duration"):
+            return int(fallback["duration"])
+    except Exception:
+        pass
+    try:
+        from ..services.monid_client import monid_enabled, youtube_metadata
+        if monid_enabled():
+            meta = youtube_metadata(video_id)
+            if meta and meta.get("duration_s"):
+                return int(meta["duration_s"])
+    except Exception:
+        pass
+    return 0
+
+
 async def _lookup_preview(video_id: str):
     preview = await preview_service.residential_preview(video_id)
     if preview:
@@ -2710,7 +2750,13 @@ async def _lookup_preview(video_id: str):
             pass
         from ..services.monid_client import monid_enabled, youtube_metadata
         if monid_enabled():
-            meta = await asyncio.to_thread(youtube_metadata, video_id)
+            try:
+                meta = await asyncio.wait_for(
+                    asyncio.to_thread(youtube_metadata, video_id),
+                    timeout=6.0,
+                )
+            except (asyncio.TimeoutError, Exception):
+                meta = None
             if meta and meta.get("duration_s"):
                 return {"duration": int(meta["duration_s"]), "title": meta.get("title"), "frames": []}
         return None

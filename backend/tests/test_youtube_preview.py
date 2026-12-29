@@ -71,3 +71,57 @@ async def test_unavailable_is_not_cached_and_fallback_works(monkeypatch):
     assert error.value.status_code == 503
     monkeypatch.setattr(router, "_source_preview", lambda *_: DATA)
     assert await router.youtube_preview(VID) == DATA
+
+
+def test_watch_page_handles_gzip_past_1_2mb_empty_stub_and_meta_fallback(monkeypatch):
+    import gzip
+
+    # 1. Gzipped watch page with an empty videoDetails stub followed by real videoDetails past 1.2 MB
+    padding = " " * 1_250_000
+    payload = (
+        '{"videoDetails":{}}'
+        + padding
+        + json.dumps({"videoDetails": {"videoId": VID, "title": "Example", "lengthSeconds": "797"}})
+    ).encode()
+    gz_payload = gzip.compress(payload)
+    monkeypatch.setattr(preview.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(gz_payload))
+    assert preview.watch_page(VID) == DATA
+
+    # 2. Fallback to ISO-8601 <meta itemprop="duration"> when videoDetails is absent
+    html = (
+        f'<html><head><meta itemprop="identifier" content="{VID}">'
+        '<meta itemprop="duration" content="PT13M17S">'
+        '<meta name="title" content="Example"></head></html>'
+    ).encode()
+    monkeypatch.setattr(preview.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(html))
+    assert preview.watch_page(VID) == DATA
+
+
+def test_innertube_player_and_fast_preview(monkeypatch):
+    import gzip
+
+    resp = gzip.compress(
+        json.dumps({"videoDetails": {"videoId": VID, "title": "Example", "lengthSeconds": "797"}}).encode()
+    )
+    monkeypatch.setattr(preview.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(resp))
+    assert preview.innertube_player(VID) == DATA
+    monkeypatch.setattr(preview, "watch_page", lambda *_: pytest.fail("watch_page should not run"))
+    assert preview.fast_preview(VID) == DATA
+
+    # Fallback to watch_page if innertube fails
+    monkeypatch.setattr(preview, "innertube_player", lambda *_: (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(preview, "watch_page", lambda *_: DATA)
+    assert preview.fast_preview(VID) == DATA
+
+
+@pytest.mark.asyncio
+async def test_preview_cache_releases_hung_lookup_after_timeout():
+    cache = preview.PreviewCache(lookup_timeout=0.05)
+
+    async def hang(_vid):
+        await asyncio.sleep(5)
+        return DATA
+
+    assert await cache.get(VID, hang) is None
+    assert VID not in cache.pending
+    assert await cache.get(VID, AsyncMock(return_value=DATA)) == DATA

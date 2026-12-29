@@ -376,3 +376,153 @@ def test_shift_transcript_keeps_missing_bounds():
 
     shifted = shift_transcript({"segments": [{"text": "no timing"}]}, 42)
     assert shifted["segments"][0] == {"text": "no timing"}
+
+
+def test_slice_transcript_tolerates_boundary_rounding_and_restore_guards_missing_keys():
+    from backend.pipeline.source_window import restore_source_times, slice_transcript
+
+    transcript = {
+        "segments": [
+            {
+                "start": 59.95,
+                "end": 90.05,
+                "text": "first middle last",
+                "words": [
+                    {"word": "outside", "start": 58.0, "end": 58.5},
+                    {"word": "first", "start": 59.95, "end": 60.4},
+                    {"word": "middle", "start": 70.0, "end": 70.5},
+                    {"word": "last", "start": 89.6, "end": 90.05},
+                    {"word": "after", "start": 91.0, "end": 91.5},
+                ],
+            }
+        ]
+    }
+    sliced = slice_transcript(transcript, 60.0, 90.0)
+    assert len(sliced["segments"]) == 1
+    words = sliced["segments"][0]["words"]
+    assert [w["word"] for w in words] == ["first", "middle", "last"]
+    assert words[0]["start"] == 60.0
+    assert words[-1]["end"] == 90.0
+
+    restored = restore_source_times({"segments": [{"text": "no timing"}]}, 100.0, 200.0)
+    assert restored["segments"][0] == {"text": "no timing"}
+
+
+def test_windowed_download_does_not_fabricate_phantom_duration(monkeypatch, tmp_path):
+    """When end_sec exceeds actual video length and source_seconds==0, use window[0]+extract_duration."""
+    from backend.pipeline import ingestion, moment_detector, transcript_fetcher
+    from backend.utils import residential_downloader
+
+    monkeypatch.setattr("backend.pipeline.cache.CACHE_DIR", tmp_path)
+    excerpt_file = tmp_path / "short_excerpt.wav"
+    excerpt_file.write_bytes(b"RIFF" + b"\x00" * 2048)
+
+    monkeypatch.setattr(residential_downloader, "pipeline_role", lambda: "premium")
+    monkeypatch.setattr(moment_detector, "_try_ytdlp_transcript", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        moment_detector,
+        "_download_audio",
+        lambda *a, **kw: transcript_fetcher._PremiumYouTubeAudio(str(excerpt_file)),
+    )
+    # Requested 100..3000 on a 600s video -> extracted audio is 500s
+    monkeypatch.setattr(ingestion, "get_video_duration", lambda path: 500.0)
+    monkeypatch.setattr(
+        transcript_fetcher,
+        "_try_whisper_transcript",
+        lambda path, task_id, log: {
+            "source": "runpod",
+            "segments": [{"start": 5.0, "end": 40.0, "text": "Great moment inside the 10 minute video!"}],
+        },
+    )
+    moments, info = moment_detector.detect_moments(
+        "https://www.youtube.com/watch?v=9PbHCVmw7nE",
+        "task-phantom",
+        max_source_duration_s=3600,
+        source_window=(100, 3000),
+    )
+    assert info["duration_s"] == 600.0
+    assert moments and all(100.0 <= m.start < m.end <= 600.0 for m in moments)
+
+
+def test_captions_path_enriches_true_duration_before_last_segment_fallback(monkeypatch):
+    from backend.pipeline import moment_detector
+
+    def fake_enrich(source, info):
+        if not info.get("duration_s"):
+            info["duration_s"] = 600.0
+
+    monkeypatch.setattr(moment_detector, "_enrich_youtube_metadata", fake_enrich)
+    transcript = {
+        "segments": [
+            {"start": 10.0, "end": 40.0, "text": "Opening segment with speech."},
+            {"start": 400.0, "end": 430.0, "text": "Final speech before silent music outro!"},
+        ]
+    }
+    moments, info = moment_detector.detect_moments(
+        "https://www.youtube.com/watch?v=9PbHCVmw7nE",
+        "cap-enrich",
+        precomputed_transcript=transcript,
+        max_source_duration_s=3600,
+        source_window=(350, 580),
+    )
+    assert info["duration_s"] == 600.0
+    assert moments
+
+
+def test_duration_lookup_sync_prefers_residential_preview(monkeypatch):
+    from backend.services import youtube_preview
+
+    monkeypatch.setattr(
+        youtube_preview,
+        "residential_preview_sync",
+        lambda vid: {"video_id": vid, "duration": 740, "title": "T", "frames": []},
+    )
+    monkeypatch.setattr(router, "_source_preview", lambda *_: pytest.fail("should use residential first"))
+    assert router._lookup_duration_sync("abcdefghijk") == 740
+
+
+def test_ytdlp_server_stored_file_updates_media_start_after_slice(monkeypatch, tmp_path):
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    if "uvicorn" not in sys.modules:
+        try:
+            import uvicorn  # noqa: F401
+        except ModuleNotFoundError:
+            monkeypatch.setitem(sys.modules, "uvicorn", SimpleNamespace(run=lambda *a, **kw: None))
+
+    server_path = Path(__file__).resolve().parents[1] / "ytdlp-server.py"
+    spec = importlib.util.spec_from_file_location("ytdlp_server_mod", server_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    src_file = tmp_path / "window_source.mp4"
+    src_file.write_bytes(b"\x00" * 4096)
+
+    monkeypatch.setattr(mod, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(mod, "_ytagent_source", lambda *a, **kw: (src_file, 580.0))
+
+    def fake_slice(source, out_path, rel_start, rel_end, **kw):
+        assert rel_start == 20.0
+        assert rel_end == 80.0
+        out_path.write_bytes(b"\x00" * 2048)
+        return out_path
+
+    monkeypatch.setattr(mod, "_slice_video", fake_slice)
+    timings = {}
+    path, cleanup = mod._stored_file(
+        "https://www.youtube.com/watch?v=abcdefghijk",
+        600.0,
+        660.0,
+        None,
+        timings,
+        allow_window=True,
+    )
+    try:
+        assert path.exists()
+        assert timings["source_kind"] == "window"
+        assert timings["media_start"] == 600.0
+    finally:
+        if cleanup:
+            mod._cleanup_dir(path.parent)

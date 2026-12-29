@@ -40,13 +40,14 @@ export function isSourceSelectionReady(params: {
   valid: boolean;
   overLimit: boolean;
   awaitingEnd: boolean;
+  hasPercentTrim?: boolean;
 }): boolean {
-  const { duration, full, valid, overLimit, awaitingEnd } = params;
+  const { duration, full, valid, overLimit, awaitingEnd, hasPercentTrim } = params;
   if (overLimit || awaitingEnd) return false;
   if (full) {
     return Boolean(duration && duration <= MAX_SELECTION_SECONDS);
   }
-  return valid;
+  return valid || Boolean(!duration && hasPercentTrim);
 }
 
 export function formatSelection(seconds: number) {

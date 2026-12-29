@@ -133,4 +133,8 @@ it("keeps Generate locked until full duration is confirmed <= 60 min or an expli
   expect(isSourceSelectionReady({ duration: 1800, full: true, valid: true, overLimit: false, awaitingEnd: false })).toBe(true);
   // Preview failed, but user entered explicit valid timestamps <= 60 min -> unlocked
   expect(isSourceSelectionReady({ duration: undefined, full: false, valid: true, overLimit: false, awaitingEnd: false })).toBe(true);
+  // Preview failed, and user dragged percentage handles -> unlocked
+  expect(isSourceSelectionReady({ duration: undefined, full: false, valid: false, overLimit: false, awaitingEnd: false, hasPercentTrim: true })).toBe(true);
+  // Known duration with invalid timestamps does not unlock via hasPercentTrim
+  expect(isSourceSelectionReady({ duration: 5100, full: false, valid: false, overLimit: false, awaitingEnd: false, hasPercentTrim: true })).toBe(false);
 });

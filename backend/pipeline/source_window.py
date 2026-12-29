@@ -39,7 +39,11 @@ def parse_window(request: dict) -> tuple[int, int] | None:
 def restore_source_times(transcript, offset, duration):
     """Convert excerpt timestamps back to absolute seconds without mutating cached data."""
     def shift(item):
-        result = {**item, "start": item["start"] + offset, "end": item["end"] + offset}
+        result = dict(item)
+        if "start" in result:
+            result["start"] = float(result["start"]) + offset
+        if "end" in result:
+            result["end"] = float(result["end"]) + offset
         if isinstance(item.get("words"), list):
             result["words"] = [shift(word) for word in item["words"]]
         return result
@@ -53,6 +57,27 @@ def restore_source_times(transcript, offset, duration):
 
 def slice_transcript(transcript: dict, start: float, end: float) -> dict:
     """Restrict transcript segments, words, sentences, and text to [start, end] in source time."""
+    eps = 0.15
+
+    def _keep_word(item: dict) -> dict | None:
+        w_start = item.get("start")
+        w_end = item.get("end")
+        if w_start is None or w_end is None:
+            return None
+        w_start_f = float(w_start)
+        w_end_f = float(w_end)
+        if w_end_f <= start or w_start_f >= end:
+            return None
+        if w_start_f < start - eps or w_end_f > end + eps:
+            return None
+        clamped_s = max(start, w_start_f)
+        clamped_e = min(end, w_end_f)
+        if clamped_e <= clamped_s:
+            return None
+        if clamped_s == w_start_f and clamped_e == w_end_f:
+            return item
+        return {**item, "start": clamped_s, "end": clamped_e}
+
     segments = []
     for seg in transcript.get("segments") or []:
         left, right = max(start, float(seg["start"])), min(end, float(seg["end"]))
@@ -60,7 +85,7 @@ def slice_transcript(transcript: dict, start: float, end: float) -> dict:
             continue
         segment = {**seg, "start": left, "end": right}
         if seg.get("words"):
-            words = [w for w in seg["words"] if start <= w.get("start", -1) and w.get("end", end + 1) <= end]
+            words = [w for raw in seg["words"] if (w := _keep_word(raw)) is not None]
             if not words:
                 continue
             segment["words"] = words
@@ -69,7 +94,14 @@ def slice_transcript(transcript: dict, start: float, end: float) -> dict:
     selected = {**transcript, "segments": segments, "text": " ".join(s.get("text", "") for s in segments)}
     for key in ("words", "sentences"):
         if isinstance(transcript.get(key), list):
-            selected[key] = [w for w in transcript[key] if start <= w["start"] and w["end"] <= end]
+            if key == "words":
+                selected[key] = [w for raw in transcript[key] if (w := _keep_word(raw)) is not None]
+            else:
+                selected[key] = [
+                    w for w in transcript[key]
+                    if w.get("start") is not None and w.get("end") is not None
+                    and start - eps <= float(w["start"]) and float(w["end"]) <= end + eps
+                ]
     return selected
 
 

@@ -256,6 +256,7 @@ def _stored_file(
         url, start, end, format_spec, allow_window=allow_window, cancel_event=cancel_event,
     )
     timings["source"] = round((time.monotonic() - began) * 1000)
+    timings["source_kind"] = "window" if media_start is not None else "full"
     timings["media_start"] = media_start
     if not section and not audio_only:
         return source, None
@@ -291,6 +292,7 @@ def _stored_file(
         if not path.is_file() or not path.stat().st_size:
             raise RuntimeError("Empty yt-agent media slice")
         timings["slice"] = round((time.monotonic() - began) * 1000)
+        timings["media_start"] = offset + rel_start
         return path, BackgroundTask(_cleanup_dir, directory)
     except Exception:
         _cleanup_dir(directory)
@@ -311,10 +313,10 @@ async def health():
 
 @app.get("/preview", dependencies=[Depends(require_proxy_token)])
 def preview(video_id: str = Query(..., pattern=r"^[A-Za-z0-9_-]{11}$")):
-    from backend.services.youtube_preview import watch_page
+    from backend.services.youtube_preview import fast_preview
 
     try:
-        data = watch_page(video_id)
+        data = fast_preview(video_id)
     except urllib.error.HTTPError as exc:
         status = 503 if exc.code >= 500 or exc.code in (408, 429) else 404
         raise HTTPException(status, "Video metadata unavailable") from None
@@ -463,7 +465,7 @@ def _serve_media(
                  "X-Relativ-Source-Ms": str(timings["source"]),
                  "X-Relativ-Slice-Ms": str(timings.get("slice", 0)),
                  "X-Relativ-Media-Start": f"{(timings.get('media_start') if timings.get('media_start') is not None else (start or 0)):.6f}",
-                 "X-Relativ-Source-Kind": "window" if timings.get("media_start") is not None else "full"},
+                 "X-Relativ-Source-Kind": timings.get("source_kind", "full")},
     )
 
 

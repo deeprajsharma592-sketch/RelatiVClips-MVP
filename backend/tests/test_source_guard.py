@@ -36,3 +36,12 @@ def test_hold_precedes_credit_reservation(monkeypatch):
                                    source="https://www.youtube.com/watch?v=bC9uegQeWOc"))
     assert caught.value.status_code == 409 and "Upload" in caught.value.detail
     reserve.assert_not_awaited()
+
+
+def test_public_status_preserves_cancellation_and_refund_messages():
+    cancel = "Generation cancelled. 400 reserved credits were released."
+    assert public_status({"status": "cancelled", "error": cancel})["error"] == cancel
+    worker_msg = "Worker unavailable. Reserved credits were released. Please retry."
+    assert public_status({"status": "failed", "error": worker_msg})["error"] == worker_msg
+    faceless_msg = "Faceless 2D video rendering failed. Your credits were refunded. Please retry."
+    assert public_status({"status": "failed", "error": faceless_msg})["error"] == faceless_msg

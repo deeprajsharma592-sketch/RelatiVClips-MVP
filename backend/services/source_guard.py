@@ -26,6 +26,9 @@ SAFE = {
     'Transcription unavailable. Please retry later.',
     'Video duration unavailable. Enter exact start and end timestamps.',
     'Video rendering failed. Please retry or upload the source.',
+    'Worker unavailable. Reserved credits were released. Please retry.',
+    'Faceless 2D video rendering failed. Your credits were refunded. Please retry.',
+    'Narration synthesis failed. Your credits were refunded. Please retry.',
     'YouTube refused the media download. Try again later or use Upload with the original file.',
     CHALLENGE,
     "Copyright check unavailable. Please retry later.",
@@ -36,12 +39,18 @@ def recently_blocked(video, rows):
     return any(youtube_id(url) == video for url in rows) if video else False
 
 
+def _is_safe_error(error: object) -> bool:
+    if not isinstance(error, str):
+        return False
+    return error in SAFE or error.startswith("Generation cancelled.")
+
+
 def public_status(status):
     result = dict(status)
     error = result.get("error")
     if error == OLD_CHALLENGE:
         result["error"] = CHALLENGE
-    elif error is not None and (not isinstance(error, str) or error not in SAFE):
+    elif error is not None and not _is_safe_error(error):
         result["error"] = "Processing failed. Please retry later."
     if result.get("status") == "failed":
         result.update(current_step="Failed", step_name="Failed")
