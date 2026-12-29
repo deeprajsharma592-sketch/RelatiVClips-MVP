@@ -216,11 +216,17 @@ async def claim_next(pool, *, minimum_age=0, portable_only=False):
         return Claim(row.task_id, row.claim_token, row.job_kind, row.url, row.job_payload, row.attempts)
 
 
-async def heartbeat(claim, *, step, progress, label):
+async def heartbeat(claim, *, step, progress, label, clips_selected=None):
     async with db.async_session() as session, session.begin():
-        result = await session.execute(update(TaskModel).where(_owned(claim)).values(
+        values = dict(
             updated_at=_now(), lease_until=_now() + LEASE, step_number=step,
-            step_name=label, current_step=label, progress=progress).returning(TaskModel.task_id))
+            step_name=label, current_step=label, progress=progress,
+        )
+        if clips_selected is not None:
+            values["clips_selected"] = int(clips_selected)
+        result = await session.execute(
+            update(TaskModel).where(_owned(claim)).values(**values).returning(TaskModel.task_id)
+        )
         return result.scalar_one_or_none() is not None
 
 

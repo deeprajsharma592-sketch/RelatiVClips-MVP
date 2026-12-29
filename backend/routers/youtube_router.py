@@ -2087,6 +2087,10 @@ def _run_moment_pipeline(
         clip_render_estimates=padded_estimates,
         llm_estimated_seconds=sum(padded_estimates),
     )
+    try:
+        callback("", clips_selected=len(final_clips))
+    except TypeError:
+        pass
     task_store.set_partial_clips(task_id, [], target_clip_count)
     from ..services import jarvis_render, runpod_render
     # Cohort routing keys on the durable task id; task_id here is a per-attempt
@@ -2142,7 +2146,7 @@ def _run_moment_pipeline(
 
         completed_count = 0
         total_submitted = len(final_clips)
-        deadline = time.monotonic() + engine_config.env_float("RENDER_BATCH_TIMEOUT_SECONDS", 1200)
+        deadline = time.monotonic() + engine_config.env_float("RENDER_BATCH_TIMEOUT_SECONDS", 900)
         try:
             while active_futures:
                 remaining = deadline - time.monotonic()

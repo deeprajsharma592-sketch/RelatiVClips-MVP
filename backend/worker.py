@@ -538,6 +538,9 @@ async def child():
     def progress(message, step=None, **kwargs):
         if isinstance(step, int) and 0 < step < len(STAGES):
             (directory / "step").write_text(str(step))
+        selected = kwargs.get("clips_selected")
+        if isinstance(selected, int) and selected > 0:
+            (directory / "clips_selected").write_text(str(selected))
 
     try:
         outcome = {"clips": await render(claim, progress)}
@@ -584,6 +587,8 @@ async def supervise(claim, directory):
             except asyncio.TimeoutError:
                 step_file = directory / "step"
                 step = int(step_file.read_text() or 0) if step_file.exists() else 0
+                selected_file = directory / "clips_selected"
+                selected = int(selected_file.read_text() or 0) if selected_file.exists() else None
                 label = ("Recovering transcription" if any(directory.glob("recover-transcription-*"))
                          else {1: "Loading recording", 3: "Transcribing full recording",
                                5: "Editing pauses and retakes", 7: "Rendering finished video",
@@ -592,8 +597,9 @@ async def supervise(claim, directory):
                          else _FACELESS_STAGE_LABELS.get(step, "Preparing Faceless story")
                          if claim.kind == "faceless_story"
                          else STAGES[step])
+                hb_kwargs = {"clips_selected": selected} if selected else {}
                 owned = await asyncio.wait_for(dispatch.heartbeat(
-                    claim, step=step, progress=step * 10, label=label), timeout=30)
+                    claim, step=step, progress=step * 10, label=label, **hb_kwargs), timeout=30)
                 if not owned:
                     return None
                 await _flush(claim, diagnostics)
@@ -607,16 +613,23 @@ async def supervise(claim, directory):
         if process.returncode is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             await process.wait()
+        else:
+            # Child may exit immediately after a batch timeout while leaving
+            # lingering FFmpeg/SSH helpers in its process group.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
 
 
 async def execute(claim):
     started = monotonic()
     log.info("task=%s kind=%s attempt=%s", claim.task_id, claim.kind, claim.attempt)
     with tempfile.TemporaryDirectory(prefix="relativ-job-") as directory:
-        timeout = max(60, int(os.getenv("PIPELINE_JOB_TIMEOUT_SECONDS", "3600")))
+        timeout = max(60, int(os.getenv("PIPELINE_JOB_TIMEOUT_SECONDS", "1800")))
         try:
             outcome = await asyncio.wait_for(supervise(claim, Path(directory)), timeout)
         except asyncio.TimeoutError:
@@ -675,4 +688,11 @@ async def serve():
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    asyncio.run(child() if sys.argv[1:] == ["--execute"] else serve())
+    if sys.argv[1:] == ["--execute"]:
+        asyncio.run(child())
+        # Bypass CPython's ThreadPoolExecutor atexit join so a timed-out render
+        # thread cannot wedge the child process after result.json is written.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
+    asyncio.run(serve())

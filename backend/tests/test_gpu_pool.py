@@ -29,6 +29,14 @@ def test_contention_skips_loq(pool):
         assert pool(clip={}, clip_index=2) == "l4"
 
 
+def test_fallback_slot_times_out_instead_of_blocking_forever(tmp_path, monkeypatch):
+    monkeypatch.setenv("JL_CONTROL_DIR", str(tmp_path))
+    with gpu._fallback_slot():
+        with pytest.raises(TimeoutError, match="Fallback GPU slot busy"):
+            with gpu._fallback_slot(opportunistic=False, timeout=0.05):
+                pass
+
+
 def test_loq_refusal_and_both_down(pool, monkeypatch):
     calls = []
 

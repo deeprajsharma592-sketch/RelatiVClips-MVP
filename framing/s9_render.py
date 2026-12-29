@@ -1026,6 +1026,11 @@ def _render_video_attempt(
     import threading
 
     t0 = time.time()
+    try:
+        render_timeout_s = max(60.0, float(os.getenv("FRAMING_RENDER_TIMEOUT_SECONDS", "420")))
+    except ValueError:
+        render_timeout_s = 420.0
+    render_deadline = time.monotonic() + render_timeout_s
     frame_idx = 0
     decode_q: "queue.Queue[Optional[np.ndarray]]" = queue.Queue(maxsize=4)
     write_q: "queue.Queue[Optional[np.ndarray]]" = queue.Queue(maxsize=4)
@@ -1034,6 +1039,10 @@ def _render_video_attempt(
 
     def _put_with_stop(q: "queue.Queue[Optional[np.ndarray]]", item: Optional[np.ndarray]) -> bool:
         while not stop_event.is_set():
+            if time.monotonic() >= render_deadline:
+                worker_errors.append(TimeoutError(f"Framing render timed out after {render_timeout_s:g}s"))
+                stop_event.set()
+                return False
             try:
                 q.put(item, timeout=0.1)
                 return True
@@ -1077,7 +1086,16 @@ def _render_video_attempt(
 
     try:
         while True:
-            frame = decode_q.get()
+            if time.monotonic() >= render_deadline:
+                worker_errors.append(TimeoutError(f"Framing render timed out after {render_timeout_s:g}s"))
+                stop_event.set()
+                break
+            try:
+                frame = decode_q.get(timeout=0.5)
+            except queue.Empty:
+                if stop_event.is_set() or not reader_thread.is_alive():
+                    break
+                continue
             if frame is None or stop_event.is_set():
                 break
 
@@ -1333,8 +1351,25 @@ def _render_video_attempt(
                 proc.stdin.close()
             except Exception:
                 pass
+        if worker_errors and proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            if not worker_errors:
+                worker_errors.append(TimeoutError("FFmpeg render finalization timed out"))
         err_file.close()
-        proc.wait(timeout=60)
     if worker_errors:
         raise worker_errors[0]
 

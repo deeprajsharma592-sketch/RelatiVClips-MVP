@@ -118,16 +118,33 @@ def _fallback_host() -> str:
 
 
 @contextmanager
-def _fallback_slot(*, opportunistic=False):
+def _fallback_slot(*, opportunistic=False, timeout=None):
     import fcntl
     from .pipeline_metrics import timed
     from ..utils.config import TEMP_DIR
 
     root = Path(os.getenv("JL_CONTROL_DIR") or TEMP_DIR)
     lock_path = root / "fallback-gpu.lock"
-    with lock_path.open("a") as lock, timed("gpu_transfer_render"):
-        fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if opportunistic else 0))
-        yield
+    if timeout is None:
+        try:
+            timeout = max(1.0, float(os.getenv("JL_FALLBACK_WAIT_SECONDS", "180")))
+        except ValueError:
+            timeout = 180.0
+    with lock_path.open("a") as lock:
+        if opportunistic:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            deadline = time.monotonic() + float(timeout)
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Fallback GPU slot busy")
+                    time.sleep(0.25)
+        with timed("gpu_transfer_render"):
+            yield
 
 
 def _remote(lease, **kwargs):
@@ -167,12 +184,20 @@ def _transfer(video_path, clip, clip_index, video_id, task_id, progress_callback
                    "-oConnectTimeout=5", ssh_host, "render"]
         attempts = (2 if "slice_sha256" in payload else 1) if is_fallback else 6
         started = time.monotonic()
+        try:
+            total_budget = max(30.0, float(os.getenv("JL_TRANSFER_TIMEOUT_SECONDS", "480")))
+        except ValueError:
+            total_budget = 480.0
+        transfer_deadline = started + total_budget
         for attempt in range(attempts):
+            remaining = transfer_deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"GPU transfer timed out after {total_budget:g}s")
             request.seek(0)
             response.seek(0)
             response.truncate()
             with timed(label + "_roundtrip"):
-                result = subprocess.run(command, stdin=request, stdout=response, timeout=480)
+                result = subprocess.run(command, stdin=request, stdout=response, timeout=remaining)
             if result.returncode == loq_segments.CACHE_MISS and "slice_sha256" in payload:
                 # Expired or absent slice. Retry the ordinary inline protocol once.
                 payload.pop("slice_sha256")

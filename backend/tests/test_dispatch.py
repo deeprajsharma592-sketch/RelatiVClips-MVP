@@ -90,6 +90,68 @@ async def test_child_process_returns_safe_failure(tmp_path):
     assert "download" in seg_fail["error"].lower()
 
 
+@pytest.mark.asyncio
+async def test_child_exits_promptly_even_with_orphaned_thread_pool(tmp_path):
+    """Writing result.json in --execute mode must not hang in ThreadPoolExecutor atexit."""
+    import asyncio
+    import sys
+
+    script = (
+        "import concurrent.futures, os, sys, time; "
+        "pool = concurrent.futures.ThreadPoolExecutor(max_workers=1); "
+        "pool.submit(time.sleep, 60); "
+        "pool.shutdown(wait=False, cancel_futures=True); "
+        "sys.stdout.flush(); os._exit(0)"
+    )
+    proc = await asyncio.create_subprocess_exec(sys.executable, "-c", script)
+    await asyncio.wait_for(proc.wait(), timeout=3.0)
+    assert proc.returncode == 0
+
+
+@pytest.mark.asyncio
+async def test_supervise_forwards_clips_selected_in_heartbeat(tmp_path, monkeypatch):
+    """Once selection finishes, heartbeats must persist clips_selected to Postgres."""
+    import asyncio
+
+    seen = []
+
+    async def fake_hb(claim, **kwargs):
+        seen.append(kwargs)
+        return True
+
+    class FakeProc:
+        pid = 99999999
+        returncode = None
+
+        def __init__(self):
+            self.stdin = SimpleNamespace(write=lambda _b: None, close=lambda: None)
+            self._calls = 0
+
+        async def wait(self):
+            self._calls += 1
+            if self._calls == 1:
+                (tmp_path / "step").write_text("8")
+                (tmp_path / "clips_selected").write_text("3")
+                await asyncio.sleep(10)
+            self.returncode = 0
+            (tmp_path / "result.json").write_text('{"clips": []}')
+            return 0
+
+    fake_proc = FakeProc()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", AsyncMock(return_value=fake_proc))
+    monkeypatch.setattr(dispatch, "heartbeat", fake_hb)
+    monkeypatch.setattr(worker, "_flush", AsyncMock())
+    orig_wait_for = asyncio.wait_for
+
+    async def fast_wait_for(coro, timeout):
+        return await orig_wait_for(coro, min(timeout, 0.05))
+
+    monkeypatch.setattr(asyncio, "wait_for", fast_wait_for)
+    claim = dispatch.Claim("task", "token", "youtube", "https://youtu.be/abcdefghijk", {}, 1)
+    assert await worker.supervise(claim, tmp_path) == {"clips": []}
+    assert seen and seen[0]["step"] == 8 and seen[0]["clips_selected"] == 3
+
+
 @pytest_asyncio.fixture
 async def postgres(monkeypatch):
     socket = os.getenv("RELATIV_TEST_PG_SOCKET")

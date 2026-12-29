@@ -151,9 +151,9 @@ def remote(video_path, clip, clip_index, video_id, task_id, progress_callback=No
         raise ValueError("Dedicated render endpoint required")
     token = os.environ["RUNPOD_API_KEY"]
     try:
-        submit_deadline = max(120.0, float(os.getenv("RUNPOD_RENDER_TIMEOUT", "900")))
+        submit_deadline = max(120.0, float(os.getenv("RUNPOD_RENDER_TIMEOUT", "450")))
     except ValueError:
-        submit_deadline = 900.0
+        submit_deadline = 450.0
     cfg = clip_storage._r2_config()
     if not cfg or cfg["public_url"] or urlsplit(cfg["endpoint"]).netloc != os.environ["RENDER_R2_HOST"]:
         raise RuntimeError("Private staging bucket required")
