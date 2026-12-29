@@ -1,7 +1,10 @@
 # Reel implementation and December 31 launch plan
 
-**Target launch date:** December 31, 2026.  
-**Architecture decision (Siddharth + Deepraj):** Reels-first combined architecture — keep Deepraj's execution engine, Remotion skills (`TH1`, `TH2`, `TH3`, `Faceless`), and browser Studio rendering; layer Siddharth's content-driven direction proposals and editorial intelligence on top. Generate one playable base cut first, preview up to three directions on that same timeline locally, and render/export once.
+**Target launch date:** December 31, 2026 (Web App at `relativclips.com/edit`, open to signed-in users behind credit/quota caps).  
+**Dogfooding start:** December 30, 2026 (post live 2D Faceless story reels from RelatiV Edit to Deepraj's & Siddharth's Instagram Reels and YouTube Shorts accounts).  
+**Architecture decision (Siddharth + Deepraj):** Reels-first combined Web App with **two clear modes only (no 3D in Faceless for launch)**:
+1. **Talking Head:** Upload → instant local pause-trimmed base cut → 3 directions ranked by **acquired creator taste + niche + goal** (backed by `TH1`, `TH2`, `TH3` + manual override) → 1 Remotion render.
+2. **2D Faceless Story (`@saveo.house`-inspired 2D storytelling):** 1-line idea or script → **Claude Haiku 5.5** viral story + locked `visual_bible` + storyboard JSON (hook, 3–4s escalating beats, twist or binary `A/B` cliffhanger choice card) → 6–7 consistent 9:16 2D illustrations via OpenRouter (`FLUX.2 Klein` / `FLUX.1 Schnell`, tested for `usage.cost`) → 2D Remotion motion (Ken Burns push/pan, grain, vignette, evidence/choice cards, word-synced captions, suspense score, SFX) + reliable TTS fallback → durable worker render + 1-click IG/YT Shorts publish.
 
 ## Advancements completed (December 29, 2026)
 
@@ -52,7 +55,15 @@
 
 A 12-second portrait fixture produced five scenes, 8.4 seconds on the timeline and a 540 × 960 H.264/AAC MP4 after Steady push. Compare, switch, discard, apply, undo and redo worked in the local Studio fixture. These actions made no edit API requests. A free-form request sent one director POST and displayed the signed-out error. Signed-in success responses were tested with mocks. Live provider output, account sync and speech quality still require tester review.
 
-## Next release
+## Saved for January 2027 (Phase 2 — do NOT block Dec 31 launch)
+
+- **RelatiV Local Harness / CLI (VBASE-style on-device rendering & clipping):**
+  - Package RelatiV's editing skills (`TH1`, `TH2`, `TH3`, `Faceless`, pause cleanup, captions, clipping) as an optional local CLI/agent harness so rendering and clipping run on the user's own device (`$0` server GPU).
+  - Support **two auth paths**: (1) bring-your-own Claude/ChatGPT subscription for developers/power users, and (2) **managed RelatiV API access via the Riv GO plan** for users who do not have a Claude or ChatGPT subscription.
+- **Self-hosted 2D image generation on JarvisLabs L4 / LOQ GPU:** Move bulk FLUX 2D scene generation off OpenRouter once paid volume grows, dropping image COGS toward near-zero.
+- **Next intelligence steps:** Reuse an owner-scoped recording transcript and source-to-cut time map from the recording worker; selective VLM frame analysis for non-talking-head footage; multi-scene skill mixing; and DeepSeek/proprietary model fine-tuning once accepted edits and review data accumulate.
+
+## Next release (short-term post-launch)
 
 - Reuse an owner-scoped recording transcript and source-to-cut time map from the recording worker. Cache by source, transcription settings and revision. Interactive Studio does not currently transcribe imported footage.
 - Add one optional planning request for content-aware direction names and scene anchors. Validate all references and effects against supported shots. Fall back to the local options on failure. Preserve manual edits.

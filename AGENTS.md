@@ -560,10 +560,18 @@ illustrations. See `docs/EDIT_API.md` for matching and fallback behavior.
 
 ## Reel first cut & RelatiV Edit Dec 31 launch
 
-Target launch date for **RelatiV Edit** is **December 31, 2026** using the
-combined reels-first architecture (Deepraj's execution engine and skills +
-Siddharth's content-driven direction/intelligence layer).
+Target launch date for **RelatiV Edit** (Web App) is **December 31, 2026**,
+with live dogfooding of 2D Faceless stories on Instagram Reels and YouTube Shorts
+starting **December 30, 2026**.
 
+- **Dec 31 product scope (2 modes, no 3D in Faceless):**
+  1. **Talking Head:** local pause-trimmed base cut → 3 directions ranked by
+     acquired user taste, niche and goal (backed by `TH1`/`TH2`/`TH3` + manual
+     override) → 1 Remotion render.
+  2. **2D Faceless Story:** Claude Haiku 5.5 viral story + locked visual bible
+     + storyboard → 6–7 OpenRouter 2D stills animated in 2D Remotion (Ken Burns,
+     grain, overlays, captions, SFX, cliffhanger choice card) + durable worker
+     rendering and reliable TTS fallback. Drop 3D scenes from Faceless for now.
 - **Completed (Dec 29):** Interactive Studio at `/edit?workspace=studio` now
   produces one local pause-trimmed base cut, ranks up to 3 local editing
   directions (`frontend-next/src/app/edit/studio/reel-directions.ts`) with
@@ -576,4 +584,8 @@ Siddharth's content-driven direction/intelligence layer).
   add durable quotas/credit guardrails on `/api/edit/*` (and keep `pro` Opus
   restricted), verify Vercel/Supabase/Azure rollout order and the
   `2027-01-01 00:00 IST` JarvisLabs safety cutoff, and run live authenticated
-  E2E checks. See [the launch and test plan](docs/REELS-FIRST-CUT.md).
+  E2E checks.
+- **Saved for January 2027 (Phase 2):** VBASE-style local CLI/harness for
+  on-device rendering & clipping with BYO Claude/ChatGPT auth **or** managed
+  RelatiV API access under the **Riv GO** plan, plus GPU-hosted 2D image gen.
+  See [the launch and test plan](docs/REELS-FIRST-CUT.md).
