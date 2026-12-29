@@ -568,10 +568,13 @@ starting **December 30, 2026**.
   1. **Talking Head:** local pause-trimmed base cut → 3 directions ranked by
      acquired user taste, niche and goal (backed by `TH1`/`TH2`/`TH3` + manual
      override) → 1 Remotion render.
-  2. **2D Faceless Story:** Claude Haiku 5.5 viral story + locked visual bible
-     + storyboard → 6–7 OpenRouter 2D stills animated in 2D Remotion (Ken Burns,
-     grain, overlays, captions, SFX, cliffhanger choice card) + durable worker
-     rendering and reliable TTS fallback. Drop 3D scenes from Faceless for now.
+  2. **2D Faceless Story:** `deepseek-v4.1-flash-1214` on JarvisLabs (with
+     optional Claude Sonnet 5.6 story pass) writes the viral story + locked
+     visual bible + storyboard (supporting `@saveo.house` noir/comic,
+     `Zack D. Films` 3D-look cutaway stills, and editorial collage) → 6–7
+     OpenRouter 2D stills animated in pure 2D (browser Canvas/MediaBunny at `$0`
+     server render cost, Azure/LOQ Remotion fallback) + reliable TTS fallback.
+     Drop Three.js / real-time 3D scenes from Faceless for now.
 - **Completed (Dec 29):** Interactive Studio at `/edit?workspace=studio` now
   produces one local pause-trimmed base cut, ranks up to 3 local editing
   directions (`frontend-next/src/app/edit/studio/reel-directions.ts`) with
