@@ -248,7 +248,7 @@ Notes:
   validate transcript reserves and use local social copy. Keep best-effort labels
   and fail with `NO_COMPLETE_STORIES` if no span qualifies.
 - **YouTube verification:** After a sign-in failure, block the same owner and video for 15 minutes before reserving credits. Keep Upload available. Allowlist public status errors. See `docs/STORY-RECOVERY.md`.
-- **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Verify and cache the full source before slicing with FFmpeg. Pass absolute clip start and end times to the segment downloader without a section preference flag.
+- **YouTube media:** Preserve YouTube sign-in failures across LOQ as non-retryable errors. Route all media downloads through yt-agent on LOQ, including legacy segments. Premium requests use the residential bridge. Keep yt-dlp as an internal dependency. Send absolute clip bounds. The bridge requests audio-only media and short video windows even with WINDOW_FETCH_ENABLED off. Reuse verified local sources. Never start a full video download after a transcription audio failure.
   yt-agent 0.3.0 drops extra options. Apply the in-memory cookie jar and Node
   runtime in the authenticated default and window builders. Keep JS-less and
   iOS public. Pin yt-dlp and yt-dlp-ejs together in the listener venv and keep

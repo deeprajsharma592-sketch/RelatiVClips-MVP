@@ -195,6 +195,20 @@ def test_ytagent_retry_values_work_with_python_api(monkeypatch):
     assert pauses == [1.0, 2.0, 3.0]
 
 
+def test_media_cache_expiry_preserves_shared_locks(tmp_path):
+    locks = tmp_path / ".locks"
+    locks.mkdir()
+    lock = locks / "video.lock"
+    lock.touch()
+    stale = tmp_path / "video"
+    stale.mkdir()
+    for path in (locks, stale):
+        os.utime(path, (1, 1))
+    adapter._prune_media_cache(tmp_path, 86400)
+    assert lock.is_file()
+    assert not stale.exists()
+
+
 def test_download_audio_only_source_caches_separately_from_full_video(monkeypatch, tmp_path):
     from pathlib import Path
     import sys
@@ -242,6 +256,7 @@ def test_download_audio_only_source_caches_separately_from_full_video(monkeypatc
 
     first = adapter.download_audio_only_source(f"https://www.youtube.com/watch?v={video_id}")
     assert first["method"] == "audio-only"
+    assert downloads[0][1]["format"] == "bestaudio[ext=m4a]/bestaudio"
     assert Path(first["path"]).is_file()
     assert not source_dir.exists()
     assert len(downloads) == 1

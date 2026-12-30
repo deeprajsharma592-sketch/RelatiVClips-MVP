@@ -162,24 +162,19 @@ def _ytagent_source(
     audio_only = bool(format_spec and format_spec.startswith("bestaudio"))
     if allow_window and audio_only:
         audio_timeout = max(1.0, float(os.getenv("RESIDENTIAL_AUDIO_TIMEOUT_SECONDS", str(DOWNLOAD_TIMEOUT))))
-        try:
-            if cancel_event is not None and download_audio_only_source is _ORIG_DOWNLOAD_AUDIO:
-                audio = run_source_worker(
-                    "audio",
-                    url,
-                    format_spec=format_spec,
-                    timeout=audio_timeout,
-                    cancel_event=cancel_event,
-                )
-            else:
-                audio = download_audio_only_source(url, format_spec=format_spec)
-            return Path(audio["path"]), None
-        except Exception as exc:
-            if isinstance(exc, ClientDisconnectedError) or (cancel_event is not None and cancel_event.is_set()):
-                raise
-            if type(exc).__name__ == "VideoUnavailable":
-                raise
-            print(f"[ytagent] audio-only fetch fell back to full source ({type(exc).__name__})", flush=True)
+        # Let the bridge classify errors and retry transient failures within its
+        # deadline. A full-video fetch here can consume the entire audio budget.
+        if cancel_event is not None and download_audio_only_source is _ORIG_DOWNLOAD_AUDIO:
+            audio = run_source_worker(
+                "audio",
+                url,
+                format_spec=format_spec,
+                timeout=audio_timeout,
+                cancel_event=cancel_event,
+            )
+        else:
+            audio = download_audio_only_source(url, format_spec=format_spec)
+        return Path(audio["path"]), None
     if allow_window and start is not None and end is not None:
         window_s = end - start
         max_window = float(os.getenv("RESIDENTIAL_WINDOW_MAX_SECONDS", "600"))
@@ -274,7 +269,7 @@ def _stored_file(
 ) -> tuple[Path, Optional[BackgroundTask]]:
     """Return a servable file and the cleanup to run after the response."""
     section = start is not None or end is not None
-    audio_only = format_spec == "bestaudio[ext=m4a]/bestaudio/best"
+    audio_only = bool(format_spec and format_spec.startswith("bestaudio"))
     began = time.monotonic()
     source, media_start = _ytagent_source(
         url, start, end, format_spec, allow_window=allow_window, cancel_event=cancel_event,

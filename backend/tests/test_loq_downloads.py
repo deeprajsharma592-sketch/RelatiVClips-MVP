@@ -888,6 +888,27 @@ def test_windowed_audio_request_uses_audio_only_source_even_for_long_trims(serve
     window_fetch.assert_not_called()
 
 
+@pytest.mark.parametrize("end", [60, 3466])
+@pytest.mark.parametrize("error,status,code", [
+    (loq.YouTubeSignInRequired(), 422, "youtube_sign_in"),
+    (loq.YouTubeMediaUnavailable("youtube_media_forbidden"), 422, "youtube_media_forbidden"),
+    (ytagent_downloader.YtAgentError("timeout"), 502, None),
+])
+def test_audio_failure_never_starts_video_download(server, monkeypatch, end, error, status, code):
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda *a, **kw: None, raising=False)
+    monkeypatch.setattr(server, "download_audio_only_source", server._ORIG_DOWNLOAD_AUDIO, raising=False)
+    worker = MagicMock(side_effect=error)
+    monkeypatch.setattr(server, "run_source_worker", worker)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get("/download", params={
+            "url": URL, "start": 0, "end": end, "format_spec": loq.AUDIO_FORMAT, "window": 1,
+        })
+    assert response.status_code == status
+    assert response.headers.get("X-RelatiV-Error") == code
+    assert [call.args[0] for call in worker.call_args_list] == ["audio"]
+
+
 def test_residential_downloader_enables_window_for_audio_and_short_video_sections(monkeypatch, tmp_path):
     """Even with WINDOW_FETCH_ENABLED=0, audio-only and <=600s video clips request window=1."""
     monkeypatch.setattr(loq, "WINDOW_FETCH_ENABLED", False)

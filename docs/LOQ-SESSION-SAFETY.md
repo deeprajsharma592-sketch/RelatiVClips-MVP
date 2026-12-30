@@ -141,3 +141,14 @@ entries). Concurrent requests for one ID share a lookup. Failures are uncached.
 A working preview does not establish browser sign-in or download availability.
 Verify the bridge rejects unauthenticated requests and check a known duration
 from the API process without submitting a generation job.
+
+### Trimmed transcription audio
+
+Roll out both listeners before the Azure workers. The bridge sends `window=1`
+for transcription audio and video segments up to 600 seconds by default.
+For a cold audio request, LOQ caches the audio track separately and FFmpeg
+slices it at the requested absolute timestamps. The legacy wire selector
+still ends in `/best`. Strip that muxed fallback on LOQ and propagate audio
+errors directly so a sign-in challenge stays HTTP 422 and transient retries
+stay within the bridge deadline. Verify a long audio trim and a short video
+window via authenticated `/download` and decode both before submitting jobs.

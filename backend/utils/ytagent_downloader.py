@@ -377,21 +377,12 @@ def _media_duration(path: Path) -> float:
         return 0.0
 
 
-def _prune_window_cache() -> None:
-    cutoff = time.time() - _WINDOW_CACHE_SECONDS
+def _prune_media_cache(directory: Path, ttl: int) -> None:
+    cutoff = time.time() - ttl
     try:
-        for entry in _WINDOW_DIR.iterdir():
-            if entry.is_dir() and entry.stat().st_mtime < cutoff:
-                shutil.rmtree(entry, ignore_errors=True)
-    except OSError:
-        pass
-
-
-def _prune_audio_cache() -> None:
-    cutoff = time.time() - _AUDIO_CACHE_SECONDS
-    try:
-        for entry in _AUDIO_DIR.iterdir():
-            if entry.is_dir() and entry.stat().st_mtime < cutoff:
+        for entry in directory.iterdir():
+            # Unlinking a held lock lets the other listener lock a new inode.
+            if entry.name != ".locks" and entry.is_dir() and entry.stat().st_mtime < cutoff:
                 shutil.rmtree(entry, ignore_errors=True)
     except OSError:
         pass
@@ -420,12 +411,13 @@ def download_audio_only_source(
         raise YtAgentError("ytagent-cli is not installed") from exc
 
     video_id = to_video_id(url)
-    fmt = format_spec or _DEFAULT_AUDIO_FORMAT
+    # The legacy wire selector ends in /best, which can select a muxed video.
+    fmt = (format_spec or _DEFAULT_AUDIO_FORMAT).removesuffix("/best")
     key = f"{video_id}_{_format_key(fmt)}"
     out_dir = _AUDIO_DIR / key
 
     _AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    _prune_audio_cache()
+    _prune_media_cache(_AUDIO_DIR, _AUDIO_CACHE_SECONDS)
 
     def usable(path: Path) -> bool:
         return path.is_file() and path.stat().st_size > 1024 and _media_duration(path) > 0
@@ -523,7 +515,7 @@ def download_window_source(
     expected = max(1.0, end - start)
 
     _WINDOW_DIR.mkdir(parents=True, exist_ok=True)
-    _prune_window_cache()
+    _prune_media_cache(_WINDOW_DIR, _WINDOW_CACHE_SECONDS)
 
     def usable(path: Path) -> bool:
         if not path.is_file() or path.stat().st_size <= 1024:
