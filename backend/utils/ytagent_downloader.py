@@ -83,6 +83,7 @@ _STATE_DIR = CACHE_DIR / "ytagent_state"
 _locks_guard = threading.Lock()
 _source_locks: dict[str, threading.Lock] = {}
 _window_locks: dict[str, threading.Lock] = {}
+_audio_locks: dict[str, threading.Lock] = {}
 
 
 class YtAgentError(RuntimeError):
@@ -144,6 +145,13 @@ def _source_lock(video_id: str, *, cancel_event: Optional[threading.Event] = Non
 def _window_lock(key: str, *, cancel_event: Optional[threading.Event] = None):
     """Serialize identical window fetches so retries cannot clobber the temp directory."""
     with _locked_path(_WINDOW_DIR / ".locks", key, _window_locks, cancel_event=cancel_event):
+        yield
+
+
+@contextmanager
+def _audio_lock(key: str, *, cancel_event: Optional[threading.Event] = None):
+    """Serialize audio-only fetches so concurrent trims share one cached audio file."""
+    with _locked_path(_AUDIO_DIR / ".locks", key, _audio_locks, cancel_event=cancel_event):
         yield
 
 
@@ -352,6 +360,9 @@ def download_high_quality_source(url: str, log: Optional[Callable[[str], None]] 
 
 _WINDOW_DIR = CACHE_DIR / "ytagent_windows"
 _WINDOW_CACHE_SECONDS = int(os.getenv("YTAGENT_WINDOW_CACHE_SECONDS", "86400"))
+_AUDIO_DIR = CACHE_DIR / "ytagent_audio"
+_AUDIO_CACHE_SECONDS = int(os.getenv("YTAGENT_AUDIO_CACHE_SECONDS", "86400"))
+_DEFAULT_AUDIO_FORMAT = "bestaudio[ext=m4a]/bestaudio/best"
 
 
 def _media_duration(path: Path) -> float:
@@ -374,6 +385,108 @@ def _prune_window_cache() -> None:
                 shutil.rmtree(entry, ignore_errors=True)
     except OSError:
         pass
+
+
+def _prune_audio_cache() -> None:
+    cutoff = time.time() - _AUDIO_CACHE_SECONDS
+    try:
+        for entry in _AUDIO_DIR.iterdir():
+            if entry.is_dir() and entry.stat().st_mtime < cutoff:
+                shutil.rmtree(entry, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def download_audio_only_source(
+    url: str,
+    format_spec: Optional[str] = None,
+    log: Optional[Callable[[str], None]] = None,
+) -> dict:
+    """Fetch only the audio track from YouTube into a separate cache.
+
+    Never touches _SOURCE_DIR so audio-only files cannot poison the full-video
+    cache. Used by the residential bridge for transcription audio so long
+    videos (60+ min, 4K) do not download gigabytes of video just to transcribe
+    a trimmed chapter.
+    """
+    if not YTAGENT_ENABLED:
+        raise YtAgentError("ytagent is disabled")
+
+    try:
+        from ytagent.methods._ytdlp_base import build_opts
+        from ytagent.utils.ids import to_video_id
+        import yt_dlp
+    except ImportError as exc:
+        raise YtAgentError("ytagent-cli is not installed") from exc
+
+    video_id = to_video_id(url)
+    fmt = format_spec or _DEFAULT_AUDIO_FORMAT
+    key = f"{video_id}_{_format_key(fmt)}"
+    out_dir = _AUDIO_DIR / key
+
+    _AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+    _prune_audio_cache()
+
+    def usable(path: Path) -> bool:
+        return path.is_file() and path.stat().st_size > 1024 and _media_duration(path) > 0
+
+    with _audio_lock(key):
+        if out_dir.is_dir():
+            cached = next(
+                (p for p in sorted(out_dir.glob(f"{video_id}.*"))
+                 if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
+                None,
+            )
+            if cached and usable(cached):
+                if log:
+                    log(f"ytagent: reusing cached audio for {video_id}")
+                return {
+                    "path": str(cached),
+                    "video_id": video_id,
+                    "method": "audio-cache",
+                    "duration_s": _media_duration(cached),
+                }
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+        opts = build_opts(
+            format=fmt,
+            player_client=["visionos", "android_vr"],
+            proxy=YT_PROXY or None,
+            outtmpl=str(out_dir / f"{video_id}.%(ext)s"),
+            use_bgutil=True,
+            extra={
+                "ignoreerrors": False,
+                "noplaylist": True,
+                "socket_timeout": 20,
+            },
+        )
+        _normalize_retry_delays(opts)
+        _apply_cookie_opts(opts)
+
+        if log:
+            log(f"ytagent: fetching audio-only stream for {video_id}")
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+        except Exception as exc:
+            shutil.rmtree(out_dir, ignore_errors=True)
+            _raise_source_failure(str(exc))
+            raise YtAgentError(f"audio download failed: {str(exc)[-240:]}") from exc
+
+        produced = next(
+            (p for p in sorted(out_dir.glob(f"{video_id}.*"))
+             if p.suffix not in {".part", ".tmp", ".ytdl", ".json", ".jpg", ".webp"}),
+            None,
+        )
+        if not produced or not usable(produced):
+            shutil.rmtree(out_dir, ignore_errors=True)
+            raise YtAgentError("yt-dlp did not produce a usable audio stream")
+        return {
+            "path": str(produced),
+            "video_id": video_id,
+            "method": "audio-only",
+            "duration_s": _media_duration(produced),
+        }
 
 
 def download_window_source(
@@ -441,20 +554,23 @@ def download_window_source(
                             "media_start": start, "duration_s": _media_duration(cached), **meta}
                 shutil.rmtree(out_dir, ignore_errors=True)
 
+        extra = {
+            "download_ranges": lambda info, ydl: [{"start_time": start, "end_time": end}],
+            "ignoreerrors": False,
+            "noplaylist": True,
+            "socket_timeout": 20,
+        }
+        if not audio_only:
+            extra["force_keyframes_at_cuts"] = True
         opts = build_opts(
             format=fmt,
             player_client=["visionos", "android_vr"],
             proxy=YT_PROXY or None,
             outtmpl=str(out_dir / f"{video_id}.%(ext)s"),
             use_bgutil=True,
-            extra={
-                "download_ranges": lambda info, ydl: [{"start_time": start, "end_time": end}],
-                "force_keyframes_at_cuts": True,
-                "ignoreerrors": False,
-                "noplaylist": True,
-                "socket_timeout": 20,
-            },
+            extra=extra,
         )
+        _normalize_retry_delays(opts)
         _apply_cookie_opts(opts)
 
         if log:
@@ -565,7 +681,7 @@ def run_source_worker(
     cancel_event: Optional[threading.Event] = None,
 ) -> dict:
     """Run a cold ytagent download in a killable child process group."""
-    if mode not in {"window", "full"}:
+    if mode not in {"window", "audio", "full"}:
         raise ValueError(f"Unsupported worker mode: {mode}")
     if cancel_event is not None and cancel_event.is_set():
         raise ClientDisconnectedError("Client disconnected")
@@ -604,8 +720,8 @@ def run_source_worker(
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     _kill_process_group(proc)
-                    if mode == "window":
-                        raise YtAgentError(f"window download timed out after {timeout:.0f}s")
+                    if mode in {"window", "audio"}:
+                        raise YtAgentError(f"{mode} download timed out after {timeout:.0f}s")
                     raise subprocess.TimeoutExpired(cmd, timeout)
                 try:
                     rc = proc.wait(timeout=min(0.25, remaining))
@@ -860,7 +976,7 @@ def _worker_main(argv: Optional[list[str]] = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(description="Isolated ytagent download worker")
-    parser.add_argument("--worker", choices=("window", "full"), required=True)
+    parser.add_argument("--worker", choices=("window", "audio", "full"), required=True)
     parser.add_argument("--url", required=True)
     parser.add_argument("--result-file", required=True)
     parser.add_argument("--start", type=float, default=None)
@@ -874,6 +990,8 @@ def _worker_main(argv: Optional[list[str]] = None) -> int:
             if args.start is None or args.end is None:
                 raise YtAgentError("window worker requires --start and --end")
             res = download_window_source(args.url, args.start, args.end, format_spec=args.format_spec)
+        elif args.worker == "audio":
+            res = download_audio_only_source(args.url, format_spec=args.format_spec)
         else:
             res = download_high_quality_source(args.url)
         result_path.write_text(json.dumps({"ok": True, "result": res}), encoding="utf-8")

@@ -193,3 +193,60 @@ def test_ytagent_retry_values_work_with_python_api(monkeypatch):
         RetryManager.report_retry(Exception("temporary failure"), 1, 2, sleep_func=delay,
                                   info=lambda _: None, warn=lambda _: None)
     assert pauses == [1.0, 2.0, 3.0]
+
+
+def test_download_audio_only_source_caches_separately_from_full_video(monkeypatch, tmp_path):
+    from pathlib import Path
+    import sys
+    from types import SimpleNamespace
+
+    video_id = "9PbHCVmw7nE"
+    audio_dir = tmp_path / "ytagent_audio"
+    source_dir = tmp_path / "ytagent_sources"
+    monkeypatch.setattr(adapter, "YTAGENT_ENABLED", True)
+    monkeypatch.setattr(adapter, "_AUDIO_DIR", audio_dir)
+    monkeypatch.setattr(adapter, "_SOURCE_DIR", source_dir)
+    monkeypatch.setattr(adapter, "_media_duration", lambda p: 4816.0)
+
+    downloads = []
+
+    class _FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def download(self, urls):
+            downloads.append((urls, self.opts))
+            out = Path(self.opts["outtmpl"].replace("%(ext)s", "m4a"))
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(b"a" * 4096)
+
+    fake_base = SimpleNamespace(
+        build_opts=lambda **kw: {
+            "outtmpl": kw["outtmpl"],
+            "format": kw["format"],
+            "extractor_args": {"youtube": {"player_client": list(kw.get("player_client") or [])}},
+        }
+    )
+    monkeypatch.setitem(sys.modules, "ytagent", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "ytagent.methods", SimpleNamespace(_ytdlp_base=fake_base))
+    monkeypatch.setitem(sys.modules, "ytagent.methods._ytdlp_base", fake_base)
+    monkeypatch.setitem(sys.modules, "ytagent.utils", SimpleNamespace(ids=SimpleNamespace(to_video_id=lambda u: video_id)))
+    monkeypatch.setitem(sys.modules, "ytagent.utils.ids", SimpleNamespace(to_video_id=lambda u: video_id))
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=_FakeYDL))
+
+    first = adapter.download_audio_only_source(f"https://www.youtube.com/watch?v={video_id}")
+    assert first["method"] == "audio-only"
+    assert Path(first["path"]).is_file()
+    assert not source_dir.exists()
+    assert len(downloads) == 1
+
+    second = adapter.download_audio_only_source(f"https://www.youtube.com/watch?v={video_id}")
+    assert second["method"] == "audio-cache"
+    assert second["path"] == first["path"]
+    assert len(downloads) == 1

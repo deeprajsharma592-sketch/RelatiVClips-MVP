@@ -61,11 +61,13 @@ from backend.utils.residential_downloader import VideoUnavailable, YouTubeMediaU
 _ORIG_GET_CACHED_SOURCE = None
 _ORIG_DOWNLOAD_FULL = None
 _ORIG_DOWNLOAD_WINDOW = None
+_ORIG_DOWNLOAD_AUDIO = None
 
 try:
     import ytagent
 
     from backend.utils.ytagent_downloader import (
+        download_audio_only_source,
         download_high_quality_source,
         download_window_source,
         get_cached_source,
@@ -77,6 +79,7 @@ try:
     _ORIG_GET_CACHED_SOURCE = get_cached_source
     _ORIG_DOWNLOAD_FULL = download_high_quality_source
     _ORIG_DOWNLOAD_WINDOW = download_window_source
+    _ORIG_DOWNLOAD_AUDIO = download_audio_only_source
 except Exception as exc:  # optional on non-homelab installs
     _YTAGENT_AVAILABLE = False
     _YTAGENT_IMPORT_ERROR = f"{type(exc).__name__}: {exc}"
@@ -156,6 +159,27 @@ def _ytagent_source(
     )
     if cached:
         return cached, None
+    audio_only = bool(format_spec and format_spec.startswith("bestaudio"))
+    if allow_window and audio_only:
+        audio_timeout = max(1.0, float(os.getenv("RESIDENTIAL_AUDIO_TIMEOUT_SECONDS", str(DOWNLOAD_TIMEOUT))))
+        try:
+            if cancel_event is not None and download_audio_only_source is _ORIG_DOWNLOAD_AUDIO:
+                audio = run_source_worker(
+                    "audio",
+                    url,
+                    format_spec=format_spec,
+                    timeout=audio_timeout,
+                    cancel_event=cancel_event,
+                )
+            else:
+                audio = download_audio_only_source(url, format_spec=format_spec)
+            return Path(audio["path"]), None
+        except Exception as exc:
+            if isinstance(exc, ClientDisconnectedError) or (cancel_event is not None and cancel_event.is_set()):
+                raise
+            if type(exc).__name__ == "VideoUnavailable":
+                raise
+            print(f"[ytagent] audio-only fetch fell back to full source ({type(exc).__name__})", flush=True)
     if allow_window and start is not None and end is not None:
         window_s = end - start
         max_window = float(os.getenv("RESIDENTIAL_WINDOW_MAX_SECONDS", "600"))

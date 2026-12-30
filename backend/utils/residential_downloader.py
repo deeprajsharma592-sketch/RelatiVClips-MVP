@@ -207,7 +207,14 @@ def download_video(
     for name, value in (("start", start), ("end", end), ("format_spec", format_spec)):
         if value is not None:
             params[name] = str(value)
-    if start is not None and end is not None and _window_fetch_enabled():
+    audio_only = format_spec == AUDIO_FORMAT
+    short_video_section = (
+        not audio_only
+        and start is not None
+        and end is not None
+        and 0 < (end - start) <= float(os.getenv("RESIDENTIAL_WINDOW_MAX_SECONDS", "600"))
+    )
+    if audio_only or short_video_section or (start is not None and end is not None and _window_fetch_enabled()):
         params["window"] = "1"
     if (start is not None and end is not None and format_spec != AUDIO_FORMAT
             and pipeline_role() == "premium" and os.getenv("LOQ_CPU_SEGMENTS") == "1"):

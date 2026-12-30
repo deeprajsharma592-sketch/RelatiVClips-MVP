@@ -846,3 +846,66 @@ def test_surgical_video_preserves_error_codes_and_logs_warning(monkeypatch, tmp_
             rec.levelno == logging.WARNING and expected_code in rec.getMessage() and "task-err-code" in rec.getMessage()
             for rec in caplog.records
         )
+
+
+def test_windowed_audio_request_uses_audio_only_source_even_for_long_trims(server, monkeypatch, tmp_path):
+    """Trimmed audio requests on long videos must fetch audio-only, never the full 4K video."""
+    audio_file = tmp_path / "audio.m4a"
+    audio_file.write_bytes(b"a" * 4096)
+    audio_fetch = MagicMock(return_value={"path": str(audio_file)})
+    full_fetch = MagicMock(side_effect=AssertionError("must not download full video for audio-only trim"))
+    window_fetch = MagicMock(side_effect=AssertionError("must not use HLS window for audio-only trim"))
+
+    monkeypatch.setattr(server, "_YTAGENT_AVAILABLE", True)
+    monkeypatch.setattr(server, "get_cached_source", lambda *a, **kw: None, raising=False)
+    monkeypatch.setattr(server, "download_audio_only_source", audio_fetch, raising=False)
+    monkeypatch.setattr(server, "download_high_quality_source", full_fetch, raising=False)
+    monkeypatch.setattr(server, "download_window_source", window_fetch, raising=False)
+
+    def run(command, **kwargs):
+        assert command[0] == server.FFMPEG_CMD
+        assert command[command.index("-i") + 1] == str(audio_file)
+        assert float(command[command.index("-ss") + 1]) == 1200.0
+        assert float(command[command.index("-t") + 1]) == 1800.0
+        Path(command[-1]).write_bytes(b"m" * 2048)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with TestClient(server.app, headers=HEADERS) as client:
+        response = client.get(
+            "/download",
+            params={
+                "url": URL,
+                "start": 1200,
+                "end": 3000,
+                "format_spec": loq.AUDIO_FORMAT,
+                "window": 1,
+            },
+        )
+        assert response.status_code == 200 and len(response.content) == 2048
+    audio_fetch.assert_called_once_with(CANONICAL, format_spec=loq.AUDIO_FORMAT)
+    full_fetch.assert_not_called()
+    window_fetch.assert_not_called()
+
+
+def test_residential_downloader_enables_window_for_audio_and_short_video_sections(monkeypatch, tmp_path):
+    """Even with WINDOW_FETCH_ENABLED=0, audio-only and <=600s video clips request window=1."""
+    monkeypatch.setattr(loq, "WINDOW_FETCH_ENABLED", False)
+    http = MagicMock(side_effect=lambda *a, **kw: media_response())
+    monkeypatch.setattr(requests, "get", http)
+
+    # 1. Trimmed audio (30 min) -> sends window=1
+    loq.download_video(URL, str(tmp_path / "a1.m4a"), start=1200, end=3000, format_spec=loq.AUDIO_FORMAT)
+    assert http.call_args.kwargs["params"].get("window") == "1"
+
+    # 2. Untrimmed audio -> sends window=1
+    loq.download_video(URL, str(tmp_path / "a2.m4a"), format_spec=loq.AUDIO_FORMAT)
+    assert http.call_args.kwargs["params"].get("window") == "1"
+
+    # 3. Short surgical video clip (65s) -> sends window=1
+    loq.download_video(URL, str(tmp_path / "v1.mp4"), start=1520, end=1585)
+    assert http.call_args.kwargs["params"].get("window") == "1"
+
+    # 4. Long video section (>600s) with WINDOW_FETCH_ENABLED=0 -> no window=1
+    loq.download_video(URL, str(tmp_path / "v2.mp4"), start=10, end=1000)
+    assert "window" not in http.call_args.kwargs["params"]
