@@ -623,3 +623,8 @@ Keep Pro Director and alternate playground models private. See
 [rollout and tests](docs/REELS-FIRST-CUT.md) for the distinction between
 browser previews and metered cloud jobs. Preserve successful frames on retry,
 measure cloud narration before rendering and keep offline voice tests local.
+
+### Offline VLM scene experiment
+Use [the scene director runbook](docs/VLM-SCENES.md) for scripts/vlm_edit.
+This standalone experiment accepts pre-cut media and approved assets. Keep its
+input, plans, sample sheets and outputs outside Git. It does not run in Studio.
