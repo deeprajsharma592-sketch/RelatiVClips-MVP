@@ -518,3 +518,19 @@ def test_azure_compose_forwards_gpu_and_segment_flags_with_safe_defaults():
     }
     for key, expr in expected.items():
         assert f"{key}: {expr}" in worker_section, f"missing {key}: {expr} in worker-premium"
+
+
+def test_runpod_dockerfile_installs_framing_deps_and_smokes_pipeline():
+    from pathlib import Path
+
+    dockerfile = Path(__file__).resolve().parents[2] / "deploy" / "runpod" / "Dockerfile"
+    text = dockerfile.read_text()
+
+    assert "pyyaml" in text.lower()
+    assert "scenedetect==0.6.7.1" in text
+    assert "from framing.run import run_pipeline" in text
+    assert "from framing.solo_recovery import repair_tracks" in text
+    assert "load_config()" in text
+    assert "s2_shots.SCENEDETECT_AVAILABLE" in text
+    assert "YuNetFaceDetector" in text
+    assert "ENV NVIDIA_VISIBLE_DEVICES=all" in text

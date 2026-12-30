@@ -216,6 +216,32 @@ def _classify(
         distinct.append(trk)
 
     requested_mode = str(hint.get("mode") or "auto").strip().lower()
+    if (
+        len(distinct) >= 2
+        and src_w > 1.15 * src_h
+        and requested_mode != "fit"
+        and not hint.get("context")
+        and not hint.get("has_embedded_portrait")
+        and not (requested_mode == "auto" and hint.get("preserve_collage"))
+    ):
+        primary = max(distinct, key=_median_area)
+        primary_area = _median_area(primary)
+        # Ignore tiny static background/poster faces behind a dominant speaker
+        # (e.g. framed wall art) so they never trigger stack_n/group grids.
+        if primary_area >= 0.05 * src_w * src_h and not _is_static_corner_facecam(primary, t, src_w, src_h, config):
+            kept = [primary]
+            for tr in distinct:
+                if tr is primary:
+                    continue
+                is_tiny_bg = (
+                    _median_area(tr) < 0.12 * primary_area
+                    and _mouth_score(tr, t, 0.5) < 0.015
+                    and _centre_speed(tr, t, 0.6) <= 0.04 * src_w
+                )
+                if not is_tiny_bg:
+                    kept.append(tr)
+            distinct = kept
+
     if requested_mode == "auto" and hint.get("preserve_collage"):
         return "blur_fit", [], "preserve_scene"
     if requested_mode == "fit":
@@ -1015,11 +1041,55 @@ def _plan_single_segment(
                     grid_safe = False
                 elif len(panels) >= group_fit_min and (margin_miss_f / valid_f) > max_margin_miss_frac:
                     grid_safe = False
+        overlap_dup = False
+        if grid_safe and panels and not scene_h:
+            # Never emit a stack_n grid where a dominant speaker's wide crop
+            # encloses a much smaller secondary/background face (which trips
+            # output_audit._repeated_face() and triggers a full-clip fit retry).
+            # Equal-size horizontal panels (e.g. 3-person call row) keep stack_n.
+            n_pf = max(len(p["frames"]) for p in panels)
+            dup_frames = 0
+            for idx in range(n_pf):
+                p_items = [p["frames"][min(idx, len(p["frames"]) - 1)] for p in panels if p["frames"]]
+                found_dup = False
+                for i_a, pf_a in enumerate(p_items):
+                    face_a = pf_a.get("face_box")
+                    if not face_a or len(face_a) < 4:
+                        continue
+                    fx, fy, fw, fh = face_a
+                    area_a = max(1.0, float(fw) * float(fh))
+                    for i_b, pf_b in enumerate(p_items):
+                        if i_a == i_b:
+                            continue
+                        face_b = pf_b.get("face_box")
+                        if not face_b or len(face_b) < 4:
+                            continue
+                        area_b = float(face_b[2]) * float(face_b[3])
+                        if area_b < 4.0 * area_a:
+                            continue
+                        crop = pf_b.get("crop")
+                        if crop and len(crop) >= 4:
+                            cx, cy, cw, ch = crop
+                            if cx <= fx and cy <= fy and fx + fw <= cx + cw and fy + fh <= cy + ch:
+                                found_dup = True
+                                break
+                    if found_dup:
+                        break
+                if found_dup:
+                    dup_frames += 1
+            if dup_frames >= max(3, int(0.5 * fps)) or (n_pf > 0 and dup_frames > 0.25 * n_pf):
+                grid_safe = False
+                overlap_dup = True
+                diagnostics["stack_overlap_blocked"] = int(diagnostics.get("stack_overlap_blocked", 0)) + 1
         if grid_safe:
             return {"segment": seg, "panels": panels, "feasible": True,
                     "reason": seg.reason, "scene_height": scene_h, "scene_fraction": scene_h / out_h}
         diagnostics["segments_dropped_infeasible"] += 1
-        seg.type, seg.track_ids, seg.reason = "blur_fit", [], "group_fit" if len(rects) >= group_fit_min else "unsafe_grid"
+        fallback_reason = (
+            "overlapping_pair" if overlap_dup
+            else ("group_fit" if len(rects) >= group_fit_min else "unsafe_grid")
+        )
+        seg.type, seg.track_ids, seg.reason = "blur_fit", [], fallback_reason
 
     elif seg.type == "stack_2":
         id_a, id_b = (seg.track_ids[0], seg.track_ids[1]) if len(seg.track_ids) >= 2 else (-1, -1)
@@ -1179,7 +1249,15 @@ def build_edit_segments(
     layout_cfg = config.get("layout", {})
     min_dwell = float(layout_cfg.get("min_hold_s", 2.0))
     detect_fps = float((config.get("faces") or {}).get("detect_fps", 8.0))
-    tol = 0.5 / max(1.0, detect_fps) + 1e-3
+    # Match vision.py's frame-stride sampling so decision instants never land
+    # in a Nyquist blind spot between consecutive detections (e.g. stride=4 at
+    # 30fps has 0.1333s spacing, whose half-step 0.0667s exceeds 0.5/8=0.0625s).
+    stride = max(1, int(round(fps / max(1.0, detect_fps)))) if fps > 0 else 1
+    tol = (
+        max(0.5 / max(1.0, detect_fps), 0.5 * stride / max(1.0, fps)) + 0.005
+        if fps > 0
+        else 0.5 / max(1.0, detect_fps) + 1e-3
+    )
 
     if not shots:
         shots = [{"shot_id": 0, "start_s": 0.0, "end_s": 0.0}]

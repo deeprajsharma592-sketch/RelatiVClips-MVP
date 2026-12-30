@@ -129,3 +129,94 @@ def test_repeated_panel_survives_scale_and_detector_offset():
     assert "duplicate" in _inspect(image, faces, regions, [])
     image[130:226] = rng.integers(0, 255, size=image[130:226].shape, dtype=np.uint8)
     assert "duplicate" not in _inspect(image, faces, regions, [])
+
+
+def test_dominant_speaker_ignores_tiny_static_poster_faces():
+    # Single talking head (~13% of 1920x1080) with two tiny static anime poster
+    # faces behind their shoulder (<6% area, mouth < 0.015).
+    def _mk(tid, x, y, w, h, mouth):
+        return {
+            "track_id": tid,
+            "identity_id": tid,
+            "shot_id": 0,
+            "start_s": 0.0,
+            "end_s": 2.5,
+            "samples": [{"t": i * (4 / 30), "box": [x, y, w, h], "score": 0.9, "mouth": mouth} for i in range(19)],
+        }
+
+    tracks = [
+        _mk(1, 740, 190, 427, 636, 0.08),
+        _mk(2, 1260, 80, 92, 121, 0.005),
+        _mk(3, 1480, 280, 108, 140, 0.005),
+    ]
+    kind, ids, reason = _classify(tracks, 1.0, 1920, 1080, {}, [], None, (), {"mode": "auto", "analyze_hosts": True})
+    assert kind == "single_face"
+    assert ids == [1]
+    assert reason == "one_face"
+
+    # When a tiny face is actively speaking, keep multi-subject layout.
+    tracks[1]["samples"] = [dict(s, mouth=0.06) for s in tracks[1]["samples"]]
+    kind2, ids2, _ = _classify(tracks, 1.0, 1920, 1080, {}, [], None, (), {"mode": "auto", "analyze_hosts": True})
+    assert kind2 in {"stack_2", "stack_n"}
+    assert 2 in ids2
+
+
+def test_stack_n_blocks_crops_that_enclose_another_panels_face():
+    # One huge central face plus two smaller active faces inside the wide
+    # panel crop must fall back to blur_fit (overlapping_pair) instead of
+    # emitting a duplicate stack_n grid.
+    def _mk(tid, x, y, w, h):
+        return {
+            "track_id": tid,
+            "identity_id": tid,
+            "shot_id": 0,
+            "start_s": 0.0,
+            "end_s": 3.0,
+            "samples": [{"t": i / 8, "box": [x, y, w, h], "score": 0.92, "mouth": 0.06} for i in range(25)],
+        }
+
+    tracks = [
+        _mk(1, 740, 190, 427, 636),
+        _mk(2, 1260, 80, 92, 121),
+        _mk(3, 1480, 280, 108, 140),
+    ]
+    plan = build_edit_segments(
+        tracks,
+        [{"shot_id": 0, "start_s": 0.0, "end_s": 3.0}],
+        1920,
+        1080,
+        30.0,
+        {},
+        content_hints={"by_shot": {0: {"mode": "auto", "analyze_hosts": True}}},
+    )
+    seg = plan["planned"][0]["segment"]
+    assert seg.type == "blur_fit"
+    assert seg.reason == "overlapping_pair"
+    assert plan["diagnostics"]["stack_overlap_blocked"] >= 1
+
+
+def test_build_edit_segments_handles_30fps_stride4_without_no_face_gaps():
+    # At 30fps and detect_fps=8, vision.py samples every 4 frames (0.1333s).
+    # Decision instants must never miss detections right between samples.
+    tr = {
+        "track_id": 1,
+        "identity_id": 1,
+        "shot_id": 0,
+        "start_s": 0.0,
+        "end_s": 4.4,
+        "samples": [
+            {"t": round(i * 4 / 30.0, 4), "box": [800, 300, 320, 450], "score": 0.94, "mouth": 0.05}
+            for i in range(34)
+        ],
+    }
+    plan = build_edit_segments(
+        [tr],
+        [{"shot_id": 0, "start_s": 0.0, "end_s": 4.4667}],
+        1920,
+        1080,
+        30.0,
+        {"faces": {"detect_fps": 8}},
+        content_hints={"by_shot": {0: {"mode": "auto", "analyze_hosts": True}}},
+    )
+    assert len(plan["legacy"]) == 1
+    assert plan["legacy"][0]["state"] == "SINGLE"
