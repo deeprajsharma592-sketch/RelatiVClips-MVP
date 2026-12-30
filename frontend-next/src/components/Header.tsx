@@ -11,6 +11,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import { getAppDashboardUrl } from "@/lib/domain";
 import { SOLUTIONS_COLUMNS, SOLUTIONS_LIST } from "@/lib/solutionsData";
 import BrandLogo from "@/components/BrandLogo";
+import BrandEntry from "@/components/BrandEntry";
 
 interface NavLink {
   href: string;
@@ -79,6 +80,8 @@ export default function Header() {
   };
 
   return (
+    <>
+    {pathname === "/" && <BrandEntry />}
     <header className="sticky top-0 z-50">
       <div className="flex h-16 w-full items-center justify-between max-sm:gap-3 px-4 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:px-10">
         <div className="flex min-w-0 items-center">
@@ -374,5 +377,6 @@ export default function Header() {
         )}
       </AnimatePresence>
     </header>
+    </>
   );
 }

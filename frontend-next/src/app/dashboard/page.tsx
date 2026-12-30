@@ -25,7 +25,7 @@ import {
   X,
 } from "lucide-react";
 import StudioSidebar, { StudioTab } from "@/components/dashboard/StudioSidebar";
-import DashboardLoading from "@/components/dashboard/DashboardLoading";
+import BrandEntry, { DashboardLoading } from "@/components/BrandEntry";
 import StudioHeader from "@/components/dashboard/StudioHeader";
 import { useHomeMedia } from "@/components/dashboard/HomeMedia";
 import HomeMetrics, { Greeting, scrollHome } from "@/components/dashboard/HomeMetrics";
@@ -1080,13 +1080,7 @@ function DashboardContent() {
     setJobNotice(res.message);
   };
 
-  if (!mounted) {
-    return (
-      <div className="flex min-h-screen bg-[#F6F3EC] text-[#141519] items-center justify-center font-sans">
-        <DashboardLoading />
-      </div>
-    );
-  }
+  if (!mounted) return <DashboardLoading />;
 
   return (
     <div data-tab={activeTab} data-theme="black" className={`${styles.studio} flex min-h-screen text-[#141519] selection:bg-[#2546D8] selection:text-white font-sans`}>
@@ -1696,6 +1690,7 @@ function DashboardEntry() {
 export default function DashboardPage() {
   return (
     <DashboardErrorBoundary>
+      <BrandEntry />
       <Suspense fallback={<DashboardLoading />}>
         <DashboardEntry />
       </Suspense>

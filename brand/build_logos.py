@@ -46,6 +46,8 @@ def main():
     ]:
         letters = f'<g fill="{color}">{artwork("lettering.svg")}</g>'
         word = group("translate(0 31.86) scale(.375) translate(-258 -1014)", letters)
+        if theme == "dark":
+            write([PUBLIC / "brand/relativ-type-white.svg"], group("translate(-258 -1014)", letters), 741, 150)
         stacked = group("translate(-198 -107)", frame + ghost + letters)
         write([PUBLIC / f"brand/relativ-stacked-{theme}.svg"], stacked, 858, 1072)
         single = group("translate(60 60) scale(.146) translate(-625.5 -523.5)",

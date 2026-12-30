@@ -137,7 +137,7 @@ Notes:
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
-  Dashboard and admin loaders use `LoadingMark.tsx` with the shared SVG.
+  Homepage and dashboard entry use `BrandEntry.tsx`. Only the ghost flips above the fixed pixel wordmark and MAKE THAT VIDEO. Admin uses `LoadingMark.tsx`.
   Keep reduced motion static and never delay navigation for the animation.
   Use `BrandLogo.tsx` for responsive website sizing. Keep fixed-size icon exports at their native dimensions.
   The combined logo uses a 418 × 120 viewBox and the stacked version uses 858 × 1072. Regenerate with

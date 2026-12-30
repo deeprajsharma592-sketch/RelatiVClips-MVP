@@ -1,0 +1,62 @@
+.entry {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  background: #000;
+  color: #eee;
+  pointer-events: none;
+  user-select: none;
+  visibility: hidden;
+}
+
+.stage {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  perspective: 540px;
+  font: 300 11px/1.3 var(--font-geist), sans-serif;
+  letter-spacing: .21em;
+  padding-inline-start: .21em;
+}
+
+.ghost {
+  transform-origin: center;
+  margin-bottom: 2px;
+}
+
+.pending {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A slow session check keeps the same stage visible until Studio can paint. */
+.entry:has(~ .pending) {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .entry { animation: reveal 220ms ease-out 1100ms backwards; }
+  .ghost { animation: flip 1050ms ease-in-out; }
+  .entry:has(~ .pending) .ghost { animation-iteration-count: infinite; }
+}
+
+@keyframes reveal {
+  from { visibility: visible; opacity: 1; }
+  to { visibility: hidden; opacity: 0; }
+}
+
+@keyframes flip {
+  0%, 9% { transform: rotateX(0) rotateY(0); filter: blur(0); }
+  20% { transform: rotateX(-13deg) rotateY(7deg) scale(.95); filter: blur(0); }
+  35% { transform: rotateX(90deg) rotateY(0) scale(.86); filter: blur(3px); }
+  50% { transform: rotateX(180deg) rotateY(0) scale(.96); filter: blur(0); }
+  65% { transform: rotateX(180deg) rotateY(90deg) rotateZ(90deg) scale(.86); filter: blur(3px); }
+  83% { transform: rotateX(180deg) rotateY(180deg) rotateZ(180deg) scale(1.045); filter: blur(0); }
+  96%, 100% { transform: rotateX(180deg) rotateY(180deg) rotateZ(180deg); filter: blur(0); }
+}
