@@ -109,11 +109,11 @@
 .studio [data-studio]:is(:hover,:focus-visible) svg { color: var(--pop); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .studio :is([data-studio], .modes > *) svg { transition: transform .24s ease; }
-  .studio :is([data-studio], .modes > *):is(:hover,:focus-visible) svg:first-child {
+  .studio [data-studio] svg { transition: transform .24s ease; }
+  .studio [data-studio]:is(:hover,:focus-visible) svg:first-child {
     transform: rotate(-10deg) scale(1.15);
   }
-  .studio :is([data-studio], .modes > *):is(:hover,:focus-visible)::after {
+  .studio [data-studio]:is(:hover,:focus-visible)::after {
     content: "✦";
     pointer-events: none;
     position: absolute;
@@ -692,3 +692,22 @@
 }
 .workflowRow .modes button:disabled:has(small) { opacity:1; color:#aaa; cursor:default; }
 .workflowRow .modes small { font-size:10px; padding:2px 6px; background:#ffffff0e; color:#ddd; border-radius:8px; white-space:nowrap; }
+
+
+/* Reserve one icon slot. The two ends exchange it without resizing the button. */
+.modeContent { display:flex; align-items:center; position:relative; gap:7px; }
+.modeContent svg:last-child { position:absolute; right:0; opacity:0; transform:translateX(13px) scale(.78); }
+@media (min-width:601px) and (prefers-reduced-motion:no-preference) {
+  .modeContent > span { transition:transform 410ms cubic-bezier(.22,1,.36,1); }
+  .modeContent svg { transition:transform 280ms cubic-bezier(.22,1,.36,1), opacity 150ms ease; }
+  .modeContent svg:first-child { transition-delay:95ms; }
+  .modes button:is(:hover,:focus-visible) .modeContent {
+    & > span { transform:translateX(-23px); }
+    & svg:first-child { opacity:0; transform:translateX(-13px) scale(.78); transition-delay:0ms; }
+    & svg:last-child { opacity:1; transform:none; transition-delay:95ms; }
+  }
+}
+@media (max-width:600px) {
+  .modeContent { flex-direction:column; }
+  .modeContent svg:last-child { display:none; }
+}

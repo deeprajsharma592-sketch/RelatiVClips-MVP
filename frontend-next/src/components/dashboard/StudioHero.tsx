@@ -586,7 +586,12 @@ export default function StudioHero({
                 setMode(mode === id ? null : id);
                 urlInputRef.current?.focus({preventScroll:true});
               }}>
-              <Icon size={16} aria-hidden/>{label}{!canEdit && id !== "clip" && <small>Very soon</small>}
+              <span className={styles.modeContent}>
+                <Icon size={16} aria-hidden/>
+                <span>{label}</span>
+                <Icon size={16} aria-hidden/>
+              </span>
+              {!canEdit && id !== "clip" && <small>Very soon</small>}
             </button>
           ))}
         </div>
