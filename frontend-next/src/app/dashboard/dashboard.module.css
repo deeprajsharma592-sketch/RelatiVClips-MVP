@@ -731,14 +731,6 @@
   .clipCounter button { transition:background .16s,color .16s,transform .13s; }
   .clipCounter button:enabled:active { transform:scale(.88); }
 }
-.productFeedback { width:100%; color:#bdbdbd; font-size:12px; }
-.productFeedback summary { display:flex; align-items:center; gap:6px; cursor:pointer; width:fit-content; padding:4px 6px; }
-.productFeedback summary span { font-size:11px; color:#999; }
-.productFeedback p { padding:4px 6px 9px; }
-.productFeedback textarea { width:100%; display:block; border:1px solid #ffffff26; border-radius:12px; resize:vertical; min-height:72px; padding:10px; background:#0004; color:white; }
-.productFeedback > div { display:flex; align-items:center; justify-content:space-between; padding:8px 4px 0; }
-.productFeedback button { cursor:pointer; background:var(--accent-soft); color:var(--accent); padding:7px 12px; border-radius:20px; }
-.productFeedback button:disabled { cursor:default; opacity:.5; }
 @media(max-width:470px) {
   .attachments:has(.clipCounter) { gap:5px; }
   .attachments:has(.clipCounter) .attachment { gap:4px; padding:5px; flex:1; min-width:0; }

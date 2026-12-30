@@ -10,6 +10,7 @@ vi.mock("./PreGenConfigModal", () => ({default: () => null}));
 it.each(["", "another", "tester"])("checks the session against the server's editor owner %s", owner => {
   const html = renderToStaticMarkup(<EditOwner value={owner}><StudioHero/></EditOwner>);
   const modes = html.match(/<button[^>]+aria-pressed="false".*?<\/button>/g)!;
+  expect(html).not.toContain("Product feedback");
   expect(modes).toHaveLength(3);
   expect(modes[1]).toContain("Clip a video");
   expect(modes[1]).not.toContain("disabled");

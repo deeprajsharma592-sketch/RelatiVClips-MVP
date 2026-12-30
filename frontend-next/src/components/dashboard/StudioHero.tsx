@@ -11,7 +11,7 @@ import { droppedVideo, VideoImporter, MediaAttachment, type MediaRole, type Home
 import { useRouter } from "next/navigation";
 import { useDashboardEditAccess } from "./EditAccess";
 import { BASE_CREDITS_PER_CLIP, POLISH_CREDITS_PER_CLIP } from "@/lib/creator-pricing";
-import { affordableClips, ClipCounter, ProductFeedback, type ClipPricing } from "./ClipControls";
+import { affordableClips, ClipCounter, type ClipPricing } from "./ClipControls";
 import EditorBuddy from "./EditorBuddy";
 import { preload } from "react-dom";
 import { agentIcon, cloudWipe } from "./cloudWipe";
@@ -458,7 +458,6 @@ export default function StudioHero({
           {mode === "clip" && !limit && <p role="status" className="text-xs text-zinc-300">
             {rates.balance === null ? "Waiting for credit balance…" : "Not enough credits for one clip."}
           </p>}
-          {!editor && !uploadFile && <ProductFeedback preview={!!previewEditor}/>}
           <div className={styles.toolbar}>
             {acceptsMedia && <button
               onClick={event => {

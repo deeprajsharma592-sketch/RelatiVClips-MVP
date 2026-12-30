@@ -290,12 +290,8 @@ the source and validates the clip options. It rejects local clip submissions.
 The separate FastAPI upload service remains available to existing clients.
 Keep Edit briefs restricted to the verified tester cohort.
 
-Apply `deploy/playground/clip-product-feedback.sql` to the Supabase project
-before releasing the optional feedback form. Signed-in users may insert only
-the message column. The owner comes from the authenticated session. Review
-messages in the restricted database console. Never use them in clip requests,
-job details, links, logs, taste data or AI inputs. A failed insert must leave
-the draft editable and have no effect on clipping.
+The dashboard no longer collects product feedback. Keep historical feedback
+separate from clipping jobs, logs, taste data and AI inputs.
 
 The Home counter and clip settings share a count of one to four. Use the
 verified credit balance and current rate from the header to limit selections.
