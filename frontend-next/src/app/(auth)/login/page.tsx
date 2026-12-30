@@ -109,14 +109,13 @@ function LoginForm() {
               <div className="flex justify-center">
                 <Link href="/" className={styles.brandLockup} aria-label="RelatiV home">
                   <Image
-                    src="/editor-buddy/agent.png"
+                    src="/brand/relativ-stacked-dark.svg"
                     alt=""
-                    width={1205}
-                    height={1305}
+                    width={858}
+                    height={1072}
                     unoptimized
                     className={styles.brandLogoImg}
                   />
-                  <span className={styles.brandWordmark}>RelatiV</span>
                 </Link>
               </div>
 

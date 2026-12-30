@@ -133,14 +133,14 @@ Notes:
 
 ## Current product facts
 
-- **Brand:** The approved blue Split Frame mark with an emerald play triangle lives in
+- **Brand:** The red pixel ghost with play-button eyes lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
   Keep `/relativ-mark-192.png` at a stable URL with padding for circular search icons.
-  Dashboard and admin loaders use `LoadingMark.tsx` with generated `brand-paths.json`.
+  Dashboard and admin loaders use `LoadingMark.tsx` with the shared SVG.
   Keep reduced motion static and never delay navigation for the animation.
   Use `BrandLogo.tsx` for responsive website sizing. Keep fixed-size icon exports at their native dimensions.
-  The combined logo uses a 438 × 120 viewBox. Regenerate with
+  The combined logo uses a 418 × 120 viewBox and the stacked version uses 858 × 1072. Regenerate with
   `python3 brand/build_logos.py` then `node brand/build_icons.cjs` (see `brand/README.md`).
 
 - **Handwriting:** Homepage and footer lettering uses the SVG paths in

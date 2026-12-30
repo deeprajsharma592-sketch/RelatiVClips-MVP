@@ -97,10 +97,11 @@ export default function PressPage() {
           <div className="grid md:grid-cols-3 gap-5">
             {(["light", "dark"] as const).map(mode => (
               <div key={mode} className={`flex min-h-[220px] flex-col items-center justify-center rounded-[var(--radius-xl)] p-8 ${mode === "dark" ? "bg-[#1A1814] text-white" : "bg-white text-[#141519]"}`}>
-                <Image src={`/brand/relativ-logo-${mode}.svg`} width={270} height={74} className="h-auto max-w-full" alt="RelatiV" unoptimized />
+                <Image src={`/brand/relativ-logo-${mode}.svg`} width={270} height={78} className="h-auto max-w-full" alt="RelatiV" unoptimized />
                 <a href={`/brand/relativ-logo-${mode}.svg`} download className="mt-5 text-xs underline underline-offset-4">
-                  Download SVG for {mode} backgrounds
+                  Horizontal SVG for {mode} backgrounds
                 </a>
+                <a href={`/brand/relativ-stacked-${mode}.svg`} download className="mt-2 text-xs underline underline-offset-4">Stacked SVG for {mode} backgrounds</a>
               </div>
             ))}
             <div className="glass-card p-10 flex flex-col items-center justify-center min-h-[220px]">
