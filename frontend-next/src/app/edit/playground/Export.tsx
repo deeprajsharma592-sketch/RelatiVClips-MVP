@@ -147,7 +147,7 @@ export default function Export({
   if (closed)
     return children ? (
       <p>
-        LOQ testing has ended. <a href="/edit">Reload Edit</a>
+        LOQ testing has ended. <a href="/dashboard">Back to dashboard</a>
       </p>
     ) : null;
   const invalid =

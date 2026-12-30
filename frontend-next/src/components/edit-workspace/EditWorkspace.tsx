@@ -203,7 +203,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
 
   // Composer state
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [studioOpen, setStudioOpen] = useState<boolean | "send" | "faceless">(false);
+  const [studioOpen, setStudioOpen] = useState<boolean | "send">(false);
   const [prompt, setPrompt] = useState(draft?.brief ?? "");
   const [tier, setTier] = useState<EditTier>("go");
   const [effort, setEffort] = useState<EditEffort>("high");
@@ -848,7 +848,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
         initial={studioOpen === "send" ? source?.file : undefined}
         brief={prompt}
         startWithPrompt={studioOpen === "send"}
-        startFaceless={studioOpen === "faceless"}
+        mode="talking-head"
         exit={() => setStudioOpen(false)}
       />
     );
@@ -883,7 +883,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
               Retry
             </button>
             {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Saved cuts</button>}
-          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
+          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit?workspace=interactive"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
             <Link href="/dashboard" className={styles.studioSwitchLink}>
               Back to Clip Studio
             </Link>
@@ -911,7 +911,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
           </p>
           <div className="flex flex-wrap gap-2 pt-2">
             {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Saved cuts</button>}
-          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
+          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit?workspace=interactive"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
             <Link
               href="/dashboard"
               className="inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-[#f3f5f4] text-[#0b0d0d] text-xs font-semibold no-underline"
@@ -941,7 +941,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
             <Menu size={15} />
           </button>
 
-          <Link href="/edit" className={styles.brandBadge} onClick={() => setActiveTabId("home")}>
+          <Link href="/dashboard" className={styles.brandBadge} onClick={() => setActiveTabId("home")}>
             <BrandLogo iconWidth={22} onDark />
             <span className={styles.editTag}>edit</span>
           </Link>
@@ -1009,7 +1009,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
           )}
 
           {playground && <button className={styles.studioSwitchLink} onClick={() => setStudioOpen(true)}>Saved cuts</button>}
-          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
+          {playground && <Link href={interactive ? "/edit?workspace=classic" : "/edit?workspace=interactive"} className={styles.studioSwitchLink}>{interactive ? "Standard edit" : "Riv GO"}</Link>}
           <div className="relative">
             <button
               type="button"
@@ -1470,7 +1470,7 @@ export default function EditWorkspace({ draft, interactive = false, playground =
                     </label>}
                   </>
                 ) : null}
-                <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined} onFaceless={interactive ? () => setStudioOpen("faceless") : undefined}
+                <RivStudio enabled={loq} onStudio={interactive ? () => setStudioOpen("send") : undefined}
                   access={access}
                   projects={projects}
                   selectedProjectId={selectedProjectId}

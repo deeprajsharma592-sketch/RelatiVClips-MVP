@@ -577,14 +577,13 @@ with live dogfooding of 2D Faceless stories on Instagram Reels and YouTube Short
 starting **December 30, 2026**.
 
 - **Dec 31 product scope (strictly separated 2-mode architecture — no mixing in frontend or backend, no 3D in Faceless):**
-  - Clicking **Edit** in the dashboard opens `/edit`, a 2-card selector screen
-    (`EditModeHub.tsx`) that routes into two completely separate surfaces:
+  - Bare `/edit` and `/edit/faceless` redirect to the dashboard. Keep Faceless marked Very soon there. Explicit workspace links remain gated.
   1. **Talking Head Edits (`/edit/talking-head`):** local pause-trimmed base cut
      → 3 directions ranked by acquired user taste, niche and goal (backed by
      `TH1`/`TH2`/`TH3` + manual override) → 1 Remotion render. Frontend APIs:
      `/api/edit/director`, `/api/edit/reviews` (and future `/api/edit/talking-head/*`).
      Backend: `backend/routers/edit_router.py` + `backend/pipeline/{th1,th2,th3}.py`.
-  2. **Faceless Videos (`/edit/faceless`):** `deepseek-v4.1-flash-1214` on
+  2. **Faceless pipeline (no standalone page):** `deepseek-v4.1-flash-1214` on
      JarvisLabs (optional Claude Sonnet 5.6 story pass) writes the viral story
      + locked visual bible + storyboard (`@saveo.house` noir/comic, `Zack D. Films`
      3D-look cutaway 2D stills, editorial collage) → 6–7 OpenRouter 2D stills

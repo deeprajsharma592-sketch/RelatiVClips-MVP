@@ -537,9 +537,9 @@ export default function EditStudio({
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0A0B0E]/95 backdrop-blur">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
           <Link
-            href={editBriefNote ? "/edit" : "/dashboard"}
+            href="/dashboard"
             className="grid size-9 place-items-center rounded-lg border border-white/10 text-[#9A9CA3] transition hover:bg-white/5 hover:text-white"
-            aria-label={editBriefNote ? "Back to Edit" : "Back to dashboard"}
+            aria-label="Back to dashboard"
           >
             <ArrowLeft className="size-4" />
           </Link>
@@ -550,7 +550,7 @@ export default function EditStudio({
               </h1>
               {editBriefNote && (
                 <Link
-                  href="/edit"
+                  href="/edit/talking-head"
                   className="inline-flex items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-emerald-400/15"
                   title={editBriefNote.prompt}
                 >

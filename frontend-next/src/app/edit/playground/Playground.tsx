@@ -223,9 +223,9 @@ export default function Playground({ owner }: { owner: string }) {
   return (
     <main className={s.lab}>
       <header>
-        <Link href="/edit">
+        <Link href="/dashboard">
           <ArrowLeft size={16} />
-          RelatiV Edit
+          Dashboard
         </Link>
         <span>
           <LockKeyhole size={14} />

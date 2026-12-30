@@ -5,7 +5,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  Folder, Search, Video, Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound, Wand2,
+  Folder, Search, Video, Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound,
 } from "lucide-react";
 import { MediaGrid, type HomeLibrary } from "./HomeMedia";
 import ReferralDialog from "./ReferralDialog";
@@ -165,12 +165,6 @@ export default function StudioSidebar({ library, attach, folders = [], onFolder,
             {!folders.length && <small>No projects yet</small>}
           </div>}
         </div>)}
-        <div className={styles.navRow}>
-          <Link href="/edit" title="Edit Studio">
-            <Wand2 size={17}/><span className={collapsed ? "sr-only" : undefined}>Edit Studio</span>
-            {!collapsed && <small>{canEdit ? "Beta" : "Very soon"}</small>}
-          </Link>
-        </div>
         {!collapsed && activeTab==="home" && canEdit && library && attach && <MediaGrid sidebar library={library} select={attach}/>}
       </nav>
       {!collapsed && <SidebarGrip/>}

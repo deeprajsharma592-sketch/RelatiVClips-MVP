@@ -1,5 +1,5 @@
 import Direct from "./studio/Direct";
-import EditModeHub from "./EditModeHub";
+import { redirect } from "next/navigation";
 import { getEditOwner } from "./access";
 import { exportDeadline } from "./playground/window";
 import type { Metadata } from "next";
@@ -9,7 +9,7 @@ import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
 export const metadata: Metadata = {
   title: "RelatiV Edit",
   description:
-    "Choose Talking Head Edits or Faceless Videos to create post-ready vertical shorts in RelatiV Edit.",
+    "Create vertical shorts in RelatiV Edit.",
   robots: { index: false, follow: false },
 };
 
@@ -22,10 +22,10 @@ export default async function EditPage({
 }: {
   searchParams: Promise<{ workspace?: string }>;
 }) {
+  const { workspace } = await searchParams;
+  if (!workspace) redirect("/dashboard");
   const owner = await getEditOwner();
   if (!owner) return <EditComingSoon />;
-  const { workspace } = await searchParams;
-  if (!workspace) return <EditModeHub />;
   if (workspace === "studio") return <Direct owner={owner} />;
   if (workspace === "classic") {
     return (

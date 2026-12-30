@@ -15,7 +15,7 @@ export default function TalkingHeadEntry({ owner }: { owner: string }) {
     <Studio
       owner={owner}
       mode="talking-head"
-      exit={() => location.assign("/edit")}
+      exit={() => location.assign("/dashboard")}
     />
   );
 }

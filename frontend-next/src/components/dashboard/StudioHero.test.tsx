@@ -15,8 +15,8 @@ it.each(["", "another", "tester"])("checks the session against the server's edit
   expect(modes[1]).toContain("Clip a video");
   expect(modes[1]).not.toContain("disabled");
   for (const n of [0, 2]) {
-    expect(modes[n].includes("disabled")).toBe(owner !== "tester");
-    expect(modes[n].includes("Very soon")).toBe(owner !== "tester");
+    expect(modes[n].includes("disabled")).toBe(n === 2 || owner !== "tester");
+    expect(modes[n].includes("Very soon")).toBe(n === 2 || owner !== "tester");
   }
   expect(html.includes('id="home-upload"')).toBe(owner === "tester");
   if (owner !== "tester") expect(html).toContain('aria-label="YouTube video URL"');

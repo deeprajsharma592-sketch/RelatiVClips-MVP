@@ -99,6 +99,7 @@ export default function StudioHero({
   const previewRequestRef = useRef(0);
   const previewAbortRef = useRef<AbortController | null>(null);
   const normalized = clipSourceUrl(inputText);
+  const workflowLocked = (id: string) => id === "faceless" ? !previewEditor : id !== "clip" && !canEdit;
   const acceptsMedia = canEdit && mode !== "clip";
 
   useEffect(() => {
@@ -301,7 +302,7 @@ export default function StudioHero({
   }
 
   function openEditor(mode: "talking-head" | "faceless") {
-    if (!canEdit) return;
+    if (workflowLocked(mode)) return;
     const path = "/edit/" + mode;
     const prompt = inputText;
     void cloudWipe(() => {
@@ -501,7 +502,7 @@ export default function StudioHero({
         <div role="group" aria-labelledby="workflow-label" className={styles.modes}>
           {workflows.map(({ id, label, icon: Icon }) => (
             <button key={id} type="button" aria-pressed={mode === id}
-              disabled={isGenerating || (!canEdit && id !== "clip")}
+              disabled={isGenerating || workflowLocked(id)}
               onClick={() => {
                 cancelPendingPreview();
                 setError(null);
@@ -513,7 +514,7 @@ export default function StudioHero({
                 <span>{label}</span>
                 <Icon size={16} aria-hidden/>
               </span>
-              {!canEdit && id !== "clip" && <small>Very soon</small>}
+              {workflowLocked(id) && <small>Very soon</small>}
             </button>
           ))}
         </div>
