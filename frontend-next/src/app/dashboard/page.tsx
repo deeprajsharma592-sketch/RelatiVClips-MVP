@@ -1106,7 +1106,7 @@ function DashboardContent() {
         <StudioHeader dark onPricing={setPricing} onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
 
         {/* Content Pane */}
-        <main style={activeTab === "home" ? undefined : {background:"var(--day, #F6F3EC)", borderRadius:12}} className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
+        <main style={["home", "assets", "projects", "calendar"].includes(activeTab) ? undefined : {background:"var(--day, #F6F3EC)", borderRadius:12}} className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
           {paymentSucceeded && (
             <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
               <CheckCircle2 className="h-5 w-5 text-emerald-600" />
@@ -1415,7 +1415,7 @@ function DashboardContent() {
                   id: c.clip_id!,
                   title: cleanClipTitle(c, idx),
                   videoUrl: getClipCloudUrl(c) || c.download_url || "",
-                  thumb: c.thumbnail_url || (c.clip_id ? apiPath(`/thumbnail/${c.clip_id}`) : ""),
+                  thumb: getClipCloudThumbnailUrl(c) || c.thumbnail_url || (c.clip_id ? apiPath(`/thumbnail/${c.clip_id}`) : ""),
                   createdAt: p.createdAt,
                   copyrightCheck: c.copyright_check ?? null,
                 }))

@@ -741,3 +741,35 @@
   .clipCounter button { width:26px; height:30px; }
   .clipCounter small { font-size:10px; }
 }
+
+/* Shared dashboard palette for the library, vault, and publishing forms. */
+.studio:is([data-tab="projects"],[data-tab="assets"],[data-tab="calendar"]) > div > main {
+  color-scheme: dark;
+  background: var(--canvas);
+  color: #f5f5f5;
+  --dashboard-surface: var(--panel);
+  --dashboard-surface-muted: var(--surface-hover);
+  --dashboard-border: var(--line);
+
+  & :is([class~="bg-white"]:not([class~="text-black"]),[class~="bg-[#FAF8F3]"],[class~="bg-[#F6F3EC]"],[class~="bg-[#F3EFE6]"]) { background-color: #101010; }
+  & :is([class~="bg-[#EDE8DD]"],[class~="bg-[#F5F7FF]"],[class~="bg-[#EEF1FD]"]) { background-color: var(--accent-soft); }
+  & [class*="border-[#141519]"] { border-color: #292929; }
+  & [class~="text-[#141519]"] { color:#fafafa; }
+  & :is([class~="text-[#323741]"],[class~="text-[#4B5260]"]) { color:#d1d1d1; }
+  & :is([class~="text-[#666E7D]"],[class~="text-[#8A919E]"]) { color:#aaa; }
+  & :is([class~="text-[#2546D8]"],[class~="text-[#B45309]"]) { color:var(--accent); }
+  & [class~="border-[#2546D8]"] { border-color:var(--accent); }
+  & [class~="after:bg-[#2546D8]"]::after { background:var(--accent); }
+  & :is(button,a)[class~="bg-[#141519]"] { background:var(--accent); color:var(--primary-ink); }
+  & :is(button,a)[class~="bg-[#141519]"]:hover { filter:brightness(.88); }
+  & :is([class*="hover:bg-white"],[class*="hover:bg-[#F"],[class*="hover:bg-[#141519]"]):hover,
+  & [class*="focus-visible:bg-[#F"]:focus-visible,
+  & [data-clip-card]:focus-within { background:#202020; color:#fff; }
+  & :is([class*="hover:text-[#141519]"],[class*="hover:text-[#2546D8]"]):hover { color:#fff; }
+  & :is([class~="bg-rose-50"],[class~="bg-amber-50"],[class~="bg-emerald-50"]) { background-color:#191919; }
+  & :is([class~="text-rose-700"],[class~="text-rose-800"],[class~="text-rose-900"]) { color:#ff939f; }
+  & :is([class~="text-amber-800"],[class~="text-amber-900"]) { color:#ffd184; }
+  & :is([class~="text-emerald-800"],[class~="text-emerald-900"]) { color:#75dfb4; }
+  & :is(input,select,textarea):focus-visible { outline:1px solid var(--accent); }
+  & [data-clip-card] h3 { color:#fff; }
+}

@@ -4,8 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Clock3,
   ExternalLink,
   Film,
@@ -35,10 +33,10 @@ import {
   isActivelyPublishing,
   needsClipReview,
   postState,
-  summarizeDay,
   type ClipCopyrightCheck,
   type HeldClipCalendarItem,
 } from "@/lib/calendarPostState";
+import WeekPlanner from "./WeekPlanner";
 import { PlatformMark } from "./SocialAccountsView";
 import YouTubePublishDialog, { type YouTubePublishClip } from "./YouTubePublishDialog";
 import YouTubeUploadLimitNotice, { isYouTubeUploadLimitError } from "./YouTubeUploadLimitNotice";
@@ -68,7 +66,7 @@ const CALENDAR_PLATFORMS = new Set<SocialPlatform>(
 );
 
 const EMPTY_POSTS: ScheduledPost[] = [];
-const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
 
 export interface CalendarClipOption {
   id: string;
@@ -293,18 +291,6 @@ export default function CalendarView({
     return () => { active = false; window.clearTimeout(timer); };
   }, [cache, revision]);
 
-  const cells = useMemo(() => {
-    const year = cursor.getFullYear(),
-      month = cursor.getMonth();
-    const first = new Date(year, month, 1),
-      start = new Date(year, month, 1 - first.getDay());
-    return Array.from({ length: 42 }, (_, index) => {
-      const day = new Date(start);
-      day.setDate(start.getDate() + index);
-      return day;
-    });
-  }, [cursor]);
-
   const postsByDay = useMemo(() => {
     const map = new Map<string, ScheduledPost[]>();
     for (const p of posts) {
@@ -324,8 +310,6 @@ export default function CalendarView({
   const anyConnected = accounts.some(a => a.can_publish);
   const paused = accounts.filter(a => targetPlatforms.includes(a.platform) && !a.auto_publish);
 
-  const move = (amount: number) =>
-    setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + amount, 1));
   const today = new Date();
 
   const openScheduleModal = (day?: Date) => {
@@ -345,6 +329,10 @@ export default function CalendarView({
   };
 
   const selectClip = (clip?: CalendarClipOption) => {
+    // A late copy response must never replace another video's draft.
+    copyRequestGenRef.current++;
+    setGeneratingCopy(false);
+    if (clip?.id) requestedCopyIdsRef.current.delete(clip.id);
     userEditedTitleRef.current = false;
     userEditedCaptionRef.current = false;
     userEditedHashtagsRef.current = false;
@@ -695,198 +683,16 @@ export default function CalendarView({
         </div>
       )}
 
-      {/* Calendar Grid */}
-      <div className="overflow-hidden rounded-xl border border-[#141519]/10 bg-white shadow-[0_1px_2px_rgba(20,21,25,0.04)]">
-        <div className="flex h-14 items-center justify-between border-b border-[#141519]/[0.08] px-4">
-          <button
-            type="button"
-            onClick={() => move(-1)}
-            className="grid h-8 w-8 place-items-center rounded-md border border-[#141519]/10 bg-[#FAF8F3] text-[#4B5260] hover:text-[#141519] cursor-pointer"
-          >
-            <ChevronLeft size={15} />
-          </button>
-          <div className="flex items-center gap-3">
-            {!schedule && !scheduleError && (
-              <span role="status"><Loader2 size={14} className="animate-spin text-[#2546D8]" /><span className="sr-only">Loading posts</span></span>
-            )}
-            <b className="text-sm font-semibold text-[#141519]">
-              {cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
-            </b>
-            <button
-              type="button"
-              onClick={() => setCursor(new Date())}
-              className="rounded border border-[#141519]/10 bg-[#FAF8F3] px-2 py-0.5 text-[10px] font-medium text-[#4B5260] hover:text-[#141519] cursor-pointer"
-            >
-              Today
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => move(1)}
-            className="grid h-8 w-8 place-items-center rounded-md border border-[#141519]/10 bg-[#FAF8F3] text-[#4B5260] hover:text-[#141519] cursor-pointer"
-          >
-            <ChevronRight size={15} />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-7 border-b border-[#141519]/[0.08]">
-          {WEEK.map((day) => (
-            <div key={day} className="py-3 text-center text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">
-              {day}
-            </div>
-          ))}
-        </div>
-
-        <div className="@container grid grid-cols-7">
-          {cells.map((day) => {
-            const inMonth = day.getMonth() === cursor.getMonth();
-            const isToday = day.toDateString() === today.toDateString();
-            const key = toLocalDateInput(day);
-            const dayPosts = postsByDay.get(key) || [];
-            const dayHeld = heldByDay.get(key) || [];
-            const totalItems = dayPosts.length + dayHeld.length;
-            const isSelected = selectedDayKey === key;
-            const summary = totalItems > 0 ? summarizeDay(dayPosts, Date.now(), dayHeld.length) : null;
-            const visiblePosts = dayPosts.slice(0, 2);
-            const visibleHeld = visiblePosts.length < 2 ? dayHeld.slice(0, 2 - visiblePosts.length) : [];
-            const overflowCount = totalItems - visiblePosts.length - visibleHeld.length;
-            return (
-              <div
-                key={key}
-                role="button"
-                tabIndex={0}
-                aria-label={`${day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${totalItems} ${totalItems === 1 ? "upload" : "uploads"}`}
-                onClick={() => {
-                  if (placing) {
-                    openScheduleModal(day);
-                  } else {
-                    setPostError("");
-                    setSelectedDayKey(key);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (placing) openScheduleModal(day);
-                    else {
-                      setPostError("");
-                      setSelectedDayKey(key);
-                    }
-                  }
-                }}
-                className={`group min-w-0 h-24 @min-[700px]:h-32 border-b border-r border-[#141519]/[0.07] p-1 @min-[700px]:p-2 text-left align-top transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2546D8] ${
-                  isSelected
-                    ? "bg-[#F5F7FF] ring-1 ring-inset ring-[#2546D8]/35"
-                    : "hover:bg-[#FAF8F3]"
-                } ${inMonth ? "text-[#323741]" : "text-[#A8AEB9]"}`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className={`inline-grid h-6 min-w-6 place-items-center rounded-full px-1 text-[11px] tabular-nums ${
-                      isToday ? "bg-[#2546D8] font-semibold text-white" : ""
-                    }`}
-                  >
-                    {day.getDate()}
-                  </span>
-                  {summary && (
-                    <div className="ml-auto flex items-center gap-1 text-[10px] tabular-nums">
-                      {summary.failed > 0 && (
-                        <span
-                          className="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1 py-0.5 font-semibold text-rose-700"
-                          title={`${summary.failed} failed`}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                          {summary.failed}
-                        </span>
-                      )}
-                      {summary.held > 0 && (
-                        <span
-                          className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-900"
-                          title={`${summary.held} held for copyright review`}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                          {summary.held}
-                        </span>
-                      )}
-                      {summary.waiting > 0 && (
-                        <span
-                          className="hidden @min-[700px]:inline-flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 font-semibold text-amber-800"
-                          title={`${summary.waiting} waiting to retry`}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                          {summary.waiting}
-                        </span>
-                      )}
-                      {summary.published > 0 && (
-                        <span
-                          className="hidden @min-[700px]:inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1 py-0.5 font-semibold text-emerald-700"
-                          title={`${summary.published} published`}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                          {summary.published}
-                        </span>
-                      )}
-                      {totalItems > 0 && summary.failed === 0 && summary.held === 0 && summary.waiting === 0 && summary.published === 0 && (
-                        <span className="text-[#666E7D]">{totalItems}</span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {totalItems > 0 && (
-                  <div className="mt-1.5 space-y-1">
-                    {visiblePosts.map((post) => {
-                      const timeStr = new Date(post.scheduled_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      });
-                      const state = postState(post);
-                      const meta = POST_STATE_META[state];
-                      const justPlaced =
-                        justPlacedKey === key && post.status === "scheduled";
-                      return (
-                        <div
-                          key={post.id}
-                          title={`${post.title} · ${timeStr} · ${meta.label}`}
-                          className={`flex h-5 @min-[700px]:h-6 w-full items-center gap-1.5 rounded border bg-[#F3EFE6] px-1.5 text-left text-[10px] font-medium text-[#141519] ${
-                            justPlaced
-                              ? "border-[#2546D8] ring-2 ring-[#2546D8]/40 animate-pulse"
-                              : state === "failed"
-                                ? "border-rose-600/25 bg-rose-50/60"
-                                : state === "held"
-                                  ? "border-amber-600/25 bg-amber-50/70"
-                                  : "border-[#141519]/10"
-                          }`}
-                        >
-                          <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${meta.dot}`} />
-                          <span className="truncate flex-1 font-medium">{post.title}</span>
-                          <span className="hidden @min-[700px]:inline text-[9px] whitespace-nowrap text-[#666E7D] tabular-nums shrink-0">{timeStr}</span>
-                        </div>
-                      );
-                    })}
-                    {visibleHeld.map((item) => (
-                      <div
-                        key={`held-${item.id}`}
-                        title={`${item.title} · Held for copyright review`}
-                        className="flex h-5 @min-[700px]:h-6 w-full items-center gap-1.5 rounded border border-amber-600/25 bg-amber-50/70 px-1.5 text-left text-[10px] font-medium text-[#141519]"
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full shrink-0 bg-amber-500" />
-                        <span className="truncate flex-1 font-medium">{item.title}</span>
-                        <span className="hidden @min-[700px]:inline text-[9px] whitespace-nowrap text-amber-800 shrink-0">Held</span>
-                      </div>
-                    ))}
-                    {overflowCount > 0 && (
-                      <div className="px-1 text-[10px] font-semibold text-[#2546D8] tabular-nums">
-                        +{overflowCount} more
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <WeekPlanner cursor={cursor} navigate={setCursor} clips={availableClips} posts={posts}
+        byDay={postsByDay} held={heldByDay} dayKey={toLocalDateInput} openDay={setSelectedDayKey}
+        openPost={openPostDetail} loading={!schedule} highlight={justPlacedKey} pending={placing ? pendingClip : null}
+        place={(date,clip) => {
+          setScheduleDate(toLocalDateInput(date));
+          setScheduleTime(date.toTimeString().slice(0,5));
+          selectClip(clip);
+          setModalError(null);
+          setIsScheduleOpen(true);
+        }} />
 
       {/* Day Uploads Modal — opens when clicking any date */}
       {selectedDayKey && selectedDayDate && (
