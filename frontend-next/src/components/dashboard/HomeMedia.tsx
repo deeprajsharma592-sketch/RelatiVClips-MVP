@@ -183,7 +183,7 @@ export function VideoImporter({library, select, close, hasVideo, hasReference}: 
       </button>
       <input hidden ref={input} type="file" multiple={assets} accept={assets ? "image/*,audio/*,video/*" : "video/*"}
         onChange={e => {if (e.target.files?.length) select(Array.from(e.target.files),role);}}/>
-      {role !== "Video" && <p className="text-xs text-zinc-400">Talking head edits accept references and video cutaways. YouTube clips can use assets. Local clipping uses only the source video.</p>}
+      {role !== "Video" && <p className="text-xs text-zinc-400">Talking head edits accept references and video cutaways. Clipping accepts a YouTube link only.</p>}
       {!!library?.videos.length && <MediaGrid library={library} select={file=>select([file],role)}/>}
     </div>
   </dialog>;

@@ -141,11 +141,11 @@ export default function StudioSidebar({ library, attach, folders = [], onFolder,
       <nav id="studio-desktop-navigation" aria-label="Studio navigation" className={styles.navigation}>
         {activeTab === "home" && <div className={styles.actions}>
           <button className={styles.newVideo} type="button" title="New video" aria-label="New video"
-            onClick={() => document.getElementById("home-upload")?.click()}>
+            onClick={() => { const input = document.getElementById("home-source") as HTMLInputElement | null; input?.focus(); input?.select(); }}>
             <Video size={17}/>{!collapsed && <>New video <span aria-hidden>+</span></>}
           </button>
           {!collapsed && <button type="button" title="Search VOD Vault" aria-label="Search VOD Vault"
-            onClick={() => document.getElementById("home-source")?.focus()}><Search size={17}/></button>}
+            onClick={() => onSelectTab("projects")}><Search size={17}/></button>}
         </div>}
         {destinations.map(({id,label,icon:Icon}) => <div key={id}>
           <div className={styles.navRow}>
@@ -171,7 +171,7 @@ export default function StudioSidebar({ library, attach, folders = [], onFolder,
             {!collapsed && <small>{canEdit ? "Beta" : "Very soon"}</small>}
           </Link>
         </div>
-        {!collapsed && activeTab==="home" && library && attach && <MediaGrid sidebar library={library} select={attach}/>}
+        {!collapsed && activeTab==="home" && canEdit && library && attach && <MediaGrid sidebar library={library} select={attach}/>}
       </nav>
       {!collapsed && <SidebarGrip/>}
 

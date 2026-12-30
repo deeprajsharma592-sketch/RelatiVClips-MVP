@@ -29,6 +29,7 @@ import DashboardLoading from "@/components/dashboard/DashboardLoading";
 import StudioHeader from "@/components/dashboard/StudioHeader";
 import { useHomeMedia } from "@/components/dashboard/HomeMedia";
 import HomeMetrics, { Greeting, scrollHome } from "@/components/dashboard/HomeMetrics";
+import type { ClipPricing } from "@/components/dashboard/ClipControls";
 import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
@@ -95,7 +96,7 @@ import {
 } from "@/lib/projectStorage";
 import VaultSourceLink from "@/components/dashboard/VaultSourceLink";
 import { clipSourceLinks } from "@/lib/vaultSource";
-import { extractYouTubeVideoId, getYouTubeThumbnail } from "@/lib/youtube";
+import { clipSourceUrl, extractYouTubeVideoId, getYouTubeThumbnail } from "@/lib/youtube";
 import { activeJobStorageKey } from "@/lib/accountStorage";
 import type { Clip, ProcessInitResponse } from "@/types";
 import styles from "./dashboard.module.css";
@@ -110,23 +111,25 @@ function DashboardContent() {
   const searchParams = useSearchParams();
   const { user, refresh: refreshUser } = useAuth();
   const [mounted, setMounted] = useState(false);
+  const [pricing,setPricing] = useState<ClipPricing>();
   const heroRef = useRef<StudioHeroHandle>(null);
   const appliedDraftUrlRef = useRef<string | null>(null);
 
   const taskIdParam = searchParams.get("taskId");
-  const urlParam = searchParams.get("url");
-  const draftUrlParam = searchParams.get("draftUrl");
+  const urlParam = clipSourceUrl(searchParams.get("url"));
+  const draftUrlParam = clipSourceUrl(searchParams.get("draftUrl"));
   const captionStyleParam = searchParams.get("captionStyle");
   const tailBufferParam = searchParams.get("tailBuffer");
   const thumbnailOutroParam = searchParams.get("thumbnailOutro");
   const clipCountParam = searchParams.get("clipCount");
   const copyrightCheck = searchParams.get("copyrightCheck") === "1";
-  const assetParam = searchParams.get("assets");
+
   const folderTaskId = searchParams.get("folder") || undefined;
   const percent = searchParams.get("rangeUnit") === "percent";
   const startParam = searchParams.get("startSec");
   const endParam = searchParams.get("endSec");
-  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent, assetParam, ...(copyrightCheck ? ["copyright"] : [])]);
+  // Preserve the old empty asset slot when resuming an in-flight job.
+  const selectionKey = JSON.stringify([folderTaskId, startParam, endParam, percent, null, ...(copyrightCheck ? ["copyright"] : [])]);
   const aspectRatio = parseClipRatio(searchParams.get("aspectRatio"));
   const enableEditingParam = searchParams.get("enableEditing");
   const paymentSucceeded = searchParams.get("payment") === "success";
@@ -781,7 +784,6 @@ function DashboardContent() {
               copyrightCheck,
               aspectRatio,
               folderTaskId,
-              assetIds: assetParam?.split(","),
               sourceRange: startParam !== null && endParam !== null
                 ? { start: Number(startParam), end: Number(endParam), percent } : undefined,
               captionStyle,
@@ -834,7 +836,7 @@ function DashboardContent() {
       isMounted = false;
       stopActivePolling?.();
     };
-  }, [owner, homeKey, activeJobKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, assetParam, selectionKey]);
+  }, [owner, homeKey, activeJobKey, clearHome, router, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
 
   // Elapsed timer only — progress and the ETA come from the backend so the UI
   // never races ahead of the real pipeline. It runs only for a confirmed job,
@@ -1107,7 +1109,7 @@ function DashboardContent() {
       {/* ── Main Studio Stage ── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header & Upgrade Banner */}
-        <StudioHeader dark onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
+        <StudioHeader dark onPricing={setPricing} onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
 
         {/* Content Pane */}
         <main style={activeTab === "home" ? undefined : {background:"var(--day, #F6F3EC)", borderRadius:12}} className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
@@ -1135,7 +1137,7 @@ function DashboardContent() {
             className={activeTab === "home" ? "mx-auto max-w-[820px] space-y-5" : "hidden"}
           >
               <Greeting name={user?.name} />
-              <StudioHero
+              <StudioHero pricing={pricing}
                 library={library}
                 folders={folders}
                 onOpenFolder={(id) => { setVaultProjectId(id); setActiveTab("projects"); }}
@@ -1150,9 +1152,6 @@ function DashboardContent() {
                 activeJobUrl={activeJobUrl}
                 activeTaskId={resolvedActiveTaskId}
                 onUpdateActiveConfig={handleUpdateActiveConfig}
-                onStartProcess={(tid) => {
-                  router.push(`/dashboard?taskId=${tid}`);
-                }}
                 onSubmitUrl={(u, config) => {
                   const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
                   const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}${config.copyrightCheck ? "&copyrightCheck=1" : ""}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
@@ -1160,8 +1159,8 @@ function DashboardContent() {
                   const range = config.sourceRange;
                   const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}${range.percent ? "&rangeUnit=percent" : ""}` : "";
                   const folderQuery = config.folderTaskId ? `&folder=${encodeURIComponent(config.folderTaskId)}` : "";
-                  const assetsQuery = config.assetIds?.length ? `&assets=${config.assetIds.join(",")}` : "";
-                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}${assetsQuery}`);
+
+                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`);
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />

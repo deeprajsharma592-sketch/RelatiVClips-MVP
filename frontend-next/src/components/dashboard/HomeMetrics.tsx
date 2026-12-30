@@ -120,7 +120,7 @@ export function Greeting({ name }: { name?: string }) {
   }, []);
   return <div className={styles.greeting}>
     <h1>{greeting.replace(/\?$/, "")}, {name?.trim().split(/\s+/)[0] || "Creator"}{greeting.endsWith("?") && "?"}</h1>
-    <p>Paste a link, upload footage or pick an editing mode.</p>
+    <p>Paste a YouTube link to start clipping.</p>
   </div>;
 }
 

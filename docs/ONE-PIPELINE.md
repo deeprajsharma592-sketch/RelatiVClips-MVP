@@ -282,3 +282,21 @@ without another model call. Repeat the check after format adjustments and dedupl
 when available reserves cannot cover a shortfall. Keep complete endings within the selected range
 and duration budget and marks recovered clips as best effort. If the source runs
 out of usable material, keep the actual saved count and missing-slot diagnostics.
+
+## Public clip intake and product feedback
+
+The frontend accepts one YouTube link for clipping. The Next proxy canonicalizes
+the source and validates the clip options. It rejects local clip submissions.
+The separate FastAPI upload service remains available to existing clients.
+Keep Edit briefs restricted to the verified tester cohort.
+
+Apply `deploy/playground/clip-product-feedback.sql` to the Supabase project
+before releasing the optional feedback form. Signed-in users may insert only
+the message column. The owner comes from the authenticated session. Review
+messages in the restricted database console. Never use them in clip requests,
+job details, links, logs, taste data or AI inputs. A failed insert must leave
+the draft editable and have no effect on clipping.
+
+The Home counter and clip settings share a count of one to four. Use the
+verified credit balance and current rate from the header to limit selections.
+The backend performs the final admission and reservation checks.

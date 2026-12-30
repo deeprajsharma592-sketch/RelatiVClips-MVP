@@ -1,3 +1,4 @@
+import { clipRequest } from "@/lib/clip-request";
 import { NextRequest, NextResponse } from "next/server";
 
 import { getBackendBase } from "@/lib/backend-base";
@@ -12,7 +13,8 @@ export async function POST(req: NextRequest) {
       { status: 503 },
     );
   }
-  const body = await req.json();
+  const body = clipRequest(await req.json().catch(() => null));
+  if (!body) return NextResponse.json({detail:"Use one YouTube link and clip settings only."}, {status:422});
   const targetUrl = `${BACKEND}/process/youtube`;
   
   try {

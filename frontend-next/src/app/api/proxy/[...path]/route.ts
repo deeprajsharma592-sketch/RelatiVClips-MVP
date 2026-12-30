@@ -1,3 +1,5 @@
+import { clipRequest } from "@/lib/clip-request";
+import { playgroundAccess } from "@/lib/playground-access";
 // Vercel Edge Function — proxies backend calls to Hetzner over the public internet.
 //
 // Path convention: /api/proxy/<original-path>  →  <BACKEND_BASE>/<original-path>
@@ -38,6 +40,19 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const unPrefixed = ["api/v1/process", "api/v1/upload", "api/v1/download", "api/v1/status", "api/v1/health"];
   if (unPrefixed.some((prefix) => cleanedPath === prefix || cleanedPath.startsWith(prefix + "/"))) {
     cleanedPath = cleanedPath.slice("api/v1/".length);
+  }
+
+  let clipBody: string | undefined;
+  let editBrief = false;
+  if (req.method === "POST" && /^process\/local\/?$/.test(cleanedPath)) {
+    return NextResponse.json({ detail: "Clipping accepts YouTube links only." }, { status: 422 });
+  }
+  if (req.method === "POST" && /^process\/youtube(?:\/checked)?\/?$/.test(cleanedPath)) {
+    const data = await req.json().catch(() => null);
+    editBrief = data?.brief != null && cleanedPath === "process/youtube";
+    const validated = editBrief ? data : clipRequest(data);
+    if (!validated) return NextResponse.json({detail:"Use one YouTube link and clip settings only."}, {status:422});
+    clipBody = JSON.stringify(validated);
   }
 
   const isMediaRoute = /^(?:download|thumbnail|source-thumbnail)\/[^/]+$/i.test(cleanedPath);
@@ -97,6 +112,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     }
   }
 
+  let maySubmitEdit = false;
   let supabaseCookiesToSet: Array<{ name: string; value: string; options?: Record<string, unknown> }> = [];
   const supabaseConfig = getSupabasePublicConfig();
   if (supabaseConfig) {
@@ -108,6 +124,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
           setAll: (cookies) => { supabaseCookiesToSet = cookies; },
         },
       });
+      if (editBrief) {
+        const {data, error} = await supabase.auth.getUser();
+        maySubmitEdit = !error && playgroundAccess(data.user);
+      }
       if (requiresDownloadSession) {
         const { data, error } = await supabase.auth.getUser();
         if (error || !data.user) {
@@ -142,6 +162,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
     }
   }
 
+  if (editBrief && !maySubmitEdit) return NextResponse.json({detail:"Edit is invite-only."}, {status:403});
   if (requiresDownloadSession && !headers.has("authorization")) {
     return NextResponse.json({ detail: "Sign in to download this clip." }, { status: 401 });
   }
@@ -176,7 +197,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
 
   try {
     const body =
-      req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
+      req.method === "GET" || req.method === "HEAD" ? undefined : clipBody ?? await req.arrayBuffer();
 
     const upstream = await fetch(targetUrl, {
       method: req.method,

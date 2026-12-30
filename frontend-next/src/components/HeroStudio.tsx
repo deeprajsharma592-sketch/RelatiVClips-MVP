@@ -5,7 +5,8 @@ import { useState, useRef, useEffect, type CSSProperties, type DragEvent, type F
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Link2 } from "lucide-react";
-import { getActiveProcessingTasks, submitLocalVideo, uploadVideoFile } from "@/lib/api";
+import { getActiveProcessingTasks } from "@/lib/api";
+import { clipSourceUrl } from "@/lib/youtube";
 import { useAuth } from "@/lib/AuthContext";
 import BestForCreators from "./BestForCreators";
 import ShatterPhrase from "./ShatterPhrase";
@@ -24,7 +25,7 @@ export default function HeroStudio() {
   const router = useRouter();
   const { user } = useAuth();
   const [url, setUrl] = useState("");
-  const [pending, setPending] = useState<"upload" | "link" | null>(null);
+  const [pending, setPending] = useState<"link" | null>(null);
   const [activeJobOwner, setActiveJobOwner] = useState<string | null>(null);
   const hasActiveBackendJob = !!user && activeJobOwner === user.id;
 
@@ -44,7 +45,7 @@ export default function HeroStudio() {
   }, [user]);
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+
 
   const heroRef = useRef<HTMLElement>(null);
 
@@ -52,53 +53,21 @@ export default function HeroStudio() {
     if (heroRef.current) return animateHeroThumbnails(heroRef.current, styles.flyingPhoto);
   }, []);
 
-  const startJob = async (source: string | File) => {
-    if (submitting.current) return;
-    if (typeof source === "string" || !user) {
-      const dest = typeof source === "string"
-        ? `/dashboard?${new URLSearchParams({ draftUrl: source })}`
-        : "/dashboard";
-      if (user) setPending("link");
-      router.push(user ? dest : `/login?${new URLSearchParams({ next: dest })}`);
-      return;
-    }
-    submitting.current = true;
-    setPending("upload");
-    setError(null);
-    try {
-      const uploaded = await uploadVideoFile(source);
-      const job = await submitLocalVideo(uploaded.filePath, uploaded.fileName);
-      if (!job.taskId) throw new Error("The processing service did not return a clip job.");
-      router.push(`/process?${new URLSearchParams({ taskId: job.taskId })}`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start processing. Try again.");
-      submitting.current = false;
-      setPending(null);
-    }
-  };
-
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const source = url.trim();
-    if (!source) {
-      setError("Paste a YouTube link or upload a video to get started.");
-      return;
-    }
-    void startJob(source);
+    if (submitting.current) return;
+    const source = clipSourceUrl(url);
+    if (!source) return setError("Paste one YouTube video link without extra text.");
+    submitting.current = true;
+    const dest = "/dashboard?" + new URLSearchParams({ draftUrl: source });
+    if (user) setPending("link");
+    router.push(user ? dest : "/login?" + new URLSearchParams({ next: dest }));
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (pending !== null) return;
-    const file = event.dataTransfer.files[0];
-    if (file) {
-      if (file.type && !file.type.startsWith("video/")) {
-        setError("Choose a video file to upload.");
-        return;
-      }
-      void startJob(file);
-      return;
-    }
+    if (event.dataTransfer.files.length) return setError("Clipping currently accepts YouTube links only.");
     const link = event.dataTransfer.getData("text/uri-list").split("\n").find((line) => line.trim() && !line.startsWith("#"));
     const text = (link || event.dataTransfer.getData("text/plain")).trim();
     if (text) {
@@ -165,7 +134,7 @@ export default function HeroStudio() {
               </span>
             </p>
             <p className="mt-5 max-w-[22rem] text-[13px] leading-relaxed text-[#4B5260] sm:mt-6 sm:max-w-2xl sm:text-base lg:mt-5 lg:max-w-lg lg:text-sm">
-              Paste a YouTube link or upload a video. Tell RelatiV who you’re making clips for. Our AI clip maker picks moments for that audience, adds captions and frames each cut for a phone.
+              Paste a YouTube link. RelatiV picks moments, adds captions and frames each cut for a phone.
             </p>
           </div>
           <div className="mt-9 w-full max-w-[64rem] pointer-events-auto md:mt-12 lg:mt-10 lg:max-w-[52rem]">
@@ -194,7 +163,7 @@ export default function HeroStudio() {
                   inputMode="url"
                   aria-label="YouTube video link"
                   value={url}
-                  onChange={(event) => setUrl(event.target.value)}
+                  onChange={(event) => { setUrl(event.target.value); setError(null); }}
                   placeholder="Paste a YouTube link"
                   className="min-w-0 flex-1 scroll-mt-[45svh] border-0 bg-transparent py-2 text-sm text-[#141519] placeholder:text-[#666E7D] focus:outline-none sm:text-base"
                 />
@@ -207,26 +176,6 @@ export default function HeroStudio() {
                 </button>
               </div>
 
-              <span className="text-sm text-[#596273]" aria-hidden="true">or</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/*"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) void startJob(file);
-                }}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={pending !== null}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#EDE8DD] px-5 text-[13px] font-semibold text-[#141519] ring-1 ring-inset ring-black/12 transition hover:bg-[#E4DEC9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] disabled:cursor-wait sm:min-h-14 sm:px-7 sm:text-sm"
-              >
-                {pending === "upload" ? "Uploading…" : "Upload"}
-              </button>
             </form>
             {error && <p role="alert" className="mt-3 text-sm font-medium text-rose-700">{error}</p>}
           </div>

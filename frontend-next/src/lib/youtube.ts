@@ -86,3 +86,12 @@ export function getYouTubeThumbnailFallback(url?: string | null): string | null 
   if (!id) return null;
   return `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
 }
+
+/** Accept one complete link only. Never use the legacy title fallback on raw input. */
+export function clipSourceUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const link = normalizeYouTubeUrl(value);
+  if (!link) return null;
+  const id = extractYouTubeVideoId(link);
+  return id ? "https://www.youtube.com/watch?v=" + id : null;
+}

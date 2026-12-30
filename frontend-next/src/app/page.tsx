@@ -4,7 +4,7 @@ import { PRODUCT_DESCRIPTION } from "@/lib/product-facts";
 
 export const metadata = publicPageMetadata({
   title: "RelatiV | AI Clip Maker for YouTube Shorts, Reels and TikTok",
-  description: "Turn a YouTube link or uploaded video into vertical clips with captions. Tell RelatiV who you’re making clips for and review the moments it picks.",
+  description: "Turn a YouTube link into vertical clips with captions. Review the moments RelatiV picks and choose where to publish.",
   path: "/",
 });
 

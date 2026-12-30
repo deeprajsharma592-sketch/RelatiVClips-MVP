@@ -157,3 +157,41 @@ describe("/api/proxy Supabase auth error resilience", () => {
     expect(init.redirect).toBe("manual");
   });
 });
+
+describe("link-only clip intake", () => {
+  const url = "https://youtu.be/abcdefghijk";
+  function send(route: string, payload: object) {
+    const path = ["api", "v1", "process", ...route.split("/")];
+    const req = new NextRequest("https://www.relativclips.com/api/proxy/" + path.join("/"), {
+      method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(payload),
+    });
+    return POST(req, {params:Promise.resolve({path})});
+  }
+  afterEach(() => vi.unstubAllGlobals());
+  it.each([
+    ["local", {file_path:"sample.mp4"}],
+    ["youtube", {url, prompt:"extra directions"}],
+    ["youtube/checked", {url, asset_ids:["asset"]}],
+    ["youtube", {url:url+" additional text"}],
+    ["youtube", {url, niche:"custom text"}],
+    ["youtube", {url:"https://example.org/watch?v=abcdefghijk"}],
+  ] as const)("rejects unsupported input on %s before forwarding", async (route, data) => {
+    const upstream = vi.fn();
+    vi.stubGlobal("fetch", upstream);
+    expect((await send(route,data)).status).toBe(422);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+  it("checks Edit membership before accepting a brief",async()=>{
+    mockGetUser.mockResolvedValue({data:{user:null}});
+    vi.stubGlobal("fetch",vi.fn());
+    expect((await send("youtube",{url,brief:{prompt:"test"}})).status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("forwards only the canonical link and clip settings", async () => {
+    mockGetSession.mockResolvedValue({data:{session:null}});
+    const upstream = vi.fn().mockResolvedValue(Response.json({task_id:"t1"}));
+    vi.stubGlobal("fetch",upstream);
+    expect((await send("youtube",{url:url+"?si=shared#fragment",clip_count:2})).status).toBe(200);
+    expect(JSON.parse(upstream.mock.calls[0][1].body)).toEqual({url:"https://www.youtube.com/watch?v=abcdefghijk",clip_count:2});
+  });
+});

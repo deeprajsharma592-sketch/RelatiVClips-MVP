@@ -2,9 +2,7 @@
 
 import { useAuth } from "@/lib/AuthContext";
 import { readFinishing, saveFinishing, type FinishingKey } from "@/lib/finishing";
-import ClipAssetPicker from "./ClipAssetPicker";
-import type { Asset } from "@/lib/assetLibrary";
-import { getLiveSettings, uploadClipAssets, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
+import { getLiveSettings, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
 import SourceSelection, { type SourcePreview } from "./SourceSelection";
 import { initialModalSourceRange, type SourceRange } from "@/lib/sourceRange";
 import { extractYouTubeVideoId } from "@/lib/youtube";
@@ -60,15 +58,17 @@ export interface RecipeConfig {
   aspectRatio: ClipRatio;
   sourceRange?: SourceRange;
   folderTaskId?: string;
-  assetIds?: string[];
   captionStyle: CaptionStyleValue;
 }
 
-const BASE_CREDITS_PER_CLIP = 200;
+import { affordableClips, type ClipPricing } from "./ClipControls";
 const SHOW_AI_POLISH = false;
-const EDIT_POLISH_CREDITS_PER_CLIP = 50;
+
 
 interface PreGenConfigModalProps {
+  pricing: ClipPricing;
+  count:number;
+  changeCount:(count:number)=>void;
   isOpen: boolean;
   onClose: () => void;
   onRemove: () => void;
@@ -77,7 +77,6 @@ interface PreGenConfigModalProps {
   onOpenUpgrade?: () => void;
   taskId?: string | null;
   onUpdate?: (id: string, patch: UpdateActiveTaskOptionsPayload) => Promise<void>;
-  attachedFiles?: File[];
   initialFolder?: string;
   initialPreview?: SourcePreview | null;
 }
@@ -179,6 +178,7 @@ function useFinishing(owner: string | undefined, key: FinishingKey, initial: boo
 
 // Only new jobs receive an owner for preference storage.
 function SettingsForm({
+  pricing, count, changeCount,
   owner,
   isOpen,
   onClose,
@@ -188,7 +188,6 @@ function SettingsForm({
   job,
   onUpdate,
   refreshError,
-  attachedFiles = [],
   initialFolder,
   initialPreview,
 }: PreGenConfigModalProps & { owner?: string; job?: LiveSettings; refreshError?: string }) {
@@ -209,7 +208,7 @@ function SettingsForm({
   const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || "9:16");
   const aspectRatio = locks.render ? job?.aspect_ratio || "9:16" : ratioDraft;
   const [copyrightCheck, setCopyrightCheck] = useFinishing(owner, "copyright", !!job?.copyright_check);
-  const [clipCount, setClipCount] = useState(job?.clip_count || 2);
+  const clipCount = job?.clip_count ?? count;
   const style = job?.caption_style;
   const [presetDraft, setCaptionPreset] = useState<CaptionStyleValue["preset"]>(style?.preset || "impact");
   const [languageDraft, setCaptionLanguage] = useState(style?.overrides?.language || "en");
@@ -228,10 +227,11 @@ function SettingsForm({
   const [tailDraft, setIncludeNaturalTail] = useFinishing(owner, "tail", !job || job.tail_buffer_seconds > 0);
   const includeNaturalTail = locks.finishing ? !!job?.tail_buffer_seconds : tailDraft;
 
-  const [assets, setAssets] = useState<Asset[]>([]);
   const [uploading, setUploading] = useState("");
   const [assetError, setAssetError] = useState("");
-  const creditsPerClip = BASE_CREDITS_PER_CLIP + (enableEditing ? EDIT_POLISH_CREDITS_PER_CLIP : 0);
+  const creditsPerClip = pricing.rate + (enableEditing ? pricing.polish : 0);
+  const limit = affordableClips({...pricing, rate:creditsPerClip});
+  const insufficient = !job && clipCount > limit;
   const totalCredits = job?.reserved ?? clipCount * creditsPerClip;
 
   if (!isOpen) return null;
@@ -239,21 +239,7 @@ function SettingsForm({
   const waitingForDuration = !job && !locks.range && checkingDuration;
   const invalidRange = !locks.range && sourceRange === null && (!job || rangeEdited);
   const handleStart = async () => {
-    if (uploading || invalidRange || waitingForDuration || refreshError) return;
-    let assetIds: string[] | undefined;
-    const files = Array.from(new Set([...attachedFiles, ...assets.map(asset => asset.file)]));
-    if (!isEditingActiveJob && files.length) {
-      setAssetError("");
-      setUploading("Preparing assets…");
-      try {
-        assetIds = await uploadClipAssets(files, setUploading);
-      } catch (error) {
-        setAssetError(error instanceof Error ? error.message : "Asset upload failed. Try again.");
-        return;
-      } finally {
-        setUploading("");
-      }
-    }
+    if (insufficient || uploading || invalidRange || waitingForDuration || refreshError) return;
     const captionStyle: CaptionStyleValue = {
       preset: captionPreset,
       overrides: {
@@ -280,7 +266,6 @@ function SettingsForm({
       aspectRatio,
       sourceRange: sourceRange ?? undefined,
       folderTaskId,
-      assetIds,
       captionStyle,
     };
     if (!job) return onConfirm(config);
@@ -362,11 +347,6 @@ function SettingsForm({
                 onEditRange={() => setRangeEdited(true)}
                 folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
               {job && <LockedNote>Assets, clip count and copyright check are set at submission.</LockedNote>}
-              <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
-                {!job && attachedFiles.length > 0 && <p className="text-xs break-words">Attached for upload on confirmation · {attachedFiles.map(file => file.name).join(", ")}</p>}
-                <ClipAssetPicker selected={assets} lockedCount={job?.asset_count}
-                  onChange={items => { setAssets(items); setAssetError(""); }} />
-              </fieldset>
               {locks.niche && <LockedNote>Content niche locked for clip selection</LockedNote>}
               <fieldset disabled={locks.niche} className="min-w-0 disabled:opacity-65 disabled:[&_select]:cursor-not-allowed">
               {/* 1. Niche Dropdown (No Emojis) */}
@@ -412,9 +392,10 @@ function SettingsForm({
                       <button
                         key={count}
                         type="button"
-                        onClick={() => setClipCount(count)}
+                        disabled={!job && count > limit}
+                        onClick={() => changeCount(count)}
                         aria-pressed={isSelected}
-                        className={`h-10 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                        className={`disabled:opacity-40 disabled:cursor-not-allowed h-10 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                           isSelected
                             ? "bg-[#2546D8] border-[#2546D8] text-white"
                             : "bg-white border-[#141519]/10 text-[#4B5260] hover:border-[#141519]/20 hover:text-[#141519]"
@@ -677,12 +658,13 @@ function SettingsForm({
                     <ChevronDown size={14} />
                   </summary>
                   <div className="mt-2 space-y-1 text-xs text-white/75">
-                    <p>Clips · {clipCount} × {BASE_CREDITS_PER_CLIP}</p>
-                    {enableEditing && <p>AI polish · {clipCount} × {EDIT_POLISH_CREDITS_PER_CLIP}</p>}
+                    <p>Clips · {clipCount} × {pricing.rate}</p>
+                    {enableEditing && <p>AI polish · {clipCount} × {pricing.polish}</p>}
                   </div>
                 </details>
               )}
               {refreshError && <p role="alert" className="text-sm text-amber-200">{refreshError}</p>}
+              {insufficient && <p role="status" className="text-xs text-amber-200">{pricing.balance === null ? "Waiting for credit balance…" : "Not enough credits for this selection."}</p>}
               {assetError && <p role="alert" className="text-sm text-red-200">{assetError}</p>}
               {invalidRange && !waitingForDuration && !assetError && (
                 <p role="alert" className="text-xs text-amber-200">
@@ -692,7 +674,7 @@ function SettingsForm({
               <button
                 type="button"
                 aria-live="polite"
-                disabled={!!uploading || !template || !aspectRatio || !clipCount || invalidRange || waitingForDuration || !!refreshError}
+                disabled={insufficient || !!uploading || !template || !aspectRatio || !clipCount || invalidRange || waitingForDuration || !!refreshError}
                 onClick={handleStart}
                 className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
               >

@@ -10,7 +10,10 @@ import { useAuth } from "@/lib/AuthContext";
 import { creditBalanceView, formatCreditBalance, scopedToAccount } from "@/lib/authSession";
 
 
-interface StudioHeaderProps { dark?: boolean; onOpenUpgrade: () => void }
+import type { ClipPricing } from "./ClipControls";
+import { BASE_CREDITS_PER_CLIP, POLISH_CREDITS_PER_CLIP } from "@/lib/creator-pricing";
+
+interface StudioHeaderProps { onPricing?: (pricing:ClipPricing)=>void; dark?: boolean; onOpenUpgrade: () => void }
 
 const updates = [
   {
@@ -79,7 +82,7 @@ function formatCreditDate(value: string): string {
   });
 }
 
-export default function StudioHeader({ dark, onOpenUpgrade }: StudioHeaderProps) {
+export default function StudioHeader({ dark, onOpenUpgrade, onPricing }: StudioHeaderProps) {
   const { user, loading } = useAuth();
   const isAdmin = !loading && !user?.profile_pending && Boolean(user?.is_admin);
   const isFree = !isAdmin && !loading && !user?.profile_pending && getAccountPlan(user?.plan_tier)?.isFree;
@@ -181,8 +184,11 @@ export default function StudioHeader({ dark, onOpenUpgrade }: StudioHeaderProps)
   const hasVerifiedBalance = balanceView.balance !== null;
   const isOffline = balanceView.offline;
   const usedCredits = typeof creditHistory?.used === "number" ? creditHistory.used : null;
-  const clipRate = creditHistory?.credits_per_clip ?? 200;
-  const polishRate = creditHistory?.edit_polish_credits ?? 50;
+  const clipRate = creditHistory?.credits_per_clip ?? BASE_CREDITS_PER_CLIP;
+  const polishRate = creditHistory?.edit_polish_credits ?? POLISH_CREDITS_PER_CLIP;
+  useEffect(() => {
+    onPricing?.({rate:clipRate, polish:polishRate, balance:balanceView.offline ? null : balanceView.balance});
+  }, [onPricing,clipRate,polishRate,balanceView.balance,balanceView.offline]);
   const remakeRate = creditHistory?.remake_fee ?? 400;
 
   useEffect(() => {
