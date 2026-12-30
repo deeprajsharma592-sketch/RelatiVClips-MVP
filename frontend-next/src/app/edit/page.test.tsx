@@ -3,6 +3,7 @@ import EditPage from "./page";
 import Direct from "./studio/Direct";
 import TalkingHeadPage from "./talking-head/page";
 import TalkingHeadEntry from "./talking-head/TalkingHeadEntry";
+import FacelessEntry from "./faceless/FacelessEntry";
 import FacelessPage from "./faceless/page";
 import EditComingSoon from "@/components/edit-workspace/EditComingSoon";
 import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
@@ -15,6 +16,7 @@ vi.mock("@/lib/supabase/config", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: () => ({ auth: { getUser } }),
 }));
+vi.mock("./faceless/FacelessEntry", () => ({ default: () => null }));
 vi.mock("./studio/Direct", () => ({ default: () => null }));
 vi.mock("./talking-head/TalkingHeadEntry", () => ({ default: () => null }));
 vi.mock("@/components/edit-workspace/EditComingSoon", () => ({
@@ -42,7 +44,7 @@ describe("production editor access", () => {
   });
 
   it.each(["deeprajsharma592@gmail.com", "siddharthc050505@gmail.com"])(
-    "allows %s into Talking Head and explicit workspaces",
+    "allows %s into Talking Head, Faceless and explicit workspaces",
     async (email) => {
       const tester = { ...user, email };
 
@@ -50,6 +52,11 @@ describe("production editor access", () => {
       const talkingHead = await TalkingHeadPage();
       expect(talkingHead.type).toBe(TalkingHeadEntry);
       expect(talkingHead.props.owner).toBe(user.id);
+
+      getUser.mockResolvedValueOnce({ data: { user: tester } });
+      const faceless = await FacelessPage();
+      expect(faceless.type).toBe(FacelessEntry);
+      expect(faceless.props.owner).toBe(user.id);
 
       const studio = await open(tester, "studio");
       expect(studio.type).toBe(Direct);
@@ -72,13 +79,17 @@ describe("production editor access", () => {
     },
   );
 
-  it("returns retired entry points to the dashboard without opening a recording", async () => {
+  it("keeps the old chooser removed and denies Faceless outside the tester list", async () => {
     await expect(EditPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({
       digest: expect.stringContaining(";/dashboard;"),
     });
-    expect(FacelessPage).toThrow(expect.objectContaining({
-      digest: expect.stringContaining(";/dashboard;"),
-    }));
+    const tester = { ...user, email: "deeprajsharma592@gmail.com" };
+    for (const account of [null, user, { ...tester, is_anonymous: true }, { ...tester, email_confirmed_at: null }]) {
+      getUser.mockResolvedValueOnce({ data: { user: account } });
+      await expect(FacelessPage()).rejects.toMatchObject({
+        digest: expect.stringContaining(";/dashboard;"),
+      });
+    }
   });
 
   it.each(["studio", "classic", "other"])(

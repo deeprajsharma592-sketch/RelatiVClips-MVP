@@ -99,7 +99,7 @@ export default function StudioHero({
   const previewRequestRef = useRef(0);
   const previewAbortRef = useRef<AbortController | null>(null);
   const normalized = clipSourceUrl(inputText);
-  const workflowLocked = (id: string) => id === "faceless" ? !previewEditor : id !== "clip" && !canEdit;
+  const workflowLocked = (id: string) => id !== "clip" && !canEdit;
   const acceptsMedia = canEdit && mode !== "clip";
 
   useEffect(() => {
