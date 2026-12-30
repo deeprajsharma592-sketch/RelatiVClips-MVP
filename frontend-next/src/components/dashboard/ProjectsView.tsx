@@ -58,7 +58,7 @@ export default function ProjectsView({ ownerId, projects, sourceLinks, onSelectP
   return (
     <div className="space-y-8 pb-16">
       <div className="flex flex-col gap-5 border-b border-[#141519]/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div><h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">Clip Vault</h1><p className="mt-1 text-xs text-[#666E7D]">Every source, cut and export from this workspace.</p></div>
+        <div><h1 className="text-2xl font-semibold tracking-[-0.03em] text-[#141519]">VOD Vault</h1><p className="mt-1 text-xs text-[#666E7D]">Every source, cut and export from this workspace.</p></div>
         <label className="flex h-9 w-full items-center gap-2 rounded-md border border-[#141519]/10 bg-white px-3 sm:w-64">
           <Search size={14} className="text-[#666E7D]" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects" className="w-full bg-transparent text-xs text-[#141519] outline-none placeholder:text-[#8A919E]" />
         </label>

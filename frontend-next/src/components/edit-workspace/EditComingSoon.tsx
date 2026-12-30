@@ -18,7 +18,7 @@ export default function EditComingSoon() {
         </Link>
         <span className={styles.comingPill}>
           <span className={styles.comingPillDot} aria-hidden="true" />
-          Opening soon
+          Very soon
         </span>
       </header>
 

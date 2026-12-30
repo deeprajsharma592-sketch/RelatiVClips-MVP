@@ -1,82 +1,46 @@
 "use client";
 
-import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
-import { Sun, Moon, Monitor } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useId, useRef, useSyncExternalStore } from "react";
+import { Check, Settings2, X } from "lucide-react";
+import { appearances, useAppearance } from "./ThemeProvider";
+import styles from "./Appearance.module.css";
 
-/**
- * ThemeToggle — 3-way cycle (light → dark → system → light)
- * Sits in the header. Shows the current mode as an icon and label.
- * The morphing icon is animated with framer-motion (AnimatePresence).
- */
-export default function ThemeToggle() {
-  const { theme, setTheme, resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+const subscribe = () => () => {};
 
-  // Avoid hydration mismatch — next-themes needs a tick to know the system theme
-  useEffect(() => setMounted(true), []);
+export function AppearanceSettings() {
+  const {theme, setTheme, loading} = useAppearance();
+  const ready = useSyncExternalStore(subscribe,()=>true,()=>false);
+  const group = useId();
+  return <fieldset disabled={loading} className={styles.picker}>
+    <legend>Appearance</legend>
+    <p>Choose a glass tint or use Classic for the original site and pitch-black dashboard.</p>
+    <div className={styles.options}>
+      {appearances.map(({id,label,colors})=><label key={id}>
+        <input type="radio" name={group} value={id} checked={ready && theme===id} onChange={()=>setTheme(id)}/>
+        <span className={styles.sample} style={{background:`linear-gradient(140deg,${colors[0]},${colors[1]} 56%,#0c0f18)`}}>
+          <i/><Check size={16} aria-hidden/>
+        </span>
+        {label}
+      </label>)}
+    </div>
+    <small>Changes apply immediately and are saved in this browser.</small>
+  </fieldset>;
+}
 
-  if (!mounted) {
-    // Skeleton while SSR-hydrating
-    return (
-      <div
-        className="w-9 h-9 rounded-full"
-        style={{ background: "var(--color-surface-2)" }}
-        aria-hidden
-      />
-    );
-  }
-
-  const cycle = () => {
-    if (theme === "light") setTheme("dark");
-    else if (theme === "dark") setTheme("system");
-    else setTheme("light");
-  };
-
-  // Pick the right icon for the CURRENT mode (not the cycle step)
-  const isDark = resolvedTheme === "dark";
-  const Icon = theme === "system" ? Monitor : isDark ? Moon : Sun;
-  const label = theme === "system" ? "System" : isDark ? "Dark" : "Light";
-
-  return (
-    <button
-      onClick={cycle}
-      aria-label={`Theme: ${label} — click to change`}
-      title={`Theme: ${label} (click to cycle)`}
-      className="
-        relative w-9 h-9 rounded-full
-        flex items-center justify-center
-        border border-[var(--color-border-strong)]
-        bg-[var(--color-surface)]
-        hover:bg-[var(--color-surface-2)]
-        hover:border-[var(--color-accent)]
-        transition-all duration-200
-        shadow-sm
-      "
-      style={{ color: "var(--color-text-secondary)" }}
-    >
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.span
-          key={theme}
-          initial={{ opacity: 0, rotate: -90, scale: 0.6 }}
-          animate={{ opacity: 1, rotate: 0, scale: 1 }}
-          exit={{ opacity: 0, rotate: 90, scale: 0.6 }}
-          transition={{ duration: 0.18, ease: [0.34, 1.56, 0.64, 1] }}
-          className="absolute inset-0 flex items-center justify-center"
-        >
-          <Icon size={15} strokeWidth={2.2} />
-        </motion.span>
-      </AnimatePresence>
-
-      {/* Tiny dot indicator in the corner — gold = system mode */}
-      {theme === "system" && (
-        <span
-          className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full"
-          style={{ background: "var(--color-accent)", boxShadow: "0 0 4px var(--color-gold-glow)" }}
-          aria-hidden
-        />
-      )}
+export default function ThemeToggle({className=""}:{className?:string}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return <>
+    <button type="button" className={`${styles.trigger} ${className}`} aria-label="Appearance settings"
+      title="Appearance settings" aria-haspopup="dialog" onClick={()=>dialog.current?.showModal()}>
+      <Settings2 size={17} aria-hidden/>
     </button>
-  );
+    <dialog aria-label="Appearance settings" ref={dialog} className={styles.dialog}
+      onClick={e=>{if(e.target===e.currentTarget) dialog.current?.close();}}>
+      <div>
+        <button type="button" className={styles.close} aria-label="Close appearance settings" onClick={()=>dialog.current?.close()}><X size={17}/></button>
+        <AppearanceSettings/>
+        <button type="button" className={styles.done} onClick={()=>dialog.current?.close()}>Done</button>
+      </div>
+    </dialog>
+  </>;
 }

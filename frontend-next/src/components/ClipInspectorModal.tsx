@@ -65,7 +65,7 @@ function CopyrightReview({ clipId, report, onSaved }: {
       <button type="button" disabled={saving} onClick={toggleReport} className="font-semibold text-[#2546D8] hover:underline disabled:opacity-60">
         {saving ? "Saving…" : reported ? "Undo claim report" : "Report a claim"}
       </button>
-      {error && <p role="alert">Couldn’t save this report. Try again from Clip Vault.</p>}
+      {error && <p role="alert">Couldn’t save this report. Try again from VOD Vault.</p>}
     </section>
   );
 }

@@ -63,12 +63,14 @@ function formatStudioDate(iso: string | null | undefined): string {
 export default function AnalyseView({
   cache,
   onConnectAccount,
+  initialPlatform = "all",
 }: {
   cache?: CalendarCache;
+  initialPlatform?: "all" | "youtube" | "instagram";
   onConnectAccount?: () => void;
 }) {
   const [days, setDays] = useState<7 | 28 | 90>(7);
-  const [platform, setPlatform] = useState<"all" | "youtube" | "instagram">("all");
+  const [platform, setPlatform] = useState<"all" | "youtube" | "instagram">(initialPlatform);
   const initial = cache?.analytics.read(days, platform) ?? null;
   const [data, setData] = useState<AnalyticsResponse | null>(initial);
   const [loading, setLoading] = useState(!initial);

@@ -2,14 +2,19 @@
 
 import { useEffect, useState, useRef, useImperativeHandle, type Ref } from "react";
 import {
-  Upload,
-  Link2,
-  FolderOpen,
-  Film,
-  Wand2,
+  X, Plus, ArrowUp, Folder, ChevronDown,
+  Video, Scissors, Clapperboard, Vault,
   Loader2,
   SlidersHorizontal,
 } from "lucide-react";
+import { droppedVideo, VideoImporter, MediaAttachment, type MediaRole, type HomeLibrary } from "./HomeMedia";
+import { useRouter } from "next/navigation";
+import { useDashboardEditAccess } from "./EditAccess";
+import EditorBuddy from "./EditorBuddy";
+import { preload } from "react-dom";
+import { agentIcon, cloudWipe } from "./cloudWipe";
+import { stageRecording } from "@/lib/editor-flight";
+import type { StoredProject } from "@/lib/projectStorage";
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
 import { type SourcePreview } from "./SourceSelection";
 import { apiPath } from "@/lib/apiBase";
@@ -18,13 +23,26 @@ import { extractYouTubeVideoId, normalizeYouTubeUrl } from "@/lib/youtube";
 import { formatSelection, formatTime, readTime, validRange } from "@/lib/sourceRange";
 import styles from "@/app/dashboard/dashboard.module.css";
 
+const workflows = [
+  { id: "talking-head", label: "Edit talking head", icon: Video },
+  { id: "clip", label: "Clip a video", icon: Scissors },
+  { id: "faceless", label: "Faceless documentary", icon: Clapperboard },
+] as const;
+type Workflow = typeof workflows[number]["id"];
+
 export interface StudioHeroHandle {
+  attach: (file: File) => void;
   fillSample: (url: string, configure?: boolean) => void;
   openConfig: () => void;
   closeConfig: () => void;
 }
 
 interface StudioHeroProps {
+  folders?: Pick<StoredProject, "id" | "title" | "taskId" | "folderTaskId" | "status">[];
+  library?: HomeLibrary;
+  previewEditor?: (file: File | null, brief: string, mode: string) => void;
+  previewAction?: (label: string) => void;
+  onOpenFolder?: (id: string) => void;
   ref?: Ref<StudioHeroHandle>;
   onSourceSelected?: () => void;
   onStartProcess?: (taskId: string, template?: string) => void;
@@ -38,7 +56,7 @@ interface StudioHeroProps {
 }
 
 export default function StudioHero({
-  ref,
+  ref, library, folders = [], onOpenFolder, previewEditor, previewAction,
   onSourceSelected,
   onStartProcess,
   onSubmitUrl,
@@ -49,7 +67,20 @@ export default function StudioHero({
   activeJobUrl = null,
   activeTaskId,
 }: StudioHeroProps) {
-  const [activeTab, setActiveTab] = useState<"clip" | "auto-edit">("clip");
+
+  preload(agentIcon, { as: "image" });
+  const router = useRouter();
+  const canEdit = useDashboardEditAccess() || !!previewEditor;
+  const [mode, setMode] = useState<Workflow | null>(null);
+  const selected = workflows.find(item => item.id === mode);
+  const editor = mode && mode !== "clip" ? mode : null;
+  const [reference, setReference] = useState<File | null>(null);
+  const [assets, setAssets] = useState<File[]>([]);
+  const rail = useRef<HTMLDivElement>(null);
+  const clipSettings = useRef<HTMLDialogElement>(null);
+  const [project, setProject] = useState("");
+  const destinations = folders.filter(f => f.status === "ready" && f.taskId && !f.folderTaskId);
+  const destination = destinations.find(f => f.taskId === project);
   const [inputText, setInputText] = useState("");
   const [modalJob, setModalJob] = useState<string | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
@@ -68,11 +99,28 @@ export default function StudioHero({
   const hasRange = !!(from || to);
   const valid = !hasRange || validRange(start, end, duration);
   const selectedFile = useRef<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const previewRequestRef = useRef(0);
   const previewAbortRef = useRef<AbortController | null>(null);
   const normalized = normalizeYouTubeUrl(inputText);
+
+  useEffect(() => {
+    function focusSource(event: KeyboardEvent) {
+      if (event.key !== "/" || event.defaultPrevented || event.isComposing || event.repeat ||
+        event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+        event.target.closest("input,textarea,select,[role=textbox]"))) return;
+      const input = urlInputRef.current;
+      if (!input || input.disabled || !input.getClientRects().length ||
+        document.querySelector('dialog[open],[aria-modal="true"],[role="dialog"]:not([hidden])')) return;
+      event.preventDefault();
+      input.focus();
+    }
+    window.addEventListener("keydown", focusSource);
+    return () => window.removeEventListener("keydown", focusSource);
+  }, []);
 
   const cancelPendingPreview = () => {
     if (!previewAbortRef.current) return;
@@ -89,6 +137,7 @@ export default function StudioHero({
   }, []);
 
   useImperativeHandle(ref, () => ({
+    attach,
     fillSample(url, configure = false) {
       cancelPendingPreview();
       const source = configure && normalizeYouTubeUrl(url);
@@ -113,7 +162,7 @@ export default function StudioHero({
       cancelPendingPreview();
       setIsConfigModalOpen(false);
     },
-  }), [isGenerating, activeTaskId]);
+  }));
 
   const handleUrlSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -191,16 +240,15 @@ export default function StudioHero({
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  function attach(file: File) {
+    if (uploadStatus) return;
+    setImporting(false);
+    setDragging(false);
     if (isGenerating) {
       setError("A video is currently being clipped. Please wait for it to finish.");
       return;
     }
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
-    if (!file.type.startsWith("video/") && !file.name.match(/\.(mp4|mov|avi|mkv|webm)$/i)) {
+    if (!file.size || (!file.type.startsWith("video/") && !file.name.match(/\.(mp4|mov|avi|mkv|webm)$/i))) {
       setError("Please select a valid video file (MP4, MOV, WEBM).");
       return;
     }
@@ -211,6 +259,7 @@ export default function StudioHero({
     setTo("");
     setDuration(undefined);
     setUploadFile(file);
+    revealAttachment("Video");
     selectedFile.current = file;
     const video = document.createElement("video");
     video.preload = "metadata";
@@ -223,10 +272,44 @@ export default function StudioHero({
     video.src = url;
   };
 
+  function revealAttachment(role: MediaRole) {
+    requestAnimationFrame(() => {
+      const row = rail.current;
+      const tiles = row?.querySelectorAll<HTMLElement>(`[data-media-role="${role}"]`);
+      const tile = tiles?.[tiles.length - 1];
+      if (!row || !tile) return;
+      const bounds = row.getBoundingClientRect();
+      const item = tile.getBoundingClientRect();
+      if (item.right > bounds.right - 6) row.scrollLeft += item.right - bounds.right + 6;
+      else if (item.left < bounds.left + 6) row.scrollLeft -= bounds.left - item.left + 6;
+    });
+  }
+
+  function addMedia(files: File[], role: MediaRole) {
+    setImporting(false);
+    setDragging(false);
+    if (!files.length || uploadStatus || isGenerating) return;
+    if (role !== "Asset" && files.length > 1) return setError("Choose one video, or use Assets for multiple files.");
+    if (role === "Video") return attach(files[0]);
+    if (files.some(file => !file.size || !(role === "Reference" ? file.type.startsWith("video/") : /^(audio|video|image)\//.test(file.type)))) {
+      return setError(role === "Reference" ? "Choose a reference video." : "Choose images, audio or video files.");
+    }
+    setError(null);
+    revealAttachment(role);
+    if (role === "Reference") setReference(files[0]);
+    else setAssets(current => {
+      const unique = new Map([...current, ...files].map(file => [file.name + ":" + file.size + ":" + file.lastModified, file]));
+      return [...unique.values()];
+    });
+  }
+
   const startUpload = async () => {
+    if (editor) return openEditor(editor);
     if (!uploadFile || !valid || uploadStatus || isGenerating) return;
+    if (previewAction) return mode === "clip" ? previewClip() : openEditor("talking-head");
     setError(null);
     onSourceSelected?.();
+    void cloudWipe(() => {});
     setUploadStatus("Uploading footage to Studio...");
 
     try {
@@ -245,44 +328,102 @@ export default function StudioHero({
     }
   };
 
+  function pulse(button: HTMLButtonElement | null) {
+    if (!button || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timing = {duration: 500, easing: "steps(6,end)"};
+    button.animate([{scale:1},{scale:1.24},{scale:1}], timing);
+    button.querySelector("svg")?.animate([
+      {transform:"translateX(0)"}, {transform:"translateX(-10px) rotate(-90deg)"}, {transform:"translateX(-3px) rotate(-90deg)"}
+    ], timing);
+  }
+
+  function previewClip() {
+    if (previewEditor) return cloudWipe(() => previewEditor(uploadFile, inputText, "clip"));
+    previewAction?.("Clip a video");
+  }
+
+  function openEditor(mode: "talking-head" | "faceless") {
+    if (!canEdit) return;
+    const path = "/edit/" + mode;
+    const prompt = inputText;
+    void cloudWipe(() => {
+      if (previewEditor) return previewEditor(uploadFile, prompt, mode);
+      const talking = mode === "talking-head";
+      const url = talking && !uploadFile && normalized || undefined;
+      const id = stageRecording(talking ? uploadFile ?? undefined : undefined, url ? "" : prompt,
+        talking ? {url, reference:reference ?? undefined, assets} : {});
+      const suffix = "?recording=" + id;
+      router.push(path + suffix);
+    }, previewEditor ? undefined : path);
+  }
+
+  const query = inputText.trim().toLowerCase();
+  const searching = !uploadFile && !mode && !!onOpenFolder && !!query && !normalized && !isGenerating && !/^https?:/i.test(query);
+  const matches = searching ? folders.filter(folder => (folder.title ?? "").toLowerCase().includes(query)).slice(0, 5) : [];
+
   return (
     <div className="w-full min-w-0 font-sans">
-      <div className={styles.homeCard}>
+      {uploadFile && <span className={styles.projectChoice}><Video size={14}/>Local video</span>}
+      {!uploadFile && !isGenerating && <label className={styles.projectChoice}>
+        <Folder size={14}/><span>{destination?.title || "No project"}</span><ChevronDown size={13}/>
+        <select aria-label="YouTube clip destination project" value={destination?.taskId ?? ""} onChange={e => setProject(e.target.value)}>
+          <option value="">No project</option>
+          {destinations.map(f => <option key={f.id} value={f.taskId}>{f.title}</option>)}
+        </select>
+      </label>}
+      <div className={styles.homeCard} data-dragging={dragging}
+        onPointerMove={event => {
+          if (event.pointerType !== "mouse" || dragging ||
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+          const card = event.currentTarget;
+          card.style.setProperty("--light-x", (event.clientX - card.getBoundingClientRect().left) + "px");
+        }}
+        onDragOver={event => {
+          if (!event.dataTransfer.types.some(type => type === "Files" || type === "application/x-relativ-video")) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setDragging(true);
+        }}
+        onDragLeave={event => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+        }}
+        onDrop={event => {
+          event.preventDefault();
+          setDragging(false);
+          const file = droppedVideo(event.dataTransfer, library);
+          if (file) {
+            const files = event.dataTransfer.files.length ? Array.from(event.dataTransfer.files) : [file];
+            if (files.length > 1 || /^(image|audio)\//.test(file.type)) addMedia(files, "Asset");
+            else addMedia(files, uploadFile ? reference ? "Asset" : "Reference" : "Video");
+          }
+          else {
+            const link = normalizeYouTubeUrl(event.dataTransfer.getData("text/plain"));
+            if (link && !uploadFile && !isGenerating) { cancelPendingPreview(); setInputText(link); setError(null); }
+          }
+        }}>
+        <EditorBuddy text={inputText} file={uploadFile}/>
+        {importing && <VideoImporter library={library} hasVideo={!!uploadFile} hasReference={!!reference} select={addMedia} close={() => {setImporting(false);setDragging(false);}}/>}
         <div className="space-y-3 p-3 sm:p-5">
-          <div role="group" aria-label="Editing mode" className="flex flex-wrap items-center justify-center gap-1 sm:justify-start">
-            <button
-              type="button"
-              aria-pressed={activeTab === "clip"}
-              onClick={() => setActiveTab("clip")}
-              className={styles.mode}
-            >
-              <Film size={16} className="hidden sm:block" aria-hidden="true" />
-              <span>Clip long video</span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={false}
-              aria-disabled="true"
-              disabled
-              title="Auto-edit footage is coming soon"
-              className={styles.mode}
-            >
-              <Wand2 size={16} className="hidden sm:block" aria-hidden="true" />
-              <span>Auto-edit footage</span>
-              <span className="whitespace-nowrap rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[10px] font-bold text-[#666E7D]">Coming soon</span>
-            </button>
-          </div>
-          {/* Input Bar */}
-          {uploadFile ? (
-            <form className="space-y-3 text-sm" onSubmit={(event) => { event.preventDefault(); void startUpload(); }}>
-              <div className="flex items-center justify-between gap-3">
-                <strong className="truncate">{uploadFile.name}</strong>
-                {duration && <span className="tabular-nums">{formatTime(Math.floor(duration))}</span>}
-                <button type="button" className={styles.chip} disabled={!!uploadStatus}
-                  onClick={() => { selectedFile.current = null; setUploadFile(null); setError(null); }}>Cancel</button>
+          {(selected || uploadFile || reference || assets.length > 0) && <div ref={rail} className={styles.attachments}>
+          {uploadFile && <MediaAttachment file={uploadFile} role="Video" disabled={!!uploadStatus}
+            remove={() => { selectedFile.current = null; setUploadFile(null); setError(null); setDuration(undefined); setFrom(""); setTo(""); }}/>}
+          {reference && <MediaAttachment file={reference} role="Reference" disabled={!!uploadStatus} remove={()=>setReference(null)}/>}
+          {assets.map(file=><MediaAttachment key={file.name+":"+file.size+":"+file.lastModified} file={file} role="Asset"
+            disabled={!!uploadStatus} remove={()=>setAssets(items=>items.filter(item=>item!==file))}/>)}
+          {selected && <div className={styles.attachment}>
+            <selected.icon size={19} aria-hidden/>
+            <span><strong>{selected.label}</strong><small>Workflow</small></span>
+            <button type="button" disabled={!!uploadStatus} aria-label="Remove workflow"
+              onClick={() => { setMode(null); setError(null); urlInputRef.current?.focus(); }}><X size={15}/></button>
+          </div>}
+          </div>}
+          {uploadFile && !editor && <dialog ref={clipSettings} className={styles.localSettings} aria-label="Clip settings">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <strong>Clip settings {duration ? "· " + formatTime(Math.floor(duration)) : ""}</strong>
+                <button type="button" aria-label="Close" onClick={()=>clipSettings.current?.close()}><X size={18}/></button>
               </div>
-              <p className="text-xs text-text-secondary">Leave both times blank for the full video. The full file uploads, then we analyze only your selection.</p>
+              <p className="text-xs text-text-secondary">{previewAction ? "Preview only. Your video stays on this device." : "Leave both times blank for the full video. The full file uploads, then we analyze only your selection."}</p>
               <div className="flex flex-wrap items-end gap-3">
                 <label>Start
                   <input className="mt-1 block w-28 rounded border border-black/15 p-2 tabular-nums"
@@ -301,36 +442,50 @@ export default function StudioHero({
                     <option value="hinglish">Hinglish (Roman Hindi)</option>
                   </select>
                 </label>
-                <button className="rounded bg-accent px-5 py-2 font-semibold text-white disabled:opacity-50"
-                  disabled={!valid || !!uploadStatus || isGenerating}>Get clips</button>
               </div>
               {hasRange && <p aria-live="polite" className="text-xs tabular-nums">
                 {valid ? formatSelection(end - start) : duration && end > duration
                   ? "Choose an end time within this video."
                   : "Enter an end time after the start in h:mm:ss format."}
               </p>}
-              {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
-            </form>
-          ) : (
-          <>
-          <form onSubmit={handleUrlSubmit} className="space-y-3">
-            <div className="flex flex-col gap-2 rounded-[24px] border border-[#83899A] bg-bg-deep p-2 shadow-[0_2px_6px_rgba(20,21,25,0.06)] transition-[border-color,background-color,box-shadow] duration-200 focus-within:border-accent focus-within:bg-white focus-within:ring-[3px] focus-within:ring-accent/15 sm:flex-row sm:items-center">
-              <div className="flex min-w-0 flex-1 items-center px-1.5">
-                <Link2 size={18} className="mr-2.5 shrink-0 text-text-secondary" aria-hidden="true" />
-                <input
+              <button type="button" className={styles.launch} disabled={!valid} onClick={()=>clipSettings.current?.close()}>Done</button>
+            </div>
+          </dialog>}
+          <form onSubmit={(event) => {
+            pulse(event.currentTarget.querySelector("button"));
+            if (uploadFile) {
+              event.preventDefault();
+              if (!mode && canEdit) return openEditor("talking-head");
+              if (!editor && !valid) return clipSettings.current?.showModal();
+              return void startUpload();
+            }
+            if (editor) { event.preventDefault(); return openEditor(editor); }
+            if (mode === "clip" && previewAction) { event.preventDefault(); return previewClip(); }
+            if (!searching && !previewAction) {
+              event.preventDefault();
+              if (normalized && !checkingPreview) void cloudWipe(() => {});
+              return handleUrlSubmit();
+            }
+            if (previewEditor && !matches.length) openEditor("talking-head");
+            event.preventDefault();
+            if (matches.length) onOpenFolder?.(matches[0].id);
+          }} className={styles.composer}>
+              <input
+                  id="home-source"
+                  aria-keyshortcuts="/"
                   ref={urlInputRef}
                   type="text"
-                  inputMode="url"
+                  inputMode="search"
                   autoCapitalize="none"
                   autoCorrect="off"
-                  autoComplete="url"
+                  autoComplete="off"
                   spellCheck={false}
                   maxLength={2048}
-                  aria-label="YouTube video URL"
-                  disabled={isGenerating}
+                  aria-label={editor || uploadFile ? "Editing instructions" : mode === "clip" ? "YouTube video URL" : "Paste a YouTube video URL or search VOD Vault"}
+                  disabled={isGenerating || !!uploadStatus}
                   value={inputText}
                   onPaste={(event) => {
-                    if (isGenerating) return;
+                    if (isGenerating || editor || uploadFile) return;
                     const pasted = event.clipboardData.getData("text");
                     if (!pasted) return;
                     event.preventDefault();
@@ -342,79 +497,61 @@ export default function StudioHero({
                   }}
                   onChange={(e) => {
                     if (e.target.value !== inputText) cancelPendingPreview();
-                    if (normalizeYouTubeUrl(e.target.value)) onSourceSelected?.();
+                    if (!uploadFile && !editor && normalizeYouTubeUrl(e.target.value)) onSourceSelected?.();
                     setInputText(e.target.value);
                     if (error) setError(null);
                   }}
                   placeholder={
                     isGenerating
                       ? "Clip generation in progress... please wait for completion"
-                      : "Drop a YouTube link"
+                      : mode === "faceless" ? "What story should your documentary tell?"
+                      : uploadFile && !editor && (mode === "clip" || !canEdit) ? "Ready to clip. Adjust timing in settings…"
+                      : uploadFile ? "How should I edit this?"
+                      : mode === "talking-head" ? "Drop a recording or describe your edit…"
+                      : mode === "clip" ? "Drop a video or paste a YouTube link…"
+                      : "Drop a video, paste a YouTube link or search VOD Vault…"
                   }
                   className="h-12 min-w-0 w-full bg-transparent text-base text-[#141519] placeholder:text-text-secondary disabled:opacity-60"
                 />
-              </div>
-              <button
-                type="submit"
-                disabled={!normalized || isGenerating || checkingPreview}
-                className="flex min-h-12 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[18px]! bg-accent px-6 text-sm font-semibold text-white enabled:bg-(image:--dashboard-primary) enabled:shadow-sm enabled:hover:bg-accent-hover enabled:hover:bg-none enabled:hover:shadow-md disabled:cursor-not-allowed disabled:bg-[#DCE3F5] disabled:text-[#334365] disabled:opacity-85 sm:w-auto"
-              >
-                {isGenerating ? (
-                  <>
-                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                    <span>Processing...</span>
-                  </>
-                ) : checkingPreview ? (
-                  <>
-                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                    <span>Checking video...</span>
-                  </>
-                ) : (
-                  "Get clips"
-                )}
+              {!inputText && !isGenerating && <kbd className={styles.shortcut} aria-hidden="true">/</kbd>}
+              <button type="submit" aria-label={matches.length ? "Open folder" : editor || (!mode && canEdit && (previewEditor || uploadFile)) ? "Open editor" : "Get clips"}
+                disabled={!!uploadStatus || (!uploadFile && !editor && !normalized && !matches.length && !(!mode && previewEditor && query)) || isGenerating || checkingPreview}>
+                {isGenerating || checkingPreview ? <Loader2 size={16} className="animate-spin"/> : <ArrowUp size={17}/>}
               </button>
-            </div>
-
             {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
           </form>
 
-          {/* Secondary Upload Actions Row */}
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs font-medium text-text-secondary sm:justify-start">
+          {searching && (!previewEditor || matches.length > 0) && <div className={styles.results} aria-live="polite">
+            {matches.length ? matches.map(folder => <button type="button" key={folder.id} onClick={() => onOpenFolder?.(folder.id)}>
+              <Vault size={16} /><span className="truncate">{folder.title}</span>
+            </button>) : "No matching folders in VOD Vault."}
+          </div>}
+          {!previewEditor && mode === "faceless" && (uploadFile || reference || assets.length > 0) &&
+            <p className="text-xs text-zinc-400">Only your story instructions carry over to the documentary editor.</p>}
+          {!previewEditor && !editor && (reference || (uploadFile && (assets.length || inputText.trim()))) ?
+            <p className="text-xs text-zinc-400">{uploadFile ? "Local clipping uses the source video, time range and language only." : "Reference videos are for talking head edits only."}</p> : null}
+          <div className={styles.toolbar}>
             <button
-              onClick={() => {
+              onClick={event => {
                 if (isGenerating) {
                   setError("A video is currently being clipped. Please wait for it to finish.");
                   return;
                 }
-                fileInputRef.current?.click();
+                pulse(event.currentTarget);
+                setImporting(true);
               }}
-              disabled={isGenerating}
-              className={styles.chip}
+              disabled={isGenerating || !!uploadStatus}
+              id="home-upload" title="Attach video, reference or assets" aria-label="Import video" aria-haspopup="dialog"
             >
-              <Upload size={14} aria-hidden="true" />
-              <span>Upload</span>
+              <Plus size={18} aria-hidden="true" />
             </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/*"
-              disabled={isGenerating}
-              onChange={handleFileChange}
-              className="hidden"
-            />
-
+            {uploadFile && !mode && canEdit && <button type="button" className={styles.getClips}
+              disabled={!!uploadStatus || isGenerating} onClick={()=>valid ? void startUpload() : clipSettings.current?.showModal()}>Get clips</button>}
             <button
-              onClick={() => alert("Google Drive integration available on Pro.")}
-              disabled={isGenerating}
-              className={styles.chip}
-            >
-              <FolderOpen size={14} aria-hidden="true" />
-              <span>Google Drive</span>
-            </button>
-
-            <button
-              type="button"
+              type="button" hidden={!!editor} aria-label="Clip settings"
               onClick={() => {
+                if (uploadFile) return clipSettings.current?.showModal();
+                if (previewAction) return previewAction("Clip settings");
                 cancelPendingPreview();
                 if (!isGenerating && normalized) {
                   setInputText(normalized);
@@ -428,15 +565,30 @@ export default function StudioHero({
               className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-1 hover:text-accent disabled:opacity-50 sm:ml-auto"
             >
               <SlidersHorizontal size={14} aria-hidden="true" />
-              Clip settings
             </button>
           </div>
 
-          </>
-          )}
           {uploadStatus && (
             <p role="status" className="text-xs font-medium text-accent animate-pulse">{uploadStatus}</p>
           )}
+        </div>
+      </div>
+
+      <div className={styles.workflowRow}>
+        <span id="workflow-label">Choose one</span>
+        <div role="group" aria-labelledby="workflow-label" className={styles.modes}>
+          {workflows.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" aria-pressed={mode === id}
+              disabled={isGenerating || !!uploadStatus || (!canEdit && id !== "clip")}
+              onClick={() => {
+                cancelPendingPreview();
+                setError(null);
+                setMode(mode === id ? null : id);
+                urlInputRef.current?.focus({preventScroll:true});
+              }}>
+              <Icon size={16} aria-hidden/>{label}{!canEdit && id !== "clip" && <small>Very soon</small>}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -454,6 +606,8 @@ export default function StudioHero({
         isOpen={isConfigModalOpen}
         onClose={() => setIsConfigModalOpen(false)}
         videoUrl={isGenerating && activeJobUrl ? activeJobUrl : inputText}
+        attachedFiles={assets}
+        initialFolder={destination?.taskId}
         initialPreview={!isGenerating && prefetchedPreview?.url === inputText ? prefetchedPreview.preview : undefined}
         taskId={modalJob}
         onUpdate={onUpdateActiveConfig}

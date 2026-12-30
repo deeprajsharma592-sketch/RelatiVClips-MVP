@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 24" shape-rendering="crispEdges">
+  <path fill="#121114" d="M12 7h32v10H12z"/>
+  <path fill="#27262a" d="M18 8h20v5H18z"/>
+  <g id="knee">
+    <path fill="#100f13" d="M7 8h2V5h4V3h8v2h3v2h2v4h1v7h-2v3h-3v1H10v-2H7v-3H5V10h2z"/>
+    <path fill="#303034" d="M8 9h2V7h4V5h6v1h3v3h1v4h1v4h-2v3H10v-2H8v-2H7v-5h1z"/>
+    <path fill="#434348" d="M9 10h2V8h4V6h5v2h2v3h-5v1h-7v2H8v-3h1z"/>
+    <path fill="#55545a" d="M11 10h2V9h6v1h-3v1h-5z"/>
+    <path fill="#212125" d="M8 15h3v-1h7v-1h4v-2h2v5h-4v1H10v-1H8z"/>
+    <path fill="#39383e" d="M10 17h8v-1h5v1h-2v1H11z"/>
+    <path fill="#1d1c20" d="M11 20h11v2H11z"/>
+  </g>
+  <use href="#knee" transform="translate(56 0) scale(-1 1)"/>
+</svg>

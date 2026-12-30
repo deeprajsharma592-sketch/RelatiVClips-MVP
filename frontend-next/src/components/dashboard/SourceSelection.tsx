@@ -248,7 +248,7 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
         <button type="button" aria-label="Destination folder" aria-expanded={open && !folderLocked}
           className={styles.folder} onClick={() => setOpen(!open)}>
           <FolderThumb project={selected} />
-          <span className="flex-1 truncate">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : folder ? "Saved Clip Vault folder" : "New folder for this video")}</span>
+          <span className="flex-1 truncate">{selected ? formatProjectTitle(selected.title) : (folders === undefined ? "Loading folders…" : folder ? "Saved VOD Vault folder" : "New folder for this video")}</span>
           <ChevronDown size={16} />
         </button>
         {open && !folderLocked && <div className="mt-1 max-h-48 space-y-1 overflow-y-auto overscroll-contain">
@@ -261,7 +261,7 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
             <span className="min-w-0 flex-1 break-words">{formatProjectTitle(p.title)}</span>
             <span className="shrink-0 text-gray-500">{p.clips.length} clips</span>
           </button>)}
-          {folders?.length === 0 && <p className="p-2">No completed folders in Clip Vault yet.</p>}
+          {folders?.length === 0 && <p className="p-2">No completed folders in VOD Vault yet.</p>}
         </div>}
       </div>
       {folders === null && <p className="mt-2 text-xs text-[#666e7d]">Couldn’t load saved folders. Reopen Clip Settings to retry.</p>}

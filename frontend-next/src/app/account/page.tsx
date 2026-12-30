@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AppearanceSettings } from "@/components/ThemeToggle";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, Mail } from "lucide-react";
@@ -94,6 +95,10 @@ export default function AccountPage() {
             <dd className="mt-1 text-sm font-semibold">{role.name}</dd>
           </div>
         </dl>
+
+        <section id="appearance" className="mt-8 rounded-2xl border border-[#141519]/10 bg-white p-5 shadow-xs">
+          <AppearanceSettings/>
+        </section>
 
         {!user.is_verified && (
           <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#141519]/10 bg-white p-4 text-sm shadow-xs">

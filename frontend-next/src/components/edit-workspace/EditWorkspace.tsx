@@ -163,7 +163,7 @@ function saveEditorHandoff(
   }
 }
 
-export default function EditWorkspace({ interactive = false, playground = false, loq = false }: { interactive?: boolean; playground?: boolean; loq?: boolean }) {
+export default function EditWorkspace({ draft, interactive = false, playground = false, loq = false }: { draft?: import("@/lib/editor-flight").EditDraft; interactive?: boolean; playground?: boolean; loq?: boolean }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
 
@@ -204,13 +204,16 @@ export default function EditWorkspace({ interactive = false, playground = false,
   // Composer state
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [studioOpen, setStudioOpen] = useState<boolean | "send" | "faceless">(false);
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(draft?.brief ?? "");
   const [tier, setTier] = useState<EditTier>("go");
   const [effort, setEffort] = useState<EditEffort>("high");
-  const [source, setSource] = useState<SourceAttachment | null>(null);
-  const [broll, setBroll] = useState<BrollAttachment[]>([]);
+  const [source, setSource] = useState<SourceAttachment | null>(() =>
+    draft?.file ? {kind:"file", file:draft.file, label:draft.file.name} :
+    draft?.url ? {kind:"youtube", url:draft.url, label:draft.url} : null);
+  const [broll, setBroll] = useState<BrollAttachment[]>(() =>
+    draft?.assets?.map((file,index) => ({ id:"dashboard-"+index, file, label:file.name, mode:"fullscreen" })) ?? []);
   const [brollUrlsByAssetId, setBrollUrlsByAssetId] = useState<Record<string, string>>({});
-  const [reference, setReference] = useState<ReferenceAttachment | null>(null);
+  const [reference, setReference] = useState<ReferenceAttachment | null>(() => draft?.reference ? {file:draft.reference,label:draft.reference.name} : null);
   const brollBlobUrlsRef = useRef<Record<string, string>>({});
   const [analyzingReference, setAnalyzingReference] = useState(false);
   const [activeJob, setActiveJob] = useState<ActiveEditJob | null>(null);

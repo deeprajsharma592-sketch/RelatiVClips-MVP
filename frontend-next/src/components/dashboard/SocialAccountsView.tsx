@@ -1,5 +1,6 @@
 "use client";
 
+import { PixelPlatform } from "./PixelPlatform";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
@@ -244,8 +245,10 @@ function connectionErrorMessage(reason: string) {
 export default function SocialAccountsView({
   cache,
   onOpenCalendar,
+  onAccountsChange,
 }: {
   cache?: CalendarCache;
+  onAccountsChange?: (accounts: ConnectedAccount[]) => void;
   onOpenCalendar?: () => void;
 }) {
   const searchParams = useSearchParams();
@@ -275,6 +278,10 @@ export default function SocialAccountsView({
   const [accessTokenInput, setAccessTokenInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (hasLoaded) onAccountsChange?.(accounts);
+  }, [accounts, hasLoaded, onAccountsChange]);
 
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -416,7 +423,7 @@ export default function SocialAccountsView({
     : undefined;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-16">
+    <div className="mx-auto max-w-4xl space-y-6">
       {/* Clean Header */}
       <div className="flex flex-col gap-3 border-b border-[#141519]/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -469,7 +476,7 @@ export default function SocialAccountsView({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {PLATFORMS.map((plat) => {
+          {PLATFORMS.filter(plat=>!onAccountsChange || plat.status === "live").map((plat) => {
             const platform = plat.id as SocialPlatform;
             const acc = byPlatform.get(platform);
             const unavailable = plat.id === "youtube" && !oauthAvailable.youtube;
@@ -484,7 +491,9 @@ export default function SocialAccountsView({
                 {/* Top row */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    {acc?.avatar_url ? (
+                    {onAccountsChange && (platform === "youtube" || platform === "instagram") ? (
+                      <PixelPlatform name={platform}/>
+                    ) : acc?.avatar_url ? (
                       <img
                         src={acc.avatar_url}
                         alt={acc.name}
@@ -640,7 +649,7 @@ export default function SocialAccountsView({
 
       <p className="text-[11px] leading-relaxed text-[#666E7D]">
         Instagram is in token-connect early access while Meta App Review is
-        pending. Platforms marked Coming soon don’t accept credentials yet.
+        pending.
       </p>
 
       {/* Connect / API Credentials Modal */}

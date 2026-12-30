@@ -9,6 +9,7 @@ import ScrollReveal from "@/components/ScrollReveal";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/lib/AuthContext";
 import "./globals.css";
+import "./appearance.css";
 import glass from "@/components/TasteGlass.module.css";
 
 // ── FONT 1: GEIST — Primary display and headings (Variable font)
@@ -127,6 +128,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-appearance="glass-smoke"
       suppressHydrationWarning
       className={`${geist.variable} ${inter.variable} ${geistMono.variable} ${fraunces.variable} h-full antialiased`}
     >
@@ -141,9 +143,9 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
-        <ThemeProvider>
+        <AuthProvider>
           <SmoothScroll>
-            <AuthProvider>
+            <ThemeProvider>
               <Header />
               <main id="main-content" className={`flex-1 relative z-[1] ${glass.palette}`}>{children}</main>
               <Footer />
@@ -152,9 +154,9 @@ export default function RootLayout({
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(ORG_JSON_LD) }}
               />
-            </AuthProvider>
+            </ThemeProvider>
           </SmoothScroll>
-        </ThemeProvider>
+        </AuthProvider>
       </body>
     </html>
   );

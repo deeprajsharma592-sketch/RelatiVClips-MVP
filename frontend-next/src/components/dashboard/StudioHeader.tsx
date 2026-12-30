@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/AuthContext";
 import { creditBalanceView, formatCreditBalance, scopedToAccount } from "@/lib/authSession";
 
 
-interface StudioHeaderProps { onOpenUpgrade: () => void }
+interface StudioHeaderProps { dark?: boolean; onOpenUpgrade: () => void }
 
 const updates = [
   {
@@ -79,7 +79,7 @@ function formatCreditDate(value: string): string {
   });
 }
 
-export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
+export default function StudioHeader({ dark, onOpenUpgrade }: StudioHeaderProps) {
   const { user, loading } = useAuth();
   const isAdmin = !loading && !user?.profile_pending && Boolean(user?.is_admin);
   const isFree = !isAdmin && !loading && !user?.profile_pending && getAccountPlan(user?.plan_tier)?.isFree;
@@ -236,7 +236,7 @@ export default function StudioHeader({ onOpenUpgrade }: StudioHeaderProps) {
   return (
     <header className="sticky top-0 z-20 border-b border-[#141519]/[0.08] bg-[#F6F3EC]/85 backdrop-blur-xl">
       <div className="flex min-h-14 items-center gap-3 px-4 py-2 lg:px-7">
-        <div className="flex items-center gap-3 lg:hidden"><BrandLogo iconWidth={28} wordmarkClassName="font-display text-sm font-bold tracking-tight text-[#141519]" /></div>
+        <div className="flex items-center gap-3 lg:hidden"><BrandLogo onDark={dark} iconWidth={28} wordmarkClassName="font-display text-sm font-bold tracking-tight text-[#141519]" /></div>
         {isFree && <div className="hidden min-w-0 flex-1 items-center justify-center gap-3 px-2 text-center sm:flex lg:gap-5">
           <span className="min-w-0 text-sm font-medium leading-snug text-[#323741] lg:text-base">Export without watermarks and keep every clip on-brand.</span>
           <button

@@ -27,13 +27,13 @@ import {
 import StudioSidebar, { StudioTab } from "@/components/dashboard/StudioSidebar";
 import DashboardLoading from "@/components/dashboard/DashboardLoading";
 import StudioHeader from "@/components/dashboard/StudioHeader";
+import { useHomeMedia } from "@/components/dashboard/HomeMedia";
+import HomeMetrics, { Greeting, scrollHome } from "@/components/dashboard/HomeMetrics";
 import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
 import VideoProcessingView from "@/components/VideoProcessingView";
 import ClipPlaceholder from "@/components/ClipPlaceholder";
-import AnalyseView from "@/components/dashboard/AnalyseView";
-import SocialAccountsView from "@/components/dashboard/SocialAccountsView";
 import ProjectsView from "@/components/dashboard/ProjectsView";
 import AssetLibrary from "@/components/dashboard/AssetLibrary";
 import { createCalendarCache } from "@/lib/calendarCache";
@@ -142,11 +142,18 @@ function DashboardContent() {
   useEffect(() => { calendar.preload(); }, [calendar]);
 
   // Active Navigation Tab
-  const [activeTab, setActiveTab] = useState<StudioTab>(
+  const [destination, setActiveTab] = useState<StudioTab>(
     tabParam === "edit-studio" ? "projects" : tabParam && ["home", "projects", "brand-kit", "assets", "calendar", "analyse", "socials"].includes(tabParam)
       ? tabParam
       : "home"
   );
+  const activeTab = destination === "analyse" || destination === "socials" ? "home" : destination;
+  useEffect(() => {
+    if (!mounted) return;
+    if (destination === "analyse" || destination === "socials") scrollHome(destination);
+    else if (destination === "projects") window.scrollTo(0,0);
+  }, [destination, mounted]);
+  const library = useHomeMedia(activeTab === "home" ? user?.id : undefined);
 
   // Modals
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
@@ -418,7 +425,7 @@ function DashboardContent() {
     // A freshly submitted job is ours the moment we submit it. A reopened
     // `?taskId=` link is only a claim until `/status` answers for this account,
     // so its project stays in memory and is only saved once the API confirms
-    // the job — a 404/401 must not leave a ghost card in the Clip Vault.
+    // the job — a 404/401 must not leave a ghost card in the VOD Vault.
     const newProj: StoredProject = existing ?? (restoredTaskId
       ? {
           ...createPendingProject(sourceName, restoredTaskId, folderTaskId),
@@ -888,7 +895,7 @@ function DashboardContent() {
     const totalCount = Math.max(readyCount, totalClips || 0);
     const placeholderCount = Math.max(0, totalCount - readyCount);
     return (
-    <div className="space-y-4 pt-2">
+    <div className="space-y-4 pt-2" data-project-results>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#141519]/10 pb-4">
         <div>
           <h2 className="text-base sm:text-lg font-semibold text-[#141519]">
@@ -1042,7 +1049,7 @@ function DashboardContent() {
         // of reporting a cancel failure for work that already completed.
         setIsGenerating(false);
         setActiveTaskId(null);
-        setJobNotice("This job already finished. Your clips are in the Clip Vault.");
+        setJobNotice("This job already finished. Your clips are in the VOD Vault.");
         if (activeJobKey) {
           try { window.localStorage.removeItem(activeJobKey); } catch {}
         }
@@ -1080,20 +1087,30 @@ function DashboardContent() {
   }
 
   return (
-    <div className="flex min-h-screen text-[#141519] selection:bg-[#2546D8] selection:text-white font-sans">
+    <div data-tab={activeTab} data-theme="black" className={`${styles.studio} flex min-h-screen text-[#141519] selection:bg-[#2546D8] selection:text-white font-sans`}>
       {/* ── Studio Sidebar (Flush to top, sharp edges) ── */}
-      <StudioSidebar
+      <StudioSidebar dark
+        library={library} attach={file => heroRef.current?.attach(file)}
+        folders={folders}
+        onFolder={(id) => { setVaultProjectId(id); setActiveTab("projects"); }}
         activeTab={activeTab}
-        onSelectTab={(t) => setActiveTab(t)}
+        onSelectTab={(t) => {
+          if (t === "projects") setVaultProjectId(null);
+          if (activeTab === "home" && (t === "analyse" || t === "socials")) scrollHome(t);
+          else {
+            if (t === "home") window.scrollTo(0,0);
+            setActiveTab(t);
+          }
+        }}
       />
 
       {/* ── Main Studio Stage ── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Header & Upgrade Banner */}
-        <StudioHeader onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
+        <StudioHeader dark onOpenUpgrade={() => setIsUpgradeModalOpen(true)} />
 
         {/* Content Pane */}
-        <main className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
+        <main style={activeTab === "home" ? undefined : {background:"var(--day, #F6F3EC)", borderRadius:12}} className="flex-1 w-full min-w-0 max-w-[1480px] mx-auto p-5 pb-24 sm:p-8 sm:pb-24 lg:pb-10 xl:px-12 xl:py-10 space-y-8">
           {paymentSucceeded && (
             <div role="status" className="mx-auto flex max-w-5xl items-center gap-3 rounded-xl border border-emerald-600/25 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
               <CheckCircle2 className="h-5 w-5 text-emerald-600" />
@@ -1115,11 +1132,13 @@ function DashboardContent() {
           {/* TAB 1: HOME STUDIO — stay mounted so URL input, preview checks, and uploads survive tab switches */}
           <div
             hidden={activeTab !== "home"}
-            className={activeTab === "home" ? "mx-auto max-w-[1120px] space-y-6 sm:space-y-7" : "hidden"}
+            className={activeTab === "home" ? "mx-auto max-w-[820px] space-y-5" : "hidden"}
           >
-              <h1 className={`${styles.headline} text-balance text-center text-[clamp(1.8rem,3vw,2.5rem)] font-semibold leading-tight tracking-[-0.045em] text-[#141519]`}>Make a clip from any long video.</h1>
-              {/* Studio Central Hero Intake Station */}
+              <Greeting name={user?.name} />
               <StudioHero
+                library={library}
+                folders={folders}
+                onOpenFolder={(id) => { setVaultProjectId(id); setActiveTab("projects"); }}
                 ref={heroRef}
                 onSourceSelected={() => {
                   setGenerationError(null);
@@ -1146,7 +1165,6 @@ function DashboardContent() {
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />
-
               {/* ── Reopened job: neutral until the API confirms it owns the link ── */}
               {isCheckingJob(activeJobPhase) && !isGenerating && (
                 <div
@@ -1190,7 +1208,7 @@ function DashboardContent() {
                 </div>
               )}
 
-              {/* ── Processing projects synced from Clip Vault when not actively polling on Home ── */}
+              {/* ── Processing projects synced from VOD Vault when not actively polling on Home ── */}
               {!isGenerating && !isCheckingJob(activeJobPhase) && projects.some((p) => p.status === "processing") && (
                 <div className="space-y-2.5">
                   {projects.filter((p) => p.status === "processing").map((proj) => (
@@ -1268,28 +1286,13 @@ function DashboardContent() {
                 </div>
               )}
 
-              {generationSummary && homeProject && homeProject === activeProject && <p role="status" className="text-sm text-[#4B5260]">{generationSummary}</p>}
+              {generationSummary && homeProject && homeProject === activeProject && <p role="status" className="text-sm text-[#acb9b5]">{generationSummary}</p>}
               {homeProject && renderProjectClips(homeProject, false, isGenerating && homeProject === activeProject ? generationTotal : null)}
 
               {/* ── Empty Vault ── */}
               {showSamples && !isGenerating && !isCheckingJob(activeJobPhase) && !homeProject && (
                 <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
-                  <div aria-hidden="true" className="relative mb-4 aspect-[9/16] w-[54px] overflow-hidden rounded-2xl bg-linear-to-b from-[#9AB8FF] via-[#7566C2] to-[#202355] shadow-md">
-                    <svg viewBox="0 0 54 96" className="absolute inset-0 size-full">
-                      <circle cx="37" cy="25" r="10" fill="#FFE4B8" />
-                      <path d="M0 49 15 29 35 49 46 38 54 43V96H0Z" fill="#484AA1" />
-                      <path d="M0 52 21 62 54 43V96H0Z" fill="#202355" />
-                      <path d="M7 88H47" stroke="white" strokeOpacity=".35" strokeWidth="2" />
-                      <path d="M7 88H24" stroke="white" strokeWidth="2" />
-                    </svg>
-                    <div className="relative mx-auto mt-8 grid size-6 place-items-center rounded-full bg-white text-accent">
-                      <Play size={12} className="ml-0.5 fill-current" />
-                    </div>
-                    <span className="relative mt-2 block text-[7px] font-extrabold tracking-tight text-white">THE <span className="text-[#FFE4B8]">MOMENT</span></span>
-                  </div>
-                  <h2 className="text-base font-semibold tracking-tight text-[#141519] sm:text-lg">Your clips will show up here</h2>
-                  <p className="mt-1 text-sm leading-5 text-text-secondary">Paste a video link or upload footage to create your first set of clips.</p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-text-secondary">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-text-secondary">
                     <span>Try a sample:</span>
                     {SAMPLE_VIDEOS.map(({ label, url }) => (
                       <button key={label} type="button" className={styles.chip} aria-label={`Try a sample: ${label}`} onClick={() => heroRef.current?.fillSample(url)}>
@@ -1299,6 +1302,9 @@ function DashboardContent() {
                   </div>
                 </section>
               )}
+              {activeTab === "home" && <HomeMetrics cache={calendar} folders={folders}
+                onFolder={id=>{setVaultProjectId(id); setActiveTab("projects");}}
+                open={tab=>{if (tab === "projects") setVaultProjectId(null); setActiveTab(tab);}}/>}
           </div>
 
           {activeTab === "projects" && (
@@ -1310,7 +1316,7 @@ function DashboardContent() {
                   className="inline-flex items-center gap-2 rounded-lg border border-[#141519]/12 bg-white px-2.5 py-1.5 text-xs font-medium text-[#4B5260] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:bg-[#FAF8F3] hover:text-[#141519]"
                 >
                   <ArrowLeft size={14} aria-hidden="true" />
-                  Back to Clip Vault
+                  Back to VOD Vault
                 </button>
                 {vaultProject.clips?.length ? renderProjectClips(vaultProject, true) : (
                   <div className="rounded-xl border border-[#141519]/10 bg-white px-5 py-8">
@@ -1342,16 +1348,6 @@ function DashboardContent() {
                 }}
               />
             </>
-          )}
-
-          {/* TAB 3: ANALYSE */}
-          {activeTab === "analyse" && (
-            <AnalyseView cache={calendar} onConnectAccount={() => setActiveTab("socials")} />
-          )}
-
-          {/* TAB 4: SOCIAL ACCOUNTS & CROSS-PLATFORM PUBLISHER */}
-          {activeTab === "socials" && (
-            <SocialAccountsView cache={calendar} onOpenCalendar={() => setActiveTab("calendar")} />
           )}
 
           {/* TAB 5: BRAND KIT (PRO GATED) */}

@@ -266,6 +266,7 @@ export default function Header() {
             </>
           )}
 
+          <ThemeToggle className="lg:max-xl:hidden"/>
           {/* Mobile hamburger */}
           <button
             onClick={() => setMenuOpen(!menuOpen)}

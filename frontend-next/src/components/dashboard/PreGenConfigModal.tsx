@@ -77,6 +77,8 @@ interface PreGenConfigModalProps {
   onOpenUpgrade?: () => void;
   taskId?: string | null;
   onUpdate?: (id: string, patch: UpdateActiveTaskOptionsPayload) => Promise<void>;
+  attachedFiles?: File[];
+  initialFolder?: string;
   initialPreview?: SourcePreview | null;
 }
 
@@ -186,6 +188,8 @@ function SettingsForm({
   job,
   onUpdate,
   refreshError,
+  attachedFiles = [],
+  initialFolder,
   initialPreview,
 }: PreGenConfigModalProps & { owner?: string; job?: LiveSettings; refreshError?: string }) {
   const locks = locksFor(job?.phase);
@@ -200,7 +204,7 @@ function SettingsForm({
   const [checkingDuration, setCheckingDuration] = useState<boolean>(() =>
     Boolean(!job && hasYouTubeSource && !(initialPreview && initialPreview.duration > 0))
   );
-  const [folderDraft, setFolderTaskId] = useState(job?.folder_task_id ?? undefined);
+  const [folderDraft, setFolderTaskId] = useState(job ? job.folder_task_id ?? undefined : initialFolder);
   const folderTaskId = locks.folder ? job?.folder_task_id ?? undefined : folderDraft;
   const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || "9:16");
   const aspectRatio = locks.render ? job?.aspect_ratio || "9:16" : ratioDraft;
@@ -237,11 +241,12 @@ function SettingsForm({
   const handleStart = async () => {
     if (uploading || invalidRange || waitingForDuration || refreshError) return;
     let assetIds: string[] | undefined;
-    if (!isEditingActiveJob && assets.length) {
+    const files = Array.from(new Set([...attachedFiles, ...assets.map(asset => asset.file)]));
+    if (!isEditingActiveJob && files.length) {
       setAssetError("");
       setUploading("Preparing assets…");
       try {
-        assetIds = await uploadClipAssets(assets.map(asset => asset.file), setUploading);
+        assetIds = await uploadClipAssets(files, setUploading);
       } catch (error) {
         setAssetError(error instanceof Error ? error.message : "Asset upload failed. Try again.");
         return;
@@ -358,6 +363,7 @@ function SettingsForm({
                 folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
               {job && <LockedNote>Assets, clip count and copyright check are set at submission.</LockedNote>}
               <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
+                {!job && attachedFiles.length > 0 && <p className="text-xs break-words">Attached for upload on confirmation · {attachedFiles.map(file => file.name).join(", ")}</p>}
                 <ClipAssetPicker selected={assets} lockedCount={job?.asset_count}
                   onChange={items => { setAssets(items); setAssetError(""); }} />
               </fieldset>

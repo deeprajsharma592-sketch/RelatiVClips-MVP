@@ -1,0 +1,114 @@
+@property --buddy-rise {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.buddy[data-awake=true] { --buddy-rise:1; }
+.buddy {
+  pointer-events:none; position:absolute; right:clamp(30px,5%,48px); bottom:100%; z-index:4;
+  transform:scale(1.2); transform-origin:bottom center;
+  width:56px; height:124px; image-rendering:pixelated;
+  filter:drop-shadow(0 3px 2px #0006);
+}
+.buddy span { display:block; position:absolute; }
+.figure {
+  inset:0; transform-origin:bottom center;
+  --art:url('/editor-buddy/front.png') -30px 0 / 116px 126px no-repeat;
+  /* The boots travel 31px to the ledge. The remaining 24px of hip
+     travel extends the legs by exactly that amount, keeping both feet planted. */
+  --push:clamp(0, (var(--buddy-rise) - .1) / .9, 1);
+  --dip:min(var(--buddy-rise) * 10, (1 - var(--buddy-rise)) * 1.111);
+  --lift:calc(55px * var(--push) - 2px * var(--dip));
+  --extension:max(0px, var(--lift) - 31px);
+  --bend:clamp(0, 1 - var(--buddy-rise) * 2, 1);
+  --stretch:clamp(0, (var(--push) * 55 - 2 * var(--dip) - 31) / 24, 1);
+  --lean:min(var(--buddy-rise) * 7, (1 - var(--buddy-rise)) * 1.4);
+  transform:translateY(calc(55px - var(--lift)));
+}
+.figure > span:not(.seat),.cap { inset:0; background:var(--art); }
+.figure .pants { clip-path:polygon(17px 65px,39px 65px,39px 77px,48px 77px,48px 98px,8px 98px,8px 77px,17px 77px);
+  transform-origin:28px 65px;
+  transform:scaleY(calc(.2 + .8 * var(--stretch)));
+}
+.figure .torso {
+  clip-path:polygon(0 24px,20px 24px,22px 27px,34px 27px,36px 24px,100% 24px,100% 56px,40px 56px,39px 68px,17px 68px,17px 57px,0 57px);
+}
+.head { clip-path:polygon(15px 0,41px 0,41px 22px,35px 23px,33px 27px,23px 27px,21px 23px,15px 22px); transform-origin:28px 24px; }
+.cap { clip-path:polygon(16px 0,40px 0,40px 16px,36px 16px,32px 14px,24px 14px,19px 16px,16px 16px); }
+.hand { clip-path:polygon(4px 55px,17px 55px,17px 76px,10px 76px,4px 64px); }
+.arm {
+  clip-path:polygon(40px 50px,47px 50px,50px 53px,50px 63px,44px 68px,44px 77px,37px 77px,37px 66px,40px 64px);
+  transform-origin:44px 54px;
+}
+.seat { inset:0; }
+.head { translate:0 calc(3px * var(--lean)); }
+.cap { translate:0 calc(2px * var(--lean)); }
+.seat::before {
+  content:""; position:absolute; top:68px; left:3px; width:50px; height:4px;
+  opacity:var(--bend);
+  background:#08080ac9; border-radius:50%; filter:blur(1px);
+}
+.seat::after {
+  content:""; position:absolute; top:55px; left:0; width:56px; height:24px;
+  transform:translateY(calc(-4px * var(--lean) + 21px * var(--stretch))) scaleX(calc(1 - .2 * var(--stretch)));
+  opacity:clamp(0, 1 - var(--stretch) * 1.4, 1);
+  background:url('/editor-buddy/lap.svg') center / contain no-repeat;
+}
+.hand {
+  transform-origin:11px 56px;
+  transform:translate(calc(1px * var(--bend)),calc(-4px * var(--bend) + 4px * var(--lean))) rotate(calc(-10deg * var(--bend)));
+}
+.arm { translate:calc(-1px * var(--bend)) calc(-4px * var(--bend) + 4px * var(--lean)); }
+.leg {
+  width:18px; height:30px; top:70px; left:7px;
+  translate:calc(3px * var(--buddy-rise)) var(--extension);
+  background:url('/editor-buddy/front.png') -39px -95px / 116px 126px no-repeat;
+  transform-origin:50% 1px;
+  --angle:2deg;
+  scale:1 calc(1 - .14 * min(var(--lean), var(--bend)));
+  transform:rotate(calc(var(--angle) * var(--bend)));
+}
+.leg:last-child { left:31px; translate:calc(-3px * var(--buddy-rise)) var(--extension); background-position:-59px -95px; --angle:-2deg; }
+@media(prefers-reduced-motion:no-preference) {
+  .leg { animation:dangle 2.2s steps(12) infinite; }
+  .leg:last-child { animation-delay:-1.1s; }
+  .buddy { transition:--buddy-rise .85s cubic-bezier(.34,0,.32,1); }
+  .buddy[data-nod=false] .arm { animation:wrist 8s linear infinite; }
+  .buddy[data-nod=false] .head { animation:glance 8s linear infinite; }
+  .buddy[data-nod=false] .cap { animation:brim 8s linear infinite; }
+  .buddy[data-nod=true] .head { animation:agree .85s steps(5) infinite alternate; }
+  .buddy[data-nod=true] .cap { animation:tip .85s steps(5) infinite alternate; }
+}
+@keyframes dangle {
+  0%,100% { transform:rotate(calc(var(--angle) * var(--bend))); }
+  50% { transform:rotate(calc(var(--angle) * 3 * var(--bend))) scaleY(calc(1 - .18 * var(--bend))); }
+}
+@keyframes wrist {
+  0%,32%,54%,100% { transform:none; }
+  35% { transform:translate(2px,1px) rotate(28deg); }
+  39%,48% { transform:translate(-1px,-3px) rotate(90deg); }
+  51% { transform:translate(2px,1px) rotate(45deg); }
+}
+@keyframes glance {
+  0%,35%,53%,100% { transform:none; }
+  40%,49% { transform:translate(1px,2px) rotate(6deg); }
+}
+@keyframes brim {
+  0%,35%,53%,100% { transform:none; }
+  40%,49% { transform:translateY(6px); }
+}
+@keyframes agree { 0%,35% {transform:none} 85%,100% {transform:translateY(2px) rotate(4deg)} }
+@keyframes tip { 0%,35% {transform:none} 85%,100% {transform:translateY(3px)} }
+.bubble {
+  right:100%; top:18px; white-space:nowrap; padding:9px 10px; background:#ffffff; color:var(--primary-ink);
+  clip-path:polygon(5px 0,calc(100% - 5px) 0,calc(100% - 5px) 4px,100% 4px,100% calc(100% - 5px),calc(100% - 5px) calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,5px calc(100% - 5px),0 calc(100% - 5px),0 4px,5px 4px);
+  animation:pop .2s steps(3) both; opacity:clamp(0, var(--buddy-rise) * 10 - 9, 1);
+}
+.buddy[data-nod=true]::after { content:""; position:absolute; top:40px; right:calc(100% - 1px); width:6px; height:5px; background:#ffffff; box-shadow:4px 4px #ffffff; opacity:clamp(0, var(--buddy-rise) * 10 - 9, 1); }
+@keyframes pop { from {transform:translateY(6px) scale(.7); opacity:0} to {transform:none} }
+@media(max-width:650px) {
+  .buddy { transform:scale(.9); transform-origin:bottom right; right:22px; }
+  .bubble { top:54px; }
+  .buddy[data-nod=true]::after { top:76px; }
+}
+@media(prefers-reduced-motion:reduce) { .buddy span { animation:none; } }

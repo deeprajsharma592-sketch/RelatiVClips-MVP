@@ -1,25 +1,105 @@
 "use client";
 
+import { useDashboardEditAccess } from "./EditAccess";
+import ThemeToggle from "@/components/ThemeToggle";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound, Wand2,
+  Folder, Search, Video, Zap, HelpCircle, Key, ChevronDown, ChevronsLeft, ChevronsRight, BookOpen, LogOut, UserRound, Wand2,
 } from "lucide-react";
+import { MediaGrid, type HomeLibrary } from "./HomeMedia";
 import ReferralDialog from "./ReferralDialog";
 import { getAccountPlan } from "@/lib/account-plan";
 import { useAuth } from "@/lib/AuthContext";
+import styles from "@/app/dashboard/dashboard.module.css";
 import BrandLogo from "@/components/BrandLogo";
 
-import { CREATE, PUBLISH, type NavItem, type StudioTab } from "./studioNavigation";
+import { CREATE, PUBLISH, type StudioTab } from "./studioNavigation";
 
 export type { StudioTab } from "./studioNavigation";
 
+const widthKey = "relativ.studio.sidebarWidth";
+const minimumWidth = 218;
+
+function SidebarGrip() {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{pointer:number; start:number; width:number} | null>(null);
+
+  function resize(width:number | null, save=false) {
+    const grip = ref.current;
+    const rail = grip?.parentElement;
+    if (!grip || !rail) return;
+    const max = Math.max(minimumWidth,Math.min(420,window.innerWidth-742));
+    const next = width == null ? null : Math.round(Math.max(minimumWidth,Math.min(max,width)));
+    if (next == null) rail.style.removeProperty("--rail-width");
+    else rail.style.setProperty("--rail-width", next+"px");
+    grip.setAttribute("aria-valuemax",String(max));
+    grip.setAttribute("aria-valuenow",String(next ?? rail.offsetWidth));
+    if (save) {
+      try {
+        if (next == null) localStorage.removeItem(widthKey);
+        else localStorage.setItem(widthKey,String(next));
+      } catch { /* Resizing still works when browser storage is disabled. */ }
+    }
+  }
+
+  useEffect(()=>{
+    function restore() {
+      let width=0;
+      try { width=Number(localStorage.getItem(widthKey)); } catch { /* Use the responsive default. */ }
+      resize(Number.isFinite(width) && width>0 ? width : null);
+    }
+    restore();
+    window.addEventListener("resize",restore);
+    return ()=>window.removeEventListener("resize",restore);
+  },[]);
+
+  return <div ref={ref} role="separator" aria-label="Resize sidebar" aria-orientation="vertical"
+    aria-controls="studio-desktop-navigation" aria-valuemin={minimumWidth} aria-valuemax={420}
+    aria-valuenow={244} tabIndex={0} className={styles.grip} title="Drag to resize · Double-click to reset"
+    onDoubleClick={()=>resize(null,true)}
+    onKeyDown={event=>{
+      const width=event.currentTarget.parentElement!.offsetWidth;
+      const step=event.shiftKey ? 32 : 8;
+      switch(event.key) {
+        case "ArrowLeft": resize(width-step,true); break;
+        case "ArrowRight": resize(width+step,true); break;
+        case "Home": resize(minimumWidth,true); break;
+        case "End": resize(420,true); break;
+        case "Enter": resize(null,true); break;
+        default: return;
+      }
+      event.preventDefault();
+    }}
+    onPointerDown={event=>{
+      if (!event.isPrimary || event.button!==0) return;
+      const grip=event.currentTarget;
+      grip.setPointerCapture(event.pointerId);
+      drag.current={pointer:event.pointerId,start:event.clientX,width:grip.parentElement!.offsetWidth};
+    }}
+    onPointerMove={event=>{
+      const state=drag.current;
+      if (state?.pointer===event.pointerId) resize(state.width+event.clientX-state.start);
+    }}
+    onLostPointerCapture={event=>{
+      if (drag.current?.pointer!==event.pointerId) return;
+      drag.current=null;
+      resize(event.currentTarget.parentElement!.offsetWidth,true);
+    }}/>;
+}
+
 interface StudioSidebarProps {
+  dark?: boolean;
+  library?: HomeLibrary;
+  attach?: (file: File) => void;
+  folders?: {id: string; title: string; sourceThumbnailUrl?: string; clips: unknown[]}[];
+  onFolder?: (id: string) => void;
   activeTab: StudioTab;
   onSelectTab: (tab: StudioTab) => void;
 }
 
-export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarProps) {
+export default function StudioSidebar({ library, attach, folders = [], onFolder, activeTab, dark = activeTab === "home", onSelectTab }: StudioSidebarProps) {
+  const canEdit = useDashboardEditAccess();
   const { user, loading, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const ToggleIcon = collapsed ? ChevronsRight : ChevronsLeft;
@@ -28,42 +108,12 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
   const [inviting, setInviting] = useState(false);
   const initial = name.charAt(0).toUpperCase();
 
-  const group = (label: string, items: NavItem[]) => (
-    <section className="space-y-1">
-      <p className={collapsed ? "sr-only" : "px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"}>{label}</p>
-      {items.map(({ id, label: itemLabel, icon: Icon, comingSoon }) => {
-        const selected = !comingSoon && activeTab === id;
-        return (
-          <button
-            key={id}
-            type="button"
-            disabled={comingSoon}
-            aria-disabled={comingSoon ? "true" : undefined}
-            onClick={() => {
-              if (!comingSoon) onSelectTab(id);
-            }}
-            title={comingSoon ? `${itemLabel} is coming soon` : collapsed ? itemLabel : undefined}
-            aria-current={selected ? "page" : undefined}
-            className={`group flex h-9 w-full items-center rounded-lg font-semibold ${collapsed ? "justify-center text-[14px]" : "justify-between gap-1.5 px-2.5"} ${comingSoon ? "cursor-not-allowed text-[#525A69] opacity-60 text-[13px]" : "cursor-pointer text-[14px]"} transition-colors ${selected ? "bg-(image:--dashboard-primary) text-white shadow-[0_6px_16px_rgba(37,70,216,0.22)]" : comingSoon ? "" : "text-[#323741] hover:bg-[#141519]/[0.05] hover:text-[#141519]"}`}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <Icon size={15} className={`shrink-0 ${selected ? "text-white" : comingSoon ? "text-[#666E7D]" : "text-[#666E7D] group-hover:text-[#141519]"}`} />
-              <span className={collapsed ? "sr-only" : "truncate"}>{itemLabel}</span>
-            </span>
-            {comingSoon && !collapsed && (
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[9.5px] font-bold text-[#666E7D]">
-                Coming soon
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </section>
-  );
+  const [vaultOpen, setVaultOpen] = useState(true);
+  const destinations = [...CREATE, ...PUBLISH];
 
   return (
     <>
-    <aside className={`sticky top-0 z-30 hidden h-screen shrink-0 select-none flex-col border-r border-[#141519]/[0.09] bg-[#FAF8F3]/95 backdrop-blur-xl lg:flex ${collapsed ? "w-16" : "w-[244px]"}`}>
+    <aside data-collapsed={collapsed} className={`${styles.rail} sticky top-0 z-30 hidden h-screen shrink-0 select-none flex-col border-r border-[#141519]/[0.09] bg-[#FAF8F3]/95 backdrop-blur-xl lg:flex`}>
       <div className={`flex h-16 shrink-0 items-center px-4 ${collapsed ? "justify-center" : "justify-between"}`}>
         {!collapsed && (
           <button
@@ -72,9 +122,10 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
             aria-label="RelatiV Studio home"
             className="cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] rounded-md"
           >
-            <BrandLogo iconWidth={30} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" />
+            <BrandLogo onDark={dark} iconWidth={30} wordmarkClassName="font-display text-base font-bold tracking-tight text-[#141519]" />
           </button>
         )}
+        {!collapsed && <ThemeToggle className={styles.appearanceButton}/>}
         <button
           type="button"
           aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
@@ -87,28 +138,42 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
         </button>
       </div>
 
-      <nav id="studio-desktop-navigation" aria-label="Studio navigation" className="flex-1 space-y-6 overflow-y-auto px-3 py-2">
-        {group("Create", CREATE)}
-        <section className="space-y-1">
-          <p className={collapsed ? "sr-only" : "px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-muted"}>Edit</p>
-          <Link
-            href="/edit"
-            title={collapsed ? "Edit Studio" : "Drop a clip and say how you want it cut"}
-            className={`group flex h-9 w-full items-center rounded-lg font-semibold text-[14px] text-[#323741] transition-colors hover:bg-[#141519]/[0.05] hover:text-[#141519] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${collapsed ? "justify-center" : "justify-between gap-1.5 px-2.5"}`}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <Wand2 size={15} className="shrink-0 text-[#666E7D] group-hover:text-[#2546D8]" aria-hidden="true" />
-              <span className={collapsed ? "sr-only" : "truncate"}>Edit Studio</span>
-            </span>
-            {!collapsed && (
-              <span className="shrink-0 rounded-full bg-[#EDE8DD] px-1.5 py-0.5 text-[9.5px] font-bold text-[#666E7D]">
-                Beta
-              </span>
-            )}
+      <nav id="studio-desktop-navigation" aria-label="Studio navigation" className={styles.navigation}>
+        {activeTab === "home" && <div className={styles.actions}>
+          <button className={styles.newVideo} type="button" title="New video" aria-label="New video"
+            onClick={() => document.getElementById("home-upload")?.click()}>
+            <Video size={17}/>{!collapsed && <>New video <span aria-hidden>+</span></>}
+          </button>
+          {!collapsed && <button type="button" title="Search VOD Vault" aria-label="Search VOD Vault"
+            onClick={() => document.getElementById("home-source")?.focus()}><Search size={17}/></button>}
+        </div>}
+        {destinations.map(({id,label,icon:Icon}) => <div key={id}>
+          <div className={styles.navRow}>
+            <button type="button" data-studio={id} aria-current={id===activeTab ? "page" : undefined}
+              title={collapsed ? label : undefined} onClick={()=>onSelectTab(id)}>
+              <Icon size={17}/><span className={collapsed ? "sr-only" : undefined}>{label}</span>
+            </button>
+            {id==="projects" && !collapsed && <button type="button" aria-expanded={vaultOpen}
+              aria-controls="vault-folders" aria-label="Recent projects" onClick={()=>setVaultOpen(v=>!v)}>
+              <ChevronDown size={15}/>
+            </button>}
+          </div>
+          {id==="projects" && !collapsed && <div id="vault-folders" hidden={!vaultOpen} className={styles.quick}>
+            {folders.slice(0,4).map(f=><button type="button" key={f.id} onClick={()=>onFolder?.(f.id)}>
+              <Folder size={13}/><span className="truncate">{f.title}</span><small>{f.clips.length}</small>
+            </button>)}
+            {!folders.length && <small>No projects yet</small>}
+          </div>}
+        </div>)}
+        <div className={styles.navRow}>
+          <Link href="/edit" title="Edit Studio">
+            <Wand2 size={17}/><span className={collapsed ? "sr-only" : undefined}>Edit Studio</span>
+            {!collapsed && <small>{canEdit ? "Beta" : "Very soon"}</small>}
           </Link>
-        </section>
-        {group("Publish", PUBLISH)}
+        </div>
+        {!collapsed && activeTab==="home" && library && attach && <MediaGrid sidebar library={library} select={attach}/>}
       </nav>
+      {!collapsed && <SidebarGrip/>}
 
       <div className="shrink-0 border-t border-[#141519]/[0.08] p-3">
         {!loading && user && (
@@ -160,7 +225,7 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
       </div>
     </aside>
     <nav className="fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-xl border border-[#141519]/12 bg-white/95 px-2 shadow-[0_12px_32px_rgba(20,21,25,0.12)] backdrop-blur-xl lg:hidden">
-      {[...CREATE.slice(0, 2), ...PUBLISH.slice(0, 2)].map(({ id, label, icon: Icon, comingSoon }) => (
+      {destinations.map(({ id, label, icon: Icon, comingSoon }) => (
         <button
           key={id}
           type="button"
@@ -170,13 +235,15 @@ export default function StudioSidebar({ activeTab, onSelectTab }: StudioSidebarP
           onClick={() => {
             if (!comingSoon) onSelectTab(id);
           }}
-          className={`flex min-w-16 flex-col items-center gap-0.5 text-[11px] font-semibold ${comingSoon ? "cursor-not-allowed text-[#666E7D] opacity-60" : activeTab === id ? "text-[#2546D8]" : "text-[#525A69] hover:text-[#141519]"}`}
+          data-studio={id} aria-current={activeTab === id ? "page" : undefined}
+          className={`flex min-w-0 flex-col items-center gap-0.5 text-[11px] font-semibold ${comingSoon ? "cursor-not-allowed text-[#666E7D] opacity-60" : activeTab === id ? "text-[#2546D8]" : "text-[#525A69] hover:text-[#141519]"}`}
         >
           <Icon size={16} />
-          <span>{label.replace("My ", "")}</span>
+          <span>{id === "assets" ? "Assets" : label}</span>
           {comingSoon && <span className="text-[8.5px] font-bold leading-none text-[#666E7D]">Coming soon</span>}
         </button>
       ))}
+      <ThemeToggle className={styles.appearanceButton}/>
       {user && (
         <button type="button" aria-label="Get Free Credits" aria-haspopup="dialog" onClick={() => setInviting(true)}
           className="flex flex-col items-center gap-1 text-[11px] font-semibold text-[#2546D8]">

@@ -966,7 +966,7 @@ export default function CalendarView({
                 <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#141519]/15 bg-white px-6 py-12 text-center">
                   <p className="text-sm font-medium text-[#141519]">Nothing scheduled on this day</p>
                   <p className="mt-1 text-xs text-[#666E7D]">
-                    Schedule a clip from your Clip Vault or paste a video link.
+                    Schedule a clip from your VOD Vault or paste a video link.
                   </p>
                   <button
                     type="button"

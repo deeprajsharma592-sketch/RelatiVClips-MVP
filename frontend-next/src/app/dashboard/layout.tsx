@@ -1,6 +1,8 @@
+import { getEditOwner } from "../edit/access";
+import { EditOwner } from "@/components/dashboard/EditAccess";
 import type { ReactNode } from "react";
 import styles from "./dashboard.module.css";
 
-export default function DashboardLayout({ children }: { children: ReactNode }) {
-  return <div className={styles.typography}>{children}</div>;
+export default async function DashboardLayout({ children }: { children: ReactNode }) {
+  return <div className={styles.typography}><EditOwner value={await getEditOwner()}>{children}</EditOwner></div>;
 }
