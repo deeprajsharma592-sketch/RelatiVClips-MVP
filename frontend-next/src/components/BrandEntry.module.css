@@ -15,7 +15,6 @@
   display: grid;
   justify-items: center;
   gap: 14px;
-  perspective: 540px;
   font: 300 11px/1.3 var(--font-geist), sans-serif;
   letter-spacing: .21em;
   padding-inline-start: .21em;
@@ -42,7 +41,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .entry { animation: reveal 220ms ease-out 1100ms backwards; }
-  .ghost { animation: flip 1050ms ease-in-out; }
+  .ghost { animation: cartwheel 1050ms ease-in-out, speedBlur 1050ms ease-in-out; }
   .entry:has(~ .pending) .ghost { animation-iteration-count: infinite; }
 }
 
@@ -51,12 +50,19 @@
   to { visibility: hidden; opacity: 0; }
 }
 
-@keyframes flip {
-  0%, 9% { transform: rotateX(0) rotateY(0); filter: blur(0); }
-  20% { transform: rotateX(-13deg) rotateY(7deg) scale(.95); filter: blur(0); }
-  35% { transform: rotateX(90deg) rotateY(0) scale(.86); filter: blur(3px); }
-  50% { transform: rotateX(180deg) rotateY(0) scale(.96); filter: blur(0); }
-  65% { transform: rotateX(180deg) rotateY(90deg) rotateZ(90deg) scale(.86); filter: blur(3px); }
-  83% { transform: rotateX(180deg) rotateY(180deg) rotateZ(180deg) scale(1.045); filter: blur(0); }
-  96%, 100% { transform: rotateX(180deg) rotateY(180deg) rotateZ(180deg); filter: blur(0); }
+/* One continuous turn. Splitting the blur out avoids braking at 180 degrees. */
+@keyframes cartwheel {
+  0%, 6% { transform: rotate(0deg) scale(1); }
+  22% {
+    transform: rotate(-18deg) scale(.92);
+    animation-timing-function: cubic-bezier(.52, 0, .28, 1);
+  }
+  78% { transform: rotate(369deg) scale(1.04); }
+  91% { transform: rotate(358deg) scale(.99); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes speedBlur {
+  0%, 29%, 66%, 100% { filter: blur(0); }
+  46% { filter: blur(1.9px); }
 }
