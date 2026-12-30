@@ -5,6 +5,7 @@ import base64
 import io
 import itertools
 import json
+import os
 import re
 import subprocess
 import urllib.request
@@ -13,6 +14,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 MODEL = "qwen3-vl:4b"
+NEMOTRON = "nvidia/nemotron-3.5-super-vl:free"
 FACE = ("hold", "push", "close")
 EFFECTS = (*FACE, "type", "route")
 
@@ -111,6 +113,60 @@ def ask(model, prompt, images, choices, beats, tags):
         "required": list(props),
         "additionalProperties": False,
     }
+    if model == NEMOTRON:
+        plan = nemotron(prompt, images, output)
+    else:
+        plan = local_plan(model, prompt, images, choices, output)
+    for i, shot in plan.items():
+        if shot["look"] not in allowed(beats[int(i)]["text"], choices, tags):
+            raise ValueError("Unrelated asset")
+        shot["focus"] = float(shot["focus"])
+    return validate(plan, choices, n)
+
+
+def nemotron(prompt, images, output):
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("Missing OPENROUTER_API_KEY")
+    content = [
+        {
+            "type": "image_url",
+            "image_url": {"url": "data:image/jpeg;base64," + encode(im)},
+        }
+        for im in images
+    ]
+    content.append(
+        {
+            "type": "text",
+            "text": prompt
+            + "\nReturn one JSON object keyed by shot index, with phrase, look, focus and reason.",
+        }
+    )
+    body = {
+        "model": NEMOTRON,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0.2,
+        "seed": 24,
+        "max_tokens": 4096,
+        "provider": {"allow_fallbacks": False, "require_parameters": True},
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "shot_plan", "strict": True, "schema": output},
+        },
+    }
+    request = urllib.request.Request(
+        "https://openrouter.ai/api/v1/chat/completions",
+        json.dumps(body).encode(),
+        {"Content-Type": "application/json", "Authorization": "Bearer " + key},
+    )
+    with urllib.request.urlopen(request, timeout=240) as response:
+        result = json.load(response)
+    if result.get("model", "").removesuffix(":free") != NEMOTRON.removesuffix(":free"):
+        raise ValueError("Unexpected model response")
+    return json.loads(result["choices"][0]["message"]["content"])
+
+
+def local_plan(model, prompt, images, choices, output):
     # Explicit image slots preserve the ordering of the Qwen3-VL contact sheets.
     slots = "".join(
         f"<|vision_start|>[img-{i}]<|vision_end|>" for i in range(len(images))
@@ -153,11 +209,7 @@ def ask(model, prompt, images, choices, beats, tags):
     if not result["response"]:
         raise RuntimeError("No scene plan returned: " + result["done_reason"])
     plan = json.loads(result["response"])
-    for i, shot in plan.items():
-        if shot["look"] not in allowed(beats[int(i)]["text"], choices, tags):
-            raise ValueError("Unrelated asset")
-        shot["focus"] = float(shot["focus"])
-    return validate(plan, choices, n)
+    return plan
 
 
 def pace(plan):

@@ -53,3 +53,15 @@ Compare draft-raw.json and review-raw.json with draft.json and final.json to
 see the model's original choices and the effect of those rules. The Qwen3-VL
 prompt uses model-specific image tokens. Do not assume other model templates
 will interpret those tokens.
+
+## Optional hosted comparison
+
+Only with permission to send the contact sheets, candidate art and transcript to
+OpenRouter and its NVIDIA provider, set OPENROUTER_API_KEY privately for the
+director process. Use a separate job folder and append
+`--model nvidia/nemotron-3.5-super-vl:free` to both director invocations.
+The review sends draft frames too. Keep credentials out of project files and
+shell history. A missing key, unavailable free endpoint or invalid response
+stops the run. No paid model fallback is configured. The rendering commands
+are unchanged. Test both adapters without external requests by running
+`python -m unittest discover -s "$CODE"`.

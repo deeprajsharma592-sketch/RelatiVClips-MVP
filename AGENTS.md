@@ -628,3 +628,6 @@ measure cloud narration before rendering and keep offline voice tests local.
 Use [the scene director runbook](docs/VLM-SCENES.md) for scripts/vlm_edit.
 This standalone experiment accepts pre-cut media and approved assets. Keep its
 input, plans, sample sheets and outputs outside Git. It does not run in Studio.
+The optional Nemotron comparison in scripts/vlm_edit sends frame sheets and
+captions to OpenRouter. Obtain permission for hosted processing and use the
+free model ID in the runbook. Local Qwen remains the default.
