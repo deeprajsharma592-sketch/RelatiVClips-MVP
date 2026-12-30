@@ -495,3 +495,26 @@ def test_status_500_recovers_without_second_render(monkeypatch):
     assert runpod_render.submit(client, {}, timeout=30) == "d" * 64
     assert paths == ["status/job_abc123"] * 2
     assert client.posts == ["run"]
+
+
+def test_azure_compose_forwards_gpu_and_segment_flags_with_safe_defaults():
+    from pathlib import Path
+
+    compose = Path(__file__).resolve().parents[2] / "deploy" / "azure" / "docker-compose.yml"
+    text = compose.read_text()
+    worker_section = text.split("\n  worker-premium:\n", 1)[1].split("\n  bgutil:\n", 1)[0]
+
+    expected = {
+        "AZURE_CPU_SEGMENTS": '"${AZURE_CPU_SEGMENTS:-0}"',
+        "WINDOW_FETCH_ENABLED": '"${WINDOW_FETCH_ENABLED:-0}"',
+        "RUNPOD_RENDER_ENABLED": '"${RUNPOD_RENDER_ENABLED:-0}"',
+        "RUNPOD_RENDER_PERCENT": '"${RUNPOD_RENDER_PERCENT:-0}"',
+        "RUNPOD_RENDER_TASK_IDS": '"${RUNPOD_RENDER_TASK_IDS:-}"',
+        "RUNPOD_RENDER_ENDPOINT_ID": '"${RUNPOD_RENDER_ENDPOINT_ID:-}"',
+        "RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK": '"${RUNPOD_RENDER_ALLOW_LOCAL_FALLBACK:-0}"',
+        "RUNPOD_RENDER_MAX_WIDTH": '"${RUNPOD_RENDER_MAX_WIDTH:-1920}"',
+        "RUNPOD_RENDER_TIMEOUT": '"${RUNPOD_RENDER_TIMEOUT:-450}"',
+        "RENDER_R2_HOST": '"${RENDER_R2_HOST:-}"',
+    }
+    for key, expr in expected.items():
+        assert f"{key}: {expr}" in worker_section, f"missing {key}: {expr} in worker-premium"
