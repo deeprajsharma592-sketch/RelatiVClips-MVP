@@ -1,3 +1,4 @@
+import { StudioPage, type StudioPageProps } from "@/components/dashboard/StudioPage";
 import { publicPageMetadata } from "@/lib/page-metadata";
 import ApiAccessPage from "./ApiAccessPage";
 
@@ -7,4 +8,10 @@ export const metadata = publicPageMetadata({
   path: "/api-access",
 });
 
-export default ApiAccessPage;
+export default async function Page({ searchParams }: StudioPageProps) {
+  return (
+    <StudioPage studio={(await searchParams).from === "dashboard"}>
+      <ApiAccessPage />
+    </StudioPage>
+  );
+}

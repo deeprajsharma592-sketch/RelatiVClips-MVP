@@ -1,17 +1,21 @@
 "use client";
 
-import { useState, useCallback, Suspense } from "react";
+import { useState, useCallback, useEffect, Suspense } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useSearchParams } from "next/navigation";
-import { motion, AnimatePresence } from "framer-motion";
-import { Eye, EyeOff, AlertCircle, Loader2 } from "lucide-react";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { Eye, EyeOff, AlertCircle, Loader2, Pause, Play } from "lucide-react";
 import { login, signInWithGoogle } from "@/lib/auth";
 import { authPageHref, safeAuthDestination } from "@/lib/auth-destination";
 import ReferralField from "@/components/ReferralField";
+import LoginVideoMontage from "./LoginVideoMontage";
+import styles from "./login.module.css";
 
 function LoginForm() {
   const search = useSearchParams();
   const nextPath = safeAuthDestination(search.get("next"));
+  const signupHref = authPageHref("/signup", nextPath === "/account" ? null : nextPath);
 
   const [email, setEmail] = useState(() => search.get("email") || "");
   const [password, setPassword] = useState("");
@@ -24,6 +28,17 @@ function LoginForm() {
       ? "We couldn’t finish signing you in. Please try again."
       : null
   );
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const [userPaused, setUserPaused] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
   const emailValid = email ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) : null;
 
   const handleGoogleSignIn = async () => {
@@ -77,212 +92,226 @@ function LoginForm() {
   );
 
   return (
-    <div className="relative min-h-[calc(100vh-68px)] bg-[#F6F3EC] text-[#141519] flex flex-col justify-between selection:bg-[#2546D8]/20 selection:text-[#141519]">
-      {/* Soft, faint ambient glow centered behind the form */}
-      <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[540px] h-[540px] bg-indigo-500/[0.04] dark:bg-indigo-600/[0.06] rounded-full blur-[140px]" />
+    <MotionConfig reducedMotion="user">
+      <div
+        data-auth-shell
+        className={`dark ${styles.splitShell} selection:bg-white/20 selection:text-white`}
+      >
+        {/* Left Opaque Charcoal Auth Panel */}
+        <section className={styles.formPane}>
+          <div className={styles.formCenter}>
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+              className={styles.formStack}
+            >
+              <div className="flex justify-center">
+                <Link href="/" className={styles.brandLockup} aria-label="RelatiV home">
+                  <Image
+                    src="/editor-buddy/agent.png"
+                    alt=""
+                    width={1205}
+                    height={1305}
+                    unoptimized
+                    className={styles.brandLogoImg}
+                  />
+                  <span className={styles.brandWordmark}>RelatiV</span>
+                </Link>
+              </div>
 
-      {/* Main Centered Content */}
-      <div className="relative z-10 w-full max-w-[460px] mx-auto px-5 sm:px-6 py-10 sm:py-14 flex-1 flex flex-col justify-center">
-        {/* Centered Authentication Introduction */}
-        <div className="text-center mb-8">
-          <h1 className="font-display font-bold text-3xl sm:text-[38px] text-zinc-950 dark:text-white tracking-tight leading-tight">
-            Welcome back.
-          </h1>
-          <p className="text-sm sm:text-base text-zinc-600 dark:text-zinc-400 mt-2 font-sans">
-            Sign in to your RelatiV workspace.
-          </p>
-        </div>
+              <h1 className={styles.heading}>Welcome back</h1>
 
-        {/* Elevated Authentication Form Container */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="relative rounded-3xl bg-white dark:bg-[#0D0F15] border border-black/[0.08] dark:border-white/[0.08] p-7 sm:p-9 shadow-xl dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)] backdrop-blur-xl"
-        >
-          {/* Subtle top edge illumination highlight */}
-          <div className="pointer-events-none absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-black/10 dark:via-white/15 to-transparent rounded-t-3xl" />
+              {/* Google OAuth Button */}
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={socialLoading !== null || submitting}
+                className={styles.googleBtn}
+              >
+                {socialLoading === "google" ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#b4b4bb]" aria-hidden="true" />
+                ) : (
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                    />
+                  </svg>
+                )}
+                <span>Continue with Google</span>
+              </button>
 
-          <div className="space-y-5">
-            <ReferralField />
-            {/* Google OAuth Button */}
+              <div className={styles.divider} aria-hidden="true">
+                <span className={styles.dividerLine} />
+                <span>or</span>
+                <span className={styles.dividerLine} />
+              </div>
+
+              {/* Error Notification */}
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="mb-3.5 p-3 rounded-xl border border-red-400/30 bg-red-950/45 text-xs text-red-100 flex items-start gap-2.5"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div className="flex-1">
+                      <p>{error}</p>
+                      {backendOffline && (
+                        <p className="mt-1 text-red-200/75">
+                          Account services are currently reconnecting. Your saved projects remain safe.
+                        </p>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {/* Email & Password Form */}
+              <form onSubmit={onSubmit} noValidate className={styles.formFields}>
+                <div>
+                  <label htmlFor="login-email" className="sr-only">
+                    Email address
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter email address"
+                    disabled={submitting}
+                    className={styles.input}
+                  />
+                </div>
+
+                <div>
+                  <div className={styles.fieldMetaRow}>
+                    <label htmlFor="login-password" className={styles.fieldLabel}>
+                      Password
+                    </label>
+                    <Link href="/forgot-password" className={styles.forgotLink}>
+                      Forgot password?
+                    </Link>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="login-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter password"
+                      disabled={submitting}
+                      className={`${styles.input} ${styles.inputPassword}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#8f8f97] hover:text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-white"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting || socialLoading !== null}
+                  className={styles.submitBtn}
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-[#141414]" aria-hidden="true" />
+                      <span>Signing in...</span>
+                    </>
+                  ) : (
+                    <span>Sign in</span>
+                  )}
+                </button>
+              </form>
+
+              <p className={styles.legalNote}>
+                By continuing, you agree to RelatiV&apos;s{" "}
+                <Link href="/terms">Terms of Service</Link> and{" "}
+                <Link href="/privacy">Privacy Policy</Link>.
+              </p>
+
+              <div className={styles.referralWrap}>
+                <ReferralField />
+              </div>
+
+              <div className={styles.switchRow}>
+                Don&apos;t have an account?{" "}
+                <Link href={signupHref} className={styles.switchLink}>
+                  Create one
+                </Link>
+              </div>
+            </motion.div>
+          </div>
+
+          <footer className={styles.leftFooter}>
+            <span>© RelatiV</span>
+          </footer>
+        </section>
+
+        {/* Right Diagonal Streaming R2 Video Wall */}
+        <aside className={styles.showcasePane} aria-label="Creator clip reel preview">
+          <LoginVideoMontage reducedMotion={reducedMotion} userPaused={userPaused} />
+          {!reducedMotion && (
             <button
               type="button"
-              onClick={handleGoogleSignIn}
-              disabled={socialLoading !== null || submitting}
-              className="w-full flex items-center justify-center gap-3 py-3.5 px-4 rounded-xl font-medium text-sm text-zinc-800 dark:text-white bg-zinc-100 hover:bg-zinc-200 dark:bg-white/[0.05] dark:hover:bg-white/[0.09] active:scale-[0.99] border border-black/[0.08] dark:border-white/[0.08] transition-all cursor-pointer disabled:opacity-50"
+              onClick={() => setUserPaused((v) => !v)}
+              aria-pressed={userPaused}
+              aria-label={userPaused ? "Play background videos" : "Pause background videos"}
+              className={styles.motionToggle}
             >
-              {socialLoading === "google" ? (
-                <Loader2 className="w-4 h-4 animate-spin text-zinc-600 dark:text-zinc-400" />
+              {userPaused ? (
+                <>
+                  <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Play</span>
+                </>
               ) : (
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                  />
-                </svg>
+                <>
+                  <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Pause</span>
+                </>
               )}
-              <span>Continue with Google</span>
             </button>
-
-            {/* Clean Divider */}
-            <div className="relative flex items-center justify-center">
-              <div className="border-t border-black/[0.08] dark:border-white/[0.08] w-full" />
-              <span className="bg-white dark:bg-[#0D0F15] px-3 text-xs text-zinc-500 dark:text-zinc-500 font-sans relative">
-                or continue with email
-              </span>
-            </div>
-
-            {/* Error Notification */}
-            <AnimatePresence>
-              {error && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  className="p-3.5 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-950/30 text-xs text-red-800 dark:text-red-200 flex items-start gap-2.5"
-                  role="alert"
-                >
-                  <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-                  <div className="flex-1">
-                    <p>{error}</p>
-                    {backendOffline && (
-                      <p className="mt-1 text-zinc-600 dark:text-white/60">
-                        Account services are currently reconnecting. Your saved projects remain safe.
-                      </p>
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Email & Password Form */}
-            <form onSubmit={onSubmit} noValidate className="space-y-4">
-              {/* Email Input */}
-              <div>
-                <label
-                  htmlFor="login-email"
-                  className="block text-sm font-medium text-zinc-800 dark:text-zinc-200 mb-1.5"
-                >
-                  Email address
-                </label>
-                <input
-                  id="login-email"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@work.com"
-                  disabled={submitting}
-                  className="w-full h-12 bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 text-sm sm:text-base text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
-                />
-              </div>
-
-              {/* Password Input */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="login-password"
-                    className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
-                  >
-                    Password
-                  </label>
-                  <Link
-                    href="/forgot-password"
-                    className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <div className="relative">
-                  <input
-                    id="login-password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    disabled={submitting}
-                    className="w-full h-12 bg-[#FAF8F3] border border-[#141519]/12 rounded-xl px-4 pr-11 text-sm sm:text-base text-[#141519] placeholder-[#666E7D] font-sans focus:outline-none focus:border-[#2546D8] focus:ring-1 focus:ring-[#2546D8]/20 transition-all disabled:opacity-50"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500 hover:text-zinc-800 dark:hover:text-white transition-colors cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Primary Submit Button */}
-              <button
-                type="submit"
-                disabled={submitting || socialLoading !== null}
-                className="w-full h-12 rounded-full bg-zinc-950 text-white hover:bg-black dark:bg-white dark:text-black dark:hover:bg-[#F4F6FA] font-semibold transition-all flex items-center justify-center gap-2 text-sm sm:text-base shadow-sm active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-2"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white dark:text-black" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <span>Sign in</span>
-                )}
-              </button>
-            </form>
-
-            {/* Switch to Sign Up */}
-            <div className="pt-4 border-t border-black/[0.06] dark:border-white/[0.06] text-center text-sm text-zinc-600 dark:text-zinc-400 font-sans">
-              Don&apos;t have an account?{" "}
-              <Link
-                href={authPageHref("/signup", nextPath === "/account" ? null : nextPath)}
-                className="text-zinc-950 dark:text-white font-semibold hover:underline transition-colors"
-              >
-                Create one →
-              </Link>
-            </div>
-          </div>
-        </motion.div>
+          )}
+        </aside>
       </div>
-
-      {/* Compact Auth-Specific Footer */}
-      <footer className="relative z-10 w-full max-w-[460px] mx-auto px-6 py-6 text-center">
-        <div className="flex items-center justify-center gap-4 text-xs text-zinc-500 dark:text-zinc-500 font-sans">
-          <Link href="/privacy" className="hover:text-zinc-800 dark:hover:text-zinc-300 transition-colors">
-            Privacy
-          </Link>
-          <span>·</span>
-          <Link href="/terms" className="hover:text-zinc-800 dark:hover:text-zinc-300 transition-colors">
-            Terms
-          </Link>
-          <span>·</span>
-          <span>©RelatiV</span>
-        </div>
-      </footer>
-    </div>
+    </MotionConfig>
   );
 }
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-[calc(100vh-80px)] bg-[#F6F3EC]" />}>
+    <Suspense fallback={<div data-auth-shell className="min-h-[100svh] bg-[#181818]" />}>
       <LoginForm />
     </Suspense>
   );

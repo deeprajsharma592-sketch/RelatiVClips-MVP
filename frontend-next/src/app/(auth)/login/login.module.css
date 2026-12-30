@@ -1,0 +1,492 @@
+/* Scoped solely while /login or /signup is mounted so shared layout/Header.tsx
+   does not need to be modified. */
+:global(body:has([data-auth-shell])) {
+  background: #000;
+  color: #ffffff;
+}
+
+:global(body:has([data-auth-shell]) > header) {
+  display: none;
+}
+
+.splitShell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  width: 100%;
+  background: #000;
+  color: #ffffff;
+  overflow-x: clip;
+}
+
+@media (min-width: 1024px) {
+  .splitShell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    min-height: 100svh;
+  }
+}
+
+/* ── Left matte charcoal auth panel (completely opaque) ──────────────────── */
+
+.formPane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: auto;
+  width: 100%;
+  background: #000;
+  padding: max(28px, env(safe-area-inset-top, 0px)) 24px 28px;
+}
+
+@media (min-width: 1024px) {
+  .formPane {
+    min-height: 100svh;
+    padding: 36px 48px 28px;
+  }
+}
+
+.formCenter {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 20px 0;
+}
+
+.formStack {
+  width: 100%;
+  max-width: 344px;
+}
+
+.brandLockup {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  border-radius: 10px;
+  padding: 4px 6px;
+  transition: opacity 0.2s ease;
+}
+
+.brandLockup:hover {
+  opacity: 0.9;
+}
+
+.brandLockup:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 4px;
+}
+
+.brandLogoImg {
+  display: block;
+  width: 38px;
+  height: auto;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+}
+
+.brandWordmark {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.heading {
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: #ffffff;
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.googleBtn {
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  padding: 0 18px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 500;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.12s ease;
+}
+
+.googleBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.googleBtn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.googleBtn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.googleBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 18px 0;
+  font-size: 12px;
+  color: #8b8b91;
+}
+
+.dividerLine {
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.formFields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.input {
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #252527;
+  padding: 0 14px;
+  font-family: var(--font-body);
+  font-size: 16px;
+  color: #ffffff;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+@media (min-width: 640px) {
+  .input {
+    font-size: 14px;
+  }
+}
+
+.input::placeholder {
+  color: #7d7d84;
+}
+
+.input:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.42);
+  background: #29292c;
+}
+
+.input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.input:-webkit-autofill,
+.input:-webkit-autofill:hover,
+.input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #ffffff;
+  caret-color: #ffffff;
+  box-shadow: 0 0 0 1000px #252527 inset;
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.inputPassword {
+  padding-right: 44px;
+}
+
+.fieldMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.fieldLabel {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #cfcfd4;
+}
+
+.forgotLink {
+  font-size: 12px;
+  color: #9e9ea6;
+  transition: color 0.2s ease;
+}
+
+.forgotLink:hover {
+  color: #ffffff;
+}
+
+.forgotLink:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.termsCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9b9ba2;
+  cursor: pointer;
+  padding-top: 2px;
+}
+
+.termsCheck input {
+  margin-top: 2px;
+  accent-color: #ffffff;
+  cursor: pointer;
+}
+
+.termsCheck a {
+  color: #e4e4e7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.termsCheck a:hover {
+  color: #ffffff;
+}
+
+.submitBtn {
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: #ffffff;
+  color: #141414;
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.12s ease, opacity 0.2s ease;
+}
+
+.submitBtn:hover:not(:disabled) {
+  background: #e9e9ec;
+}
+
+.submitBtn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.submitBtn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.submitBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.legalNote {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #85858c;
+}
+
+.legalNote a {
+  color: #b4b4bb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.2s ease;
+}
+
+.legalNote a:hover {
+  color: #ffffff;
+}
+
+/* Harmonize shared ReferralField without modifying ReferralField.tsx */
+.referralWrap {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.referralWrap :global(label) {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #a6a6ae;
+}
+
+.referralWrap :global(label span) {
+  color: #77777e;
+}
+
+.referralWrap :global(input) {
+  margin-top: 6px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #252527;
+  color: #ffffff;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.referralWrap :global(input:focus) {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.42);
+  background: #29292c;
+}
+
+.switchRow {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #9e9ea6;
+}
+
+.switchLink {
+  color: #ffffff;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.switchLink:hover {
+  text-decoration: underline;
+}
+
+.switchLink:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.leftFooter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 11.5px;
+  color: #6e6e75;
+  padding-top: 8px;
+}
+
+/* ── Right angled diagonal streaming showcase pane ───────────────────────── */
+
+.showcasePane {
+  position: relative;
+  width: 100%;
+  height: 260px;
+  overflow: hidden;
+  background: #0d0d0f;
+}
+
+@media (min-width: 1024px) {
+  .showcasePane {
+    height: auto;
+    min-height: 100svh;
+    position: sticky;
+    top: 0;
+  }
+}
+
+.showcaseInner {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0d0d0f;
+}
+
+.atlasCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.atlasFallback {
+  position: absolute;
+  inset: -12%;
+  background-size: cover;
+  background-position: center;
+  transform: rotate(-28deg);
+}
+
+.motionToggle {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #141416;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #e4e4e7;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.motionToggle:hover {
+  background: #222226;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.motionToggle:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.successBox {
+  text-align: center;
+  padding: 18px 0 8px;
+}
+
+:global(html[data-appearance^="glass-"]) .splitShell {
+  background:#000;
+  & .formPane { background:transparent; }
+  & .formStack {
+    max-width:422px;
+    padding:clamp(18px,3vw,38px);
+    border-radius:30px;
+    border:1px solid #ffffff30;
+    background:linear-gradient(155deg,#171717,#090909 72%);
+    box-shadow:inset 0 1px #ffffff0d;
+    backdrop-filter:var(--frost);
+  }
+  & .input { background:#0a0a0a; border-color:#ffffff38; }
+  & .input:focus { border-color:white; }
+}

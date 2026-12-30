@@ -307,7 +307,7 @@ export default function StudioHeader({ dark, onOpenUpgrade, onPricing }: StudioH
                 setCreditsOpen(next);
                 if (next) void loadCreditSummary();
               }}
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#141519]/10 bg-white px-3 text-xs font-semibold text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] aria-expanded:border-[#2546D8]/40 aria-expanded:bg-[#F5F7FF]"
+              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-neutral-900 px-3 text-xs font-semibold text-white transition hover:bg-neutral-800 aria-expanded:border-white/40 focus-visible:outline-2"
               title={
                 isOffline
                   ? hasVerifiedBalance
@@ -323,7 +323,7 @@ export default function StudioHeader({ dark, onOpenUpgrade, onPricing }: StudioH
               {usedCredits !== null && usedCredits > 0 && (
                 <span className="hidden items-center gap-1 md:inline-flex">
                   <span aria-hidden="true" className="text-[#C9C2B4]">·</span>
-                  <span className="font-medium tabular-nums text-[#666E7D]">
+                  <span className="font-medium tabular-nums text-neutral-400">
                     {usedCredits.toLocaleString()} used
                   </span>
                 </span>
@@ -347,100 +347,100 @@ export default function StudioHeader({ dark, onOpenUpgrade, onPricing }: StudioH
               id={creditsPanelId}
               aria-label="Credit history"
               hidden={!creditsOpen}
-              className="absolute right-0 top-full z-30 mt-2 w-[min(21rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl border border-[#141519]/12 bg-white text-left shadow-[0_16px_40px_rgba(20,21,25,0.12)]"
+              className="absolute right-0 top-full z-30 mt-2 w-[min(23rem,calc(100vw-2.5rem))] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-[20px] border border-white/15 bg-linear-to-b from-[#1c1c1c] to-[#0d0d0d] to-56 text-left text-white shadow-[0_20px_64px_#000a,inset_0_1px_#ffffff0d]"
             >
-              <div className="border-b border-[#141519]/[0.08] px-3.5 py-3">
+              <div className="border-b border-white/10 p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-[#141519]">Credits</h2>
+                  <h2 className="flex items-center gap-2 text-base font-semibold text-neutral-100"><Zap size={17} aria-hidden="true" className="fill-amber-300 text-amber-300" /> Credits</h2>
                   <button
                     type="button"
                     onClick={() => {
                       setCreditsOpen(false);
                       onOpenUpgrade();
                     }}
-                    className="cursor-pointer text-[11px] font-semibold text-[#2546D8] hover:underline"
+                    className="cursor-pointer rounded-full bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-neutral-200"
                   >
                     Get more credits
                   </button>
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  <div className="rounded-lg border border-[#141519]/[0.06] bg-[#FAF8F3] px-2.5 py-2">
-                    <p className="text-[10px] font-medium uppercase tracking-wider text-[#666E7D]">Available</p>
-                    <p className="mt-0.5 text-base font-semibold tabular-nums text-[#141519]">
+                <div className="my-5 grid grid-cols-2 divide-x divide-white/10">
+                  <div className="even:pl-5">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">Available</p>
+                    <p className="mt-1 text-3xl tracking-tight font-semibold tabular-nums text-neutral-100">
                       {displayedBalance}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-[#141519]/[0.06] bg-[#FAF8F3] px-2.5 py-2">
-                    <p className="text-[10px] font-medium uppercase tracking-wider text-[#666E7D]">Used</p>
-                    <p className="mt-0.5 text-base font-semibold tabular-nums text-[#141519]">
+                  <div className="even:pl-5">
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-400">Used</p>
+                    <p className="mt-1 text-3xl tracking-tight font-semibold tabular-nums text-neutral-100">
                       {usedCredits !== null ? usedCredits.toLocaleString() : "—"}
                     </p>
                   </div>
                 </div>
-                <div className="mt-2 rounded-lg border border-[#141519]/[0.06] px-2.5 py-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">Usage rates</p>
-                  <dl className="mt-1 space-y-0.5 text-[11px] leading-snug">
+                <div className="rounded-xl border border-white/10 bg-white/[0.035] p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Usage rates</p>
+                  <dl className="mt-2 space-y-1.5 text-xs leading-snug">
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-[#4B5260]">Clip generation</dt>
-                      <dd className="font-semibold tabular-nums text-[#141519]">
+                      <dt className="text-neutral-300">Clip generation</dt>
+                      <dd className="font-semibold tabular-nums text-neutral-100">
                         {clipRate.toLocaleString()} / clip
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-[#4B5260]">AI polish</dt>
-                      <dd className="font-semibold tabular-nums text-[#141519]">
+                      <dt className="text-neutral-300">AI polish</dt>
+                      <dd className="font-semibold tabular-nums text-neutral-100">
                         +{polishRate.toLocaleString()} / clip
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-[#4B5260]">Remake</dt>
-                      <dd className="font-semibold tabular-nums text-[#141519]">
+                      <dt className="text-neutral-300">Remake</dt>
+                      <dd className="font-semibold tabular-nums text-neutral-100">
                         {remakeRate.toLocaleString()} + clip cost
                       </dd>
                     </div>
                   </dl>
                 </div>
                 {isOffline && (
-                  <p role="status" className="mt-2 text-[10px] font-medium text-amber-800">
+                  <p role="status" className="mt-2 text-[11px] font-medium text-amber-300">
                     Backend unreachable — showing the last verified balance.
                   </p>
                 )}
               </div>
-              <div className="max-h-[min(52dvh,22rem)] overflow-y-auto overscroll-contain px-3.5 py-2.5">
+              <div className="max-h-[min(52dvh,22rem)] overflow-y-auto overscroll-contain px-5 py-4">
                 <div className="flex items-center gap-1.5">
-                  <History size={12} className="text-[#666E7D]" aria-hidden="true" />
-                  <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[#666E7D]">Credit history</h3>
+                  <History size={12} className="text-neutral-400" aria-hidden="true" />
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">Credit history</h3>
                 </div>
                 {historyError && (
-                  <div role="alert" className="mt-2 flex items-start justify-between gap-2 rounded-md border border-rose-600/25 bg-rose-50 px-2.5 py-2 text-[11px] font-medium text-rose-800">
+                  <div role="alert" className="mt-2 flex items-start justify-between gap-2 rounded-md border border-rose-600/25 bg-rose-950 px-2.5 py-2 text-[11px] font-medium text-rose-200">
                     <span>{historyError}</span>
                     <button
                       type="button"
                       onClick={() => void loadCreditSummary()}
-                      className="shrink-0 cursor-pointer font-semibold underline underline-offset-2 hover:text-rose-900"
+                      className="shrink-0 cursor-pointer font-semibold underline underline-offset-2 hover:text-white"
                     >
                       Retry
                     </button>
                   </div>
                 )}
                 {!creditHistory && !historyError ? (
-                  <p className="mt-2 flex items-center gap-2 text-xs text-[#666E7D]">
+                  <p className="mt-2 flex items-center gap-2 text-xs text-neutral-400">
                     <Loader2 size={12} className="animate-spin" aria-hidden="true" /> Loading history…
                   </p>
                 ) : creditHistory && creditHistory.transactions.length === 0 ? (
-                  <p className="mt-2 text-xs text-[#666E7D]">No credit activity yet.</p>
+                  <p className="mt-2 text-xs text-neutral-400">No credit activity yet.</p>
                 ) : creditHistory ? (
-                  <ul className="mt-1 divide-y divide-[#141519]/[0.06]">
+                  <ul className="mt-1 divide-y divide-white/10">
                     {creditHistory.transactions.map((entry) => {
                       const detail = creditKindDetail(entry.kind, entry.details);
                       const date = formatCreditDate(entry.created_at);
                       return (
-                        <li key={entry.id} className="flex items-start justify-between gap-3 py-2">
+                        <li key={entry.id} className="flex items-start justify-between gap-3 py-3">
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-medium leading-snug text-[#141519]">
+                            <p className="truncate text-xs font-medium leading-snug text-neutral-100">
                               {creditKindLabel(entry.kind, entry.amount)}
                             </p>
-                            <p className="mt-0.5 text-[10px] leading-snug text-[#666E7D]">
+                            <p className="mt-0.5 text-[11px] leading-snug text-neutral-400">
                               {[date, detail, `Balance ${entry.balance_after.toLocaleString()}`]
                                 .filter(Boolean)
                                 .join(" · ")}
@@ -448,7 +448,7 @@ export default function StudioHeader({ dark, onOpenUpgrade, onPricing }: StudioH
                           </div>
                           <span
                             className={`shrink-0 text-xs font-semibold tabular-nums ${
-                              entry.amount < 0 ? "text-[#141519]" : "text-emerald-700"
+                              entry.amount < 0 ? "text-neutral-100" : "text-emerald-300"
                             }`}
                           >
                             {entry.amount > 0 ? "+" : ""}
@@ -462,7 +462,6 @@ export default function StudioHeader({ dark, onOpenUpgrade, onPricing }: StudioH
               </div>
             </section>
           </div>
-          {isFree && <button onClick={onOpenUpgrade} className="h-8 cursor-pointer rounded-full border border-[#141519]/12 bg-white px-3 text-xs font-semibold text-[#141519] transition hover:border-[#2546D8]/40 hover:bg-[#F5F7FF]">Add credits</button>}
         </div>
       </div>
     </header>

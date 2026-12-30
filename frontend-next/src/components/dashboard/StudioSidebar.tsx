@@ -197,7 +197,7 @@ export default function StudioSidebar({ library, attach, folders = [], onFolder,
             </span>
             {!collapsed && <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[#666E7D] rotate-180 transition-transform group-open/profile:rotate-0" />}
           </summary>
-          <div className={`absolute z-10 space-y-0.5 rounded-xl border border-[#141519]/12 bg-white p-1.5 shadow-[0_14px_38px_rgba(20,21,25,0.14)] ${collapsed ? "bottom-0 left-full ml-3 w-52" : "inset-x-0 bottom-full mb-2"}`}>
+          <div className={`absolute z-10 space-y-1 rounded-2xl border border-white/15 bg-linear-to-b from-[#191919] to-[#101010] p-2 text-neutral-100 shadow-[0_16px_42px_#0009,inset_0_1px_#ffffff0d] ${collapsed ? "bottom-0 left-full ml-3 w-52" : "inset-x-0 bottom-full mb-2"}`}>
             {[
               { Icon: UserRound, label: "Profile", href: "/account" },
               { Icon: Key, label: "API access", href: "/api-access" },
@@ -206,16 +206,19 @@ export default function StudioSidebar({ library, attach, folders = [], onFolder,
             ].map(({ Icon, label, href }) => (
               <Link
                 key={label}
-                href={href}
-                className="flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-[#4B5260] hover:bg-[#F6F3EC] hover:text-[#141519] transition-colors"
+                href={href + "?from=dashboard"}
+                className="flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium group/item hover:bg-white/10 hover:text-white focus-visible:bg-white/10 transition-colors"
               >
-                <Icon size={14} className="text-[#666E7D]" /><span className="text-[#141519]">{label}</span>
+                <Icon size={16} aria-hidden="true" className="text-neutral-400 group-hover/item:text-white" />
+                <span>{label}</span>
+                <ChevronDown size={14} aria-hidden="true" className="ml-auto -rotate-90 text-neutral-500 group-hover/item:text-white" />
               </Link>
             ))}
+            <hr className="mx-2 border-white/10" />
             <button
               type="button"
               onClick={() => void logout()}
-              className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
+              className="flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-rose-300 transition-colors hover:bg-rose-400/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
             >
               <LogOut size={14} aria-hidden="true" />
               <span>Log out</span>

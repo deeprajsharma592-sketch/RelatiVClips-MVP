@@ -1,3 +1,4 @@
+import { StudioPage, type StudioPageProps } from "@/components/dashboard/StudioPage";
 import { publicPageMetadata } from "@/lib/page-metadata";
 import HelpCenterPage from "./HelpCenterPage";
 
@@ -8,4 +9,10 @@ export const metadata = publicPageMetadata({
   path: "/help-center",
 });
 
-export default HelpCenterPage;
+export default async function Page({ searchParams }: StudioPageProps) {
+  return (
+    <StudioPage studio={(await searchParams).from === "dashboard"}>
+      <HelpCenterPage />
+    </StudioPage>
+  );
+}

@@ -1,0 +1,29 @@
+body:has([data-studio-page]) > header,
+body:has([data-studio-page]) #site-footer { display: none; }
+
+#main-content [data-studio-page] {
+  color-scheme: dark;
+  min-height: 100dvh;
+  background: #000;
+  color: #fafafa;
+
+  & > :is(main, article, section) { background: #000; padding-top: 2rem; }
+  & .bg-white, & [class~="bg-[#FAF8F3]"] { background: #111; }
+  & [class~="text-[#141519]"] { color: #fafafa; }
+  & [class~="text-[#4B5260]"] { color: #ccc; }
+  & [class~="text-[#666E7D]"], & [class~="text-[#8A919E]"] { color: #aaa; }
+  & [class~="text-[#2546D8]"] { color: #b2c4ff; }
+  & [class~="text-[#0E7490]"] { color: #82dfef; }
+  & [class~="text-[#15803D]"] { color: #88e4ae; }
+  & [class~="text-[#B45309]"], & .text-amber-900 { color: #ffd18b; }
+  & [class*="border-[#141519]"], & [class~="border-black/10"],
+  & [class*="divide-[#141519]"] > *, & [class~="divide-black/10"] > * { border-color: #ffffff24; }
+  & :is(a,button):is([class~="bg-[#141519]"],[class~="bg-[#2546D8]"]) {
+    background: #fafafa;
+    color: #111;
+    &:hover { background: #ddd; }
+  }
+  & :is(a,button).bg-white:hover, & [class*="hover:bg-[#EDE8DD]"]:hover { background: #242424; }
+  & :is(input, select, textarea)[class~="bg-[#FAF8F3]"] { background: #090909; }
+  & :focus-visible { outline: 2px solid white; outline-offset: 3px; }
+}
