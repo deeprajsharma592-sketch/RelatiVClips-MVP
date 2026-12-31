@@ -15,13 +15,11 @@ import { affordableClips, ClipCounter, type ClipPricing } from "./ClipControls";
 import EditorBuddy from "./EditorBuddy";
 import { preload } from "react-dom";
 import { agentIcon, cloudWipe } from "./cloudWipe";
-import { stageRecording } from "@/lib/editor-flight";
+import { useWorkspaceDraft, type WorkspaceDraft } from "./WorkspaceDraft";
 import type { StoredProject } from "@/lib/projectStorage";
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
-import { type SourcePreview } from "./SourceSelection";
-import { apiPath } from "@/lib/apiBase";
 import type { UpdateActiveTaskOptionsPayload } from "@/lib/api";
-import { extractYouTubeVideoId, clipSourceUrl } from "@/lib/youtube";
+import { clipSourceUrl } from "@/lib/youtube";
 import styles from "@/app/dashboard/dashboard.module.css";
 
 const workflows = [
@@ -70,6 +68,7 @@ export default function StudioHero({
 
   preload(agentIcon, { as: "image" });
   const router = useRouter();
+  const workspace = useWorkspaceDraft();
   const canEdit = useDashboardEditAccess() || !!previewEditor;
   const rates = pricing ?? { rate:BASE_CREDITS_PER_CLIP, polish:POLISH_CREDITS_PER_CLIP,
     balance:previewEditor ? 4*BASE_CREDITS_PER_CLIP : null };
@@ -88,16 +87,12 @@ export default function StudioHero({
   const [inputText, setInputText] = useState("");
   const [modalJob, setModalJob] = useState<string | null>(null);
   const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
-  const [checkingPreview, setCheckingPreview] = useState(false);
-  const [prefetchedPreview, setPrefetchedPreview] = useState<{ url: string; preview: SourcePreview | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [dragging, setDragging] = useState(false);
   const urlInputRef = useRef<HTMLInputElement>(null);
-  const previewRequestRef = useRef(0);
-  const previewAbortRef = useRef<AbortController | null>(null);
   const normalized = clipSourceUrl(inputText);
   const workflowLocked = (id: string) => id !== "clip" && !canEdit;
   const acceptsMedia = canEdit && mode !== "clip";
@@ -118,24 +113,9 @@ export default function StudioHero({
     return () => window.removeEventListener("keydown", focusSource);
   }, []);
 
-  const cancelPendingPreview = () => {
-    if (!previewAbortRef.current) return;
-    previewRequestRef.current += 1;
-    previewAbortRef.current.abort();
-    previewAbortRef.current = null;
-    setCheckingPreview(false);
-  };
-
-  useEffect(() => () => {
-    previewRequestRef.current += 1;
-    previewAbortRef.current?.abort();
-    previewAbortRef.current = null;
-  }, []);
-
   useImperativeHandle(ref, () => ({
     attach,
     fillSample(url, configure = false) {
-      cancelPendingPreview();
       const source = configure && clipSourceUrl(url);
       setInputText(source || url);
       if (source && !isGenerating) {
@@ -149,92 +129,14 @@ export default function StudioHero({
     },
     openConfig() {
       if (isGenerating && !activeTaskId) return;
-      cancelPendingPreview();
       setError(null);
       setModalJob(isGenerating ? activeTaskId! : null);
       setIsConfigModalOpen(true);
     },
     closeConfig() {
-      cancelPendingPreview();
       setIsConfigModalOpen(false);
     },
   }));
-
-  const handleUrlSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (isGenerating || checkingPreview) {
-      if (isGenerating) {
-        setError("A video is currently being clipped. Please wait for it to finish.");
-      }
-      return;
-    }
-    if (!inputText.trim()) return;
-
-    if (!normalized) {
-      setError("Please paste a valid YouTube video link (e.g. youtube.com/watch?v=...)");
-      return;
-    }
-
-    const ytId = extractYouTubeVideoId(normalized);
-    if (!ytId) {
-      setError("Please paste a valid YouTube video link (e.g. youtube.com/watch?v=...)");
-      return;
-    }
-
-    onSourceSelected?.();
-    setInputText(normalized);
-    setError(null);
-    if (prefetchedPreview?.url === normalized && prefetchedPreview.preview && prefetchedPreview.preview.duration > 0) {
-      setModalJob(null);
-      setIsConfigModalOpen(true);
-      return;
-    }
-    const requestId = previewRequestRef.current + 1;
-    previewRequestRef.current = requestId;
-    previewAbortRef.current?.abort();
-    const controller = new AbortController();
-    previewAbortRef.current = controller;
-    setCheckingPreview(true);
-    const timer = window.setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(apiPath(`/api/v1/process/youtube/preview?video_id=${ytId}`), {
-        credentials: "include",
-        signal: controller.signal,
-      });
-      if (requestId !== previewRequestRef.current) return;
-      if (response.status === 422) {
-        setPrefetchedPreview(null);
-        setError("Please paste a valid YouTube video link (e.g. youtube.com/watch?v=...)");
-        return;
-      }
-      if (response.ok) {
-        const data: SourcePreview = await response.json();
-        if (requestId !== previewRequestRef.current) return;
-        if (Number.isSafeInteger(data.duration) && data.duration > 0) {
-          setPrefetchedPreview({ url: normalized, preview: data });
-          setModalJob(null);
-          setIsConfigModalOpen(true);
-          return;
-        }
-      }
-      // If YouTube preview metadata is temporarily unavailable on the server,
-      // open Clip Settings anyway so the user isn't dead-ended; backend enforces duration limits.
-      setPrefetchedPreview({ url: normalized, preview: null });
-      setModalJob(null);
-      setIsConfigModalOpen(true);
-    } catch {
-      if (requestId !== previewRequestRef.current) return;
-      setPrefetchedPreview({ url: normalized, preview: null });
-      setModalJob(null);
-      setIsConfigModalOpen(true);
-    } finally {
-      window.clearTimeout(timer);
-      if (requestId === previewRequestRef.current) {
-        previewAbortRef.current = null;
-        setCheckingPreview(false);
-      }
-    }
-  };
 
   function attach(file: File) {
     if (!acceptsMedia) return setError("Clipping accepts a YouTube link only.");
@@ -249,7 +151,6 @@ export default function StudioHero({
       return;
     }
 
-    cancelPendingPreview();
     setError(null);
     setUploadFile(file);
     revealAttachment("Video");
@@ -301,19 +202,26 @@ export default function StudioHero({
     previewAction?.("Clip a video");
   }
 
+  function openWorkspace(draft: WorkspaceDraft) {
+    const path = "/dashboard/workspace";
+    if (previewEditor) {
+      void cloudWipe(() => previewEditor(uploadFile, inputText, draft.mode));
+      return;
+    }
+    if (!workspace || isGenerating) return;
+    router.prefetch(path);
+    void cloudWipe(() => {
+      workspace.setDraft(draft);
+      router.push(path);
+    }, path);
+  }
+
   function openEditor(mode: "talking-head" | "faceless") {
     if (workflowLocked(mode)) return;
-    const path = "/edit/" + mode;
-    const prompt = inputText;
-    void cloudWipe(() => {
-      if (previewEditor) return previewEditor(uploadFile, prompt, mode);
-      const talking = mode === "talking-head";
-      const url = talking && !uploadFile && normalized || undefined;
-      const id = stageRecording(talking ? uploadFile ?? undefined : undefined, url ? "" : prompt,
-        talking ? {url, reference:reference ?? undefined, assets} : {});
-      const suffix = "?recording=" + id;
-      router.push(path + suffix);
-    }, previewEditor ? undefined : path);
+    if (mode === "faceless") return openWorkspace({mode, brief:inputText});
+    const url = !uploadFile && normalized || undefined;
+    openWorkspace({mode, url, file:uploadFile ?? undefined, brief:url ? "" : inputText,
+      reference:reference ?? undefined, assets});
   }
 
   const query = inputText.trim().toLowerCase();
@@ -357,7 +265,7 @@ export default function StudioHero({
           }
           else {
             const link = clipSourceUrl(event.dataTransfer.getData("text/plain"));
-            if (link && (!acceptsMedia || !uploadFile) && !isGenerating) { cancelPendingPreview(); setInputText(link); setError(null); }
+            if (link && (!acceptsMedia || !uploadFile) && !isGenerating) { setInputText(link); setError(null); }
           }
         }}>
         <EditorBuddy text={inputText} file={acceptsMedia ? uploadFile : null}/>
@@ -391,8 +299,9 @@ export default function StudioHero({
             if (mode === "clip" && previewAction) { event.preventDefault(); return previewClip(); }
             if (!searching && !previewAction) {
               event.preventDefault();
-              if (normalized && !checkingPreview) void cloudWipe(() => {});
-              return handleUrlSubmit();
+              if (!normalized) return setError("Paste a valid YouTube video link.");
+              onSourceSelected?.();
+              return openWorkspace({mode:"clip", url:normalized, count:clipCount, pricing:rates, folder:destination?.taskId});
             }
             if (previewEditor && !matches.length) openEditor("talking-head");
             event.preventDefault();
@@ -418,13 +327,11 @@ export default function StudioHero({
                     if (!pasted) return;
                     event.preventDefault();
                     const trimmed = pasted.trim();
-                    if (trimmed !== inputText) cancelPendingPreview();
                     if (clipSourceUrl(trimmed)) onSourceSelected?.();
                     setInputText(trimmed);
                     setError(null);
                   }}
                   onChange={(e) => {
-                    if (e.target.value !== inputText) cancelPendingPreview();
                     if ((!acceptsMedia || !uploadFile) && !editor && clipSourceUrl(e.target.value)) onSourceSelected?.();
                     setInputText(e.target.value);
                     if (error) setError(null);
@@ -442,8 +349,8 @@ export default function StudioHero({
                 />
               {!inputText && !isGenerating && <kbd className={styles.shortcut} aria-hidden="true">/</kbd>}
               <button type="submit" aria-label={matches.length ? "Open folder" : editor || (!mode && canEdit && (previewEditor || uploadFile)) ? "Open editor" : "Get clips"}
-                disabled={(!acceptsMedia && !normalized) || (!uploadFile && !editor && !normalized && !matches.length && !(!mode && previewEditor && query)) || isGenerating || checkingPreview}>
-                {isGenerating || checkingPreview ? <Loader2 size={16} className="animate-spin"/> : <ArrowUp size={17}/>}
+                disabled={(!acceptsMedia && !normalized) || (!uploadFile && !editor && !normalized && !matches.length && !(!mode && previewEditor && query)) || isGenerating}>
+                {isGenerating ? <Loader2 size={16} className="animate-spin"/> : <ArrowUp size={17}/>}
               </button>
             {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
           </form>
@@ -478,7 +385,6 @@ export default function StudioHero({
               type="button" hidden={!!editor || (acceptsMedia && !!uploadFile)} aria-label="Clip settings"
               onClick={() => {
                 if (previewAction) return previewAction("Clip settings");
-                cancelPendingPreview();
                 if (!isGenerating && normalized) {
                   setInputText(normalized);
                 }
@@ -504,7 +410,6 @@ export default function StudioHero({
             <button key={id} type="button" aria-pressed={mode === id}
               disabled={isGenerating || workflowLocked(id)}
               onClick={() => {
-                cancelPendingPreview();
                 setError(null);
                 setMode(mode === id ? null : id);
                 urlInputRef.current?.focus({preventScroll:true});
@@ -524,7 +429,6 @@ export default function StudioHero({
       <PreGenConfigModal pricing={rates} count={clipCount} changeCount={setCount}
         key={isConfigModalOpen ? modalJob || inputText : "closed"}
         onRemove={() => {
-          cancelPendingPreview();
           setIsConfigModalOpen(false);
           if (!isGenerating) {
             setInputText("");
@@ -535,7 +439,6 @@ export default function StudioHero({
         onClose={() => setIsConfigModalOpen(false)}
         videoUrl={isGenerating && activeJobUrl ? activeJobUrl : normalized ?? ""}
         initialFolder={destination?.taskId}
-        initialPreview={!isGenerating && prefetchedPreview?.url === inputText ? prefetchedPreview.preview : undefined}
         taskId={modalJob}
         onUpdate={onUpdateActiveConfig}
         onConfirm={(config: RecipeConfig) => {

@@ -30,6 +30,7 @@ import StudioHeader from "@/components/dashboard/StudioHeader";
 import { useHomeMedia } from "@/components/dashboard/HomeMedia";
 import HomeMetrics, { Greeting, scrollHome } from "@/components/dashboard/HomeMetrics";
 import type { ClipPricing } from "@/components/dashboard/ClipControls";
+import { clipLaunchUrl } from "@/lib/clip-launch";
 import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
 import ClipInspectorModal from "@/components/ClipInspectorModal";
@@ -1147,14 +1148,8 @@ function DashboardContent() {
                 activeTaskId={resolvedActiveTaskId}
                 onUpdateActiveConfig={handleUpdateActiveConfig}
                 onSubmitUrl={(u, config) => {
-                  const styleQuery = config.captionStyle ? `&captionStyle=${encodeURIComponent(JSON.stringify(config.captionStyle))}` : "";
-                  const finishQuery = `&aspectRatio=${encodeURIComponent(config.aspectRatio)}&tailBuffer=${config.includeNaturalTail ? 5 : 0}&thumbnailOutro=${config.includeThumbnailOutro ? 4 : 0}&clipCount=${config.clipCount}${config.copyrightCheck ? "&copyrightCheck=1" : ""}&enableEditing=${config.enableEditing ? 1 : 0}&niche=${encodeURIComponent(config.template)}&motion=${config.enableMotionGraphics ? 1 : 0}&sfx=${config.enableAutoSfx ? 1 : 0}`;
                   setGenerationTotal(config.clipCount);
-                  const range = config.sourceRange;
-                  const rangeQuery = range ? `&startSec=${range.start}&endSec=${range.end}${range.percent ? "&rangeUnit=percent" : ""}` : "";
-                  const folderQuery = config.folderTaskId ? `&folder=${encodeURIComponent(config.folderTaskId)}` : "";
-
-                  router.push(`/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`);
+                  router.push(clipLaunchUrl(u, config));
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />
