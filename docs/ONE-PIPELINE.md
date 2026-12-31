@@ -296,3 +296,19 @@ separate from clipping jobs, logs, taste data and AI inputs.
 The Home counter and clip settings share a count of one to four. Use the
 verified credit balance and current rate from the header to limit selections.
 The backend performs the final admission and reservation checks.
+
+## Account job limits and numbering
+
+Free and Go each allow one queued or processing job per account, Pro Studio
+allows two and Max allows four. These limits apply across worker pools and
+workflows. Worker availability determines how many jobs render at once.
+Terminal jobs release their slots. A full account receives HTTP 409 with
+`ACTIVE_JOB_LIMIT` on the durable API.
+
+Apply the startup schema patch before switching workers. New tasks store
+`request_label` and each user stores the next number in `request_counters`.
+YouTube and upload jobs share Clip#0 onward. Faceless#1 and THEdit#1 start
+independent sequences. The account lock covers the slot check, credit
+reservation, counter update and task insertion. Replaying a submission key
+returns the original task. Older tasks retain null labels. Use the task UUID
+for all lookups and authorization because labels repeat across accounts.

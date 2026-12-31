@@ -355,7 +355,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       ? Math.min(4, Math.max(1, Math.trunc(Number(clipCountParam)) || 2))
       : undefined;
     const savedFresh = Boolean(savedJob?.savedAt && Date.now() - savedJob.savedAt < 24 * 60 * 60 * 1000);
-    if (!restoredTaskId && urlParam) {
+    if (!restoredTaskId && urlParam && !searchParams.has("submission")) {
       if (savedFresh && savedJob?.taskId && savedJob.url === urlParam && savedJob.aspectRatio === aspectRatio && savedJob.selectionKey === selectionKey && (savedJob.clipCount ?? 2) === (parsedClipCount ?? 2)) {
         restoredTaskId = savedJob.taskId;
       }
@@ -729,19 +729,16 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       let pendingSubmit: Promise<ProcessInitResponse> | null = null;
       void (async () => {
         try {
-          // On page reload with ?url=..., check if this job is already running
-          // on the backend instead of submitting a duplicate job that hits the
-          // plan's active-task concurrency limit.
-          const live = await getActiveProcessingTasks();
-          if (!isMounted) return;
-          const sameSource = live.tasks.find((task) => task.source_name === urlParam);
-          if (sameSource) {
-            startPolling(sameSource.task_id);
-            return;
-          }
-          if (live.active && live.tasks.length > 0 && !aspectRatio && !parsedClipCount && !copyrightCheck) {
-            startPolling(live.tasks[0].task_id);
-            return;
+          // New confirmations have distinct server-side keys even for the same
+          // source. Only legacy URLs need a best-effort source lookup.
+          if (!searchParams.has("submission")) {
+            const live = await getActiveProcessingTasks();
+            if (!isMounted) return;
+            const sameSource = live.tasks.find(task => task.source_name === urlParam);
+            if (sameSource) {
+              startPolling(sameSource.task_id);
+              return;
+            }
           }
           const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
           pendingSubmit = shareInflight(pendingSubmitsRef.current, submitKey, () =>
@@ -780,16 +777,12 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
         } catch (err: unknown) {
           if (!isMounted) return;
           const msg = err instanceof Error ? err.message : "Service offline";
-          // The plan already has a job running: reattach to it instead of
-          // asking the user to wait or retrying the submit.
           if (isActiveJobLimitError(err)) {
-            const live = await getActiveProcessingTasks();
-            if (!isMounted) return;
-            const match = live.tasks.find((task) => task.source_name === urlParam) ?? live.tasks[0];
-            if (match) {
-              startPolling(match.task_id);
-              return;
-            }
+            setJobNotice("Your processing slots are full. Open the dashboard to resume an active job.");
+            setIsGenerating(false);
+            deleteProject(newProj.id, owner);
+            setProjects(getStoredProjects(owner));
+            return;
           }
           setIsGenerating(false);
           setJobNotice(null);

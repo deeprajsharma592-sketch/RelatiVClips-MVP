@@ -169,6 +169,10 @@ Notes:
   `backend/services/entitlements.py` — do not duplicate them in new UI without a
   reason. `GET /api/v1/credits` returns `balance`, lifetime `used`, rates and the
   latest 30 ledger entries.
+- **Job limits:** Free and Go allow one active job per account, Pro Studio two
+  and Max four. Count queued and processing jobs across clipping, Talking Head
+  and Faceless together. Assign account labels only at admission under the user
+  row lock. Keep UUIDs for ownership and retries. See `docs/ONE-PIPELINE.md`.
 - **Plans:** `free`, `go`, `pro`, `max` (`frontend-next/src/lib/account-plan.ts`).
   Paid plans are Polar-managed; Razorpay exists for regional checkout.
 - **Polar prices and Christmas sale:** Keep USD cents in `frontend-next/src/lib/creator-pricing.ts`

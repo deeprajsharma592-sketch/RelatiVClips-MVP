@@ -163,7 +163,9 @@ async def init_db():
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS folder_task_id VARCHAR(36)"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS clips_requested INTEGER"))
         await conn.execute(text("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS clips_selected INTEGER"))
+        await conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS request_counters JSON"))
         await conn.execute(text("""ALTER TABLE tasks
+            ADD COLUMN IF NOT EXISTS request_label VARCHAR(32),
             ADD COLUMN IF NOT EXISTS job_kind VARCHAR(24),
             ADD COLUMN IF NOT EXISTS job_payload JSONB,
             ADD COLUMN IF NOT EXISTS worker_pool VARCHAR(16),
@@ -174,6 +176,7 @@ async def init_db():
             ADD COLUMN IF NOT EXISTS submission_key VARCHAR(128),
             ADD COLUMN IF NOT EXISTS request_hash VARCHAR(64)"""))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_tasks_dispatch ON tasks(worker_pool, status, created_at) WHERE worker_pool IS NOT NULL"))
+        await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_request_label ON tasks(user_id, request_label) WHERE request_label IS NOT NULL"))
         await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_tasks_submission ON tasks(user_id, submission_key) WHERE submission_key IS NOT NULL"))
         # One-time denomination migration: old credits represented clips; v2
         # represents 1/200th of a clip. The version flag makes this idempotent.

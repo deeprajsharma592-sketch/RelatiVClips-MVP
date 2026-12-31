@@ -88,6 +88,10 @@ class StatefulFakeSession:
         elif isinstance(obj, CreditTransactionModel):
             self.transactions.append(obj)
 
+    async def get(self, model, key):
+        assert model is UserModel
+        return self.users.get(key)
+
     async def flush(self):
         return None
 
@@ -541,8 +545,6 @@ async def test_process_youtube_url_handles_optional_enable_editing(
     session = StatefulFakeSession(users=[user])
 
     monkeypatch.setattr(youtube_router, "_get_youtube_video_title", lambda _vid: "Demo Video")
-    from backend.database.repository import TaskRepository
-    monkeypatch.setattr(TaskRepository, "create", AsyncMock(return_value=None))
     monkeypatch.setattr(task_queue, "reconcile_stale_tasks", AsyncMock(return_value=0))
 
     captured = {}
@@ -568,6 +570,7 @@ async def test_process_youtube_url_handles_optional_enable_editing(
         **body_extra,
     }
     resp = await youtube_router.process_youtube_url(request_body, user=user, session=session)
+    assert resp.request_label == session.tasks[resp.task_id].request_label == "Clip#0"
     assert resp.credits_reserved == expected_reserved
     assert resp.credits_remaining == expected_remaining
     assert user.credit_balance == expected_remaining

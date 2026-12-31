@@ -294,6 +294,7 @@ class TaskStore:
 
             return {
                 "task_id": task.task_id,
+                "request_label": getattr(task, "request_label", None),
                 "queue_position": position,
                 "source_name": source_name,
                 "source_thumbnail_url": source_thumbnail_url,
@@ -553,6 +554,7 @@ class TaskStore:
 
         return {
             "task_id": task["task_id"],
+            "request_label": task.get("request_label"),
             "source_name": task.get("source_name"),
             "source_thumbnail_url": task.get("source_thumbnail_url"),
             "status": task["status"],

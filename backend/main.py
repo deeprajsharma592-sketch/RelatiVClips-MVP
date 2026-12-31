@@ -866,6 +866,7 @@ async def get_active_processing_tasks(request: Request):
                     thumb = f"/source-thumbnail/{row.task_id}"
             tasks.append({
                 "task_id": row.task_id,
+                "request_label": row.request_label,
                 "status": mem.get("status", row.status),
                 "queue_position": mem.get("queue_position", row.position),
                 "progress": mem.get("progress", row.progress or 0),

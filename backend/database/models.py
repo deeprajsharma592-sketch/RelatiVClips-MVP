@@ -54,6 +54,7 @@ class TaskModel(Base):
     folder_task_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     clips_requested: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     clips_selected: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    request_label: Mapped[Optional[str]] = mapped_column(String(32))
     job_kind: Mapped[Optional[str]] = mapped_column(String(24))
     job_payload: Mapped[Optional[dict]] = mapped_column(JSON)
     worker_pool: Mapped[Optional[str]] = mapped_column(String(16))
@@ -112,6 +113,7 @@ class UserModel(Base):
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    request_counters: Mapped[Optional[dict]] = mapped_column(JSON)
     auth_user_id: Mapped[Optional[str]] = mapped_column(String(36), unique=True, nullable=True, index=True)
     referral_code: Mapped[Optional[str]] = mapped_column(String(12), unique=True, index=True)
     referral_eligible_until: Mapped[Optional[datetime]] = mapped_column(DateTime)

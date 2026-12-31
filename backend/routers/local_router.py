@@ -524,6 +524,7 @@ async def process_local_video(
 
     return ProcessResponse(
         task_id=task["task_id"],
+        request_label=task.get("request_label"),
         status=task["status"],
         credits_reserved=reservation.reserved,
         credits_remaining=reservation.balance_after,

@@ -41,14 +41,14 @@ PLAN_CATALOG = {
         "clips": PRO_MONTHLY_CLIPS,
         "price_cents": 2499,
         "source_limit_seconds": PRO_MAX_SOURCE_SECONDS,
-        "concurrency": 1,
+        "concurrency": 2,
     },
     "creator_max": {
         "credits": MAX_MONTHLY_CREDITS,
         "clips": MAX_MONTHLY_CLIPS,
         "price_cents": 4999,
         "source_limit_seconds": MAX_MAX_SOURCE_SECONDS,
-        "concurrency": 2,
+        "concurrency": 4,
     },
 }
 
@@ -72,7 +72,8 @@ def source_limit_seconds(plan_tier: str, *, is_admin: bool = False) -> int | Non
 
 
 def concurrency_limit(plan_tier: str) -> int:
-    return 2 if (plan_tier or "free").lower() in {"max", "creator_max"} else 1
+    key = normalize_plan_key(plan_tier)
+    return PLAN_CATALOG[key]["concurrency"] if key else 1
 
 
 def normalize_plan_key(value: str | None) -> str | None:

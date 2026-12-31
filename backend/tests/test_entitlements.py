@@ -32,8 +32,9 @@ def test_creator_plan_catalog_and_limits():
     assert source_limit_seconds("creator_go") == 60 * 60
     assert source_limit_seconds("creator_pro") == 60 * 60
     assert source_limit_seconds("creator_max") == 90 * 60
-    assert concurrency_limit("creator_pro") == 1
-    assert concurrency_limit("creator_max") == 2
+    for tier, limit in (("go", 1), ("pro", 2), ("max", 4)):
+        assert concurrency_limit(tier) == concurrency_limit("creator_" + tier) == limit
+    assert concurrency_limit("free") == 1
 
 
 def _subscription(**overrides):

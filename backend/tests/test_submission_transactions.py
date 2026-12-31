@@ -67,7 +67,7 @@ async def test_reconcile_handles_timezone_aware_updated_at(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_admit_user_task_reconciles_before_advisory_lock(monkeypatch):
+async def test_admit_user_task_reconciles_before_account_lock(monkeypatch):
     events = []
 
     async def fake_reconcile(session, *, user_id=None, stale_after_seconds=90):
@@ -76,7 +76,7 @@ async def test_admit_user_task_reconciles_before_advisory_lock(monkeypatch):
 
     async def fake_execute(stmt, params=None):
         sql = str(stmt)
-        if "pg_advisory_xact_lock" in sql:
+        if "FOR UPDATE" in sql and "FROM users" in sql:
             events.append(("lock", params))
             return FakeResult([1])
         events.append(("count", sql))

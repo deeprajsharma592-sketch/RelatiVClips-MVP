@@ -489,6 +489,7 @@ def _faceless_job_submission_payload(row: TaskModel) -> dict[str, Any]:
     reservation = (row.job_payload or {}).get("reservation") or {}
     return {
         "job_id": row.task_id,
+        "request_label": row.request_label,
         "task_id": row.task_id,
         "status": row.status,
         "worker_pool": row.worker_pool,
@@ -731,6 +732,7 @@ async def create_faceless_job(
         clips_requested=1,
         worker_pool=pool,
         job_kind="faceless_story",
+        request_label=dispatch.assign_request_label(db_user, "Faceless"),
         submission_key=req.idempotency_key,
         request_hash=fingerprint,
         created_at=now,
@@ -744,6 +746,7 @@ async def create_faceless_job(
     await session.commit()
     return {
         "job_id": row.task_id,
+        "request_label": row.request_label,
         "task_id": row.task_id,
         "status": row.status,
         "worker_pool": row.worker_pool,
@@ -803,6 +806,7 @@ async def get_faceless_job(
 
     return {
         "job_id": row.task_id,
+        "request_label": row.request_label,
         "task_id": row.task_id,
         "status": row.status,
         "progress": int(row.progress or 0),

@@ -177,6 +177,7 @@ async def postgres(monkeypatch):
                 for model in (UserModel, TaskModel, ClipModel, CreditTransactionModel, SocialAccountModel, ScheduledPostModel)
             ]
             await connection.run_sync(Base.metadata.create_all, tables=tables)
+            await connection.execute(text("CREATE UNIQUE INDEX uq_tasks_request_label ON tasks(user_id, request_label) WHERE request_label IS NOT NULL"))
             await connection.execute(text("CREATE UNIQUE INDEX uq_tasks_submission ON tasks(user_id, submission_key) WHERE submission_key IS NOT NULL"))
         async with sessions.begin() as session:
             for name in ("free", "another", "premium"):
@@ -757,3 +758,101 @@ def test_media_errors_do_not_send_users_to_sign_in():
     assert forbidden["retry"] is True
     fmt = worker.failure(worker.residential_downloader.YouTubeMediaUnavailable("youtube_format_unavailable"))
     assert not fmt.get("retry")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tier,limit", [("creator_go", 1), ("creator_pro", 2), ("creator_max", 4)])
+async def test_account_slots_and_gapless_clip_numbers(postgres, monkeypatch, tier, limit):
+    monkeypatch.setenv("PIPELINE_PREMIUM_MAX_DEPTH", "30")
+    async with postgres.begin() as session:
+        user = await session.get(UserModel, "premium")
+        user.plan_tier = tier
+        user.credit_balance = 10000
+    results = await asyncio.gather(*(submit("premium", str(i)) for i in range(8)), return_exceptions=True)
+    admitted = [r for r in results if not isinstance(r, Exception)]
+    rejected = [r for r in results if isinstance(r, Exception)]
+    assert {r.request_label for r in admitted} == {f"Clip#{i}" for i in range(limit)}
+    assert len(rejected) == 8 - limit
+    assert all(isinstance(r, HTTPException) and r.detail["code"] == "ACTIVE_JOB_LIMIT" for r in rejected)
+    retry = await submit("premium", str(results.index(admitted[0])))
+    assert retry.task_id == admitted[0].task_id and retry.request_label == admitted[0].request_label
+    async with postgres() as session:
+        assert (await session.get(UserModel, "premium")).credit_balance == 10000 - limit * 500
+        await dispatch.cancel_task(session, "premium", retry.task_id)
+    assert (await submit("premium", "next")).request_label == f"Clip#{limit}"
+    assert (await submit("free", "first")).request_label == "Clip#0"
+
+
+@pytest.mark.asyncio
+async def test_shared_slots_with_independent_workflow_numbers(postgres, monkeypatch):
+    from backend.routers import faceless_router as stories
+    from backend.services import edit_access
+    monkeypatch.setenv("PIPELINE_PREMIUM_MAX_DEPTH", "10")
+    monkeypatch.setattr(edit_access, "is_edit_beta_user", lambda *a, **kw: True)
+    monkeypatch.setattr(stories, "_require_faceless_access", lambda user: None)
+    async with postgres.begin() as session:
+        user = await session.get(UserModel, "premium")
+        user.credit_balance = 10000
+    async with postgres() as session:
+        edit = await dispatch.admit(session, "premium", kind="edit", source="test", clip_count=1,
+                                    options={"creative_options": {"brief": {"tier": "go"}}})
+    assert edit.request_label == "THEdit#1"
+    req = stories.FacelessJobRequest(topic="test", include_images=False, idempotency_key="story")
+    async with postgres() as session:
+        story = await stories.create_faceless_job(req, user, session)
+        retry = await stories.create_faceless_job(req, user, session)
+    assert story["request_label"] == retry["request_label"] == "Faceless#1"
+    with pytest.raises(HTTPException) as error:
+        await submit("premium", "blocked")
+    assert error.value.status_code == 409
+    async with postgres() as session:
+        await dispatch.cancel_task(session, "premium", edit.task_id)
+    assert (await submit("premium", "accepted")).request_label == "Clip#0"
+
+
+@pytest.mark.asyncio
+async def test_legacy_and_durable_clips_share_account_sequence(postgres):
+    from backend.utils import task_queue
+    from backend.utils.task_store import TaskStatus
+
+    task = {"task_id": str(uuid.uuid4()), "url": "upload", "status": TaskStatus.QUEUED}
+    async with postgres() as session:
+        await task_queue.admit_user_task(session, user_id="premium", plan_concurrency=2, conflict_detail="full")
+        await task_queue.persist_task_and_reserve(
+            session, task=task, user_id="premium", clips_requested=1, is_remake=False,
+            enable_editing=False, conflict_detail="full", on_cleanup=Mock(), log_label="Local",
+        )
+    assert task["request_label"] == "Clip#0"
+    assert (await submit("premium", "youtube")).request_label == "Clip#1"
+    with pytest.raises(HTTPException) as error:
+        await submit("premium", "full")
+    assert error.value.detail["code"] == "ACTIVE_JOB_LIMIT"
+
+
+@pytest.mark.asyncio
+async def test_insufficient_credits_and_rollback_do_not_consume_numbers(postgres, monkeypatch):
+    async with postgres.begin() as session:
+        (await session.get(UserModel, "free")).credit_balance = 0
+    with pytest.raises(HTTPException) as error:
+        await submit("free", "unfunded")
+    assert error.value.status_code == 402
+    async with postgres.begin() as session:
+        user = await session.get(UserModel, "free")
+        assert user.request_counters is None
+        user.credit_balance = 500
+    async with postgres() as session:
+        monkeypatch.setattr(session, "commit", AsyncMock(side_effect=RuntimeError("commit failed")))
+        with pytest.raises(RuntimeError, match="commit failed"):
+            await dispatch.admit(session, "free", kind="local", source="upload", source_key="fixture", options={}, clip_count=1)
+    assert (await submit("free", "funded")).request_label == "Clip#0"
+
+
+@pytest.mark.asyncio
+async def test_parallel_retries_share_one_number_and_charge(postgres):
+    responses = await asyncio.gather(*(submit("free", "same-key") for _ in range(6)))
+    assert len({response.task_id for response in responses}) == 1
+    assert {response.request_label for response in responses} == {"Clip#0"}
+    async with postgres() as session:
+        user = await session.get(UserModel, "free")
+        assert user.request_counters == {"Clip": 1}
+        assert user.credit_balance == 500

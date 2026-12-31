@@ -18,8 +18,8 @@ export const POLISH_CREDITS_PER_CLIP = 50;
 export const planLimits = {
   free: { minutes: 10, jobs: 1, credits: 400 },
   go: { minutes: 30, jobs: 1, credits: 20000 },
-  pro: { minutes: 60, jobs: 1, credits: 60000 },
-  max: { minutes: 90, jobs: 2, credits: 200000 },
+  pro: { minutes: 60, jobs: 2, credits: 60000 },
+  max: { minutes: 90, jobs: 4, credits: 200000 },
 } as const;
 
 export function limitsFor(tier?: string | null) {

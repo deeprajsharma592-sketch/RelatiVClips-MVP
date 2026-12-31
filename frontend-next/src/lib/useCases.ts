@@ -308,7 +308,7 @@ export const USE_CASES: UseCase[] = [
           heading: "The volume math",
           paragraphs: [
             "A 60–90 minute highlight block usually yields 8–12 base clips. One stream a week puts you around 30–50 clips a month — enough for a daily Shorts cadence with room for tests.",
-            "Go covers 100 base clips but caps source at 30 minutes. Pro handles a 60-minute stream segment; Max handles up to 90 minutes and two active jobs. If your VOD is longer, export the block first.",
+            "Go covers 100 base clips but caps source at 30 minutes. Pro handles a 60-minute stream segment; Max handles up to 90 minutes and four active jobs. If your VOD is longer, export the block first.",
           ],
         },
       ],
@@ -397,7 +397,7 @@ export const USE_CASES: UseCase[] = [
       ],
       plan: "Pro is the usual starting point for a creative testing cadence.",
       planCopy:
-        "Pro gives you 300 base clips and 60-minute source videos. Max adds volume and a second active job when the testing calendar gets crowded.",
+        "Pro gives you 300 base clips and 60-minute source videos. Max adds volume and four active jobs when the testing calendar gets crowded.",
     },
     comparison: {
       title: "The advertiser's clipper shortlist",
@@ -620,7 +620,7 @@ export const USE_CASES: UseCase[] = [
           heading: "The volume math",
           paragraphs: [
             "Five clients with four source videos each and eight clips per video is 160 base clips a month. That fits comfortably inside a Pro allowance, with room for retakes.",
-            "Keep each client’s brief and approvals with their project files. Max adds 1,000 base clips and a second active job for the busiest production weeks.",
+            "Keep each client’s brief and approvals with their project files. Max adds 1,000 base clips and four active jobs for the busiest production weeks.",
           ],
         },
       ],
@@ -631,7 +631,7 @@ export const USE_CASES: UseCase[] = [
       ],
       plan: "Pro for a small roster; Max for higher volume and concurrency.",
       planCopy:
-        `Pro Studio costs ${PRO_OFFER} and accepts 60-minute sources. Max supports 90-minute sources and two active jobs.`,
+        `Pro Studio costs ${PRO_OFFER} and accepts 60-minute sources. Max supports 90-minute sources and four active jobs.`,
     },
     comparison: {
       title: "The agency clipper shortlist",
@@ -865,7 +865,7 @@ export const USE_CASES: UseCase[] = [
       ],
       plan: "Pro fits a catalog cadence; Max if creator footage is the main source.",
       planCopy:
-        "Pro covers 300 base clips and 60-minute sources. Max adds volume, 90-minute sources and a second active job for launch weeks.",
+        "Pro covers 300 base clips and 60-minute sources. Max adds volume, 90-minute sources and four active jobs for launch weeks.",
     },
     comparison: {
       title: "The e-commerce clipper shortlist",

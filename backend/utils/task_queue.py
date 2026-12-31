@@ -18,7 +18,7 @@ import os
 from typing import Awaitable, Callable, Dict, Optional, Tuple
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from ..database.models import (
     ClipModel,
     CreditTransactionModel,
     TaskModel,
+    UserModel,
     TaskStatus as DBTaskStatus,
 )
 from ..services.credits import CreditReservation, reserve_for_job, settle_job
@@ -393,9 +394,10 @@ async def admit_user_task(
 ) -> None:
     """Reconcile stale jobs, acquire per-user lock, and enforce active limit."""
     await reconcile_stale_tasks(session, user_id=user_id)
-    # Acquire transaction advisory lock AFTER reconcile commits so it holds
-    # through TaskRepository.create + reserve_for_job in one transaction.
-    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": user_id})
+    # Reconciliation can commit. Lock afterwards, using the same account row
+    # as durable admission, and refresh any user cached during authentication.
+    await session.execute(select(UserModel).where(UserModel.id == user_id)
+                          .execution_options(populate_existing=True).with_for_update())
     active_count = (await session.execute(
         select(func.count(TaskModel.task_id)).where(
             TaskModel.user_id == user_id,
@@ -422,7 +424,7 @@ async def persist_task_and_reserve(
     from ..database.repository import TaskRepository
 
     try:
-        await TaskRepository.create(
+        row = await TaskRepository.create(
             session,
             task["url"],
             task["task_id"],
@@ -441,7 +443,11 @@ async def persist_task_and_reserve(
             enable_editing=enable_editing,
             commit=False,
         )
+        from ..services.dispatch import assign_request_label
+        user = await session.get(UserModel, user_id)
+        label = row.request_label = assign_request_label(user, "Clip")
         await session.commit()
+        task["request_label"] = label
         return reservation
     except IntegrityError:
         await session.rollback()

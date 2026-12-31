@@ -64,9 +64,17 @@ def _queue_cutoff():
     return _now() - timedelta(seconds=max(300, int(os.getenv("PIPELINE_QUEUE_TTL_SECONDS", "7200"))))
 
 
+def assign_request_label(user: UserModel, prefix: str) -> str:
+    """Caller holds the account row lock until reservation and task commit together."""
+    counters = user.request_counters or {}
+    number = counters.get(prefix, 0 if prefix == "Clip" else 1)
+    user.request_counters = {**counters, prefix: number + 1}
+    return f"{prefix}#{number}"
+
+
 def _response(row):
     reservation = row.job_payload["reservation"]
-    return ProcessResponse(task_id=row.task_id, status=row.status, position=row.position,
+    return ProcessResponse(task_id=row.task_id, request_label=row.request_label, status=row.status, position=row.position,
                            credits_reserved=reservation["reserved"], credits_remaining=reservation["balance_after"])
 
 
@@ -152,6 +160,7 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
     row = TaskModel(task_id=task_id, user_id=user_id, url=source, status="queued", position=depth + 1,
                     current_step="Waiting for a worker", step_name="Queued", clips_requested=clip_count,
                     folder_task_id=(settings.get("creative_options") or {}).get("folder_task_id"),
+                    request_label=assign_request_label(user, "THEdit" if kind == "edit" else "Clip"),
                     worker_pool=pool, job_kind=kind, submission_key=submission_key, request_hash=fingerprint,
                     created_at=_now(), updated_at=_now(),
                     job_payload={"options": settings, "source_key": source_key,
@@ -390,7 +399,8 @@ async def expire_one():
     async with db.async_session() as session, session.begin():
         expired = or_(and_(TaskModel.status == "processing", TaskModel.lease_until <= _now(),
                            or_(TaskModel.attempts >= MAX_ATTEMPTS, TaskModel.created_at <= cutoff,
-                               TaskModel.clips_selected > 0)),
+                               TaskModel.clips_selected > 0,
+                               TaskModel.job_payload["delivered"].as_string().is_not(None))),
                       and_(TaskModel.status == "queued", TaskModel.created_at <= cutoff))
         row = await session.scalar(select(TaskModel).where(TaskModel.worker_pool.in_(POOLS), expired)
                                    .limit(1).with_for_update(skip_locked=True))

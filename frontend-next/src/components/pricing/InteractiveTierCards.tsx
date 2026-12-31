@@ -47,6 +47,7 @@ export const TIERS_CONFIG: TierConfig[] = [
       "Everything in Go",
       "60 minute source videos",
       "Priority processing",
+      "Two active jobs",
     ],
   },
   {
@@ -60,7 +61,7 @@ export const TIERS_CONFIG: TierConfig[] = [
       "Captions and vertical framing",
       "Everything in Pro Studio",
       "90 minute source videos",
-      "Two active jobs",
+      "Four active jobs",
     ],
   },
 ];

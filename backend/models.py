@@ -98,6 +98,7 @@ class ProcessRequest(BaseModel):
 
 class ProcessResponse(BaseModel):
     task_id: str
+    request_label: Optional[str] = None
     status: TaskStatus
     position: Optional[int] = None
     credits_reserved: Optional[int] = None
@@ -106,6 +107,7 @@ class ProcessResponse(BaseModel):
 
 class StatusResponse(BaseModel):
     task_id: str
+    request_label: Optional[str] = None
     queue_position: Optional[int] = None
     source_name: Optional[str] = None
     source_thumbnail_url: Optional[str] = None
