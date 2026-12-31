@@ -9,6 +9,7 @@ type Props = {
   phase?: string;
   progress?: number;
   inline?: boolean;
+  card?: boolean;
   elapsedSeconds?: number;
 };
 
@@ -23,6 +24,7 @@ export default function Wave({
   phase,
   progress,
   inline,
+  card,
   elapsedSeconds,
 }: Props) {
   const [mounted] = useState(() => Date.now());
@@ -111,7 +113,7 @@ export default function Wave({
   }, [started, estimate, progress]);
 
   return (
-    <div className={styles.wave} data-inline={inline}>
+    <div className={styles.wave} data-inline={inline} data-card={card}>
       <div className={styles.frame}>
         <canvas aria-hidden="true" width={540} height={960} ref={canvas} />
       </div>

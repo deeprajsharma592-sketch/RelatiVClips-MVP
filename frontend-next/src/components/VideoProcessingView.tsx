@@ -6,6 +6,7 @@ import Wave from "@/app/edit/studio/Wave";
 
 interface VideoProcessingViewProps {
   fitStage?: boolean;
+  children?: React.ReactNode;
   thumbnailUrl?: string | null;
   progress?: number;
   videoTitle?: string | null;
@@ -23,6 +24,7 @@ interface VideoProcessingViewProps {
 
 export default function VideoProcessingView({
   fitStage,
+  children,
   progress,
   elapsedSeconds,
   stepName,
@@ -36,15 +38,15 @@ export default function VideoProcessingView({
 
   return (
     <div className={fitStage ? "flex w-full min-h-0 flex-1 flex-col gap-2" : "w-full rounded-2xl bg-[#101113] p-3"}>
-      <div className={fitStage ? "relative min-h-24 flex-1" : undefined}>
+      {children ?? <div className={fitStage ? "relative min-h-24 flex-1" : undefined}>
       <Wave
         inline={!fitStage}
         progress={progress}
         elapsedSeconds={elapsedSeconds}
         phase={stepName ?? undefined}
       />
-      </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      </div>}
+      {(onCancel || canEditSettings) && <div className="flex flex-wrap justify-center gap-2">
         {canEditSettings && onEditSettings && (
           <button
             type="button"
@@ -71,7 +73,7 @@ export default function VideoProcessingView({
             <span>{isCancelling ? "Cancelling…" : "Cancel generation"}</span>
           </button>
         )}
-      </div>
+      </div>}
       {confirmingCancel && onCancel && (
         <div
           role="alertdialog"

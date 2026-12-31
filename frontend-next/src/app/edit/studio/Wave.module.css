@@ -57,3 +57,11 @@
   padding: 14px;
   gap: 12px;
 }
+
+.wave[data-card="true"] { padding: 0; background: #000; display: block; }
+.wave[data-card="true"] .frame { height: 100%; }
+.wave[data-card="true"] canvas { background: black; border-radius: 0; }
+.wave[data-card="true"] .caption {
+  position: absolute; inset: auto 0 0; padding: 24px 0 12px;
+  background: linear-gradient(transparent, #000d);
+}

@@ -31,6 +31,7 @@ import { useHomeMedia } from "@/components/dashboard/HomeMedia";
 import HomeMetrics, { Greeting, scrollHome } from "@/components/dashboard/HomeMetrics";
 import type { ClipPricing } from "@/components/dashboard/ClipControls";
 import { useWorkspaceDraft } from "@/components/dashboard/WorkspaceDraft";
+import ClipDeck from "./workspace/ClipDeck";
 import Workspace from "./workspace/Workspace";
 import PreGenConfigModal from "@/components/dashboard/PreGenConfigModal";
 import { BASE_CREDITS_PER_CLIP, POLISH_CREDITS_PER_CLIP } from "@/lib/creator-pricing";
@@ -232,6 +233,8 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   const [elapsedSec, setElapsedSec] = useState(0);
   const owner = user?.id;
   const activeJobKey = activeJobStorageKey(owner);
+  const [actions, setActions] = useState<{ label: string; at: number }[]>([]);
+  const [remaining, setRemaining] = useState<number | null>(null);
   const [completed, setCompleted] = useState<{ clips: Clip[]; message: string } | null>(null);
   const [showSamples, setShowSamples] = useState(false);
   const [jobNotice, setJobNotice] = useState<string | null>(null);
@@ -371,6 +374,9 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       } catch {}
       // eslint-disable-next-line react-hooks/set-state-in-effect -- a finished job's URL is the source of truth, so restoring it is an external-system sync
       setIsGenerating(false);
+      setActions([]);
+      setGenerationTotal(existing.clips.length);
+      setActiveProjectId(existing.id);
       setCompleted({ clips: existing.clips, message: "Your clips are ready" });
       setGenerationError(null);
       setJobNotice(null);
@@ -378,6 +384,8 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     }
 
     setCompleted(null);
+    setRemaining(null);
+    setActions([]);
     setActiveTab("home");
     const initialYtId = extractYouTubeVideoId(urlParam) ??
       (savedFresh && restoredTaskId && savedJob?.taskId === restoredTaskId
@@ -539,6 +547,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
             // reopened link's project may finally be written to storage with
             // the source details the status call reported.
             persistProject(status.source_name, status.source_thumbnail_url);
+            setProjects(getStoredProjects(owner));
             setJobPhase("live");
             setIsGenerating(true);
           }
@@ -562,12 +571,18 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
               }
             } catch {}
           }
+          setRemaining(status.time_estimate_seconds ?? null);
           const requestedTotal = status.clips_requested ?? status.clips_total;
           if (typeof requestedTotal === "number") setGenerationTotal(requestedTotal);
           // Elapsed time is the server's, so a reload mid-job resumes the real
           // clock instead of restarting at zero.
           const serverElapsed = elapsedSecondsFromStatus(status, Date.now());
           if (serverElapsed != null) setElapsedSec(serverElapsed);
+          const label = status.status === "complete" ? "Finished rendering" : status.step_name || status.current_step;
+          if (label && serverElapsed != null) {
+            setActions(previous => previous.at(-1)?.label === label ? previous :
+              [...previous.slice(-4), { label, at: serverElapsed }]);
+          }
 
           if (status.status === "complete" && status.clips && status.clips.length > 0) {
             stopPolling();
@@ -1066,44 +1081,37 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   if (workspace) {
     const processing = Boolean(taskIdParam || urlParam);
     return (
-      <Workspace stage={processing ? (
+      <Workspace activity={processing ? {
+        actions, title: activeProject?.title,
+        thumbnail: activeProject?.sourceThumbnailUrl || getYouTubeThumbnail(activeJobUrl),
+        total: generationTotal ?? completed?.clips.length ?? null,
+        ready: completed?.clips.length ?? activeProject?.clips?.length ?? 0,
+        progress: completed ? 100 : generationProgress, elapsed: elapsedSec, remaining,
+        step: completed?.message || generationError || jobNotice || (isGenerating ? currentStepName : "Checking your job…"),
+        finished: Boolean(completed), stopped: Boolean(generationError || (!isGenerating && jobNotice)),
+      } : null} stage={processing ? (
         <>
           {generationError && <p role="alert" className="px-4 text-sm text-rose-300">{generationError}</p>}
           {jobNotice && <p role="status" className="px-4 text-sm">{jobNotice}</p>}
-          {completed ? (
-            <div className="my-auto w-full max-w-lg shrink-0 space-y-3 p-2">
-              <h2 role="status" className="text-lg font-semibold">{completed.message}</h2>
-              {completed.clips.map((clip, index) => (
-                <div key={clip.clip_id || index} className="flex items-center gap-2 rounded-xl bg-white/5 p-2">
-                  <button type="button" onClick={() => setInspectedClip({ clip, index })}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left hover:underline">
-                    <ClipThumbnail clip={clip} className="h-20 w-12 shrink-0 rounded-md object-cover" />
-                    <span className="line-clamp-2 text-sm">{cleanClipTitle(clip, index)}</span>
-                  </button>
-                  <button type="button" aria-label={`Download clip ${index + 1}`}
-                    className="rounded-lg p-3 hover:bg-white/10" onClick={() => handleRequestDownload(clip)}>
-                    <Download size={18} />
-                  </button>
-                </div>
-              ))}
-              <button type="button" className="text-sm underline" onClick={() => router.push("/dashboard?tab=projects")}>
-                Open VOD Vault
-              </button>
-              {inspector}
-            </div>
-          ) : isGenerating ? (
+          {completed || isGenerating ? (
             <VideoProcessingView
-              key={resolvedActiveTaskId}
               fitStage
               progress={generationProgress}
               elapsedSeconds={elapsedSec}
               clipsReady={activeProject?.clips?.length ?? 0}
               stepName={currentStepName}
-              onCancel={resolvedActiveTaskId ? () => void handleCancelJob(resolvedActiveTaskId, activeProject?.id) : undefined}
+              onCancel={!completed && resolvedActiveTaskId ? () => void handleCancelJob(resolvedActiveTaskId, activeProject?.id) : undefined}
               isCancelling={isCancelling}
               canEditSettings={canEditActiveJob}
               onEditSettings={() => setSettingsTask(resolvedActiveTaskId)}
-            />
+            >
+              <ClipDeck key={taskIdParam || urlParam}
+                clips={completed?.clips ?? activeProject?.clips ?? []}
+                total={completed ? completed.clips.length : generationTotal ?? 1}
+                progress={generationProgress} elapsed={elapsedSec} download={handleRequestDownload}
+                inspect={(clip, index) => setInspectedClip({ clip, index })}/>
+              {inspector}
+            </VideoProcessingView>
           ) : !generationError && !jobNotice && (
             <p role="status">Checking your job…</p>
           )}

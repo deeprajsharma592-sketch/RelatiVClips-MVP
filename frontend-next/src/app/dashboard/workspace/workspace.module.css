@@ -395,11 +395,111 @@
 
 @media (max-width: 760px) {
   .layout[data-processing] {
-    grid-template-rows: minmax(350px, 48dvh) minmax(300px, 1fr);
+    grid-template-rows: minmax(240px, 54%) minmax(190px, 1fr);
     overflow-y: auto;
   }
   .processing {
     justify-content: flex-start;
     padding: 8px;
   }
+}
+
+.divider { display: none; }
+@media (min-width: 761px) {
+  .layout {
+    column-gap: 0;
+    grid-template-columns: clamp(260px, var(--preview), calc(100% - 328px)) 18px minmax(0, 1fr);
+  }
+  .divider {
+    display: grid;
+    place-items: center;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .divider::before {
+    content: "";
+    width: 3px;
+    height: 44px;
+    border-radius: 9px;
+    background: #505054;
+  }
+  .divider:is(:hover,:active,:focus-visible)::before { background: #88caff; }
+}
+.processing { background: #0c0c0e; min-width: 0; }
+.deck {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  flex: 1;
+  min-height: 130px;
+  isolation: isolate;
+}
+.phoneStack {
+  position: relative;
+  width: min(95cqw, 54cqh);
+  aspect-ratio: 9 / 16;
+}
+.phoneStack[data-multiple="true"] {
+  width: min(61cqw, 48cqh);
+  transform: translateX(-9%);
+}
+.phoneStack[data-count="3"] { transform: translateX(-18%); }
+.phoneStack[data-count="4"] { transform: translateX(-27%); width: min(57cqw, 45cqh); }
+.frontCard, .backCard {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: clamp(13px, 3.5cqh, 28px);
+  background: #000;
+  box-shadow: 0 0 0 1px #46464b, 0 12px 38px #0009;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+.backCard { filter: brightness(.72); }
+.backCard:hover, .backCard:focus-visible { filter: brightness(1); outline: 2px solid #9cd6ff; }
+.frontCard video, .cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cover { object-fit: cover; }
+.deckTools, .deckTools button, .retryVideo {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.deckTools { width: 100%; max-width: 490px; align-self: center; }
+.deckTools > span { white-space: nowrap; }
+.deckTools button, .retryVideo {
+  flex: none; min-width: 34px; height: 34px; background: #1c1c1f;
+  border: 1px solid #2c2c2f; border-radius: 12px;
+}
+.deckTools button:hover, .retryVideo:hover { background: #303034; }
+.deckTools .clipTitle { flex: 0 1 auto; padding: 0 10px; }
+.clipTitle span, .request small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clipTitle svg { flex: none; }
+.retryVideo { padding: 0 12px; }
+.activity { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.request, .report {
+  background: #1b1b1e; border: 1px solid #2b2b30;
+  border-radius: 16px; padding: 16px; font-size: 14px;
+}
+.request { display: flex; gap: 13px; align-items: center; }
+.request img { height: 62px; width: 48px; object-fit: cover; border-radius: 7px; }
+.request div { min-width: 0; }
+.request small { display: block; color: #b0b0b7; margin-bottom: 4px; }
+.activity strong { font-weight: 550; }
+.report { background: #131315; display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
+.reportHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px; }
+.reportHead span, .action time { color: #aaaab3; font-size: 12px; font-variant-numeric: tabular-nums; }
+.report progress { width: 100%; height: 4px; border-radius: 4px; overflow: hidden; accent-color: #80caff; }
+.report progress::-webkit-progress-bar { background: #29292c; }
+.report progress::-webkit-progress-value { background: #80caff; }
+.report p, .action { font-size: 13px; color: #d0d0d5; }
+.report a { color: #93d1ff; font-size: 13px; }
+.action { display: grid; grid-template-columns: 4ch auto minmax(0,1fr); align-items: baseline; gap: 10px; }
+.action span { font-size: 11px; color: #99d6ff; background: #193145; border-radius: 4px; padding: 1px 5px; }
+@media (max-width: 760px) {
+  .layout[data-processing] .compose textarea { height: 28px; }
+  .layout[data-processing] .bottom > p { display: none; }
+  .request, .report { padding: 12px; }
+  .deckTools { gap: 4px; font-size: 12px; }
 }
