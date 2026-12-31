@@ -503,3 +503,14 @@
   .request, .report { padding: 12px; }
   .deckTools { gap: 4px; font-size: 12px; }
 }
+.apply {
+  display: inline-flex;
+  margin-top: 10px;
+  border: 1px solid #374a58;
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 13px;
+  color: #9cd6ff;
+}
+.apply:disabled { color: #a6a6ac; border-color: #303035; }
+.apply:enabled:hover { background: #193145; }

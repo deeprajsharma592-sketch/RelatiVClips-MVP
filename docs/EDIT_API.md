@@ -690,3 +690,28 @@ illustrations. These scenes are illustrative and are not scientific simulations.
 Use the existing Remotion smoke suite and backend/tests/test_faceless_photos.py
 for the upload-to-render contract. Deploy the renderer and worker before
 the API and UI. Keep API and worker temp storage shared.
+
+## Workspace Riv chat
+
+POST `/api/edit/riv` accepts same-origin JSON for `talking-head` and `faceless`.
+Verify the Supabase user and existing tester allowlist on every request. A workflow
+name alone never grants access. Clipping, task links and empty workspaces show
+updates only. Keep the public clipping launch independent from chat. To expand
+access later, add a separate server entitlement and test it before exposing the
+composer. Do not broaden the shared editor tester list to release chat.
+
+The server sends up to 800 characters of the message, the last 1,600 characters
+of the brief and up to two recent exchanges to the existing Riv GO provider.
+Chat uses the server-only `RIV_JARVISLABS_API_KEY`. Setting
+`RIV_WORKSPACE_CHAT=off` and redeploying disables this endpoint. Provider
+inference can cost money. The per-user throttle allows ten calls per minute,
+two seconds apart, per warm instance. It is not a global spending limit.
+Add durable quotas before a public rollout.
+
+No file attachments, source URL fields, task records, pipeline prompts, tools or
+job actions are available to this route. Do not include secrets in chat or notes.
+The text filter is only a precaution. Even if a model ignores instructions, the
+server can return only fixed copy selected by validated workflow-specific keys.
+The user can add a suggestion to the brief or undo it. Chat history stays in
+component memory. This boundary applies to workspace chat only. The existing
+Studio director and generation routes have separate contracts.

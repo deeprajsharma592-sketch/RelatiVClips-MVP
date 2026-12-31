@@ -10,8 +10,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Captions,
-  CircleHelp,
   Clapperboard,
   Film,
   RectangleVertical,
@@ -32,12 +30,10 @@ import { clipLaunchUrl } from "@/lib/clip-launch";
 import {
   getYouTubeThumbnail,
   getYouTubeThumbnailFallback,
-  clipSourceUrl,
 } from "@/lib/youtube";
 import { stageRecording } from "@/lib/editor-flight";
 import { fetchCredits } from "@/lib/api";
 import {
-  BASE_CREDITS_PER_CLIP,
   POLISH_CREDITS_PER_CLIP,
 } from "@/lib/creator-pricing";
 import { useAuth } from "@/lib/AuthContext";
@@ -134,12 +130,12 @@ type Activity = {
 };
 
 function timing(job: Activity) {
-  if (job.finished) return "Rendering is complete. Press play on the phone to watch your clip.";
+  if (job.finished) return "Rendering is complete.";
   if (job.stopped) return job.step;
   const estimate = job.remaining && job.remaining > 0
     ? `About ${Math.ceil(job.remaining / 60)} min left, based on the latest estimate.`
     : "I don’t have a reliable finish time yet.";
-  return `${formatElapsed(job.elapsed)} elapsed. ${estimate} ${job.step}`;
+  return `${formatElapsed(job.elapsed)} elapsed. ${estimate}`;
 }
 
 function ActivityPanel({ job }: { job: Activity }) {
@@ -155,6 +151,7 @@ function ActivityPanel({ job }: { job: Activity }) {
         {job.total && <span>{job.ready} / {job.total} ready</span>}
       </div>
       {!job.stopped && <progress max={100} value={job.progress} aria-label="Job progress"/>}
+      {!job.finished && !job.stopped && <p>{timing(job)}</p>}
       {job.actions.map(({label, at}, i) => <div className={s.action} key={i}>
         <time>{formatElapsed(at)}</time>
         <span>{/render|export/i.test(label) ? "Render" : /audio|transcri/i.test(label) ? "Audio" : /select|moment|clip/i.test(label) ? "Cut" : "Video"}</span>
@@ -204,8 +201,11 @@ function Workspace({
   const resize = (value: number) => setSplit(Math.max(38, Math.min(72, Math.round(value))));
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<
-    { question: string; answer: string }[]
+    { question: string; answer: string; canApply: boolean }[]
   >([]);
+  const [pending, setPending] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   const [settings, setSettings] = useState(false);
   const [retry, setRetry] = useState(0);
   const [offline, setOffline] = useState(false);
@@ -250,93 +250,54 @@ function Workspace({
   }, [clip, needsRates, retry, update]);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages]);
+  }, [messages, pending]);
+  const edit = draft && draft.mode !== "clip" && !stage ? draft : null;
   const intro = !draft
-    ? "Paste a YouTube link here to make clips, or head back to the dashboard to choose another project."
+    ? "Choose a video or editing project on the dashboard to get started."
     : clip
-      ? "Your video is linked. Choose how many clips you want, then review the time range and captions in Clip settings."
+      ? "Choose how many clips you want, then review the time range and captions in Clip settings."
       : mode === "faceless"
-        ? "Let’s turn your idea into a short documentary. Tell me what it’s about, or add details to your story below."
-        : "What should stand out in your video? Tell me how you want it to feel. I’ll keep your notes together for the editor.";
-  function send(value: string) {
+        ? "What should viewers be curious about? I can suggest a story structure, visuals or a narration style."
+        : "How should this edit feel? I can suggest cuts, pacing and caption styles for your recording.";
+
+  function addNote(text: string) {
+    if (!edit || !text.trim()) return;
+    notes.current.push(edit.brief);
+    update({ ...edit, brief: [edit.brief, text.trim()].filter(Boolean).join("\n\n") });
+  }
+
+  async function send(value: string) {
     const question = value.trim();
-    if (!question) return;
+    if (!edit || !question || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(question);
     setInput("");
-    const q = question.toLowerCase();
-    let answer = "";
-    const url = clipSourceUrl(question);
-    if (stage) {
-      answer = activity && /time|long|left|eta|ready|finish|when|progress|how much/.test(q)
-        ? timing(activity)
-        : activity?.finished
-        ? "Play your video in the phone. Use the arrows to switch clips, or select the title for more options."
-        : /cancel|stop/.test(q)
-        ? "Use Cancel generation below the preview and review the confirmation. Sending a message here won’t stop a job."
-        : /caption|setting|change/.test(q)
-          ? "Open Clip settings below the preview to see which changes are still available. Chat messages don’t change your video."
-          : "Open your VOD Vault to find finished clips. To start another video, go back to the dashboard.";
-    } else if ((!draft || clip) && url) {
-      if (!clip)
-        return update({
-          mode: "clip",
-          url,
-          count: 1,
-          pricing: {
-            balance: null,
-            rate: BASE_CREDITS_PER_CLIP,
-            polish: POLISH_CREDITS_PER_CLIP,
-          },
-        });
-      update({ ...clip, url });
-      answer = "I’ve replaced the video. Your clip count is unchanged.";
-    } else if (!draft)
-      answer = "Send one YouTube link on its own, without any extra words.";
-    else if (
-      /^(how (many credits\b|much\b)|credits?\??$|cost\??$|price\??$)/.test(q)
-    )
-      answer = clip
-        ? "Your selection costs " +
-          clip.count * clip.pricing.rate +
-          " credits before optional extras. Check the total in Clip settings before you confirm."
-        : "Check the estimate in the editor before starting. Opening the editor doesn’t spend credits.";
-    else if (/what happens next|how do i start|help me start/.test(q))
-      answer = clip
-        ? "Open Clip settings, pick a section of the video and choose your captions. Nothing starts until you confirm."
-        : mode === "faceless"
-          ? "Start with one sentence about a person or event. In the editor you can choose the look and narration."
-          : "Open the editor to review your recording and editing notes before starting.";
-    else if (draft.mode === "clip") {
-      if (/caption|subtitle/.test(q))
-        answer =
-          "Open Clip settings and pick a caption style. Short lines with strong contrast are easiest to read on a phone.";
-      else if (/range|section|moment|time|minute/.test(q))
-        answer =
-          "In Clip settings, move the start and end points to the section you want to use.";
-      else
-        answer =
-          "I can explain captions, timing or credits. To change the clip count, use the + and − buttons. Chat notes won’t change your clips.";
-    } else if (q === "give me an example")
-      answer =
-        mode === "faceless"
-          ? "Try “How a single missing painting made the Mona Lisa famous.” Start with the mystery, then reveal what happened."
-          : "Try “Keep the pauses before the punchlines, cut the long silences and use simple captions.”";
-    else if (q === "undo last note") {
-      const previous = notes.current.pop();
-      if (previous !== undefined) update({ ...draft, brief: previous });
-      answer =
-        previous === undefined
-          ? "There are no new notes to undo."
-          : "I removed the last note.";
-    } else {
-      notes.current.push(draft.brief);
-      update({
-        ...draft,
-        brief: [draft.brief, question].filter(Boolean).join("\n\n"),
+    try {
+      const response = await fetch("/api/edit/riv", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          mode: edit.mode, message: question, brief: edit.brief.slice(-1600),
+          recent: messages.filter(m => m.canApply).slice(-2)
+            .map(m => (m.question + "\n" + m.answer).slice(0, 1200)),
+        }),
       });
-      answer =
-        "Added to your notes. You can keep going or open the editor to review.";
+      const { answer, canApply } = await response.json();
+      if (typeof answer !== "string") throw new Error();
+      if (!controller.signal.aborted) {
+        setMessages(prev => [...prev, { question, answer, canApply: response.ok && canApply === true }]);
+        if (!response.ok) setInput(current => current || question);
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        setMessages(prev => [...prev, { question, answer: "I couldn’t connect. Try again or add your own note.", canApply: false }]);
+        setInput(current => current || question);
+      }
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setPending("");
     }
-    setMessages((previous) => [...previous, { question, answer }]);
   }
   function proceed() {
     if (!draft) return;
@@ -396,11 +357,11 @@ function Workspace({
               const values: Record<string, number> = { ArrowLeft: split - 2, ArrowRight: split + 2, Home: 38, End: 72 };
               if (e.key in values) { e.preventDefault(); resize(values[e.key]); }
             }}/>
-          <section className={s.chat} aria-label="Chat with Riv">
+          <section className={s.chat} aria-label={edit ? "Chat with Riv" : "Riv updates"}>
             <div className={s.identity}>
               <Riv size={38} />
               <h1>Riv</h1>
-              <span>Video assistant</span>
+              <span>{edit ? "Video assistant" : "Updates only"}</span>
             </div>
             <div className={s.thread} ref={log} role="log" aria-live="polite">
               {draft && (
@@ -441,83 +402,50 @@ function Workspace({
                   )}
                 </div>
               )}
-              {messages.map(({ question, answer }, i) => (
+              {messages.map(({ question, answer, canApply }, i) => (
                 <div className={s.turn} key={i}>
                   <div className={s.mine}>{question}</div>
                   <div className={s.reply}>
                     <Riv />
-                    <p>{answer}</p>
+                    <div><p>{answer}</p>
+                      {canApply && edit && <button className={s.apply} disabled={edit.brief.includes(answer)}
+                        onClick={() => addNote(answer)}>
+                        {edit.brief.includes(answer) ? "Added to brief" : "Add to brief"}
+                      </button>}
+                    </div>
                   </div>
                 </div>
               ))}
+              {pending && <div className={s.turn}><div className={s.mine}>{pending}</div>
+                <div className={s.reply}><Riv /><p>Choosing suggestions…</p></div></div>}
             </div>
-            <div className={s.bottom}>
-              {draft && (
-                <div className={s.options}>
-                  <button onClick={() => send("What happens next?")}>
-                    <CircleHelp size={14} />
-                    What happens next?
-                  </button>
-                  {clip ? (
-                    <button onClick={() => send("How do I add captions?")}>
-                      <Captions size={15} />
-                      Caption tips
-                    </button>
-                  ) : (
-                    <button onClick={() => send("Give me an example")}>
-                      Give me an example
-                    </button>
-                  )}
-                  {!clip &&
-                    draft.mode !== "clip" &&
-                    draft.brief !== initialBrief && (
-                      <button onClick={() => send("Undo last note")}>
-                        Undo last note
-                      </button>
-                    )}
-                </div>
-              )}
-              <form
-                className={s.compose}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  send(input);
-                }}
-              >
-                <textarea
-                  aria-label="Message Riv"
-                  rows={2}
-                  maxLength={2000}
-                  value={input}
-                  placeholder={
-                    stage ? "Ask Riv about your clips…" : !draft
-                      ? "Paste a YouTube link…"
-                      : clip
-                        ? "Ask Riv about your clips…"
-                        : "Add a note for your video…"
-                  }
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "Enter" &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing
-                    ) {
+            {edit && <div className={s.bottom}>
+              <div className={s.options}>
+                <button disabled={!!pending} onClick={() => send("How should I open this video?")}>
+                  Suggest an opening
+                </button>
+                {input.trim() && <button onClick={() => { addNote(input); setInput(""); }}>Save as note</button>}
+                {edit.brief !== initialBrief && <button onClick={() => {
+                  const previous = notes.current.pop();
+                  if (previous !== undefined) update({ ...edit, brief: previous });
+                }}>Undo last note</button>}
+              </div>
+              <form className={s.compose} onSubmit={e => { e.preventDefault(); void send(input); }}>
+                <textarea aria-label="Message Riv" rows={2} maxLength={800} value={input}
+                  placeholder="Ask Riv about your edit…"
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault();
-                      send(input);
+                      void send(input);
                     }
-                  }}
-                />
-                <button aria-label="Send message" disabled={!input.trim()}>
+                  }}/>
+                <button aria-label="Send message" disabled={!!pending || !input.trim()}>
                   <ArrowUp size={19} />
                 </button>
               </form>
-              <small>
-                {stage ? "Chat is for guidance only." : clip
-                  ? "Chat is for guidance only. Clip settings control your video."
-                  : "Drafts stay in this tab until you refresh."}
-              </small>
-            </div>
+              <small>Riv uses your brief and recent messages. Only notes you add go to the editor.</small>
+            </div>}
           </section>
         </div>
       </div>
