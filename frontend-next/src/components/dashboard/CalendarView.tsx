@@ -154,7 +154,7 @@ export default function CalendarView({
   const [youtubeTarget, setYoutubeTarget] = useState<YouTubePublishClip | null>(null);
   const youtubeAccount = accounts.find(a => a.platform === "youtube" && a.can_publish);
   const openYouTubePublish = (clip?: CalendarClipOption | null, scheduleRelease = false) => {
-    if (scheduleRelease && (!validSlot || release.getTime() <= Date.now() + 600000)) {
+    if (scheduleRelease && (!validSlot || release.getTime() <= new Date().getTime() + 600000)) {
       setModalError("Choose a valid local time more than 10 minutes ahead for YouTube.");
       return;
     }
