@@ -19,7 +19,7 @@ This document defines two strictly separated evaluation tracks:
 |---|---|---|---|---|---|
 | 1 | Distribution multi-take (`1.src`–`11.src`) | Educational / personal brand (11 raw takes) | English | 92.3s raw → 18.0s | ✅ Verified (Phase 2.5 & 3) |
 | 2 | Single-file rough take (`4+8+9+10`) | Educational (in-camera abandoned starts & stumbles) | English | 30.2s raw → 14.8s | ✅ Verified (Phase 2.5) |
-| 3 | Chirag Maru (`12.src`) | Handheld casual intro, clean single take, rotated 3:4 | English | 17.4s | ✅ Verified (Phase 2.5 & 3) |
+| 3 | Chirag Maru (`12.src`) | Handheld casual intro, clean single take, rotated 3:4 | English | 17.4s | ✅ Verified (Phase 2.5, 3, & Phase 5 uncached LOQ VLM cold `82.5s` / warm `0.000s` / unavailable `0.118s`, `1.66 ms` sync, + cross-clip memory transfer from `13.src`) |
 | 4 | Paper Boat Coffee (`13.src`) | Handheld product demo, mirrored 3:4, entry blur + tail lean-in | English | 10.4s → 9.3s | ✅ Verified (Phase 2.5 & 3) |
 | 5–20 | **11–16 Additional Unseen Authorized Recordings Needed** | See gap matrix below | Hindi, Hinglish, English | 30s–5m | ⚠️ **Gap — Needs Authorized Footage** |
 

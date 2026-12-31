@@ -14,6 +14,22 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "RelatiVInterExtraBold";
+  src: url("/fonts/unified/Inter-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "RelatiVAnton";
+  src: url("/fonts/unified/Anton-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 .shell {
   --bay-bg: #0e0f12;
   --bay-panel: #15171c;
@@ -576,8 +592,8 @@
 .previewHeroSerif {
   font-family: "RelatiVPlayfairItalic", Georgia, "Times New Roman", serif;
   font-style: italic;
-  font-size: 32px;
-  line-height: 1.12;
+  font-size: 44px;
+  line-height: 1.08;
   font-weight: 400;
 }
 
@@ -722,10 +738,129 @@
 }
 
 .diagramValue {
-  font-size: 40px;
+  font-family: "RelatiVInterExtraBold", "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-size: 62px;
   line-height: 1;
   font-weight: 800;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+.diagramCounterLabel {
+  font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 8px;
+}
+
+.conceptHeaderKicker {
+  position: absolute;
+  top: 20.5%;
+  left: 10%;
+  right: 10%;
+  transform: translateY(-50%);
+  text-align: center;
+}
+
+.conceptHeaderHero {
+  position: absolute;
+  top: 29%;
+  left: 9%;
+  right: 9%;
+  transform: translateY(-50%);
+  text-align: center;
+}
+
+.conceptCenterAnchor {
+  position: absolute;
+  top: 52%;
+  left: 7%;
+  right: 7%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stepCardsList {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stepCardItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.stepCardBadge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "RelatiVInterBold", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.stepCardLabel {
+  font-family: "RelatiVInterBold", sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.comparisonGrid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.comparisonCard {
+  padding: 14px 10px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 118px;
+}
+
+.comparisonLabel {
+  font-family: "RelatiVInterBold", sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.comparisonTitle {
+  font-family: "RelatiVPlayfairItalic", Georgia, serif;
+  font-style: italic;
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.comparisonDetail {
+  font-family: "RelatiVInterBold", sans-serif;
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.previewTransitionLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 .diagramLabel {

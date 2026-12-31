@@ -395,3 +395,35 @@ def test_cost_ledger_and_deterministic_qa_gate():
     codes = {e.code for e in qa.errors}
     assert "caption_y_unsafe" in codes
     assert "av_sync_drift" in codes
+
+
+def test_camera_tracks_non_dict_coercion_with_remembered_prefs():
+    mem = CreatorMemory(creator_id="coerce_test")
+    set_preference(mem, scope="creator_defaults", key="art_direction_preset", value="premium_dark")
+    set_preference(mem, scope="creator_defaults", key="default_flip_x", value=False)
+    set_preference(mem, scope="creator_defaults", key="caption_y", value=0.72)
+
+    # Simulate an LLM emitting a string inside camera_tracks AND malformed captions lacking start/end
+    malformed_payload = json.dumps({
+        "title": "Coerce Test",
+        "duration": 6.0,
+        "art_direction": {"preset": "editorial_cobalt"},
+        "captions": [{"text": "missing timestamps"}],
+        "camera_tracks": ["main_camera"],
+        "scenes": [
+            {"id": "scene_1", "primitive": "speaker_camera", "start": 0.0, "end": 6.0, "params": {}},
+        ],
+    })
+    res = plan_unified_edit(
+        session_id="sess_coerce_1",
+        title="Coerce Test",
+        transcript={"text": "Hello world test", "words": [{"word": "Hello", "start": 0.0, "end": 1.0}]},
+        source_map={"cut_duration": 6.0, "spans": [{"span_id": "span_1", "source_id": "s1", "source_start": 0.0, "source_end": 6.0, "cut_start": 0.0, "cut_end": 6.0}]},
+        memory=mem,
+        request_fn=lambda _prompt: malformed_payload,
+    )
+    assert res.ok is True
+    assert len(res.timeline.camera_tracks) == 1
+    assert res.timeline.camera_tracks[0].flip_x is False
+    assert res.timeline.camera_tracks[0].caption_y == pytest.approx(0.72, abs=0.01)
+    assert res.timeline.art_direction.palette.dark.upper() == "#0C101C"

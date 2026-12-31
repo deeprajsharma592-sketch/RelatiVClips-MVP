@@ -52,6 +52,17 @@ import {
   type UnifiedStyleInfluence,
   type UploadedMediaItem,
 } from "@/lib/unified-edit-api";
+import {
+  computeArcFlowState,
+  computeComparisonState,
+  computeCounterDisplay,
+  computeSceneTransitionState,
+  computeStepCardsState,
+  DEFAULT_UNIFIED_PALETTE,
+  resolveConceptHeader,
+  resolvePaletteColor,
+  resolveSurfaceColors,
+} from "@/lib/unified-preview-math";
 import styles from "./unified-talking-head.module.css";
 
 function formatTime(sec: number): string {
@@ -113,35 +124,7 @@ export function mapCutTimeToSourceTime(
   return Math.min(span.source_end, span.source_start + offset);
 }
 
-function surfaceColorsFor(
-  surfaceKey: string | undefined,
-  palette?: {
-    primary: string;
-    paper: string;
-    ink: string;
-    accent: string;
-    dark: string;
-    light_text: string;
-    muted_text: string;
-  },
-) {
-  const p = palette ?? {
-    primary: "#1B43D6",
-    paper: "#F4F1EA",
-    ink: "#141519",
-    accent: "#2546D8",
-    dark: "#0D0E12",
-    light_text: "#F4F1EA",
-    muted_text: "#8A857C",
-  };
-  if (surfaceKey === "paper") {
-    return { bg: p.paper, text: p.ink, accent: p.accent, muted: p.muted_text };
-  }
-  if (surfaceKey === "primary" || surfaceKey === "cobalt") {
-    return { bg: p.primary, text: p.light_text, accent: p.paper, muted: p.light_text };
-  }
-  return { bg: p.dark, text: p.light_text, accent: p.accent, muted: p.muted_text };
-}
+const surfaceColorsFor = resolveSurfaceColors;
 
 interface UnifiedTalkingHeadWorkspaceProps {
   owner: string;
@@ -256,13 +239,31 @@ export default function UnifiedTalkingHeadWorkspace({
     return scenes.reduce((acc, sc) => Math.max(acc, sc.end), 0);
   }, [session, scenes]);
 
-  const activeScene: UnifiedScene | null = useMemo(() => {
-    if (!scenes.length) return null;
-    const byTime = scenes.find(
+  const activeSceneIndex: number = useMemo(() => {
+    if (!scenes.length) return -1;
+    const idx = scenes.findIndex(
       (sc) => currentTime >= sc.start && currentTime < sc.end,
     );
-    return byTime ?? scenes[scenes.length - 1];
+    return idx >= 0 ? idx : scenes.length - 1;
   }, [scenes, currentTime]);
+
+  const activeScene: UnifiedScene | null =
+    activeSceneIndex >= 0 ? scenes[activeSceneIndex] : null;
+
+  const prevScene: UnifiedScene | null =
+    activeSceneIndex > 0 ? scenes[activeSceneIndex - 1] : null;
+
+  const transitionState = useMemo(
+    () =>
+      computeSceneTransitionState(
+        currentTime,
+        activeScene,
+        prevScene,
+        session?.timeline?.art_direction?.pacing?.transition_sec ?? 0.16,
+        session?.timeline?.art_direction?.palette,
+      ),
+    [currentTime, activeScene, prevScene, session],
+  );
 
   const selectedScene: UnifiedScene | null = useMemo(() => {
     if (!scenes.length) return null;
@@ -840,16 +841,16 @@ export default function UnifiedTalkingHeadWorkspace({
     }
   }
 
-  function renderPreviewOverlay(scene: UnifiedScene) {
+  function renderPreviewOverlay(scene: UnifiedScene, evalTime: number = currentTime) {
     const params = scene.params ?? {};
     const palette = session?.timeline?.art_direction?.palette;
+    const pal = { ...DEFAULT_UNIFIED_PALETTE, ...(palette ?? {}) };
     const scSurface = String(
       params.surface ?? scene.surface ?? session?.timeline.surface_default ?? "paper",
     );
     const colors = surfaceColorsFor(scSurface, palette);
-    const rel = Math.max(0, currentTime - scene.start);
+    const rel = Math.max(0, evalTime - scene.start);
     const dur = Math.max(0.1, scene.end - scene.start);
-    const progress = Math.max(0, Math.min(1, rel / dur));
 
     if (scene.primitive === "kinetic_typo") {
       const rawLines = Array.isArray(params.lines) ? params.lines : [];
@@ -926,107 +927,265 @@ export default function UnifiedTalkingHeadWorkspace({
 
     if (scene.primitive === "concept_diagram") {
       const dkind = String(params.diagram_kind ?? "arc_flow");
-      const kicker = String(params.kicker ?? "");
-      const hero = String(params.hero ?? "");
+      const { kicker, hero } = resolveConceptHeader(rel, params);
       const label = String(params.label ?? "");
-      const suffix = String(params.suffix ?? "");
-      const startVal = Number(params.start_value ?? 0);
-      const endVal = Number(params.end_value ?? 100);
-      const curVal = Math.round(startVal + (endVal - startVal) * Math.min(1, progress * 1.25));
-      const nodes = Array.isArray(params.nodes)
-        ? params.nodes.map((n) => String(n))
-        : ["Idea", "System", "Result"];
+      const accentColor = resolvePaletteColor(
+        params.accent_color,
+        colors.accent,
+        pal,
+      );
 
+      if (dkind === "counter") {
+        const counter = computeCounterDisplay(rel, dur, params);
+        return (
+          <div
+            className={styles.previewCardSurface}
+            style={{ background: colors.bg, color: colors.text }}
+          >
+            {kicker ? (
+              <span
+                className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
+                style={{ color: colors.text }}
+              >
+                {kicker}
+              </span>
+            ) : null}
+            {hero ? (
+              <div
+                className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
+                style={{ color: colors.text }}
+              >
+                {hero}
+              </div>
+            ) : null}
+            <div className={styles.conceptCenterAnchor}>
+              <div
+                className={styles.diagramValue}
+                style={{ color: accentColor }}
+                data-testid="preview-counter-value"
+              >
+                {counter.text}
+              </div>
+              {label ? (
+                <span
+                  className={styles.diagramCounterLabel}
+                  style={{ color: colors.text }}
+                >
+                  {label}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        );
+      }
+
+      if (dkind === "step_cards") {
+        const cards = computeStepCardsState(rel, dur, params).filter(
+          (c) => c.visible,
+        );
+        return (
+          <div
+            className={styles.previewCardSurface}
+            style={{ background: colors.bg, color: colors.text }}
+          >
+            {kicker ? (
+              <span
+                className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
+                style={{ color: colors.text }}
+              >
+                {kicker}
+              </span>
+            ) : null}
+            {hero ? (
+              <div
+                className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
+                style={{ color: colors.text }}
+              >
+                {hero}
+              </div>
+            ) : null}
+            <div className={styles.conceptCenterAnchor}>
+              <div className={styles.stepCardsList} data-testid="preview-step-cards">
+                {cards.map((card) => (
+                  <div
+                    key={card.badge}
+                    className={styles.stepCardItem}
+                    style={{
+                      background: card.isLatest ? pal.paper : pal.dark,
+                      color: card.isLatest ? pal.ink : pal.light_text,
+                      border: `2px solid ${card.isLatest ? accentColor : pal.muted_text}`,
+                      transform: `translateY(${card.slidePx}px)`,
+                    }}
+                  >
+                    <span
+                      className={styles.stepCardBadge}
+                      style={{ background: accentColor, color: pal.ink }}
+                    >
+                      {card.badge}
+                    </span>
+                    <span className={styles.stepCardLabel}>{card.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      if (dkind === "comparison") {
+        const [leftCard, rightCard] = computeComparisonState(rel, dur, params);
+        const visibleCards = [leftCard, rightCard].filter((c) => c.visible);
+        return (
+          <div
+            className={styles.previewCardSurface}
+            style={{ background: colors.bg, color: colors.text }}
+          >
+            {kicker ? (
+              <span
+                className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
+                style={{ color: colors.text }}
+              >
+                {kicker}
+              </span>
+            ) : null}
+            {hero ? (
+              <div
+                className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
+                style={{ color: colors.text }}
+              >
+                {hero}
+              </div>
+            ) : null}
+            <div className={styles.conceptCenterAnchor}>
+              <div className={styles.comparisonGrid} data-testid="preview-comparison">
+                {visibleCards.map((card) => (
+                  <div
+                    key={card.side}
+                    className={styles.comparisonCard}
+                    style={{
+                      background: card.highlight ? pal.paper : pal.primary,
+                      color: card.highlight ? pal.ink : pal.light_text,
+                      border: `${card.highlight ? 2 : 1.5}px solid ${card.highlight ? accentColor : "#4A556E"}`,
+                      transform: `translateY(${card.slidePx}px)`,
+                    }}
+                  >
+                    <span
+                      className={styles.comparisonLabel}
+                      style={{ color: card.highlight ? pal.primary : "#D5DCEB" }}
+                    >
+                      {card.label}
+                    </span>
+                    <span className={styles.comparisonTitle}>{card.title}</span>
+                    {card.detail ? (
+                      <span className={styles.comparisonDetail}>{card.detail}</span>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // Default: arc_flow matching `_draw_arc_flow`
+      const arc = computeArcFlowState(rel, dur, params);
       return (
         <div
           className={styles.previewCardSurface}
           style={{ background: colors.bg, color: colors.text }}
         >
           {kicker ? (
-            <span className={styles.previewKicker} style={{ color: colors.accent }}>
+            <span
+              className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
+              style={{ color: colors.text }}
+            >
               {kicker}
             </span>
           ) : null}
-          {hero ? <div className={styles.previewHeroSerif}>{hero}</div> : null}
-
-          {dkind === "counter" ? (
-            <>
-              <div
-                className={styles.diagramValue}
-                style={{ color: colors.accent, marginTop: 10 }}
-              >
-                {curVal}
-                {suffix}
-              </div>
-              {label ? (
-                <span style={{ fontSize: 13, fontWeight: 600, opacity: 0.85 }}>
-                  {label}
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <div style={{ width: "92%", marginTop: 12 }}>
-              <svg viewBox="0 0 280 86" width="100%" aria-hidden="true">
-                <path
-                  d="M 24 62 Q 140 16 256 62"
-                  fill="none"
-                  stroke={colors.muted}
-                  strokeWidth="2"
-                  opacity="0.45"
-                />
-                <path
-                  d="M 24 62 Q 140 16 256 62"
-                  fill="none"
-                  stroke={colors.accent}
-                  strokeWidth="3"
-                  strokeDasharray="260"
-                  strokeDashoffset={Math.round(260 * (1 - progress))}
-                />
-                {nodes.slice(0, 3).map((node, idx) => {
-                  const cx = idx === 0 ? 24 : idx === 1 ? 140 : 256;
-                  const cy = idx === 1 ? 39 : 62;
-                  const lit = progress >= idx * 0.35;
-                  return (
-                    <g key={node}>
-                      <circle
-                        cx={cx}
-                        cy={cy}
-                        r={lit ? 5 : 3.5}
-                        fill={lit ? colors.accent : colors.muted}
-                      />
-                      <text
-                        x={cx}
-                        y={cy - 12}
-                        textAnchor="middle"
-                        fontSize="10"
-                        fontWeight="700"
-                        fill={colors.text}
-                        opacity={lit ? 1 : 0.45}
-                      >
-                        {node}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
+          {hero ? (
+            <div
+              className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
+              style={{ color: colors.text }}
+            >
+              {hero}
             </div>
-          )}
+          ) : null}
+          <div className={styles.conceptCenterAnchor} style={{ width: "92%", left: "4%", right: "4%" }}>
+            <svg viewBox="0 0 280 96" width="100%" aria-hidden="true">
+              <polyline
+                points={arc.svgPath}
+                fill="none"
+                stroke={colors.muted}
+                strokeWidth="2"
+                opacity="0.45"
+              />
+              {arc.activePolyline ? (
+                <polyline
+                  points={arc.activePolyline}
+                  fill="none"
+                  stroke={accentColor}
+                  strokeWidth="3.5"
+                />
+              ) : null}
+              {arc.nodes.map((node) => (
+                <g key={`${node.index}-${node.label}`}>
+                  <circle
+                    cx={node.x}
+                    cy={node.y}
+                    r={node.reached ? 5.5 : 4}
+                    fill={node.reached ? colors.text : colors.muted}
+                    stroke={pal.ink}
+                    strokeWidth="1.2"
+                  />
+                  <text
+                    x={Math.max(40, Math.min(240, node.x))}
+                    y={node.y - 16}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="700"
+                    fill={node.reached ? colors.text : colors.muted}
+                  >
+                    {node.label}
+                  </text>
+                </g>
+              ))}
+              <circle
+                cx={arc.cursorX}
+                cy={arc.cursorY}
+                r={7}
+                fill={accentColor}
+                stroke={pal.ink}
+                strokeWidth="1.5"
+              />
+            </svg>
+          </div>
         </div>
       );
     }
 
     if (scene.primitive === "split_overlay") {
-      const cardTitle = String(
+      const cardKicker = String(
         params.kicker ?? params.card_title ?? params.label ?? "Highlight",
       );
-      const cardMetric = String(
+      const cardHero = String(
         params.hero ?? params.card_metric ?? params.end_value ?? "",
       );
       return (
-        <div className={styles.splitCardOverSpeaker}>
-          <span className={styles.splitCardTitle}>{cardTitle}</span>
-          {cardMetric ? (
-            <span className={styles.splitCardMetric}>{cardMetric}</span>
+        <div
+          className={styles.splitCardOverSpeaker}
+          style={{
+            background: colors.bg,
+            borderColor: colors.accent,
+            color: colors.text,
+          }}
+        >
+          <span className={styles.splitCardTitle} style={{ color: colors.accent }}>
+            {cardKicker}
+          </span>
+          {cardHero ? (
+            <span className={styles.splitCardMetric} style={{ color: colors.text }}>
+              {cardHero}
+            </span>
           ) : null}
         </div>
       );
@@ -1080,22 +1239,33 @@ export default function UnifiedTalkingHeadWorkspace({
 
   function renderEditorialCaption() {
     if (!activeScene) return null;
-    if (
-      activeScene.primitive !== "speaker_camera" &&
-      activeScene.primitive !== "split_overlay"
-    ) {
-      return null;
-    }
-    const lead = activeCaption?.lead?.trim() ?? "";
-    const hero = activeCaption?.hero?.trim() ?? "";
-    const fallbackText = !lead && !hero ? activeScene.caption_text?.trim() ?? "" : "";
+    const captionOpacity = activeIsSpeaker
+      ? transitionState.kind === "crossfade" && !outgoingIsSpeaker
+        ? transitionState.incomingOpacity
+        : 1
+      : transitionState.kind === "crossfade" && outgoingIsSpeaker
+        ? 1 - transitionState.incomingOpacity
+        : 0;
+    if (captionOpacity <= 0.001) return null;
+    const captionEvalTime =
+      !activeIsSpeaker && prevScene
+        ? Math.max(prevScene.start, prevScene.end - 1 / 30)
+        : currentTime;
+    const captionBeat =
+      captions.find(
+        (c) => captionEvalTime >= c.start && captionEvalTime <= c.end,
+      ) ?? activeCaption;
+    const lead = captionBeat?.lead?.trim() ?? "";
+    const hero = captionBeat?.hero?.trim() ?? "";
+    const fallbackText =
+      !lead && !hero && activeIsSpeaker ? activeScene.caption_text?.trim() ?? "" : "";
     if (!lead && !hero && !fallbackText) return null;
 
     const topPct = Math.round(((activeCamera?.caption_y ?? 0.72) as number) * 100);
     return (
       <div
         className={styles.previewEditorialCaption}
-        style={{ top: `${topPct}%` }}
+        style={{ top: `${topPct}%`, opacity: captionOpacity }}
         data-testid="active-caption"
       >
         {lead ? <span className={styles.previewCaptionLead}>{lead}</span> : null}
@@ -1107,26 +1277,30 @@ export default function UnifiedTalkingHeadWorkspace({
     );
   }
 
-  function renderTransitionWash() {
-    if (!activeScene) return null;
-    const trans = String(activeScene.params?.transition_in ?? "cut");
-    if (trans === "cut") return null;
-    const rel = currentTime - activeScene.start;
-    const tSec = session?.timeline.art_direction?.pacing?.transition_sec ?? 0.18;
-    if (rel < 0 || rel >= tSec) return null;
-    const alpha = Math.max(0, 1 - rel / Math.max(0.05, tSec));
-    const color = trans === "dip_paper" ? "#F4F1EA" : "#0D0E12";
+  function renderTransitionDipOverlay() {
+    if (!transitionState.dipColor || transitionState.dipOpacity <= 0.001) {
+      return null;
+    }
     return (
       <div
         className={styles.previewTransitionWash}
-        style={{ background: color, opacity: alpha * 0.85 }}
+        data-testid="preview-dip-wash"
+        style={{
+          background: transitionState.dipColor,
+          opacity: transitionState.dipOpacity,
+        }}
       />
     );
   }
 
-  const showSpeakerVisual =
+  const activeIsSpeaker =
     activeScene?.primitive === "speaker_camera" ||
     activeScene?.primitive === "split_overlay";
+  const outgoingIsSpeaker =
+    transitionState.showOutgoing &&
+    (prevScene?.primitive === "speaker_camera" ||
+      prevScene?.primitive === "split_overlay");
+  const showSpeakerVisual = activeIsSpeaker || outgoingIsSpeaker;
 
   const activeFitMode =
     String(
@@ -1679,6 +1853,9 @@ export default function UnifiedTalkingHeadWorkspace({
               data-source-time={activeSourceTime.toFixed(3)}
               data-cut-time={currentTime.toFixed(3)}
               data-audio-continuous={mediaEntries.length > 0 ? "true" : "false"}
+              data-transition-kind={transitionState.kind}
+              data-transition-incoming-opacity={transitionState.incomingOpacity.toFixed(3)}
+              data-transition-dip-opacity={transitionState.dipOpacity.toFixed(3)}
             >
               {activeScene ? (
                 <span className={styles.sceneCornerBadge}>
@@ -1729,9 +1906,40 @@ export default function UnifiedTalkingHeadWorkspace({
               {showSpeakerVisual ? (
                 <div className={styles.previewSpeakerScrim} aria-hidden="true" />
               ) : null}
-              {activeScene ? renderPreviewOverlay(activeScene) : null}
+              {transitionState.showOutgoing && prevScene ? (
+                <div
+                  className={styles.previewTransitionLayer}
+                  style={{
+                    zIndex: 3,
+                    opacity:
+                      transitionState.kind === "crossfade" &&
+                      activeIsSpeaker &&
+                      !outgoingIsSpeaker
+                        ? 1 - transitionState.incomingOpacity
+                        : 1,
+                  }}
+                  data-testid="preview-outgoing-layer"
+                >
+                  {renderPreviewOverlay(
+                    prevScene,
+                    Math.max(prevScene.start, prevScene.end - 1 / 30),
+                  )}
+                </div>
+              ) : null}
+              {activeScene && transitionState.incomingOpacity > 0.001 ? (
+                <div
+                  className={styles.previewTransitionLayer}
+                  style={{
+                    zIndex: 4,
+                    opacity: transitionState.incomingOpacity,
+                  }}
+                  data-testid="preview-incoming-layer"
+                >
+                  {renderPreviewOverlay(activeScene, currentTime)}
+                </div>
+              ) : null}
               {renderEditorialCaption()}
-              {renderTransitionWash()}
+              {renderTransitionDipOverlay()}
             </div>
 
             <div className={styles.transportBar}>

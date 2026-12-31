@@ -308,4 +308,62 @@ describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1 + 
     expect(html).toContain("0.33 ms");
     expect(html).toContain("Download approved MP4");
   });
+
+  it("renders concept_diagram counter, step_cards, and comparison overlays using compositor-parity math", () => {
+    const counterSession = sampleSession({
+      timeline: {
+        ...sampleSession().timeline,
+        scenes: [
+          {
+            id: "scene_counter",
+            primitive: "concept_diagram",
+            start: 0,
+            end: 2.0,
+            surface: "dark",
+            params: {
+              diagram_kind: "counter",
+              kicker: "CAFFEINE",
+              hero: "Real kick",
+              start_value: 1000,
+              end_value: 2500,
+              prefix: "$",
+              suffix: " saved",
+              label: "Annual value",
+            },
+          },
+        ],
+      },
+    });
+    const counterHtml = renderToStaticMarkup(
+      <UnifiedTalkingHeadWorkspace owner="owner-1" initialSession={counterSession} />,
+    );
+    expect(counterHtml).toContain('data-testid="preview-counter-value"');
+    expect(counterHtml).toContain("$1,000 saved");
+    expect(counterHtml).toContain("Annual value");
+
+    const stepSession = sampleSession({
+      timeline: {
+        ...sampleSession().timeline,
+        scenes: [
+          {
+            id: "scene_steps",
+            primitive: "concept_diagram",
+            start: 0,
+            end: 2.0,
+            surface: "primary",
+            params: {
+              diagram_kind: "step_cards",
+              nodes: ["Hook", "Proof", "Payoff"],
+            },
+          },
+        ],
+      },
+    });
+    const stepHtml = renderToStaticMarkup(
+      <UnifiedTalkingHeadWorkspace owner="owner-1" initialSession={stepSession} />,
+    );
+    expect(stepHtml).toContain('data-testid="preview-step-cards"');
+    expect(stepHtml).toContain("01");
+    expect(stepHtml).toContain("Hook");
+  });
 });

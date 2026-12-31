@@ -970,25 +970,32 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
                 c["lead"] = lead
                 c["hero"] = hero
         norm_caps.append(c)
-    if norm_caps:
-        parsed["captions"] = norm_caps
+    parsed["captions"] = norm_caps
 
-    # Normalize camera_tracks: ensure required start/end floats and valid caption_y
+    # Normalize camera_tracks: handle list OR single-dict, coerce start/end floats and valid caption_y
+    raw_cam = parsed.get("camera_tracks")
+    if isinstance(raw_cam, Mapping):
+        cam_iter: List[Any] = [raw_cam] if any(k in raw_cam for k in ("start", "end", "crop_x", "flip_x", "caption_y", "fit_mode")) else list(raw_cam.values())
+    elif isinstance(raw_cam, list):
+        cam_iter = raw_cam
+    else:
+        cam_iter = []
     norm_tracks: List[Dict[str, Any]] = []
-    for raw_seg in parsed.get("camera_tracks") or []:
+    for raw_seg in cam_iter:
         if not isinstance(raw_seg, Mapping):
             continue
         seg = dict(raw_seg)
-        if _normalize_time_bounds(seg):
-            cy = float(seg.get("caption_y", 0.695))
-            seg["caption_y"] = max(0.60, min(0.80, cy))
-            if "motion" in seg:
-                seg["motion"] = _normalize_motion(seg["motion"])
-            if "fit_mode" in seg and str(seg["fit_mode"]) not in {"cover", "fit_width"}:
-                seg["fit_mode"] = "fit_width" if "fit" in str(seg["fit_mode"]).lower() or "contain" in str(seg["fit_mode"]).lower() else "cover"
-            norm_tracks.append(seg)
-    if norm_tracks:
-        parsed["camera_tracks"] = norm_tracks
+        if not _normalize_time_bounds(seg):
+            seg.setdefault("start", 0.0)
+            seg.setdefault("end", round(duration, 3))
+        cy = float(seg.get("caption_y", 0.695))
+        seg["caption_y"] = max(0.60, min(0.80, cy))
+        if "motion" in seg:
+            seg["motion"] = _normalize_motion(seg["motion"])
+        if "fit_mode" in seg and str(seg["fit_mode"]) not in {"cover", "fit_width"}:
+            seg["fit_mode"] = "fit_width" if "fit" in str(seg["fit_mode"]).lower() or "contain" in str(seg["fit_mode"]).lower() else "cover"
+        norm_tracks.append(seg)
+    parsed["camera_tracks"] = norm_tracks
 
     parsed.setdefault("version", "1.0")
     parsed.setdefault("title", title)
@@ -1770,6 +1777,28 @@ def plan_unified_edit(
                         approved_asset_count=len(brief.approved_assets),
                     )
                 parsed = _normalize_llm_timeline_dict(parsed, duration=duration, title=title)
+                # Normalize camera_tracks safely (LLMs may emit a dict or stray strings)
+                raw_tracks = parsed.get("camera_tracks")
+                if isinstance(raw_tracks, Mapping):
+                    norm_tracks = [dict(v) for v in raw_tracks.values() if isinstance(v, Mapping)]
+                elif isinstance(raw_tracks, list):
+                    norm_tracks = [dict(seg) for seg in raw_tracks if isinstance(seg, Mapping)]
+                else:
+                    norm_tracks = []
+                if not norm_tracks:
+                    norm_tracks = [{
+                        "start": 0.0,
+                        "end": round(duration, 3),
+                        "crop_x": 0.5,
+                        "crop_y": 0.5,
+                        "flip_x": False,
+                        "motion": "none",
+                        "zoom_amount": 0.04,
+                        "fit_mode": "cover",
+                        "caption_y": 0.72,
+                    }]
+                parsed["camera_tracks"] = norm_tracks
+
                 # Deterministically honor explicit remembered creator prefs (preset, flip_x, caption_y)
                 eff_prefs = pref_bundle.get("preferences") or {}
                 want_preset = str(eff_prefs.get("art_direction_preset") or "").strip()
@@ -1781,11 +1810,11 @@ def plan_unified_edit(
                 flip_pref = eff_prefs.get("default_flip_x") if eff_prefs.get("default_flip_x") is not None else eff_prefs.get("flip_x")
                 if flip_pref is not None:
                     want_flip = bool(flip_pref)
-                    for seg in parsed.get("camera_tracks") or []:
+                    for seg in parsed["camera_tracks"]:
                         seg["flip_x"] = want_flip
                 if eff_prefs.get("caption_y") is not None:
                     want_cy = max(0.60, min(0.80, float(eff_prefs["caption_y"])))
-                    for seg in parsed.get("camera_tracks") or []:
+                    for seg in parsed["camera_tracks"]:
                         seg["caption_y"] = want_cy
                 parsed.setdefault("metadata", {})
                 parsed["metadata"].update({
