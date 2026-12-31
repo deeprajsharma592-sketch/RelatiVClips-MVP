@@ -1683,6 +1683,7 @@ def plan_unified_edit(
         _assert_model_authorized(config)
 
     tl_dict: Dict[str, Any] = {}
+    sourcing_report: Dict[str, Any] = {}
     visual_requests: List[Dict[str, Any]] = []
     repair_history: List[List[str]] = []
     attempts = 0
@@ -1846,7 +1847,7 @@ def plan_unified_edit(
                 continue
 
             # Ground assets & run deterministic schema + QA checks before accepting
-            _ground_timeline_assets(
+            sourcing_report = _ground_timeline_assets(
                 tl_dict,
                 approved_assets=brief.approved_assets,
                 visual_requests=visual_requests,
@@ -1868,7 +1869,6 @@ def plan_unified_edit(
                 raise ValueError("Planner failed deterministic QA after max repair attempts:\n- " + "\n- ".join(repair_errors))
 
     # Ground assets cleanly for offline fixture path as well
-    sourcing_report: Dict[str, Any] = {}
     if use_offline:
         sourcing_report = _ground_timeline_assets(
             tl_dict,
