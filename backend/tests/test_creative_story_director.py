@@ -34,6 +34,13 @@ from backend.pipeline.unified_edit.director import build_director_prompt
 from backend.pipeline.unified_edit.schema import timeline_from_dict
 
 
+@pytest.fixture(autouse=True)
+def _isolate_offline_director_env(monkeypatch):
+    """Ensure offline unit tests never accidentally hit live JarvisLabs API when local .env has keys."""
+    for var in ("EDIT_GO_API_KEY", "EDIT_LLM_API_KEY", "JARVISLABS_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+
 def _make_words(text: str, *, step: float = 0.28, start: float = 0.1) -> tuple[dict, dict]:
     toks = text.split()
     words = []
@@ -411,4 +418,76 @@ def test_partial_vlm_timeout_and_unavailable_vlm_protect_product_visibility(tmp_
         semantic_vision=sem_down,
     )
     assert "conservatively protect product visibility" in prompt_down
+
+
+def test_live_deepseek_json_aliases_normalized_cleanly():
+    """Regression test for real-world aliases emitted by live deepseek-v4.1-flash-1214."""
+    tr, sm = _make_words("you have a great idea distribution is the whole system not ads", step=0.35)
+    dur = sm["cut_duration"]
+
+    def fake_live_deepseek(_prompt: str) -> str:
+        return json.dumps({
+            "title": "Alias Proof",
+            "duration": dur,
+            "width": 1080,
+            "height": 1920,
+            "fps": 30,
+            "art_direction": {
+                "preset": "minimal_editorial",
+                "palette": {"background": "#F4F1EA", "ink": "#1C1B19", "accent": "#C8553D", "muted": "#8A857C"},
+                "typography": {"kicker": "uppercase prose note"},
+            },
+            "camera_tracks": [{"start": 0.0, "end": dur, "motion": "static", "fit_mode": "contain", "caption_y": 0.72}],
+            "captions": [{"start": 0.0, "end": round(dur / 2, 2), "text": "You have a great business idea", "hero_size": "large"}],
+            "scenes": [
+                {
+                    "id": "s1",
+                    "type": "speaker_camera",
+                    "start": 0.0,
+                    "end": round(dur / 2, 2),
+                    "intensity": "rising",
+                    "transition_in": "cut",
+                    "params": {"motion": "static"},
+                },
+                {
+                    "id": "s2",
+                    "type": "kinetic_typo",
+                    "start": round(dur / 2, 2),
+                    "end": dur,
+                    "intensity": "peak",
+                    "transition_in": "dip_paper",
+                    "params": {
+                        "surface": "white",
+                        "hero_size": "large",
+                        "lines": [
+                            {"text": "NOT ADS", "style": "strike", "size": "medium", "y_norm": 0.44, "at_rel": 0.0},
+                            {"text": "THE SYSTEM", "style": "accent", "size": "large", "y_norm": 0.58, "at_rel": 0.2},
+                        ],
+                    },
+                },
+            ],
+        })
+
+    res = plan_unified_edit(
+        session_id="s_alias_norm",
+        title="Alias Proof",
+        transcript=tr,
+        source_map=sm,
+        brief=DirectorBrief(prompt=""),
+        request_fn=fake_live_deepseek,
+        allow_offline_fixture=False,
+    )
+    assert res.ok is True
+    assert res.timeline.camera_tracks[0].motion == "none"
+    assert res.timeline.camera_tracks[0].fit_mode == "fit_width"
+    assert res.timeline.scenes[0].primitive == "speaker_camera"
+    assert res.timeline.scenes[0].params["motion"] == "none"
+    assert res.timeline.scenes[1].primitive == "kinetic_typo"
+    assert res.timeline.scenes[1].params["surface"] == "paper"
+    assert isinstance(res.timeline.scenes[1].params["hero_size"], int)
+    assert res.timeline.scenes[1].params["lines"][0]["stroke_kind"] == "strike"
+    assert res.timeline.captions[0].lead == "You have a great"
+    assert res.timeline.captions[0].hero == "business idea"
+    assert isinstance(res.timeline.scenes[1].params["lines"][1]["size"], int)
+
 

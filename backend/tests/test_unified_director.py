@@ -8,6 +8,14 @@ from pathlib import Path
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _isolate_offline_director_env(monkeypatch):
+    """Ensure offline unit tests never accidentally hit live JarvisLabs API when local .env has keys."""
+    for var in ("EDIT_GO_API_KEY", "EDIT_LLM_API_KEY", "JARVISLABS_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+
+
 from backend.pipeline.unified_edit import (
     ApprovalRequiredError,
     AssetRef,

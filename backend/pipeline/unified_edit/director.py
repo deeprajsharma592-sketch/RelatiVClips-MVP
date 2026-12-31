@@ -682,6 +682,8 @@ def build_director_prompt(
         "target_speaker_presence: float, editorial_principles_selected: [ids]}.",
         "Step 2: Author `art_direction`, `camera_tracks`, `captions`, `scenes`, and optional `visual_requests` directly driven by `story_plan`.",
         "Output schema keys: title, duration, width (1080), height (1920), fps (30), story_plan, art_direction, camera_tracks, captions, scenes, visual_requests.",
+        "Each scene object MUST use exact keys: {id, primitive, start, end, params} (use `primitive`, NOT `type`; put intensity, transition_in, callback_of inside `params`; hero_size and line.size must be integer pixels like 160 or 96; speaker motion: none|push_in|pull_out|punch_in|drift_left|drift_right; broll motion: ken_burns_in|ken_burns_out|pan_left|pan_right|static; surface: primary|paper|dark; fit_mode: cover|fit_width).",
+        "Each caption object MUST use exact keys: {start, end, lead, hero} (e.g. {\"start\": 0.0, \"end\": 1.8, \"lead\": \"You have a great\", \"hero\": \"idea.\"}).",
         "Valid art_direction.preset: minimal_editorial | high_energy_premium | educational_explainer | warm_documentary.",
         "Valid scene primitives (6) & exact param keys (every scene may also include intensity, transition_in: cut|crossfade|dip_dark|dip_paper, callback_of):",
         "  - speaker_camera: {motion, zoom_amount, crop_x, fit_mode, intensity, transition_in}",
@@ -718,6 +720,244 @@ def build_director_prompt(
 # ---------------------------------------------------------------------------
 # Asset Priority Grounding (Approved Creator -> Licensed Retrieval -> Fallback)
 # ---------------------------------------------------------------------------
+
+
+def _coerce_px_size(val: Any, default: int) -> int:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return max(24, min(320, int(round(val))))
+    if isinstance(val, str):
+        s = val.strip().lower()
+        named = {"xs": 52, "small": 68, "sm": 68, "medium": 108, "md": 108, "large": 156, "lg": 156, "xl": 190, "hero": 180}
+        if s in named:
+            return named[s]
+        try:
+            return max(24, min(320, int(round(float(s.rstrip("px"))))))
+        except ValueError:
+            pass
+    return default
+
+
+_MOTION_ALIASES = {
+    "static": "none",
+    "still": "none",
+    "hold": "none",
+    "fixed": "none",
+    "steady": "none",
+    "slow_zoom": "push_in",
+    "slow_push": "push_in",
+    "zoom_in": "push_in",
+    "zoom": "push_in",
+    "ken_burns": "push_in",
+    "zoom_out": "pull_out",
+    "drift": "drift_right",
+    "subtle_drift": "drift_right",
+    "pan": "drift_right",
+    "pan_left": "drift_left",
+    "pan_right": "drift_right",
+    "punch": "punch_in",
+    "snap": "punch_in",
+}
+
+_SURFACE_ALIASES = {
+    "white": "paper",
+    "cream": "paper",
+    "light": "paper",
+    "off_white": "paper",
+    "warm": "paper",
+    "black": "dark",
+    "obsidian": "dark",
+    "charcoal": "dark",
+    "night": "dark",
+    "cobalt": "primary",
+    "blue": "primary",
+    "brand": "primary",
+    "accent": "primary",
+}
+
+
+def _normalize_motion(val: Any) -> str:
+    s = str(val or "none").strip().lower()
+    if s in {"none", "push_in", "pull_out", "punch_in", "drift_left", "drift_right"}:
+        return s
+    return _MOTION_ALIASES.get(s, "none")
+
+
+def _normalize_broll_motion(val: Any) -> str:
+    s = str(val or "ken_burns_in").strip().lower()
+    if s in {"ken_burns_in", "ken_burns_out", "pan_left", "pan_right", "static"}:
+        return s
+    aliases = {
+        "none": "static",
+        "still": "static",
+        "hold": "static",
+        "push_in": "ken_burns_in",
+        "zoom_in": "ken_burns_in",
+        "ken_burns": "ken_burns_in",
+        "pull_out": "ken_burns_out",
+        "zoom_out": "ken_burns_out",
+        "drift": "pan_right",
+        "pan": "pan_right",
+    }
+    return aliases.get(s, "ken_burns_in")
+
+
+def _normalize_surface(val: Any) -> str:
+    s = str(val or "paper").strip().lower()
+    if s in {"primary", "paper", "dark"}:
+        return s
+    return _SURFACE_ALIASES.get(s, "paper")
+
+
+def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, title: str) -> Dict[str, Any]:
+    """Normalize benign live-LLM JSON aliases into strict UnifiedTimeline schema before QA/render."""
+    # Unwrap accidental {"timeline": {...}} envelope if present
+    if "scenes" not in parsed and isinstance(parsed.get("timeline"), Mapping):
+        inner = dict(parsed.pop("timeline"))
+        for k, v in inner.items():
+            parsed.setdefault(k, v)
+
+    # Normalize art_direction palette/typography aliases safely
+    ad = parsed.get("art_direction")
+    if isinstance(ad, Mapping):
+        ad_copy = dict(ad)
+        pal = ad_copy.get("palette")
+        if isinstance(pal, Mapping):
+            pal_copy = dict(pal)
+            if "background" in pal_copy and "paper" not in pal_copy:
+                pal_copy["paper"] = pal_copy["background"]
+            if "muted" in pal_copy and "muted_text" not in pal_copy:
+                pal_copy["muted_text"] = pal_copy["muted"]
+            ad_copy["palette"] = pal_copy
+        typ = ad_copy.get("typography")
+        if isinstance(typ, Mapping):
+            # Keep only known numeric/font keys; drop descriptive prose keys
+            valid_typ_keys = {"sans_font", "serif_italic_font", "display_font", "caption_scale", "hero_scale"}
+            ad_copy["typography"] = {k: v for k, v in typ.items() if k in valid_typ_keys}
+        parsed["art_direction"] = ad_copy
+
+    # Normalize scenes: accept `type`/`kind` alias -> `primitive`; lift story keys into `params`
+    norm_scenes: List[Dict[str, Any]] = []
+    for idx, raw_sc in enumerate(parsed.get("scenes") or []):
+        if not isinstance(raw_sc, Mapping):
+            continue
+        sc = dict(raw_sc)
+        prim = sc.get("primitive") or sc.get("type") or sc.get("kind") or "speaker_camera"
+        sc["primitive"] = str(prim).strip()
+        sc.pop("type", None)
+        sc.pop("kind", None)
+        sc.setdefault("id", f"scene_{idx + 1}")
+        params = dict(sc.get("params") or {})
+        for top_key in ("intensity", "transition_in", "callback_of", "surface"):
+            if top_key in sc and top_key not in params:
+                params[top_key] = sc.pop(top_key)
+        if "motion" in params:
+            if sc["primitive"] == "full_bleed_broll":
+                params["motion"] = _normalize_broll_motion(params["motion"])
+            elif sc["primitive"] == "speaker_camera":
+                params["motion"] = _normalize_motion(params["motion"])
+        if "surface" in params:
+            params["surface"] = _normalize_surface(params["surface"])
+        if sc["primitive"] == "concept_diagram" and str(params.get("diagram_kind") or "") == "counter":
+            # Avoid duplicating e.g. "75 mg" in both italic hero and large animated counter
+            end_val = str(params.get("end_value", "")).strip()
+            hero_norm = re.sub(r"\s+", "", str(params.get("hero") or "")).lower()
+            counter_norm = re.sub(r"\s+", "", f"{end_val}{params.get('suffix', '')}").lower()
+            if end_val and hero_norm and (hero_norm == counter_norm or hero_norm == end_val.lower()):
+                params["hero"] = ""
+        if "fit_mode" in params and str(params["fit_mode"]) not in {"cover", "fit_width"}:
+            params["fit_mode"] = "fit_width" if "fit" in str(params["fit_mode"]).lower() or "contain" in str(params["fit_mode"]).lower() else "cover"
+        if sc["primitive"] == "kinetic_typo":
+            if not params.get("lines") and not params.get("hero"):
+                for alt_k in ("headline", "title", "text", "overlay_text", "copy"):
+                    val = params.pop(alt_k, None)
+                    if isinstance(val, str) and val.strip():
+                        params["hero"] = val.strip()
+                        break
+        if "hero_size" in params:
+            params["hero_size"] = _coerce_px_size(params["hero_size"], 160)
+        if isinstance(params.get("lines"), list):
+            clean_lines = []
+            for l_idx, ln in enumerate(params["lines"]):
+                if isinstance(ln, Mapping):
+                    lcopy = dict(ln)
+                    if "size" in lcopy:
+                        lcopy["size"] = _coerce_px_size(lcopy["size"], 148 if l_idx == len(params["lines"]) - 1 else 96)
+                    style_tag = str(lcopy.get("style") or "").lower().strip()
+                    if style_tag == "strike":
+                        lcopy.setdefault("stroke_kind", "strike")
+                        lcopy.setdefault("serif", False)
+                    elif style_tag == "underline":
+                        lcopy.setdefault("stroke_kind", "underline")
+                    elif style_tag == "accent":
+                        lcopy.setdefault("color", "accent")
+                    elif style_tag == "muted":
+                        lcopy.setdefault("color", "muted_text")
+                        lcopy.setdefault("serif", False)
+                    elif style_tag == "sans":
+                        lcopy.setdefault("serif", False)
+                    clean_lines.append(lcopy)
+                else:
+                    clean_lines.append(ln)
+            params["lines"] = clean_lines
+        sc["params"] = params
+        norm_scenes.append(sc)
+    parsed["scenes"] = norm_scenes
+
+    # Normalize captions: support `text`/`line`/`caption` aliases into {lead, hero} + coerce hero_size
+    norm_caps: List[Dict[str, Any]] = []
+    for raw_c in parsed.get("captions") or []:
+        if not isinstance(raw_c, Mapping):
+            continue
+        c = dict(raw_c)
+        if c.get("hero_size") is not None:
+            c["hero_size"] = _coerce_px_size(c["hero_size"], 120)
+        lead = str(c.get("lead") or "").strip()
+        hero = str(c.get("hero") or "").strip()
+        if not lead and not hero:
+            raw_txt = str(c.get("text") or c.get("line") or c.get("caption") or "").strip()
+            explicit_hero = str(c.get("hero_word") or c.get("highlight") or "").strip()
+            if raw_txt:
+                toks = raw_txt.split()
+                if explicit_hero and explicit_hero.lower() in raw_txt.lower():
+                    hero = explicit_hero
+                    lead = re.sub(re.escape(explicit_hero), "", raw_txt, count=1, flags=re.I).strip(" ,.-")
+                elif len(toks) == 1:
+                    hero = toks[0]
+                else:
+                    # Put last 1-2 words in hero for crisp editorial emphasis
+                    split_k = -2 if len(toks) >= 4 else -1
+                    lead = " ".join(toks[:split_k])
+                    hero = " ".join(toks[split_k:])
+                c["lead"] = lead
+                c["hero"] = hero
+        norm_caps.append(c)
+    if norm_caps:
+        parsed["captions"] = norm_caps
+
+    # Normalize camera_tracks: ensure required start/end floats and valid caption_y
+    norm_tracks: List[Dict[str, Any]] = []
+    for raw_seg in parsed.get("camera_tracks") or []:
+        if not isinstance(raw_seg, Mapping):
+            continue
+        seg = dict(raw_seg)
+        if "start" in seg and "end" in seg:
+            cy = float(seg.get("caption_y", 0.695))
+            seg["caption_y"] = max(0.60, min(0.80, cy))
+            if "motion" in seg:
+                seg["motion"] = _normalize_motion(seg["motion"])
+            if "fit_mode" in seg and str(seg["fit_mode"]) not in {"cover", "fit_width"}:
+                seg["fit_mode"] = "fit_width" if "fit" in str(seg["fit_mode"]).lower() or "contain" in str(seg["fit_mode"]).lower() else "cover"
+            norm_tracks.append(seg)
+    if norm_tracks:
+        parsed["camera_tracks"] = norm_tracks
+
+    parsed.setdefault("version", "1.0")
+    parsed.setdefault("title", title)
+    parsed.setdefault("width", 1080)
+    parsed.setdefault("height", 1920)
+    parsed.setdefault("fps", 30)
+    parsed["duration"] = round(duration, 3)
+    return parsed
 
 
 def _ground_timeline_assets(
@@ -1490,12 +1730,7 @@ def plan_unified_edit(
                         visual_density=str(pref_bundle["preferences"].get("visual_density") or "balanced"),
                         approved_asset_count=len(brief.approved_assets),
                     )
-                parsed.setdefault("version", "1.0")
-                parsed.setdefault("title", title)
-                parsed.setdefault("width", 1080)
-                parsed.setdefault("height", 1920)
-                parsed.setdefault("fps", 30)
-                parsed["duration"] = round(duration, 3)
+                parsed = _normalize_llm_timeline_dict(parsed, duration=duration, title=title)
                 parsed.setdefault("metadata", {})
                 parsed["metadata"].update({
                     "planner_mode": planner_mode,
@@ -1540,7 +1775,7 @@ def plan_unified_edit(
                 if qa_check.passed:
                     break
                 repair_errors = [f"{e.code}: {e.message}" for e in qa_check.errors]
-            except ValueError as verr:
+            except (ValueError, KeyError, TypeError) as verr:
                 repair_errors = [str(verr)]
 
             repair_history.append(list(repair_errors))
@@ -1612,7 +1847,8 @@ def plan_scene_revision(
     }
     prompt = (
         "You are revising ONLY the affected unlocked scenes of an existing RelatiV UnifiedTimeline.\n"
-        "Return ONE JSON object ONLY: {\"revised_scenes\": [...], \"preference_updates\": [{\"key\": ..., \"value\": ...}]}.\n"
+        "Return ONE JSON object ONLY: {\"revised_scenes\": [{\"id\": ..., \"primitive\": ..., \"start\": ..., \"end\": ..., \"params\": {...}}], \"preference_updates\": [{\"key\": ..., \"value\": ...}]}.\n"
+        "Use `primitive` (NOT `type`). For `kinetic_typo`, params MUST include `hero` (string) or `lines` (list) plus `surface` (primary|paper|dark) and integer `hero_size`.\n"
         "NEVER include any scene in locked_scene_ids. Reuse existing asset_ids unchanged.\n"
         + json.dumps(prompt_payload, ensure_ascii=False, separators=(",", ":"))
     )
@@ -1648,7 +1884,12 @@ def plan_scene_revision(
     )
 
     parsed = _extract_json_object(call_res.text)
-    revised_scenes = list(parsed.get("revised_scenes") or [])
+    raw_revised = list(parsed.get("revised_scenes") or [])
+    revised_scenes = _normalize_llm_timeline_dict(
+        {"scenes": raw_revised},
+        duration=float(cur_dict.get("duration") or 1.0),
+        title=str(cur_dict.get("title") or "Revised"),
+    ).get("scenes") or []
     if target_scene_ids:
         allowed = set(target_scene_ids)
         revised_scenes = [s for s in revised_scenes if s.get("id") in allowed]

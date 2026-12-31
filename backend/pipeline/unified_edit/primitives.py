@@ -378,6 +378,21 @@ def render_editorial_cutout(
 # ---------------------------------------------------------------------------
 # Primitive 3: kinetic_typo
 # ---------------------------------------------------------------------------
+def _safe_px(val: Any, default: int) -> int:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return max(20, min(320, int(round(val))))
+    if isinstance(val, str):
+        s = val.strip().lower()
+        named = {"xs": 52, "small": 68, "sm": 68, "medium": 108, "md": 108, "large": 156, "lg": 156, "xl": 190, "hero": 180}
+        if s in named:
+            return named[s]
+        try:
+            return max(20, min(320, int(round(float(s.rstrip("px"))))))
+        except ValueError:
+            pass
+    return default
+
+
 def render_kinetic_typo(
     tl: UnifiedTimeline,
     t: float,
@@ -424,7 +439,7 @@ def render_kinetic_typo(
             lines.append({
                 "text": item.strip(),
                 "style": "serif_italic" if l_idx == len(raw_lines) - 1 else "sans",
-                "size": int(p.get("hero_size", 148)) if l_idx == len(raw_lines) - 1 else 78,
+                "size": _safe_px(p.get("hero_size"), 148) if l_idx == len(raw_lines) - 1 else 78,
                 "y_norm": 0.44 + l_idx * 0.11,
                 "at_rel": round(l_idx * 0.16, 2),
             })
@@ -433,7 +448,7 @@ def render_kinetic_typo(
             {
                 "text": str(p["hero"]),
                 "serif": True,
-                "size": int(p.get("hero_size", 190)),
+                "size": _safe_px(p.get("hero_size"), 190),
                 "y_norm": 0.48,
                 "at_rel": 0.0,
                 "stroke_kind": "underline",
@@ -452,7 +467,7 @@ def render_kinetic_typo(
         font_name = typ.serif_italic_font if use_serif else typ.sans_font
         if line.get("display"):
             font_name = typ.display_font
-        size = int(round(int(line.get("size", 180)) * typ.hero_scale))
+        size = int(round(_safe_px(line.get("size"), 180) * typ.hero_scale))
         color = pal.resolve(str(line.get("color", text_hex)))
         y_px = tl.height * float(line.get("y_norm", 0.435 + idx * 0.105))
         x_px = tl.width * float(line.get("x_norm", 0.49))
@@ -814,12 +829,12 @@ def render_concept_diagram(
     phases = list(p.get("header_phases") or [])
     kicker = str(p.get("kicker", ""))
     hero = str(p.get("hero", ""))
-    hero_size = int(p.get("hero_size", 168))
+    hero_size = _safe_px(p.get("hero_size"), 168)
     for ph in phases:
         if rel >= float(ph.get("at_rel", 0.0)):
             kicker = str(ph.get("kicker", kicker))
             hero = str(ph.get("hero", hero))
-            hero_size = int(ph.get("hero_size", hero_size))
+            hero_size = _safe_px(ph.get("hero_size"), hero_size)
 
     if kicker:
         draw_centered_text(
