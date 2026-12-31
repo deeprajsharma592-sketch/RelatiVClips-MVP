@@ -536,6 +536,26 @@ export function restoreUnifiedAlternateTake(
   );
 }
 
+export interface UnifiedJobStage {
+  key: string;
+  label: string;
+  status: "done" | "active" | "pending" | "failed";
+}
+
+export interface UnifiedEditJob<TResult = UnifiedSessionState | UnifiedExportResult> {
+  job_id: string;
+  kind: "create_session" | "export_session";
+  status: "queued" | "running" | "completed" | "failed";
+  stage: string;
+  progress_pct: number;
+  stages: UnifiedJobStage[];
+  last_completed_stage?: string | null;
+  session_id?: string | null;
+  result?: TResult | null;
+  error?: { status_code?: number; retryable?: boolean; code?: string; message?: string } | null;
+  reused_existing_job?: boolean;
+}
+
 export function exportUnifiedSession(
   sessionId: string,
   approvedVersionId: string,
@@ -554,6 +574,77 @@ export function exportUnifiedSession(
       }),
     },
   );
+}
+
+export function startUnifiedSessionJob(
+  payload: CreateUnifiedSessionPayload & { idempotency_key?: string },
+): Promise<UnifiedEditJob<UnifiedSessionState>> {
+  return requestJson<UnifiedEditJob<UnifiedSessionState>>(
+    "/api/v1/edit/unified/jobs",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function startUnifiedExportJob(
+  sessionId: string,
+  approvedVersionId: string,
+  approvedTimelineHash: string,
+  polishAudio = true,
+): Promise<UnifiedEditJob<UnifiedExportResult>> {
+  return requestJson<UnifiedEditJob<UnifiedExportResult>>(
+    `/api/v1/edit/unified/sessions/${encodeURIComponent(sessionId)}/export-jobs`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        explicit_export: true,
+        approved_version_id: approvedVersionId,
+        approved_timeline_hash: approvedTimelineHash,
+        polish_audio: polishAudio,
+      }),
+    },
+  );
+}
+
+export function getUnifiedJob<TResult = UnifiedSessionState | UnifiedExportResult>(
+  jobId: string,
+): Promise<UnifiedEditJob<TResult>> {
+  return requestJson<UnifiedEditJob<TResult>>(
+    `/api/v1/edit/unified/jobs/${encodeURIComponent(jobId)}`,
+  );
+}
+
+export async function pollUnifiedJob<TResult>(
+  jobId: string,
+  options?: {
+    onProgress?: (job: UnifiedEditJob<TResult>) => void;
+    intervalMs?: number;
+    maxWaitMs?: number;
+    signal?: AbortSignal;
+  },
+): Promise<UnifiedEditJob<TResult>> {
+  const intervalMs = options?.intervalMs ?? 900;
+  const maxWaitMs = options?.maxWaitMs ?? 300_000;
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    if (options?.signal?.aborted) {
+      throw new Error("Job polling cancelled.");
+    }
+    const job = await getUnifiedJob<TResult>(jobId);
+    options?.onProgress?.(job);
+    if (job.status === "completed") return job;
+    if (job.status === "failed") {
+      throw new UnifiedEditApiError(
+        job.error?.message || "Editing job failed.",
+        job.error?.status_code ?? 500,
+        job.error?.code,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  throw new UnifiedEditApiError("Editing job timed out while waiting for completion.", 504, "job_timeout");
 }
 
 export function unifiedMediaUrl(path: string | null | undefined): string | null {

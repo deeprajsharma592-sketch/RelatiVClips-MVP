@@ -30,10 +30,13 @@ import {
   getUnifiedEditStatus,
   getUnifiedSession,
   listUnifiedSessions,
+  pollUnifiedJob,
   redoUnifiedSession,
   resetCreatorMemory,
   restoreUnifiedAlternateTake,
   reviseUnifiedSession,
+  startUnifiedExportJob,
+  startUnifiedSessionJob,
   toggleUnifiedSceneLock,
   undoUnifiedSession,
   UnifiedEditApiError,
@@ -42,6 +45,7 @@ import {
   uploadUnifiedMedia,
   type CreatorMemoryState,
   type UnifiedContentType,
+  type UnifiedEditJob,
   type UnifiedEditStatus,
   type UnifiedExportResult,
   type UnifiedScene,
@@ -234,10 +238,12 @@ function TalkingHeadProject({
   const [prefKey, setPrefKey] = useState("caption_y");
   const [prefValue, setPrefValue] = useState("0.76");
 
-  // Async flags & messages
+  // Async flags, durable HTTP 202 job progress & messages
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [activeJob, setActiveJob] = useState<UnifiedEditJob | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [infoBanner, setInfoBanner] = useState<string | null>(null);
+  const activeJobStorageKey = `relativ_unified_active_job:${owner}`;
 
   // Continuous span-driven browser preview state
   const [currentTime, setCurrentTime] = useState(0);
@@ -266,6 +272,59 @@ function TalkingHeadProject({
       active = false;
     };
   }, [owner]);
+
+  // Recover an in-flight background editing job seamlessly after a browser refresh
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let savedJobId = "";
+    try {
+      savedJobId = window.sessionStorage.getItem(activeJobStorageKey) ?? "";
+    } catch {
+      return;
+    }
+    if (!savedJobId) return;
+    const ac = new AbortController();
+    pollUnifiedJob<UnifiedSessionState | UnifiedExportResult>(savedJobId, {
+      onProgress: (j) => {
+        setBusyAction(j.kind === "export_session" ? "exporting" : "planning");
+        setActiveJob(j);
+      },
+      signal: ac.signal,
+    })
+      .then((done) => {
+        try {
+          window.sessionStorage.removeItem(activeJobStorageKey);
+        } catch {}
+        setActiveJob(null);
+        if (done.kind === "create_session" && done.result) {
+          const created = done.result as UnifiedSessionState;
+          setCurrentTime(0);
+          setIsPlaying(false);
+          setSession(created);
+          setSelectedSceneId(created.timeline.scenes[0]?.id ?? "");
+          setInfoBanner(
+            `Resumed & opened preview (${created.version_id} · ${created.timeline.scenes.length} scenes).`,
+          );
+        } else if (done.kind === "export_session" && done.result) {
+          setExportResult(done.result as UnifiedExportResult);
+          setInfoBanner("Resumed completed approved export.");
+        }
+      })
+      .catch((err) => {
+        if (ac.signal.aborted) return;
+        try {
+          window.sessionStorage.removeItem(activeJobStorageKey);
+        } catch {}
+        setActiveJob(null);
+        setErrorBanner(
+          err instanceof Error ? err.message : "Background editing job failed.",
+        );
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setBusyAction(null);
+      });
+    return () => ac.abort();
+  }, [activeJobStorageKey]);
 
   const scenes = useMemo(() => session?.timeline?.scenes ?? [], [session]);
   const spans = useMemo(() => session?.source_map?.spans ?? [], [session]);
@@ -648,7 +707,7 @@ function TalkingHeadProject({
     setErrorBanner(null);
     setInfoBanner(null);
     try {
-      const created = await createUnifiedSession({
+      const payload = {
         title: title.trim() || "Untitled Talking-Head Edit",
         media_ids: uploadedMedia.map((m) => m.media_id),
         prompt: prompt.trim(),
@@ -656,7 +715,36 @@ function TalkingHeadProject({
         style_influence: styleInfluence,
         reference_notes: referenceNotes.trim(),
         transcript: transcriptJson,
-      });
+      };
+      let created: UnifiedSessionState;
+      try {
+        const started = await startUnifiedSessionJob(payload);
+        setActiveJob(started);
+        try {
+          window.sessionStorage.setItem(activeJobStorageKey, started.job_id);
+        } catch {}
+        const finished = await pollUnifiedJob<UnifiedSessionState>(started.job_id, {
+          onProgress: (j) => setActiveJob(j),
+        });
+        try {
+          window.sessionStorage.removeItem(activeJobStorageKey);
+        } catch {}
+        setActiveJob(null);
+        if (!finished.result) {
+          throw new Error("Editing job finished without returning a preview session.");
+        }
+        created = finished.result;
+      } catch (jobErr) {
+        setActiveJob(null);
+        try {
+          window.sessionStorage.removeItem(activeJobStorageKey);
+        } catch {}
+        if (jobErr instanceof UnifiedEditApiError && jobErr.status === 404) {
+          created = await createUnifiedSession(payload);
+        } else {
+          throw jobErr;
+        }
+      }
       setCurrentTime(0);
       setIsPlaying(false);
       applyUpdatedSession(
@@ -884,12 +972,45 @@ function TalkingHeadProject({
     setBusyAction("exporting");
     setErrorBanner(null);
     try {
-      const result = await exportUnifiedSession(
-        session.session_id,
-        session.version_id,
-        session.timeline_hash,
-        true,
-      );
+      let result: UnifiedExportResult;
+      try {
+        const started = await startUnifiedExportJob(
+          session.session_id,
+          session.version_id,
+          session.timeline_hash,
+          true,
+        );
+        setActiveJob(started);
+        try {
+          window.sessionStorage.setItem(activeJobStorageKey, started.job_id);
+        } catch {}
+        const finished = await pollUnifiedJob<UnifiedExportResult>(started.job_id, {
+          onProgress: (j) => setActiveJob(j),
+        });
+        try {
+          window.sessionStorage.removeItem(activeJobStorageKey);
+        } catch {}
+        setActiveJob(null);
+        if (!finished.result) {
+          throw new Error("Export job finished without returning an export artifact.");
+        }
+        result = finished.result;
+      } catch (jobErr) {
+        setActiveJob(null);
+        try {
+          window.sessionStorage.removeItem(activeJobStorageKey);
+        } catch {}
+        if (jobErr instanceof UnifiedEditApiError && jobErr.status === 404) {
+          result = await exportUnifiedSession(
+            session.session_id,
+            session.version_id,
+            session.timeline_hash,
+            true,
+          );
+        } else {
+          throw jobErr;
+        }
+      }
       setExportResult(result);
       setSession((prev) =>
         prev
@@ -1575,6 +1696,32 @@ function TalkingHeadProject({
             </div>
           ) : null}
 
+          {activeJob && activeJob.stages?.length ? (
+            <div className={styles.bannerInfo} role="status" data-testid="job-progress-checklist">
+              <Sparkles size={16} aria-hidden="true" />
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <strong>
+                  {activeJob.kind === "export_session"
+                    ? "Exporting approved video"
+                    : "Preparing talking-head edit"}{" "}
+                  ({activeJob.progress_pct}%)
+                </strong>
+                {activeJob.stages.map((st) => (
+                  <span key={st.key} className={styles.hint}>
+                    {st.status === "done"
+                      ? "✓"
+                      : st.status === "active"
+                        ? "●"
+                        : st.status === "failed"
+                          ? "✕"
+                          : "○"}{" "}
+                    {st.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {infoBanner ? (
             <div className={styles.bannerInfo} role="status">
               <CheckCircle2 size={16} aria-hidden="true" />
@@ -1949,7 +2096,33 @@ function TalkingHeadProject({
               </div>
             ) : null}
 
-            {infoBanner ? (
+            {activeJob && activeJob.stages?.length ? (
+            <div className={styles.bannerInfo} role="status" data-testid="job-progress-checklist">
+              <Sparkles size={16} aria-hidden="true" />
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <strong>
+                  {activeJob.kind === "export_session"
+                    ? "Exporting approved video"
+                    : "Preparing talking-head edit"}{" "}
+                  ({activeJob.progress_pct}%)
+                </strong>
+                {activeJob.stages.map((st) => (
+                  <span key={st.key} className={styles.hint}>
+                    {st.status === "done"
+                      ? "✓"
+                      : st.status === "active"
+                        ? "●"
+                        : st.status === "failed"
+                          ? "✕"
+                          : "○"}{" "}
+                    {st.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {infoBanner ? (
               <div
                 className={styles.bannerInfo}
                 style={{ width: "100%", maxWidth: 520 }}

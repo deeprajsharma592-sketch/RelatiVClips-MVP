@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createUnifiedSession,
   parsePreferenceValue,
+  pollUnifiedJob,
+  startUnifiedSessionJob,
   exportUnifiedSession,
   getUnifiedEditStatus,
   redoUnifiedSession,
@@ -185,4 +187,59 @@ it("preserves false and numeric creator defaults and rejects invalid inputs", ()
   expect(parsePreferenceValue("caption_y", "0.76")).toBe(0.76);
   expect(() => parsePreferenceValue("caption_y", "lower_third")).toThrow();
   expect(() => parsePreferenceValue("default_flip_x", "nope")).toThrow();
+});
+
+it("starts HTTP 202 editing jobs and polls stage progress until completion", async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 202,
+      json: async () => ({
+        job_id: "uej_demo_1",
+        kind: "create_session",
+        status: "queued",
+        stage: "upload_complete",
+        progress_pct: 15,
+        stages: [{ key: "upload_complete", label: "Upload complete", status: "done" }],
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        job_id: "uej_demo_1",
+        kind: "create_session",
+        status: "running",
+        stage: "planning_edit",
+        progress_pct: 84,
+        stages: [{ key: "planning_edit", label: "Planning your edit", status: "active" }],
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        job_id: "uej_demo_1",
+        kind: "create_session",
+        status: "completed",
+        stage: "preparing_preview",
+        progress_pct: 100,
+        stages: [{ key: "preparing_preview", label: "Preparing preview", status: "done" }],
+        result: { session_id: "ue_async_1", version_id: "v1" },
+      }),
+    });
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    const started = await startUnifiedSessionJob({ title: "Async", media_ids: ["med_1"] });
+    expect(started.job_id).toBe("uej_demo_1");
+    const seen: number[] = [];
+    const done = await pollUnifiedJob("uej_demo_1", {
+      intervalMs: 1,
+      onProgress: (j) => seen.push(j.progress_pct),
+    });
+    expect(done.status).toBe("completed");
+    expect(seen).toEqual([84, 100]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -29,11 +29,12 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -63,13 +64,17 @@ from ..services.edit_access import is_edit_beta_user
 from ..services.unified_edit_store import (
     cut_cache_path,
     export_output_path,
+    find_edit_job_by_idempotency_key,
     get_user_media_record,
+    list_user_edit_jobs,
     list_user_media,
     list_user_sessions,
     load_creator_memory,
+    load_edit_job,
     load_session_record,
     register_user_media_file,
     save_creator_memory,
+    save_edit_job,
     save_session_record,
 )
 from ..services.unified_transcription import (
@@ -90,6 +95,58 @@ _TEST_TRANSCRIBER_FN: Optional[Callable[[Path], Dict[str, Any]]] = None
 _TEST_VLM_FN: Optional[Callable[[bytes, float, str], Dict[str, Any]]] = None
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB per raw talking-head recording
+
+
+# Keep strong references to active background job threads until finished
+_ACTIVE_JOB_THREADS: Dict[str, threading.Thread] = {}
+
+_SESSION_JOB_STAGES: List[tuple[str, str, int]] = [
+    ("upload_complete", "Upload complete", 15),
+    ("transcribing", "Understanding your recording", 32),
+    ("selecting_takes", "Selecting the strongest takes", 48),
+    ("visual_analysis", "Analyzing framing & visuals", 66),
+    ("planning_edit", "Planning your edit", 84),
+    ("preparing_preview", "Preparing preview", 95),
+]
+
+_EXPORT_JOB_STAGES: List[tuple[str, str, int]] = [
+    ("assembling_cut", "Assembling approved cut", 25),
+    ("rendering_export", "Rendering vertical MP4", 72),
+    ("verifying_parity", "Verifying audio/video parity", 95),
+]
+
+
+def _stage_checklist(
+    kind: str,
+    current_stage: str,
+    *,
+    completed: bool = False,
+    failed: bool = False,
+) -> List[Dict[str, Any]]:
+    defs = _EXPORT_JOB_STAGES if kind == "export_session" else _SESSION_JOB_STAGES
+    cur_idx = next((i for i, (key, _, _) in enumerate(defs) if key == current_stage), 0)
+    out: List[Dict[str, Any]] = []
+    for idx, (key, label, _pct) in enumerate(defs):
+        if completed:
+            st = "done"
+        elif failed and idx == cur_idx:
+            st = "failed"
+        elif idx < cur_idx:
+            st = "done"
+        elif idx == cur_idx:
+            st = "active"
+        else:
+            st = "pending"
+        out.append({"key": key, "label": label, "status": st})
+    return out
+
+
+def _progress_for_stage(kind: str, stage: str) -> int:
+    defs = _EXPORT_JOB_STAGES if kind == "export_session" else _SESSION_JOB_STAGES
+    for key, _, pct in defs:
+        if key == stage:
+            return pct
+    return 10
 
 
 def _require_access(user: UserModel) -> None:
@@ -1233,3 +1290,262 @@ async def reset_creator_memory(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     save_creator_memory(str(user.id), mem)
     return mem.to_dict()
+
+
+# ---------------------------------------------------------------------------
+# Phase 5.5 — Durable Background Editing Jobs (HTTP 202 Async Request-Reply)
+# ---------------------------------------------------------------------------
+
+
+def _update_job(
+    user_id: str,
+    job: Dict[str, Any],
+    *,
+    status: Optional[str] = None,
+    stage: Optional[str] = None,
+    progress_pct: Optional[int] = None,
+    result: Optional[Dict[str, Any]] = None,
+    error: Optional[Dict[str, Any]] = None,
+    last_completed_stage: Optional[str] = None,
+) -> Dict[str, Any]:
+    if status is not None:
+        job["status"] = status
+    if stage is not None:
+        job["stage"] = stage
+    if progress_pct is not None:
+        job["progress_pct"] = progress_pct
+    elif stage is not None:
+        job["progress_pct"] = 100 if job["status"] == "completed" else _progress_for_stage(job["kind"], stage)
+    if last_completed_stage is not None:
+        job["last_completed_stage"] = last_completed_stage
+    if result is not None:
+        job["result"] = result
+    if error is not None:
+        job["error"] = error
+    job["stages"] = _stage_checklist(
+        job["kind"],
+        str(job.get("stage") or ""),
+        completed=(job["status"] == "completed"),
+        failed=(job["status"] == "failed"),
+    )
+    job["updated_at"] = round(time.time(), 3)
+    return save_edit_job(user_id, job)
+
+
+@router.get("/jobs")
+async def list_edit_jobs(user: UserModel = Depends(get_current_user)):
+    _require_access(user)
+    return {"jobs": list_user_edit_jobs(str(user.id), limit=20)}
+
+
+@router.get("/jobs/{job_id}")
+async def get_edit_job_status(job_id: str, user: UserModel = Depends(get_current_user)):
+    _require_access(user)
+    try:
+        job = load_edit_job(str(user.id), job_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Edit job not found.") from None
+    if job is None:
+        raise HTTPException(status_code=404, detail="Edit job not found.")
+    return job
+
+
+@router.post("/jobs", status_code=202)
+async def create_session_job(
+    request: CreateUnifiedSessionRequest,
+    response: Response,
+    user: UserModel = Depends(get_current_user),
+):
+    """Acknowledge a long-running talking-head edit immediately with HTTP 202 and durable stage progress."""
+    _require_access(user)
+    # Synchronously validate owned media so auth/403 errors fail fast before queueing
+    for mid in request.media_ids:
+        if get_user_media_record(str(user.id), mid) is None:
+            raise HTTPException(status_code=403, detail=f"Media {mid!r} is not owned by your account.")
+
+    idem_key = (request.idempotency_key or "").strip() or hashlib.sha256(
+        json.dumps(
+            {
+                "title": request.title,
+                "media_ids": list(request.media_ids),
+                "prompt": request.prompt,
+                "content_type": request.content_type,
+                "style_influence": request.style_influence,
+                "has_tx": bool(request.transcript),
+            },
+            sort_keys=True,
+        ).encode("utf-8")
+    ).hexdigest()[:20]
+
+    existing = find_edit_job_by_idempotency_key(
+        str(user.id),
+        kind="create_session",
+        idempotency_key=idem_key,
+    )
+    if existing is not None:
+        response.headers["Location"] = f"/api/v1/edit/unified/jobs/{existing['job_id']}"
+        return {**existing, "reused_existing_job": True}
+
+    job_id = f"uej_{uuid.uuid4().hex[:14]}"
+    now = round(time.time(), 3)
+    job = save_edit_job(
+        str(user.id),
+        {
+            "job_id": job_id,
+            "kind": "create_session",
+            "status": "queued",
+            "stage": "upload_complete",
+            "progress_pct": 15,
+            "stages": _stage_checklist("create_session", "upload_complete"),
+            "last_completed_stage": "upload_complete",
+            "idempotency_key": idem_key,
+            "session_id": None,
+            "result": None,
+            "error": None,
+            "reused_existing_job": False,
+            "created_at": now,
+            "updated_at": now,
+        },
+    )
+
+    async def _worker() -> None:
+        uid = str(user.id)
+        try:
+            _update_job(uid, job, status="running", stage="transcribing", last_completed_stage="upload_complete")
+            # Yield briefly so HTTP 202 caller can observe running state cleanly
+            await asyncio.sleep(0)
+            _update_job(uid, job, status="running", stage="planning_edit", last_completed_stage="selecting_takes")
+            session_payload = await create_session(request, user=user)
+            _update_job(uid, job, status="running", stage="preparing_preview", last_completed_stage="planning_edit")
+            job["session_id"] = session_payload.get("session_id")
+            _update_job(
+                uid,
+                job,
+                status="completed",
+                stage="preparing_preview",
+                progress_pct=100,
+                last_completed_stage="preparing_preview",
+                result=session_payload,
+            )
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+            _update_job(
+                uid,
+                job,
+                status="failed",
+                error={
+                    "status_code": exc.status_code,
+                    "retryable": exc.status_code >= 500,
+                    **detail,
+                },
+            )
+        except Exception as exc:
+            _update_job(
+                uid,
+                job,
+                status="failed",
+                error={"status_code": 500, "retryable": True, "message": str(exc)[:300]},
+            )
+        finally:
+            _ACTIVE_JOB_THREADS.pop(job_id, None)
+
+    t = threading.Thread(target=lambda: asyncio.run(_worker()), name=f"unified-job-{job_id}", daemon=True)
+    _ACTIVE_JOB_THREADS[job_id] = t
+    t.start()
+    response.headers["Location"] = f"/api/v1/edit/unified/jobs/{job_id}"
+    return job
+
+
+@router.post("/sessions/{session_id}/export-jobs", status_code=202)
+async def create_export_job(
+    session_id: str,
+    request: ExplicitExportRequest,
+    response: Response,
+    user: UserModel = Depends(get_current_user),
+):
+    """Acknowledge an explicit final MP4 export with HTTP 202, deduplicating duplicate clicks."""
+    _require_access(user)
+    if not request.explicit_export:
+        raise HTTPException(status_code=400, detail="Explicit export confirmation is required.")
+    rec = _load_owned_session_or_404(user, session_id)
+    cur = rec["session"].current_version
+    if cur.version_id != request.approved_version_id or cur.timeline_hash != request.approved_timeline_hash:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approved_timeline_mismatch",
+                "message": "Preview timeline or selected media changed; re-approve current preview before exporting.",
+                "current_version_id": cur.version_id,
+                "current_timeline_hash": cur.timeline_hash,
+            },
+        )
+
+    idem_key = f"{session_id}:{cur.version_id}:{cur.timeline_hash}:{int(bool(request.polish_audio))}"
+    existing = find_edit_job_by_idempotency_key(
+        str(user.id),
+        kind="export_session",
+        idempotency_key=idem_key,
+    )
+    if existing is not None:
+        response.headers["Location"] = f"/api/v1/edit/unified/jobs/{existing['job_id']}"
+        return {**existing, "reused_existing_job": True}
+
+    job_id = f"uej_{uuid.uuid4().hex[:14]}"
+    now = round(time.time(), 3)
+    job = save_edit_job(
+        str(user.id),
+        {
+            "job_id": job_id,
+            "kind": "export_session",
+            "status": "queued",
+            "stage": "assembling_cut",
+            "progress_pct": 15,
+            "stages": _stage_checklist("export_session", "assembling_cut"),
+            "last_completed_stage": None,
+            "idempotency_key": idem_key,
+            "session_id": session_id,
+            "result": None,
+            "error": None,
+            "reused_existing_job": False,
+            "created_at": now,
+            "updated_at": now,
+        },
+    )
+
+    async def _export_worker() -> None:
+        uid = str(user.id)
+        try:
+            _update_job(uid, job, status="running", stage="rendering_export", last_completed_stage="assembling_cut")
+            export_payload = await export_approved_session(session_id, request, user=user)
+            _update_job(
+                uid,
+                job,
+                status="completed",
+                stage="verifying_parity",
+                progress_pct=100,
+                last_completed_stage="verifying_parity",
+                result=export_payload,
+            )
+        except HTTPException as exc:
+            detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+            _update_job(
+                uid,
+                job,
+                status="failed",
+                error={"status_code": exc.status_code, "retryable": exc.status_code >= 500, **detail},
+            )
+        except Exception as exc:
+            _update_job(
+                uid,
+                job,
+                status="failed",
+                error={"status_code": 500, "retryable": True, "message": str(exc)[:300]},
+            )
+        finally:
+            _ACTIVE_JOB_THREADS.pop(job_id, None)
+
+    t = threading.Thread(target=lambda: asyncio.run(_export_worker()), name=f"unified-export-{job_id}", daemon=True)
+    _ACTIVE_JOB_THREADS[job_id] = t
+    t.start()
+    response.headers["Location"] = f"/api/v1/edit/unified/jobs/{job_id}"
+    return job

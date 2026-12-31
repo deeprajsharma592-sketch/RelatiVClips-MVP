@@ -354,17 +354,95 @@ def list_user_media(user_id: str) -> List[Dict[str, Any]]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Durable Background Editing Jobs (Per-User Isolated, Atomic JSON)
+# ---------------------------------------------------------------------------
+
+
+def _jobs_dir(user_id: str) -> Path:
+    d = (_owner_dir(user_id) / "jobs").resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _safe_job_path(user_id: str, job_id: str) -> Path:
+    if not _SAFE_ID_RE.fullmatch(str(job_id or "")):
+        raise ValueError(f"Invalid job_id: {job_id!r}")
+    jdir = _jobs_dir(user_id)
+    target = (jdir / f"{job_id}.json").resolve()
+    if not target.is_relative_to(jdir):
+        raise ValueError("Invalid job path")
+    return target
+
+
+def save_edit_job(user_id: str, job: Mapping[str, Any]) -> Dict[str, Any]:
+    job_id = str(job.get("job_id") or "")
+    path = _safe_job_path(user_id, job_id)
+    stored = {**dict(job), "owner_id": str(user_id)}
+    _atomic_write_json(path, stored)
+    return {k: v for k, v in stored.items() if k != "owner_id"}
+
+
+def load_edit_job(user_id: str, job_id: str) -> Optional[Dict[str, Any]]:
+    path = _safe_job_path(user_id, job_id)
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if str(data.get("owner_id") or "") != str(user_id):
+        return None
+    return {k: v for k, v in data.items() if k != "owner_id"}
+
+
+def list_user_edit_jobs(user_id: str, *, limit: int = 20) -> List[Dict[str, Any]]:
+    jdir = _jobs_dir(user_id)
+    out: List[Dict[str, Any]] = []
+    for jp in sorted(jdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(jp.read_text(encoding="utf-8"))
+            if str(data.get("owner_id") or "") != str(user_id):
+                continue
+            out.append({k: v for k, v in data.items() if k != "owner_id"})
+            if len(out) >= limit:
+                break
+        except Exception:
+            continue
+    return out
+
+
+def find_edit_job_by_idempotency_key(
+    user_id: str,
+    *,
+    kind: str,
+    idempotency_key: str,
+) -> Optional[Dict[str, Any]]:
+    key = str(idempotency_key or "").strip()
+    if not key:
+        return None
+    for job in list_user_edit_jobs(user_id, limit=50):
+        if (
+            job.get("kind") == kind
+            and job.get("idempotency_key") == key
+            and job.get("status") in {"queued", "running", "completed"}
+        ):
+            return job
+    return None
+
+
 __all__ = [
     "cut_cache_path",
     "deserialize_session_record",
     "export_output_path",
+    "find_edit_job_by_idempotency_key",
     "get_user_media_record",
+    "list_user_edit_jobs",
     "list_user_media",
     "list_user_sessions",
     "load_creator_memory",
+    "load_edit_job",
     "load_session_record",
     "register_user_media_file",
     "save_creator_memory",
+    "save_edit_job",
     "save_session_record",
     "serialize_session_record",
 ]

@@ -1,0 +1,156 @@
+"""Phase 5.5 — Durable HTTP 202 background editing & export job tests."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import time
+from types import SimpleNamespace
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from backend.routers import auth_router, unified_edit_router
+
+
+def _make_client(user_box: dict) -> TestClient:
+    app = FastAPI()
+    app.include_router(unified_edit_router.router)
+
+    async def _get_user():
+        return user_box["user"]
+
+    app.dependency_overrides[auth_router.get_current_user] = _get_user
+    return TestClient(app)
+
+
+def _sample_tx() -> dict:
+    words = [
+        {"word": w, "start": round(0.1 + i * 0.25, 3), "end": round(0.3 + i * 0.25, 3)}
+        for i, w in enumerate("Build durable background editing jobs for every creator today".split())
+    ]
+    return {
+        "language": "en",
+        "duration_s": 3.0,
+        "text": " ".join(w["word"] for w in words),
+        "segments": [{"start": 0.1, "end": 2.6, "words": words}],
+    }
+
+
+def _fake_plan(_prompt: str) -> str:
+    return json.dumps({
+        "title": "Async Job Proof",
+        "duration": 3.0,
+        "art_direction": {"preset": "minimal_editorial"},
+        "camera_tracks": [{"start": 0.0, "end": 3.0, "caption_y": 0.72, "fit_mode": "cover"}],
+        "captions": [{"start": 0.1, "end": 2.8, "lead": "Durable", "hero": "background jobs"}],
+        "scenes": [
+            {"id": "scene_1", "primitive": "speaker_camera", "start": 0.0, "end": 3.0, "params": {"motion": "none", "transition_in": "cut"}},
+        ],
+    })
+
+
+def _poll_until_done(client: TestClient, job_id: str, timeout_sec: float = 15.0) -> dict:
+    deadline = time.monotonic() + timeout_sec
+    last = {}
+    while time.monotonic() < deadline:
+        r = client.get(f"/api/v1/edit/unified/jobs/{job_id}")
+        assert r.status_code == 200
+        last = r.json()
+        if last.get("status") in {"completed", "failed"}:
+            return last
+        time.sleep(0.05)
+    raise AssertionError(f"Job {job_id} did not finish in {timeout_sec}s; last={last}")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not in PATH")
+def test_http_202_session_and_export_jobs_dedupe_isolation_and_failure_preservation(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("UNIFIED_EDIT_STORE_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("UNIFIED_TRANSCRIPT_CACHE_DIR", str(tmp_path / "tx"))
+    monkeypatch.setenv("UNIFIED_VLM_ENABLED", "0")
+    monkeypatch.setattr(unified_edit_router, "TEMP_DIR", tmp_path)
+    monkeypatch.setattr(unified_edit_router, "_TEST_PLANNER_FN", _fake_plan)
+
+    src = tmp_path / "demo.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=navy:s=360x640:d=3.0:r=30",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=3.0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            str(src),
+        ],
+        check=True,
+    )
+
+    user_a = SimpleNamespace(id="job-owner-a", email="siddharthc050505@gmail.com", is_admin=True)
+    user_b = SimpleNamespace(id="job-owner-b", email="deeprajsharma592@gmail.com", is_admin=True)
+    box = {"user": user_a}
+    client = _make_client(box)
+
+    up = client.post("/api/v1/edit/unified/media", files=[("files", ("demo.mp4", src.read_bytes(), "video/mp4"))])
+    assert up.status_code == 201
+    mid = up.json()["media"][0]["media_id"]
+
+    # 1. Start session job -> immediate HTTP 202 + Location header + stage checklist
+    req = {"title": "Async Proof", "media_ids": [mid], "transcript": _sample_tx(), "idempotency_key": "job-k1"}
+    j1 = client.post("/api/v1/edit/unified/jobs", json=req)
+    assert j1.status_code == 202
+    assert j1.headers.get("location", "").endswith(f"/jobs/{j1.json()['job_id']}")
+    job_id = j1.json()["job_id"]
+    assert len(j1.json()["stages"]) == 6
+
+    # 2. Duplicate submit with same idempotency_key -> reuses same job_id!
+    j1_dup = client.post("/api/v1/edit/unified/jobs", json=req)
+    assert j1_dup.status_code == 202
+    assert j1_dup.json()["job_id"] == job_id
+    assert j1_dup.json()["reused_existing_job"] is True
+
+    # 3. Poll until completed -> full session payload returned
+    done = _poll_until_done(client, job_id)
+    assert done["status"] == "completed", done
+    assert done["progress_pct"] == 100
+    assert all(st["status"] == "done" for st in done["stages"])
+    sess = done["result"]
+    sid = sess["session_id"]
+
+    # 4. Cross-user isolation: user_b gets 404 on user_a's job_id
+    box["user"] = user_b
+    assert client.get(f"/api/v1/edit/unified/jobs/{job_id}").status_code == 404
+    box["user"] = user_a
+
+    # 5. Export job -> HTTP 202 + dedupe + completed downloadable MP4!
+    exp_req = {
+        "explicit_export": True,
+        "approved_version_id": sess["version_id"],
+        "approved_timeline_hash": sess["timeline_hash"],
+        "polish_audio": False,
+    }
+    ej1 = client.post(f"/api/v1/edit/unified/sessions/{sid}/export-jobs", json=exp_req)
+    assert ej1.status_code == 202
+    ej_id = ej1.json()["job_id"]
+    ej_dup = client.post(f"/api/v1/edit/unified/sessions/{sid}/export-jobs", json=exp_req)
+    assert ej_dup.status_code == 202 and ej_dup.json()["job_id"] == ej_id and ej_dup.json()["reused_existing_job"] is True
+
+    ej_done = _poll_until_done(client, ej_id, timeout_sec=30.0)
+    assert ej_done["status"] == "completed", ej_done
+    assert ej_done["result"]["ok"] is True
+    dl = client.get(ej_done["result"]["download_url"])
+    assert dl.status_code == 200 and len(dl.content) > 10_000
+
+    # 6. Failure preservation: unconfigured planner records structured retryable failure cleanly
+    for k in ("EDIT_GO_API_KEY", "EDIT_LLM_API_KEY", "JARVISLABS_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(unified_edit_router, "_TEST_PLANNER_FN", None)
+    jf = client.post(
+        "/api/v1/edit/unified/jobs",
+        json={"title": "Fail Preserve", "media_ids": [mid], "transcript": _sample_tx(), "idempotency_key": "job-fail-1"},
+    )
+    assert jf.status_code == 202
+    jf_done = _poll_until_done(client, jf.json()["job_id"])
+    assert jf_done["status"] == "failed"
+    assert jf_done["error"]["status_code"] == 503
+    assert jf_done["error"]["retryable"] is True
+    assert jf_done["last_completed_stage"] is not None
