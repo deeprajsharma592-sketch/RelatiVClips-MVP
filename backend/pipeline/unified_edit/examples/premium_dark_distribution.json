@@ -1,0 +1,210 @@
+{
+  "version": "1.0",
+  "title": "Phase 1 Proof B — High-Energy Dark Premium (Pure JSON, Polished)",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "duration": 19.0,
+  "art_direction": {
+    "preset": "high_energy_premium",
+    "texture": {
+      "grain_strength": 0.20,
+      "vignette_strength": 0.44,
+      "shade_strength": 0.84
+    },
+    "pacing": {
+      "transition_sec": 0.08
+    }
+  },
+  "assets": {
+    "etch_storefront": {
+      "path": "../editorial/etch.png",
+      "kind": "etching",
+      "cutout_mode": "edge_flood_etching",
+      "crop_box": [0.0, 0.0, 1.0, 0.544],
+      "provider": "openrouter",
+      "license": "generated"
+    },
+    "photo_delivery": {
+      "path": "../sources-test/6169012.jpg",
+      "kind": "photo",
+      "cutout_mode": "none",
+      "provider": "pexels",
+      "source_url": "https://www.pexels.com/photo/woman-in-gray-sweater-receiving-a-parcel-6169012/",
+      "license": "Pexels License"
+    }
+  },
+  "camera_tracks": [
+    { "start": 0.0, "end": 4.64, "crop_x": 0.466, "crop_y": 0.54, "motion": "push_in", "zoom_amount": 0.04 },
+    { "start": 4.64, "end": 14.1, "crop_x": 0.486, "crop_y": 0.58, "motion": "punch_in", "zoom_amount": 0.07 },
+    { "start": 14.1, "end": 19.0, "crop_x": 0.492, "crop_y": 0.52, "motion": "push_in", "zoom_amount": 0.04 }
+  ],
+  "captions": [
+    { "start": 0.0, "end": 2.0, "lead": "You have a great", "hero": "business idea.", "underline_start": 0.55, "underline_end": 1.95 },
+    { "start": 3.5, "end": 4.64, "lead": "does it even", "hero": "exist?" },
+    { "start": 4.64, "end": 6.23, "lead": "That's where", "hero": "distribution comes in." },
+    { "start": 6.23, "end": 7.9, "lead": "Distribution isn't", "hero": "just about" },
+    { "start": 9.17, "end": 10.8, "lead": "It's the entire", "hero": "system" },
+    { "start": 10.8, "end": 12.14, "lead": "that gets your", "hero": "product" },
+    { "start": 14.1, "end": 15.55, "lead": "So don't just", "hero": "build it." },
+    { "start": 18.1, "end": 19.0, "lead": "Thanks for watching.", "hero": "" }
+  ],
+  "scenes": [
+    {
+      "id": "p1_open_hook",
+      "primitive": "speaker_camera",
+      "start": 0.0,
+      "end": 2.0,
+      "params": { "crop_x": 0.466, "crop_y": 0.54, "motion": "push_in", "zoom_amount": 0.05 }
+    },
+    {
+      "id": "p2_dark_cutout",
+      "primitive": "editorial_cutout",
+      "start": 2.0,
+      "end": 3.5,
+      "params": {
+        "surface": "dark",
+        "asset_id": "etch_storefront",
+        "kicker": "But if nobody",
+        "hero": "ever sees it,",
+        "hero_size": 148,
+        "underline_delay": 0.35,
+        "underline_color": "accent",
+        "cutout_y_norm": 0.56,
+        "cutout_w_norm": 0.76,
+        "exit_motion": "iris_dissolve",
+        "exit_at_rel": 0.90
+      }
+    },
+    {
+      "id": "p3_punch_question",
+      "primitive": "speaker_camera",
+      "start": 3.5,
+      "end": 4.64,
+      "params": { "crop_x": 0.466, "crop_y": 0.54, "motion": "punch_in", "zoom_amount": 0.07 }
+    },
+    {
+      "id": "p4_card_overlay",
+      "primitive": "split_overlay",
+      "start": 4.64,
+      "end": 6.23,
+      "params": {
+        "layout": "card_over_speaker",
+        "surface": "primary",
+        "kicker": "THE REAL LEVER",
+        "hero": "Distribution",
+        "speaker_crop_x": 0.486,
+        "speaker_crop_y": 0.58,
+        "zoom_amount": 0.07,
+        "card_y_norm": 0.71,
+        "card_h_norm": 0.145,
+        "hide_captions": true
+      }
+    },
+    {
+      "id": "p5_dark_kinetic_strike",
+      "primitive": "kinetic_typo",
+      "start": 7.9,
+      "end": 9.17,
+      "params": {
+        "surface": "dark",
+        "kicker": "NOT JUST",
+        "kicker_color": "accent",
+        "kicker_y_norm": 0.32,
+        "lines": [
+          {
+            "text": "selling",
+            "serif": true,
+            "size": 220,
+            "y_norm": 0.43,
+            "x_norm": 0.50,
+            "color": "light_text",
+            "at_rel": 0.0,
+            "stroke_kind": "strike",
+            "stroke_at_rel": 0.18,
+            "stroke_color": "accent"
+          },
+          {
+            "inline_prefix": "or",
+            "text": "ads.",
+            "serif": true,
+            "size": 185,
+            "y_norm": 0.545,
+            "color": "light_text",
+            "at_rel": 0.56,
+            "stroke_kind": "strike",
+            "stroke_at_rel": 0.76,
+            "stroke_color": "accent"
+          }
+        ]
+      }
+    },
+    {
+      "id": "p6_split_system_speaker",
+      "primitive": "split_overlay",
+      "start": 9.17,
+      "end": 12.14,
+      "params": {
+        "layout": "top_visual_bottom_speaker",
+        "surface": "primary",
+        "kicker": "THE COMPLETE SYSTEM",
+        "hero": "Idea to Customer",
+        "diagram_nodes": ["Idea", "Product", "Customer"],
+        "speaker_crop_x": 0.486,
+        "speaker_crop_y": 0.58,
+        "motion": "punch_in",
+        "zoom_amount": 0.22,
+        "split_ratio": 0.47,
+        "caption_y": 0.905
+      }
+    },
+    {
+      "id": "p7_bw_delivery_broll",
+      "primitive": "full_bleed_broll",
+      "start": 12.14,
+      "end": 14.1,
+      "params": {
+        "asset_id": "photo_delivery",
+        "focal_x": 0.58,
+        "focal_y": 0.44,
+        "motion": "ken_burns_out",
+        "grade": "bw",
+        "text_zone": "bottom",
+        "kicker_y_norm": 0.77,
+        "hero_y_norm": 0.835,
+        "kicker": "from brain to a",
+        "hero": "customer's hands.",
+        "hero_size": 120,
+        "underline_delay": 0.55,
+        "underline_color": "accent"
+      }
+    },
+    {
+      "id": "p8_comparison_hobby_vs_business",
+      "primitive": "concept_diagram",
+      "start": 15.55,
+      "end": 18.08,
+      "params": {
+        "surface": "dark",
+        "diagram_kind": "comparison",
+        "kicker": "A product without distribution",
+        "hero": "is just a hobby.",
+        "hero_size": 126,
+        "kicker_y_norm": 0.19,
+        "hero_y_norm": 0.275,
+        "left": {
+          "label": "NO DISTRIBUTION",
+          "title": "Hobby",
+          "detail": "Built in silence",
+          "highlight": false
+        },
+        "right": {
+          "label": "WITH SYSTEM",
+          "title": "Business",
+          "detail": "Reaches customers",
+          "highlight": true
+        }
+      }
+    }
+  ]
+}

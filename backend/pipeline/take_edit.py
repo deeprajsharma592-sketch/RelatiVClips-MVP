@@ -33,21 +33,20 @@ def _review(words, brief):
 
 
 def plan(words, brief, review=None):
+    from .narrative_cut import WordToken, detect_single_take_drop_indices
+
     tokens = [str(w.get("word") or w.get("text") or w.get("w") or "").strip() for w in words]
     norm = [re.sub(r"[^\w]", "", t.casefold()) for t in tokens]
-    drop = set()
-    # Keep the last complete take. Avoid treating a repeated short emphasis as a retake.
-    for i in range(len(words)):
-        for n in range(min(32, (len(words) - i) // 2), 3, -1):
-            if len(set(norm[i:i+n])) >= 3 and norm[i:i+n] == norm[i+n:i+2*n]:
-                drop.update(range(i, i+n))
-                break
-    if norm[:2] in (["mic", "test"], ["mic", "check"], ["microphone", "test"]) or norm[:3] == ["hello","mic","test"]:
-        k = 3 if norm[0] == "hello" else 2
-        while k < len(words) and norm[k] in {"one", "two", "three", "1", "2", "3", "testing"}:
-            k += 1
-        if len(words) - k >= 4:
-            drop.update(range(k))
+    word_objs = [
+        WordToken(
+            word=tokens[i],
+            norm=norm[i],
+            start=float(words[i].get("start", 0.0)),
+            end=float(words[i].get("end", float(words[i].get("start", 0.0)))),
+        )
+        for i in range(len(words))
+    ]
+    drop, _notes = detect_single_take_drop_indices(word_objs)
     for offset in range(0, len(words), 3000):
         chunk = tokens[offset:offset+3000]
         if len(chunk) < 5:
@@ -82,9 +81,12 @@ def timeline(words, keep, start, end):
         left = max(start, a-.12, min(a, words[first-1]["end"]) if first else start)
         right = min(end, b+.18, max(b, words[last+1]["start"]) if last+1 < len(words) else end)
         shifted = [{**words[i], "start": round(words[i]["start"]-left+cursor, 4),
-                    "end": round(words[i]["end"]-left+cursor, 4)} for i in ids]
+                    "end": round(words[i]["end"]-left+cursor, 4),
+                    "source_start": round(float(words[i]["start"]), 4),
+                    "source_end": round(float(words[i]["end"]), 4)} for i in ids]
         ranges.append((left, right))
         segments.append({"start": shifted[0]["start"], "end": shifted[-1]["end"],
+                         "source_start": round(left, 4), "source_end": round(right, 4),
                          "text": " ".join(w["word"] for w in shifted), "words": shifted})
         cursor += right-left
     return ranges, segments, cursor
@@ -131,9 +133,26 @@ def prepare_take(source, output, transcript, candidate):
         spans, edited, duration = timeline(words, keep, start, end)
         if 0 < len(spans) <= 200 and duration >= min(1., end-start):
             ranges = spans
+            source_map = {
+                "version": "1.0",
+                "total_raw_duration": round(end - start, 4),
+                "cut_duration": round(duration, 4),
+                "spans": [
+                    {
+                        "span_id": f"span_{idx + 1}",
+                        "source_id": "primary",
+                        "source_start": round(a, 4),
+                        "source_end": round(b, 4),
+                        "cut_start": round(edited[idx]["start"], 4),
+                        "cut_end": round(edited[idx]["end"], 4),
+                    }
+                    for idx, (a, b) in enumerate(spans)
+                ],
+            }
             transcript = {"language": transcript.get("language", "en"), "segments": edited,
-                          "duration_s": duration, "text": " ".join(s["text"] for s in edited)}
-            candidate.update(start=0., end=duration, duration=duration)
+                          "duration_s": duration, "text": " ".join(s["text"] for s in edited),
+                          "source_map": source_map}
+            candidate.update(start=0., end=duration, duration=duration, source_map=source_map)
     if ranges == [(start, end)] and candidate["start"] == start:
         from .source_window import restore_source_times
         transcript = restore_source_times(transcript, -start, end-start)

@@ -1,0 +1,216 @@
+{
+  "version": "1.0",
+  "title": "Phase 1 Proof A — Minimal Editorial (Pure JSON, Polished)",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "duration": 19.0,
+  "art_direction": {
+    "preset": "minimal_editorial",
+    "texture": {
+      "grain_strength": 0.24,
+      "vignette_strength": 0.35,
+      "shade_strength": 0.80
+    },
+    "pacing": {
+      "transition_sec": 0.10
+    }
+  },
+  "assets": {
+    "etch_storefront": {
+      "path": "../editorial/etch.png",
+      "kind": "etching",
+      "cutout_mode": "edge_flood_etching",
+      "crop_box": [0.0, 0.0, 1.0, 0.544],
+      "provider": "openrouter",
+      "license": "generated"
+    },
+    "etch_hands": {
+      "path": "../editorial/etch.png",
+      "kind": "etching",
+      "cutout_mode": "edge_flood_etching",
+      "crop_box": [0.0, 0.544, 1.0, 1.0],
+      "provider": "openrouter",
+      "license": "generated"
+    },
+    "photo_bulb": {
+      "path": "../sources-test/bulb.jpg",
+      "kind": "photo",
+      "cutout_mode": "none",
+      "provider": "pexels",
+      "source_url": "https://www.pexels.com/photo/light-bulb-1073052/",
+      "license": "Pexels License"
+    },
+    "photo_delivery": {
+      "path": "../sources-test/6169012.jpg",
+      "kind": "photo",
+      "cutout_mode": "none",
+      "provider": "pexels",
+      "source_url": "https://www.pexels.com/photo/woman-in-gray-sweater-receiving-a-parcel-6169012/",
+      "license": "Pexels License"
+    }
+  },
+  "camera_tracks": [
+    { "start": 0.0, "end": 4.64, "crop_x": 0.466, "crop_y": 0.54, "motion": "push_in", "zoom_amount": 0.04 },
+    { "start": 4.64, "end": 14.1, "crop_x": 0.486, "crop_y": 0.58, "motion": "punch_in", "zoom_amount": 0.07 },
+    { "start": 14.1, "end": 19.0, "crop_x": 0.492, "crop_y": 0.52, "motion": "push_in", "zoom_amount": 0.04 }
+  ],
+  "captions": [
+    { "start": 0.0, "end": 2.0, "lead": "You have a great", "hero": "business idea." },
+    { "start": 3.5, "end": 4.64, "lead": "does it even", "hero": "exist?" },
+    { "start": 4.64, "end": 6.23, "lead": "That's where", "hero": "distribution comes in." },
+    { "start": 6.23, "end": 7.9, "lead": "Distribution isn't", "hero": "just about" },
+    { "start": 14.1, "end": 15.55, "lead": "So don't just", "hero": "build it." },
+    { "start": 15.55, "end": 17.13, "lead": "A product without", "hero": "distribution" },
+    {
+      "start": 17.13,
+      "end": 18.1,
+      "lead": "is just a",
+      "hero": "hobby.",
+      "hero_size": 140,
+      "underline_start": 17.30,
+      "underline_end": 18.1,
+      "underline_color": "accent"
+    },
+    { "start": 18.1, "end": 19.0, "lead": "Thanks for watching.", "hero": "" }
+  ],
+  "scenes": [
+    {
+      "id": "s1_open_speaker",
+      "primitive": "speaker_camera",
+      "start": 0.0,
+      "end": 2.0,
+      "params": { "crop_x": 0.466, "crop_y": 0.54, "motion": "push_in", "zoom_amount": 0.04 }
+    },
+    {
+      "id": "s2_storefront_vanish",
+      "primitive": "editorial_cutout",
+      "start": 2.0,
+      "end": 3.5,
+      "params": {
+        "surface": "primary",
+        "asset_id": "etch_storefront",
+        "kicker": "But if nobody",
+        "hero": "ever sees it,",
+        "hero_size": 148,
+        "underline_delay": 0.35,
+        "underline_color": "accent",
+        "cutout_y_norm": 0.56,
+        "cutout_w_norm": 0.77,
+        "exit_motion": "iris_dissolve",
+        "exit_at_rel": 0.92
+      }
+    },
+    {
+      "id": "s3_punch_question",
+      "primitive": "speaker_camera",
+      "start": 3.5,
+      "end": 4.64,
+      "params": { "crop_x": 0.466, "crop_y": 0.54, "motion": "punch_in", "zoom_amount": 0.07 }
+    },
+    {
+      "id": "s4_typo_selling_ads",
+      "primitive": "kinetic_typo",
+      "start": 7.9,
+      "end": 9.17,
+      "params": {
+        "surface": "paper",
+        "kicker": "More than",
+        "kicker_color": "primary",
+        "kicker_y_norm": 0.32,
+        "lines": [
+          {
+            "text": "selling",
+            "serif": true,
+            "size": 220,
+            "y_norm": 0.43,
+            "x_norm": 0.50,
+            "color": "ink",
+            "at_rel": 0.0,
+            "stroke_kind": "underline",
+            "stroke_at_rel": 0.16,
+            "stroke_color": "primary"
+          },
+          {
+            "inline_prefix": "or",
+            "text": "ads.",
+            "serif": true,
+            "size": 185,
+            "y_norm": 0.545,
+            "color": "ink",
+            "at_rel": 0.58,
+            "stroke_kind": "underline",
+            "stroke_at_rel": 0.78,
+            "stroke_color": "primary"
+          }
+        ]
+      }
+    },
+    {
+      "id": "s5_distribution_diagram",
+      "primitive": "concept_diagram",
+      "start": 9.17,
+      "end": 12.14,
+      "params": {
+        "surface": "primary",
+        "diagram_kind": "arc_flow",
+        "nodes": ["Idea", "Product", "Customer"],
+        "diagram_y_norm": 0.535,
+        "travel_delay": 0.14,
+        "travel_dur": 2.0,
+        "header_phases": [
+          { "at_rel": 0.0, "kicker": "It's the entire", "hero": "system", "hero_size": 170 },
+          { "at_rel": 1.66, "kicker": "that gets your", "hero": "product", "hero_size": 170 }
+        ],
+        "cutout_asset_id": "etch_hands",
+        "cutout_y_norm": 0.70,
+        "cutout_w_norm": 1.04
+      }
+    },
+    {
+      "id": "s6_broll_brain",
+      "primitive": "full_bleed_broll",
+      "start": 12.14,
+      "end": 12.94,
+      "params": {
+        "asset_id": "photo_bulb",
+        "focal_x": 0.34,
+        "focal_y": 0.55,
+        "motion": "ken_burns_in",
+        "grade": "moody",
+        "text_zone": "bottom",
+        "kicker_y_norm": 0.78,
+        "hero_y_norm": 0.845,
+        "kicker": "from your",
+        "hero": "brain",
+        "hero_size": 134
+      }
+    },
+    {
+      "id": "s7_broll_hands",
+      "primitive": "full_bleed_broll",
+      "start": 12.94,
+      "end": 14.1,
+      "params": {
+        "asset_id": "photo_delivery",
+        "focal_x": 0.58,
+        "focal_y": 0.44,
+        "motion": "ken_burns_in",
+        "grade": "warm",
+        "text_zone": "bottom",
+        "kicker_y_norm": 0.77,
+        "hero_y_norm": 0.835,
+        "kicker": "to a customer's",
+        "hero": "hands.",
+        "hero_size": 134
+      }
+    },
+    {
+      "id": "s8_close_punch",
+      "primitive": "speaker_camera",
+      "start": 17.13,
+      "end": 18.1,
+      "params": { "crop_x": 0.492, "crop_y": 0.52, "motion": "punch_in", "zoom_amount": 0.06 }
+    }
+  ]
+}

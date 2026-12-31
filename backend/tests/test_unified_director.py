@@ -1,0 +1,389 @@
+"""Comprehensive tests for Phase 3 Unified Creative Director, 3-scope Memory,
+Reversible EditSessionState, Cost Ledger, and Deterministic Technical QA Gate.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from backend.pipeline.unified_edit import (
+    ApprovalRequiredError,
+    AssetRef,
+    CreatorMemory,
+    DEFAULT_PLANNER_MODEL,
+    DirectorAuthRequiredError,
+    DirectorBrief,
+    EditSessionState,
+    ExportCostLedger,
+    SampledFramesSummary,
+    SceneLockedError,
+    UnifiedDirectorConfig,
+    plan_scene_revision,
+    plan_unified_edit,
+    record_correction,
+    reset_memory,
+    resolve_effective_preferences,
+    run_deterministic_qa,
+    set_preference,
+    set_private_signal_consent,
+    timeline_from_dict,
+)
+
+
+def _sample_phase25_packet(duration: float = 10.0) -> tuple[dict, dict]:
+    words = [
+        {"word": "You", "start": 0.1, "end": 0.4, "source_id": "take_2", "source_start": 0.35, "source_end": 0.65},
+        {"word": "have", "start": 0.4, "end": 0.7, "source_id": "take_2", "source_start": 0.65, "source_end": 0.95},
+        {"word": "a", "start": 0.7, "end": 0.85, "source_id": "take_2", "source_start": 0.95, "source_end": 1.1},
+        {"word": "great", "start": 0.85, "end": 1.2, "source_id": "take_2", "source_start": 1.1, "source_end": 1.45},
+        {"word": "idea,", "start": 1.2, "end": 1.65, "source_id": "take_2", "source_start": 1.45, "source_end": 1.9},
+        {"word": "but", "start": 2.1, "end": 2.35, "source_id": "take_2", "source_start": 2.35, "source_end": 2.6},
+        {"word": "distribution", "start": 2.35, "end": 3.1, "source_id": "take_8", "source_start": 0.4, "source_end": 1.15},
+        {"word": "drives", "start": 3.1, "end": 3.6, "source_id": "take_8", "source_start": 1.15, "source_end": 1.65},
+        {"word": "75", "start": 3.6, "end": 4.0, "source_id": "take_8", "source_start": 1.65, "source_end": 2.05},
+        {"word": "%", "start": 4.0, "end": 4.2, "source_id": "take_8", "source_start": 2.05, "source_end": 2.25},
+        {"word": "of", "start": 4.2, "end": 4.4, "source_id": "take_8", "source_start": 2.25, "source_end": 2.45},
+        {"word": "growth.", "start": 4.4, "end": 5.1, "source_id": "take_8", "source_start": 2.45, "source_end": 3.15},
+        {"word": "So", "start": 5.5, "end": 5.8, "source_id": "take_10", "source_start": 0.1, "source_end": 0.4},
+        {"word": "build", "start": 5.8, "end": 6.3, "source_id": "take_10", "source_start": 0.4, "source_end": 0.9},
+        {"word": "your", "start": 6.3, "end": 6.6, "source_id": "take_10", "source_start": 0.9, "source_end": 1.2},
+        {"word": "audience", "start": 6.6, "end": 7.4, "source_id": "take_10", "source_start": 1.2, "source_end": 2.0},
+        {"word": "daily.", "start": 7.4, "end": 9.8, "source_id": "take_10", "source_start": 2.0, "source_end": 4.4},
+    ]
+    source_map = {
+        "version": "1.0",
+        "total_raw_duration": 42.0,
+        "cut_duration": duration,
+        "spans": [
+            {
+                "span_id": "span_1",
+                "source_id": "take_2",
+                "source_path": "/tmp/raw_2.mov",
+                "source_start": 0.25,
+                "source_end": 2.6,
+                "cut_start": 0.0,
+                "cut_end": 2.35,
+                "kept_pauses": [{"start": 1.65, "end": 2.1, "duration": 0.45}],
+            },
+            {
+                "span_id": "span_2",
+                "source_id": "take_8",
+                "source_path": "/tmp/raw_8.mov",
+                "source_start": 0.0,
+                "source_end": 3.15,
+                "cut_start": 2.35,
+                "cut_end": 5.5,
+                "kept_pauses": [],
+            },
+            {
+                "span_id": "span_3",
+                "source_id": "take_10",
+                "source_path": "/tmp/raw_10.mov",
+                "source_start": 0.1,
+                "source_end": 4.6,
+                "cut_start": 5.5,
+                "cut_end": duration,
+                "kept_pauses": [],
+            },
+        ],
+        "words": words,
+        "rejected_takes": [
+            {"source_id": "take_1", "cluster_id": "beat_group_2", "score": 87.5, "reason": "outscored by take_8"}
+        ],
+    }
+    transcript = {
+        "language": "en",
+        "duration_s": duration,
+        "text": " ".join(w["word"] for w in words),
+        "segments": [{"start": 0.1, "end": 9.8, "words": words}],
+        "source_map": source_map,
+    }
+    return transcript, source_map
+
+
+def test_model_authorization_policy_blocks_opus_silent_fallbacks_and_unauthorized_escalation():
+    tr, sm = _sample_phase25_packet()
+
+    # 1. Missing API key with no injected request_fn and allow_offline_fixture=False must fail explicitly
+    with pytest.raises(DirectorAuthRequiredError):
+        plan_unified_edit(
+            session_id="s_no_key",
+            title="Test",
+            transcript=tr,
+            source_map=sm,
+            config=UnifiedDirectorConfig(model=DEFAULT_PLANNER_MODEL, api_key=""),
+        )
+
+    # 2. Automatic Opus calls are strictly forbidden
+    with pytest.raises(DirectorAuthRequiredError, match="Opus"):
+        plan_unified_edit(
+            session_id="s_opus",
+            title="Test",
+            transcript=tr,
+            source_map=sm,
+            config=UnifiedDirectorConfig(
+                model="claude-opus-5-6", api_key="fake", allow_escalation=True, cost_authorized=True
+            ),
+        )
+
+    # 3. Escalation to Sonnet 5.6 requires BOTH allow_escalation=True AND cost_authorized=True
+    with pytest.raises(DirectorAuthRequiredError, match="escalat"):
+        plan_unified_edit(
+            session_id="s_sonnet_unauth",
+            title="Test",
+            transcript=tr,
+            source_map=sm,
+            config=UnifiedDirectorConfig(
+                model="claude-sonnet-5-6", api_key="fake", allow_escalation=True, cost_authorized=False
+            ),
+        )
+
+
+def test_injected_deepseek_planner_repair_loop_and_asset_priority(tmp_path: Path):
+    tr, sm = _sample_phase25_packet(10.0)
+    creator_img = tmp_path / "brand_hero.png"
+    creator_img.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    approved = AssetRef(
+        asset_id="creator_logo",
+        path=str(creator_img),
+        kind="photo",
+        provider="creator_approved",
+        license="creator_owned",
+    )
+
+    calls = {"n": 0}
+
+    def fake_deepseek(prompt: str) -> str:
+        calls["n"] += 1
+        assert "creator_logo" in prompt
+        assert "Just edit it" in prompt
+        if calls["n"] == 1:
+            # Deliberate QA failure: gap between scene_1 (0..4) and scene_2 (5.5..10)
+            return json.dumps({
+                "title": "Distribution",
+                "duration": 10.0,
+                "art_direction": {"preset": "minimal_editorial"},
+                "camera_tracks": [{"start": 0.0, "end": 10.0, "caption_y": 0.695}],
+                "captions": [{"start": 0.1, "end": 4.0, "lead": "You have a", "hero": "great idea"}],
+                "scenes": [
+                    {"id": "scene_1", "primitive": "speaker_camera", "start": 0.0, "end": 4.0, "params": {"motion": "push_in"}},
+                    {"id": "scene_2", "primitive": "full_bleed_broll", "start": 5.5, "end": 10.0, "params": {"asset_id": "creator_logo", "motion": "ken_burns_in", "grade": "warm"}},
+                ],
+            })
+        # Attempt 2 receives exact error message and fixes the gap cleanly!
+        assert "scene_gap" in prompt
+        return json.dumps({
+            "title": "Distribution",
+            "duration": 10.0,
+            "art_direction": {"preset": "minimal_editorial"},
+            "camera_tracks": [{"start": 0.0, "end": 10.0, "caption_y": 0.695}],
+            "captions": [
+                {"start": 0.1, "end": 3.5, "lead": "You have a", "hero": "great idea"},
+                {"start": 5.5, "end": 9.8, "lead": "Build your", "hero": "audience daily"},
+            ],
+            "scenes": [
+                {"id": "scene_1", "primitive": "speaker_camera", "start": 0.0, "end": 3.5, "params": {"motion": "push_in"}},
+                {"id": "scene_2", "primitive": "full_bleed_broll", "start": 3.5, "end": 6.0, "params": {"asset_id": "creator_logo", "motion": "ken_burns_in", "grade": "warm"}},
+                {"id": "scene_3", "primitive": "full_bleed_broll", "start": 6.0, "end": 7.5, "params": {"asset_id": "missing_stock", "motion": "ken_burns_in", "grade": "moody", "overlay_text": "AUDIENCE"}},
+                {"id": "scene_4", "primitive": "speaker_camera", "start": 7.5, "end": 10.0, "params": {"motion": "none"}},
+            ],
+        })
+
+    res = plan_unified_edit(
+        session_id="sess_repair",
+        title="Distribution",
+        transcript=tr,
+        source_map=sm,
+        brief=DirectorBrief(approved_assets=[approved]),
+        request_fn=fake_deepseek,
+    )
+    assert res.ok is True
+    assert res.attempts == 2
+    assert len(res.repair_history) == 1
+    assert res.qa_report.passed is True
+    # Approved asset preserved in scene_2
+    assert res.timeline.scenes[1].params["asset_id"] == "creator_logo"
+    assert res.timeline.assets["creator_logo"].provider == "creator_approved"
+    # Missing unretrieved asset gracefully degraded to kinetic_typo (zero broken refs!)
+    assert res.timeline.scenes[2].primitive == "kinetic_typo"
+    # Cost ledger tracked initial call + retry separately, distinguishing actual ($0 free credits) vs commercial (>0)
+    cost = res.cost_ledger.summary()
+    assert cost["retries"] == 1
+    assert cost["actual_spend_usd"] == 0.0
+    assert cost["commercial_cost_usd"] > 0.0
+
+
+def test_3scope_memory_video1_to_video2_and_consent_and_reset():
+    mem = CreatorMemory(creator_id="creator_sid")
+    assert mem.consent_private_signals is False
+
+    # Video 1: one-off correction (remember=False) MUST NOT persist into creator_defaults
+    r1 = record_correction(
+        mem, video_id="vid_1", key="art_direction_preset", value="high_energy_premium", remember=False
+    )
+    assert r1["persisted"] is False
+    assert r1["signal_logged"] is False
+    assert "art_direction_preset" not in mem.creator_defaults
+
+    # Grant private signal consent & explicitly "remember this" for caption_y + TH2 style
+    set_private_signal_consent(mem, True)
+    r2 = record_correction(
+        mem, video_id="vid_1", key="caption_y", value=0.76, remember=True, target_scope="creator_defaults"
+    )
+    r3 = record_correction(
+        mem, video_id="vid_1", key="style_influence", value="th2", remember=True, target_scope="creator_defaults"
+    )
+    # Also save a content-type preference ONLY for product_showcase
+    set_preference(mem, scope="content_type_prefs", content_type="product_showcase", key="default_flip_x", value=True)
+    set_preference(mem, scope="content_type_prefs", content_type="product_showcase", key="art_direction_preset", value="warm_documentary")
+    assert r2["persisted"] is True and r2["signal_logged"] is True and r3["persisted"] is True
+    assert len(mem.private_signals) == 2
+
+    # Video 2 (educational): inherits remembered caption_y=0.76 & th2, NOT Video 1's one-off preset, NOT product flip_x
+    tr, sm = _sample_phase25_packet(10.0)
+    res_v2_edu = plan_unified_edit(
+        session_id="vid_2_edu",
+        title="Video 2 Educational",
+        transcript=tr,
+        source_map=sm,
+        brief=DirectorBrief(content_type="educational"),
+        memory=mem,
+        allow_offline_fixture=True,
+    )
+    assert res_v2_edu.timeline.camera_tracks[0].caption_y == pytest.approx(0.76, abs=1e-3)
+    assert res_v2_edu.timeline.art_direction.preset == "minimal_editorial"  # from remembered th2
+    assert res_v2_edu.timeline.camera_tracks[0].flip_x is False
+
+    # Video 2 (product_showcase): inherits content_type_prefs override (warm_documentary + flip_x=True)
+    res_v2_prod = plan_unified_edit(
+        session_id="vid_2_prod",
+        title="Video 2 Product",
+        transcript=tr,
+        source_map=sm,
+        brief=DirectorBrief(content_type="product_showcase"),
+        memory=mem,
+        allow_offline_fixture=True,
+    )
+    assert res_v2_prod.timeline.art_direction.preset == "warm_documentary"
+    assert res_v2_prod.timeline.camera_tracks[0].flip_x is True
+
+    # Project-only direction overrides both without mutating memory
+    eff = resolve_effective_preferences(
+        mem, content_type="product_showcase", project_only={"art_direction_preset": "educational_explainer"}
+    )
+    assert eff["preferences"]["art_direction_preset"] == "educational_explainer"
+    assert mem.content_type_prefs["product_showcase"]["art_direction_preset"] == "warm_documentary"
+
+    # Revoking consent purges private signals; reset_memory clears durable preferences cleanly
+    set_private_signal_consent(mem, False, purge_on_revoke=True)
+    assert mem.private_signals == []
+    reset_memory(mem, scope="all")
+    assert mem.creator_defaults == {} and mem.content_type_prefs == {}
+
+
+def test_reversibility_scene_locks_visual_swap_take_restore_undo_and_explicit_export(tmp_path: Path):
+    tr, sm = _sample_phase25_packet(10.0)
+    img1 = tmp_path / "a1.jpg"
+    img2 = tmp_path / "a2.jpg"
+    img1.write_bytes(b"\xff\xd8\xff" + b"\x00" * 64)
+    img2.write_bytes(b"\xff\xd8\xff" + b"\x00" * 64)
+
+    res = plan_unified_edit(
+        session_id="sess_rev",
+        title="Reversible Edit",
+        transcript=tr,
+        source_map=sm,
+        brief=DirectorBrief(
+            approved_assets=[AssetRef(asset_id="img1", path=str(img1), provider="creator_approved", license="creator_owned")]
+        ),
+        raw_sources={"take_1": "/tmp/raw_1.mov", "take_2": "/tmp/raw_2.mov", "take_8": "/tmp/raw_8.mov", "take_10": "/tmp/raw_10.mov"},
+        allow_offline_fixture=True,
+    )
+    sess: EditSessionState = res.session
+    v1_scenes = list(sess.current_version.timeline_dict["scenes"])
+    assert sess.current_version.version_id == "v1"
+
+    # 1. Lock scene_1 -> trying to edit or chat-revise scene_1 raises SceneLockedError
+    sess.lock_scene("scene_1")
+    with pytest.raises(SceneLockedError):
+        sess.patch_scene("scene_1", params_patch={"motion": "punch_in"})
+
+    # 2. Replace ONE visual in scene_2 without touching scene_1 or any other scene
+    visual_scene_id = next(sc["id"] for sc in v1_scenes if sc["id"] != "scene_1")
+    sess.patch_scene(visual_scene_id, primitive="full_bleed_broll", params_patch={"asset_id": "img1", "motion": "ken_burns_in", "grade": "warm"})
+    v_swap = sess.replace_scene_visual(
+        visual_scene_id,
+        AssetRef(asset_id="img2", path=str(img2), provider="openverse", license="CC0"),
+        reason="creator_swapped_photo",
+    )
+    assert v_swap.changed_scene_ids == (visual_scene_id,)
+    assert sess.current_version.timeline_dict["scenes"][0] == v1_scenes[0]  # scene_1 untouched!
+
+    # 3. Conversational revision touches ONLY unlocked target scene & preserves locked scene_1
+    rev_out = plan_scene_revision(
+        session=sess,
+        instruction="Make visual scene moodier",
+        target_scene_ids=[visual_scene_id],
+        request_fn=lambda _: json.dumps({
+            "revised_scenes": [
+                {
+                    "id": visual_scene_id,
+                    "primitive": "full_bleed_broll",
+                    "params": {"asset_id": "img2", "motion": "ken_burns_out", "grade": "moody"},
+                }
+            ]
+        }),
+    )
+    assert rev_out["ok"] is True
+    assert rev_out["changed_scene_ids"] == [visual_scene_id]
+    assert sess.current_version.timeline_dict["scenes"][0] == v1_scenes[0]
+
+    # 4. Restore alternate take_1 on span_2, then undo back to take_8!
+    v_restored = sess.restore_alternate_take("span_2", "take_1", source_start=0.2, source_end=3.35)
+    assert sess.current_source_map["spans"][1]["source_id"] == "take_1"
+    sess.undo()
+    assert sess.current_source_map["spans"][1]["source_id"] == "take_8"
+    assert sess.current_version.version_id != v_restored.version_id
+
+    # 5. Export guard: blocked until explicit approval AND explicit_export_requested=True
+    with pytest.raises(ApprovalRequiredError):
+        sess.export_approved(lambda tl: {"ok": True}, explicit_export_requested=False)
+    with pytest.raises(ApprovalRequiredError):
+        sess.export_approved(lambda tl: {"ok": True}, explicit_export_requested=True)
+
+    approved_id = sess.approve_current()
+    exported = sess.export_approved(lambda tl: {"ok": True, "scenes": len(tl.scenes)}, explicit_export_requested=True)
+    assert exported["exported_version_id"] == approved_id
+    assert exported["render"]["ok"] is True
+
+
+def test_cost_ledger_and_deterministic_qa_gate():
+    ledger = ExportCostLedger(job_id="job_cost_test")
+    ledger.record(stage="transcription", provider="whispercpp_local", model_or_op="base.en", actual_spend_usd=0.0, commercial_cost_usd=0.009)
+    ledger.record(stage="planning", provider="jarvislabs_deepseek", model_or_op=DEFAULT_PLANNER_MODEL, actual_spend_usd=0.0, commercial_cost_usd=0.0012)
+    ledger.record(stage="storage", provider="cloudflare_r2", model_or_op="clip_vault", actual_spend_usd=None, commercial_cost_usd=None, unknown_reason="egress_not_metered_locally")
+    ledger.record(stage="rendering", provider="loq_ffmpeg", model_or_op="unified_compositor", actual_spend_usd=0.0, commercial_cost_usd=0.0024)
+    ledger.mark_export_succeeded()
+
+    s = ledger.summary()
+    assert s["actual_spend_usd"] == 0.0
+    assert s["commercial_cost_usd"] == pytest.approx(0.0126, abs=1e-6)
+    assert len(s["unknown_items"]) == 1
+    assert s["unknown_items"][0]["stage"] == "storage"
+    assert s["actual_cost_per_successful_export_usd"] == 0.0
+    assert s["commercial_cost_per_successful_export_usd"] == pytest.approx(0.0126, abs=1e-6)
+
+    # Deterministic QA catches export sync drift & unsafe caption_y
+    tl = timeline_from_dict({
+        "title": "QA Test",
+        "duration": 5.0,
+        "camera_tracks": [{"start": 0.0, "end": 5.0, "caption_y": 0.92}],
+        "scenes": [{"id": "s1", "primitive": "speaker_camera", "start": 0.0, "end": 5.0, "params": {}}],
+    })
+    qa = run_deterministic_qa(tl, render_report={"ok": True, "av_sync_delta_ms": 85.0, "duration": 5.0, "width": 1080, "height": 1920})
+    assert qa.passed is False
+    codes = {e.code for e in qa.errors}
+    assert "caption_y_unsafe" in codes
+    assert "av_sync_drift" in codes
