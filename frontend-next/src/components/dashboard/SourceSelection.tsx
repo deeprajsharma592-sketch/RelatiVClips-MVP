@@ -259,8 +259,8 @@ export function DestinationFolder({url, folder, folderLocked, onFolder}: Pick<Pr
   }, [id, owner]);
   return (
       <fieldset disabled={folderLocked} className="min-w-0 disabled:opacity-65">
-      <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); } }}>
-        <span className="mb-1.5 block font-semibold">Destination folder</span>
+      <div className="space-y-1.5 text-xs text-zinc-200" onKeyDown={e => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); } }}>
+        <span className="block text-[13px] font-semibold tracking-tight text-zinc-200">Destination folder</span>
         <button type="button" aria-label="Destination folder" aria-expanded={open && !folderLocked}
           className={styles.folder} onClick={() => setOpen(!open)}>
           <FolderThumb project={selected} />

@@ -432,9 +432,7 @@ function SettingsForm({
                 onEditRange={() => setRangeEdited(true)}
                 initialPreview={initialPreview} />
               </div>
-              <details className="order-3 min-w-0 border-t border-white/10 pt-3">
-                <summary className="cursor-pointer text-sm font-semibold text-white">Advanced</summary>
-                <div className="mt-4 space-y-4">
+              <div className="order-3 min-w-0 space-y-4 border-t border-white/10 pt-3">
               <DestinationFolder url={videoUrl} folderLocked={locks.folder} folder={folderTaskId} onFolder={setFolderTaskId} />
               {job && <LockedNote>Assets, clip count and copyright check are set at submission.</LockedNote>}
               {locks.niche && <LockedNote>Content niche locked for clip selection</LockedNote>}
@@ -677,8 +675,7 @@ function SettingsForm({
                   }}>Save as my defaults</button>
                 <p role="status" className="text-xs text-zinc-400">{savedMessage || "Finishing switches are remembered automatically."}</p>
               </div>}
-                </div>
-              </details>
+              </div>
             </div>
 
             <ClipSizePreview disabled={locks.render || !!uploading || !!refreshError} key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}
