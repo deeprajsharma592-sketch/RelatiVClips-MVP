@@ -3,6 +3,14 @@
 Current production API and premium worker run on Azure. The provisioning notes below
 describe initial setup. See the root AGENTS.md for the current network and worker roles.
 
+## API-only publishing releases
+
+Optional `API_IMAGE` pins the API separately from `BACKEND_IMAGE` (the premium workers).
+When set, update it explicitly on subsequent API releases. Verify both tags with
+`docker compose config --images` before applying. For YouTube native scheduling,
+roll out the API before the calendar. Keep the social publisher on the API.
+See `docs/YOUTUBE-VERIFICATION-PACK.md` for release checks.
+
 ## Verify a YouTube range release
 
 From the reviewed release checkout in `/srv/relativ/app`, with the same Compose

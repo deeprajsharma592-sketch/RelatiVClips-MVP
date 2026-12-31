@@ -177,6 +177,7 @@ Notes:
   verified at checkout. Keep the hero sale link compact and show the copyable
   coupon only on pricing cards and in the upgrade dialog. Scale the pricing
   ornaments for phones and tablets. See `docs/POLAR-PRICING.md` for the XmasRelativ settings.
+- **Azure images:** When `API_IMAGE` is set it overrides `BACKEND_IMAGE` for the API only. Check both tags before deploying.
 - **YouTube uploads:** YouTube scope verification requires per-upload consent. Calendar may request YouTube-native public release via
   `status.publishAt` only after explicit approval for one private upload, channel and time.
   Upload immediately and let YouTube control release. Do not add a deferred upload,

@@ -30,7 +30,7 @@ x-common-volumes: &common-volumes
 
 services:
   backend:
-    image: ${BACKEND_IMAGE:?Set a versioned backend image}
+    image: ${API_IMAGE:-${BACKEND_IMAGE:?Set a versioned backend image}}
     init: true
     restart: unless-stopped
     env_file:
