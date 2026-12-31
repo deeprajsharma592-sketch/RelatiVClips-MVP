@@ -514,3 +514,78 @@ def test_p0_raw_upload_take_restore_real_pixels_audio_and_realign(tmp_path: Path
     finally:
         app.dependency_overrides.clear()
 
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not in PATH")
+def test_session_idempotency_and_duplicate_export_reuse(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("UNIFIED_EDIT_STORE_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("UNIFIED_TRANSCRIPT_CACHE_DIR", str(tmp_path / "tx_cache"))
+    monkeypatch.setattr(unified_edit_router, "TEMP_DIR", tmp_path)
+
+    plan_calls = {"n": 0}
+
+    def counting_planner(prompt: str) -> str:
+        plan_calls["n"] += 1
+        return _fake_deepseek_initial(prompt)
+
+    monkeypatch.setattr(unified_edit_router, "_TEST_PLANNER_FN", counting_planner)
+    monkeypatch.setattr(unified_edit_router, "_TEST_VLM_FN", None)
+    monkeypatch.setenv("UNIFIED_VLM_ENABLED", "0")
+
+    src = tmp_path / "clip.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", "color=c=blue:s=360x640:d=4.0:r=30",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=4.0",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            str(src),
+        ],
+        check=True,
+    )
+
+    user = SimpleNamespace(id="idem-user-1", email="siddharthc050505@gmail.com", is_admin=True)
+    client = _make_client({"user": user})
+
+    up = client.post("/api/v1/edit/unified/media", files=[("files", ("clip.mp4", src.read_bytes(), "video/mp4"))])
+    assert up.status_code == 201
+    mid = up.json()["media"][0]["media_id"]
+
+    # 1. Session creation retry with same idempotency_key -> reuses existing session, 0 duplicate LLM calls!
+    req_body = {
+        "title": "Idem Proof",
+        "media_ids": [mid],
+        "transcript": _sample_transcript(),
+        "idempotency_key": "req-idem-001",
+    }
+    r1 = client.post("/api/v1/edit/unified/sessions", json=req_body)
+    r2 = client.post("/api/v1/edit/unified/sessions", json=req_body)
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert r1.json()["session_id"] == r2.json()["session_id"]
+    assert r2.json().get("reused_existing_session") is True
+    assert plan_calls["n"] == 1
+
+    # 2. Export retry on identical version/hash -> reuses rendered MP4, 0 duplicate render calls!
+    sid = r1.json()["session_id"]
+    exp_body = {
+        "explicit_export": True,
+        "approved_version_id": r1.json()["version_id"],
+        "approved_timeline_hash": r1.json()["timeline_hash"],
+        "polish_audio": False,
+    }
+    render_calls = {"n": 0}
+    orig_render = unified_edit_router.render_unified_timeline
+
+    def counting_render(*args, **kwargs):
+        render_calls["n"] += 1
+        return orig_render(*args, **kwargs)
+
+    monkeypatch.setattr(unified_edit_router, "render_unified_timeline", counting_render)
+    e1 = client.post(f"/api/v1/edit/unified/sessions/{sid}/export", json=exp_body)
+    e2 = client.post(f"/api/v1/edit/unified/sessions/{sid}/export", json=exp_body)
+    assert e1.status_code == 200 and e2.status_code == 200
+    assert e1.json()["reused_existing_export"] is False
+    assert e2.json()["reused_existing_export"] is True
+    assert e1.json()["export_id"] == e2.json()["export_id"]
+    assert render_calls["n"] == 1
+
+

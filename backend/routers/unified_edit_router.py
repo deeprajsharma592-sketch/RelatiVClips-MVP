@@ -271,6 +271,7 @@ class CreateUnifiedSessionRequest(BaseModel):
     project_only_prefs: Dict[str, Any] = Field(default_factory=dict)
     transcript: Optional[Dict[str, Any]] = None
     source_map: Optional[Dict[str, Any]] = None
+    idempotency_key: Optional[str] = Field(default=None, max_length=120)
 
 
 class LockSceneRequest(BaseModel):
@@ -415,6 +416,14 @@ async def create_session(
 ):
     """Start a talking-head edit from raw upload + 'Just edit it' -> instant browser preview (NO full MP4 render)."""
     _require_access(user)
+    idem_key = (request.idempotency_key or "").strip()
+    if idem_key:
+        for summary in list_user_sessions(str(user.id)):
+            existing = load_session_record(str(user.id), summary["session_id"])
+            if existing and (existing.get("extra") or {}).get("idempotency_key") == idem_key:
+                payload = _session_payload(existing, rendered_full_mp4=False)
+                payload["reused_existing_session"] = True
+                return payload
     session_id = f"ue_{uuid.uuid4().hex[:14]}"
     ledger = ExportCostLedger(job_id=session_id)
 
@@ -645,6 +654,7 @@ async def create_session(
         extra={
             "semantic_vision": semantic_vision.to_dict() if semantic_vision else None,
             "transcription_meta": tx_meta,
+            **({"idempotency_key": idem_key} if idem_key else {}),
         },
     )
     rec = _load_owned_session_or_404(user, session_id)
@@ -765,11 +775,14 @@ async def revise_session(
             changed_scene_ids = list(ver.changed_scene_ids)
         elif request.instruction.strip():
             cfg = UnifiedDirectorConfig.from_env()
+            effective_targets = request.target_scene_ids or (
+                [request.scene_id] if request.scene_id else None
+            )
             rev_out = await asyncio.to_thread(
                 plan_scene_revision,
                 session=sess,
                 instruction=request.instruction,
-                target_scene_ids=request.target_scene_ids,
+                target_scene_ids=effective_targets,
                 memory=memory,
                 remember=request.remember,
                 memory_scope=request.memory_scope,
@@ -1025,6 +1038,22 @@ async def export_approved_session(
     export_id = f"exp_{cur.version_id}_{cur.timeline_hash[:8]}"
     out_mp4 = export_output_path(str(user.id), sess.session_id, export_id)
     sheet_jpg = out_mp4.with_suffix(".sheet.jpg")
+    export_meta_path = out_mp4.with_suffix(".export.json")
+
+    # Idempotent export reuse: if this exact approved version + source_map + polish flag
+    # was already rendered, return the existing verified artifact (zero duplicate render/charge).
+    if out_mp4.is_file() and export_meta_path.is_file():
+        try:
+            cached_export = json.loads(export_meta_path.read_text(encoding="utf-8"))
+            if (
+                cached_export.get("exported_version_id") == cur.version_id
+                and cached_export.get("timeline_hash") == cur.timeline_hash
+                and cached_export.get("source_map_hash") == sm_hash
+                and bool(cached_export.get("polish_audio", True)) == bool(request.polish_audio)
+            ):
+                return {**cached_export, "reused_existing_export": True}
+        except Exception:
+            pass
 
     sess.approve_current()
     t0 = time.monotonic()
@@ -1100,7 +1129,7 @@ async def export_approved_session(
         extra={**rec["extra"], "last_export_id": export_id},
     )
 
-    return {
+    response_payload = {
         "ok": parity_passed,
         "export_id": export_id,
         "download_url": f"/api/v1/edit/unified/sessions/{sess.session_id}/export/{export_id}",
@@ -1108,6 +1137,8 @@ async def export_approved_session(
         "exported_version_id": exported["exported_version_id"],
         "timeline_hash": exported["timeline_hash"],
         "source_map_hash": sm_hash,
+        "polish_audio": bool(request.polish_audio),
+        "reused_existing_export": False,
         "cut_assembly": cut_assembly_info,
         "parity_check": parity_check,
         "metadata_parity": metadata_parity,
@@ -1119,6 +1150,11 @@ async def export_approved_session(
         "cost_ledger": ledger.summary(),
         "font_manifest": render_info.get("font_manifest") or {},
     }
+    try:
+        export_meta_path.write_text(json.dumps(response_payload, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return response_payload
 
 
 @router.get("/sessions/{session_id}/export/{export_id}")

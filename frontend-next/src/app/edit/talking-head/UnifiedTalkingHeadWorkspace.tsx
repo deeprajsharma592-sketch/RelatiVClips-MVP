@@ -94,6 +94,14 @@ function humanizePrimitive(primitive: string): string {
   }
 }
 
+type VideoFrameMeta = { mediaTime: number; presentedFrames: number };
+type FrameCallbackVideo = HTMLVideoElement & {
+  requestVideoFrameCallback?: (
+    cb: (now: DOMHighResTimeStamp, metadata: VideoFrameMeta) => void,
+  ) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
 function seekVideoElement(el: HTMLVideoElement | null, sec: number): void {
   if (!el) return;
   try {
@@ -353,9 +361,10 @@ function TalkingHeadProject({
   const backdrop = useRef<HTMLCanvasElement>(null);
   const showBackdrop = showSpeakerVisual && frame.height < 1;
   // Use the same decoded video for the blurred margins. Never create a second
-  // media clock or a second audio stream for the background.
+  // media clock or a second audio stream for the background. Prefer
+  // requestVideoFrameCallback when supported so margins stay frame-locked.
   useEffect(() => {
-    const video = videoRefs.current[activeSourceId];
+    const video = videoRefs.current[activeSourceId] as FrameCallbackVideo | null;
     const canvas = backdrop.current;
     if (!video || !canvas || !showBackdrop) return;
     const context = canvas.getContext("2d");
@@ -363,10 +372,24 @@ function TalkingHeadProject({
       if (video.readyState >= 2) context?.drawImage(video, 0, 0, canvas.width, canvas.height);
     };
     draw();
+    let vfcId: number | null = null;
+    let active = true;
+    const scheduleFrame = () => {
+      if (!active || typeof video.requestVideoFrameCallback !== "function") return;
+      vfcId = video.requestVideoFrameCallback(() => {
+        draw();
+        scheduleFrame();
+      });
+    };
+    scheduleFrame();
     video.addEventListener("seeked", draw);
     video.addEventListener("loadeddata", draw);
     video.addEventListener("timeupdate", draw);
     return () => {
+      active = false;
+      if (vfcId !== null && typeof video.cancelVideoFrameCallback === "function") {
+        video.cancelVideoFrameCallback(vfcId);
+      }
       video.removeEventListener("seeked", draw);
       video.removeEventListener("loadeddata", draw);
       video.removeEventListener("timeupdate", draw);
@@ -455,40 +478,78 @@ function TalkingHeadProject({
       });
     }
 
+    // Prefer requestVideoFrameCallback (mediaTime) when supported so captions,
+    // counters, and transitions lock to the video frame's presentation timestamp;
+    // keep requestAnimationFrame fallback for browsers/mocks without rVFC.
     let rafId = 0;
+    let vfcId: number | null = null;
+    let cancelled = false;
     let lastPerf = performance.now();
+
+    const advanceFromSourceTime = (el: HTMLVideoElement, srcT: number): boolean => {
+      if (!activeSpan) return false;
+      if (srcT >= activeSpan.source_end - 0.025) {
+        const idx = spans.findIndex((s) => s.span_id === activeSpan.span_id);
+        const nextSpan = idx >= 0 ? spans[idx + 1] : undefined;
+        if (nextSpan) {
+          const nextEl = videoRefs.current[nextSpan.source_id];
+          if (nextEl && nextSpan.source_id !== activeSourceId) {
+            el.pause();
+          }
+          if (nextEl) {
+            seekVideoElement(nextEl, nextSpan.source_start);
+            nextEl.play().catch(() => {});
+          }
+          currentTimeRef.current = nextSpan.cut_start;
+          setCurrentTime(nextSpan.cut_start);
+          return true;
+        }
+        el.pause();
+        setIsPlaying(false);
+        currentTimeRef.current = 0;
+        setCurrentTime(0);
+        return false;
+      }
+      const mappedCut =
+        activeSpan.cut_start + Math.max(0, srcT - activeSpan.source_start);
+      const clamped = Math.min(totalDuration, mappedCut);
+      currentTimeRef.current = clamped;
+      setCurrentTime(clamped);
+      return true;
+    };
+
+    const frameVideo = activeEl as FrameCallbackVideo | null;
+    const useRvfc =
+      Boolean(frameVideo && activeSpan) &&
+      typeof frameVideo?.requestVideoFrameCallback === "function";
+
+    if (useRvfc && frameVideo?.requestVideoFrameCallback) {
+      const onVideoFrame = (_now: DOMHighResTimeStamp, meta: VideoFrameMeta) => {
+        if (cancelled) return;
+        const el = videoRefs.current[activeSourceId] as FrameCallbackVideo | null;
+        if (!el || !activeSpan) return;
+        if ((!el.paused || el.ended) && !el.seeking && el.readyState >= 2) {
+          const mediaT = Number.isFinite(meta?.mediaTime) ? meta.mediaTime : el.currentTime;
+          if (!advanceFromSourceTime(el, mediaT)) return;
+        }
+        if (!cancelled && typeof el.requestVideoFrameCallback === "function") {
+          vfcId = el.requestVideoFrameCallback(onVideoFrame);
+        }
+      };
+      vfcId = frameVideo.requestVideoFrameCallback(onVideoFrame);
+      return () => {
+        cancelled = true;
+        if (vfcId !== null && typeof frameVideo.cancelVideoFrameCallback === "function") {
+          frameVideo.cancelVideoFrameCallback(vfcId);
+        }
+      };
+    }
+
     const tick = (now: number) => {
+      if (cancelled) return;
       const el = videoRefs.current[activeSourceId];
       if (el && (!el.paused || el.ended) && !el.seeking && el.readyState >= 2 && activeSpan) {
-        const srcT = el.currentTime;
-        if (srcT >= activeSpan.source_end - 0.025) {
-          const idx = spans.findIndex((s) => s.span_id === activeSpan.span_id);
-          const nextSpan = idx >= 0 ? spans[idx + 1] : undefined;
-          if (nextSpan) {
-            const nextEl = videoRefs.current[nextSpan.source_id];
-            if (nextEl && nextSpan.source_id !== activeSourceId) {
-              el.pause();
-            }
-            if (nextEl) {
-              seekVideoElement(nextEl, nextSpan.source_start);
-              nextEl.play().catch(() => {});
-            }
-            currentTimeRef.current = nextSpan.cut_start;
-            setCurrentTime(nextSpan.cut_start);
-          } else {
-            el.pause();
-            setIsPlaying(false);
-            currentTimeRef.current = 0;
-            setCurrentTime(0);
-            return;
-          }
-        } else {
-          const mappedCut =
-            activeSpan.cut_start + Math.max(0, srcT - activeSpan.source_start);
-          const clamped = Math.min(totalDuration, mappedCut);
-          currentTimeRef.current = clamped;
-          setCurrentTime(clamped);
-        }
+        if (!advanceFromSourceTime(el, el.currentTime)) return;
       } else if (!el || !activeSpan) {
         // Never advance the cut clock while a real source buffers or seeks.
         const dt = (now - lastPerf) / 1000;
@@ -507,7 +568,10 @@ function TalkingHeadProject({
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
   }, [isPlaying, activeSourceId, activeSpan, spans, totalDuration, session]);
 
   function applyUpdatedSession(next: UnifiedSessionState, notice?: string) {

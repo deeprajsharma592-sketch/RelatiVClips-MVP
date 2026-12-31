@@ -1919,6 +1919,11 @@ def plan_scene_revision(
     cost_ledger: Optional[ExportCostLedger] = None,
 ) -> Dict[str, Any]:
     """Conversational follow-up revision touching ONLY unlocked affected scenes (reuses unchanged assets)."""
+    if target_scene_ids:
+        locked_hits = [sid for sid in target_scene_ids if sid in session.locked_scene_ids]
+        if locked_hits:
+            from .revisions import SceneLockedError
+            raise SceneLockedError(f"Scene(s) locked and cannot be revised: {', '.join(locked_hits)}")
     config = config or UnifiedDirectorConfig.from_env()
     ledger = cost_ledger or ExportCostLedger(job_id=session.session_id)
     cur_dict = session.current_version.timeline_dict
@@ -1986,18 +1991,36 @@ def plan_scene_revision(
     if memory is not None:
         for upd in (parsed.get("preference_updates") or []):
             if isinstance(upd, Mapping) and upd.get("key"):
-                mem_results.append(
-                    record_correction(
-                        memory,
-                        video_id=session.session_id,
-                        key=str(upd["key"]),
-                        value=upd.get("value"),
-                        remember=remember,
-                        target_scope=memory_scope,
-                        content_type=content_type,
-                        note=instruction[:140],
+                raw_k = str(upd["key"]).strip()
+                raw_v = upd.get("value")
+                try:
+                    mem_results.append(
+                        record_correction(
+                            memory,
+                            video_id=session.session_id,
+                            key=raw_k,
+                            value=raw_v,
+                            remember=remember,
+                            target_scope=memory_scope,
+                            content_type=content_type,
+                            note=instruction[:140],
+                        )
                     )
-                )
+                except ValueError:
+                    # Unknown LLM-invented preference key: store safely under custom_notes rather than failing revision
+                    if remember:
+                        mem_results.append(
+                            record_correction(
+                                memory,
+                                video_id=session.session_id,
+                                key="custom_notes",
+                                value=f"{raw_k}: {raw_v}",
+                                remember=True,
+                                target_scope=memory_scope,
+                                content_type=content_type,
+                                note=instruction[:140],
+                            )
+                        )
 
     return {
         "ok": qa.passed,
