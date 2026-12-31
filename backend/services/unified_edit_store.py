@@ -1,0 +1,271 @@
+"""Owner-isolated JSON persistence for Unified Edit sessions & 3-scope CreatorMemory.
+
+Guarantees:
+  - Strict per-user directory isolation keyed by SHA-256 hash of user_id.
+  - Atomic write-and-rename so interrupted requests never corrupt session history.
+  - Full preservation of EditSessionState (versions, locked_scene_ids, source_map,
+    raw_sources, alternate_takes, approved_version_id), ExportCostLedger, and CreatorMemory.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import asdict
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any, Dict, List, Mapping, Optional
+
+from ..pipeline.unified_edit.cost_ledger import CostEntry, ExportCostLedger
+from ..pipeline.unified_edit.memory import CreatorMemory
+from ..pipeline.unified_edit.revisions import EditSessionState, TimelineVersion
+from ..utils.config import TEMP_DIR
+
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,80}$")
+
+
+def _store_root() -> Path:
+    override = os.getenv("UNIFIED_EDIT_STORE_DIR", "").strip()
+    root = Path(override).resolve() if override else (TEMP_DIR / "unified_edit_store").resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _owner_dir(user_id: str) -> Path:
+    uid = str(user_id or "").strip()
+    if not uid:
+        raise ValueError("user_id is required for isolated unified edit storage")
+    digest = hashlib.sha256(uid.encode("utf-8")).hexdigest()[:24]
+    d = (_store_root() / digest).resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _safe_session_path(user_id: str, session_id: str) -> Path:
+    if not _SAFE_ID_RE.fullmatch(str(session_id or "")):
+        raise ValueError(f"Invalid session_id: {session_id!r}")
+    base = _owner_dir(user_id) / "sessions"
+    base.mkdir(parents=True, exist_ok=True)
+    target = (base / f"{session_id}.json").resolve()
+    if not target.is_relative_to(base.resolve()):
+        raise ValueError("Invalid session path")
+    return target
+
+
+def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# CreatorMemory Persistence (Per-User Isolated)
+# ---------------------------------------------------------------------------
+
+
+def load_creator_memory(user_id: str) -> CreatorMemory:
+    p = _owner_dir(user_id) / "memory.json"
+    if not p.is_file():
+        return CreatorMemory(creator_id=str(user_id))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    return CreatorMemory.from_dict(data)
+
+
+def save_creator_memory(user_id: str, memory: CreatorMemory) -> CreatorMemory:
+    p = _owner_dir(user_id) / "memory.json"
+    _atomic_write_json(p, memory.to_dict())
+    return memory
+
+
+# ---------------------------------------------------------------------------
+# EditSessionState + CostLedger Serialization (Per-User Isolated)
+# ---------------------------------------------------------------------------
+
+
+def serialize_session_record(
+    *,
+    user_id: str,
+    session: EditSessionState,
+    cost_ledger: ExportCostLedger,
+    source_video_path: str,
+    model_mode: str,
+    model_used: str,
+    extra: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    return {
+        "owner_id": str(user_id),
+        "session_id": session.session_id,
+        "source_video_path": source_video_path,
+        "model_mode": model_mode,
+        "model_used": model_used,
+        "raw_sources": dict(session.raw_sources),
+        "alternate_takes": deepcopy(session.alternate_takes),
+        "locked_scene_ids": sorted(session.locked_scene_ids),
+        "approved_version_id": session.approved_version_id,
+        "current_index": session.current_index,
+        "versions": [
+            {
+                "version_id": v.version_id,
+                "parent_version_id": v.parent_version_id,
+                "reason": v.reason,
+                "changed_scene_ids": list(v.changed_scene_ids),
+                "timeline_dict": v.timeline_dict,
+                "source_map": v.source_map,
+                "timeline_hash": v.timeline_hash,
+                "created_at": v.created_at,
+            }
+            for v in session.versions
+        ],
+        "cost_ledger": cost_ledger.to_dict(),
+        "extra": dict(extra or {}),
+    }
+
+
+def deserialize_session_record(data: Mapping[str, Any]) -> Dict[str, Any]:
+    versions_raw = list(data.get("versions") or [])
+    if not versions_raw:
+        raise ValueError("Corrupt unified session record: zero versions")
+
+    first = versions_raw[0]
+    sess = EditSessionState(
+        session_id=str(data["session_id"]),
+        initial_timeline=first["timeline_dict"],
+        source_map=first["source_map"],
+        raw_sources=data.get("raw_sources") or {},
+        alternate_takes=data.get("alternate_takes") or [],
+        reason=str(first.get("reason") or "initial_plan"),
+    )
+    sess.versions = [
+        TimelineVersion(
+            version_id=str(v["version_id"]),
+            parent_version_id=v.get("parent_version_id"),
+            reason=str(v.get("reason") or ""),
+            changed_scene_ids=tuple(str(x) for x in (v.get("changed_scene_ids") or [])),
+            timeline_dict=deepcopy(dict(v["timeline_dict"])),
+            source_map=deepcopy(dict(v["source_map"])),
+            timeline_hash=str(v["timeline_hash"]),
+            created_at=str(v.get("created_at") or ""),
+        )
+        for v in versions_raw
+    ]
+    sess.current_index = max(0, min(len(sess.versions) - 1, int(data.get("current_index", len(sess.versions) - 1))))
+    sess.locked_scene_ids = set(str(x) for x in (data.get("locked_scene_ids") or []))
+    sess.approved_version_id = data.get("approved_version_id")
+
+    cl_raw = data.get("cost_ledger") or {}
+    ledger = ExportCostLedger(
+        job_id=str(cl_raw.get("job_id") or sess.session_id),
+        successful_exports=int(cl_raw.get("successful_exports", 0)),
+        entries=[
+            CostEntry(
+                stage=str(e["stage"]),
+                provider=str(e["provider"]),
+                model_or_op=str(e["model_or_op"]),
+                actual_spend_usd=e.get("actual_spend_usd"),
+                commercial_cost_usd=e.get("commercial_cost_usd"),
+                unknown_cost=bool(e.get("unknown_cost", False)),
+                unknown_reason=str(e.get("unknown_reason") or ""),
+                success=bool(e.get("success", True)),
+                is_retry=bool(e.get("is_retry", False)),
+                elapsed_sec=float(e.get("elapsed_sec", 0.0)),
+                units=dict(e.get("units") or {}),
+                timestamp=str(e.get("timestamp") or ""),
+            )
+            for e in (cl_raw.get("entries") or [])
+            if isinstance(e, Mapping)
+        ],
+    )
+    return {
+        "owner_id": str(data.get("owner_id") or ""),
+        "session": sess,
+        "cost_ledger": ledger,
+        "source_video_path": str(data.get("source_video_path") or ""),
+        "model_mode": str(data.get("model_mode") or "unknown"),
+        "model_used": str(data.get("model_used") or "unknown"),
+        "extra": dict(data.get("extra") or {}),
+    }
+
+
+def save_session_record(
+    *,
+    user_id: str,
+    session: EditSessionState,
+    cost_ledger: ExportCostLedger,
+    source_video_path: str,
+    model_mode: str,
+    model_used: str,
+    extra: Optional[Mapping[str, Any]] = None,
+) -> Path:
+    path = _safe_session_path(user_id, session.session_id)
+    payload = serialize_session_record(
+        user_id=user_id,
+        session=session,
+        cost_ledger=cost_ledger,
+        source_video_path=source_video_path,
+        model_mode=model_mode,
+        model_used=model_used,
+        extra=extra,
+    )
+    _atomic_write_json(path, payload)
+    return path
+
+
+def load_session_record(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
+    path = _safe_session_path(user_id, session_id)
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if str(data.get("owner_id") or "") != str(user_id):
+        return None
+    return deserialize_session_record(data)
+
+
+def list_user_sessions(user_id: str) -> List[Dict[str, Any]]:
+    base = _owner_dir(user_id) / "sessions"
+    if not base.is_dir():
+        return []
+    out: List[Dict[str, Any]] = []
+    for fp in sorted(base.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+            if str(data.get("owner_id") or "") != str(user_id):
+                continue
+            versions = data.get("versions") or []
+            idx = int(data.get("current_index", max(0, len(versions) - 1)))
+            cur = versions[idx] if 0 <= idx < len(versions) else (versions[-1] if versions else {})
+            out.append({
+                "session_id": data.get("session_id"),
+                "title": (cur.get("timeline_dict") or {}).get("title", "Untitled Edit"),
+                "version_id": cur.get("version_id"),
+                "model_mode": data.get("model_mode"),
+                "approved_version_id": data.get("approved_version_id"),
+                "updated_at": cur.get("created_at"),
+            })
+        except Exception:
+            continue
+    return out
+
+
+def export_output_path(user_id: str, session_id: str, export_id: str) -> Path:
+    if not _SAFE_ID_RE.fullmatch(str(session_id or "")) or not _SAFE_ID_RE.fullmatch(str(export_id or "")):
+        raise ValueError("Invalid export identifier")
+    base = (_owner_dir(user_id) / "exports" / session_id).resolve()
+    base.mkdir(parents=True, exist_ok=True)
+    target = (base / f"{export_id}.mp4").resolve()
+    if not target.is_relative_to(base):
+        raise ValueError("Invalid export path")
+    return target
+
+
+__all__ = [
+    "deserialize_session_record",
+    "export_output_path",
+    "list_user_sessions",
+    "load_creator_memory",
+    "load_session_record",
+    "save_creator_memory",
+    "save_session_record",
+    "serialize_session_record",
+]

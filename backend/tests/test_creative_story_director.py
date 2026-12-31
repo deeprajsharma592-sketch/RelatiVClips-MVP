@@ -334,3 +334,81 @@ def test_meaning_driven_transitions_render_cleanly(tmp_path: Path):
     assert res.ok is True
     assert res.av_sync_delta_ms <= 50.0
     assert out.is_file() and out.stat().st_size > 3000
+
+
+def test_partial_vlm_timeout_and_unavailable_vlm_protect_product_visibility(tmp_path: Path):
+    text = "so this is paper boat zero dark roast and it has 75 mg of caffeine and it will charge you up let's go"
+    tr, sm = _make_words(text, step=0.38)
+
+    # 1) Partial VLM timeout: frame 0 sees product, frames 1 & 2 time out -> bails after 2 consecutive timeouts!
+    calls = {"n": 0}
+
+    def flaky_timeout_vlm(_b: bytes, t_cut: float, _h: str) -> dict:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {
+                "visible_product": "paper boat zero",
+                "gestures": ["holding"],
+                "expression": "smiling",
+                "demonstration_active": True,
+                "protected_moment_candidate": True,
+                "confidence": 0.9,
+            }
+        raise TimeoutError("Read timed out waiting for Ollama VLM")
+
+    sem_partial = extract_semantic_frame_observations(
+        tmp_path / "missing.mp4",
+        duration=sm["cut_duration"],
+        source_map=sm,
+        words=sm["words"],
+        max_frames=5,
+        vlm_fn=flaky_timeout_vlm,
+    )
+    assert sem_partial.available is True
+    assert sem_partial.partial is True
+    assert sem_partial.timed_out_frames == 2
+    assert calls["n"] == 3  # 1 success + 2 consecutive timeouts -> bailed early instead of stalling on 5!
+
+    # Partial timeout on product clip extends conservative product protection -> non-occluding card_over_speaker!
+    res_partial = plan_unified_edit(
+        session_id="s_partial_prod",
+        title="Partial Timeout Coffee",
+        transcript=tr,
+        source_map=sm,
+        semantic_vision=sem_partial,
+        brief=DirectorBrief(content_type="product_showcase"),
+        allow_offline_fixture=True,
+    )
+    assert res_partial.ok is True
+    assert any(pm.get("source_id") == "vlm_partial_timeout_guard" for pm in res_partial.story_plan.protected_moments)
+    assert any(sc.primitive == "split_overlay" and sc.params.get("layout") == "card_over_speaker" for sc in res_partial.timeline.scenes)
+    assert not any(sc.primitive == "concept_diagram" for sc in res_partial.timeline.scenes)
+
+    # 2) Completely unavailable VLM on product_showcase clip -> STILL protects product visibility!
+    sem_down = SemanticVisionSummary(available=False, status="unavailable", unavailable_reason="ollama_timeout")
+    res_down = plan_unified_edit(
+        session_id="s_down_prod",
+        title="Unavailable VLM Coffee",
+        transcript=tr,
+        source_map=sm,
+        semantic_vision=sem_down,
+        brief=DirectorBrief(content_type="product_showcase"),
+        allow_offline_fixture=True,
+    )
+    assert res_down.ok is True
+    assert any(pm.get("source_id") == "vlm_unavailable_guard" for pm in res_down.story_plan.protected_moments)
+    assert any(sc.primitive == "split_overlay" and sc.params.get("layout") == "card_over_speaker" for sc in res_down.timeline.scenes)
+    assert not any(sc.primitive == "full_bleed_broll" for sc in res_down.timeline.scenes)
+
+    prompt_down = build_director_prompt(
+        duration=sm["cut_duration"],
+        words=sm["words"],
+        source_map=sm,
+        frames_summary=None,
+        brief=DirectorBrief(content_type="product_showcase"),
+        memory=None,
+        available_assets={},
+        semantic_vision=sem_down,
+    )
+    assert "conservatively protect product visibility" in prompt_down
+

@@ -59,6 +59,12 @@ _PERSONAL_CLAIM_RE = re.compile(
     re.IGNORECASE,
 )
 
+_PRODUCT_DEMO_CUE_RE = re.compile(
+    r"\b(?:so\s+this\s+is|check\s+out\s+this|paper\s+boat|dark\s+roast|mg\s+of\s+caffeine|"
+    r"this\s+(?:can|bottle|pack|serum|watch|phone|device|product)|unboxing|let\s+me\s+show\s+you)\b",
+    re.IGNORECASE,
+)
+
 _TENSION_QUESTION_RE = re.compile(r"\?|(?:\bbut\s+if\b|\bwhy\s+most\b|\bwhat\s+if\b)", re.IGNORECASE)
 _CLOSING_PAYOFF_RE = re.compile(r"\b(?:so\s+don'?t|because|the\s+bottom\s+line|that'?s\s+why|let'?s\s+go)\b", re.IGNORECASE)
 _SHIFT_CUE_RE = re.compile(r"\b(?:but|that'?s\s+where|however|so\s+don'?t|because|and\s+i\s+think|instead)\b", re.IGNORECASE)
@@ -237,9 +243,17 @@ def build_offline_story_plan(
     n = len(words)
 
     # 1. Protected moments from real time-aligned semantic VLM observations
+    # PLUS conservative product-visibility protection when VLM is unavailable OR partially timed out!
     protected: List[Dict[str, Any]] = []
+    has_product_cue = (content_type == "product_showcase") or bool(_PRODUCT_DEMO_CUE_RE.search(full_text))
     if semantic_vision is not None and semantic_vision.available:
+        saw_product = False
+        first_product_t: Optional[float] = None
         for obs in semantic_vision.observations:
+            if obs.visible_product or obs.demonstration_active:
+                saw_product = True
+                if first_product_t is None:
+                    first_product_t = obs.t_cut
             if not obs.protected_moment_candidate:
                 continue
             kind = (
@@ -270,6 +284,33 @@ def build_offline_story_plan(
                     "kind": kind,
                     "reason": "; ".join(reason_parts) or "protected human/product moment",
                 })
+        # If middle VLM frames timed out / failed on a short product clip where a product WAS seen,
+        # conservatively protect product visibility across the unobserved middle span!
+        if saw_product and semantic_vision.partial and duration <= 18.0 and first_product_t is not None:
+            guard_end = round(min(duration * 0.82, max(first_product_t + 3.0, duration - 1.5)), 2)
+            protected.append({
+                "start": round(max(0.0, first_product_t), 2),
+                "end": guard_end,
+                "source_id": "vlm_partial_timeout_guard",
+                "source_t": round(first_product_t, 2),
+                "kind": "product_demo",
+                "reason": (
+                    f"partial VLM coverage ({len(semantic_vision.observations)}/{semantic_vision.frames_requested} frames; "
+                    f"timed_out={semantic_vision.timed_out_frames}) — conservatively protecting visible product window"
+                ),
+            })
+    elif has_product_cue:
+        # Honest VLM-unavailable conservative protection for product showcases so the physical product
+        # is never buried under full-screen cards/B-roll when semantic vision is unavailable!
+        guard_end = round(min(duration, max(3.5, duration * 0.78)), 2)
+        protected.append({
+            "start": 0.0,
+            "end": guard_end,
+            "source_id": "vlm_unavailable_guard",
+            "source_t": 0.0,
+            "kind": "product_demo",
+            "reason": "semantic VLM unavailable — conservatively protecting product visibility (use non-occluding overlays)",
+        })
 
     # 2. Identify personal claim vs abstract metaphor
     is_personal = bool(_PERSONAL_CLAIM_RE.search(full_text))

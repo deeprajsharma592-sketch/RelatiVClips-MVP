@@ -1,12 +1,26 @@
 "use client";
+
+import { useState } from "react";
 import Studio from "../studio/Studio";
+import UnifiedTalkingHeadWorkspace from "./UnifiedTalkingHeadWorkspace";
 
 export default function TalkingHeadEntry({ owner }: { owner: string }) {
+  const [useClassicStudio, setUseClassicStudio] = useState(false);
+
+  if (useClassicStudio) {
+    return (
+      <Studio
+        owner={owner}
+        mode="talking-head"
+        exit={() => setUseClassicStudio(false)}
+      />
+    );
+  }
+
   return (
-    <Studio
+    <UnifiedTalkingHeadWorkspace
       owner={owner}
-      mode="talking-head"
-      exit={() => location.assign("/edit")}
+      onSwitchClassic={() => setUseClassicStudio(true)}
     />
   );
 }

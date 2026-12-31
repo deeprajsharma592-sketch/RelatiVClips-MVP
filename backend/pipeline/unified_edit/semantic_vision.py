@@ -61,7 +61,7 @@ class SemanticFrameObservation:
 
 @dataclass(frozen=True)
 class SemanticVisionSummary:
-    """Aggregated semantic observation packet with explicit availability & cache telemetry."""
+    """Aggregated semantic observation packet with explicit availability, timeout & cache telemetry."""
 
     available: bool
     status: str  # "live_vlm" | "cached_vlm" | "injected_vlm" | "unavailable"
@@ -70,6 +70,11 @@ class SemanticVisionSummary:
     cache_hit: bool = False
     observations: Tuple[SemanticFrameObservation, ...] = ()
     elapsed_sec: float = 0.0
+    frames_requested: int = 0
+    timed_out_frames: int = 0
+    failed_frames: int = 0
+    partial: bool = False
+    partial_notes: Tuple[str, ...] = ()
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -80,6 +85,11 @@ class SemanticVisionSummary:
             "unavailable_reason": self.unavailable_reason,
             "cache_hit": self.cache_hit,
             "elapsed_sec": round(self.elapsed_sec, 3),
+            "frames_requested": self.frames_requested,
+            "timed_out_frames": self.timed_out_frames,
+            "failed_frames": self.failed_frames,
+            "partial": self.partial,
+            "partial_notes": list(self.partial_notes),
             "observations": [asdict(o) for o in self.observations],
         }
 
@@ -310,6 +320,11 @@ def extract_semantic_frame_observations(
                         cache_hit=True,
                         observations=obs,
                         elapsed_sec=round(time.monotonic() - t0, 3),
+                        frames_requested=int(cached.get("frames_requested") or len(sample_times)),
+                        timed_out_frames=int(cached.get("timed_out_frames") or 0),
+                        failed_frames=int(cached.get("failed_frames") or 0),
+                        partial=bool(cached.get("partial", len(obs) < len(sample_times))),
+                        partial_notes=tuple(str(x) for x in (cached.get("partial_notes") or ())),
                     )
             except Exception:
                 pass
@@ -330,6 +345,10 @@ def extract_semantic_frame_observations(
 
     observations: List[SemanticFrameObservation] = []
     errors: List[str] = []
+    timed_out_frames = 0
+    failed_frames = 0
+    consecutive_timeouts = 0
+
     for t_cut in sample_times:
         src_id, src_t = _map_cut_to_source(t_cut, source_map)
         try:
@@ -343,10 +362,18 @@ def extract_semantic_frame_observations(
             hint = _nearby_speech(words, t_cut)
             raw_obs = observer(jpeg, t_cut, hint)
             observations.append(_parse_observation(raw_obs, t_cut, src_id, src_t))
+            consecutive_timeouts = 0
         except Exception as exc:
+            failed_frames += 1
+            is_timeout = isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+            if is_timeout:
+                timed_out_frames += 1
+                consecutive_timeouts += 1
+            else:
+                consecutive_timeouts = 0
             errors.append(f"t={t_cut:.2f}s:{type(exc).__name__}:{str(exc)[:80]}")
-            # Bail fast if local VLM endpoint is unreachable on first frame
-            if not observations and isinstance(exc, (urllib.error.URLError, ConnectionError, TimeoutError)):
+            # Bail fast if endpoint is unreachable on first frame OR after 2 consecutive timeouts
+            if (not observations and isinstance(exc, (urllib.error.URLError, ConnectionError, TimeoutError))) or consecutive_timeouts >= 2:
                 break
 
     elapsed = round(time.monotonic() - t0, 3)
@@ -361,7 +388,12 @@ def extract_semantic_frame_observations(
                 commercial_cost_usd=0.0,
                 success=False,
                 elapsed_sec=elapsed,
-                units={"status": "unavailable", "reason": reason[:140]},
+                units={
+                    "status": "unavailable",
+                    "frames_requested": len(sample_times),
+                    "timed_out_frames": timed_out_frames,
+                    "reason": reason[:140],
+                },
             )
         return SemanticVisionSummary(
             available=False,
@@ -369,8 +401,14 @@ def extract_semantic_frame_observations(
             model=model_name,
             unavailable_reason=reason,
             elapsed_sec=elapsed,
+            frames_requested=len(sample_times),
+            timed_out_frames=timed_out_frames,
+            failed_frames=failed_frames,
+            partial=False,
+            partial_notes=tuple(errors[:3]),
         )
 
+    is_partial = (len(observations) < len(sample_times)) or (failed_frames > 0)
     status = "injected_vlm" if vlm_fn is not None else "live_vlm"
     summary = SemanticVisionSummary(
         available=True,
@@ -379,6 +417,11 @@ def extract_semantic_frame_observations(
         cache_hit=False,
         observations=tuple(observations),
         elapsed_sec=elapsed,
+        frames_requested=len(sample_times),
+        timed_out_frames=timed_out_frames,
+        failed_frames=failed_frames,
+        partial=is_partial,
+        partial_notes=tuple(errors[:3]),
     )
     if cache_path is not None:
         try:

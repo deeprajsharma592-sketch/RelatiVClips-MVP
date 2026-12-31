@@ -389,6 +389,51 @@ def _assert_model_authorized(config: UnifiedDirectorConfig) -> None:
             )
 
 
+def probe_planner_models(config: UnifiedDirectorConfig) -> Dict[str, Any]:
+    """Safely verify authorized gateway reachability & model ID availability (zero token spend)."""
+    if not config.api_key:
+        return {
+            "configured": False,
+            "reachable": False,
+            "target_model": config.model,
+            "model_available": False,
+            "reason": "api_key_missing",
+        }
+    url = config.base_url.rstrip("/") + "/models"
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {config.api_key}", "User-Agent": "RelatiV-UnifiedDirector/1.0"},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=min(15.0, config.timeout_sec)) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        model_ids = [str(m.get("id")) for m in (payload.get("data") or []) if isinstance(m, Mapping) and m.get("id")]
+        return {
+            "configured": True,
+            "reachable": True,
+            "target_model": config.model,
+            "model_available": config.model in model_ids if model_ids else True,
+            "available_models_count": len(model_ids),
+        }
+    except urllib.error.HTTPError as exc:
+        return {
+            "configured": True,
+            "reachable": True,
+            "target_model": config.model,
+            "model_available": False,
+            "reason": f"http_{exc.code}",
+        }
+    except Exception as exc:
+        return {
+            "configured": True,
+            "reachable": False,
+            "target_model": config.model,
+            "model_available": False,
+            "reason": type(exc).__name__,
+        }
+
+
 def _call_deepseek_openai_compat(
     prompt: str,
     config: UnifiedDirectorConfig,
@@ -561,6 +606,12 @@ def build_director_prompt(
             "Semantic VLM observations are UNAVAILABLE for this clip. Do NOT claim to see specific expressions, "
             "products, or physical demonstrations; rely honestly on transcript and numeric frame statistics only."
         )
+        if brief.content_type == "product_showcase":
+            sem_guardrail += (
+                " Because this is a product_showcase clip with unavailable VLM, conservatively protect product "
+                "visibility: keep speaker_camera or non-occluding split_overlay (card_over_speaker) instead of "
+                "full-screen cutaways during product/spec mentions."
+            )
 
     # Strict separation of unseen reference URL/notes vs analyzed reference content
     ref_status = brief.reference_analysis_status
