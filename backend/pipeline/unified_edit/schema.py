@@ -282,7 +282,7 @@ def _merge_art_direction(raw: Optional[Mapping[str, Any]]) -> ArtDirectionLock:
     preset_name = str(raw.get("preset") or "minimal_editorial")
     base = ART_DIRECTION_PRESETS.get(preset_name, ART_DIRECTION_PRESETS["minimal_editorial"])
 
-    pal_raw = raw.get("palette") or {}
+    pal_raw = raw.get("palette") if isinstance(raw.get("palette"), Mapping) else {}
     palette = Palette(
         primary=str(pal_raw.get("primary", base.palette.primary)),
         paper=str(pal_raw.get("paper", base.palette.paper)),
@@ -293,7 +293,7 @@ def _merge_art_direction(raw: Optional[Mapping[str, Any]]) -> ArtDirectionLock:
         muted_text=str(pal_raw.get("muted_text", base.palette.muted_text)),
     )
 
-    typ_raw = raw.get("typography") or {}
+    typ_raw = raw.get("typography") if isinstance(raw.get("typography"), Mapping) else {}
     typography = Typography(
         sans_font=str(typ_raw.get("sans_font", base.typography.sans_font)),
         serif_italic_font=str(typ_raw.get("serif_italic_font", base.typography.serif_italic_font)),
@@ -302,14 +302,14 @@ def _merge_art_direction(raw: Optional[Mapping[str, Any]]) -> ArtDirectionLock:
         hero_scale=float(typ_raw.get("hero_scale", base.typography.hero_scale)),
     )
 
-    tex_raw = raw.get("texture") or {}
+    tex_raw = raw.get("texture") if isinstance(raw.get("texture"), Mapping) else {}
     texture = TextureSettings(
         grain_strength=float(tex_raw.get("grain_strength", base.texture.grain_strength)),
         vignette_strength=float(tex_raw.get("vignette_strength", base.texture.vignette_strength)),
         shade_strength=float(tex_raw.get("shade_strength", base.texture.shade_strength)),
     )
 
-    pac_raw = raw.get("pacing") or {}
+    pac_raw = raw.get("pacing") if isinstance(raw.get("pacing"), Mapping) else {}
     pacing = PacingSettings(
         max_visual_inserts_per_minute=int(
             pac_raw.get("max_visual_inserts_per_minute", base.pacing.max_visual_inserts_per_minute)

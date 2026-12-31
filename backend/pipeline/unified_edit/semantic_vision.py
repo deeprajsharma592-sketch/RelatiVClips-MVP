@@ -100,11 +100,15 @@ def _bin(name: str, env_var: str) -> str:
 
 
 def _video_fingerprint(video_path: Path) -> str:
+    """Content-based fingerprint (size + head/tail 64KB) so re-uploads/copies hit VLM cache cleanly."""
     h = hashlib.sha256()
     st = video_path.stat()
-    h.update(f"{video_path.name}:{st.st_size}:{int(st.st_mtime)}".encode("utf-8"))
+    h.update(f"v2:{st.st_size}:".encode("utf-8"))
     with video_path.open("rb") as fh:
         h.update(fh.read(65536))
+        if st.st_size > 65536:
+            fh.seek(max(0, st.st_size - 65536))
+            h.update(fh.read(65536))
     return h.hexdigest()[:16]
 
 

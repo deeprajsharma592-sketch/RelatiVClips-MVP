@@ -691,7 +691,7 @@ def build_director_prompt(
         "  - kinetic_typo: {surface, kicker, hero, hero_size, intensity, transition_in, callback_of} (or lines: [{text, style, size, y_norm, at_rel}])",
         "  - concept_diagram: {surface, diagram_kind: arc_flow|step_cards|comparison|counter, kicker, hero, nodes, start_value, end_value, suffix, label, intensity, transition_in}",
         "  - full_bleed_broll: {asset_id, motion, grade, kicker, hero, text_zone: bottom|top, intensity, transition_in, callback_of}",
-        "  - split_overlay: {layout, surface, asset_id, kicker, hero, motion, intensity, transition_in}",
+        "  - split_overlay: {layout: card_over_speaker|top_visual_bottom_speaker|top_speaker_bottom_visual, surface, asset_id, kicker, hero, motion, intensity, transition_in}",
         "Rules:",
         "1. Scenes MUST cover [0.0, duration] contiguously with ZERO gaps (>0.05s) and ZERO overlaps.",
         f"2. Adaptive speaker presence (suggested target ~{seed_plan.target_speaker_presence:.0%}, NOT a rigid floor): adjust freely to protected moments, preferences, and available evidence. Full-screen creator archive or demonstration stretches are permitted when supported by approved assets; quiet, restrained edits with 80–100% speaker presence are encouraged when human delivery carries the beat.",
@@ -874,6 +874,26 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
                 params["motion"] = _normalize_motion(params["motion"])
         if "surface" in params:
             params["surface"] = _normalize_surface(params["surface"])
+        if sc["primitive"] == "split_overlay":
+            lay = str(params.get("layout") or "card_over_speaker").strip().lower()
+            if lay not in {"top_visual_bottom_speaker", "top_speaker_bottom_visual", "card_over_speaker"}:
+                if "top_visual" in lay or "visual_top" in lay:
+                    params["layout"] = "top_visual_bottom_speaker"
+                elif "bottom_visual" in lay or "visual_bottom" in lay:
+                    params["layout"] = "top_speaker_bottom_visual"
+                else:
+                    params["layout"] = "card_over_speaker"
+        if sc["primitive"] == "concept_diagram":
+            dk = str(params.get("diagram_kind") or "arc_flow").strip().lower()
+            if dk not in {"arc_flow", "step_cards", "comparison", "counter"}:
+                if "count" in dk or "num" in dk or "meter" in dk or "stat" in dk:
+                    params["diagram_kind"] = "counter"
+                elif "step" in dk or "card" in dk or "list" in dk:
+                    params["diagram_kind"] = "step_cards"
+                elif "comp" in dk or "vs" in dk:
+                    params["diagram_kind"] = "comparison"
+                else:
+                    params["diagram_kind"] = "arc_flow"
         if sc["primitive"] == "concept_diagram" and str(params.get("diagram_kind") or "") == "counter":
             # Avoid duplicating e.g. "75 mg" in both italic hero and large animated counter
             end_val = str(params.get("end_value", "")).strip()
@@ -1750,6 +1770,23 @@ def plan_unified_edit(
                         approved_asset_count=len(brief.approved_assets),
                     )
                 parsed = _normalize_llm_timeline_dict(parsed, duration=duration, title=title)
+                # Deterministically honor explicit remembered creator prefs (preset, flip_x, caption_y)
+                eff_prefs = pref_bundle.get("preferences") or {}
+                want_preset = str(eff_prefs.get("art_direction_preset") or "").strip()
+                if want_preset and want_preset in ART_DIRECTION_PRESETS:
+                    ad_obj = parsed.get("art_direction")
+                    ad_dict = dict(ad_obj) if isinstance(ad_obj, Mapping) else {}
+                    if ad_dict.get("preset") != want_preset:
+                        parsed["art_direction"] = {"preset": want_preset}
+                flip_pref = eff_prefs.get("default_flip_x") if eff_prefs.get("default_flip_x") is not None else eff_prefs.get("flip_x")
+                if flip_pref is not None:
+                    want_flip = bool(flip_pref)
+                    for seg in parsed.get("camera_tracks") or []:
+                        seg["flip_x"] = want_flip
+                if eff_prefs.get("caption_y") is not None:
+                    want_cy = max(0.60, min(0.80, float(eff_prefs["caption_y"])))
+                    for seg in parsed.get("camera_tracks") or []:
+                        seg["caption_y"] = want_cy
                 parsed.setdefault("metadata", {})
                 parsed["metadata"].update({
                     "planner_mode": planner_mode,
