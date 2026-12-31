@@ -19,6 +19,7 @@ function validOption([key,value]: [string,unknown]): boolean {
   if (toggles.has(key)) return typeof value === "boolean";
   if (numbers.has(key)) return typeof value === "number" && Number.isFinite(value) && value >= 0;
   switch (key) {
+    case "idempotency_key": return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
     case "url": return true;
     case "clip_count": return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 4;
     case "aspect_ratio": return typeof value === "string" && Object.hasOwn(clipSizes,value);

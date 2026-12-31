@@ -39,9 +39,7 @@ type Props = {
   initialPreview?: SourcePreview | null;
 };
 
-export default function SourceSelection({ url, remove, onRange, onDurationLoading, folder, onFolder, initialPreview, initialRange, rangeLocked, folderLocked, onEditRange }: Props) {
-  const { user } = useAuth();
-  const owner = user?.id;
+export default function SourceSelection({ url, remove, onRange, onDurationLoading, initialPreview, initialRange, rangeLocked, onEditRange }: Omit<Props, "folder" | "folderLocked" | "onFolder">) {
   const id = extractYouTubeVideoId(url);
   const [preview, setPreview] = useState<SourcePreview | null | undefined>(() =>
     initialPreview === null
@@ -51,12 +49,6 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
         : undefined
   );
   const [retryAttempt, setRetryAttempt] = useState(0);
-  const [folders, setFolders] = useState<StoredProject[] | null | undefined>(() => {
-    if (!id || !owner) return undefined;
-    const local = getStoredProjects(owner);
-    const readyLocal = groupFolders(local).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
-    return readyLocal.length > 0 ? readyLocal : undefined;
-  });
   const [times, setTimes] = useState<[string, string]>(() => [
     initialRange && !initialRange.percent ? formatTime(initialRange.start) : "0:00:00",
     initialRange && !initialRange.percent ? formatTime(initialRange.end) :
@@ -64,8 +56,6 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
   ]);
   const [percentRange, setPercentRange] = useState<[number, number]>(initialRange?.percent ? [initialRange.start, initialRange.end] : [0, 100]);
   const percentRangeRef = useRef<[number, number]>(percentRange);
-  const [open, setOpen] = useState(false);
-  const selected = folders?.find(p => p.taskId === folder);
   const duration = preview?.duration;
   const start = readTime(times[0]);
   const end = readTime(times[1]);
@@ -83,32 +73,6 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
   useEffect(() => {
     onDurationLoading?.(Boolean(id && preview === undefined));
   }, [id, preview, onDurationLoading]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    const readyFolders = (list: StoredProject[]) =>
-      groupFolders(list).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
-
-    const local = getStoredProjects(owner);
-    if (owner) {
-      void syncVaultProjects(owner).then(async (projects) => {
-        if (signal.aborted) return;
-        if (!projects || !id) {
-          setFolders(null);
-          return;
-        }
-        setFolders(readyFolders(projects));
-        const updated = await resolveYouTubeVideoTitles(owner);
-        if (!signal.aborted && updated) {
-          setFolders(readyFolders(getStoredProjects(owner)));
-        }
-      }).catch(() => {
-        if (!signal.aborted && local.length === 0) setFolders(null);
-      });
-    }
-    return () => controller.abort();
-  }, [id, owner]);
 
   useEffect(() => {
     if (!id || (initialPreview && initialPreview.duration > 0)) return;
@@ -242,8 +206,60 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
         </p>
       )}
       </fieldset>
+    </section>
+  );
+}
+
+function FolderThumb({ project }: { project?: StoredProject }) {
+  const src = project?.sourceThumbnailUrl || (project?.sourceVideoId
+    ? `https://i.ytimg.com/vi/${project.sourceVideoId}/mqdefault.jpg` : project?.clips[0]?.thumbnail_url);
+  return <span className="relative grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded bg-blue-50 text-blue-600">
+    <FolderOpen size={16} />
+    {project && <ClipThumbnail clip={project.clips[0]} sourceUrl={src} className="absolute inset-0 h-full w-full object-cover" />}
+  </span>;
+}
+
+
+export function DestinationFolder({url, folder, folderLocked, onFolder}: Pick<Props, "url" | "folder" | "folderLocked" | "onFolder">) {
+  const id = extractYouTubeVideoId(url);
+  const { user } = useAuth();
+  const owner = user?.id;
+  const [folders, setFolders] = useState<StoredProject[] | null | undefined>(() => {
+    if (!id || !owner) return undefined;
+    const local = getStoredProjects(owner);
+    const readyLocal = groupFolders(local).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
+    return readyLocal.length > 0 ? readyLocal : undefined;
+  });
+  const [open, setOpen] = useState(false);
+  const selected = folders?.find(p => p.taskId === folder);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const readyFolders = (list: StoredProject[]) =>
+      groupFolders(list).filter(p => p.status === "ready" && p.taskId && !p.folderTaskId);
+
+    const local = getStoredProjects(owner);
+    if (owner) {
+      void syncVaultProjects(owner).then(async (projects) => {
+        if (signal.aborted) return;
+        if (!projects || !id) {
+          setFolders(null);
+          return;
+        }
+        setFolders(readyFolders(projects));
+        const updated = await resolveYouTubeVideoTitles(owner);
+        if (!signal.aborted && updated) {
+          setFolders(readyFolders(getStoredProjects(owner)));
+        }
+      }).catch(() => {
+        if (!signal.aborted && local.length === 0) setFolders(null);
+      });
+    }
+    return () => controller.abort();
+  }, [id, owner]);
+  return (
       <fieldset disabled={folderLocked} className="min-w-0 disabled:opacity-65">
-      <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+      <div className="mt-3 border-t border-black/10 pt-3 text-xs" onKeyDown={e => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); } }}>
         <span className="mb-1.5 block font-semibold">Destination folder</span>
         <button type="button" aria-label="Destination folder" aria-expanded={open && !folderLocked}
           className={styles.folder} onClick={() => setOpen(!open)}>
@@ -266,15 +282,5 @@ export default function SourceSelection({ url, remove, onRange, onDurationLoadin
       </div>
       {folders === null && <p className="mt-2 text-xs text-[#666e7d]">Couldn’t load saved folders. Reopen Clip Settings to retry.</p>}
       </fieldset>
-    </section>
   );
-}
-
-function FolderThumb({ project }: { project?: StoredProject }) {
-  const src = project?.sourceThumbnailUrl || (project?.sourceVideoId
-    ? `https://i.ytimg.com/vi/${project.sourceVideoId}/mqdefault.jpg` : project?.clips[0]?.thumbnail_url);
-  return <span className="relative grid h-8 w-14 shrink-0 place-items-center overflow-hidden rounded bg-blue-50 text-blue-600">
-    <FolderOpen size={16} />
-    {project && <ClipThumbnail clip={project.clips[0]} sourceUrl={src} className="absolute inset-0 h-full w-full object-cover" />}
-  </span>;
 }

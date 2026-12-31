@@ -301,7 +301,8 @@ export default function StudioHero({
               event.preventDefault();
               if (!normalized) return setError("Paste a valid YouTube video link.");
               onSourceSelected?.();
-              return openWorkspace({mode:"clip", url:normalized, count:clipCount, pricing:rates, folder:destination?.taskId});
+              setModalJob(null);
+              return setIsConfigModalOpen(true);
             }
             if (previewEditor && !matches.length) openEditor("talking-head");
             event.preventDefault();
@@ -444,8 +445,12 @@ export default function StudioHero({
         onConfirm={(config: RecipeConfig) => {
           setIsConfigModalOpen(false);
           if (isGenerating || modalJob) return;
-          if (onSubmitUrl) {
-            if (normalized) onSubmitUrl(normalized, config);
+          if (onSubmitUrl && normalized) {
+            router.prefetch("/dashboard/workspace");
+            void cloudWipe(() => {
+              workspace?.setDraft({mode:"clip", url:normalized, count:config.clipCount, pricing:rates, folder:config.folderTaskId});
+              onSubmitUrl(normalized, config);
+            }, "/dashboard/workspace");
           }
         }}
         onOpenUpgrade={onOpenUpgrade}

@@ -199,6 +199,9 @@ export interface EditSubmissionBrief {
 export async function submitYouTubeUrl(
   url: string,
   options?: {
+    submission?: string;
+    retryAllowed?: () => boolean;
+    onReconnecting?: () => void;
     clipCount?: number;
     copyrightCheck?: boolean;
     isRemake?: boolean;
@@ -218,11 +221,12 @@ export async function submitYouTubeUrl(
 ): Promise<ProcessInitResponse> {
   const enableEditing = options?.enableEditing ?? true;
   const endpoint = options?.copyrightCheck ? "/api/v1/process/youtube/checked" : "/api/v1/process/youtube";
-  const res = await fetch(apiPath(endpoint), {
+  const request: RequestInit = {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       url,
+      idempotency_key: options?.submission,
       enable_editing: enableEditing,
       aspect_ratio: options?.aspectRatio,
       ...(options?.sourceRange?.percent
@@ -242,7 +246,23 @@ export async function submitYouTubeUrl(
       ...(options?.tailBufferSeconds !== undefined ? { tail_buffer_seconds: options.tailBufferSeconds } : {}),
       ...(options?.thumbnailOutroSeconds !== undefined ? { thumbnail_outro_seconds: options.thumbnailOutroSeconds } : {}),
     }),
-  });
+  };
+  let res = await fetch(apiPath(endpoint), request);
+  // Only the API's per-user submission key makes replaying a POST safe.
+  if (options?.submission && !options.brief) {
+    for (const delay of [1500, 4000, 8000, 12000, 15000]) {
+      if (![502, 503, 504].includes(res.status)) break;
+      if (options.retryAllowed?.() === false) break;
+      options.onReconnecting?.();
+      await res.body?.cancel();
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (options.retryAllowed?.() === false) break;
+      res = await fetch(apiPath(endpoint), request);
+    }
+    if ([502, 503, 504].includes(res.status)) {
+      throw new Error("We couldn’t confirm your job. Refresh this page to check again with the same settings.");
+    }
+  }
 
   if (!res.ok) {
     throw new Error(await extractApiError(res));

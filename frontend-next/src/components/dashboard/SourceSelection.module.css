@@ -15,3 +15,11 @@
 /* Reserve one thumb width so both grips remain reachable on narrow selections. */
 .track input { width:calc(100% - 15px); right:auto; }
 .track input:last-child { left:15px; }
+
+.panel { color: #f5f5f5; }
+.times { color: #b9bac2; }
+.times input, .folder { color:#f7f7f8; background:#1c1c20; border-color:#ffffff24; }
+.folder:hover, .folder[aria-pressed=true] { background:#28282c; border-color:#ffffff75; }
+.panel button { color:#eee; background-color:#222226; }
+.panel p { color:#a9c2ff; }
+.panel p[role=alert] { color:#ffbf9c; }

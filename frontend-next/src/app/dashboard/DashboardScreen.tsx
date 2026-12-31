@@ -472,6 +472,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     const startPolling = (tid: string) => {
       stopActivePolling?.();
       trackedTaskIdsRef.current.add(tid);
+      setJobNotice(null);
       setActiveTaskId(tid);
       updateProjectTaskId(newProj.id, tid, owner);
       const persistedThumb =
@@ -718,6 +719,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       // One submit per intake, even if this effect re-runs before it settles.
       const submitKey = [
         owner ?? "anon",
+        searchParams.get("submission"),
         urlParam,
         selectionKey,
         parsedClipCount ?? "",
@@ -744,6 +746,9 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
           const enableEditing = enableEditingParam === "0" || enableEditingParam === "false" ? false : true;
           pendingSubmit = shareInflight(pendingSubmitsRef.current, submitKey, () =>
             submitYouTubeUrl(urlParam, {
+              retryAllowed: () => isMounted,
+              onReconnecting: () => setJobNotice("Reconnecting to the clip service…"),
+              submission: searchParams.get("submission") || undefined,
               clipCount: parsedClipCount,
               copyrightCheck,
               aspectRatio,
@@ -787,6 +792,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
             }
           }
           setIsGenerating(false);
+          setJobNotice(null);
           setGenerationError(msg);
           updateProjectStatus(newProj.id, "failed", storedClipsOf(newProj.id), 0, owner);
           setProjects(getStoredProjects(owner));

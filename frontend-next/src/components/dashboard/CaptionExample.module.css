@@ -1,0 +1,28 @@
+.sample {
+  position:absolute;
+  inset-inline:4%;
+  text-align:center;
+  transform:translateY(-50%);
+  line-height:1.1;
+  text-shadow:0 2px 4px #000,0 0 8px #0009;
+  font-size:clamp(14px, 9cqw, 25px);
+  overflow-wrap:anywhere;
+}
+.sample span { display:inline-block; animation:pop 2.5s both infinite; }
+.sample[data-effect=fade] span { animation-name:fade; }
+.sample[data-effect=motion_pop] span { animation-name:punch; }
+@keyframes pop {
+  0%,100% { opacity:0; transform:scale(.78) }
+  6% { opacity:1; transform:scale(1.12) }
+  12%,83% { opacity:1; transform:scale(1) }
+}
+@keyframes fade {
+  0%,100% { opacity:0; transform:translateY(6px) }
+  14%,83% { opacity:1; transform:translateY(0) }
+}
+@keyframes punch {
+  0%,100% { opacity:0; transform:translateY(15px) scale(.7); filter:blur(3px) }
+  7% { transform:translateY(-3px) scale(1.15) }
+  12%,83% { opacity:1; transform:none; filter:none }
+}
+@media (prefers-reduced-motion: reduce) { .sample span { animation:none } }

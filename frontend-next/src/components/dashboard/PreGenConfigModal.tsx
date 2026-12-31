@@ -3,11 +3,11 @@
 import { useAuth } from "@/lib/AuthContext";
 import { readFinishing, saveFinishing, type FinishingKey } from "@/lib/finishing";
 import { getLiveSettings, type UpdateActiveTaskOptionsPayload } from "@/lib/api";
-import SourceSelection, { type SourcePreview } from "./SourceSelection";
+import SourceSelection, { DestinationFolder, type SourcePreview } from "./SourceSelection";
 import { initialModalSourceRange, type SourceRange } from "@/lib/sourceRange";
 import { extractYouTubeVideoId } from "@/lib/youtube";
 import ClipSizePreview from "./ClipSizePreview";
-import type { ClipRatio } from "@/lib/clipSize";
+import { parseClipRatio, type ClipRatio } from "@/lib/clipSize";
 
 import { useEffect, useState } from "react";
 import { changedSettings, locksFor, savedRange, type LiveSettings } from "@/lib/liveClipSettings";
@@ -153,9 +153,9 @@ function ActiveSettings(props: PreGenConfigModalProps & { taskId: string }) {
   }, [taskId]);
   if (!job) return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4">
-      <div role="status" className="rounded-xl bg-white p-5 text-sm">
+      <div role="status" className="rounded-xl bg-zinc-900 text-white p-5 text-sm">
         {error || "Loading clip settings…"}
-        <button type="button" onClick={props.onClose} className="ml-4 text-blue-700">Close</button>
+        <button type="button" onClick={props.onClose} className="ml-4 text-blue-300">Close</button>
       </div>
     </div>
   );
@@ -163,7 +163,7 @@ function ActiveSettings(props: PreGenConfigModalProps & { taskId: string }) {
 }
 
 function LockedNote({ children }: { children: string }) {
-  return <p className="flex items-center gap-1.5 text-xs font-medium text-[#555e70]">
+  return <p className="flex items-center gap-1.5 text-xs font-medium text-zinc-400">
     <LockKeyhole size={13} aria-hidden />{children}
   </p>;
 }
@@ -191,11 +191,27 @@ function SettingsForm({
   initialFolder,
   initialPreview,
 }: PreGenConfigModalProps & { owner?: string; job?: LiveSettings; refreshError?: string }) {
+  const defaultsKey = owner ? "relativ:clip-defaults:" + owner : null;
+  const [defaults] = useState(() => {
+    if (!defaultsKey) return {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(defaultsKey) || "{}");
+      return {
+        template: NICHE_OPTIONS.find(item => item.value === saved.template)?.value,
+        ratio: parseClipRatio(saved.aspectRatio),
+        preset: CAPTION_PRESETS.find(item => item.id === saved.captionPreset)?.id as CaptionStyleValue["preset"] | undefined,
+        language: CAPTION_LANGUAGE_CARDS.find(item => item.value === saved.captionLanguage)?.value,
+        position: POSITION_OPTIONS.find(item => item.value === saved.captionPosition)?.value as CaptionStyleValue["overrides"]["position_mode"],
+        color: ACCENT_COLORS.find(item => item.name === saved.colorway)?.name,
+      };
+    } catch { return {}; }
+  });
+  const [savedMessage, setSavedMessage] = useState("");
   const locks = locksFor(job?.phase);
   const isEditingActiveJob = !!job;
   const hasYouTubeSource = Boolean(extractYouTubeVideoId(videoUrl));
   const [rangeEdited, setRangeEdited] = useState(false);
-  const [templateDraft, setTemplate] = useState(job ? job.niche || "general" : "podcast");
+  const [templateDraft, setTemplate] = useState(job ? job.niche || "general" : defaults.template || "podcast");
   const template = locks.niche ? job?.niche || "general" : templateDraft;
   const [sourceRange, setSourceRange] = useState<SourceRange | null | undefined>(() =>
     initialModalSourceRange(hasYouTubeSource, initialPreview, savedRange(job))
@@ -205,15 +221,15 @@ function SettingsForm({
   );
   const [folderDraft, setFolderTaskId] = useState(job ? job.folder_task_id ?? undefined : initialFolder);
   const folderTaskId = locks.folder ? job?.folder_task_id ?? undefined : folderDraft;
-  const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || "9:16");
+  const [ratioDraft, setAspectRatio] = useState<ClipRatio>(job?.aspect_ratio || defaults.ratio || "9:16");
   const aspectRatio = locks.render ? job?.aspect_ratio || "9:16" : ratioDraft;
   const [copyrightCheck, setCopyrightCheck] = useFinishing(owner, "copyright", !!job?.copyright_check);
   const clipCount = job?.clip_count ?? count;
   const style = job?.caption_style;
-  const [presetDraft, setCaptionPreset] = useState<CaptionStyleValue["preset"]>(style?.preset || "impact");
-  const [languageDraft, setCaptionLanguage] = useState(style?.overrides?.language || "en");
-  const [positionDraft, setCaptionPosition] = useState(style?.overrides?.position_mode || "auto");
-  const [colorDraft, setColorway] = useState(style?.overrides?.colorway || "yellow");
+  const [presetDraft, setCaptionPreset] = useState<CaptionStyleValue["preset"]>(style?.preset || defaults.preset || "impact");
+  const [languageDraft, setCaptionLanguage] = useState(style?.overrides?.language || defaults.language || "en");
+  const [positionDraft, setCaptionPosition] = useState(style?.overrides?.position_mode || defaults.position || "auto");
+  const [colorDraft, setColorway] = useState(style?.overrides?.colorway || defaults.color || "yellow");
   const captionPreset = locks.render ? style?.preset || "impact" : presetDraft;
   const captionLanguage = locks.render ? style?.overrides?.language || "en" : languageDraft;
   const captionPosition = locks.render ? style?.overrides?.position_mode || "auto" : positionDraft;
@@ -286,7 +302,7 @@ function SettingsForm({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md">
         {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -303,20 +319,18 @@ function SettingsForm({
           exit={{ opacity: 0, scale: 0.96, y: 14 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
           role="dialog" aria-modal="true" aria-labelledby="clip-settings-title"
-          className="relative w-full max-w-[850px] bg-white border border-[#141519]/10 rounded-2xl shadow-[0_32px_80px_rgba(20,21,25,0.28)] p-5 sm:p-7 overflow-y-auto max-h-[92vh] z-10 font-sans"
+          onKeyDown={event => { if (event.key === "Escape" && !uploading) onClose(); }}
+          className="relative w-full max-w-[850px] bg-[#101012] border border-white/10 rounded-2xl shadow-[0_32px_80px_rgba(20,21,25,0.28)] p-3 sm:p-6 overflow-y-auto max-h-[92vh] z-10 font-sans"
         >
-          {/* Subtle Glow */}
-          <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-72 h-72 bg-blue-500/[0.09] rounded-full blur-3xl pointer-events-none" />
-
           {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-[#141519]/10">
+          <div className="flex items-center justify-between pb-4 border-b border-white/10">
             <div>
-              <h2 id="clip-settings-title" className="text-base sm:text-lg font-bold text-[#141519] tracking-tight flex items-center gap-2">
-                <Sliders size={16} className="text-blue-600" />
+              <h2 id="clip-settings-title" className="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
+                <Sliders size={16} className="text-blue-300" />
                 Clip Settings
               </h2>
               {isEditingActiveJob && (
-                <p className="mt-0.5 text-xs text-[#666E7D]">
+                <p className="mt-0.5 text-xs text-zinc-400">
                   <span role="status">{job?.phase === "locked" ? "Settings are locked for this run." :
                     job?.phase === "render" ? "Rendering clips. You can still change the destination folder." :
                     job?.phase === "segments" ? "Downloading segments. Captions and clip size are still editable." :
@@ -330,29 +344,104 @@ function SettingsForm({
             <button
               type="button"
               onClick={uploading ? undefined : onClose}
-              className="w-8 h-8 rounded-full bg-[#F6F3EC] hover:bg-[#EDE8DD] text-[#666E7D] hover:text-[#141519] flex items-center justify-center transition cursor-pointer"
+              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/15 text-zinc-400 hover:text-white flex items-center justify-center transition cursor-pointer"
               aria-label="Close modal"
             >
               <X size={15} />
             </button>
           </div>
 
-          <div className="grid items-start gap-5 pt-5 md:grid-cols-[minmax(0,1fr)_300px]">
-            <div inert={!!uploading || !!refreshError} className="min-w-0 space-y-4">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 pt-4 md:gap-5 md:grid-cols-[minmax(0,1fr)_300px]">
+            <div inert={!!uploading || !!refreshError} className="contents md:block md:min-w-0 md:space-y-4">
               {locks.range && <LockedNote>Source range locked for processing</LockedNote>}
               <SourceSelection key={locks.range ? "fixed" : "editable"} url={videoUrl}
                 remove={job ? undefined : onRemove} onRange={setSourceRange}
                 onDurationLoading={setCheckingDuration}
-                rangeLocked={locks.range} folderLocked={locks.folder} initialRange={savedRange(job)}
+                rangeLocked={locks.range} initialRange={savedRange(job)}
                 onEditRange={() => setRangeEdited(true)}
-                folder={folderTaskId} onFolder={setFolderTaskId} initialPreview={initialPreview} />
+                initialPreview={initialPreview} />
+              {locks.render && <LockedNote>Captions and clip size locked for rendering</LockedNote>}
+              <fieldset disabled={locks.render} className="min-w-0 space-y-4 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed disabled:[&_select]:cursor-not-allowed">
+              {/* 2. Caption style + language cards */}
+              <div className="space-y-1.5">
+                <label className="text-[13px] tracking-tight text-zinc-200 font-semibold flex items-center gap-1.5">
+                  <Type size={13} className="text-zinc-400" />
+                  Caption Style
+                </label>
+                <div className="relative">
+                  <select
+                    aria-label="Caption style"
+                    value={captionPreset}
+                    onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
+                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#19191d] border border-white/12 text-xs font-medium text-white shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-white/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
+                  >
+                    {!CAPTION_PRESETS.some(p => p.id === captionPreset) && <option value={captionPreset}>{captionPreset}</option>}
+                    {CAPTION_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-[#19191d] text-white py-1">
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
+                    <ChevronDown size={14} />
+                  </div>
+                </div>
+              </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-[13px] tracking-tight text-zinc-200 font-semibold">
+                  Caption language
+                </legend>
+                <div className="grid grid-cols-3 gap-2">
+                  {CAPTION_LANGUAGE_CARDS.map((lang) => {
+                    const isSelected = captionLanguage === lang.value;
+                    return (
+                      <button
+                        key={lang.value}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setCaptionLanguage(lang.value)}
+                        className={`group overflow-hidden rounded-xl border p-1.5 sm:p-2.5 text-left transition cursor-pointer ${
+                          isSelected
+                            ? "border-white/70 bg-white/10"
+                            : "border-white/10 bg-[#1c1c20] hover:border-white/25"
+                        }`}
+                      >
+                        <span className="flex h-9 sm:h-14 items-center justify-center rounded-lg bg-[#17181B] px-1">
+                          <span
+                            className={`text-center font-extrabold leading-none text-white ${
+                              lang.value === "hi" ? "text-[clamp(12px,3vw,19px)]" : "text-[clamp(11px,2.7vw,18px)]"
+                            }`}
+                          >
+                            {lang.preview}
+                          </span>
+                        </span>
+                        <span className="mt-2 flex items-center justify-between">
+                          <span className="text-[12px] font-semibold text-white">{lang.label}</span>
+                          {isSelected && <Check size={12} className="text-blue-300" />}
+                        </span>
+                        <span className="mt-0.5 hidden sm:block text-[10px] leading-snug text-zinc-400">
+                          {lang.note}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-zinc-400">Applies to captions, titles and descriptions. Audio stays original.</p>
+              </fieldset>
+
+              </fieldset>
+              <details className="order-3 min-w-0 border-t border-white/10 pt-3">
+                <summary className="cursor-pointer text-sm font-semibold text-white">Advanced</summary>
+                <div className="mt-4 space-y-4">
+              <DestinationFolder url={videoUrl} folderLocked={locks.folder} folder={folderTaskId} onFolder={setFolderTaskId} />
               {job && <LockedNote>Assets, clip count and copyright check are set at submission.</LockedNote>}
               {locks.niche && <LockedNote>Content niche locked for clip selection</LockedNote>}
               <fieldset disabled={locks.niche} className="min-w-0 disabled:opacity-65 disabled:[&_select]:cursor-not-allowed">
               {/* 1. Niche Dropdown (No Emojis) */}
               <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
-                  <Layers size={13} className="text-blue-600" />
+                <label className="text-[13px] tracking-tight text-zinc-200 font-semibold flex items-center gap-1.5">
+                  <Layers size={13} className="text-blue-300" />
                   Content Niche
                 </label>
                 <div className="relative">
@@ -360,16 +449,16 @@ function SettingsForm({
                     aria-label="Content niche"
                     value={template}
                     onChange={(e) => setTemplate(e.target.value as RecipeConfig["template"])}
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
+                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#19191d] border border-white/12 text-xs font-medium text-white shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-white/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
                   >
                     {!NICHE_OPTIONS.some(opt => opt.value === template) && <option value={template}>{template}</option>}
                     {NICHE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value} className="bg-white text-[#141519] py-1">
+                      <option key={opt.value} value={opt.value} className="bg-[#19191d] text-white py-1">
                         {opt.label}
                       </option>
                     ))}
                   </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
                     <ChevronDown size={14} />
                   </div>
                 </div>
@@ -378,9 +467,9 @@ function SettingsForm({
               </fieldset>
               <fieldset disabled={!!job} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
               <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center justify-between">
+                <label className="text-[13px] tracking-tight text-zinc-200 font-semibold flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <Film size={13} className="text-blue-600" />
+                    <Film size={13} className="text-blue-300" />
                     Number of Clips
                   </span>
 
@@ -398,7 +487,7 @@ function SettingsForm({
                         className={`disabled:opacity-40 disabled:cursor-not-allowed h-10 rounded-xl border text-xs font-semibold transition cursor-pointer ${
                           isSelected
                             ? "bg-[#2546D8] border-[#2546D8] text-white"
-                            : "bg-white border-[#141519]/10 text-[#4B5260] hover:border-[#141519]/20 hover:text-[#141519]"
+                            : "bg-[#19191d] border-white/10 text-zinc-200 hover:border-white/20 hover:text-white"
                         }`}
                       >
                         {count} {count === 1 ? "Clip" : "Clips"}
@@ -409,81 +498,12 @@ function SettingsForm({
               </div>
               </fieldset>
 
-              {locks.render && <LockedNote>Captions and clip size locked for rendering</LockedNote>}
-              <fieldset disabled={locks.render} className="min-w-0 space-y-4 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed disabled:[&_select]:cursor-not-allowed">
-              {/* 2. Caption style + language cards */}
-              <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
-                  <Type size={13} className="text-cyan-600" />
-                  Caption Style
-                </label>
-                <div className="relative">
-                  <select
-                    aria-label="Caption style"
-                    value={captionPreset}
-                    onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
-                  >
-                    {!CAPTION_PRESETS.some(p => p.id === captionPreset) && <option value={captionPreset}>{captionPreset}</option>}
-                    {CAPTION_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-white text-[#141519] py-1">
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
-                    <ChevronDown size={14} />
-                  </div>
-                </div>
-              </div>
-
-              <fieldset className="space-y-2">
-                <legend className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
-                  Caption language
-                </legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {CAPTION_LANGUAGE_CARDS.map((lang) => {
-                    const isSelected = captionLanguage === lang.value;
-                    return (
-                      <button
-                        key={lang.value}
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => setCaptionLanguage(lang.value)}
-                        className={`group overflow-hidden rounded-xl border p-2.5 text-left transition cursor-pointer ${
-                          isSelected
-                            ? "border-[#2546D8] bg-white ring-2 ring-[#2546D8]/15"
-                            : "border-[#141519]/10 bg-[#FAF8F3] hover:border-[#141519]/25"
-                        }`}
-                      >
-                        <span className="flex h-14 items-center justify-center rounded-lg bg-[#17181B] px-1">
-                          <span
-                            className={`text-center font-extrabold leading-none text-white ${
-                              lang.value === "hi" ? "text-[19px]" : "text-[18px]"
-                            }`}
-                          >
-                            {lang.preview}
-                          </span>
-                        </span>
-                        <span className="mt-2 flex items-center justify-between">
-                          <span className="text-[12px] font-semibold text-[#141519]">{lang.label}</span>
-                          {isSelected && <Check size={12} className="text-[#2546D8]" />}
-                        </span>
-                        <span className="mt-0.5 block text-[10px] leading-snug text-[#666E7D]">
-                          {lang.note}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-xs text-[#666E7D]">Applies to captions, titles and descriptions. Audio stays original.</p>
-              </fieldset>
-
+              <fieldset disabled={locks.render} className="min-w-0 disabled:opacity-65">
               {/* 3. Captions: Position Dropdown & Accent Color Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* Position */}
                 <div className="space-y-1.5">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
+                  <label className="text-[13px] tracking-tight text-zinc-200 font-semibold">
                     Caption Position
                   </label>
                   <div className="relative">
@@ -492,15 +512,15 @@ function SettingsForm({
                       onChange={(e) =>
                         setCaptionPosition(e.target.value as "auto" | "lower" | "middle" | "upper")
                       }
-                      className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-white border border-[#141519]/12 text-xs font-medium text-[#141519] shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-[#141519]/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
+                      className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#19191d] border border-white/12 text-xs font-medium text-white shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-white/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
                     >
                       {POSITION_OPTIONS.map((pos) => (
-                        <option key={pos.value} value={pos.value} className="bg-white text-[#141519] py-1">
+                        <option key={pos.value} value={pos.value} className="bg-[#19191d] text-white py-1">
                           {pos.label}
                         </option>
                       ))}
                     </select>
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-[#666E7D]">
+                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
                       <ChevronDown size={14} />
                     </div>
                   </div>
@@ -508,10 +528,10 @@ function SettingsForm({
 
                 {/* Accent Color Swatches */}
                 <div className="space-y-1.5">
-                  <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold">
+                  <label className="text-[13px] tracking-tight text-zinc-200 font-semibold">
                     Accent Color
                   </label>
-                  <div className="h-11 px-3 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between">
+                  <div className="h-11 px-3 rounded-xl bg-[#1c1c20] border border-white/10 flex items-center justify-between">
                     {ACCENT_COLORS.map((color) => {
                       const isSelected = colorway === color.name;
                       return (
@@ -538,16 +558,16 @@ function SettingsForm({
               <fieldset disabled={locks.finishing} className="min-w-0 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed">
               {/* 4. AI Polish, Finishing & End Screen */}
               <div className="pt-2 space-y-3">
-                <label className="text-[13px] tracking-tight text-[#4B5260] font-semibold flex items-center gap-1.5">
+                <label className="text-[13px] tracking-tight text-zinc-200 font-semibold flex items-center gap-1.5">
                   <Film size={13} className="text-amber-600" />
                   Finishing
                 </label>
 
-                {SHOW_AI_POLISH && <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
+                {SHOW_AI_POLISH && <div className="p-3.5 rounded-xl bg-[#1c1c20] border border-white/10 flex items-center justify-between gap-3">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#141519]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
                       <span>AI motion &amp; polish</span>
-                      <span className="rounded-full bg-blue-50 border border-blue-600/25 px-2 py-0.5 text-[10px] font-mono font-semibold text-blue-700">
+                      <span className="rounded-full bg-blue-50 border border-blue-600/25 px-2 py-0.5 text-[10px] font-mono font-semibold text-blue-300">
                         +50 credits/clip
                       </span>
                     </div>
@@ -560,7 +580,7 @@ function SettingsForm({
                     aria-checked={enableEditing}
                     onClick={() => setEnableEditing(!enableEditing)}
                     className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      enableEditing ? "bg-blue-600" : "bg-[#D6D0C2]"
+                      enableEditing ? "bg-blue-600" : "bg-zinc-600"
                     }`}
                   >
                     <div
@@ -572,10 +592,10 @@ function SettingsForm({
                 </div>}
 
                 <fieldset disabled={!!job} className="min-w-0 disabled:opacity-70 disabled:[&_button]:cursor-not-allowed">
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#141519]/10 bg-[#FAF8F3] p-3.5">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#1c1c20] p-3.5">
                   <div>
-                    <div className="text-xs font-semibold text-[#141519]">Copyright risk review</div>
-                    <p id="copyright-help" className="mt-1 text-xs leading-relaxed text-[#4B5260]">
+                    <div className="text-xs font-semibold text-white">Copyright risk review</div>
+                    <p id="copyright-help" className="mt-1 text-xs leading-relaxed text-zinc-200">
                       Flags possible third-party music, footage or unclear ownership. We limit flagged clips to 59 seconds and pause YouTube auto-upload for your review.
                       <span className="mt-1 block font-medium">This review can miss copyrighted content. It cannot confirm permission or prevent claims, blocks or strikes.</span>
                     </p>
@@ -587,7 +607,7 @@ function SettingsForm({
                     aria-describedby="copyright-help"
                     aria-checked={copyrightCheck}
                     onClick={() => setCopyrightCheck(!copyrightCheck)}
-                    className={`h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${copyrightCheck ? "bg-[#2546D8]" : "bg-[#D6D0C2]"}`}
+                    className={`h-6 w-11 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2546D8] ${copyrightCheck ? "bg-[#2546D8]" : "bg-zinc-600"}`}
                   >
                     <span className={`block h-5 w-5 rounded-full bg-white shadow transition-transform ${copyrightCheck ? "translate-x-5" : "translate-x-0"}`} />
                   </button>
@@ -595,9 +615,9 @@ function SettingsForm({
                 </fieldset>
 
                 {/* Blurred Thumbnail Outro Toggle (Requested by User) */}
-                <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
+                <div className="p-3.5 rounded-xl bg-[#1c1c20] border border-white/10 flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-semibold text-[#141519]">
+                    <div className="text-xs font-semibold text-white">
                       Blurred outro · 4s
                     </div>
 
@@ -608,7 +628,7 @@ function SettingsForm({
                     aria-checked={includeThumbnailOutro}
                     onClick={() => setIncludeThumbnailOutro(!includeThumbnailOutro)}
                     className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      includeThumbnailOutro ? "bg-blue-600" : "bg-[#D6D0C2]"
+                      includeThumbnailOutro ? "bg-blue-600" : "bg-zinc-600"
                     }`}
                   >
                     <div
@@ -620,9 +640,9 @@ function SettingsForm({
                 </div>
 
                 {/* Natural ending · 5s */}
-                <div className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#141519]/10 flex items-center justify-between gap-3">
+                <div className="p-3.5 rounded-xl bg-[#1c1c20] border border-white/10 flex items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-semibold text-[#141519]">
+                    <div className="text-xs font-semibold text-white">
                       Natural ending · 5s
                     </div>
 
@@ -633,7 +653,7 @@ function SettingsForm({
                     aria-checked={includeNaturalTail}
                     onClick={() => setIncludeNaturalTail(!includeNaturalTail)}
                     className={`w-11 h-6 rounded-full transition-colors relative p-0.5 shrink-0 cursor-pointer ${
-                      includeNaturalTail ? "bg-blue-600" : "bg-[#D6D0C2]"
+                      includeNaturalTail ? "bg-blue-600" : "bg-zinc-600"
                     }`}
                   >
                     <div
@@ -646,9 +666,23 @@ function SettingsForm({
 
               </div>
               </fieldset>
+              {defaultsKey && <div className="space-y-2">
+                <button type="button" className="w-full rounded-xl border border-white/20 py-3 text-sm font-medium text-white hover:bg-white/10"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem(defaultsKey, JSON.stringify({ template, aspectRatio, captionPreset, captionLanguage, captionPosition, colorway }));
+                      setSavedMessage("Saved your clip size, niche and captions for this device.");
+                    } catch { setSavedMessage("This browser couldn’t save your defaults."); }
+                  }}>Save as my defaults</button>
+                <p role="status" className="text-xs text-zinc-400">{savedMessage || "Finishing switches are remembered automatically."}</p>
+              </div>}
+                </div>
+              </details>
             </div>
 
-            <ClipSizePreview disabled={locks.render || !!uploading || !!refreshError} key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}>
+            <ClipSizePreview disabled={locks.render || !!uploading || !!refreshError} key={videoUrl} url={videoUrl} ratio={aspectRatio} onChange={setAspectRatio}
+              preset={captionPreset} language={captionLanguage} position={captionPosition}
+              accent={ACCENT_COLORS.find(c => c.name === colorway)?.hex}>
               {job ? <p className="text-sm font-semibold tabular-nums">{totalCredits} credits reserved</p> : (
                 <details>
                   <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-bold">
@@ -676,7 +710,7 @@ function SettingsForm({
                 aria-live="polite"
                 disabled={insufficient || !!uploading || !template || !aspectRatio || !clipCount || invalidRange || waitingForDuration || !!refreshError}
                 onClick={handleStart}
-                className="w-full cursor-pointer rounded-xl bg-[#3458e5] py-3 text-sm font-bold text-white hover:bg-[#2546D8] disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full cursor-pointer rounded-xl bg-white py-3 text-sm font-semibold text-black hover:bg-zinc-200 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {uploading || (waitingForDuration
                   ? "Checking video length…"

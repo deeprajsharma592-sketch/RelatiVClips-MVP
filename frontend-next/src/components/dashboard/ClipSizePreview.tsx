@@ -1,9 +1,15 @@
 import { useState, type ReactNode } from "react";
+import registry from "@/lib/caption_styles.json";
+import styles from "./CaptionExample.module.css";
 import { Check, ImageOff } from "lucide-react";
 import { clipSizes, type ClipRatio } from "@/lib/clipSize";
 import { getYouTubeThumbnail, getYouTubeThumbnailFallback } from "@/lib/youtube";
 
 type Props = {
+  preset?: keyof typeof registry.presets;
+  language?: string;
+  position?: string;
+  accent?: string;
   url: string;
   ratio: ClipRatio;
   disabled?: boolean;
@@ -11,15 +17,18 @@ type Props = {
   children: ReactNode;
 };
 
-export default function ClipSizePreview({ url, ratio, onChange, children, disabled }: Props) {
+export default function ClipSizePreview({ url, ratio, onChange, children, disabled, preset, language, position, accent }: Props) {
+  const style = preset && registry.presets[preset];
+  const words = language === "hi" ? ["कहानी", "शुरू हुई"] : language === "hinglish" ? ["Kahani", "shuru hui"] : ["It all", "started"];
+  const top = position === "upper" ? 25 : position === "lower" ? 75 : position === "middle" ? 50 : (style?.position.y_percent ?? .62) * 100;
   const [src, setSrc] = useState(() => getYouTubeThumbnail(url));
   const fallback = getYouTubeThumbnailFallback(url);
   const [width, height] = clipSizes[ratio];
   const image = src ? `url("${src}")` : undefined;
 
   return (
-    <aside className="flex flex-col gap-4 rounded-2xl bg-[#17191f] p-4 text-white md:sticky md:top-0">
-      <fieldset disabled={disabled} className="disabled:opacity-60 disabled:[&_button]:cursor-not-allowed">
+    <aside className="contents text-white md:sticky md:top-0 md:flex md:flex-col md:gap-4 md:rounded-2xl md:bg-[#17191f] md:p-4">
+      <fieldset disabled={disabled} className="order-1 min-w-0 disabled:opacity-60 disabled:[&_button]:cursor-not-allowed">
         <legend className="mb-3 flex w-full items-center justify-between text-sm font-bold">
           Clip size
           <span className="text-xs font-medium tabular-nums text-white/70">{width} × {height}</span>
@@ -41,32 +50,34 @@ export default function ClipSizePreview({ url, ratio, onChange, children, disabl
         </div>
       </fieldset>
       <div aria-label={`Preview, ${ratio}`} role="img"
-        style={{ aspectRatio: width / height, maxWidth: 390 * width / height }}
-        className="relative mx-auto w-full overflow-hidden rounded-xl bg-black/40">
+        style={{ aspectRatio: width / height, containerType:"inline-size", maxWidth: `min(${290 * width / height}px, ${34 * width / height}dvh)` }}
+        className="relative order-2 mx-auto w-full overflow-hidden rounded-xl bg-black/40">
         {src ? (
           <>
             <div className="absolute inset-0 scale-125 bg-cover bg-center brightness-75 blur-xl" style={{ backgroundImage: image }} />
-            <div className="relative mx-auto h-full aspect-[9/16] bg-cover bg-center" style={{ backgroundImage: image }} />
+            <div className="relative h-full w-full bg-cover bg-center brightness-75" style={{ backgroundImage: image }} />
           </>
         ) : <ImageOff className="absolute inset-0 m-auto text-white/50" />}
+        {style && <div aria-hidden key={style.id + language} className={styles.sample} data-effect={style.animation.type}
+          style={{top:top+"%", fontFamily:language === "hi" ? "Noto Sans Devanagari Bold" : style.font.family,
+            fontWeight:style.font.weight, textTransform:style.case === "upper" ? "uppercase" : "none",
+            WebkitTextStroke:style.outline_px ? "0.7px black" : undefined}}>
+          <span>{words[0]}</span>{preset === "stack" ? <br /> : " "}
+          <span style={{animationDelay:".18s",color:accent || style.colors.accent}}>{words[1]}</span>
+        </div>}
       </div>
-      <div className="flex items-center gap-3 border-y border-white/10 py-3">
-        {src && (
-          // Native image lets us detect YouTube's 120px missing-thumbnail placeholder.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt="Source video thumbnail" className="aspect-video w-28 rounded-lg object-cover"
-            onLoad={(event) => {
-              if (event.currentTarget.naturalWidth <= 120) setSrc(src === fallback ? null : fallback);
-            }}
-            onError={() => setSrc(src === fallback ? null : fallback)} />
-        )}
-        <div className="min-w-0">
-          <p className="text-xs font-semibold">Source video</p>
-          <a href={url} target="_blank" rel="noreferrer" title={url}
-            className="mt-1 block truncate text-xs text-white/65 hover:underline">{url.replace(/^https?:\/\/(www\.)?/, "")}</a>
-        </div>
+      {src && (
+        // Native image lets us detect YouTube's missing-thumbnail placeholder.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" hidden
+          onLoad={event => {
+            if (event.currentTarget.naturalWidth <= 120) setSrc(src === fallback ? null : fallback);
+          }}
+          onError={() => setSrc(src === fallback ? null : fallback)} />
+      )}
+      <div className="order-4 space-y-3">
+        {children}
       </div>
-      {children}
     </aside>
   );
 }
