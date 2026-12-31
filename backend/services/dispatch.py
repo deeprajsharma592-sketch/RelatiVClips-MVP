@@ -64,11 +64,13 @@ def _queue_cutoff():
     return _now() - timedelta(seconds=max(300, int(os.getenv("PIPELINE_QUEUE_TTL_SECONDS", "7200"))))
 
 
-def assign_request_label(user: UserModel, prefix: str) -> str:
-    """Caller holds the account row lock until reservation and task commit together."""
-    counters = user.request_counters or {}
-    number = counters.get(prefix, 0 if prefix == "Clip" else 1)
-    user.request_counters = {**counters, prefix: number + 1}
+async def assign_request_label(session, prefix: str) -> str:
+    """Allocate globally in the admission transaction so rollback consumes no number."""
+    number = await session.scalar(text("""
+        INSERT INTO request_counters (prefix, last_number) VALUES (:prefix, :first)
+        ON CONFLICT (prefix) DO UPDATE SET last_number = request_counters.last_number + 1
+        RETURNING last_number
+    """), {"prefix": prefix, "first": 0 if prefix == "Clip" else 1})
     return f"{prefix}#{number}"
 
 
@@ -160,7 +162,7 @@ async def admit(session, user_id, *, kind, source, options, clip_count, submissi
     row = TaskModel(task_id=task_id, user_id=user_id, url=source, status="queued", position=depth + 1,
                     current_step="Waiting for a worker", step_name="Queued", clips_requested=clip_count,
                     folder_task_id=(settings.get("creative_options") or {}).get("folder_task_id"),
-                    request_label=assign_request_label(user, "THEdit" if kind == "edit" else "Clip"),
+                    request_label=await assign_request_label(session, "THEdit" if kind == "edit" else "Clip"),
                     worker_pool=pool, job_kind=kind, submission_key=submission_key, request_hash=fingerprint,
                     created_at=_now(), updated_at=_now(),
                     job_payload={"options": settings, "source_key": source_key,

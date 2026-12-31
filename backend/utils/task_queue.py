@@ -444,8 +444,7 @@ async def persist_task_and_reserve(
             commit=False,
         )
         from ..services.dispatch import assign_request_label
-        user = await session.get(UserModel, user_id)
-        label = row.request_label = assign_request_label(user, "Clip")
+        label = row.request_label = await assign_request_label(session, "Clip")
         await session.commit()
         task["request_label"] = label
         return reservation

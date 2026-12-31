@@ -732,7 +732,7 @@ async def create_faceless_job(
         clips_requested=1,
         worker_pool=pool,
         job_kind="faceless_story",
-        request_label=dispatch.assign_request_label(db_user, "Faceless"),
+        request_label=await dispatch.assign_request_label(session, "Faceless"),
         submission_key=req.idempotency_key,
         request_hash=fingerprint,
         created_at=now,

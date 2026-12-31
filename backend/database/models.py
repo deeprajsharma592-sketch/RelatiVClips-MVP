@@ -9,6 +9,13 @@ from ..services.token_cipher import EncryptedText
 from .base import Base
 
 
+class RequestCounter(Base):
+    __tablename__ = "request_counters"
+
+    prefix: Mapped[str] = mapped_column(String(16), primary_key=True)
+    last_number: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class TaskStatus(str, enum.Enum):
     QUEUED = "queued"
     PROCESSING = "processing"
@@ -113,7 +120,6 @@ class UserModel(Base):
     __tablename__ = "users"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    request_counters: Mapped[Optional[dict]] = mapped_column(JSON)
     auth_user_id: Mapped[Optional[str]] = mapped_column(String(36), unique=True, nullable=True, index=True)
     referral_code: Mapped[Optional[str]] = mapped_column(String(12), unique=True, index=True)
     referral_eligible_until: Mapped[Optional[datetime]] = mapped_column(DateTime)

@@ -306,9 +306,9 @@ Terminal jobs release their slots. A full account receives HTTP 409 with
 `ACTIVE_JOB_LIMIT` on the durable API.
 
 Apply the startup schema patch before switching workers. New tasks store
-`request_label` and each user stores the next number in `request_counters`.
+`request_label` and `request_counters` stores the last number per workflow across all accounts.
 YouTube and upload jobs share Clip#0 onward. Faceless#1 and THEdit#1 start
-independent sequences. The account lock covers the slot check, credit
+independent global sequences. The account lock covers the slot check, credit
 reservation, counter update and task insertion. Replaying a submission key
 returns the original task. Older tasks retain null labels. Use the task UUID
-for all lookups and authorization because labels repeat across accounts.
+for lookups and authorization. Global labels are for backend tracking only.

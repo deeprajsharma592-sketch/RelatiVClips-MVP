@@ -21,6 +21,7 @@ from backend.database.models import (
     Base,
     ClipModel,
     CreditTransactionModel,
+    RequestCounter,
     ScheduledPostModel,
     SocialAccountModel,
     TaskModel,
@@ -174,10 +175,10 @@ async def postgres(monkeypatch):
             await connection.execute(text(f"CREATE SCHEMA {schema}"))
             tables = [
                 model.__table__
-                for model in (UserModel, TaskModel, ClipModel, CreditTransactionModel, SocialAccountModel, ScheduledPostModel)
+                for model in (RequestCounter, UserModel, TaskModel, ClipModel, CreditTransactionModel, SocialAccountModel, ScheduledPostModel)
             ]
             await connection.run_sync(Base.metadata.create_all, tables=tables)
-            await connection.execute(text("CREATE UNIQUE INDEX uq_tasks_request_label ON tasks(user_id, request_label) WHERE request_label IS NOT NULL"))
+            await connection.execute(text("CREATE UNIQUE INDEX uq_tasks_request_label ON tasks(request_label) WHERE request_label IS NOT NULL"))
             await connection.execute(text("CREATE UNIQUE INDEX uq_tasks_submission ON tasks(user_id, submission_key) WHERE submission_key IS NOT NULL"))
         async with sessions.begin() as session:
             for name in ("free", "another", "premium"):
@@ -780,7 +781,7 @@ async def test_account_slots_and_gapless_clip_numbers(postgres, monkeypatch, tie
         assert (await session.get(UserModel, "premium")).credit_balance == 10000 - limit * 500
         await dispatch.cancel_task(session, "premium", retry.task_id)
     assert (await submit("premium", "next")).request_label == f"Clip#{limit}"
-    assert (await submit("free", "first")).request_label == "Clip#0"
+    assert (await submit("free", "first")).request_label == f"Clip#{limit + 1}"
 
 
 @pytest.mark.asyncio
@@ -838,7 +839,7 @@ async def test_insufficient_credits_and_rollback_do_not_consume_numbers(postgres
     assert error.value.status_code == 402
     async with postgres.begin() as session:
         user = await session.get(UserModel, "free")
-        assert user.request_counters is None
+        assert await session.get(RequestCounter, "Clip") is None
         user.credit_balance = 500
     async with postgres() as session:
         monkeypatch.setattr(session, "commit", AsyncMock(side_effect=RuntimeError("commit failed")))
@@ -854,5 +855,12 @@ async def test_parallel_retries_share_one_number_and_charge(postgres):
     assert {response.request_label for response in responses} == {"Clip#0"}
     async with postgres() as session:
         user = await session.get(UserModel, "free")
-        assert user.request_counters == {"Clip": 1}
+        assert (await session.get(RequestCounter, "Clip")).last_number == 0
         assert user.credit_balance == 500
+
+
+@pytest.mark.asyncio
+async def test_global_numbers_across_accounts_and_pools(postgres, monkeypatch):
+    monkeypatch.setenv("PIPELINE_FREE_MAX_DEPTH", "10")
+    jobs = await asyncio.gather(*(submit(owner, "first") for owner in ("free", "another", "premium")))
+    assert {job.request_label for job in jobs} == {"Clip#0", "Clip#1", "Clip#2"}

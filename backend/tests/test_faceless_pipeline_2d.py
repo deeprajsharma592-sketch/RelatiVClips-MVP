@@ -806,6 +806,7 @@ class TestFacelessDurableJobsAndWorker(unittest.TestCase):
         from backend.database.models import (
             ClipModel,
             CreditTransactionModel,
+            RequestCounter,
             TaskModel,
             UserModel,
         )
@@ -817,6 +818,7 @@ class TestFacelessDurableJobsAndWorker(unittest.TestCase):
         async def _scenario() -> None:
             engine = create_async_engine("sqlite+aiosqlite://")
             tables = [
+                RequestCounter.__table__,
                 UserModel.__table__,
                 TaskModel.__table__,
                 ClipModel.__table__,
