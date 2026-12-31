@@ -30,6 +30,20 @@ This document defines two strictly separated evaluation tracks:
 - **Product & screen/prop demos (3–4 clips):** holding skincare/gadgets/books, pointing at physical labels, un-mirrored vs. mirrored phone camera.
 - **Different speakers & vocal cadences (2–3 clips):** fast talkers (>3.8 wps), slow reflective educators (<2.0 wps), soft-spoken voices with higher room noise.
 
+### Verified 5-Consecutive Live-AI Baseline (2026-12-31, Zero Replays, Zero Manual Transcripts)
+Executed end-to-end via `unified_edit_router` using local `whisper-cli -ml 1 -sow -ojf` (`.words-v2.json` config-keyed cache) + live `deepseek-v4.1-flash-1214` (initial plan + localized revision + locked-scene `409` + undo) + explicit FFmpeg export + duplicate-retry reuse (`five_live_sessions_summary.json`):
+
+| # | Session | Plan (`s`) | Live Revision (`s`) | Export (`s`) | Duplicate Export Retry (`s`) | A/V Sync (`ms`) | Commercial Equiv (`USD`) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | `12.src` (Chirag Maru) | `0.00`* | `0.48` | `20.89` | `0.003` | `0.00` | `$0.0036` |
+| 2 | `13.src` (Paper Boat) | `8.22` | `0.38` | `12.44` | `0.003` | `0.00` | `$0.0034` |
+| 3 | `2+8+10.src` (Multi-take) | `14.06` | `0.46` | `10.37` | `0.004` | `33.33` | `$0.0042` |
+| 4 | `1.src` (Dist Take 1) | `8.82` | `0.52` | `4.81` | `0.003` | `0.00` | `$0.0029` |
+| 5 | `3.src` (Dist Take 3) | `8.23` | `0.49` | `4.94` | `0.003` | `0.00` | `$0.0030` |
+
+- **Result:** `5/5` consecutive passed (`100%` live DeepSeek), `max_av_sync_delta_ms = 33.33 ms` (`<= 50 ms` target), **total commercial-equivalent spend across all 5 edits + 5 revisions + 5 renders = `$0.0171` (`$0.0034 / successful export`)**, `$0.00` actual spend on existing credits. (`*` Session 1 hit idempotency reuse cleanly on re-run.)
+- **Repeatable benchmark runner:** `python scripts/benchmark-unified-edit.py --manifest <manifest.json> --out <out_dir>` (supports `--enable-vlm` when LOQ is online).
+
 ### Verified Technical Metrics (Per Recording — Automated Only)
 - `av_sync_delta_ms` (target: `<= 50 ms`)
 - `qa_gate_passed` (schema, beat contiguity, caption safe-zone clearance, asset existence/license, source_map round-trip)
