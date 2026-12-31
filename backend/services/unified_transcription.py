@@ -189,6 +189,107 @@ def _run_local_faster_whisper(video_path: Path) -> Dict[str, Any]:
         }
 
 
+def _transcription_config_tag(transcriber_fn: Optional[Callable[[Path], Dict[str, Any]]] = None) -> str:
+    """Stable hash of active transcription backend, model, and VAD/language settings."""
+    if transcriber_fn is not None:
+        cfg = {"backend": "injected"}
+    elif importlib.util.find_spec("faster_whisper"):
+        cfg = {
+            "backend": "faster_whisper",
+            "model": os.getenv("WHISPER_MODEL", "base.en").strip(),
+            "vad": os.getenv("WHISPER_VAD", "0").strip().lower(),
+            "lang": os.getenv("WHISPER_LANGUAGE", "en").strip().lower(),
+        }
+    else:
+        _, wmod = _find_whisper_cpp()
+        cfg = {
+            "backend": "whisper_cpp",
+            "model": wmod.name if wmod else "unknown",
+            "flags": "-ml1-sow-ojf",
+        }
+    raw = json.dumps(cfg, sort_keys=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+
+
+def validate_word_timestamps(
+    words: Sequence[Mapping[str, Any] | WordToken],
+    *,
+    duration_s: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Validate word ordering, bounds, coverage, and reject synthetic evenly-spaced timings."""
+    items: List[Tuple[str, float, float]] = []
+    for w in words:
+        if isinstance(w, WordToken):
+            txt, s, e = w.word.strip(), float(w.start), float(w.end)
+        else:
+            txt = str(w.get("word") or "").strip()
+            s = float(w.get("start", -1.0))
+            e = float(w.get("end", -1.0))
+        if not txt:
+            continue
+        items.append((txt, s, e))
+
+    if not items:
+        return {
+            "word_count": 0,
+            "ordering_ok": True,
+            "synthetic_detected": False,
+            "median_word_dur_ms": 0.0,
+            "coverage_ratio": 0.0,
+        }
+
+    durs: List[float] = []
+    gaps: List[float] = []
+    prev_s = -1.0
+    prev_e = 0.0
+    for idx, (txt, s, e) in enumerate(items):
+        if s < -0.01 or e < s - 0.01:
+            raise TranscriptionUnavailableError(
+                f"Invalid word timestamp bounds for {txt!r}: start={s:.3f}, end={e:.3f}"
+            )
+        if idx > 0 and s < prev_s - 0.05:
+            raise TranscriptionUnavailableError(
+                f"Non-monotonic word timestamps at {txt!r}: {s:.3f} < {prev_s:.3f}"
+            )
+        durs.append(max(0.0, e - s))
+        if idx > 0:
+            gaps.append(s - prev_e)
+        prev_s = s
+        prev_e = e
+
+    # Detect synthetic evenly-interpolated segment timings: >=6 words with virtually
+    # identical per-word duration AND identical inter-word gap (spread <= 5ms).
+    synthetic_detected = False
+    if len(durs) >= 6:
+        dur_spread = max(durs) - min(durs)
+        gap_spread = (max(gaps) - min(gaps)) if gaps else 0.0
+        if dur_spread <= 0.005 and gap_spread <= 0.005:
+            synthetic_detected = True
+            raise TranscriptionUnavailableError(
+                "Rejected synthetic evenly-spaced word timestamps; real word-level timestamps required."
+            )
+
+    sorted_durs = sorted(durs)
+    mid = len(sorted_durs) // 2
+    med_dur = (
+        sorted_durs[mid]
+        if len(sorted_durs) % 2 == 1
+        else (sorted_durs[mid - 1] + sorted_durs[mid]) / 2.0
+    )
+    span_end = max(e for _, _, e in items)
+    ref_dur = max(float(duration_s or 0.0), span_end, 0.001)
+    coverage = min(1.0, sum(durs) / ref_dur)
+    return {
+        "word_count": len(items),
+        "ordering_ok": True,
+        "synthetic_detected": synthetic_detected,
+        "median_word_dur_ms": round(med_dur * 1000.0, 1),
+        "min_word_dur_ms": round(min(durs) * 1000.0, 1),
+        "max_word_dur_ms": round(max(durs) * 1000.0, 1),
+        "coverage_ratio": round(coverage, 3),
+    }
+
+
 def transcribe_media_cached(
     video_path: str | Path,
     *,
@@ -199,8 +300,9 @@ def transcribe_media_cached(
     """Return cached or freshly extracted word-level transcript (zero paid fallbacks)."""
     vp = Path(video_path).resolve()
     digest = sha256 or _file_sha256(vp)
-    # Legacy entries can contain evenly interpolated segment times.
-    cache_file = _cache_dir() / f"{digest}.words-v2.json"
+    cfg_tag = _transcription_config_tag(transcriber_fn)
+    # Cache keyed by audio/file SHA-256 + backend/model/VAD config so upgrades never serve stale timings.
+    cache_file = _cache_dir() / f"{digest}.{cfg_tag}.words-v2.json"
 
     if cache_file.is_file():
         cached = json.loads(cache_file.read_text(encoding="utf-8"))
@@ -238,9 +340,24 @@ def transcribe_media_cached(
                     "Install faster-whisper or whisper-cli, or supply a cached word-level transcript JSON."
                 )
 
+        # Validate word timing quality (monotonic order, bounds, non-synthetic) before caching!
+        all_words: List[Dict[str, Any]] = []
+        for seg in result.get("segments") or []:
+            for w in seg.get("words") or []:
+                if isinstance(w, Mapping):
+                    all_words.append(dict(w))
+        if not all_words and isinstance(result.get("words"), list):
+            all_words = [dict(w) for w in result["words"] if isinstance(w, Mapping)]
+        if all_words:
+            result["timing_qa"] = validate_word_timestamps(
+                all_words,
+                duration_s=float(result.get("duration_s") or 0.0),
+            )
+
         elapsed = round(time.monotonic() - t0, 3)
         result["cache_hit"] = False
         result["sha256"] = digest
+        result["config_tag"] = cfg_tag
         tmp = cache_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, cache_file)

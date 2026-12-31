@@ -466,6 +466,124 @@ def extract_semantic_frame_observations(
     return summary
 
 
+def invalidate_and_refresh_span_observations(
+    existing_summary: Optional[Mapping[str, Any]],
+    *,
+    affected_cut_start: float,
+    affected_cut_end: float,
+    new_cut_start: float,
+    new_cut_end: float,
+    new_source_id: str,
+    new_source_start: float,
+    new_source_end: float,
+    raw_sources: Mapping[str, str],
+    words: Sequence[Mapping[str, Any]] = (),
+    cache_dir: Optional[str | Path] = None,
+    vlm_fn: Optional[Callable[[bytes, float, str], Mapping[str, Any]]] = None,
+    enable_ollama: bool = True,
+    ollama_host: Optional[str] = None,
+    ollama_model: Optional[str] = None,
+    timeout_sec: float = 12.0,
+    cost_ledger: Optional[ExportCostLedger] = None,
+) -> Dict[str, Any]:
+    """Invalidate ONLY observations inside a replaced span, shift later observations by delta,
+    and selectively refresh the restored span from its trusted raw_sources path."""
+    prev_dict = dict(existing_summary) if isinstance(existing_summary, Mapping) else {}
+    prev_obs = list(prev_dict.get("observations") or [])
+    delta = (new_cut_end - new_cut_start) - (affected_cut_end - affected_cut_start)
+
+    kept_obs: List[Dict[str, Any]] = []
+    invalidated_count = 0
+    for item in prev_obs:
+        if not isinstance(item, Mapping):
+            continue
+        t_cut = float(item.get("t_cut", 0.0))
+        if affected_cut_start - 0.01 <= t_cut <= affected_cut_end + 0.01:
+            invalidated_count += 1
+            continue
+        copy_item = dict(item)
+        if t_cut > affected_cut_end + 0.01 and abs(delta) > 1e-6:
+            copy_item["t_cut"] = round(max(0.0, t_cut + delta), 3)
+        kept_obs.append(copy_item)
+
+    span_dur = max(0.0, new_cut_end - new_cut_start)
+    refreshed_obs: List[Dict[str, Any]] = []
+    refresh_status = "invalidated_only"
+    refresh_reason = ""
+    src_path = raw_sources.get(new_source_id)
+    if src_path and span_dur > 0.05 and (vlm_fn is not None or enable_ollama):
+        span_map = {
+            "spans": [
+                {
+                    "cut_start": 0.0,
+                    "cut_end": round(span_dur, 3),
+                    "source_id": new_source_id,
+                    "source_start": round(new_source_start, 3),
+                    "source_end": round(new_source_end, 3),
+                }
+            ]
+        }
+        # Localize word hints to [0 .. span_dur] for this span only
+        span_words = [
+            {
+                "word": str(w.get("word") or ""),
+                "start": max(0.0, float(w.get("start", 0.0)) - new_cut_start),
+                "end": max(0.0, float(w.get("end", 0.0)) - new_cut_start),
+            }
+            for w in words
+            if isinstance(w, Mapping)
+            and float(w.get("end", 0.0)) >= new_cut_start
+            and float(w.get("start", 0.0)) <= new_cut_end
+        ]
+        refreshed = extract_semantic_frame_observations(
+            src_path,
+            duration=span_dur,
+            source_map=span_map,
+            raw_sources={new_source_id: src_path},
+            words=span_words,
+            max_frames=1,
+            cache_dir=cache_dir,
+            vlm_fn=vlm_fn,
+            enable_ollama=enable_ollama,
+            ollama_host=ollama_host,
+            ollama_model=ollama_model,
+            timeout_sec=timeout_sec,
+            cost_ledger=cost_ledger,
+        )
+        if refreshed.available and refreshed.observations:
+            refresh_status = refreshed.status
+            for o in refreshed.observations:
+                od = asdict(o)
+                od["t_cut"] = round(new_cut_start + float(o.t_cut), 3)
+                od["gestures"] = list(o.gestures)
+                refreshed_obs.append(od)
+        else:
+            refresh_status = "unavailable"
+            refresh_reason = refreshed.unavailable_reason
+
+    merged = sorted(kept_obs + refreshed_obs, key=lambda o: float(o.get("t_cut", 0.0)))
+    out = dict(prev_dict)
+    out["version"] = SEMANTIC_VISION_VERSION
+    out["observations"] = merged
+    out["available"] = bool(merged)
+    out["invalidated_count"] = invalidated_count
+    out["refreshed_count"] = len(refreshed_obs)
+    if refreshed_obs:
+        out["status"] = refresh_status
+        out["unavailable_reason"] = ""
+    elif not merged:
+        out["status"] = "unavailable"
+        out["unavailable_reason"] = refresh_reason or "span_observations_invalidated"
+    else:
+        out["status"] = str(prev_dict.get("status") or "partial_cached")
+        if refresh_reason:
+            out["partial"] = True
+            notes = list(prev_dict.get("partial_notes") or [])
+            notes.append(f"restored_span:{refresh_reason}")
+            out["partial_notes"] = notes[-4:]
+    return out
+
+
 __all__ = [
     "DEFAULT_OLLAMA_HOST",
     "DEFAULT_OLLAMA_VLM_MODEL",
@@ -473,4 +591,5 @@ __all__ = [
     "SemanticFrameObservation",
     "SemanticVisionSummary",
     "extract_semantic_frame_observations",
+    "invalidate_and_refresh_span_observations",
 ]

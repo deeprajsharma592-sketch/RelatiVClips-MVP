@@ -66,3 +66,125 @@ def test_vision_uses_each_trimmed_source_and_rebinds_cached_ids(tmp_path, monkey
     assert calls[-1] == (b, 6.68)
     assert not observe("copy", second_path=a).cache_hit
     assert calls[-1] == (a, 5.68)
+
+
+def test_validate_word_timestamps_rejects_synthetic_and_reversed_timings():
+    # Genuine human speech varies in word duration and inter-word gaps -> passes with QA stats
+    real_words = [
+        {"word": "Paper", "start": 0.12, "end": 0.41},
+        {"word": "Boat", "start": 0.43, "end": 0.72},
+        {"word": "Zero", "start": 0.75, "end": 1.18},
+        {"word": "has", "start": 1.25, "end": 1.38},
+        {"word": "75", "start": 1.40, "end": 1.84},
+        {"word": "mg", "start": 1.85, "end": 2.31},
+    ]
+    qa = tx.validate_word_timestamps(real_words, duration_s=2.5)
+    assert qa["ordering_ok"] is True
+    assert qa["synthetic_detected"] is False
+    assert qa["word_count"] == 6
+    assert qa["median_word_dur_ms"] > 100
+
+    # Synthetic evenly-spaced words (every word 0.30s, every gap 0.00s) -> rejected!
+    synthetic = [
+        {"word": f"w{i}", "start": round(i * 0.30, 3), "end": round((i + 1) * 0.30, 3)}
+        for i in range(8)
+    ]
+    with pytest.raises(tx.TranscriptionUnavailableError, match="synthetic"):
+        tx.validate_word_timestamps(synthetic, duration_s=2.4)
+
+    # Non-monotonic timestamps -> rejected!
+    reversed_words = [
+        {"word": "one", "start": 1.0, "end": 1.4},
+        {"word": "two", "start": 0.5, "end": 0.9},
+    ]
+    with pytest.raises(tx.TranscriptionUnavailableError, match="Non-monotonic"):
+        tx.validate_word_timestamps(reversed_words)
+
+
+def test_transcription_cache_keys_by_config_and_invalidates_on_model_change(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFIED_TRANSCRIPT_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(tx.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(tx, "_extract_wav_16k", lambda *_: None)
+    model_name = {"name": "ggml-small.bin"}
+    monkeypatch.setattr(tx, "_find_whisper_cpp", lambda: (Path("cli"), Path(model_name["name"])))
+
+    entries = [
+        {"text": " Paper", "offsets": {"from": 100, "to": 380}},
+        {"text": " Boat", "offsets": {"from": 410, "to": 820}},
+    ]
+    run_count = {"n": 0}
+
+    def run(args, **kwargs):
+        run_count["n"] += 1
+        Path(args[args.index("-of") + 1] + ".json").write_text(json.dumps({"transcription": entries}))
+
+    monkeypatch.setattr(tx.subprocess, "run", run)
+    r1 = tx.transcribe_media_cached("clip.mp4", sha256="abc123")
+    r2 = tx.transcribe_media_cached("clip.mp4", sha256="abc123")
+    assert r1["cache_hit"] is False and r2["cache_hit"] is True and run_count["n"] == 1
+    assert r1["timing_qa"]["word_count"] == 2
+
+    # Switching whisper model invalidates old cache key automatically
+    model_name["name"] = "ggml-large-v3-turbo-q5_0.bin"
+    r3 = tx.transcribe_media_cached("clip.mp4", sha256="abc123")
+    assert r3["cache_hit"] is False and run_count["n"] == 2
+
+
+def test_selective_vlm_invalidation_and_refresh_on_take_restore(tmp_path, monkeypatch):
+    take_a = tmp_path / "take_a.mp4"
+    take_b = tmp_path / "take_b.mp4"
+    take_c = tmp_path / "take_c.mp4"
+    take_a.write_bytes(b"take-a-blue-mug")
+    take_b.write_bytes(b"take-b-red-can")
+    take_c.write_bytes(b"take-c-outro")
+
+    sampled: list[tuple[Path, float]] = []
+
+    def fake_extract(path, t):
+        sampled.append((path, t))
+        return path.read_bytes()
+
+    monkeypatch.setattr(vision, "_extract_jpeg_frame", fake_extract)
+
+    def fake_vlm(jpeg_bytes, _t, _hint):
+        if b"red-can" in jpeg_bytes:
+            return {"visible_product": "red coffee can", "expression": "smiling", "confidence": 0.92}
+        return {"visible_product": "blue mug", "expression": "neutral", "confidence": 0.85}
+
+    existing = {
+        "available": True,
+        "status": "injected_vlm",
+        "model": "qwen3-vl:4b",
+        "observations": [
+            {"t_cut": 0.5, "source_id": "take_a", "source_t": 0.5, "visible_product": "blue mug", "gestures": [], "expression": "neutral"},
+            {"t_cut": 3.0, "source_id": "take_a", "source_t": 3.0, "visible_product": "blue mug", "gestures": [], "expression": "neutral"},
+            {"t_cut": 6.5, "source_id": "take_c", "source_t": 1.5, "visible_product": None, "gestures": ["wave"], "expression": "smiling"},
+        ],
+    }
+
+    # Replace span [2.0..5.0] (dur=3.0) with a longer take_b span [2.0..6.0] (dur=4.0, delta=+1.0s)
+    updated = vision.invalidate_and_refresh_span_observations(
+        existing,
+        affected_cut_start=2.0,
+        affected_cut_end=5.0,
+        new_cut_start=2.0,
+        new_cut_end=6.0,
+        new_source_id="take_b",
+        new_source_start=10.0,
+        new_source_end=14.0,
+        raw_sources={"take_a": str(take_a), "take_b": str(take_b), "take_c": str(take_c)},
+        cache_dir=tmp_path,
+        vlm_fn=fake_vlm,
+    )
+    assert updated["invalidated_count"] == 1
+    assert updated["refreshed_count"] == 1
+    # Only take_b was re-sampled at its trimmed source time (~12.0s), NOT take_a or take_c!
+    assert len(sampled) == 1
+    assert sampled[0][0] == take_b
+    assert 10.0 <= sampled[0][1] <= 14.0
+
+    obs = updated["observations"]
+    assert len(obs) == 3
+    assert obs[0]["t_cut"] == 0.5 and obs[0]["visible_product"] == "blue mug"  # preserved untouched
+    assert obs[1]["source_id"] == "take_b" and obs[1]["visible_product"] == "red coffee can"  # refreshed!
+    assert obs[2]["t_cut"] == 7.5 and obs[2]["source_id"] == "take_c"  # shifted by +1.0s delta!

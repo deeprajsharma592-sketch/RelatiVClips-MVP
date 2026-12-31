@@ -58,6 +58,7 @@ from ..pipeline.unified_edit import (
     set_private_signal_consent,
 )
 from ..pipeline.unified_edit.compositor import render_unified_timeline
+from ..pipeline.unified_edit.semantic_vision import invalidate_and_refresh_span_observations
 from ..services.edit_access import is_edit_beta_user
 from ..services.unified_edit_store import (
     cut_cache_path,
@@ -898,6 +899,13 @@ async def restore_take(
         else ((alt_rec or {}).get("source_end"))
     )
 
+    old_span = next(
+        (sp for sp in (sess.current_source_map.get("spans") or []) if str(sp.get("span_id") or "") == request.span_id),
+        None,
+    )
+    old_c0 = float((old_span or {}).get("cut_start", 0.0))
+    old_c1 = float((old_span or {}).get("cut_end", 0.0))
+
     try:
         sess.restore_alternate_take(
             request.span_id,
@@ -912,6 +920,32 @@ async def restore_take(
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    # Invalidate ONLY the replaced span's VLM observations, shift later ones, and selectively refresh
+    new_span = next(
+        (sp for sp in (sess.current_source_map.get("spans") or []) if str(sp.get("span_id") or "") == request.span_id),
+        None,
+    )
+    if new_span is not None and isinstance(rec["extra"].get("semantic_vision"), dict):
+        vlm_cache_dir = Path(os.getenv("SEMANTIC_VLM_CACHE_DIR") or (TEMP_DIR / "semantic_vlm_cache"))
+        rec["extra"]["semantic_vision"] = await asyncio.to_thread(
+            invalidate_and_refresh_span_observations,
+            rec["extra"]["semantic_vision"],
+            affected_cut_start=old_c0,
+            affected_cut_end=old_c1,
+            new_cut_start=float(new_span.get("cut_start", 0.0)),
+            new_cut_end=float(new_span.get("cut_end", 0.0)),
+            new_source_id=request.alternate_source_id,
+            new_source_start=float(new_span.get("source_start", s_start)),
+            new_source_end=float(new_span.get("source_end", float(s_end) if s_end is not None else s_start)),
+            raw_sources=validated_sources,
+            words=sess.current_source_map.get("words") or [],
+            cache_dir=vlm_cache_dir,
+            vlm_fn=_TEST_VLM_FN,
+            enable_ollama=(_TEST_VLM_FN is not None or os.getenv("ENABLE_LOQ_SEMANTIC_VLM", "1").strip() != "0"),
+            timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "12.0")),
+            cost_ledger=rec["cost_ledger"],
+        )
 
     save_session_record(
         user_id=str(user.id),
