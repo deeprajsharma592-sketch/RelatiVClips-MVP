@@ -23,6 +23,7 @@ import {
   Check,
   ChevronDown,
 } from "lucide-react";
+import example from "./CaptionExample.module.css";
 import registry from "@/lib/caption_styles.json";
 import type { CaptionStyleValue } from "./CaptionStylePicker";
 
@@ -353,40 +354,31 @@ function SettingsForm({
 
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3 pt-4 md:gap-5 md:grid-cols-[minmax(0,1fr)_300px]">
             <div inert={!!uploading || !!refreshError} className="contents md:block md:min-w-0 md:space-y-4">
-              {locks.range && <LockedNote>Source range locked for processing</LockedNote>}
-              <SourceSelection key={locks.range ? "fixed" : "editable"} url={videoUrl}
-                remove={job ? undefined : onRemove} onRange={setSourceRange}
-                onDurationLoading={setCheckingDuration}
-                rangeLocked={locks.range} initialRange={savedRange(job)}
-                onEditRange={() => setRangeEdited(true)}
-                initialPreview={initialPreview} />
               {locks.render && <LockedNote>Captions and clip size locked for rendering</LockedNote>}
               <fieldset disabled={locks.render} className="min-w-0 space-y-4 disabled:opacity-65 disabled:[&_button]:cursor-not-allowed disabled:[&_select]:cursor-not-allowed">
-              {/* 2. Caption style + language cards */}
-              <div className="space-y-1.5">
-                <label className="text-[13px] tracking-tight text-zinc-200 font-semibold flex items-center gap-1.5">
-                  <Type size={13} className="text-zinc-400" />
-                  Caption Style
-                </label>
-                <div className="relative">
-                  <select
-                    aria-label="Caption style"
-                    value={captionPreset}
-                    onChange={(e) => setCaptionPreset(e.target.value as CaptionStyleValue["preset"])}
-                    className="w-full appearance-none h-11 px-3.5 pr-10 rounded-xl bg-[#19191d] border border-white/12 text-xs font-medium text-white shadow-[0_1px_2px_rgba(20,21,25,0.04)] hover:border-white/20 focus:border-blue-600/60 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
-                  >
-                    {!CAPTION_PRESETS.some(p => p.id === captionPreset) && <option value={captionPreset}>{captionPreset}</option>}
-                    {CAPTION_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id} className="bg-[#19191d] text-white py-1">
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none text-zinc-400">
-                    <ChevronDown size={14} />
+                <fieldset className="min-w-0 space-y-2">
+                  <legend className="flex items-center gap-1.5 text-[13px] font-semibold text-zinc-200">
+                    <Type size={13} aria-hidden /> Caption style
+                  </legend>
+                  <div className={example.choices}>
+                    {CAPTION_PRESETS.map(preset => {
+                      const selected = captionPreset === preset.id;
+                      const words = preset.label.split(" ");
+                      return (
+                        <button key={preset.id} type="button" aria-pressed={selected}
+                          aria-label={preset.label} title={preset.font.family}
+                          className={example.tile} data-style={preset.id}
+                          onClick={() => setCaptionPreset(preset.id as CaptionStyleValue["preset"])}>
+                          <span style={{fontFamily:preset.font.family, fontWeight:preset.font.weight,
+                            textTransform:preset.case === "upper" ? "uppercase" : "none"}}>
+                            {words[0]}{words.length > 1 && <> <em>{words.slice(1).join(" ")}</em></>}
+                          </span>
+                          {selected && <Check size={12} aria-hidden />}
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
-              </div>
+                </fieldset>
 
               <fieldset className="space-y-2">
                 <legend className="text-[13px] tracking-tight text-zinc-200 font-semibold">
@@ -431,6 +423,15 @@ function SettingsForm({
               </fieldset>
 
               </fieldset>
+              <div className="order-3 min-w-0">
+              {locks.range && <LockedNote>Source range locked for processing</LockedNote>}
+              <SourceSelection key={locks.range ? "fixed" : "editable"} url={videoUrl}
+                remove={job ? undefined : onRemove} onRange={setSourceRange}
+                onDurationLoading={setCheckingDuration}
+                rangeLocked={locks.range} initialRange={savedRange(job)}
+                onEditRange={() => setRangeEdited(true)}
+                initialPreview={initialPreview} />
+              </div>
               <details className="order-3 min-w-0 border-t border-white/10 pt-3">
                 <summary className="cursor-pointer text-sm font-semibold text-white">Advanced</summary>
                 <div className="mt-4 space-y-4">
