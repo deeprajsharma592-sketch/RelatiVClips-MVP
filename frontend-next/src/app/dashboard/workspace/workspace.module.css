@@ -379,3 +379,27 @@
     grid-template-columns: minmax(0, 1fr) 380px;
   }
 }
+
+.processing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 18px;
+  padding: 12px;
+  background: #101113;
+}
+
+@media (max-width: 760px) {
+  .layout[data-processing] {
+    grid-template-rows: minmax(350px, 48dvh) minmax(300px, 1fr);
+    overflow-y: auto;
+  }
+  .processing {
+    justify-content: flex-start;
+    padding: 8px;
+  }
+}

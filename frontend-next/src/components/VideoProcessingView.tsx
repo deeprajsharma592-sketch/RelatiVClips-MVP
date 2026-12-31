@@ -5,6 +5,7 @@ import { Loader2, SlidersHorizontal, X } from "lucide-react";
 import Wave from "@/app/edit/studio/Wave";
 
 interface VideoProcessingViewProps {
+  fitStage?: boolean;
   thumbnailUrl?: string | null;
   progress?: number;
   videoTitle?: string | null;
@@ -21,6 +22,7 @@ interface VideoProcessingViewProps {
 }
 
 export default function VideoProcessingView({
+  fitStage,
   progress,
   elapsedSeconds,
   stepName,
@@ -33,13 +35,15 @@ export default function VideoProcessingView({
   const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   return (
-    <div className="w-full rounded-2xl bg-[#101113] p-3">
+    <div className={fitStage ? "flex w-full min-h-0 flex-1 flex-col gap-2" : "w-full rounded-2xl bg-[#101113] p-3"}>
+      <div className={fitStage ? "relative min-h-24 flex-1" : undefined}>
       <Wave
-        inline
+        inline={!fitStage}
         progress={progress}
         elapsedSeconds={elapsedSeconds}
         phase={stepName ?? undefined}
       />
+      </div>
       <div className="flex flex-wrap justify-center gap-2">
         {canEditSettings && onEditSettings && (
           <button

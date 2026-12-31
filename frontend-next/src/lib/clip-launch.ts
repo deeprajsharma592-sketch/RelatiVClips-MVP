@@ -16,5 +16,9 @@ export function clipLaunchUrl(source: string, config: RecipeConfig) {
     ? `&folder=${encodeURIComponent(config.folderTaskId)}`
     : "";
 
-  return `/dashboard?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`;
+  return `/dashboard/workspace?url=${encodeURIComponent(u)}${styleQuery}${finishQuery}${rangeQuery}${folderQuery}`;
+}
+
+export function clipTaskUrl(taskId: string) {
+  return `/dashboard/workspace?taskId=${encodeURIComponent(taskId)}`;
 }

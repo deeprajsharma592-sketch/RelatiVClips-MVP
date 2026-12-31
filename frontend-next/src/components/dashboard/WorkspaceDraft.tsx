@@ -15,6 +15,8 @@ export type WorkspaceDraft =
   | (Omit<EditDraft, "id"> & { mode: "talking-head" | "faceless" });
 
 const Context = createContext<{
+  resultNotice: string | null;
+  setResultNotice: (notice: string | null) => void;
   draft: WorkspaceDraft | null;
   setDraft: (draft: WorkspaceDraft | null) => void;
 } | null>(null);
@@ -31,5 +33,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
 function Session({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<WorkspaceDraft | null>(null);
-  return <Context value={{ draft, setDraft }}>{children}</Context>;
+  const [resultNotice, setResultNotice] = useState<string | null>(null);
+  return <Context value={{ draft, setDraft, resultNotice, setResultNotice }}>{children}</Context>;
 }
