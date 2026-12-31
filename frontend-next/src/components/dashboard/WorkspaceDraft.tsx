@@ -12,7 +12,7 @@ export type WorkspaceDraft =
       pricing: ClipPricing;
       folder?: string;
     }
-  | (Omit<EditDraft, "id"> & { mode: "talking-head" | "faceless" });
+  | (Omit<EditDraft, "id"> & { mode: "talking-head" | "faceless"; taskId?: string });
 
 const Context = createContext<{
   resultNotice: string | null;

@@ -17,10 +17,12 @@ import type { Clip } from "@/types";
 import s from "./workspace.module.css";
 
 function Player({
+  autoPlay,
   clip,
   retry,
   onPlay,
 }: {
+  autoPlay?: boolean;
   clip: Clip;
   retry: () => void;
   onPlay: () => void;
@@ -43,6 +45,8 @@ function Player({
   return (
     <video
       aria-label="Play selected clip"
+      autoPlay={autoPlay}
+      muted={autoPlay}
       controls
       playsInline
       onPlay={onPlay}
@@ -54,6 +58,7 @@ function Player({
 }
 
 export default function ClipDeck({
+  autoPlay,
   clips,
   count,
   current,
@@ -63,6 +68,7 @@ export default function ClipDeck({
   download,
   inspect,
 }: {
+  autoPlay?: boolean;
   clips: Clip[];
   count: number;
   current: number;
@@ -110,7 +116,7 @@ export default function ClipDeck({
           ))}
           <div className={s.frontCard} style={{ zIndex: count + 1 }}>
             {clip ? (
-              <Player
+              <Player autoPlay={autoPlay}
                 key={id(current) + ":" + attempt}
                 clip={clip}
                 onPlay={() => select(current)}

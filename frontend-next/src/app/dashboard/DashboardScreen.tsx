@@ -35,6 +35,7 @@ import ClipDeck from "./workspace/ClipDeck";
 import Workspace from "./workspace/Workspace";
 import PreGenConfigModal from "@/components/dashboard/PreGenConfigModal";
 import { BASE_CREDITS_PER_CLIP, POLISH_CREDITS_PER_CLIP } from "@/lib/creator-pricing";
+import { facelessTaskUrl } from "@/lib/faceless-launch";
 import { clipLaunchUrl, clipTaskUrl } from "@/lib/clip-launch";
 import StudioHero, { type StudioHeroHandle } from "@/components/dashboard/StudioHero";
 import UpgradeModal from "@/components/dashboard/UpgradeModal";
@@ -113,7 +114,7 @@ const SAMPLE_VIDEOS = [
 
 function DashboardContent({ workspace }: { workspace: boolean }) {
   const [settingsTask, setSettingsTask] = useState<string | null>(null);
-  const [liveIds, setLiveIds] = useState<string[]>([]);
+  const [liveJobs, setLiveJobs] = useState<Awaited<ReturnType<typeof getActiveProcessingTasks>>["tasks"]>([]);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, refresh: refreshUser } = useAuth();
@@ -123,6 +124,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   const appliedDraftUrlRef = useRef<string | null>(null);
 
   const taskIdParam = searchParams.get("taskId");
+  const faceless = !!taskIdParam && searchParams.get("workflow") === "faceless" && !searchParams.get("url");
   const urlParam = clipSourceUrl(searchParams.get("url"));
   const draftUrlParam = clipSourceUrl(searchParams.get("draftUrl"));
   const captionStyleParam = searchParams.get("captionStyle");
@@ -331,7 +333,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     void (async () => {
       const live = await getActiveProcessingTasks();
       if (cancelled) return;
-      setLiveIds(live.tasks.map(task => task.task_id));
+      setLiveJobs(live.tasks);
       if (live.active) return;
       try {
         if (activeJobKey) window.localStorage.removeItem(activeJobKey);
@@ -391,7 +393,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     const initialYtId = extractYouTubeVideoId(urlParam) ??
       (savedFresh && restoredTaskId && savedJob?.taskId === restoredTaskId
         ? extractYouTubeVideoId(savedJob.url) : null);
-    const sourceName = urlParam
+    const sourceName = faceless ? "Faceless documentary" : urlParam
       ? (initialYtId ? `Youtube Video : "${initialYtId}"` : "Youtube Video")
       : "Uploaded Video";
     const initialThumb =
@@ -415,6 +417,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     const newProj: StoredProject = existing ?? (restoredTaskId
       ? {
           ...createPendingProject(sourceName, restoredTaskId, folderTaskId),
+          faceless,
           sourceThumbnailUrl: initialThumb ?? undefined,
           sourceVideoId: initialYtId ?? undefined,
         }
@@ -547,7 +550,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
             // The API just confirmed the job belongs to this account, so a
             // reopened link's project may finally be written to storage with
             // the source details the status call reported.
-            persistProject(status.source_name, status.source_thumbnail_url);
+            persistProject(faceless ? sourceName : status.source_name, status.source_thumbnail_url);
             setProjects(getStoredProjects(owner));
             setJobPhase("live");
             setIsGenerating(true);
@@ -558,7 +561,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
               // A balance refresh failure must not hide the generation result.
             });
           }
-          updateProjectSource(newProj.id, status.source_name, status.source_thumbnail_url, undefined, owner);
+          updateProjectSource(newProj.id, faceless ? sourceName : status.source_name, status.source_thumbnail_url, undefined, owner);
           if (status.source_thumbnail_url) {
             try {
               if (activeJobKey) {
@@ -815,7 +818,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       isMounted = false;
       stopActivePolling?.();
     };
-  }, [owner, activeJobKey, setResultNotice, router, refreshUser, searchParams, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
+  }, [faceless, owner, activeJobKey, setResultNotice, router, refreshUser, searchParams, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
 
   // Elapsed timer only — progress and the ETA come from the backend so the UI
   // never races ahead of the real pipeline. It runs only for a confirmed job,
@@ -993,7 +996,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   };
 
   const resolvedActiveTaskId = activeTaskId || taskIdParam || activeProject?.taskId || null;
-  const canEditActiveJob = Boolean(isGenerating && resolvedActiveTaskId);
+  const canEditActiveJob = Boolean(!faceless && isGenerating && resolvedActiveTaskId);
   const activeJobUrl =
     urlParam ||
     (activeProject?.sourceVideoId ? `https://www.youtube.com/watch?v=${activeProject.sourceVideoId}` : null);
@@ -1058,7 +1061,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   const openFolder = (id: string) => {
     const project = folders.find(item => item.id === id);
     if (project?.status === "processing" && project.taskId && !project.clips?.length) {
-      router.push(clipTaskUrl(project.taskId));
+      router.push(project.faceless ? facelessTaskUrl(project.taskId) : clipTaskUrl(project.taskId));
       return;
     }
     setVaultProjectId(id);
@@ -1090,7 +1093,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     const selectedClipIndex = ranked >= 0 ? ranked : Math.min(count - 1, choice?.index ?? 0);
     const selectClip = (index: number) => setDeckChoice({ job, index, clipId: clips[index]?.clip_id });
     return (
-      <Workspace activity={processing ? {
+      <Workspace facelessId={faceless ? taskIdParam : null} activity={processing ? {
         clips, selectClip, selectedClipIndex, downloadClip: handleRequestDownload,
         actions, title: activeProject?.title,
         thumbnail: activeProject?.sourceThumbnailUrl || getYouTubeThumbnail(activeJobUrl),
@@ -1115,7 +1118,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
               canEditSettings={canEditActiveJob}
               onEditSettings={() => setSettingsTask(resolvedActiveTaskId)}
             >
-              <ClipDeck key={job} clips={clips} count={count} current={selectedClipIndex} select={selectClip}
+              <ClipDeck autoPlay={faceless} key={job} clips={clips} count={count} current={selectedClipIndex} select={selectClip}
                 progress={generationProgress} elapsed={elapsedSec} download={handleRequestDownload}
                 inspect={(clip, index) => setInspectedClip({ clip, index })}/>
               {inspector}
@@ -1207,13 +1210,14 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
                 }}
                 onOpenUpgrade={() => setIsUpgradeModalOpen(true)}
               />
-              {liveIds.map(id => {
+              {liveJobs.map(({ task_id: id, request_label }) => {
+                const story = request_label?.startsWith("Faceless#");
                 const project = projects.find(item => item.taskId === id);
                 return (
-                  <button key={id} type="button" onClick={() => router.push(clipTaskUrl(id))}
+                  <button key={id} type="button" onClick={() => router.push(story || project?.faceless ? facelessTaskUrl(id) : clipTaskUrl(id))}
                     className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-white/15 bg-white/5 p-4 text-left text-sm text-white hover:bg-white/10">
                     <RefreshCw className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{project ? formatProjectTitle(project.title) : "Generating clips"}</span>
+                    <span className="min-w-0 flex-1 truncate">{project ? formatProjectTitle(project.title) : story ? "Making documentary" : "Generating clips"}</span>
                     <span className="shrink-0 font-medium">Open workspace →</span>
                   </button>
                 );
@@ -1266,7 +1270,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
                 </button>
                 {vaultProject.status === "processing" && vaultProject.taskId && (
                   <button type="button" className="ml-3 text-sm text-white underline"
-                    onClick={() => router.push(clipTaskUrl(vaultProject.taskId!))}>
+                    onClick={() => router.push(vaultProject.faceless ? facelessTaskUrl(vaultProject.taskId!) : clipTaskUrl(vaultProject.taskId!))}>
                     Open workspace
                   </button>
                 )}

@@ -177,17 +177,17 @@ function ClipResult({ job, clip, index }: { job: Activity; clip: Clip; index: nu
   );
 }
 
-function ActivityPanel({ job }: { job: Activity }) {
+function ActivityPanel({ job, faceless }: { job: Activity; faceless: boolean }) {
   const completed = job.finished && !job.stopped;
   return <div className={s.activity}>
     <div className={s.request}>
       {job.thumbnail && <ClipThumbnail clip={null} sourceUrl={job.thumbnail} className={s.sourceThumb}/>}
       <div><small>{job.title || "Source video"}</small>
-      <strong>{job.total ? `Make ${job.total} ${job.total === 1 ? "clip" : "clips"} from this video` : "Make clips from this video"}</strong></div>
+      <strong>{faceless ? "Make a documentary" : job.total ? `Make ${job.total} ${job.total === 1 ? "clip" : "clips"} from this video` : "Make clips from this video"}</strong></div>
     </div>
     <div className={s.report} data-complete={completed}>
       <div className={s.reportHead}>
-        <strong>{completed && <Check size={16} aria-hidden/>}{completed ? job.ready === 1 ? "Clip ready" : "Clips ready" : job.stopped ? "Processing stopped" : "Working on your video"}</strong>
+        <strong>{completed && <Check size={16} aria-hidden/>}{completed ? faceless ? "Video ready" : job.ready === 1 ? "Clip ready" : "Clips ready" : job.stopped ? "Processing stopped" : "Working on your video"}</strong>
         {!!job.total && <span>{job.ready} / {job.total} ready</span>}
       </div>
       {!job.stopped && !completed && <progress max={100} value={job.progress} aria-label="Job progress"/>}
@@ -205,11 +205,14 @@ function ActivityPanel({ job }: { job: Activity }) {
   </div>;
 }
 
-export default function WorkspacePage({ stage, activity }: { stage: ReactNode; activity: Activity | null }) {
+export default function WorkspacePage({ stage, activity, facelessId }: { facelessId?: string | null; stage: ReactNode; activity: Activity | null }) {
   const workspace = useWorkspaceDraft();
   const access = useDashboardEditAccess();
   const { user } = useAuth();
-  const draft = stage ? null : workspace?.draft;
+  const saved = workspace?.draft;
+  const draft = facelessId ? (saved?.mode === "faceless" && saved.taskId === facelessId
+    ? saved : { mode: "faceless" as const, brief: "", taskId: facelessId })
+    : stage ? null : saved;
   if (!user || !workspace)
     return (
       <div className="grid min-h-dvh place-items-center bg-black">
@@ -218,7 +221,7 @@ export default function WorkspacePage({ stage, activity }: { stage: ReactNode; a
     );
   return (
     <Workspace
-      key={stage ? "clip" : draft?.mode ?? "empty"}
+      key={facelessId || (stage ? "clip" : draft?.mode ?? "empty")}
       activity={activity}
       stage={stage}
       draft={draft && (draft.mode === "clip" || access) ? draft : null}
@@ -257,7 +260,7 @@ function Workspace({
   const notes = useRef<string[]>([]);
   const log = useRef<HTMLDivElement>(null);
   const clip = draft?.mode === "clip" ? draft : null;
-  const mode = stage ? "clip" : draft?.mode;
+  const mode = draft?.mode ?? (stage ? "clip" : undefined);
   const Icon =
     mode === "faceless"
       ? Clapperboard
@@ -293,7 +296,7 @@ function Workspace({
   useEffect(() => {
     if (log.current && (messages.length || pending)) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, pending]);
-  const edit = draft && draft.mode !== "clip" && !stage ? draft : null;
+  const edit = draft && draft.mode !== "clip" && (!stage || draft.mode === "faceless") ? draft : null;
   const intro = !draft
     ? "Choose a video or editing project on the dashboard to get started."
     : clip
@@ -384,7 +387,7 @@ function Workspace({
         </div>
         <div className={s.layout} style={{ "--preview": split + "%" } as React.CSSProperties} data-processing={stage ? "true" : undefined}>
           {stage ? (
-            <section className={s.processing} aria-label="Clip generation">{stage}</section>
+            <section className={s.processing} aria-label={mode === "faceless" ? "Faceless generation" : "Clip generation"}>{stage}</section>
           ) : <Preview key={draft?.url} draft={draft} />}
           <div role="separator" aria-label="Resize preview and Riv" aria-orientation="vertical"
             aria-valuenow={split} aria-valuemin={38} aria-valuemax={72} tabIndex={0} className={s.divider}
@@ -423,7 +426,7 @@ function Workspace({
                     {draft.brief}
                   </details>
                 )}
-              {activity ? <ActivityPanel job={activity}/> : <div className={s.reply}>
+              {activity ? <ActivityPanel job={activity} faceless={mode === "faceless"}/> : <div className={s.reply}>
                 <Riv />
                 <p>{intro}</p>
               </div>}

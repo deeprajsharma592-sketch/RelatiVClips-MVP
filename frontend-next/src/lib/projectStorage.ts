@@ -18,6 +18,7 @@ export interface StoredProject {
   status: "processing" | "ready" | "failed";
   progress?: number;
   taskId?: string;
+  faceless?: boolean;
   folderTaskId?: string;
   sourceVideoId?: string;
   sourceThumbnailUrl?: string;
@@ -184,6 +185,7 @@ export function getStoredProjects(ownerId?: string | null): StoredProject[] {
           progress,
           folderTaskId: typeof p.folderTaskId === "string" ? p.folderTaskId : undefined,
           sourceVideoId: typeof p.sourceVideoId === "string" ? p.sourceVideoId : undefined,
+          faceless: p.faceless === true || undefined,
           taskId: typeof p.taskId === "string" ? p.taskId : undefined,
           sourceThumbnailUrl: typeof p.sourceThumbnailUrl === "string" ? p.sourceThumbnailUrl : undefined,
           clips,

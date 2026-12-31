@@ -19,6 +19,8 @@ import { useWorkspaceDraft, type WorkspaceDraft } from "./WorkspaceDraft";
 import type { StoredProject } from "@/lib/projectStorage";
 import PreGenConfigModal, { RecipeConfig } from "./PreGenConfigModal";
 import type { UpdateActiveTaskOptionsPayload } from "@/lib/api";
+import { FACELESS_CREDITS } from "@/app/edit/studio/faceless-story";
+import { facelessTaskUrl, submitFaceless } from "@/lib/faceless-launch";
 import { clipSourceUrl } from "@/lib/youtube";
 import styles from "@/app/dashboard/dashboard.module.css";
 
@@ -60,7 +62,7 @@ export default function StudioHero({
   onSubmitUrl,
   onUpdateActiveConfig,
   onOpenUpgrade,
-  isGenerating = false,
+  isGenerating: generating = false,
   canEditActiveJob = false,
   activeJobUrl = null,
   activeTaskId,
@@ -69,6 +71,15 @@ export default function StudioHero({
   preload(agentIcon, { as: "image" });
   const router = useRouter();
   const workspace = useWorkspaceDraft();
+  const [submitting, setSubmitting] = useState(false);
+  const isGenerating = generating || submitting;
+  const submission = useRef<{ brief: string; key: string } | null>(null);
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const canEdit = useDashboardEditAccess() || !!previewEditor;
   const rates = pricing ?? { rate:BASE_CREDITS_PER_CLIP, polish:POLISH_CREDITS_PER_CLIP,
     balance:previewEditor ? 4*BASE_CREDITS_PER_CLIP : null };
@@ -216,8 +227,37 @@ export default function StudioHero({
     }, path);
   }
 
+  async function makeVideo() {
+    if (!workspace || busy.current || isGenerating) return;
+    const brief = inputText.trim();
+    busy.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      if (submission.current?.brief !== brief) {
+        submission.current = { brief, key: crypto.randomUUID() };
+      }
+      const taskId = await submitFaceless(brief, submission.current.key);
+      if (!mounted.current) return;
+      const path = "/dashboard/workspace";
+      router.prefetch(path);
+      await cloudWipe(() => {
+        if (!mounted.current) return;
+        workspace.setDraft({mode: "faceless", brief, taskId});
+        router.push(facelessTaskUrl(taskId));
+      }, path);
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error && err.name === "Error" ? err.message :
+        "Couldn’t confirm your video request. Retry with the same text.");
+    } finally {
+      busy.current = false;
+      if (mounted.current) setSubmitting(false);
+    }
+  }
+
   function openEditor(mode: "talking-head" | "faceless") {
     if (workflowLocked(mode)) return;
+    if (mode === "faceless" && !previewEditor) return void makeVideo();
     if (mode === "faceless") return openWorkspace({mode, brief:inputText});
     const url = !uploadFile && normalized || undefined;
     openWorkspace({mode, url, file:uploadFile ?? undefined, brief:url ? "" : inputText,
@@ -318,7 +358,7 @@ export default function StudioHero({
                   autoCorrect="off"
                   autoComplete="off"
                   spellCheck={false}
-                  maxLength={2048}
+                  maxLength={mode === "faceless" ? 3200 : 2048}
                   aria-label={!acceptsMedia ? "YouTube video URL" : editor || uploadFile ? "Editing instructions" : "Paste a YouTube video URL or search VOD Vault"}
                   disabled={isGenerating}
                   value={inputText}
@@ -349,8 +389,8 @@ export default function StudioHero({
                   className="h-12 min-w-0 w-full bg-transparent text-base text-[#141519] placeholder:text-text-secondary disabled:opacity-60"
                 />
               {!inputText && !isGenerating && <kbd className={styles.shortcut} aria-hidden="true">/</kbd>}
-              <button type="submit" aria-label={matches.length ? "Open folder" : editor || (!mode && canEdit && (previewEditor || uploadFile)) ? "Open editor" : "Get clips"}
-                disabled={(!acceptsMedia && !normalized) || (!uploadFile && !editor && !normalized && !matches.length && !(!mode && previewEditor && query)) || isGenerating}>
+              <button type="submit" aria-label={mode === "faceless" && !previewEditor ? "Make video" : matches.length ? "Open folder" : editor || (!mode && canEdit && (previewEditor || uploadFile)) ? "Open editor" : "Get clips"}
+                disabled={(mode === "faceless" && !previewEditor && !query) || (!acceptsMedia && !normalized) || (!uploadFile && !editor && !normalized && !matches.length && !(!mode && previewEditor && query)) || isGenerating}>
                 {isGenerating ? <Loader2 size={16} className="animate-spin"/> : <ArrowUp size={17}/>}
               </button>
             {error && <p role="alert" className="text-xs font-medium text-rose-700">{error}</p>}
@@ -361,8 +401,10 @@ export default function StudioHero({
               <Vault size={16} /><span className="truncate">{folder.title}</span>
             </button>) : "No matching folders in VOD Vault."}
           </div>}
-          {!previewEditor && mode === "faceless" && (uploadFile || reference || assets.length > 0) &&
-            <p className="text-xs text-zinc-400">Only your story instructions carry over to the documentary editor.</p>}
+          {!previewEditor && mode === "faceless" && <p role="status" className="text-xs text-zinc-400">
+            {submitting ? "Submitting your video…" : `Make video · Standard · ${FACELESS_CREDITS.standardStory} credits · Text over 500 characters is used as a script.`}
+            {(uploadFile || reference || assets.length > 0) && " Only your text is sent."}
+          </p>}
           {!acceptsMedia && inputText.trim() && !normalized && !error && <p role="status" className="text-xs text-zinc-400">Paste one YouTube link without extra text.</p>}
           {mode === "clip" && !limit && <p role="status" className="text-xs text-zinc-300">
             {rates.balance === null ? "Waiting for credit balance…" : "Not enough credits for one clip."}

@@ -24,6 +24,7 @@ function delay(ms: number) {
 }
 
 export interface ActiveProcessingTask {
+  request_label?: string | null;
   task_id: string;
   status: string;
   queue_position?: number | null;
