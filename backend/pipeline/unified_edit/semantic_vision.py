@@ -18,6 +18,7 @@ Strict guarantees:
 from __future__ import annotations
 
 import base64
+import contextlib
 from dataclasses import asdict, dataclass, field
 import hashlib
 import io
@@ -29,16 +30,42 @@ import shutil
 import subprocess
 import threading
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 import urllib.error
 import urllib.request
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
+
 from .cost_ledger import ExportCostLedger
 
-SEMANTIC_VISION_VERSION = "1.0"
+SEMANTIC_VISION_VERSION = "1.1"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_VLM_MODEL = "qwen3-vl:4b"
+DEFAULT_OLLAMA_KEEP_ALIVE = "10m"
 _OLLAMA_SEMANTIC_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _serialized_gpu_lock() -> Iterator[None]:
+    """Serialize GPU-heavy Ollama VLM calls across threads and processes (LOQ 8 GB VRAM safety)."""
+    lock_file = os.getenv("RELATIV_GPU_LOCK_FILE", "").strip()
+    if not lock_file and Path("/etc/os-release").is_file():
+        lock_file = str(Path.home() / ".relativ-spare-gpu.lock")
+    with _OLLAMA_SEMANTIC_LOCK:
+        if lock_file and fcntl is not None:
+            lp = Path(lock_file)
+            lp.parent.mkdir(parents=True, exist_ok=True)
+            with lp.open("a+") as fh:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        else:
+            yield
 
 
 @dataclass(frozen=True)
@@ -75,6 +102,7 @@ class SemanticVisionSummary:
     failed_frames: int = 0
     partial: bool = False
     partial_notes: Tuple[str, ...] = ()
+    perf_telemetry: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -90,6 +118,7 @@ class SemanticVisionSummary:
             "failed_frames": self.failed_frames,
             "partial": self.partial,
             "partial_notes": list(self.partial_notes),
+            "perf_telemetry": dict(self.perf_telemetry or {}),
             "observations": [asdict(o) for o in self.observations],
         }
 
@@ -181,14 +210,40 @@ def _extract_json_obj(raw: str) -> Dict[str, Any]:
     return json.loads(cleaned[a : b + 1])
 
 
+def _frame_visual_signature(jpeg_bytes: bytes) -> Optional[List[float]]:
+    """Cheap 16x16 grayscale signature used to skip visually redundant frames before VLM inference."""
+    try:
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(jpeg_bytes)).convert("L").resize((16, 16), Image.Resampling.BILINEAR)
+        return [float(px) for px in im.getdata()]
+    except Exception:
+        return None
+
+
+def _is_redundant_frame(
+    prev_sig: Optional[List[float]],
+    cur_sig: Optional[List[float]],
+    *,
+    threshold: float = 5.5,
+) -> bool:
+    if not prev_sig or not cur_sig or len(prev_sig) != len(cur_sig):
+        return False
+    mae = sum(abs(a - b) for a, b in zip(prev_sig, cur_sig)) / float(len(prev_sig))
+    return mae < threshold
+
+
 def _default_ollama_frame_observer(
     *,
     host: Optional[str] = None,
     model: Optional[str] = None,
     timeout_sec: float = 45.0,
+    telemetry_sink: Optional[List[Dict[str, Any]]] = None,
 ) -> Callable[[bytes, float, str], Dict[str, Any]]:
     resolved_host = (host or os.getenv("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).strip().rstrip("/")
     resolved_model = (model or os.getenv("OLLAMA_VLM_MODEL") or DEFAULT_OLLAMA_VLM_MODEL).strip()
+    keep_alive = os.getenv("SEMANTIC_VLM_KEEP_ALIVE", DEFAULT_OLLAMA_KEEP_ALIVE).strip() or DEFAULT_OLLAMA_KEEP_ALIVE
+    num_predict = max(120, min(512, int(os.getenv("SEMANTIC_VLM_NUM_PREDICT", "220"))))
 
     prompt = (
         "Analyze this talking-head frame. Output ONLY minified JSON:\n"
@@ -204,8 +259,10 @@ def _default_ollama_frame_observer(
         payload = {
             "model": resolved_model,
             "stream": False,
+            "think": False,
+            "keep_alive": keep_alive,
             "format": "json",
-            "options": {"temperature": 0.0, "num_predict": 1200},
+            "options": {"temperature": 0.0, "num_predict": num_predict},
             "messages": [{"role": "user", "content": user_msg, "images": [b64]}],
         }
         req = urllib.request.Request(
@@ -214,9 +271,20 @@ def _default_ollama_frame_observer(
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with _OLLAMA_SEMANTIC_LOCK:
+        with _serialized_gpu_lock():
             with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
+        if telemetry_sink is not None:
+            ns_to_ms = lambda key: round(float(data.get(key) or 0) / 1_000_000.0, 1)
+            telemetry_sink.append({
+                "t_cut": round(t_cut, 2),
+                "load_ms": ns_to_ms("load_duration"),
+                "prompt_eval_ms": ns_to_ms("prompt_eval_duration"),
+                "eval_ms": ns_to_ms("eval_duration"),
+                "total_ms": ns_to_ms("total_duration"),
+                "prompt_tokens": int(data.get("prompt_eval_count") or 0),
+                "eval_tokens": int(data.get("eval_count") or 0),
+            })
         msg = data.get("message") or {}
         content = str(msg.get("content") or "").strip()
         if not content:
@@ -277,6 +345,7 @@ def extract_semantic_frame_observations(
     ollama_host: Optional[str] = None,
     ollama_model: Optional[str] = None,
     timeout_sec: float = 45.0,
+    deduplicate_frames: Optional[bool] = None,
     cost_ledger: Optional[ExportCostLedger] = None,
 ) -> SemanticVisionSummary:
     """Extract bounded, cached, time-aligned semantic observations with honest unavailable fallback."""
@@ -352,10 +421,12 @@ def extract_semantic_frame_observations(
                         failed_frames=int(cached.get("failed_frames") or 0),
                         partial=bool(cached.get("partial", len(obs) < len(sample_times))),
                         partial_notes=tuple(str(x) for x in (cached.get("partial_notes") or ())),
+                        perf_telemetry=dict(cached.get("perf_telemetry") or {}),
                     )
             except Exception:
                 pass
 
+    frame_timings: List[Dict[str, Any]] = []
     observer = vlm_fn
     if observer is None:
         if not enable_ollama:
@@ -367,7 +438,10 @@ def extract_semantic_frame_observations(
                 elapsed_sec=round(time.monotonic() - t0, 3),
             )
         observer = _default_ollama_frame_observer(
-            host=ollama_host, model=ollama_model, timeout_sec=timeout_sec
+            host=ollama_host,
+            model=ollama_model,
+            timeout_sec=timeout_sec,
+            telemetry_sink=frame_timings,
         )
 
     observations: List[SemanticFrameObservation] = []
@@ -375,8 +449,14 @@ def extract_semantic_frame_observations(
     timed_out_frames = 0
     failed_frames = 0
     consecutive_timeouts = 0
+    skipped_redundant = 0
+    prev_sig: Optional[List[float]] = None
+    prev_src_id: Optional[str] = None
+    sample_items = list(samples.items())
 
-    for t_cut, (path, seek, src_id, src_t, hint) in samples.items():
+    do_dedup = (vlm_fn is None) if deduplicate_frames is None else bool(deduplicate_frames)
+
+    for idx, (t_cut, (path, seek, src_id, src_t, hint)) in enumerate(sample_items):
         try:
             if path.is_file():
                 jpeg = _extract_jpeg_frame(path, seek)
@@ -385,6 +465,21 @@ def extract_semantic_frame_observations(
                 jpeg = b"\xff\xd8\xff\xd9"
             else:
                 raise FileNotFoundError("Source media is missing")
+
+            # Selective frame analysis: skip visually redundant middle frames within the same source take
+            cur_sig = _frame_visual_signature(jpeg) if (do_dedup and path.is_file()) else None
+            is_middle = 0 < idx < len(sample_items) - 1
+            if (
+                do_dedup
+                and is_middle
+                and prev_src_id == src_id
+                and _is_redundant_frame(prev_sig, cur_sig)
+            ):
+                skipped_redundant += 1
+                continue
+            prev_sig = cur_sig
+            prev_src_id = src_id
+
             raw_obs = observer(jpeg, t_cut, hint)
             observations.append(_parse_observation(raw_obs, t_cut, src_id, src_t))
             consecutive_timeouts = 0
@@ -402,6 +497,13 @@ def extract_semantic_frame_observations(
                 break
 
     elapsed = round(time.monotonic() - t0, 3)
+    perf_telemetry = {
+        "frames_skipped_redundant": skipped_redundant,
+        "load_ms_total": round(sum(float(x.get("load_ms", 0.0)) for x in frame_timings), 1),
+        "prompt_eval_ms_total": round(sum(float(x.get("prompt_eval_ms", 0.0)) for x in frame_timings), 1),
+        "eval_ms_total": round(sum(float(x.get("eval_ms", 0.0)) for x in frame_timings), 1),
+        "per_frame": frame_timings,
+    }
     if not observations:
         reason = "; ".join(errors[:2]) or "vlm_returned_zero_observations"
         if cost_ledger is not None:
@@ -431,9 +533,10 @@ def extract_semantic_frame_observations(
             failed_frames=failed_frames,
             partial=False,
             partial_notes=tuple(errors[:3]),
+            perf_telemetry=perf_telemetry,
         )
 
-    is_partial = (len(observations) < len(sample_times)) or (failed_frames > 0)
+    is_partial = (len(observations) + skipped_redundant < len(sample_times)) or (failed_frames > 0)
     status = "injected_vlm" if vlm_fn is not None else "live_vlm"
     summary = SemanticVisionSummary(
         available=True,
@@ -447,6 +550,7 @@ def extract_semantic_frame_observations(
         failed_frames=failed_frames,
         partial=is_partial,
         partial_notes=tuple(errors[:3]),
+        perf_telemetry=perf_telemetry,
     )
     if cache_path is not None:
         try:

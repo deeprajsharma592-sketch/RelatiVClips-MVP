@@ -188,3 +188,70 @@ def test_selective_vlm_invalidation_and_refresh_on_take_restore(tmp_path, monkey
     assert obs[0]["t_cut"] == 0.5 and obs[0]["visible_product"] == "blue mug"  # preserved untouched
     assert obs[1]["source_id"] == "take_b" and obs[1]["visible_product"] == "red coffee can"  # refreshed!
     assert obs[2]["t_cut"] == 7.5 and obs[2]["source_id"] == "take_c"  # shifted by +1.0s delta!
+
+
+def test_selective_vlm_skips_redundant_frames_and_records_ollama_telemetry(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+
+    vid = tmp_path / "static_clip.mp4"
+    vid.write_bytes(b"fake-video")
+
+    def make_jpeg(rgb):
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), rgb).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    frames_by_idx = [make_jpeg((20, 40, 80)), make_jpeg((20, 40, 80)), make_jpeg((220, 180, 40))]
+    call_i = {"n": 0}
+
+    def fake_extract(_path, _t):
+        i = min(call_i["n"], len(frames_by_idx) - 1)
+        call_i["n"] += 1
+        return frames_by_idx[i]
+
+    monkeypatch.setattr(vision, "_extract_jpeg_frame", fake_extract)
+
+    observed_calls = []
+
+    class FakeResp:
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({
+                "load_duration": 150_000_000,
+                "prompt_eval_duration": 400_000_000,
+                "eval_duration": 900_000_000,
+                "total_duration": 1_450_000_000,
+                "prompt_eval_count": 120,
+                "eval_count": 48,
+                "message": {"content": '{"expression":"smiling","confidence":0.9,"protected_moment_candidate":true}'},
+            }).encode("utf-8")
+
+    def fake_urlopen(req, timeout=0):
+        body = json.loads(req.data.decode("utf-8"))
+        observed_calls.append(body)
+        return FakeResp()
+
+    monkeypatch.setattr(vision.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("RELATIV_GPU_LOCK_FILE", str(tmp_path / "gpu.lock"))
+
+    summary = vision.extract_semantic_frame_observations(
+        vid,
+        duration=10.0,
+        max_frames=3,
+        ollama_host="http://127.0.0.1:11434",
+        cache_dir=tmp_path,
+    )
+    assert summary.available is True
+    # Middle frame was identical to opening frame -> selectively skipped!
+    assert len(observed_calls) == 2
+    assert summary.perf_telemetry["frames_skipped_redundant"] == 1
+    assert summary.perf_telemetry["load_ms_total"] == 300.0
+    assert summary.perf_telemetry["eval_ms_total"] == 1800.0
+    # Verify think=False, keep_alive, and bounded num_predict are sent to Ollama
+    assert observed_calls[0]["think"] is False
+    assert observed_calls[0]["keep_alive"] == "10m"
+    assert observed_calls[0]["options"]["num_predict"] <= 512
