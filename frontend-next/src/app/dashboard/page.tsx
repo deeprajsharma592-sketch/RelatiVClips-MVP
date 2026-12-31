@@ -1167,7 +1167,7 @@ function DashboardContent() {
 
               {/* ── ACTIVE GENERATION / WAITING STATE (Only when actively processing and project is not ready) ── */}
               {isGenerating && (!activeProject || (activeProject.status !== "ready" && (activeProject.clips?.length || 0) === 0)) && (
-                <div className="rounded-2xl border border-[#141519]/10 bg-white p-4 sm:p-6 shadow-[0_16px_42px_rgba(20,21,25,0.07)]">
+                <div className="rounded-2xl border border-white/10">
                   <VideoProcessingView
                     thumbnailUrl={
                       processingThumbnailUrl ||

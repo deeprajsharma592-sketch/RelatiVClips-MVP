@@ -94,7 +94,7 @@ interface StudioSidebarProps {
   attach?: (file: File) => void;
   folders?: {id: string; title: string; sourceThumbnailUrl?: string; clips: unknown[]}[];
   onFolder?: (id: string) => void;
-  activeTab: StudioTab;
+  activeTab: StudioTab | "workspace";
   onSelectTab: (tab: StudioTab) => void;
 }
 
@@ -153,12 +153,12 @@ export default function StudioSidebar({ library, attach, folders = [], onFolder,
               title={collapsed ? label : undefined} onClick={()=>onSelectTab(id)}>
               <Icon size={17}/><span className={collapsed ? "sr-only" : undefined}>{label}</span>
             </button>
-            {id==="projects" && !collapsed && <button type="button" aria-expanded={vaultOpen}
+            {id==="projects" && activeTab!=="workspace" && !collapsed && <button type="button" aria-expanded={vaultOpen}
               aria-controls="vault-folders" aria-label="Recent projects" onClick={()=>setVaultOpen(v=>!v)}>
               <ChevronDown size={15}/>
             </button>}
           </div>
-          {id==="projects" && !collapsed && <div id="vault-folders" hidden={!vaultOpen} className={styles.quick}>
+          {id==="projects" && activeTab!=="workspace" && !collapsed && <div id="vault-folders" hidden={!vaultOpen} className={styles.quick}>
             {folders.slice(0,4).map(f=><button type="button" key={f.id} onClick={()=>onFolder?.(f.id)}>
               <Folder size={13}/><span className="truncate">{f.title}</span><small>{f.clips.length}</small>
             </button>)}

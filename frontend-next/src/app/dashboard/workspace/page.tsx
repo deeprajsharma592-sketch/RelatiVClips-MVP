@@ -39,6 +39,7 @@ import {
   POLISH_CREDITS_PER_CLIP,
 } from "@/lib/creator-pricing";
 import { useAuth } from "@/lib/AuthContext";
+import StudioSidebar from "@/components/dashboard/StudioSidebar";
 import dashboard from "../dashboard.module.css";
 import s from "./workspace.module.css";
 
@@ -292,147 +293,159 @@ function Workspace({
     router.push("/edit/" + draft.mode + "?recording=" + id);
   }
   return (
-    <div className={dashboard.studio + " " + s.shell} data-theme="black">
-      <div className={s.bar}>
-        <Link href="/dashboard">
-          <ArrowLeft size={16} /> Dashboard
-        </Link>
-        <span>
-          <Icon size={16} />
-          {mode ? labels[mode] : "Workspace"}
-        </span>
-        {draft && (
-          <button className={s.primary} onClick={proceed}>
-            {clip ? "Clip settings" : "Open editor"}
-            <ArrowRight size={16} />
-          </button>
-        )}
-      </div>
-      <div className={s.layout}>
-        <Preview key={draft?.url} draft={draft} />
-        <section className={s.chat} aria-label="Chat with Riv">
-          <div className={s.identity}>
-            <Riv size={38} />
-            <h1>Riv</h1>
-            <span>Video assistant</span>
-          </div>
-          <div className={s.thread} ref={log} role="log" aria-live="polite">
-            {draft && (
-              <div className={s.mine}>
-                {draft.mode === "clip"
-                  ? "Make clips from this video"
-                  : initialBrief ||
-                    draft.file?.name ||
-                    draft.url ||
-                    labels[draft.mode]}
-              </div>
-            )}
-            {draft &&
-              draft.mode !== "clip" &&
-              draft.brief &&
-              draft.brief !== initialBrief && (
-                <details className={s.notes}>
-                  <summary>Project notes</summary>
-                  {draft.brief}
-                </details>
-              )}
-            <div className={s.reply}>
-              <Riv />
-              <p>{intro}</p>
+    <div
+      className={dashboard.studio + " flex h-dvh bg-black"}
+      data-theme="black"
+    >
+      <StudioSidebar
+        dark
+        activeTab="workspace"
+        onSelectTab={(tab) =>
+          router.push(tab === "home" ? "/dashboard" : "/dashboard?tab=" + tab)
+        }
+      />
+      <div className={s.shell}>
+        <div className={s.bar}>
+          <Link href="/dashboard">
+            <ArrowLeft size={16} /> Dashboard
+          </Link>
+          <span>
+            <Icon size={16} />
+            {mode ? labels[mode] : "Workspace"}
+          </span>
+          {draft && (
+            <button className={s.primary} onClick={proceed}>
+              {clip ? "Clip settings" : "Open editor"}
+              <ArrowRight size={16} />
+            </button>
+          )}
+        </div>
+        <div className={s.layout}>
+          <Preview key={draft?.url} draft={draft} />
+          <section className={s.chat} aria-label="Chat with Riv">
+            <div className={s.identity}>
+              <Riv size={38} />
+              <h1>Riv</h1>
+              <span>Video assistant</span>
             </div>
-            {clip && (
-              <div className={s.counter + " " + dashboard.attachments}>
-                <ClipCounter
-                  pricing={clip.pricing}
-                  count={clip.count}
-                  change={(count) => update({ ...clip, count })}
-                  disabled={!limit}
-                />
-                {needsRates && offline && (
-                  <button onClick={() => setRetry((x) => x + 1)}>
-                    Retry balance check
-                  </button>
-                )}
-              </div>
-            )}
-            {messages.map(({ question, answer }, i) => (
-              <div className={s.turn} key={i}>
-                <div className={s.mine}>{question}</div>
-                <div className={s.reply}>
-                  <Riv />
-                  <p>{answer}</p>
+            <div className={s.thread} ref={log} role="log" aria-live="polite">
+              {draft && (
+                <div className={s.mine}>
+                  {draft.mode === "clip"
+                    ? "Make clips from this video"
+                    : initialBrief ||
+                      draft.file?.name ||
+                      draft.url ||
+                      labels[draft.mode]}
                 </div>
-              </div>
-            ))}
-          </div>
-          <div className={s.bottom}>
-            {draft && (
-              <div className={s.options}>
-                <button onClick={() => send("What happens next?")}>
-                  <CircleHelp size={14} />
-                  What happens next?
-                </button>
-                {clip ? (
-                  <button onClick={() => send("How do I add captions?")}>
-                    <Captions size={15} />
-                    Caption tips
-                  </button>
-                ) : (
-                  <button onClick={() => send("Give me an example")}>
-                    Give me an example
-                  </button>
+              )}
+              {draft &&
+                draft.mode !== "clip" &&
+                draft.brief &&
+                draft.brief !== initialBrief && (
+                  <details className={s.notes}>
+                    <summary>Project notes</summary>
+                    {draft.brief}
+                  </details>
                 )}
-                {!clip &&
-                  draft.mode !== "clip" &&
-                  draft.brief !== initialBrief && (
-                    <button onClick={() => send("Undo last note")}>
-                      Undo last note
+              <div className={s.reply}>
+                <Riv />
+                <p>{intro}</p>
+              </div>
+              {clip && (
+                <div className={s.counter + " " + dashboard.attachments}>
+                  <ClipCounter
+                    pricing={clip.pricing}
+                    count={clip.count}
+                    change={(count) => update({ ...clip, count })}
+                    disabled={!limit}
+                  />
+                  {needsRates && offline && (
+                    <button onClick={() => setRetry((x) => x + 1)}>
+                      Retry balance check
                     </button>
                   )}
-              </div>
-            )}
-            <form
-              className={s.compose}
-              onSubmit={(e) => {
-                e.preventDefault();
-                send(input);
-              }}
-            >
-              <textarea
-                aria-label="Message Riv"
-                rows={2}
-                maxLength={2000}
-                value={input}
-                placeholder={
-                  !draft
-                    ? "Paste a YouTube link…"
-                    : clip
-                      ? "Ask Riv about your clips…"
-                      : "Add a note for your video…"
-                }
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    send(input);
-                  }
+                </div>
+              )}
+              {messages.map(({ question, answer }, i) => (
+                <div className={s.turn} key={i}>
+                  <div className={s.mine}>{question}</div>
+                  <div className={s.reply}>
+                    <Riv />
+                    <p>{answer}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className={s.bottom}>
+              {draft && (
+                <div className={s.options}>
+                  <button onClick={() => send("What happens next?")}>
+                    <CircleHelp size={14} />
+                    What happens next?
+                  </button>
+                  {clip ? (
+                    <button onClick={() => send("How do I add captions?")}>
+                      <Captions size={15} />
+                      Caption tips
+                    </button>
+                  ) : (
+                    <button onClick={() => send("Give me an example")}>
+                      Give me an example
+                    </button>
+                  )}
+                  {!clip &&
+                    draft.mode !== "clip" &&
+                    draft.brief !== initialBrief && (
+                      <button onClick={() => send("Undo last note")}>
+                        Undo last note
+                      </button>
+                    )}
+                </div>
+              )}
+              <form
+                className={s.compose}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  send(input);
                 }}
-              />
-              <button aria-label="Send message" disabled={!input.trim()}>
-                <ArrowUp size={19} />
-              </button>
-            </form>
-            <small>
-              {clip
-                ? "Chat is for guidance only. Clip settings control your video."
-                : "Drafts stay in this tab until you refresh."}
-            </small>
-          </div>
-        </section>
+              >
+                <textarea
+                  aria-label="Message Riv"
+                  rows={2}
+                  maxLength={2000}
+                  value={input}
+                  placeholder={
+                    !draft
+                      ? "Paste a YouTube link…"
+                      : clip
+                        ? "Ask Riv about your clips…"
+                        : "Add a note for your video…"
+                  }
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      send(input);
+                    }
+                  }}
+                />
+                <button aria-label="Send message" disabled={!input.trim()}>
+                  <ArrowUp size={19} />
+                </button>
+              </form>
+              <small>
+                {clip
+                  ? "Chat is for guidance only. Clip settings control your video."
+                  : "Drafts stay in this tab until you refresh."}
+              </small>
+            </div>
+          </section>
+        </div>
       </div>
       {clip && settings && (
         <PreGenConfigModal

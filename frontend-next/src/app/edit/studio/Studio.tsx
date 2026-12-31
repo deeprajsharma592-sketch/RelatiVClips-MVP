@@ -1,4 +1,5 @@
 "use client";
+import Wave from "./Wave";
 import { useState, useRef, useEffect, useMemo } from "react";
 import {
   ArrowLeft,
@@ -1300,6 +1301,7 @@ function Editor({
           <video hidden ref={sampler} playsInline muted />
           <video hidden ref={player} playsInline preload="auto" />
           <canvas ref={canvas} aria-label="Edited video preview" />
+          {(thinking || progress !== null) && <Wave progress={progress ?? undefined} />}
           {preview && <b>{localLook ? "Previewing " + localLook : "Previewing Riv’s suggestion"}</b>}
         </div>
         <div className={css.row}>

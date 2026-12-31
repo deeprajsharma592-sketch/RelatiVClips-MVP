@@ -1,4 +1,5 @@
 "use client";
+import Wave from "./Wave";
 
 import { apiPath } from "@/lib/apiBase";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1460,6 +1461,9 @@ export default function FilmMaker({
         )}
 
         {/* Optional Cloud Render status & non-blocking notice */}
+        {plan && cloudJob && !["complete","failed","cancelled","canceled"].includes(cloudJob.status) && (
+          <Wave inline key={cloudJob.jobId} />
+        )}
         {plan && cloudJob && (
           <div
             className={css.cloudBar}
@@ -1502,10 +1506,8 @@ export default function FilmMaker({
         {/* Primary Action Footer */}
         <div className={css.actionRow}>
           {phase ? (
-            <>
-              <span className={css.statusText} role="status">
-                {phase}
-              </span>
+            <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#101113]">
+              <Wave inline phase={phase} />
               <button
                 type="button"
                 className={css.ghostBtn}
@@ -1514,7 +1516,7 @@ export default function FilmMaker({
               >
                 Cancel
               </button>
-            </>
+            </div>
           ) : !plan ? (
             <>
             {inputMode === "script" && <button type="button" className={css.secondaryBtn}

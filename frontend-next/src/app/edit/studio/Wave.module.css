@@ -23,7 +23,10 @@
   width: min(100cqw, 56.25cqh);
   height: auto;
   aspect-ratio: 9 / 16;
-  background: #090a0c;
+  background:
+    radial-gradient(circle, #ffffff0b 0.65px, transparent 1px) center / 2.78%
+      1.5625%,
+    #090a0c;
   border-radius: clamp(10px, 4cqw, 26px);
   box-shadow:
     0 0 0 1px #ffffff0e,
@@ -40,8 +43,17 @@
 }
 
 .caption time {
-  color: #abb1b0;
+  color: #f4f4f4;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
+}
+
+.wave[data-inline="true"] {
+  position: relative;
+  height: clamp(280px, 56dvh, 620px);
+  width: 100%;
+  background: transparent;
+  padding: 14px;
+  gap: 12px;
 }

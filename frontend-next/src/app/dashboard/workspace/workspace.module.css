@@ -1,7 +1,8 @@
 .shell {
   background: #000;
   color: #fafafa;
-  height: 100dvh;
+  height: 100%;
+  container-type: inline-size;
   display: grid;
   grid-template-rows: 68px minmax(0, 1fr);
   font-family: var(--font-geist), sans-serif;
@@ -87,7 +88,7 @@
   border: 1px solid #181818;
 }
 .frame {
-  height: min(84%, calc((100vw - 488px) * 1.6));
+  height: min(84%, calc((100cqw - 488px) * 1.6));
   aspect-ratio: 9/16;
   position: relative;
   overflow: hidden;
@@ -360,5 +361,21 @@
   .compose textarea {
     font-size: 16px;
     height: 38px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .shell {
+    height: calc(100% - 72px);
+    min-height: 0;
+  }
+}
+@container (min-width: 751px) and (max-width: 900px) {
+  .layout {
+    gap: 8px;
+    padding: 8px;
+  }
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 380px;
   }
 }

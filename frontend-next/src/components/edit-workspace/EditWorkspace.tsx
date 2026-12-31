@@ -76,6 +76,8 @@ import {
 } from "@/lib/socials";
 import { CreativeControls } from "./CreativeControls";
 import { defaults, savedProfile } from "@/lib/creative-profile";
+import Wave from "@/app/edit/studio/Wave";
+import { elapsedSecondsFromStatus, progressFromStatus } from "@/lib/jobRestore";
 import ActiveJobClipCard from "./ActiveJobClipCard";
 import Studio from "@/app/edit/studio/Studio";
 import RivStudio from "@/app/edit/RivStudio";
@@ -127,6 +129,7 @@ function formatCompact(value: number | null | undefined): string {
 }
 
 interface ActiveEditJob {
+  started?: number;
   taskId: string;
   briefId?: string;
   label: string;
@@ -348,14 +351,17 @@ export default function EditWorkspace({ draft, interactive = false, playground =
       checkProcessingStatus(activeJob.taskId)
         .then((status) => {
           if (!active) return;
+          const now = Date.now();
+          const elapsed = elapsedSecondsFromStatus(status,now);
           const nextClips = Array.isArray(status.clips) ? status.clips : [];
           setActiveJob((prev) =>
             prev && prev.taskId === activeJob.taskId
               ? {
                   ...prev,
+                  started: elapsed == null ? prev.started : now-elapsed*1000,
                   label: prev.label,
                   status: status.status,
-                  progress: typeof status.progress === "number" ? status.progress : prev.progress,
+                  progress: progressFromStatus(status) ?? prev.progress,
                   step: status.current_step || status.step_name || prev.step,
                   clips: nextClips.length > 0 ? nextClips : prev.clips,
                   error: status.error || null,
@@ -1506,12 +1512,12 @@ export default function EditWorkspace({ draft, interactive = false, playground =
                     aria-label="Active edit render"
                     className="rounded-2xl border border-white/10 bg-[#141717] p-4 space-y-3"
                   >
+                    {activeJob.status === "queued" || activeJob.status === "processing" ? (
+                      <Wave key={activeJob.taskId} inline started={activeJob.started} progress={activeJob.progress} phase={activeJob.step}/>
+                    ) : (
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-sm font-medium text-[#f3f5f4]">
-                          {(activeJob.status === "queued" || activeJob.status === "processing") && (
-                            <Loader2 size={14} className="animate-spin text-[#34d399]" />
-                          )}
                           <span className="truncate">{activeJob.label}</span>
                         </div>
                         <p className="text-xs text-[#a5aeaa] mt-0.5 m-0">
@@ -1537,13 +1543,6 @@ export default function EditWorkspace({ draft, interactive = false, playground =
                       </div>
                     </div>
 
-                    {(activeJob.status === "queued" || activeJob.status === "processing") && (
-                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                        <div
-                          className="h-full bg-[#34d399] transition-[width] duration-300"
-                          style={{ width: `${Math.max(8, Math.min(100, activeJob.progress))}%` }}
-                        />
-                      </div>
                     )}
 
                     {activeJob.clips.length > 0 && (
