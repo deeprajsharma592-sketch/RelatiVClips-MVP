@@ -169,6 +169,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [pendingDownloadClip] = useState<Clip | null>(null);
+  const [deckChoice, setDeckChoice] = useState<{ job: string; index: number; clipId?: string } | null>(null);
   const [inspectedClip, setInspectedClip] = useState<{ clip: Clip; index: number } | null>(null);
   const [publishSelectProjectId, setPublishSelectProjectId] = useState<string | null>(null);
   const [publishSelectedClipId, setPublishSelectedClipId] = useState<string>("");
@@ -1080,12 +1081,21 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
 
   if (workspace) {
     const processing = Boolean(taskIdParam || urlParam);
+    const job = taskIdParam || urlParam || "";
+    const clips = completed?.clips ?? (isGenerating ? activeProject?.clips : null) ?? [];
+    const count = Math.max(1, clips.length, completed ? 0 : Math.min(4, generationTotal ?? 1));
+    const choice = deckChoice?.job === job ? deckChoice : null;
+    // Keep a playing clip selected if final ranking changes its position.
+    const ranked = choice?.clipId ? clips.findIndex(c => c.clip_id === choice.clipId) : -1;
+    const selectedClipIndex = ranked >= 0 ? ranked : Math.min(count - 1, choice?.index ?? 0);
+    const selectClip = (index: number) => setDeckChoice({ job, index, clipId: clips[index]?.clip_id });
     return (
       <Workspace activity={processing ? {
+        clips, selectClip, selectedClipIndex, downloadClip: handleRequestDownload,
         actions, title: activeProject?.title,
         thumbnail: activeProject?.sourceThumbnailUrl || getYouTubeThumbnail(activeJobUrl),
         total: generationTotal ?? completed?.clips.length ?? null,
-        ready: completed?.clips.length ?? activeProject?.clips?.length ?? 0,
+        ready: clips.length,
         progress: completed ? 100 : generationProgress, elapsed: elapsedSec, remaining,
         step: completed?.message || generationError || jobNotice || (isGenerating ? currentStepName : "Checking your job…"),
         finished: Boolean(completed), stopped: Boolean(generationError || (!isGenerating && jobNotice)),
@@ -1105,9 +1115,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
               canEditSettings={canEditActiveJob}
               onEditSettings={() => setSettingsTask(resolvedActiveTaskId)}
             >
-              <ClipDeck key={taskIdParam || urlParam}
-                clips={completed?.clips ?? activeProject?.clips ?? []}
-                total={completed ? completed.clips.length : generationTotal ?? 1}
+              <ClipDeck key={job} clips={clips} count={count} current={selectedClipIndex} select={selectClip}
                 progress={generationProgress} elapsed={elapsedSec} download={handleRequestDownload}
                 inspect={(clip, index) => setInspectedClip({ clip, index })}/>
               {inspector}

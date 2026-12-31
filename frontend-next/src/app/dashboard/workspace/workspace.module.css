@@ -158,7 +158,8 @@
 .chat {
   grid-template-columns: minmax(0, 1fr);
   border-radius: 22px;
-  background: #0b0b0b;
+  background: #111113;
+  container-type: inline-size;
   border: 1px solid #242424;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -166,17 +167,23 @@
   min-height: 0;
 }
 .identity {
-  padding: 17px 22px;
-  gap: 10px;
-  border-bottom: 1px solid #222;
+  padding: 14px 18px;
+  gap: 9px;
+  border-bottom: 1px solid #29292d;
 }
 .identity h1 {
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.04em;
 }
+.identity span {
+  margin-left: auto;
+  font-weight: 450;
+  color: #adadb5;
+}
 .thread {
-  padding: 26px 22px;
+  padding: 18px;
+  min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #444 transparent;
@@ -188,7 +195,7 @@
   margin-left: auto;
   width: fit-content;
   max-width: 84%;
-  background: #232323;
+  background: #242428;
   border-radius: 18px 18px 4px 18px;
   padding: 10px 15px;
   white-space: pre-wrap;
@@ -227,39 +234,49 @@
   width: fit-content;
 }
 .bottom {
-  padding: 14px 18px 16px;
+  padding: 10px 14px 14px;
+}
+.options, .tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tools {
+  justify-content: space-between;
 }
 .options {
-  gap: 7px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
 }
 .options button {
-  border-radius: 18px;
-  padding: 7px 11px;
+  border-radius: 9px;
+  min-height: 33px;
+  padding: 5px 9px;
   font-size: 12px;
-  border: 1px solid #333;
-  color: #ccc;
+  border: 1px solid #38383d;
+  color: #dbdbe0;
+  background: #222226;
 }
-.options button:hover {
-  background: #222;
+.options button:enabled:hover {
+  background: #303035;
   color: white;
 }
 .compose {
-  padding: 12px 12px 12px 16px;
-  gap: 6px;
-  align-items: flex-end;
-  border-radius: 19px;
-  background: linear-gradient(165deg, #222, #151515 65%);
-  border: 1px solid #393939;
-  box-shadow: inset 0 1px #ffffff12;
+  padding: 14px 11px 11px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border-radius: 21px;
+  background: #1b1b1e;
+  border: 1px solid #39393e;
+  box-shadow: inset 0 1px 0 #ffffff08;
 }
 .compose:focus-within {
   border-color: var(--accent-line);
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .compose textarea {
-  flex: 1;
+  width: 100%;
+  padding: 0 4px;
   resize: none;
   min-width: 0;
   outline: none;
@@ -268,7 +285,8 @@
   background: none;
   color: #fff;
 }
-.compose button {
+.send {
+  flex: none;
   color: var(--primary-ink);
   background: var(--accent);
   width: 34px;
@@ -278,7 +296,7 @@
   border-radius: 50%;
 }
 .compose button:disabled {
-  opacity: 0.4;
+  opacity: 0.5;
 }
 .bottom small {
   display: block;
@@ -345,18 +363,9 @@
   .bottom {
     padding: 8px 10px 10px;
   }
-  .options {
-    max-width: 100%;
-    flex-wrap: nowrap;
-    overflow: auto;
-    scrollbar-width: none;
-    margin-bottom: 8px;
-  }
-  .options button {
-    white-space: nowrap;
-  }
   .compose {
-    padding: 9px 10px;
+    gap: 6px;
+    padding: 9px;
   }
   .compose textarea {
     font-size: 16px;
@@ -483,7 +492,8 @@
   border-radius: 16px; padding: 16px; font-size: 14px;
 }
 .request { display: flex; gap: 13px; align-items: center; }
-.request img { height: 62px; width: 48px; object-fit: cover; border-radius: 7px; }
+.sourceThumb { height: 52px; width: 64px; object-fit: cover; border-radius: 8px; }
+.request > :is(img, svg) { flex: none; }
 .request div { min-width: 0; }
 .request small { display: block; color: #b0b0b7; margin-bottom: 4px; }
 .activity strong { font-weight: 550; }
@@ -494,12 +504,107 @@
 .report progress::-webkit-progress-bar { background: #29292c; }
 .report progress::-webkit-progress-value { background: #80caff; }
 .report p, .action { font-size: 13px; color: #d0d0d5; }
-.report a { color: #93d1ff; font-size: 13px; }
+.reportHead strong, .vault {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.report[data-complete="true"] {
+  background: transparent;
+  border: none;
+  padding: 4px 2px 0;
+}
+.reportHead strong svg { color: #99d6ff; }
+.vault {
+  justify-self: start;
+  color: #cbcbcf;
+  font-size: 13px;
+  padding: 7px 2px;
+}
+.vault:hover { color: #fff; }
+.media {
+  background: #19191c;
+  border: 1px solid #303035;
+  border-radius: 15px;
+  overflow: hidden;
+}
+.previewClip {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: clamp(126px, 49cqw, 248px);
+  background: #09090a;
+  color: #57575e;
+}
+.previewClip .poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.previewClip :is(time, span) {
+  position: absolute;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  font-size: 11px;
+  color: #fafafa;
+  background: #111114df;
+  border: 1px solid #ffffff24;
+  border-radius: 7px;
+}
+.previewClip time { left: 10px; font-variant-numeric: tabular-nums; }
+.previewClip span { right: 10px; }
+.previewClip[aria-pressed="true"] span { color: #b3dfff; background: #132938ee; }
+.previewClip:enabled:hover span { color: #fff; background: #25435a; }
+.shell .previewClip:focus-visible { outline-offset: -3px; }
+.mediaMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.mediaMeta strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.mediaMeta small { display: block; margin-top: 3px; color: #a7a7ae; font-size: 12px; }
+.mediaMeta button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid #37373d;
+  border-radius: 9px;
+  color: #ececf0;
+  font-size: 13px;
+  background: #222225;
+}
+.mediaMeta button:hover { background: #323236; }
+@container (max-width: 410px) {
+  .options button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .options button { gap: 5px; padding: 6px 8px; }
+  .mediaMeta { font-size: 13px; padding: 10px 12px; }
+}
 .action { display: grid; grid-template-columns: 4ch auto minmax(0,1fr); align-items: baseline; gap: 10px; }
 .action span { font-size: 11px; color: #99d6ff; background: #193145; border-radius: 4px; padding: 1px 5px; }
 @media (max-width: 760px) {
-  .layout[data-processing] .compose textarea { height: 28px; }
-  .layout[data-processing] .bottom > p { display: none; }
   .request, .report { padding: 12px; }
   .deckTools { gap: 4px; font-size: 12px; }
 }

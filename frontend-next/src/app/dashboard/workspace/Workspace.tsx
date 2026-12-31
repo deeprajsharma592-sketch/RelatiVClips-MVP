@@ -1,6 +1,8 @@
 "use client";
 
-import { apiPath } from "@/lib/apiBase";
+import ClipThumbnail from "@/components/dashboard/ClipThumbnail";
+import { cleanClipTitle } from "@/lib/clipPostCopy";
+import type { Clip } from "@/types";
 import { formatElapsed } from "@/app/edit/studio/Wave";
 import Image from "next/image";
 import Link from "next/link";
@@ -10,7 +12,14 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   Clapperboard,
+  Download,
+  FileVideo2,
+  FolderOpen,
+  Lightbulb,
+  NotebookPen,
+  Undo2,
   Film,
   RectangleVertical,
   Scissors,
@@ -124,6 +133,10 @@ const labels = {
 };
 
 type Activity = {
+  clips?: Clip[];
+  selectClip?: (index: number) => void;
+  downloadClip?: (clip: Clip) => void;
+  selectedClipIndex?: number;
   title?: string; thumbnail?: string | null; total: number | null; ready: number;
   step: string; progress: number; elapsed: number; remaining: number | null;
   stopped: boolean; finished: boolean; actions: { label: string; at: number }[];
@@ -138,28 +151,57 @@ function timing(job: Activity) {
   return `${formatElapsed(job.elapsed)} elapsed. ${estimate}`;
 }
 
+function ClipResult({ job, clip, index }: { job: Activity; clip: Clip; index: number }) {
+  const title = cleanClipTitle(clip, index);
+  const duration = clip.duration_s || (clip.end - clip.start);
+  const current = job.selectedClipIndex === index;
+  return (
+    <article className={s.media} aria-label={title}>
+      <button type="button" className={s.previewClip} disabled={!job.selectClip}
+        aria-label={`Show clip ${index + 1} in player`} aria-pressed={current}
+        onClick={() => job.selectClip?.(index)}>
+        <Film size={28} aria-hidden />
+        <ClipThumbnail clip={clip} className={s.poster} />
+        {duration > 0 && Number.isFinite(duration) && <time>{formatElapsed(duration)}</time>}
+        <span><RectangleVertical size={12} />{current ? "In player" : "Show in player"}</span>
+      </button>
+      <div className={s.mediaMeta}>
+        <div>
+          <strong>{title}</strong>
+          <small>Clip {index + 1}{clip.file_size_mb > 0 && ` · ${Number(clip.file_size_mb.toFixed(1))} MB`}</small>
+        </div>
+        {job.downloadClip && <button type="button" aria-label={`Download ${title}`}
+          onClick={() => job.downloadClip?.(clip)}><Download size={16}/> Save</button>}
+      </div>
+    </article>
+  );
+}
+
 function ActivityPanel({ job }: { job: Activity }) {
+  const completed = job.finished && !job.stopped;
   return <div className={s.activity}>
     <div className={s.request}>
-      {job.thumbnail && <Image unoptimized width={48} height={62} src={job.thumbnail.startsWith("/source-thumbnail/") ? apiPath(job.thumbnail) : job.thumbnail} alt=""/>}
+      {job.thumbnail && <ClipThumbnail clip={null} sourceUrl={job.thumbnail} className={s.sourceThumb}/>}
       <div><small>{job.title || "Source video"}</small>
       <strong>{job.total ? `Make ${job.total} ${job.total === 1 ? "clip" : "clips"} from this video` : "Make clips from this video"}</strong></div>
     </div>
-    <div className={s.report}>
+    <div className={s.report} data-complete={completed}>
       <div className={s.reportHead}>
-        <strong>{job.finished ? "Clips ready" : job.stopped ? "Processing stopped" : "Working on your video"}</strong>
-        {job.total && <span>{job.ready} / {job.total} ready</span>}
+        <strong>{completed && <Check size={16} aria-hidden/>}{completed ? job.ready === 1 ? "Clip ready" : "Clips ready" : job.stopped ? "Processing stopped" : "Working on your video"}</strong>
+        {!!job.total && <span>{job.ready} / {job.total} ready</span>}
       </div>
-      {!job.stopped && <progress max={100} value={job.progress} aria-label="Job progress"/>}
-      {!job.finished && !job.stopped && <p>{timing(job)}</p>}
-      {job.actions.map(({label, at}, i) => <div className={s.action} key={i}>
+      {!job.stopped && !completed && <progress max={100} value={job.progress} aria-label="Job progress"/>}
+      {!completed && !job.stopped && <p>{timing(job)}</p>}
+      {!completed && job.actions.map(({label, at}, i) => <div className={s.action} key={i}>
         <time>{formatElapsed(at)}</time>
         <span>{/render|export/i.test(label) ? "Render" : /audio|transcri/i.test(label) ? "Audio" : /select|moment|clip/i.test(label) ? "Cut" : "Video"}</span>
         {label}
       </div>)}
-      {(job.finished || job.stopped || job.actions.at(-1)?.label !== job.step) && <p>{job.step}</p>}
-      {job.finished && <Link href="/dashboard?tab=projects">Open VOD Vault →</Link>}
+      {(job.stopped || (!completed && job.actions.at(-1)?.label !== job.step) ||
+        (completed && job.ready !== job.total)) && <p>{job.step}</p>}
     </div>
+    {job.clips?.map((clip, index) => <ClipResult key={clip.clip_id || index} clip={clip} index={index} job={job}/>)}
+    {completed && <Link className={s.vault} href="/dashboard?tab=projects"><FolderOpen size={16}/>Open VOD Vault <ArrowRight size={14}/></Link>}
   </div>;
 }
 
@@ -249,7 +291,7 @@ function Workspace({
     };
   }, [clip, needsRates, retry, update]);
   useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (log.current && (messages.length || pending)) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, pending]);
   const edit = draft && draft.mode !== "clip" && !stage ? draft : null;
   const intro = !draft
@@ -359,21 +401,19 @@ function Workspace({
             }}/>
           <section className={s.chat} aria-label={edit ? "Chat with Riv" : "Riv updates"}>
             <div className={s.identity}>
-              <Riv size={38} />
+              <Riv size={30} />
               <h1>Riv</h1>
-              <span>{edit ? "Video assistant" : "Updates only"}</span>
+              <span>{edit ? labels[edit.mode] : "Updates only"}</span>
             </div>
             <div className={s.thread} ref={log} role="log" aria-live="polite">
-              {draft && (
-                <div className={s.mine}>
-                  {draft.mode === "clip"
-                    ? "Make clips from this video"
-                    : initialBrief ||
-                      draft.file?.name ||
-                      draft.url ||
-                      labels[draft.mode]}
+              {draft && <div className={s.request}>
+                {draft.url && <ClipThumbnail clip={null} sourceUrl={getYouTubeThumbnail(draft.url) || undefined} className={s.sourceThumb}/>}
+                {edit?.file && <FileVideo2 size={24} aria-hidden/>}
+                <div>
+                  {edit?.file && <small>{edit.file.name}{edit.file.size > 0 && ` · ${(edit.file.size / 1048576).toFixed(1)} MB`}</small>}
+                  <strong>{clip ? "Make clips from this video" : initialBrief || labels[draft.mode]}</strong>
                 </div>
-              )}
+              </div>}
               {draft &&
                 draft.mode !== "clip" &&
                 draft.brief &&
@@ -420,16 +460,6 @@ function Workspace({
                 <div className={s.reply}><Riv /><p>Choosing suggestions…</p></div></div>}
             </div>
             {edit && <div className={s.bottom}>
-              <div className={s.options}>
-                <button disabled={!!pending} onClick={() => send("How should I open this video?")}>
-                  Suggest an opening
-                </button>
-                {input.trim() && <button onClick={() => { addNote(input); setInput(""); }}>Save as note</button>}
-                {edit.brief !== initialBrief && <button onClick={() => {
-                  const previous = notes.current.pop();
-                  if (previous !== undefined) update({ ...edit, brief: previous });
-                }}>Undo last note</button>}
-              </div>
               <form className={s.compose} onSubmit={e => { e.preventDefault(); void send(input); }}>
                 <textarea aria-label="Message Riv" rows={2} maxLength={800} value={input}
                   placeholder="Ask Riv about your edit…"
@@ -440,9 +470,26 @@ function Workspace({
                       void send(input);
                     }
                   }}/>
-                <button aria-label="Send message" disabled={!!pending || !input.trim()}>
-                  <ArrowUp size={19} />
-                </button>
+                <div className={s.tools}>
+                  <div className={s.options}>
+                    {input.trim() ? (
+                      <button type="button" onClick={() => { addNote(input); setInput(""); }}>
+                        <NotebookPen size={14} /> Save as note
+                      </button>
+                    ) : (
+                      <button type="button" disabled={!!pending} onClick={() => send("How should I open this video?")}>
+                        <Lightbulb size={14} /> Suggest an opening
+                      </button>
+                    )}
+                    {edit.brief !== initialBrief && <button type="button" title="Undo last note" aria-label="Undo last note" onClick={() => {
+                      const previous = notes.current.pop();
+                      if (previous !== undefined) update({ ...edit, brief: previous });
+                    }}><Undo2 size={15}/><span>Undo last note</span></button>}
+                  </div>
+                  <button className={s.send} aria-label="Send message" disabled={!!pending || !input.trim()}>
+                    <ArrowUp size={19} />
+                  </button>
+                </div>
               </form>
               <small>Riv uses your brief and recent messages. Only notes you add go to the editor.</small>
             </div>}
