@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -24,6 +24,7 @@ import {
 import BrandLogo from "@/components/BrandLogo";
 import {
   createUnifiedSession,
+  parsePreferenceValue,
   exportUnifiedSession,
   getCreatorMemory,
   getUnifiedEditStatus,
@@ -40,8 +41,6 @@ import {
   updateCreatorMemory,
   uploadUnifiedMedia,
   type CreatorMemoryState,
-  type UnifiedCameraSegment,
-  type UnifiedCaptionBeat,
   type UnifiedContentType,
   type UnifiedEditStatus,
   type UnifiedExportResult,
@@ -53,6 +52,8 @@ import {
   type UploadedMediaItem,
 } from "@/lib/unified-edit-api";
 import {
+  speakerWindow,
+  easeOutCubic,
   computeArcFlowState,
   computeComparisonState,
   computeCounterDisplay,
@@ -96,7 +97,7 @@ function humanizePrimitive(primitive: string): string {
 function seekVideoElement(el: HTMLVideoElement | null, sec: number): void {
   if (!el) return;
   try {
-    if (Math.abs(el.currentTime - sec) > 0.06) {
+    if (Math.abs(el.currentTime - sec) > 0.005) {
       el.currentTime = sec;
     }
   } catch {
@@ -126,6 +127,27 @@ export function mapCutTimeToSourceTime(
 
 const surfaceColorsFor = resolveSurfaceColors;
 
+// Like draw_centered_text, shrink long lines to their allotted width. Observe
+// both boxes so the fit updates when bundled fonts finish loading or on resize.
+function FittedLine({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    const line = box?.firstElementChild;
+    if (!box || !(line instanceof HTMLElement)) return;
+    const fit = () => {
+      const scale = Math.min(1, box.clientWidth / Math.max(1, line.offsetWidth));
+      line.style.transform = `scale(${scale})`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    observer.observe(line);
+    return () => observer.disconnect();
+  }, []);
+  return <span ref={ref} className={styles.lineBox}><span>{children}</span></span>;
+}
+
 interface UnifiedTalkingHeadWorkspaceProps {
   owner: string;
   onSwitchClassic?: () => void;
@@ -134,13 +156,29 @@ interface UnifiedTalkingHeadWorkspaceProps {
   initialExportResult?: UnifiedExportResult | null;
 }
 
-export default function UnifiedTalkingHeadWorkspace({
+export default function UnifiedTalkingHeadWorkspace(props: UnifiedTalkingHeadWorkspaceProps) {
+  const [project, setProject] = useState(0);
+  // A new edit must discard the entire draft, including media, transcript and
+  // opt-in fields. Saved preferences and sessions reload from the owner API.
+  return (
+    <TalkingHeadProject
+      key={`${props.owner}:${project}`}
+      {...props}
+      initialSession={project === 0 ? props.initialSession : null}
+      initialExportResult={project === 0 ? props.initialExportResult : null}
+      onNewEdit={() => setProject((value) => value + 1)}
+    />
+  );
+}
+
+function TalkingHeadProject({
+  onNewEdit,
   owner,
   onSwitchClassic,
   initialStatus = null,
   initialSession = null,
   initialExportResult = null,
-}: UnifiedTalkingHeadWorkspaceProps) {
+}: UnifiedTalkingHeadWorkspaceProps & { onNewEdit: () => void }) {
   const [status, setStatus] = useState<UnifiedEditStatus | null>(initialStatus);
   const [recentSessions, setRecentSessions] = useState<UnifiedSessionSummary[]>(
     [],
@@ -185,8 +223,8 @@ export default function UnifiedTalkingHeadWorkspace({
   const [memoryScope, setMemoryScope] = useState<
     "creator_defaults" | "content_type_prefs"
   >("creator_defaults");
-  const [prefKey, setPrefKey] = useState("caption_position");
-  const [prefValue, setPrefValue] = useState("lower_third");
+  const [prefKey, setPrefKey] = useState("caption_y");
+  const [prefValue, setPrefValue] = useState("0.76");
 
   // Async flags & messages
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -290,22 +328,50 @@ export default function UnifiedTalkingHeadWorkspace({
     [activeSpan, currentTime],
   );
 
-  const activeCamera: UnifiedCameraSegment | null = useMemo(() => {
-    if (!cameraTracks.length) return null;
-    return (
-      cameraTracks.find(
-        (seg) => currentTime >= seg.start && currentTime < seg.end,
-      ) ?? cameraTracks[cameraTracks.length - 1]
-    );
-  }, [cameraTracks, currentTime]);
-
-  const activeCaption: UnifiedCaptionBeat | null = useMemo(() => {
-    if (!captions.length) return null;
-    return (
-      captions.find((c) => currentTime >= c.start && currentTime <= c.end) ??
-      null
-    );
-  }, [captions, currentTime]);
+  const activeIsSpeaker =
+    activeScene?.primitive === "speaker_camera" || activeScene?.primitive === "split_overlay";
+  const outgoingIsSpeaker = transitionState.showOutgoing &&
+    (prevScene?.primitive === "speaker_camera" || prevScene?.primitive === "split_overlay");
+  const showSpeakerVisual = activeIsSpeaker || outgoingIsSpeaker;
+  const speakerScene = !activeIsSpeaker && outgoingIsSpeaker ? prevScene : activeScene;
+  const speakerTime = speakerScene && speakerScene !== activeScene
+    ? Math.max(speakerScene.start, speakerScene.end - 1 / (session?.timeline.fps || 30))
+    : currentTime;
+  const activeCamera = cameraTracks.find(
+    (seg) => speakerTime >= seg.start && speakerTime < seg.end,
+  );
+  const speakerParams = { ...activeCamera, ...speakerScene?.params };
+  const [aspects, setAspects] = useState<Record<string, number>>({});
+  const frameWidth = session?.timeline.width || 1080;
+  const frameHeight = session?.timeline.height || 1920;
+  const frame = speakerWindow(
+    aspects[activeSourceId] || frameWidth / frameHeight,
+    frameWidth / frameHeight,
+    speakerParams,
+    speakerScene ? (speakerTime - speakerScene.start) / (speakerScene.end - speakerScene.start) : 0,
+  );
+  const backdrop = useRef<HTMLCanvasElement>(null);
+  const showBackdrop = showSpeakerVisual && frame.height < 1;
+  // Use the same decoded video for the blurred margins. Never create a second
+  // media clock or a second audio stream for the background.
+  useEffect(() => {
+    const video = videoRefs.current[activeSourceId];
+    const canvas = backdrop.current;
+    if (!video || !canvas || !showBackdrop) return;
+    const context = canvas.getContext("2d");
+    const draw = () => {
+      if (video.readyState >= 2) context?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    };
+    draw();
+    video.addEventListener("seeked", draw);
+    video.addEventListener("loadeddata", draw);
+    video.addEventListener("timeupdate", draw);
+    return () => {
+      video.removeEventListener("seeked", draw);
+      video.removeEventListener("loadeddata", draw);
+      video.removeEventListener("timeupdate", draw);
+    };
+  }, [activeSourceId, showBackdrop, aspects]);
 
   const mediaEntries = useMemo(() => {
     const entries: Array<{ sourceId: string; url: string }> = [];
@@ -370,7 +436,9 @@ export default function UnifiedTalkingHeadWorkspace({
     }
 
     if (!isPlaying) {
-      if (activeEl && !activeEl.paused) activeEl.pause();
+      activeEl?.pause();
+      // Version changes can swap sources without moving the cut-time cursor.
+      seekVideoElement(activeEl, mapCutTimeToSourceTime(activeSpan, currentTimeRef.current));
       return;
     }
 
@@ -379,17 +447,19 @@ export default function UnifiedTalkingHeadWorkspace({
         activeSpan,
         currentTimeRef.current,
       );
-      if (Math.abs(activeEl.currentTime - desiredSrc) > 0.25) {
-        seekVideoElement(activeEl, desiredSrc);
-      }
-      activeEl.play().catch(() => {});
+      seekVideoElement(activeEl, desiredSrc);
+      activeEl.play().catch((error) => {
+        if (error?.name === "AbortError") return;
+        setIsPlaying(false);
+        setErrorBanner("Could not play this recording. Check the source file and try again.");
+      });
     }
 
     let rafId = 0;
     let lastPerf = performance.now();
     const tick = (now: number) => {
       const el = videoRefs.current[activeSourceId];
-      if (el && !el.paused && el.readyState >= 2 && activeSpan) {
+      if (el && (!el.paused || el.ended) && !el.seeking && el.readyState >= 2 && activeSpan) {
         const srcT = el.currentTime;
         if (srcT >= activeSpan.source_end - 0.025) {
           const idx = spans.findIndex((s) => s.span_id === activeSpan.span_id);
@@ -419,8 +489,8 @@ export default function UnifiedTalkingHeadWorkspace({
           currentTimeRef.current = clamped;
           setCurrentTime(clamped);
         }
-      } else {
-        // Fallback clock ONLY when no playable video metadata is loaded (e.g. headless mock)
+      } else if (!el || !activeSpan) {
+        // Never advance the cut clock while a real source buffers or seeks.
         const dt = (now - lastPerf) / 1000;
         lastPerf = now;
         setCurrentTime((prev) => {
@@ -793,7 +863,7 @@ export default function UnifiedTalkingHeadWorkspace({
         content_type:
           memoryScope === "content_type_prefs" ? contentType : undefined,
         key: prefKey.trim(),
-        value: prefValue.trim(),
+        value: parsePreferenceValue(prefKey.trim(), prefValue),
       });
       setMemory(updated);
       setInfoBanner(`Saved preference "${prefKey.trim()}" to ${memoryScope}.`);
@@ -839,6 +909,12 @@ export default function UnifiedTalkingHeadWorkspace({
     } finally {
       setBusyAction(null);
     }
+  }
+
+  const typography = session?.timeline.art_direction?.typography;
+  function fontSize(px: number, hero = true) {
+    const scale = hero ? typography?.hero_scale : typography?.caption_scale;
+    return `${(100 * px * (scale ?? 1)) / frameWidth}cqw`;
   }
 
   function renderPreviewOverlay(scene: UnifiedScene, evalTime: number = currentTime) {
@@ -889,7 +965,7 @@ export default function UnifiedTalkingHeadWorkspace({
               className={`${styles.previewKicker} ${
                 useAnchoredLayout ? styles.previewCardKickerAnchored : ""
               }`}
-              style={{ color: colors.accent }}
+              style={{ color: colors.accent, fontSize: fontSize(56, false) }}
             >
               {kicker}
             </span>
@@ -900,8 +976,9 @@ export default function UnifiedTalkingHeadWorkspace({
             }`}
           >
             {lines.map((line, idx) => (
-              <div key={idx} className={styles.previewHeroSerif}>
-                <span
+              <div key={idx} className={styles.previewHeroSerif}
+                style={useAnchoredLayout ? { fontSize: fontSize(Number(params.hero_size ?? 190)) } : undefined}>
+                <FittedLine><span
                   style={{
                     color:
                       line.accent && line.stroke !== "underline"
@@ -917,7 +994,7 @@ export default function UnifiedTalkingHeadWorkspace({
                   }}
                 >
                   {line.text}
-                </span>
+                </span></FittedLine>
               </div>
             ))}
           </div>
@@ -945,7 +1022,7 @@ export default function UnifiedTalkingHeadWorkspace({
             {kicker ? (
               <span
                 className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
-                style={{ color: colors.text }}
+                style={{ color: colors.text, fontSize: fontSize(50, false) }}
               >
                 {kicker}
               </span>
@@ -953,23 +1030,23 @@ export default function UnifiedTalkingHeadWorkspace({
             {hero ? (
               <div
                 className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
-                style={{ color: colors.text }}
+                style={{ color: colors.text, fontSize: fontSize(Number(params.hero_size ?? 168)) }}
               >
-                {hero}
+                <FittedLine>{hero}</FittedLine>
               </div>
             ) : null}
-            <div className={styles.conceptCenterAnchor}>
+            <div className={`${styles.conceptCenterAnchor} ${styles.counterAnchor}`}>
               <div
                 className={styles.diagramValue}
-                style={{ color: accentColor }}
+                style={{ color: accentColor, fontSize: fontSize(230) }}
                 data-testid="preview-counter-value"
               >
-                {counter.text}
+                <FittedLine>{counter.text}</FittedLine>
               </div>
               {label ? (
                 <span
                   className={styles.diagramCounterLabel}
-                  style={{ color: colors.text }}
+                  style={{ color: colors.text, fontSize: fontSize(54, false) }}
                 >
                   {label}
                 </span>
@@ -991,7 +1068,7 @@ export default function UnifiedTalkingHeadWorkspace({
             {kicker ? (
               <span
                 className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
-                style={{ color: colors.text }}
+                style={{ color: colors.text, fontSize: fontSize(50, false) }}
               >
                 {kicker}
               </span>
@@ -999,7 +1076,7 @@ export default function UnifiedTalkingHeadWorkspace({
             {hero ? (
               <div
                 className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
-                style={{ color: colors.text }}
+                style={{ color: colors.text, fontSize: fontSize(Number(params.hero_size ?? 168)) }}
               >
                 {hero}
               </div>
@@ -1043,7 +1120,7 @@ export default function UnifiedTalkingHeadWorkspace({
             {kicker ? (
               <span
                 className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
-                style={{ color: colors.text }}
+                style={{ color: colors.text, fontSize: fontSize(50, false) }}
               >
                 {kicker}
               </span>
@@ -1051,7 +1128,7 @@ export default function UnifiedTalkingHeadWorkspace({
             {hero ? (
               <div
                 className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
-                style={{ color: colors.text }}
+                style={{ color: colors.text, fontSize: fontSize(Number(params.hero_size ?? 168)) }}
               >
                 {hero}
               </div>
@@ -1247,29 +1324,32 @@ export default function UnifiedTalkingHeadWorkspace({
         ? 1 - transitionState.incomingOpacity
         : 0;
     if (captionOpacity <= 0.001) return null;
-    const captionEvalTime =
-      !activeIsSpeaker && prevScene
-        ? Math.max(prevScene.start, prevScene.end - 1 / 30)
-        : currentTime;
-    const captionBeat =
-      captions.find(
-        (c) => captionEvalTime >= c.start && captionEvalTime <= c.end,
-      ) ?? activeCaption;
+    if (speakerScene?.params?.hide_captions) return null;
+    const captionBeat = captions.findLast(
+      (c) => speakerTime >= c.start && speakerTime < c.end,
+    );
     const lead = captionBeat?.lead?.trim() ?? "";
     const hero = captionBeat?.hero?.trim() ?? "";
     const fallbackText =
       !lead && !hero && activeIsSpeaker ? activeScene.caption_text?.trim() ?? "" : "";
     if (!lead && !hero && !fallbackText) return null;
 
-    const topPct = Math.round(((activeCamera?.caption_y ?? 0.72) as number) * 100);
+    const anchor = Number(speakerParams.caption_y ?? 0.695);
+    const entry = captionBeat ? easeOutCubic((speakerTime - captionBeat.start) * 6.5) : 1;
+    const top = anchor + (24 * (1 - entry)) / frameHeight;
     return (
       <div
         className={styles.previewEditorialCaption}
-        style={{ top: `${topPct}%`, opacity: captionOpacity }}
+        style={{ top: `${top * 100}%`, opacity: captionOpacity }}
         data-testid="active-caption"
       >
-        {lead ? <span className={styles.previewCaptionLead}>{lead}</span> : null}
-        {hero ? <span className={styles.previewCaptionHero}>{hero}</span> : null}
+        {lead ? <span className={styles.previewCaptionLead} style={{
+          fontSize: fontSize(56, false),
+          top: hero ? `-${fontSize(108, false)}` : 0,
+        }}><FittedLine>{lead}</FittedLine></span> : null}
+        {hero ? <span className={styles.previewCaptionHero} style={{
+          fontSize: fontSize(captionBeat?.hero_size ?? 108),
+        }}><FittedLine>{hero}</FittedLine></span> : null}
         {fallbackText ? (
           <span className={styles.previewCaptionLead}>{fallbackText}</span>
         ) : null}
@@ -1292,28 +1372,6 @@ export default function UnifiedTalkingHeadWorkspace({
       />
     );
   }
-
-  const activeIsSpeaker =
-    activeScene?.primitive === "speaker_camera" ||
-    activeScene?.primitive === "split_overlay";
-  const outgoingIsSpeaker =
-    transitionState.showOutgoing &&
-    (prevScene?.primitive === "speaker_camera" ||
-      prevScene?.primitive === "split_overlay");
-  const showSpeakerVisual = activeIsSpeaker || outgoingIsSpeaker;
-
-  const activeFitMode =
-    String(
-      activeScene?.params?.fit_mode ?? activeCamera?.fit_mode ?? "cover",
-    ) === "fit_width" ||
-    String(activeScene?.params?.fit_mode ?? "") === "contain";
-
-  const activeFlipX = Boolean(
-    activeScene?.params?.flip_x ?? activeCamera?.flip_x ?? false,
-  );
-
-  const cropX = Number(activeScene?.params?.crop_x ?? activeCamera?.crop_x ?? 0.5);
-  const cropY = Number(activeScene?.params?.crop_y ?? activeCamera?.crop_y ?? 0.5);
 
   const qaErrors =
     session?.qa_report?.errors?.length ?? session?.qa_report?.error_count ?? 0;
@@ -1403,13 +1461,8 @@ export default function UnifiedTalkingHeadWorkspace({
               <button
                 type="button"
                 className={styles.ghostBtn}
-                onClick={() => {
-                  setIsPlaying(false);
-                  setSession(null);
-                  setExportResult(null);
-                  setInfoBanner(null);
-                  setErrorBanner(null);
-                }}
+                disabled={busyAction !== null}
+                onClick={onNewEdit}
               >
                 New edit
               </button>
@@ -1868,29 +1921,46 @@ export default function UnifiedTalkingHeadWorkspace({
 
               {/* ALWAYS keep per-source <video> elements mounted so narration audio
                   NEVER drops out during kinetic_typo / concept_diagram / B-roll cards! */}
+              {showBackdrop ? (
+                <canvas ref={backdrop} width={120} height={Math.max(1, Math.round(120 / (aspects[activeSourceId] || 1)))}
+                  className={styles.previewBackdrop} aria-hidden="true"
+                  style={{ transform: frame.flip ? "scaleX(-1)" : undefined }} />
+              ) : null}
               {mediaEntries.map(({ sourceId, url }) => {
                 const isActiveTake = sourceId === activeSourceId;
                 const hideVisual = !isActiveTake || !showSpeakerVisual;
                 return (
-                  <video
+                  <div
                     key={sourceId}
-                    ref={(el) => {
-                      videoRefs.current[sourceId] = el;
-                    }}
-                    src={url}
-                    preload="auto"
-                    playsInline
-                    muted={!isActiveTake || isMuted}
-                    data-source-id={sourceId}
+                    className={styles.videoCrop}
                     style={{
-                      objectPosition: `${Math.round(cropX * 100)}% ${Math.round(cropY * 100)}%`,
+                      top: `${frame.top * 100}%`,
+                      height: `${frame.height * 100}%`,
+                      opacity: hideVisual ? 0 : 1,
                     }}
-                    className={`${styles.previewVideo} ${
-                      activeFitMode ? styles.previewVideoContain : ""
-                    } ${activeFlipX ? styles.previewVideoFlipped : ""} ${
-                      hideVisual ? styles.previewVideoHiddenVisual : ""
-                    }`}
-                  />
+                  >
+                    <video
+                      ref={(el) => { videoRefs.current[sourceId] = el; }}
+                      src={url}
+                      preload="auto"
+                      playsInline
+                      muted={!isActiveTake || isMuted}
+                      data-source-id={sourceId}
+                      onLoadedMetadata={({ currentTarget: video }) => {
+                        if (video.videoHeight) {
+                          const aspect = video.videoWidth / video.videoHeight;
+                          setAspects((prev) => ({ ...prev, [sourceId]: aspect }));
+                        }
+                        if (isActiveTake) seekVideoElement(video, activeSourceTime);
+                      }}
+                      className={styles.previewVideo}
+                      style={{
+                        width: `${100 / frame.w}%`, height: `${100 / frame.h}%`,
+                        left: `${-100 * frame.x / frame.w}%`, top: `${-100 * frame.y / frame.h}%`,
+                        transform: frame.flip ? "scaleX(-1)" : undefined,
+                      }}
+                    />
+                  </div>
                 );
               })}
 
@@ -1980,7 +2050,7 @@ export default function UnifiedTalkingHeadWorkspace({
                 type="range"
                 min={0}
                 max={Math.max(0.1, totalDuration)}
-                step={0.05}
+                step={0.01}
                 value={Math.min(currentTime, Math.max(0.1, totalDuration))}
                 onChange={(e) => seekToCutTime(Number(e.target.value))}
                 aria-label="Seek timeline"
@@ -2330,14 +2400,14 @@ export default function UnifiedTalkingHeadWorkspace({
                     aria-label="Preference key"
                     value={prefKey}
                     onChange={(e) => setPrefKey(e.target.value)}
-                    placeholder="caption_position"
+                    placeholder="caption_y"
                   />
                   <input
                     className={styles.input}
                     aria-label="Preference value"
                     value={prefValue}
                     onChange={(e) => setPrefValue(e.target.value)}
-                    placeholder="lower_third"
+                    placeholder="0.76"
                   />
                   <button
                     type="submit"

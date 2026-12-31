@@ -496,3 +496,30 @@ export function auditCounterAgainstTranscript(
     transcriptNumbers.some((n) => Math.abs(n - endValue) < 1e-6);
   return { grounded, endValue, transcriptNumbers };
 }
+
+/** Normalized source window and destination for primitives._crop_speaker_frame.
+ * Crop coordinates refer to the already mirrored image. */
+export function speakerWindow(
+  sourceAspect: number,
+  targetAspect: number,
+  params: Record<string, unknown>,
+  progress: number,
+) {
+  const p = clamp01(progress);
+  const amount = Math.min(0.35, Math.max(0, Number(params.zoom_amount ?? 0.05)));
+  const motion = params.motion;
+  const drift = motion === "drift_left" || motion === "drift_right";
+  const zoom = 1 + (drift ? Math.max(0.05, amount)
+    : motion === "push_in" ? amount * p
+    : motion === "pull_out" ? amount * (1 - p)
+    : motion === "punch_in" ? amount : 0);
+  const dx = drift ? (motion === "drift_left" ? 1 : -1) * 0.03 * (0.5 - p) : 0;
+  const fitWidth = params.fit_mode === "fit_width" || params.fit_mode === "contain";
+  const height = fitWidth ? Math.min(1, targetAspect / sourceAspect) : 1;
+  const top = fitWidth ? Math.min(1 - height, clamp01(Number(params.fit_y_norm ?? 0.05))) : 0;
+  const w = (fitWidth ? 1 : Math.min(1, targetAspect / sourceAspect)) / zoom;
+  const h = (fitWidth ? 1 : Math.min(1, sourceAspect / targetAspect)) / zoom;
+  const x = Math.min(1 - w, Math.max(0, Number(params.crop_x ?? 0.5) + dx - w / 2));
+  const y = Math.min(1 - h, Math.max(0, Number(params.crop_y ?? 0.5) - h / 2));
+  return { x, y, w, h, top, height, flip: Boolean(params.flip_x) };
+}

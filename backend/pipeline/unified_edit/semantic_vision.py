@@ -147,9 +147,9 @@ def _map_cut_to_source(cut_t: float, source_map: Optional[Mapping[str, Any]]) ->
     for sp in source_map.get("spans") or []:
         c0 = float(sp.get("cut_start", 0.0))
         c1 = float(sp.get("cut_end", 0.0))
-        if c0 - 0.05 <= cut_t <= c1 + 0.05:
+        if c0 <= cut_t < c1:
             s0 = float(sp.get("source_start", 0.0))
-            s1 = float(sp.get("source_end", s0))
+            s1 = float(sp.get("source_end", s0 + c1 - c0))
             off = max(0.0, min(max(0.0, s1 - s0), cut_t - c0))
             return (str(sp.get("source_id") or "primary"), round(s0 + off, 3))
     return ("primary", round(cut_t, 3))
@@ -268,6 +268,7 @@ def extract_semantic_frame_observations(
     *,
     duration: float,
     source_map: Optional[Mapping[str, Any]] = None,
+    raw_sources: Optional[Mapping[str, str]] = None,
     words: Sequence[Mapping[str, Any]] = (),
     max_frames: int = 5,
     cache_dir: Optional[str | Path] = None,
@@ -288,12 +289,34 @@ def extract_semantic_frame_observations(
     )
     sample_times = _choose_sample_times(duration, source_map, max_frames=max_frames)
 
+    # The standalone input is a cut master. With raw uploads, resolve only
+    # trusted media IDs supplied by the router, never paths from the edit JSON.
+    samples = {}
+    for t_cut in sample_times:
+        sid, src_t = _map_cut_to_source(t_cut, source_map)
+        if raw_sources is None:
+            path, seek = vpath, t_cut
+        else:
+            if not raw_sources.get(sid):
+                return SemanticVisionSummary(
+                    available=False, status="unavailable", model=model_name,
+                    unavailable_reason="unresolved_source_id",
+                )
+            path, seek = Path(raw_sources[sid]).resolve(), src_t
+        samples[t_cut] = (path, seek, sid, src_t, _nearby_speech(words, t_cut))
+
     # Check disk cache FIRST (zero repeat VLM compute on revisions / re-runs!)
     cache_path: Optional[Path] = None
-    if cache_dir is not None and vpath.is_file():
+    if cache_dir is not None and all(sample[0].is_file() for sample in samples.values()):
         cdir = Path(cache_dir).resolve()
         cdir.mkdir(parents=True, exist_ok=True)
-        key_raw = f"{_video_fingerprint(vpath)}:{sample_times}:{model_name}:{SEMANTIC_VISION_VERSION}"
+        fingerprints = {path: _video_fingerprint(path) for path in {s[0] for s in samples.values()}}
+        # Re-uploads may have new media IDs. Key by what the model sees and
+        # rebind cached observations to this session's source IDs below.
+        key_raw = json.dumps([SEMANTIC_VISION_VERSION, model_name, [
+            (t, fingerprints[path], seek, hint)
+            for t, (path, seek, _, _, hint) in samples.items()
+        ]])
         cache_key = hashlib.sha256(key_raw.encode("utf-8")).hexdigest()[:20]
         cache_path = cdir / f"semantic_vlm_{cache_key}.json"
         if cache_path.is_file():
@@ -302,8 +325,8 @@ def extract_semantic_frame_observations(
                 obs = tuple(
                     SemanticFrameObservation(
                         t_cut=float(o["t_cut"]),
-                        source_id=str(o["source_id"]),
-                        source_t=float(o["source_t"]),
+                        source_id=samples[float(o["t_cut"])][2],
+                        source_t=samples[float(o["t_cut"])][3],
                         visible_product=o.get("visible_product"),
                         gestures=tuple(o.get("gestures") or ()),
                         expression=str(o.get("expression") or "neutral"),
@@ -353,17 +376,15 @@ def extract_semantic_frame_observations(
     failed_frames = 0
     consecutive_timeouts = 0
 
-    for t_cut in sample_times:
-        src_id, src_t = _map_cut_to_source(t_cut, source_map)
+    for t_cut, (path, seek, src_id, src_t, hint) in samples.items():
         try:
-            if vpath.is_file():
-                jpeg = _extract_jpeg_frame(vpath, t_cut)
+            if path.is_file():
+                jpeg = _extract_jpeg_frame(path, seek)
             elif vlm_fn is not None:
                 # Allow unit tests with synthetic/non-existent paths to pass injected vlm_fn cleanly
                 jpeg = b"\xff\xd8\xff\xd9"
             else:
-                raise FileNotFoundError(f"Video file missing: {vpath}")
-            hint = _nearby_speech(words, t_cut)
+                raise FileNotFoundError("Source media is missing")
             raw_obs = observer(jpeg, t_cut, hint)
             observations.append(_parse_observation(raw_obs, t_cut, src_id, src_t))
             consecutive_timeouts = 0

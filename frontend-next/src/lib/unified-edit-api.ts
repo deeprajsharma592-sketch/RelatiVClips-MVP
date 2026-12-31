@@ -73,6 +73,7 @@ export interface UnifiedCameraSegment {
 }
 
 export interface UnifiedArtDirection {
+  typography?: { caption_scale?: number; hero_scale?: number; display_font?: string };
   preset: string;
   palette: {
     primary: string;
@@ -563,6 +564,24 @@ export function unifiedMediaUrl(path: string | null | undefined): string | null 
 
 export function getCreatorMemory(): Promise<CreatorMemoryState> {
   return requestJson<CreatorMemoryState>("/api/v1/edit/unified/memory");
+}
+
+/** Keep typed preferences typed when entered through the text form. */
+export function parsePreferenceValue(key: string, raw: string): string | number | boolean {
+  const value = raw.trim();
+  if (["default_flip_x", "sfx_enabled", "audio_polish", "music_bed"].includes(key)) {
+    if (!/^(true|false)$/i.test(value)) throw new Error("Enter true or false.");
+    return value.toLowerCase() === "true";
+  }
+  if (key === "caption_y" || key === "caption_scale") {
+    const n = Number(value);
+    const [min, max] = key === "caption_y" ? [0.6, 0.8] : [0.85, 1.2];
+    if (!Number.isFinite(n) || n < min || n > max) {
+      throw new Error(`Enter a number from ${min} to ${max}.`);
+    }
+    return n;
+  }
+  return value;
 }
 
 export function updateCreatorMemory(payload: {

@@ -170,7 +170,11 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const ac = new AbortController();
   // Legacy social servers complete the upload before replying to Publish now.
   const publishing = req.method === "POST" && /^api\/v1\/socials\/schedule(?:\/[^/]+\/publish)?$/.test(pathStr);
-  const timeoutMs = publishing ? 120_000 : REQUEST_TIMEOUT_MS;
+  // The editor waits for transcription, visual analysis or rendering before
+  // responding. Keep short timeouts on reads and on other session mutations.
+  const editing = req.method === "POST" &&
+    /^api\/v1\/edit\/unified\/sessions(?:\/[^/]+\/(?:revise|export))?$/.test(pathStr);
+  const timeoutMs = editing ? 240_000 : publishing ? 120_000 : REQUEST_TIMEOUT_MS;
   const timeoutId = setTimeout(() => ac.abort(), timeoutMs);
   const startTime = Date.now();
 

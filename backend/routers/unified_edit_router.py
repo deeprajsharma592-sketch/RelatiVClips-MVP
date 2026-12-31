@@ -570,6 +570,7 @@ async def create_session(
                     lead_path,
                     duration=float(source_map.get("cut_duration") or 0.0),
                     source_map=source_map,
+                    raw_sources=raw_sources,
                     words=source_map.get("words") or [],
                     max_frames=int(os.getenv("SEMANTIC_VLM_MAX_FRAMES", "3")),
                     timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "12.0")),

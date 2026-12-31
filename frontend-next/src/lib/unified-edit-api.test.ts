@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createUnifiedSession,
+  parsePreferenceValue,
   exportUnifiedSession,
   getUnifiedEditStatus,
   redoUnifiedSession,
@@ -162,8 +163,8 @@ describe("unified-edit-api client (Phase 5 Milestone 1 + 2)", () => {
 
     await updateCreatorMemory({
       scope: "creator_defaults",
-      key: "caption_position",
-      value: "lower_third",
+      key: "caption_y",
+      value: parsePreferenceValue("caption_y", "0.76"),
     });
     await resetCreatorMemory({ scope: "all", clear_signals: true });
 
@@ -176,4 +177,12 @@ describe("unified-edit-api client (Phase 5 Milestone 1 + 2)", () => {
     );
     expect(fetchMock.mock.calls[1][1]?.method).toBe("POST");
   });
+});
+
+
+it("preserves false and numeric creator defaults and rejects invalid inputs", () => {
+  expect(parsePreferenceValue("default_flip_x", "false")).toBe(false);
+  expect(parsePreferenceValue("caption_y", "0.76")).toBe(0.76);
+  expect(() => parsePreferenceValue("caption_y", "lower_third")).toThrow();
+  expect(() => parsePreferenceValue("default_flip_x", "nope")).toThrow();
 });

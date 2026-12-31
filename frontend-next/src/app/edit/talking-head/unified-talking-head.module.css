@@ -485,6 +485,7 @@
 }
 
 .previewFrame {
+  container-type: inline-size;
   position: relative;
   width: min(336px, 100%);
   aspect-ratio: 9 / 16;
@@ -514,27 +515,30 @@
   color: #f4f1ea;
 }
 
-.previewVideo {
+.videoCrop {
   position: absolute;
-  inset: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: #090a0d;
+  overflow: hidden;
+  pointer-events: none;
   z-index: 1;
 }
 
-.previewVideoHiddenVisual {
-  opacity: 0;
-  pointer-events: none;
+.previewVideo {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
 }
 
-.previewVideoContain {
-  object-fit: contain;
-}
-
-.previewVideoFlipped {
-  transform: scaleX(-1);
+.previewBackdrop {
+  position: absolute;
+  inset: -5%;
+  width: 110%;
+  height: 110%;
+  max-width: none;
+  object-fit: cover;
+  filter: blur(2.6cqw) brightness(0.32);
 }
 
 .previewSpeakerScrim {
@@ -572,7 +576,7 @@
   text-align: center;
 }
 
-.previewCardHeroAnchored {
+.previewOverlayKinetic.previewCardHeroAnchored {
   position: absolute;
   top: 48%;
   left: 8%;
@@ -599,13 +603,22 @@
 
 .previewEditorialCaption {
   position: absolute;
-  left: 14px;
-  right: 14px;
+  left: 12%;
+  width: 72%;
+  height: 0;
   z-index: 5;
   transform: translateY(-50%);
   text-align: center;
   pointer-events: none;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.72);
+}
+
+.previewCaptionLead,
+.previewCaptionHero {
+  position: absolute;
+  width: 100%;
+  left: 0;
+  transform: translateY(-50%);
 }
 
 .previewCaptionLead {
@@ -737,20 +750,33 @@
   gap: 6px;
 }
 
+.lineBox {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.lineBox > span {
+  flex: none;
+  white-space: nowrap;
+}
+
 .diagramValue {
+  width: 100%;
   font-family: "RelatiVInterExtraBold", "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
   font-size: 62px;
   line-height: 1;
   font-weight: 800;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
 }
 
 .diagramCounterLabel {
   font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
   font-size: 14px;
   font-weight: 700;
-  margin-top: 8px;
+  position: absolute;
+  top: calc(50% + 15cqw);
+  transform: translateY(-50%);
 }
 
 .conceptHeaderKicker {
@@ -780,6 +806,12 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+.counterAnchor {
+  top: 50%;
+  left: 8%;
+  right: 8%;
 }
 
 .stepCardsList {

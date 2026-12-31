@@ -122,7 +122,9 @@ def _run_whisper_cpp(video_path: Path, binary: Path, model: Path) -> Dict[str, A
                 str(binary),
                 "-m", str(model),
                 "-f", str(wav),
-                "-ojf",
+                # Full JSON alone still groups many words into each segment.
+                # Request one word per offset pair before reading segment times.
+                "-ml", "1", "-sow", "-ojf",
                 "-of", str(out_prefix),
                 "-l", "auto",
             ],
@@ -135,6 +137,11 @@ def _run_whisper_cpp(video_path: Path, binary: Path, model: Path) -> Dict[str, A
         if not json_out.is_file():
             raise TranscriptionUnavailableError("whisper-cli produced no JSON output")
         raw = json.loads(json_out.read_text(encoding="utf-8"))
+        for entry in raw.get("transcription", []):
+            text = str(entry.get("text", "")).strip()
+            offsets = entry.get("offsets") or {}
+            if text and (len(text.split()) > 1 or not {"from", "to"} <= offsets.keys()):
+                raise TranscriptionUnavailableError("whisper-cli did not return timed words")
         words = load_whisper_words(raw, source_id=video_path.stem)
         dur = float(words[-1].end) if words else 0.0
         return {
@@ -161,6 +168,8 @@ def _run_local_faster_whisper(video_path: Path) -> Dict[str, Any]:
         wav = Path(td) / "audio.wav"
         _extract_wav_16k(video_path, wav)
         res = local_tx.transcribe_audio(str(wav), task_id=f"ue_{video_path.stem[:12]}")
+        if any(seg.get("text", "").strip() and not seg.get("words") for seg in res["segments"]):
+            raise TranscriptionUnavailableError("faster-whisper did not return timed words")
         words = load_whisper_words(res, source_id=video_path.stem)
         dur = float(res.get("duration") or (words[-1].end if words else 0.0))
         return {
@@ -190,7 +199,8 @@ def transcribe_media_cached(
     """Return cached or freshly extracted word-level transcript (zero paid fallbacks)."""
     vp = Path(video_path).resolve()
     digest = sha256 or _file_sha256(vp)
-    cache_file = _cache_dir() / f"{digest}.json"
+    # Legacy entries can contain evenly interpolated segment times.
+    cache_file = _cache_dir() / f"{digest}.words-v2.json"
 
     if cache_file.is_file():
         cached = json.loads(cache_file.read_text(encoding="utf-8"))

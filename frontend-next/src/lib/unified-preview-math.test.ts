@@ -10,6 +10,7 @@ import {
   extractTranscriptNumbers,
   resolveConceptHeader,
   resolveSurfaceColors,
+  speakerWindow,
 } from "./unified-preview-math";
 import type { UnifiedScene } from "./unified-edit-api";
 
@@ -191,5 +192,26 @@ describe("unified-preview-math compositor parity", () => {
       text: "#F4EFDF",
       accent: "#FFDA68",
     });
+  });
+});
+
+describe("speaker framing", () => {
+  it("anchors a 3:4 demo to the exported inset and preserves its entire width", () => {
+    const fit = { fit_mode: "fit_width", fit_y_norm: 0.05, crop_x: 0.348 };
+    expect(speakerWindow(3/4, 9/16, fit, 0)).toMatchObject({
+      top: 0.05, height: 0.75, x: 0, w: 1, h: 1,
+    });
+    expect(speakerWindow(3/4, 9/16, { ...fit, fit_y_norm: 0.8 }, 0).top).toBe(0.25);
+  });
+
+  it("centers cover crops on the subject and clamps motion at the edge", () => {
+    const params = { crop_x: 0.4, motion: "push_in", zoom_amount: 0.25, flip_x: true };
+    const start = speakerWindow(1.5, 9/16, params, 0);
+    expect(start.x + start.w / 2).toBeCloseTo(0.4);
+    expect(start.flip).toBe(true);
+    const end = speakerWindow(1.5, 9/16, { ...params, crop_x: 1 }, 1);
+    expect(end.x + end.w).toBeCloseTo(1);
+    expect(end.w).toBeCloseTo(start.w / 1.25);
+    expect(end.h).toBeCloseTo(0.8);
   });
 });

@@ -157,3 +157,37 @@ describe("/api/proxy Supabase auth error resilience", () => {
     expect(init.redirect).toBe("manual");
   });
 });
+
+describe("unified editing timeouts", () => {
+  it.each([
+    ["sessions", 240_000],
+    ["sessions/ue_test/export", 240_000],
+    ["sessions/ue_test/revise", 240_000],
+    ["sessions/ue_test/undo", 25_000],
+    ["sessions/ue_test/export/extra", 25_000],
+  ])("applies the expected deadline to POST %s", async (route, deadline) => {
+    vi.useFakeTimers();
+    try {
+      mockGetSession.mockResolvedValue({ data: { session: null } });
+      const path = "api/v1/edit/unified/" + route;
+      let signal: AbortSignal | undefined;
+      vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+        signal = init.signal!;
+        return new Promise<Response>((resolve) => {
+          signal!.addEventListener("abort", () => resolve(new Response(null, { status: 504 })));
+        });
+      });
+      const result = POST(new NextRequest("https://relativclips.com/api/proxy/" + path, {
+        method: "POST",
+      }), { params: Promise.resolve({ path: path.split("/") }) });
+      await vi.advanceTimersByTimeAsync(deadline - 1);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal?.aborted).toBe(true);
+      await result;
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+});
