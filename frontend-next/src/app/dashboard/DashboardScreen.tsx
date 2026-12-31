@@ -50,7 +50,6 @@ import { useAuth } from "@/lib/AuthContext";
 import { getPolarCheckoutUrl } from "@/lib/polar";
 import { authPageHref } from "@/lib/auth-destination";
 import { apiPath } from "@/lib/apiBase";
-import { HOME_DURATION, latestHomeBatch, restoreHomeBatch, type HomeBatch } from "@/lib/homeClips";
 import { parseClipRatio } from "@/lib/clipSize";
 import {
   cancelGenerationTask,
@@ -232,23 +231,9 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   const [currentStepName, setCurrentStepName] = useState<string>("Analyzing video stream...");
   const [elapsedSec, setElapsedSec] = useState(0);
   const owner = user?.id;
-  const homeKey = owner ? `relativ:home-batch:${owner}` : null;
   const activeJobKey = activeJobStorageKey(owner);
-  const [homeBatch, setHomeBatch] = useState<HomeBatch | null>(null);
+  const [completed, setCompleted] = useState<{ clips: Clip[]; message: string } | null>(null);
   const [showSamples, setShowSamples] = useState(false);
-  const clearHome = React.useCallback(() => {
-    setHomeBatch(null);
-    setShowSamples(false);
-    if (!homeKey) return;
-    try { localStorage.setItem(homeKey, "null"); } catch { /* Storage unavailable */ }
-  }, [homeKey]);
-
-  useEffect(() => {
-    if (!homeBatch) return;
-    const timer = window.setTimeout(() => setHomeBatch(null), Math.max(0, homeBatch.expiresAt - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [homeBatch]);
-
   const [jobNotice, setJobNotice] = useState<string | null>(null);
   const [isCancelling, setIsCancelling] = useState(false);
   // A task ID in the URL only claims a job until the API confirms it, so the
@@ -307,22 +292,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     const stored = getStoredProjects(owner);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the vault out of localStorage is an external-system sync
     setProjects(stored);
-    const restore = () => {
-      let raw = null;
-      if (homeKey) {
-        try { raw = localStorage.getItem(homeKey); } catch { /* Storage unavailable */ }
-      }
-      setHomeBatch(restoreHomeBatch(raw, stored, Date.now()));
-      setShowSamples(raw === null);
-    };
-    restore();
-    const onStorage = (event: StorageEvent) => {
-      if (homeKey && event.key === homeKey) {
-        setProjects(getStoredProjects(owner));
-        restore();
-      }
-    };
-    window.addEventListener("storage", onStorage);
+    setShowSamples(stored.length === 0);
     void syncVaultProjects(owner).then(async (synced) => {
       if (!active) return;
       setProjects(synced);
@@ -342,11 +312,11 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
     });
     return () => {
       active = false;
-      window.removeEventListener("storage", onStorage);
+
       // A response that lands after sign-out must not merge into any vault.
       setActiveVaultOwner(null);
     };
-  }, [owner, draftKey, returningFromConnect, homeKey]);
+  }, [owner, draftKey, returningFromConnect]);
 
   const refreshProjects = () => setProjects(getStoredProjects(owner));
 
@@ -393,8 +363,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
 
     const existing = getStoredProjects(owner).find((project) => restoredTaskId && project.taskId === restoredTaskId);
     if (existing && existing.status === "ready" && existing.clips.length > 0) {
-      // The job already finished, so the link has nothing left to restore: drop
-      // its saved intake and go home, where the vault rebuilds from storage.
+      // Reopen saved results without submitting or polling a finished task.
       try {
         if (activeJobKey && savedJob?.taskId === restoredTaskId) {
           window.localStorage.removeItem(activeJobKey);
@@ -402,11 +371,13 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       } catch {}
       // eslint-disable-next-line react-hooks/set-state-in-effect -- a finished job's URL is the source of truth, so restoring it is an external-system sync
       setIsGenerating(false);
-      router.replace("/dashboard");
+      setCompleted({ clips: existing.clips, message: "Your clips are ready" });
+      setGenerationError(null);
+      setJobNotice(null);
       return;
     }
 
-    clearHome();
+    setCompleted(null);
     setActiveTab("home");
     const initialYtId = extractYouTubeVideoId(urlParam) ??
       (savedFresh && restoredTaskId && savedJob?.taskId === restoredTaskId
@@ -602,14 +573,13 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
             trackedTaskIdsRef.current.delete(tid);
             setIsGenerating(false);
             setGenerationError(null);
-            setResultNotice(status.honest_message || `${(status.clips ?? []).length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`);
+            setJobNotice(null);
+            setCompleted({
+              clips: status.clips,
+              message: status.honest_message || `${status.clips.length} of ${status.clips_requested ?? requestedCountForEstimate} requested clips ready`,
+            });
             setGenerationProgress(100);
             updateProjectStatus(newProj.id, "ready", status.clips ?? [], 100, owner);
-            const batch = { taskId: tid, expiresAt: Date.now() + HOME_DURATION };
-            setHomeBatch(batch);
-            if (homeKey) {
-              try { localStorage.setItem(homeKey, JSON.stringify(batch)); } catch { /* In-memory selection still works. */ }
-            }
             setProjects(getStoredProjects(owner));
             if (activeJobKey) {
               try { window.localStorage.removeItem(activeJobKey); } catch {}
@@ -617,7 +587,6 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
             window.setTimeout(() => {
               void syncVaultProjects(owner).then((synced) => setProjects(synced));
             }, 3000);
-            router.replace("/dashboard");
           } else if (status.status === "cancelled") {
             stopPolling();
             trackedTaskIdsRef.current.delete(tid);
@@ -831,7 +800,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
       isMounted = false;
       stopActivePolling?.();
     };
-  }, [owner, homeKey, activeJobKey, clearHome, setResultNotice, router, refreshUser, searchParams, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
+  }, [owner, activeJobKey, setResultNotice, router, refreshUser, searchParams, tabParam, taskIdParam, urlParam, captionStyleParam, tailBufferParam, thumbnailOutroParam, clipCountParam, copyrightCheck, enableEditingParam, aspectRatio, folderTaskId, startParam, endParam, percent, selectionKey]);
 
   // Elapsed timer only — progress and the ETA come from the backend so the UI
   // never races ahead of the real pipeline. It runs only for a confirmed job,
@@ -850,10 +819,6 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
   const sourceLinks = React.useMemo(() => clipSourceLinks(projects), [projects]);
   const folders = React.useMemo(() => groupFolders(projects), [projects]);
   const vaultProject = folders.find((project) => project.id === vaultProjectId);
-
-  const homeProject = isGenerating
-    ? (activeProject?.clips.length ? activeProject : null)
-    : taskIdParam || urlParam ? null : latestHomeBatch(projects, homeBatch);
 
   // Real download handler
   const handleRequestDownload = (clip: Clip) => {
@@ -1087,6 +1052,18 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
 
   if (!mounted) return <DashboardLoading />;
 
+  const inspector = (
+    <ClipInspectorModal
+      clip={inspectedClip?.clip || null}
+      index={inspectedClip?.index || 0}
+      isOpen={!!inspectedClip}
+      onClose={() => setInspectedClip(null)}
+      onClaimSaved={() => { void syncVaultProjects(owner).then(setProjects); }}
+      onRequestDownload={handleRequestDownload}
+      onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
+    />
+  );
+
   if (workspace) {
     const processing = Boolean(taskIdParam || urlParam);
     return (
@@ -1094,7 +1071,28 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
         <>
           {generationError && <p role="alert" className="px-4 text-sm text-rose-300">{generationError}</p>}
           {jobNotice && <p role="status" className="px-4 text-sm">{jobNotice}</p>}
-          {isGenerating ? (
+          {completed ? (
+            <div className="my-auto w-full max-w-lg shrink-0 space-y-3 p-2">
+              <h2 role="status" className="text-lg font-semibold">{completed.message}</h2>
+              {completed.clips.map((clip, index) => (
+                <div key={clip.clip_id || index} className="flex items-center gap-2 rounded-xl bg-white/5 p-2">
+                  <button type="button" onClick={() => setInspectedClip({ clip, index })}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left hover:underline">
+                    <ClipThumbnail clip={clip} className="h-20 w-12 shrink-0 rounded-md object-cover" />
+                    <span className="line-clamp-2 text-sm">{cleanClipTitle(clip, index)}</span>
+                  </button>
+                  <button type="button" aria-label={`Download clip ${index + 1}`}
+                    className="rounded-lg p-3 hover:bg-white/10" onClick={() => handleRequestDownload(clip)}>
+                    <Download size={18} />
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="text-sm underline" onClick={() => router.push("/dashboard?tab=projects")}>
+                Open VOD Vault
+              </button>
+              {inspector}
+            </div>
+          ) : isGenerating ? (
             <VideoProcessingView
               key={resolvedActiveTaskId}
               fitStage
@@ -1181,7 +1179,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
                 onSourceSelected={() => {
                   setGenerationError(null);
                   setResultNotice(null);
-                  clearHome();
+                  setShowSamples(false);
                 }}
                 isGenerating={isGenerating}
                 canEditActiveJob={canEditActiveJob}
@@ -1222,10 +1220,8 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
                 </div>
               )}
 
-              {homeProject && renderProjectClips(homeProject, false, isGenerating && homeProject === activeProject ? generationTotal : null)}
-
               {/* ── Empty Vault ── */}
-              {showSamples && !isGenerating && !isCheckingJob(activeJobPhase) && !homeProject && (
+              {showSamples && !isGenerating && !isCheckingJob(activeJobPhase) && projects.length === 0 && (
                 <section className={`${styles.homeCard} flex flex-col items-center px-4 py-7 text-center sm:py-9`}>
                   <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-text-secondary">
                     <span>Try a sample:</span>
@@ -1384,16 +1380,7 @@ function DashboardContent({ workspace }: { workspace: boolean }) {
         clipTitle={pendingDownloadClip?.viral_title}
       />
 
-      {/* ── OpusClip Master Clip Inspector & YouTube Shorts Scheduler ── */}
-      <ClipInspectorModal
-        clip={inspectedClip?.clip || null}
-        index={inspectedClip?.index || 0}
-        isOpen={!!inspectedClip}
-        onClose={() => setInspectedClip(null)}
-        onClaimSaved={() => { void syncVaultProjects(owner).then(setProjects); }}
-        onRequestDownload={(c) => handleRequestDownload(c)}
-        onOpenEditor={(c) => router.push(`/editor/${encodeURIComponent(c.clip_id)}`)}
-      />
+      {inspector}
     </div>
   );
 }
