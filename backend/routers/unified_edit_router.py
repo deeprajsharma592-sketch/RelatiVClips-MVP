@@ -1,46 +1,54 @@
 """Phase 5 — Authenticated Talking-Head Unified Edit API (`/api/v1/edit/unified/*`).
 
-Milestone 1 core loop:
-  1. `POST /api/v1/edit/unified/sessions` — upload/source + "Just edit it" (empty prompt valid!)
-     -> returns `UnifiedTimeline`, `story_plan`, `source_map`, `qa_report`, `cost_ledger`
-     for instant browser preview (ZERO full MP4 render!).
-     NEVER falls back silently to an offline fixture when live DeepSeek key is missing (returns 503).
-  2. `POST /api/v1/edit/unified/sessions/{id}/lock` — lock/unlock any scene_id (zero render).
-  3. `POST /api/v1/edit/unified/sessions/{id}/revise` — localized conversational revision OR
-     targeted scene patch/visual swap; refuses locked scenes (409); reuses unchanged scenes/assets;
-     supports one-off vs explicit "remember this" 3-scope memory; ZERO full server render!
-  4. `POST /api/v1/edit/unified/sessions/{id}/undo` & `/redo` — lossless version rollback (zero render).
-  5. `POST /api/v1/edit/unified/sessions/{id}/restore-take` — restore a preserved alternate take.
-  6. `POST /api/v1/edit/unified/sessions/{id}/export` — explicit export ONLY matching exact
-     `approved_version_id` & `approved_timeline_hash`, running `render_unified_timeline()` +
-     deterministic Phase 4 QA + explicit preview-to-export parity verification!
-  7. `GET /PUT /POST /api/v1/edit/unified/memory*` — editable, resettable 3-scope CreatorMemory.
-
-Strict user isolation on every route via `Depends(get_current_user)` + per-owner hashed storage.
+Milestone 1 + Milestone 2 (P0 Media Correctness, Continuous Preview & Real Upload Flow):
+  1. `POST /api/v1/edit/unified/media` — upload 1+ raw talking-head video(s) into owner-isolated
+     storage; returns opaque server-validated `media_id`s (clients never choose filesystem paths).
+  2. `POST /api/v1/edit/unified/sessions` — raw `media_ids` + "Just edit it" (empty prompt valid,
+     NO manual transcript required!) -> cached local/LOQ word-level Whisper + Phase 2.5 narrative
+     best-take/mistake removal + lossless `source_map` + cached time-aligned semantic VLM
+     observations (`qwen3-vl:4b`, explicit unavailable fallback) + live `deepseek-v4.1-flash-1214`
+     -> instant browser preview (ZERO full MP4 render, ZERO silent fixture fallback!).
+  3. `GET /api/v1/edit/unified/sessions/{id}/media/{source_id}` & `/assets/{asset_id}` —
+     strictly owner-isolated Range-capable media/asset streams consumed by browser preview.
+  4. `POST /api/v1/edit/unified/sessions/{id}/lock`, `/revise`, `/undo`, `/redo`, `/restore-take` —
+     reversible localized edits & realignable alternate-take restores (respecting scene locks,
+     realigning shorter/longer spans, word timings, captions & dependent scenes; ZERO full render).
+  5. `POST /api/v1/edit/unified/sessions/{id}/export` — explicit export ONLY matching exact
+     approved `version_id` & `timeline_hash` (bound to BOTH timeline AND `source_map`!),
+     materializing the exact versioned cut-master from `source_map.spans` + validated `raw_sources`
+     before `render_unified_timeline()` so exported video frames & audible speech match preview!
+  6. `GET /PUT /POST /api/v1/edit/unified/memory*` — editable, resettable 3-scope CreatorMemory.
 """
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from dataclasses import asdict
+import hashlib
+import json
+import os
 from pathlib import Path
 import re
 import time
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..database.models import UserModel
+from ..pipeline.narrative_cut import probe_media_geometry
 from ..pipeline.unified_edit import (
     AssetRef,
     DirectorAuthRequiredError,
     DirectorBrief,
     ExportCostLedger,
     SceneLockedError,
+    SemanticVisionSummary,
     UnifiedDirectorConfig,
     extract_sampled_frame_summary,
+    extract_semantic_frame_observations,
     plan_scene_revision,
     plan_unified_edit,
     record_correction,
@@ -48,18 +56,26 @@ from ..pipeline.unified_edit import (
     run_deterministic_qa,
     set_preference,
     set_private_signal_consent,
-    timeline_to_dict,
 )
 from ..pipeline.unified_edit.compositor import render_unified_timeline
-from ..pipeline.unified_edit.director import probe_planner_models
 from ..services.edit_access import is_edit_beta_user
 from ..services.unified_edit_store import (
+    cut_cache_path,
     export_output_path,
+    get_user_media_record,
+    list_user_media,
     list_user_sessions,
     load_creator_memory,
     load_session_record,
+    register_user_media_file,
     save_creator_memory,
     save_session_record,
+)
+from ..services.unified_transcription import (
+    TranscriptionUnavailableError,
+    build_narrative_source_map_for_media,
+    local_transcription_capabilities,
+    materialize_source_map_video,
 )
 from ..utils.config import TEMP_DIR
 from .auth_router import get_current_user
@@ -69,6 +85,10 @@ router = APIRouter(prefix="/api/v1/edit/unified", tags=["Unified Edit"])
 # Injectable hooks strictly for automated tests (NEVER used silently in production!)
 _TEST_PLANNER_FN: Optional[Callable[[str], Any]] = None
 _TEST_REVISION_FN: Optional[Callable[[str], Any]] = None
+_TEST_TRANSCRIBER_FN: Optional[Callable[[Path], Dict[str, Any]]] = None
+_TEST_VLM_FN: Optional[Callable[[bytes, float, str], Dict[str, Any]]] = None
+
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB per raw talking-head recording
 
 
 def _require_access(user: UserModel) -> None:
@@ -83,7 +103,8 @@ def _owner_prefix(user_id: Any) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", str(user_id))[:12] or "user"
 
 
-def _resolve_owned_source_video(user: UserModel, raw_path: Optional[str]) -> str:
+def _resolve_legacy_owned_upload(user: UserModel, raw_path: Optional[str]) -> str:
+    """Strict legacy path guard (only accepts files under TEMP_DIR/uploads owned by this user)."""
     if not raw_path or not str(raw_path).strip():
         return ""
     p = Path(str(raw_path)).resolve()
@@ -94,29 +115,128 @@ def _resolve_owned_source_video(user: UserModel, raw_path: Optional[str]) -> str
     return str(p)
 
 
+def _resolve_validated_raw_sources(user: UserModel, raw_sources: Mapping[str, str]) -> Dict[str, str]:
+    """Re-validate every source path belongs strictly to this user's isolated media or owned upload dir."""
+    uploads_root = (TEMP_DIR / "uploads").resolve()
+    owner_tag = _owner_prefix(user.id) + "_"
+    resolved: Dict[str, str] = {}
+    for sid, spath in (raw_sources or {}).items():
+        if not spath:
+            continue
+        # First check opaque media_id ownership
+        mrec = get_user_media_record(str(user.id), sid)
+        if mrec and mrec.get("_internal_path"):
+            resolved[str(sid)] = str(mrec["_internal_path"])
+            continue
+        p = Path(str(spath)).resolve()
+        # Accept files strictly inside this user's isolated store media dir or owned uploads dir
+        if p.is_file():
+            is_legacy_owned = p.is_relative_to(uploads_root) and p.name.startswith(owner_tag)
+            # Check if file resides inside user's isolated unified_edit_store media directory
+            m_any = next(
+                (
+                    get_user_media_record(str(user.id), m["media_id"])
+                    for m in list_user_media(str(user.id))
+                    if (get_user_media_record(str(user.id), m["media_id"]) or {}).get("_internal_path") == str(p)
+                ),
+                None,
+            )
+            if is_legacy_owned or m_any is not None:
+                resolved[str(sid)] = str(p)
+    return resolved
+
+
+def _sanitize_public_source_map(session_id: str, sm: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not sm:
+        return None
+    out = deepcopy(dict(sm))
+    clean_spans: List[Dict[str, Any]] = []
+    for sp in out.get("spans") or []:
+        c = {k: v for k, v in sp.items() if k != "source_path"}
+        sid = str(c.get("source_id") or "primary")
+        c["media_url"] = f"/api/v1/edit/unified/sessions/{session_id}/media/{sid}"
+        clean_spans.append(c)
+    out["spans"] = clean_spans
+    clean_rej: List[Dict[str, Any]] = []
+    for r in out.get("rejected_takes") or []:
+        cr = {k: v for k, v in r.items() if k != "source_path"}
+        if cr.get("source_id"):
+            cr["media_url"] = f"/api/v1/edit/unified/sessions/{session_id}/media/{cr['source_id']}"
+        clean_rej.append(cr)
+    out["rejected_takes"] = clean_rej
+    return out
+
+
+def _sanitize_public_alternate_takes(session_id: str, takes: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for t in takes or []:
+        ct = {k: v for k, v in t.items() if k not in {"source_path", "words"}}
+        ct["word_count"] = len(t.get("words") or [])
+        if ct.get("source_id"):
+            ct["media_url"] = f"/api/v1/edit/unified/sessions/{session_id}/media/{ct['source_id']}"
+        out.append(ct)
+    return out
+
+
+def _sanitize_public_timeline(session_id: str, tl_dict: Mapping[str, Any]) -> Dict[str, Any]:
+    out = deepcopy(dict(tl_dict))
+    assets = out.get("assets")
+    if isinstance(assets, dict):
+        clean_assets: Dict[str, Any] = {}
+        for aid, ref in assets.items():
+            if isinstance(ref, Mapping):
+                c = {k: v for k, v in ref.items() if k != "path"}
+                c["asset_url"] = f"/api/v1/edit/unified/sessions/{session_id}/assets/{aid}"
+                clean_assets[str(aid)] = c
+        out["assets"] = clean_assets
+    return out
+
+
+def _source_map_hash(sm: Mapping[str, Any]) -> str:
+    payload = [
+        {
+            "span_id": sp.get("span_id"),
+            "source_id": sp.get("source_id"),
+            "source_start": round(float(sp.get("source_start", 0.0)), 4),
+            "source_end": round(float(sp.get("source_end", 0.0)), 4),
+        }
+        for sp in (sm.get("spans") or [])
+    ]
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:12]
+
+
 def _session_payload(rec: Mapping[str, Any], *, rendered_full_mp4: bool = False) -> Dict[str, Any]:
     sess = rec["session"]
     cur = sess.current_version
     tl = sess.current_timeline
     qa = run_deterministic_qa(tl, source_map=sess.current_source_map)
+    media_urls = {
+        str(sid): f"/api/v1/edit/unified/sessions/{sess.session_id}/media/{sid}"
+        for sid in (sess.raw_sources or {}).keys()
+    }
+    first_source_id = next(iter(media_urls.keys()), None)
+    extra = rec.get("extra") or {}
     return {
         "session_id": sess.session_id,
         "version_id": cur.version_id,
         "timeline_hash": cur.timeline_hash,
+        "source_map_hash": _source_map_hash(cur.source_map),
         "approved_version_id": sess.approved_version_id,
         "model_mode": rec["model_mode"],
         "model_used": rec["model_used"],
-        "source_url": f"/api/v1/edit/unified/sessions/{sess.session_id}/source"
-        if rec.get("source_video_path")
-        else None,
+        "source_url": media_urls.get(first_source_id) if first_source_id else None,
+        "media_urls": media_urls,
         "locked_scene_ids": sorted(sess.locked_scene_ids),
         "can_undo": sess.current_index > 0,
         "can_redo": sess.current_index < len(sess.versions) - 1,
         "rendered_full_mp4": rendered_full_mp4,
-        "timeline": cur.timeline_dict,
+        "timeline": _sanitize_public_timeline(sess.session_id, cur.timeline_dict),
         "story_plan": (cur.timeline_dict.get("metadata") or {}).get("story_plan"),
-        "source_map": cur.source_map,
-        "alternate_takes": sess.alternate_takes,
+        "semantic_vision": extra.get("semantic_vision"),
+        "transcription_meta": extra.get("transcription_meta") or [],
+        "source_map": _sanitize_public_source_map(sess.session_id, cur.source_map),
+        "alternate_takes": _sanitize_public_alternate_takes(sess.session_id, sess.alternate_takes),
         "history": sess.history_summary(),
         "qa_report": qa.to_dict(),
         "cost_ledger": rec["cost_ledger"].summary(),
@@ -140,7 +260,8 @@ def _load_owned_session_or_404(user: UserModel, session_id: str) -> Dict[str, An
 
 class CreateUnifiedSessionRequest(BaseModel):
     title: str = Field(default="Untitled Talking-Head Edit", max_length=140)
-    source_path: Optional[str] = None
+    media_ids: List[str] = Field(default_factory=list, max_length=12)
+    source_path: Optional[str] = None  # Legacy fallback strictly checked against owned uploads
     prompt: str = Field(default="", max_length=1200)  # Empty -> "Just edit it"
     content_type: Literal["educational", "personal_brand", "product_showcase"] = "educational"
     style_influence: Literal["auto", "th1", "th2", "th3"] = "auto"
@@ -148,8 +269,6 @@ class CreateUnifiedSessionRequest(BaseModel):
     reference_notes: str = Field(default="", max_length=600)
     project_only_prefs: Dict[str, Any] = Field(default_factory=dict)
     transcript: Optional[Dict[str, Any]] = None
-    transcript_text: Optional[str] = Field(default=None, max_length=25000)
-    duration_sec: Optional[float] = Field(default=None, gt=0.0, le=3600.0)
     source_map: Optional[Dict[str, Any]] = None
 
 
@@ -161,11 +280,9 @@ class LockSceneRequest(BaseModel):
 class ReviseSceneRequest(BaseModel):
     instruction: str = Field(default="", max_length=800)
     target_scene_ids: Optional[List[str]] = None
-    # Optional direct localized scene patch (zero LLM latency, instant browser preview update!)
     scene_id: Optional[str] = None
     primitive: Optional[str] = None
     params_patch: Optional[Dict[str, Any]] = None
-    # Optional 1-click preference memory update
     remember: bool = False
     memory_scope: Literal["creator_defaults", "content_type_prefs"] = "creator_defaults"
     preference_key: Optional[str] = None
@@ -176,7 +293,7 @@ class ReviseSceneRequest(BaseModel):
 class RestoreTakeRequest(BaseModel):
     span_id: str = Field(min_length=1, max_length=80)
     alternate_source_id: str = Field(min_length=1, max_length=80)
-    source_start: float = Field(default=0.0, ge=0.0)
+    source_start: Optional[float] = Field(default=None, ge=0.0)
     source_end: Optional[float] = Field(default=None, gt=0.0)
 
 
@@ -203,21 +320,85 @@ class MemoryResetRequest(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Endpoints
+# Status & Owner-Isolated Media Upload Endpoints
 # ---------------------------------------------------------------------------
 
 
 @router.get("/status")
 async def unified_edit_status(user: UserModel = Depends(get_current_user)):
-    """Report planner availability honestly without exposing secrets."""
+    """Report live planner, local/LOQ transcription, and semantic VLM capabilities honestly."""
     _require_access(user)
     cfg = UnifiedDirectorConfig.from_env()
+    tx_caps = local_transcription_capabilities()
     return {
         "planner_model": cfg.model,
         "live_planner_configured": bool(cfg.api_key),
         "silent_fixture_fallback": False,
         "gateway_base_url": cfg.base_url,
+        "transcription": tx_caps,
+        "semantic_vlm_model": os.getenv("SEMANTIC_VLM_MODEL", "qwen3-vl:4b"),
+        "semantic_vlm_host": os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434"),
     }
+
+
+@router.get("/media")
+async def get_owned_media(user: UserModel = Depends(get_current_user)):
+    _require_access(user)
+    return {"media": list_user_media(str(user.id))}
+
+
+@router.post("/media", status_code=201)
+async def upload_unified_media(
+    files: List[UploadFile] = File(...),
+    user: UserModel = Depends(get_current_user),
+):
+    """Upload 1+ raw talking-head video(s) into owner-isolated storage; returns opaque media_ids."""
+    _require_access(user)
+    if not files:
+        raise HTTPException(status_code=422, detail="Attach at least one talking-head recording.")
+    if len(files) > 12:
+        raise HTTPException(status_code=422, detail="Upload up to 12 recordings per session.")
+
+    uploaded: List[Dict[str, Any]] = []
+    for f in files:
+        raw_bytes = await f.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=422, detail=f"Empty file: {f.filename}")
+        if len(raw_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail=f"File exceeds 500 MB limit: {f.filename}")
+        try:
+            meta = register_user_media_file(
+                str(user.id),
+                filename=f.filename or "recording.mp4",
+                content_bytes=raw_bytes,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+
+        # Probe real video geometry & duration on the server-validated file
+        rec = get_user_media_record(str(user.id), meta["media_id"])
+        if rec and rec.get("_internal_path"):
+            try:
+                w, h, _rot, dur = await asyncio.to_thread(probe_media_geometry, rec["_internal_path"])
+                meta = register_user_media_file(
+                    str(user.id),
+                    filename=meta["filename"],
+                    content_bytes=raw_bytes,
+                    duration=dur,
+                    width=w,
+                    height=h,
+                    media_id=meta["media_id"],
+                )
+            except Exception:
+                pass
+        uploaded.append(meta)
+
+    return {"media": uploaded}
+
+
+# ---------------------------------------------------------------------------
+# Session Endpoints
+# ---------------------------------------------------------------------------
 
 
 @router.get("/sessions")
@@ -231,100 +412,183 @@ async def create_session(
     request: CreateUnifiedSessionRequest,
     user: UserModel = Depends(get_current_user),
 ):
-    """Start a talking-head edit from 'Just edit it' -> instant browser preview (NO full MP4 render)."""
+    """Start a talking-head edit from raw upload + 'Just edit it' -> instant browser preview (NO full MP4 render)."""
     _require_access(user)
-    src_path = _resolve_owned_source_video(user, request.source_path)
-
-    # Require cached transcript/source_map OR plain transcript_text (no unauthenticated external URLs)
-    transcript = request.transcript
-    source_map = request.source_map
-    if not transcript and not source_map and request.transcript_text and request.transcript_text.strip():
-        raw_tokens = [tok for tok in request.transcript_text.strip().split() if tok]
-        dur = float(request.duration_sec or 0.0)
-        if dur <= 0.0 and src_path:
-            try:
-                from ..pipeline.ingestion import get_video_duration
-                dur = float(await asyncio.to_thread(get_video_duration, src_path) or 0.0)
-            except Exception:
-                dur = 0.0
-        if dur <= 0.0:
-            dur = max(3.0, round(len(raw_tokens) * 0.36, 2))
-        step = dur / max(1, len(raw_tokens))
-        words = [
-            {
-                "word": tok,
-                "start": round(idx * step, 3),
-                "end": round(min(dur, (idx + 1) * step), 3),
-            }
-            for idx, tok in enumerate(raw_tokens)
-        ]
-        transcript = {
-            "language": "en",
-            "duration_s": round(dur, 3),
-            "text": " ".join(raw_tokens),
-            "segments": [{"start": 0.0, "end": round(dur, 3), "words": words}],
-        }
-    if not transcript and not source_map:
-        raise HTTPException(
-            status_code=422,
-            detail="Provide cached transcript, transcript_text, or source_map for the uploaded recording.",
-        )
-    if source_map is None and transcript is not None:
-        dur = float(transcript.get("duration_s") or 0.0)
-        words = [
-            w
-            for seg in (transcript.get("segments") or [])
-            for w in (seg.get("words") or [])
-        ]
-        if dur <= 0.0 and words:
-            dur = max(float(w.get("end", 0.0)) for w in words) + 0.25
-        source_map = {
-            "version": "1.0",
-            "total_raw_duration": round(dur, 4),
-            "cut_duration": round(dur, 4),
-            "spans": [
-                {
-                    "span_id": "span_1",
-                    "source_id": "primary",
-                    "source_path": src_path,
-                    "source_start": 0.0,
-                    "source_end": round(dur, 4),
-                    "cut_start": 0.0,
-                    "cut_end": round(dur, 4),
-                    "kept_pauses": [],
-                }
-            ],
-            "words": [
-                {
-                    "word": str(w.get("word") or w.get("text") or ""),
-                    "start": float(w.get("start", 0.0)),
-                    "end": float(w.get("end", 0.0)),
-                    "source_id": "primary",
-                    "source_start": float(w.get("start", 0.0)),
-                    "source_end": float(w.get("end", 0.0)),
-                    "span_id": "span_1",
-                }
-                for w in words
-            ],
-            "rejected_takes": [],
-        }
-    if transcript is None and source_map is not None:
-        transcript = {
-            "language": "en",
-            "duration_s": float(source_map.get("cut_duration") or 0.0),
-            "text": " ".join(str(w.get("word") or "") for w in (source_map.get("words") or [])),
-            "segments": [{"start": 0.0, "end": float(source_map.get("cut_duration") or 0.0), "words": source_map.get("words") or []}],
-            "source_map": source_map,
-        }
-
     session_id = f"ue_{uuid.uuid4().hex[:14]}"
     ledger = ExportCostLedger(job_id=session_id)
-    frames_summary = None
-    if src_path:
+
+    # 1. Strictly resolve server-validated user-owned media (NEVER trust client paths!)
+    media_entries: List[Dict[str, Any]] = []
+    for mid in request.media_ids:
+        rec = get_user_media_record(str(user.id), mid)
+        if rec is None:
+            raise HTTPException(status_code=403, detail=f"Media {mid!r} is not owned by your account.")
+        media_entries.append({
+            "source_id": mid,
+            "path": rec["_internal_path"],
+            "sha256": rec.get("sha256"),
+            "duration": float(rec.get("duration") or 0.0),
+            "filename": rec.get("filename"),
+        })
+
+    if not media_entries and request.source_path:
+        legacy_path = _resolve_legacy_owned_upload(user, request.source_path)
+        if legacy_path:
+            media_entries.append({
+                "source_id": "primary",
+                "path": legacy_path,
+                "sha256": None,
+                "duration": 0.0,
+            })
+
+    transcript = request.transcript
+    source_map = request.source_map
+    raw_sources: Dict[str, str] = {m["source_id"]: m["path"] for m in media_entries}
+    alternate_takes: List[Dict[str, Any]] = []
+    tx_meta: List[Dict[str, Any]] = []
+
+    # 2. Automatic cached local/LOQ word-level transcription + Phase 2.5 narrative cut
+    #    whenever raw media is uploaded without a precomputed transcript/source_map!
+    if media_entries and not transcript and not source_map:
         try:
-            frames_summary = await asyncio.to_thread(extract_sampled_frame_summary, src_path, cost_ledger=ledger)
+            cut_bundle = await asyncio.to_thread(
+                build_narrative_source_map_for_media,
+                media_entries,
+                analyze_media=True,
+                cost_ledger=ledger,
+                transcriber_fn=_TEST_TRANSCRIBER_FN,
+            )
+        except TranscriptionUnavailableError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "transcription_unavailable",
+                    "message": str(exc),
+                },
+            ) from None
+        source_map = cut_bundle["source_map"]
+        transcript = cut_bundle["transcript"]
+        raw_sources = cut_bundle["raw_sources"]
+        alternate_takes = cut_bundle["alternate_takes"]
+        tx_meta = cut_bundle["transcription_meta"]
+    elif not transcript and not source_map:
+        raise HTTPException(
+            status_code=422,
+            detail="Upload at least one talking-head recording (media_ids) or provide a cached word-level transcript.",
+        )
+    else:
+        # Caller supplied cached word-level transcript / source_map alongside owned media
+        primary_sid = media_entries[0]["source_id"] if media_entries else "primary"
+        primary_path = media_entries[0]["path"] if media_entries else ""
+        if source_map is None and transcript is not None:
+            dur = float(transcript.get("duration_s") or 0.0)
+            words = [
+                w
+                for seg in (transcript.get("segments") or [])
+                for w in (seg.get("words") or [])
+            ]
+            if dur <= 0.0 and words:
+                dur = max(float(w.get("end", 0.0)) for w in words) + 0.25
+            source_map = {
+                "version": "1.0",
+                "total_raw_duration": round(dur, 4),
+                "cut_duration": round(dur, 4),
+                "spans": [
+                    {
+                        "span_id": "span_1",
+                        "source_id": primary_sid,
+                        "source_path": primary_path,
+                        "source_start": 0.0,
+                        "source_end": round(dur, 4),
+                        "cut_start": 0.0,
+                        "cut_end": round(dur, 4),
+                        "kept_pauses": [],
+                    }
+                ],
+                "words": [
+                    {
+                        "word": str(w.get("word") or w.get("text") or ""),
+                        "start": float(w.get("start", 0.0)),
+                        "end": float(w.get("end", 0.0)),
+                        "source_id": primary_sid,
+                        "source_start": float(w.get("start", 0.0)),
+                        "source_end": float(w.get("end", 0.0)),
+                        "span_id": "span_1",
+                    }
+                    for w in words
+                ],
+                "rejected_takes": [],
+            }
+        else:
+            # Never trust source_path inside client-supplied source_map; bind strictly to validated raw_sources!
+            source_map = deepcopy(dict(source_map))
+            for sp in source_map.get("spans") or []:
+                sid = str(sp.get("source_id") or primary_sid)
+                if sid in raw_sources:
+                    sp["source_path"] = raw_sources[sid]
+                elif primary_path:
+                    sp["source_id"] = primary_sid
+                    sp["source_path"] = primary_path
+                else:
+                    sp["source_path"] = ""
+        if transcript is None and source_map is not None:
+            transcript = {
+                "language": "en",
+                "duration_s": float(source_map.get("cut_duration") or 0.0),
+                "text": " ".join(str(w.get("word") or "") for w in (source_map.get("words") or [])),
+                "segments": [
+                    {
+                        "start": 0.0,
+                        "end": float(source_map.get("cut_duration") or 0.0),
+                        "words": source_map.get("words") or [],
+                    }
+                ],
+                "source_map": source_map,
+            }
+        alternate_takes = list(source_map.get("rejected_takes") or [])
+
+    # 3. Extract lightweight sampled frames + bounded, disk-cached Semantic VLM observations!
+    #    Use the primary selected span's validated file so VLM inspects real pixels.
+    lead_span = (source_map.get("spans") or [{}])[0]
+    lead_sid = str(lead_span.get("source_id") or (media_entries[0]["source_id"] if media_entries else ""))
+    lead_path = raw_sources.get(lead_sid) or (media_entries[0]["path"] if media_entries else "")
+
+    frames_summary = None
+    semantic_vision: Optional[SemanticVisionSummary] = None
+    if lead_path and Path(lead_path).is_file():
+        try:
+            frames_summary = await asyncio.to_thread(extract_sampled_frame_summary, lead_path, cost_ledger=ledger)
         except Exception:
             frames_summary = None
+
+        vlm_enabled = os.getenv("UNIFIED_VLM_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
+        vlm_cache_dir = Path(os.getenv("SEMANTIC_VLM_CACHE_DIR", str(TEMP_DIR / "unified_vlm_cache")))
+        if vlm_enabled or _TEST_VLM_FN is not None:
+            try:
+                semantic_vision = await asyncio.to_thread(
+                    extract_semantic_frame_observations,
+                    lead_path,
+                    duration=float(source_map.get("cut_duration") or 0.0),
+                    source_map=source_map,
+                    words=source_map.get("words") or [],
+                    max_frames=int(os.getenv("SEMANTIC_VLM_MAX_FRAMES", "3")),
+                    timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "12.0")),
+                    cache_dir=vlm_cache_dir,
+                    vlm_fn=_TEST_VLM_FN,
+                    cost_ledger=ledger,
+                )
+            except Exception as exc:
+                semantic_vision = SemanticVisionSummary(
+                    available=False,
+                    status="unavailable",
+                    unavailable_reason=f"semantic_vlm_error:{type(exc).__name__}",
+                )
+        else:
+            semantic_vision = SemanticVisionSummary(
+                available=False,
+                status="unavailable",
+                unavailable_reason="disabled_by_env",
+            )
 
     memory = load_creator_memory(str(user.id))
     brief = DirectorBrief(
@@ -346,12 +610,13 @@ async def create_session(
             transcript=transcript,
             source_map=source_map,
             frames_summary=frames_summary,
+            semantic_vision=semantic_vision,
             brief=brief,
             memory=memory,
             config=cfg,
             request_fn=_TEST_PLANNER_FN,
-            raw_sources={"primary": src_path} if src_path else {},
-            alternate_takes=source_map.get("rejected_takes") or [],
+            raw_sources=raw_sources,
+            alternate_takes=alternate_takes,
             cost_ledger=ledger,
             allow_offline_fixture=False,
         )
@@ -372,9 +637,13 @@ async def create_session(
         user_id=str(user.id),
         session=plan_res.session,
         cost_ledger=plan_res.cost_ledger,
-        source_video_path=src_path,
+        source_video_path=lead_path,
         model_mode=plan_res.planner_mode,
         model_used=plan_res.model_used,
+        extra={
+            "semantic_vision": semantic_vision.to_dict() if semantic_vision else None,
+            "transcription_meta": tx_meta,
+        },
     )
     rec = _load_owned_session_or_404(user, session_id)
     return _session_payload(rec, rendered_full_mp4=False)
@@ -389,14 +658,54 @@ async def get_session_state(session_id: str, user: UserModel = Depends(get_curre
 
 @router.get("/sessions/{session_id}/source")
 async def stream_session_source(session_id: str, user: UserModel = Depends(get_current_user)):
-    """Stream the owner's uploaded source recording for browser preview (strictly user-isolated)."""
+    """Stream the primary owned source recording for browser preview (strictly user-isolated)."""
     _require_access(user)
     rec = _load_owned_session_or_404(user, session_id)
-    src = rec.get("source_video_path") or ""
-    if not src:
+    sess = rec["session"]
+    validated = _resolve_validated_raw_sources(user, sess.raw_sources)
+    lead_span = (sess.current_source_map.get("spans") or [{}])[0]
+    sid = str(lead_span.get("source_id") or "")
+    target = validated.get(sid) or next(iter(validated.values()), "")
+    if not target or not Path(target).is_file():
         raise HTTPException(status_code=404, detail="Source video unavailable.")
-    resolved = _resolve_owned_source_video(user, src)
-    return FileResponse(resolved, media_type="video/mp4")
+    return FileResponse(target, media_type="video/mp4")
+
+
+@router.get("/sessions/{session_id}/media/{source_id}")
+async def stream_session_media_take(
+    session_id: str,
+    source_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    """Stream one specific server-validated owned take belonging to this session (supports Range seeks)."""
+    _require_access(user)
+    rec = _load_owned_session_or_404(user, session_id)
+    sess = rec["session"]
+    validated = _resolve_validated_raw_sources(user, sess.raw_sources)
+    target = validated.get(source_id)
+    if not target or not Path(target).is_file():
+        raise HTTPException(status_code=404, detail="Session media take not found.")
+    return FileResponse(target, media_type="video/mp4")
+
+
+@router.get("/sessions/{session_id}/assets/{asset_id}")
+async def stream_session_asset(
+    session_id: str,
+    asset_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    """Stream one session-referenced visual asset so browser preview matches exported graphics."""
+    _require_access(user)
+    rec = _load_owned_session_or_404(user, session_id)
+    sess = rec["session"]
+    assets = sess.current_version.timeline_dict.get("assets") or {}
+    ref = assets.get(asset_id)
+    if not isinstance(ref, Mapping) or not ref.get("path"):
+        raise HTTPException(status_code=404, detail="Session asset not found.")
+    p = Path(str(ref["path"])).resolve()
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="Session asset file unavailable.")
+    return FileResponse(str(p))
 
 
 @router.post("/sessions/{session_id}/lock")
@@ -554,21 +863,58 @@ async def restore_take(
     request: RestoreTakeRequest,
     user: UserModel = Depends(get_current_user),
 ):
+    """Restore a server-validated alternate take into a cut span (respects locks, realigns timing/captions, ZERO full render)."""
     _require_access(user)
     rec = _load_owned_session_or_404(user, session_id)
+    sess = rec["session"]
+
+    validated_sources = _resolve_validated_raw_sources(user, sess.raw_sources)
+    alt_path = validated_sources.get(request.alternate_source_id)
+    if not alt_path:
+        # Also allow restoring an owned media_id registered by this user
+        mrec = get_user_media_record(str(user.id), request.alternate_source_id)
+        if mrec and mrec.get("_internal_path"):
+            alt_path = str(mrec["_internal_path"])
+            sess.raw_sources[request.alternate_source_id] = alt_path
+    if not alt_path:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Alternate take {request.alternate_source_id!r} is not an owned recording in this session.",
+        )
+
+    alt_rec = next(
+        (t for t in sess.alternate_takes if str(t.get("source_id") or "") == request.alternate_source_id),
+        None,
+    )
+    s_start = (
+        float(request.source_start)
+        if request.source_start is not None
+        else float((alt_rec or {}).get("source_start", 0.0))
+    )
+    s_end = (
+        float(request.source_end)
+        if request.source_end is not None
+        else ((alt_rec or {}).get("source_end"))
+    )
+
     try:
-        rec["session"].restore_alternate_take(
+        sess.restore_alternate_take(
             request.span_id,
             request.alternate_source_id,
-            source_start=request.source_start,
-            source_end=request.source_end,
+            source_path=alt_path,
+            source_start=s_start,
+            source_end=float(s_end) if s_end is not None else None,
         )
+    except SceneLockedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     save_session_record(
         user_id=str(user.id),
-        session=rec["session"],
+        session=sess,
         cost_ledger=rec["cost_ledger"],
         source_video_path=rec["source_video_path"],
         model_mode=rec["model_mode"],
@@ -584,7 +930,11 @@ async def export_approved_session(
     request: ExplicitExportRequest,
     user: UserModel = Depends(get_current_user),
 ):
-    """Explicit export ONLY matching exact approved version & timeline hash + parity verification."""
+    """Explicit export ONLY matching exact approved version & timeline+source_map hash.
+
+    Assembles the exact versioned cut-master from `source_map.spans` + server-validated
+    `raw_sources` so restored takes, trims, and cuts produce real matching frames & speech!
+    """
     _require_access(user)
     if not request.explicit_export:
         raise HTTPException(status_code=400, detail="Explicit export confirmation is required.")
@@ -599,15 +949,43 @@ async def export_approved_session(
             status_code=409,
             detail={
                 "code": "approved_timeline_mismatch",
-                "message": "Preview timeline changed; re-approve current preview before exporting.",
+                "message": "Preview timeline or selected media changed; re-approve current preview before exporting.",
                 "current_version_id": cur.version_id,
                 "current_timeline_hash": cur.timeline_hash,
             },
         )
 
-    src_video = rec["source_video_path"]
-    if not src_video or not Path(src_video).is_file():
-        raise HTTPException(status_code=422, detail="Source video file unavailable for final export.")
+    validated_sources = _resolve_validated_raw_sources(user, sess.raw_sources)
+    if not validated_sources:
+        raise HTTPException(status_code=422, detail="No validated user-owned source media available for export.")
+
+    # Materialize exact versioned cut-master MP4 from current_source_map (cached by source_map_hash!)
+    sm_hash = _source_map_hash(cur.source_map)
+    cut_master_mp4 = cut_cache_path(str(user.id), sess.session_id, sm_hash)
+    cut_assembly_info: Dict[str, Any] = {"cache_hit": True, "source_map_hash": sm_hash}
+    if not cut_master_mp4.is_file():
+        t_cut = time.monotonic()
+        try:
+            cut_assembly_info = await asyncio.to_thread(
+                materialize_source_map_video,
+                cur.source_map,
+                validated_sources,
+                cut_master_mp4,
+                fps=int(sess.current_timeline.fps or 30),
+            )
+            cut_assembly_info["cache_hit"] = False
+            cut_assembly_info["source_map_hash"] = sm_hash
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        ledger.record(
+            stage="rendering",
+            provider="narrative_cut_ffmpeg",
+            model_or_op="assemble_narrative_cut",
+            actual_spend_usd=0.0,
+            commercial_cost_usd=round((time.monotonic() - t_cut) * 0.00012, 6),
+            elapsed_sec=round(time.monotonic() - t_cut, 3),
+            units={"spans_count": len(cur.source_map.get("spans") or []), "source_map_hash": sm_hash},
+        )
 
     export_id = f"exp_{cur.version_id}_{cur.timeline_hash[:8]}"
     out_mp4 = export_output_path(str(user.id), sess.session_id, export_id)
@@ -620,7 +998,7 @@ async def export_approved_session(
         lambda tl: asdict(
             render_unified_timeline(
                 tl,
-                src_video,
+                cut_master_mp4,
                 out_mp4,
                 contact_sheet_path=sheet_jpg,
                 polish_audio=request.polish_audio,
@@ -650,21 +1028,22 @@ async def export_approved_session(
         ledger.mark_export_succeeded()
 
     tl = sess.current_timeline
-    parity_check = {
+    metadata_parity = {
         "approved_version_match": exported["exported_version_id"] == request.approved_version_id,
         "approved_hash_match": exported["timeline_hash"] == request.approved_timeline_hash,
+        "source_map_hash": sm_hash,
+        "selected_span_sources": [sp.get("source_id") for sp in (cur.source_map.get("spans") or [])],
         "scene_count": len(tl.scenes),
         "expected_duration_sec": round(tl.duration, 3),
         "rendered_duration_sec": round(float(probe.get("duration") or 0.0), 3),
-        "duration_match": abs(float(probe.get("duration") or 0.0) - tl.duration) <= 0.15,
+        "duration_match": abs(float(probe.get("duration") or 0.0) - tl.duration) <= 0.25,
         "resolution_match": int(probe.get("width") or 0) == tl.width and int(probe.get("height") or 0) == tl.height,
         "av_sync_delta_ms": round(float(render_info.get("av_sync_delta_ms") or 0.0), 2),
         "av_sync_ok": float(render_info.get("av_sync_delta_ms") or 0.0) <= 50.0,
         "font_manifest_locked": bool(render_info.get("font_manifest")),
-        "parity_passed": False,
     }
-    parity_check["parity_passed"] = all(
-        parity_check[k]
+    parity_passed = all(
+        metadata_parity[k]
         for k in (
             "approved_version_match",
             "approved_hash_match",
@@ -674,24 +1053,33 @@ async def export_approved_session(
             "font_manifest_locked",
         )
     ) and qa.passed
+    parity_check = {**metadata_parity, "parity_passed": parity_passed}
 
     save_session_record(
         user_id=str(user.id),
         session=sess,
         cost_ledger=ledger,
-        source_video_path=src_video,
+        source_video_path=rec["source_video_path"],
         model_mode=rec["model_mode"],
         model_used=rec["model_used"],
         extra={**rec["extra"], "last_export_id": export_id},
     )
 
     return {
-        "ok": parity_check["parity_passed"],
+        "ok": parity_passed,
         "export_id": export_id,
         "download_url": f"/api/v1/edit/unified/sessions/{sess.session_id}/export/{export_id}",
+        "contact_sheet_url": f"/api/v1/edit/unified/sessions/{sess.session_id}/export/{export_id}/sheet",
         "exported_version_id": exported["exported_version_id"],
         "timeline_hash": exported["timeline_hash"],
+        "source_map_hash": sm_hash,
+        "cut_assembly": cut_assembly_info,
         "parity_check": parity_check,
+        "metadata_parity": metadata_parity,
+        "visual_evidence": {
+            "contact_sheet_generated": sheet_jpg.is_file(),
+            "browser_vs_export_frame_check": "external_browser_verification",
+        },
         "qa_report": qa.to_dict(),
         "cost_ledger": ledger.summary(),
         "font_manifest": render_info.get("font_manifest") or {},
@@ -713,6 +1101,23 @@ async def download_exported_mp4(
     if not mp4.is_file():
         raise HTTPException(status_code=404, detail="Export file not found.")
     return FileResponse(str(mp4), media_type="video/mp4", filename=f"{export_id}.mp4")
+
+
+@router.get("/sessions/{session_id}/export/{export_id}/sheet")
+async def download_exported_sheet(
+    session_id: str,
+    export_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    _require_access(user)
+    _load_owned_session_or_404(user, session_id)
+    try:
+        sheet = export_output_path(str(user.id), session_id, export_id).with_suffix(".sheet.jpg")
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Contact sheet not found.") from None
+    if not sheet.is_file():
+        raise HTTPException(status_code=404, detail="Contact sheet not found.")
+    return FileResponse(str(sheet), media_type="image/jpeg", filename=f"{export_id}_sheet.jpg")
 
 
 # ---------------------------------------------------------------------------

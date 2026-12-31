@@ -1,3 +1,19 @@
+@font-face {
+  font-family: "RelatiVPlayfairItalic";
+  src: url("/fonts/unified/PlayfairDisplay-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "RelatiVInterBold";
+  src: url("/fonts/unified/Inter-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 .shell {
   --bay-bg: #0e0f12;
   --bay-panel: #15171c;
@@ -489,6 +505,12 @@
   height: 100%;
   object-fit: cover;
   background: #090a0d;
+  z-index: 1;
+}
+
+.previewVideoHiddenVisual {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .previewVideoContain {
@@ -497,6 +519,150 @@
 
 .previewVideoFlipped {
   transform: scaleX(-1);
+}
+
+.previewSpeakerScrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(12, 13, 18, 0) 48%,
+    rgba(12, 13, 18, 0.34) 70%,
+    rgba(12, 13, 18, 0.64) 100%
+  );
+}
+
+.previewCardSurface {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px;
+  text-align: center;
+  gap: 10px;
+}
+
+.previewCardKickerAnchored {
+  position: absolute;
+  top: 32.5%;
+  left: 10%;
+  right: 10%;
+  transform: translateY(-50%);
+  text-align: center;
+}
+
+.previewCardHeroAnchored {
+  position: absolute;
+  top: 48%;
+  left: 8%;
+  right: 8%;
+  transform: translateY(-50%);
+  text-align: center;
+}
+
+.previewKicker {
+  font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.previewHeroSerif {
+  font-family: "RelatiVPlayfairItalic", Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 32px;
+  line-height: 1.12;
+  font-weight: 400;
+}
+
+.previewEditorialCaption {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  z-index: 5;
+  transform: translateY(-50%);
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.72);
+}
+
+.previewCaptionLead {
+  display: block;
+  font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f4f1ea;
+  line-height: 1.24;
+  margin-bottom: 2px;
+}
+
+.previewCaptionHero {
+  display: block;
+  font-family: "RelatiVPlayfairItalic", Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 27px;
+  font-weight: 400;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.previewTransitionWash {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.previewAssetImg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 2;
+}
+
+.previewCutoutImg {
+  max-width: 72%;
+  max-height: 42%;
+  object-fit: contain;
+}
+
+.scrubRange {
+  width: 100%;
+  accent-color: var(--bay-accent);
+  cursor: pointer;
+}
+
+.mediaChipList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mediaChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--bay-bg);
+  border: var(--bay-edge);
+  font-size: 12px;
+}
+
+.sheetPreview {
+  width: 100%;
+  border-radius: 6px;
+  border: var(--bay-edge);
+  display: block;
 }
 
 .previewFallbackStage {

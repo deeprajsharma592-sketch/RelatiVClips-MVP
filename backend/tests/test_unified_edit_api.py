@@ -246,9 +246,10 @@ def test_authenticated_just_edit_it_to_lock_revise_undo_explicit_export_and_user
     assert exp["cost_ledger"]["successful_exports"] == 1
 
     # Owner streams source recording for browser preview; User B gets 404!
-    assert s1["source_url"] == f"/api/v1/edit/unified/sessions/{sid}/source"
+    assert s1["source_url"] == f"/api/v1/edit/unified/sessions/{sid}/media/primary"
     src_ok = client.get(s1["source_url"])
     assert src_ok.status_code == 200 and len(src_ok.content) > 1000
+    assert client.get(f"/api/v1/edit/unified/sessions/{sid}/source").status_code == 200
     box["user"] = user_b
     assert client.get(s1["source_url"]).status_code == 404
     box["user"] = user_a
@@ -270,3 +271,246 @@ def test_authenticated_just_edit_it_to_lock_revise_undo_explicit_export_and_user
     assert client.get("/api/v1/edit/unified/memory").json()["creator_defaults"] == {}
     box["user"] = user_a
     assert client.post("/api/v1/edit/unified/memory/reset", json={"scope": "all", "clear_signals": True}).json()["creator_defaults"] == {}
+
+
+def _make_colored_tone_mp4(path: Path, *, color: str, freq_hz: int, duration: float) -> Path:
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error", "-y",
+            "-f", "lavfi", "-i", f"color=c={color}:s=360x640:r=30:d={duration}",
+            "-f", "lavfi", "-i", f"sine=frequency={freq_hz}:sample_rate=48000:duration={duration}",
+            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", str(path),
+        ],
+        check=True,
+        timeout=30,
+    )
+    return path
+
+
+def _probe_mid_rgb_and_dominant_hz(mp4_path: Path, *, at_sec: float = 0.7) -> tuple[tuple[float, float, float], float]:
+    """Decode one actual RGB frame and one 1.0s mono PCM window from exported MP4 to prove real pixel+audio change."""
+    import numpy as np
+
+    # Decode 1 frame as raw RGB24 at 32x32
+    rgb_raw = subprocess.check_output(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-ss", f"{at_sec:.2f}", "-i", str(mp4_path),
+            "-frames:v", "1", "-vf", "scale=32:32", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ],
+        timeout=20,
+    )
+    arr = np.frombuffer(rgb_raw, dtype=np.uint8).reshape((-1, 3))
+    mean_rgb = (float(arr[:, 0].mean()), float(arr[:, 1].mean()), float(arr[:, 2].mean()))
+
+    # Decode 1.0s PCM s16le mono @ 16000 Hz and find dominant frequency via FFT
+    pcm_raw = subprocess.check_output(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-ss", f"{at_sec:.2f}", "-t", "1.0", "-i", str(mp4_path),
+            "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1",
+        ],
+        timeout=20,
+    )
+    samples = np.frombuffer(pcm_raw, dtype=np.int16).astype(np.float32)
+    spec = np.abs(np.fft.rfft(samples))
+    freqs = np.fft.rfftfreq(len(samples), d=1.0 / 16000.0)
+    # Ignore DC bin
+    spec[0] = 0.0
+    dom_hz = float(freqs[int(np.argmax(spec))])
+    return mean_rgb, dom_hz
+
+
+def test_p0_raw_upload_take_restore_real_pixels_audio_and_realign(tmp_path: Path, monkeypatch):
+    """P0 Proof: raw multi-take upload -> no manual transcript -> VLM fed into planner ->
+    restore longer alternate take -> real exported pixels & audio Hz change -> undo reverts pixels & audio Hz!"""
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg unavailable")
+
+    import re
+    from backend.main import app
+    from backend.routers import auth_router
+
+    monkeypatch.setenv("UNIFIED_EDIT_STORE_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("UNIFIED_TRANSCRIPT_CACHE_DIR", str(tmp_path / "tx_cache"))
+    monkeypatch.setenv("SEMANTIC_VLM_CACHE_DIR", str(tmp_path / "vlm_cache"))
+
+    user_a = SimpleNamespace(id="user_p0_a_111111", email="siddharthc050505@gmail.com", is_admin=True)
+    user_b = SimpleNamespace(id="user_p0_b_222222", email="deeprajsharma592@gmail.com", is_admin=False)
+    box = {"user": user_a}
+
+    # Create two visually & audibly distinct raw recordings (blue 440Hz 3.0s vs red 880Hz 5.0s!)
+    blue_mp4 = _make_colored_tone_mp4(tmp_path / "take_blue.mp4", color="blue", freq_hz=440, duration=3.0)
+    red_mp4 = _make_colored_tone_mp4(tmp_path / "take_red.mp4", color="red", freq_hz=880, duration=5.0)
+
+    def fake_transcriber(vpath: Path) -> dict:
+        if "blue" in vpath.name or vpath.stat().st_size == blue_mp4.stat().st_size:
+            words = [
+                {"word": "Distribution", "start": 0.2, "end": 0.7},
+                {"word": "builds", "start": 0.8, "end": 1.2},
+                {"word": "real", "start": 1.3, "end": 1.7},
+                {"word": "scale.", "start": 1.8, "end": 2.3},
+            ]
+            return {"provider": "test_local_whisper", "model": "test", "language": "en", "duration_s": 3.0, "text": "Distribution builds real scale.", "segments": [{"start": 0.0, "end": 3.0, "words": words}]}
+        words = [
+            {"word": "Distribution", "start": 0.2, "end": 0.9},
+            {"word": "builds", "start": 1.0, "end": 1.6},
+            {"word": "real", "start": 1.7, "end": 2.3},
+            {"word": "lasting", "start": 2.4, "end": 3.1},
+            {"word": "scale", "start": 3.2, "end": 3.9},
+            {"word": "today.", "start": 4.0, "end": 4.6},
+        ]
+        return {"provider": "test_local_whisper", "model": "test", "language": "en", "duration_s": 5.0, "text": "Distribution builds real lasting scale today.", "segments": [{"start": 0.0, "end": 5.0, "words": words}]}
+
+    vlm_seen_prompts: list[str] = []
+
+    def fake_vlm(_img: bytes, t_cut: float, _hint: str) -> dict:
+        return {
+            "visible_product": "cobalt bottle",
+            "gestures": ["holding"],
+            "expression": "smiling",
+            "demonstration_active": True,
+            "protected_moment_candidate": True,
+            "confidence": 0.92,
+        }
+
+    def fake_planner(prompt: str) -> str:
+        vlm_seen_prompts.append(prompt)
+        # Extract duration from prompt JSON packet
+        m = re.search(r'"duration_sec":([0-9.]+)', prompt) or re.search(r'"cut_duration":([0-9.]+)', prompt)
+        dur = float(m.group(1)) if m else 3.0
+        half = round(dur * 0.65, 2)
+        return json.dumps({
+            "title": "Multi-Take Media Proof",
+            "duration": dur,
+            "art_direction": {"preset": "minimal_editorial"},
+            "camera_tracks": [{"start": 0.0, "end": dur, "caption_y": 0.70, "motion": "none"}],
+            "captions": [{"start": 0.0, "end": dur, "lead": "Blue take", "hero": "is clean."}],
+            "scenes": [
+                {"id": "scene_1", "primitive": "speaker_camera", "start": 0.0, "end": half, "params": {"motion": "none"}},
+                {"id": "scene_2", "primitive": "kinetic_typo", "start": half, "end": dur, "params": {"surface": "paper", "kicker": "END", "hero": "Clean Cut", "hero_size": 120}},
+            ],
+        })
+
+    monkeypatch.setattr(unified_edit_router, "_TEST_TRANSCRIBER_FN", fake_transcriber)
+    monkeypatch.setattr(unified_edit_router, "_TEST_VLM_FN", fake_vlm)
+    monkeypatch.setattr(unified_edit_router, "_TEST_PLANNER_FN", fake_planner)
+    app.dependency_overrides[auth_router.get_current_user] = lambda: box["user"]
+
+    try:
+        client = TestClient(app)
+
+        # 1. Upload BOTH raw recordings via /media -> opaque media_ids only (NO filesystem paths leaked!)
+        up = client.post(
+            "/api/v1/edit/unified/media",
+            files=[
+                ("files", ("take_blue.mp4", blue_mp4.read_bytes(), "video/mp4")),
+                ("files", ("take_red.mp4", red_mp4.read_bytes(), "video/mp4")),
+            ],
+        )
+        assert up.status_code == 201, up.text
+        media_items = up.json()["media"]
+        assert len(media_items) == 2
+        blue_id = next(m["media_id"] for m in media_items if m["filename"] == "take_blue.mp4")
+        red_id = next(m["media_id"] for m in media_items if m["filename"] == "take_red.mp4")
+        assert "_internal_path" not in media_items[0]
+
+        # 2. User B cannot use User A's media_id (403)
+        box["user"] = user_b
+        assert client.post("/api/v1/edit/unified/sessions", json={"media_ids": [blue_id], "prompt": ""}).status_code == 403
+        box["user"] = user_a
+
+        # 3. Raw upload + "Just edit it" (ZERO manual transcript!) -> cached Whisper + narrative cut + VLM!
+        c = client.post(
+            "/api/v1/edit/unified/sessions",
+            json={"title": "Raw Multi-Take", "media_ids": [blue_id, red_id], "prompt": "", "content_type": "product_showcase"},
+        )
+        assert c.status_code == 201, c.text
+        s1 = c.json()
+        sid = s1["session_id"]
+        assert s1["rendered_full_mp4"] is False
+        # Confirm VLM observations actually reached the planner!
+        assert vlm_seen_prompts and "cobalt bottle" in vlm_seen_prompts[0]
+        assert s1["semantic_vision"]["available"] is True
+        # Confirm no raw server paths leaked in source_map
+        assert all("source_path" not in sp for sp in s1["source_map"]["spans"])
+        # Confirm both takes are streamable by User A, blocked for User B
+        assert client.get(f"/api/v1/edit/unified/sessions/{sid}/media/{blue_id}").status_code == 200
+        assert client.get(f"/api/v1/edit/unified/sessions/{sid}/media/{red_id}").status_code == 200
+        box["user"] = user_b
+        assert client.get(f"/api/v1/edit/unified/sessions/{sid}/media/{blue_id}").status_code == 404
+        box["user"] = user_a
+
+        # Identify which take is currently active in span_1 vs which one is the alternate take
+        active_sid_v1 = s1["source_map"]["spans"][0]["source_id"]
+        alt_sid = red_id if active_sid_v1 == blue_id else blue_id
+        span_id = s1["source_map"]["spans"][0]["span_id"]
+        v1_hash = s1["timeline_hash"]
+        v1_dur = s1["timeline"]["duration"]
+
+        # 4. Lock scene_1 -> restoring take over locked scene_1 MUST return 409!
+        assert client.post(f"/api/v1/edit/unified/sessions/{sid}/lock", json={"scene_id": "scene_1", "locked": True}).status_code == 200
+        assert client.post(
+            f"/api/v1/edit/unified/sessions/{sid}/restore-take",
+            json={"span_id": span_id, "alternate_source_id": alt_sid},
+        ).status_code == 409
+        assert client.post(f"/api/v1/edit/unified/sessions/{sid}/lock", json={"scene_id": "scene_1", "locked": False}).status_code == 200
+
+        # 5. Restore the noticeably different alternate take (different color, different audio Hz, different duration!)
+        rest = client.post(
+            f"/api/v1/edit/unified/sessions/{sid}/restore-take",
+            json={"span_id": span_id, "alternate_source_id": alt_sid, "source_start": 0.0, "source_end": 4.5 if alt_sid == red_id else 2.5},
+        )
+        assert rest.status_code == 200, rest.text
+        s2 = rest.json()
+        assert s2["version_id"] == "v2"
+        assert s2["timeline_hash"] != v1_hash
+        assert s2["source_map"]["spans"][0]["source_id"] == alt_sid
+        assert abs(s2["timeline"]["duration"] - v1_dur) > 0.5  # duration cleanly realigned!
+        # Stale v1 approval MUST be rejected with 409 after take change!
+        assert client.post(
+            f"/api/v1/edit/unified/sessions/{sid}/export",
+            json={"explicit_export": True, "approved_version_id": "v1", "approved_timeline_hash": v1_hash},
+        ).status_code == 409
+
+        # 6. Export v2 (restored take) -> decode ACTUAL RGB pixels & audio Hz from exported MP4!
+        exp2 = client.post(
+            f"/api/v1/edit/unified/sessions/{sid}/export",
+            json={"explicit_export": True, "approved_version_id": "v2", "approved_timeline_hash": s2["timeline_hash"], "polish_audio": False},
+        )
+        assert exp2.status_code == 200, exp2.text
+        e2 = exp2.json()
+        assert e2["ok"] is True and e2["parity_check"]["parity_passed"] is True
+        mp4_v2 = tmp_path / "exported_v2.mp4"
+        mp4_v2.write_bytes(client.get(e2["download_url"]).content)
+        rgb_v2, hz_v2 = _probe_mid_rgb_and_dominant_hz(mp4_v2, at_sec=0.5)
+
+        # 7. Undo back to v1 -> export v1 -> decode ACTUAL RGB pixels & audio Hz -> PROVE real revert!
+        u = client.post(f"/api/v1/edit/unified/sessions/{sid}/undo")
+        assert u.status_code == 200 and u.json()["version_id"] == "v1"
+        exp1 = client.post(
+            f"/api/v1/edit/unified/sessions/{sid}/export",
+            json={"explicit_export": True, "approved_version_id": "v1", "approved_timeline_hash": v1_hash, "polish_audio": False},
+        )
+        assert exp1.status_code == 200, exp1.text
+        e1 = exp1.json()
+        assert e1["ok"] is True
+        mp4_v1 = tmp_path / "exported_v1.mp4"
+        mp4_v1.write_bytes(client.get(e1["download_url"]).content)
+        rgb_v1, hz_v1 = _probe_mid_rgb_and_dominant_hz(mp4_v1, at_sec=0.5)
+
+        # Assert REAL frame color & audible pitch genuinely flipped between v2 (alt take) and v1 (original take)!
+        if alt_sid == red_id:
+            assert rgb_v2[0] > 160 and rgb_v2[2] < 80, f"Expected RED on restored take, got RGB={rgb_v2}"
+            assert abs(hz_v2 - 880.0) < 30.0, f"Expected ~880Hz on restored take, got {hz_v2}Hz"
+            assert rgb_v1[2] > 160 and rgb_v1[0] < 80, f"Expected BLUE after undo, got RGB={rgb_v1}"
+            assert abs(hz_v1 - 440.0) < 30.0, f"Expected ~440Hz after undo, got {hz_v1}Hz"
+        else:
+            assert rgb_v2[2] > 160 and rgb_v2[0] < 80, f"Expected BLUE on restored take, got RGB={rgb_v2}"
+            assert abs(hz_v2 - 440.0) < 30.0, f"Expected ~440Hz on restored take, got {hz_v2}Hz"
+            assert rgb_v1[0] > 160 and rgb_v1[2] < 80, f"Expected RED after undo, got RGB={rgb_v1}"
+            assert abs(hz_v1 - 880.0) < 30.0, f"Expected ~880Hz after undo, got {hz_v1}Hz"
+    finally:
+        app.dependency_overrides.clear()
+

@@ -259,12 +259,111 @@ def export_output_path(user_id: str, session_id: str, export_id: str) -> Path:
     return target
 
 
+def cut_cache_path(user_id: str, session_id: str, cut_hash: str) -> Path:
+    """Owner-isolated assembled cut-master cache keyed by versioned source_map hash."""
+    if not _SAFE_ID_RE.fullmatch(str(session_id or "")) or not _SAFE_ID_RE.fullmatch(str(cut_hash or "")):
+        raise ValueError("Invalid cut cache identifier")
+    base = (_owner_dir(user_id) / "cuts" / session_id).resolve()
+    base.mkdir(parents=True, exist_ok=True)
+    target = (base / f"cut_{cut_hash}.mp4").resolve()
+    if not target.is_relative_to(base):
+        raise ValueError("Invalid cut cache path")
+    return target
+
+
+# ---------------------------------------------------------------------------
+# Owner-Isolated Media Registry (Opaque Server-Validated media_id)
+# ---------------------------------------------------------------------------
+
+_ALLOWED_MEDIA_EXTS = frozenset({".mp4", ".mov", ".m4v", ".webm", ".mkv"})
+
+
+def _media_dir(user_id: str) -> Path:
+    d = (_owner_dir(user_id) / "media").resolve()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def register_user_media_file(
+    user_id: str,
+    *,
+    filename: str,
+    content_bytes: bytes,
+    duration: float = 0.0,
+    width: int = 0,
+    height: int = 0,
+    fps: float = 30.0,
+    media_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Store raw uploaded media inside owner-isolated storage and return opaque metadata (no fs path)."""
+    ext = Path(filename or "recording.mp4").suffix.lower()
+    if ext not in _ALLOWED_MEDIA_EXTS:
+        raise ValueError(f"Unsupported video format: {ext!r}")
+    sha256 = hashlib.sha256(content_bytes).hexdigest()
+    mid = media_id or f"med_{sha256[:12]}_{os.urandom(3).hex()}"
+    if not _SAFE_ID_RE.fullmatch(mid):
+        raise ValueError(f"Invalid media_id: {mid!r}")
+    mdir = _media_dir(user_id)
+    bin_path = (mdir / f"{mid}{ext}").resolve()
+    if not bin_path.is_relative_to(mdir):
+        raise ValueError("Invalid media path")
+    bin_path.write_bytes(content_bytes)
+    meta = {
+        "media_id": mid,
+        "owner_id": str(user_id),
+        "filename": Path(filename or f"{mid}{ext}").name,
+        "ext": ext,
+        "sha256": sha256,
+        "size_bytes": len(content_bytes),
+        "duration": round(float(duration), 3),
+        "width": int(width),
+        "height": int(height),
+        "fps": round(float(fps), 3),
+    }
+    _atomic_write_json(mdir / f"{mid}.json", meta)
+    return {k: v for k, v in meta.items() if k != "owner_id"}
+
+
+def get_user_media_record(user_id: str, media_id: str) -> Optional[Dict[str, Any]]:
+    if not _SAFE_ID_RE.fullmatch(str(media_id or "")):
+        return None
+    mdir = _media_dir(user_id)
+    meta_path = (mdir / f"{media_id}.json").resolve()
+    if not meta_path.is_relative_to(mdir) or not meta_path.is_file():
+        return None
+    data = json.loads(meta_path.read_text(encoding="utf-8"))
+    if str(data.get("owner_id") or "") != str(user_id):
+        return None
+    bin_path = (mdir / f"{media_id}{data.get('ext', '.mp4')}").resolve()
+    if not bin_path.is_relative_to(mdir) or not bin_path.is_file():
+        return None
+    return {**data, "_internal_path": str(bin_path)}
+
+
+def list_user_media(user_id: str) -> List[Dict[str, Any]]:
+    mdir = _media_dir(user_id)
+    out: List[Dict[str, Any]] = []
+    for mp in sorted(mdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(mp.read_text(encoding="utf-8"))
+            if str(data.get("owner_id") or "") != str(user_id):
+                continue
+            out.append({k: v for k, v in data.items() if k != "owner_id"})
+        except Exception:
+            continue
+    return out
+
+
 __all__ = [
+    "cut_cache_path",
     "deserialize_session_record",
     "export_output_path",
+    "get_user_media_record",
+    "list_user_media",
     "list_user_sessions",
     "load_creator_memory",
     "load_session_record",
+    "register_user_media_file",
     "save_creator_memory",
     "save_session_record",
     "serialize_session_record",

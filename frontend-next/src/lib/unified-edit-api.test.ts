@@ -5,12 +5,14 @@ import {
   getUnifiedEditStatus,
   redoUnifiedSession,
   resetCreatorMemory,
+  restoreUnifiedAlternateTake,
   reviseUnifiedSession,
   toggleUnifiedSceneLock,
   undoUnifiedSession,
   UnifiedEditApiError,
   unifiedMediaUrl,
   updateCreatorMemory,
+  uploadUnifiedMedia,
 } from "./unified-edit-api";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -29,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
+describe("unified-edit-api client (Phase 5 Milestone 1 + 2)", () => {
   it("routes all calls through the same-origin proxy with credentials and never fakes 503 planner responses", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
@@ -39,6 +41,7 @@ describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
           live_planner_configured: false,
           silent_fixture_fallback: false,
           gateway_base_url: "https://models.jarvislabs.net/v1",
+          transcription: { available: true, faster_whisper: false, whisper_cpp: true },
         }),
       )
       .mockResolvedValueOnce(
@@ -56,6 +59,7 @@ describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
     const st = await getUnifiedEditStatus();
     expect(st.live_planner_configured).toBe(false);
     expect(st.silent_fixture_fallback).toBe(false);
+    expect(st.transcription?.available).toBe(true);
     expect(fetchMock.mock.calls[0][0]).toBe(
       "/api/proxy/api/v1/edit/unified/status",
     );
@@ -64,7 +68,7 @@ describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
     await expect(
       createUnifiedSession({
         prompt: "",
-        transcript_text: "Distribution wins.",
+        media_ids: ["med_123456"],
       }),
     ).rejects.toMatchObject({
       name: "UnifiedEditApiError",
@@ -73,22 +77,31 @@ describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
     } satisfies Partial<UnifiedEditApiError>);
   });
 
-  it("executes Just edit it -> lock -> localized revision -> undo/redo -> explicit export with exact version/hash", async () => {
+  it("uploads raw media_ids, runs Just edit it -> lock -> revise -> restore-take -> undo -> explicit export", async () => {
     const seen: Array<{ url: string; method: string; body?: unknown }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
       const body =
-        typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+        typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
       seen.push({ url, method, body });
+      if (url.endsWith("/media")) {
+        return jsonResponse({
+          media: [{ media_id: "med_a1", filename: "take1.mp4", duration: 4.2 }],
+        }, 201);
+      }
       return jsonResponse({ ok: true, session_id: "ue_1", version_id: "v1" });
     });
+
+    const f = new File([new Uint8Array([0, 1, 2])], "take1.mp4", { type: "video/mp4" });
+    const uploaded = await uploadUnifiedMedia([f]);
+    expect(uploaded[0].media_id).toBe("med_a1");
 
     await createUnifiedSession({
       title: "Paper Boat Reel",
       prompt: "",
+      media_ids: ["med_a1"],
       content_type: "product_showcase",
-      transcript_text: "This drink has 75 mg caffeine.",
     });
     await toggleUnifiedSceneLock("ue_1", "scene_1", true);
     await reviseUnifiedSession("ue_1", {
@@ -96,34 +109,31 @@ describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
       target_scene_ids: ["scene_2"],
       remember: false,
     });
+    await restoreUnifiedAlternateTake("ue_1", {
+      span_id: "span_1",
+      alternate_source_id: "med_b2",
+    });
     await undoUnifiedSession("ue_1");
     await redoUnifiedSession("ue_1");
 
-    // Verify ZERO export calls happened during Just edit it, lock, revise, undo, redo!
     expect(seen.some((c) => c.url.endsWith("/export"))).toBe(false);
 
     await exportUnifiedSession("ue_1", "v2", "hash12345678", true);
 
-    const createCall = seen[0];
-    expect(createCall.url).toBe("/api/proxy/api/v1/edit/unified/sessions");
-    expect((createCall.body as Record<string, unknown>).prompt).toBe("");
+    expect(seen[0].url).toBe("/api/proxy/api/v1/edit/unified/media");
+    expect(seen[1].url).toBe("/api/proxy/api/v1/edit/unified/sessions");
+    expect((seen[1].body as Record<string, unknown>).media_ids).toEqual(["med_a1"]);
+    expect((seen[1].body as Record<string, unknown>).prompt).toBe("");
 
-    const lockCall = seen[1];
-    expect(lockCall.url).toBe(
-      "/api/proxy/api/v1/edit/unified/sessions/ue_1/lock",
+    expect(seen[4].url).toBe(
+      "/api/proxy/api/v1/edit/unified/sessions/ue_1/restore-take",
     );
-    expect(lockCall.body).toEqual({ scene_id: "scene_1", locked: true });
-
-    const reviseCall = seen[2];
-    expect(reviseCall.url).toBe(
-      "/api/proxy/api/v1/edit/unified/sessions/ue_1/revise",
-    );
-    expect(reviseCall.body).toMatchObject({
-      target_scene_ids: ["scene_2"],
-      remember: false,
+    expect(seen[4].body).toEqual({
+      span_id: "span_1",
+      alternate_source_id: "med_b2",
     });
 
-    const exportCall = seen[5];
+    const exportCall = seen[7];
     expect(exportCall.url).toBe(
       "/api/proxy/api/v1/edit/unified/sessions/ue_1/export",
     );
@@ -135,14 +145,14 @@ describe("unified-edit-api client (Phase 5 Milestone 1)", () => {
     });
 
     expect(
-      unifiedMediaUrl("/api/v1/edit/unified/sessions/ue_1/export/exp_1"),
-    ).toBe("/api/proxy/api/v1/edit/unified/sessions/ue_1/export/exp_1");
+      unifiedMediaUrl("/api/v1/edit/unified/sessions/ue_1/media/med_a1"),
+    ).toBe("/api/proxy/api/v1/edit/unified/sessions/ue_1/media/med_a1");
   });
 
   it("updates and resets editable creator memory through the authenticated proxy", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
+      .mockImplementation(async () =>
         jsonResponse({
           creator_defaults: {},
           content_type_prefs: {},

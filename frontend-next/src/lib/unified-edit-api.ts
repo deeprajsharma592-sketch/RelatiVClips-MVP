@@ -2,12 +2,14 @@
  * Typed browser client for the authenticated Unified Talking-Head Edit API
  * (`/api/v1/edit/unified/*`).
  *
- * Every request goes through the same-origin Next proxy (`apiPath`) with
- * `credentials: "include"`, preserving Supabase session isolation. Revisions,
- * locks, undo/redo and take restores update only the timeline state for instant
- * browser preview (zero full server render). Final MP4 export runs ONLY via an
- * explicit `exportUnifiedSession` call carrying the exact approved version ID
- * and timeline hash.
+ * Security & Media Ownership:
+ *   - Uploads raw video files via `POST /api/v1/edit/unified/media` and receives
+ *     opaque server-validated `media_id`s (clients never send raw server paths).
+ *   - Streams per-take video & visual assets strictly from owner-isolated session URLs.
+ *   - Revisions, locks, undo/redo, and alternate-take restores update versioned
+ *     timeline + source_map state immediately in browser preview (zero full render).
+ *   - Final export runs ONLY via explicit `exportUnifiedSession` bound to exact
+ *     `approved_version_id` and `approved_timeline_hash` (hashing BOTH timeline & source_map).
  */
 
 import { apiPath } from "./apiBase";
@@ -24,12 +26,66 @@ export interface UnifiedEditStatus {
   live_planner_configured: boolean;
   silent_fixture_fallback: boolean;
   gateway_base_url: string;
+  transcription?: {
+    available: boolean;
+    faster_whisper: boolean;
+    whisper_cpp: boolean;
+    whisper_cpp_model?: string | null;
+  };
+  semantic_vlm_model?: string;
+  semantic_vlm_host?: string;
 }
 
-export interface UnifiedCaptionWord {
-  word: string;
+export interface UploadedMediaItem {
+  media_id: string;
+  filename: string;
+  ext: string;
+  sha256: string;
+  size_bytes: number;
+  duration: number;
+  width: number;
+  height: number;
+  fps?: number;
+}
+
+export interface UnifiedCaptionBeat {
   start: number;
   end: number;
+  lead: string;
+  hero: string;
+  hero_size?: number | null;
+  underline_start?: number | null;
+  underline_end?: number | null;
+  underline_color?: string;
+}
+
+export interface UnifiedCameraSegment {
+  start: number;
+  end: number;
+  crop_x: number;
+  crop_y: number;
+  flip_x: boolean;
+  motion: string;
+  zoom_amount: number;
+  fit_mode: "cover" | "fit_width" | string;
+  fit_y_norm?: number;
+  caption_y: number;
+}
+
+export interface UnifiedArtDirection {
+  preset: string;
+  palette: {
+    primary: string;
+    paper: string;
+    ink: string;
+    accent: string;
+    dark: string;
+    light_text: string;
+    muted_text: string;
+  };
+  pacing?: {
+    transition_sec?: number;
+  };
 }
 
 export interface UnifiedScene {
@@ -37,6 +93,7 @@ export interface UnifiedScene {
   primitive:
     | "speaker_camera"
     | "kinetic_typo"
+    | "editorial_cutout"
     | "cutout_hero"
     | "concept_diagram"
     | "split_overlay"
@@ -46,29 +103,64 @@ export interface UnifiedScene {
   end: number;
   surface?: string;
   caption_text?: string;
-  caption_words?: UnifiedCaptionWord[];
   params: Record<string, unknown>;
+}
+
+export interface UnifiedSourceSpan {
+  span_id: string;
+  source_id: string;
+  source_start: number;
+  source_end: number;
+  cut_start: number;
+  cut_end: number;
+  media_url?: string;
+  reason?: string;
+}
+
+export interface UnifiedSourceMap {
+  version?: string;
+  total_raw_duration?: number;
+  cut_duration?: number;
+  spans: UnifiedSourceSpan[];
+  words?: Array<{
+    word: string;
+    start: number;
+    end: number;
+    source_id?: string;
+    source_start?: number;
+    source_end?: number;
+    span_id?: string;
+  }>;
+  rejected_takes?: Array<Record<string, unknown>>;
 }
 
 export interface UnifiedStoryPlan {
   core_message?: string;
   desired_viewer_feeling?: string;
-  strongest_moment_sec?: number;
-  strongest_moment_quote?: string;
-  visual_metaphor?: string | null;
-  opening_ending_payoff?: string;
-  speaker_presence_target?: number;
+  strongest_moment?: {
+    start?: number;
+    end?: number;
+    quote?: string;
+    why?: string;
+  };
+  visual_metaphor?: unknown;
   protected_moments?: Array<{
     start?: number;
     end?: number;
-    reason?: string;
-    source_guard?: string;
-  }>;
-  attention_shifts?: Array<{
-    at?: number;
     kind?: string;
-    note?: string;
+    reason?: string;
+    source_id?: string;
   }>;
+}
+
+export interface UnifiedSemanticVision {
+  available: boolean;
+  status: string;
+  model?: string;
+  unavailable_reason?: string;
+  cache_hit?: boolean;
+  partial?: boolean;
+  observations?: Array<Record<string, unknown>>;
 }
 
 export interface UnifiedTimeline {
@@ -79,32 +171,42 @@ export interface UnifiedTimeline {
   fps: number;
   duration: number;
   surface_default?: string;
+  art_direction?: UnifiedArtDirection;
+  camera_tracks?: UnifiedCameraSegment[];
+  captions?: UnifiedCaptionBeat[];
   scenes: UnifiedScene[];
-  assets?: Array<{
-    id: string;
-    kind?: string;
-    path?: string;
-    source_url?: string;
-  }>;
+  assets?: Record<
+    string,
+    {
+      asset_id?: string;
+      kind?: string;
+      asset_url?: string;
+      provider?: string;
+      license?: string;
+    }
+  >;
   metadata?: {
     story_plan?: UnifiedStoryPlan;
-    editorial_principles?: string[];
+    semantic_vision_status?: string;
     [key: string]: unknown;
   };
 }
 
 export interface UnifiedQACheck {
-  name: string;
-  passed: boolean;
+  code?: string;
+  name?: string;
+  passed?: boolean;
   severity: "error" | "warning" | string;
   message: string;
 }
 
 export interface UnifiedQAReport {
   passed: boolean;
-  error_count: number;
-  warning_count: number;
-  checks: UnifiedQACheck[];
+  error_count?: number;
+  warning_count?: number;
+  errors?: UnifiedQACheck[];
+  warnings?: UnifiedQACheck[];
+  checks?: UnifiedQACheck[];
 }
 
 export interface UnifiedCostLedgerSummary {
@@ -112,8 +214,7 @@ export interface UnifiedCostLedgerSummary {
   actual_spend_usd?: number;
   commercial_cost_usd?: number;
   unknown_items?: string[];
-  export_succeeded?: boolean;
-  stages?: Array<Record<string, unknown>>;
+  successful_exports?: number;
 }
 
 export interface UnifiedHistoryItem {
@@ -127,29 +228,42 @@ export interface UnifiedHistoryItem {
 
 export interface UnifiedAlternateTake {
   take_id?: string;
-  source_id?: string;
-  span_id?: string;
+  source_id: string;
+  span_id: string;
   source_start?: number;
   source_end?: number;
+  duration?: number;
   text?: string;
   reason?: string;
+  word_count?: number;
+  media_url?: string;
 }
 
 export interface UnifiedSessionState {
   session_id: string;
   version_id: string;
   timeline_hash: string;
+  source_map_hash?: string;
   approved_version_id: string | null;
   model_mode: string;
   model_used: string;
   source_url: string | null;
+  media_urls?: Record<string, string>;
   locked_scene_ids: string[];
   can_undo: boolean;
   can_redo: boolean;
   rendered_full_mp4: boolean;
   timeline: UnifiedTimeline;
   story_plan: UnifiedStoryPlan | null;
-  source_map: Record<string, unknown> | null;
+  semantic_vision?: UnifiedSemanticVision | null;
+  transcription_meta?: Array<{
+    source_id: string;
+    provider: string;
+    model: string;
+    cache_hit: boolean;
+    word_count: number;
+  }>;
+  source_map: UnifiedSourceMap | null;
   alternate_takes: UnifiedAlternateTake[];
   history: UnifiedHistoryItem[];
   qa_report: UnifiedQAReport;
@@ -171,6 +285,8 @@ export interface UnifiedSessionSummary {
 export interface UnifiedParityCheck {
   approved_version_match: boolean;
   approved_hash_match: boolean;
+  source_map_hash?: string;
+  selected_span_sources?: string[];
   scene_count: number;
   expected_duration_sec: number;
   rendered_duration_sec: number;
@@ -186,12 +302,20 @@ export interface UnifiedExportResult {
   ok: boolean;
   export_id: string;
   download_url: string;
+  contact_sheet_url?: string;
   exported_version_id: string;
   timeline_hash: string;
+  source_map_hash?: string;
+  cut_assembly?: Record<string, unknown>;
   parity_check: UnifiedParityCheck;
+  metadata_parity?: Omit<UnifiedParityCheck, "parity_passed">;
+  visual_evidence?: {
+    contact_sheet_generated: boolean;
+    browser_vs_export_frame_check: string;
+  };
   qa_report: UnifiedQAReport;
   cost_ledger: UnifiedCostLedgerSummary;
-  font_manifest: Record<string, string>;
+  font_manifest: Record<string, unknown>;
 }
 
 export interface CreatorMemoryState {
@@ -204,7 +328,7 @@ export interface CreatorMemoryState {
 
 export interface CreateUnifiedSessionPayload {
   title?: string;
-  source_path?: string | null;
+  media_ids?: string[];
   prompt?: string;
   content_type?: UnifiedContentType;
   style_influence?: UnifiedStyleInfluence;
@@ -212,8 +336,6 @@ export interface CreateUnifiedSessionPayload {
   reference_notes?: string;
   project_only_prefs?: Record<string, unknown>;
   transcript?: Record<string, unknown> | null;
-  transcript_text?: string | null;
-  duration_sec?: number | null;
   source_map?: Record<string, unknown> | null;
 }
 
@@ -249,20 +371,7 @@ export class UnifiedEditApiError extends Error {
   }
 }
 
-async function requestJson<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetch(apiPath(path), {
-    credentials: "include",
-    cache: "no-store",
-    ...init,
-    headers: {
-      ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
-
+async function parseError(response: Response): Promise<UnifiedEditApiError> {
   const raw = await response.text().catch(() => "");
   let parsed: unknown = null;
   if (raw) {
@@ -272,36 +381,71 @@ async function requestJson<T>(
       parsed = null;
     }
   }
+  const record =
+    parsed && typeof parsed === "object"
+      ? (parsed as Record<string, unknown>)
+      : null;
+  const detail = record?.detail;
+  let message = `Request failed (HTTP ${response.status})`;
+  let code: string | undefined;
+  if (typeof detail === "string" && detail.trim()) {
+    message = detail;
+  } else if (detail && typeof detail === "object") {
+    const detailRec = detail as Record<string, unknown>;
+    if (typeof detailRec.message === "string" && detailRec.message.trim()) {
+      message = detailRec.message;
+    }
+    if (typeof detailRec.code === "string") {
+      code = detailRec.code;
+    }
+  } else if (typeof record?.error === "string") {
+    message = record.error;
+  }
+  return new UnifiedEditApiError(message, response.status, code, detail);
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(apiPath(path), {
+    credentials: "include",
+    cache: "no-store",
+    ...init,
+    headers: {
+      ...(init?.body && !(init.body instanceof FormData)
+        ? { "Content-Type": "application/json" }
+        : {}),
+      ...(init?.headers ?? {}),
+    },
+  });
 
   if (!response.ok) {
-    const record =
-      parsed && typeof parsed === "object"
-        ? (parsed as Record<string, unknown>)
-        : null;
-    const detail = record?.detail;
-    let message = `Request failed (HTTP ${response.status})`;
-    let code: string | undefined;
-    if (typeof detail === "string" && detail.trim()) {
-      message = detail;
-    } else if (detail && typeof detail === "object") {
-      const detailRec = detail as Record<string, unknown>;
-      if (typeof detailRec.message === "string" && detailRec.message.trim()) {
-        message = detailRec.message;
-      }
-      if (typeof detailRec.code === "string") {
-        code = detailRec.code;
-      }
-    } else if (typeof record?.error === "string") {
-      message = record.error;
-    }
-    throw new UnifiedEditApiError(message, response.status, code, detail);
+    throw await parseError(response);
   }
-
-  return parsed as T;
+  return (await response.json()) as T;
 }
 
 export function getUnifiedEditStatus(): Promise<UnifiedEditStatus> {
   return requestJson<UnifiedEditStatus>("/api/v1/edit/unified/status");
+}
+
+export async function uploadUnifiedMedia(
+  files: File[],
+): Promise<UploadedMediaItem[]> {
+  const body = new FormData();
+  for (const f of files) {
+    body.append("files", f, f.name);
+  }
+  const data = await requestJson<{ media?: UploadedMediaItem[] }>(
+    "/api/v1/edit/unified/media",
+    { method: "POST", body },
+  );
+  return Array.isArray(data?.media) ? data.media : [];
+}
+
+export async function listUnifiedMedia(): Promise<UploadedMediaItem[]> {
+  const data = await requestJson<{ media?: UploadedMediaItem[] }>(
+    "/api/v1/edit/unified/media",
+  );
+  return Array.isArray(data?.media) ? data.media : [];
 }
 
 export async function listUnifiedSessions(): Promise<UnifiedSessionSummary[]> {

@@ -29,6 +29,68 @@ def _fingerprint(obj: Any) -> str:
     return hashlib.sha256(blob).hexdigest()[:12]
 
 
+def _version_fingerprint(tl_dict: Mapping[str, Any], source_map: Mapping[str, Any]) -> str:
+    """Bind version hash to BOTH timeline visuals/captions AND selected media/cut source_map."""
+    return _fingerprint({"timeline": tl_dict, "source_map": source_map})
+
+
+def _remap_time(t: float, old_start: float, old_end: float, delta: float) -> float:
+    """Piecewise-linear monotonic remap preserving durations outside [old_start, old_end]."""
+    if t <= old_start:
+        return round(t, 4)
+    if t >= old_end:
+        return round(t + delta, 4)
+    old_dur = max(1e-4, old_end - old_start)
+    new_dur = max(0.05, old_dur + delta)
+    frac = (t - old_start) / old_dur
+    return round(old_start + frac * new_dur, 4)
+
+
+def _captions_from_words(words: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Build crisp editorial CaptionBeat dicts from real word-level timestamps."""
+    clean = [w for w in words if str(w.get("word") or "").strip()]
+    if not clean:
+        return []
+    beats: List[Dict[str, Any]] = []
+    chunk: List[Mapping[str, Any]] = []
+
+    def _flush() -> None:
+        if not chunk:
+            return
+        toks = [str(w["word"]).strip() for w in chunk]
+        s0 = round(float(chunk[0].get("start", 0.0)), 3)
+        s1 = round(max(s0 + 0.12, float(chunk[-1].get("end", s0 + 0.25))), 3)
+        if len(toks) == 1:
+            lead, hero = "", toks[0]
+        else:
+            split_k = -2 if len(toks) >= 5 else -1
+            lead = " ".join(toks[:split_k])
+            hero = " ".join(toks[split_k:])
+        beats.append({
+            "start": s0,
+            "end": s1,
+            "lead": lead,
+            "hero": hero,
+            "hero_size": None,
+            "underline_start": None,
+            "underline_end": None,
+            "underline_color": "accent",
+        })
+        chunk.clear()
+
+    for w in clean:
+        if chunk:
+            gap = float(w.get("start", 0.0)) - float(chunk[-1].get("end", 0.0))
+            char_len = sum(len(str(x["word"])) + 1 for x in chunk) + len(str(w["word"]))
+            if len(chunk) >= 5 or char_len > 28 or gap > 0.45:
+                _flush()
+        chunk.append(w)
+        if str(w["word"]).strip().endswith((".", "?", "!")):
+            _flush()
+    _flush()
+    return beats
+
+
 @dataclass(frozen=True)
 class TimelineVersion:
     version_id: str
@@ -73,6 +135,7 @@ class EditSessionState:
         self.alternate_takes: List[Dict[str, Any]] = [deepcopy(dict(t)) for t in (alternate_takes or [])]
         self.locked_scene_ids: Set[str] = set()
         self.approved_version_id: Optional[str] = None
+        sm_copy = deepcopy(dict(source_map))
         self.versions: List[TimelineVersion] = [
             TimelineVersion(
                 version_id="v1",
@@ -80,8 +143,8 @@ class EditSessionState:
                 reason=reason,
                 changed_scene_ids=tuple(s["id"] for s in tl_dict.get("scenes", [])),
                 timeline_dict=tl_dict,
-                source_map=deepcopy(dict(source_map)),
-                timeline_hash=_fingerprint(tl_dict),
+                source_map=sm_copy,
+                timeline_hash=_version_fingerprint(tl_dict, sm_copy),
             )
         ]
         self.current_index: int = 0
@@ -114,14 +177,15 @@ class EditSessionState:
             self.versions = self.versions[: self.current_index + 1]
         parent = self.current_version
         vid = f"v{len(self.versions) + 1}"
+        sm_copy = deepcopy(dict(new_source_map if new_source_map is not None else parent.source_map))
         ver = TimelineVersion(
             version_id=vid,
             parent_version_id=parent.version_id,
             reason=reason,
             changed_scene_ids=tuple(changed_scene_ids),
             timeline_dict=clean_dict,
-            source_map=deepcopy(dict(new_source_map if new_source_map is not None else parent.source_map)),
-            timeline_hash=_fingerprint(clean_dict),
+            source_map=sm_copy,
+            timeline_hash=_version_fingerprint(clean_dict, sm_copy),
         )
         self.versions.append(ver)
         self.current_index = len(self.versions) - 1
@@ -236,60 +300,179 @@ class EditSessionState:
         source_path: Optional[str] = None,
         source_start: float = 0.0,
         source_end: Optional[float] = None,
+        alternate_words: Optional[Sequence[Mapping[str, Any]]] = None,
         reason: str = "restore_alternate_take",
+        force: bool = False,
     ) -> TimelineVersion:
-        """Swap one span in source_map to a preserved alternate take without altering unrelated scenes."""
+        """Swap one span in source_map to a preserved alternate take and realign words, captions, and scenes."""
         sm = self.current_source_map
         spans = sm.get("spans") or []
         target_idx = next((i for i, sp in enumerate(spans) if sp.get("span_id") == span_id), -1)
         if target_idx < 0:
             raise KeyError(f"Unknown span_id: {span_id!r}")
 
+        alt_rec = next(
+            (t for t in self.alternate_takes if str(t.get("source_id") or "") == alternate_source_id),
+            None,
+        )
         alt_path = source_path or self.raw_sources.get(alternate_source_id)
-        if not alt_path:
-            # Check alternate_takes records
-            alt_rec = next((t for t in self.alternate_takes if t.get("source_id") == alternate_source_id), None)
-            if alt_rec and alt_rec.get("source_path"):
-                alt_path = str(alt_rec["source_path"])
+        if not alt_path and alt_rec and alt_rec.get("source_path"):
+            alt_path = str(alt_rec["source_path"])
         if not alt_path:
             raise KeyError(f"No preserved raw footage path found for alternate take {alternate_source_id!r}")
 
-        old_sp = spans[target_idx]
-        old_dur = max(0.1, float(old_sp["source_end"]) - float(old_sp["source_start"]))
-        new_end = float(source_end) if source_end is not None else round(source_start + old_dur, 4)
-        new_dur = max(0.1, new_end - source_start)
+        old_sp = deepcopy(spans[target_idx])
+        old_cut_start = float(old_sp.get("cut_start", 0.0))
+        old_cut_end = float(old_sp.get("cut_end", old_cut_start + max(0.1, float(old_sp["source_end"]) - float(old_sp["source_start"]))))
+        old_dur = max(0.1, old_cut_end - old_cut_start)
+
+        tl = deepcopy(self.current_version.timeline_dict)
+        overlapping_scenes = [
+            sc["id"]
+            for sc in tl.get("scenes", [])
+            if float(sc["end"]) > old_cut_start + 0.02 and float(sc["start"]) < old_cut_end - 0.02
+        ]
+        locked_overlap = [sid for sid in overlapping_scenes if sid in self.locked_scene_ids]
+        if locked_overlap and not force:
+            raise SceneLockedError(
+                f"Cannot restore take over locked scene(s): {', '.join(locked_overlap)}. Unlock first."
+            )
+
+        resolved_start = float(source_start)
+        if source_end is not None:
+            resolved_end = float(source_end)
+        elif alt_rec and alt_rec.get("source_end") is not None:
+            resolved_start = float(alt_rec.get("source_start", source_start))
+            resolved_end = float(alt_rec["source_end"])
+        else:
+            resolved_end = round(resolved_start + old_dur, 4)
+
+        new_dur = max(0.1, resolved_end - resolved_start)
+        delta = round(new_dur - old_dur, 4)
 
         spans[target_idx] = {
             **old_sp,
             "source_id": alternate_source_id,
             "source_path": alt_path,
-            "source_start": round(source_start, 4),
-            "source_end": round(new_end, 4),
+            "source_start": round(resolved_start, 4),
+            "source_end": round(resolved_end, 4),
             "reason": f"Creator restored alternate take {alternate_source_id} (replacing {old_sp.get('source_id')})",
         }
-        # Recompute cut_start/cut_end cleanly across spans
+
+        # Recompute cut_start/cut_end cleanly across all spans
         cursor = 0.0
         for sp in spans:
             dur = max(0.1, float(sp["source_end"]) - float(sp["source_start"]))
             sp["cut_start"] = round(cursor, 4)
             sp["cut_end"] = round(cursor + dur, 4)
             cursor += dur
-        sm["cut_duration"] = round(cursor, 4)
+        new_total_dur = round(cursor, 4)
+        sm["cut_duration"] = new_total_dur
 
-        tl = deepcopy(self.current_version.timeline_dict)
-        old_tl_dur = float(tl.get("duration") or cursor)
-        tl["duration"] = round(max(old_tl_dur, cursor), 4)
+        new_cut_start = float(spans[target_idx]["cut_start"])
+        new_cut_end = float(spans[target_idx]["cut_end"])
+
+        # Realign source_map words (swap words in replaced span; shift downstream spans by delta)
+        raw_alt_words = list(alternate_words) if alternate_words is not None else list((alt_rec or {}).get("words") or [])
+        realigned_alt_words: List[Dict[str, Any]] = []
+        for w in raw_alt_words:
+            ws = float(w.get("source_start", w.get("start", 0.0)))
+            we = float(w.get("source_end", w.get("end", ws + 0.1)))
+            if we <= resolved_start - 0.05 or ws >= resolved_end + 0.05:
+                continue
+            cs = round(max(new_cut_start, new_cut_start + (ws - resolved_start)), 4)
+            ce = round(min(new_cut_end, max(cs + 0.04, new_cut_start + (we - resolved_start))), 4)
+            realigned_alt_words.append({
+                "word": str(w.get("word") or ""),
+                "start": cs,
+                "end": ce,
+                "source_id": alternate_source_id,
+                "source_start": round(ws, 4),
+                "source_end": round(we, 4),
+                "span_id": span_id,
+            })
+
+        old_words = list(sm.get("words") or [])
+        before_span_ids = {sp.get("span_id") for sp in spans[:target_idx]}
+        after_span_ids = {sp.get("span_id") for sp in spans[target_idx + 1 :]}
+        rebuilt_words: List[Dict[str, Any]] = []
+        for w in old_words:
+            wsp = w.get("span_id")
+            if wsp in before_span_ids or (wsp is None and float(w.get("end", 0.0)) <= old_cut_start + 0.02):
+                rebuilt_words.append(dict(w))
+        rebuilt_words.extend(realigned_alt_words)
+        for w in old_words:
+            wsp = w.get("span_id")
+            if wsp in after_span_ids or (wsp is None and float(w.get("start", 0.0)) >= old_cut_end - 0.02):
+                nw = dict(w)
+                nw["start"] = round(max(0.0, float(nw.get("start", 0.0)) + delta), 4)
+                nw["end"] = round(max(nw["start"] + 0.04, float(nw.get("end", 0.0)) + delta), 4)
+                rebuilt_words.append(nw)
+        sm["words"] = rebuilt_words
+
+        # Realign timeline duration, camera_tracks, scenes, and captions monotonically
+        tl["duration"] = new_total_dur
+
+        remapped_tracks: List[Dict[str, Any]] = []
+        for seg in tl.get("camera_tracks") or []:
+            s0 = _remap_time(float(seg["start"]), old_cut_start, old_cut_end, delta)
+            s1 = _remap_time(float(seg["end"]), old_cut_start, old_cut_end, delta)
+            if s1 > s0 + 0.02:
+                remapped_tracks.append({**seg, "start": s0, "end": s1})
+        if remapped_tracks:
+            remapped_tracks[0]["start"] = 0.0
+            remapped_tracks[-1]["end"] = new_total_dur
+        tl["camera_tracks"] = remapped_tracks
+
+        remapped_scenes: List[Dict[str, Any]] = []
+        for sc in tl.get("scenes") or []:
+            s0 = _remap_time(float(sc["start"]), old_cut_start, old_cut_end, delta)
+            s1 = _remap_time(float(sc["end"]), old_cut_start, old_cut_end, delta)
+            if s1 <= s0 + 0.02:
+                continue
+            remapped_scenes.append({**sc, "start": s0, "end": s1})
+        if remapped_scenes:
+            remapped_scenes[0]["start"] = 0.0
+            for i in range(1, len(remapped_scenes)):
+                remapped_scenes[i]["start"] = remapped_scenes[i - 1]["end"]
+            remapped_scenes[-1]["end"] = new_total_dur
+        tl["scenes"] = remapped_scenes
+
+        old_caps = list(tl.get("captions") or [])
+        before_caps = [dict(c) for c in old_caps if float(c["end"]) <= old_cut_start + 0.02]
+        after_caps = []
+        for c in old_caps:
+            if float(c["start"]) >= old_cut_end - 0.02:
+                nc = dict(c)
+                nc["start"] = round(max(0.0, float(nc["start"]) + delta), 3)
+                nc["end"] = round(max(nc["start"] + 0.08, float(nc["end"]) + delta), 3)
+                after_caps.append(nc)
+        mid_caps = _captions_from_words(realigned_alt_words)
+        if not mid_caps:
+            # If caller didn't supply alternate words, proportionally remap overlapping captions
+            for c in old_caps:
+                if float(c["end"]) > old_cut_start + 0.02 and float(c["start"]) < old_cut_end - 0.02:
+                    s0 = _remap_time(float(c["start"]), old_cut_start, old_cut_end, delta)
+                    s1 = _remap_time(float(c["end"]), old_cut_start, old_cut_end, delta)
+                    if s1 > s0 + 0.05:
+                        mid_caps.append({**c, "start": s0, "end": s1})
+        tl["captions"] = sorted(before_caps + mid_caps + after_caps, key=lambda c: (float(c["start"]), float(c["end"])))
+
         tl.setdefault("metadata", {})["restored_takes"] = [
             *(tl.get("metadata", {}).get("restored_takes") or []),
-            {"span_id": span_id, "from": old_sp.get("source_id"), "to": alternate_source_id},
+            {
+                "span_id": span_id,
+                "from": old_sp.get("source_id"),
+                "to": alternate_source_id,
+                "delta_sec": delta,
+            },
         ]
-        # Identify scenes overlapping the restored span so caller knows which scenes may need timing refresh
-        affected = [
-            sc["id"]
-            for sc in tl.get("scenes", [])
-            if float(sc["end"]) > float(old_sp["cut_start"]) and float(sc["start"]) < float(old_sp["cut_end"])
-        ]
-        return self._commit(tl, reason=f"{reason}:{alternate_source_id}", changed_scene_ids=affected, new_source_map=sm)
+        return self._commit(
+            tl,
+            reason=f"{reason}:{alternate_source_id}",
+            changed_scene_ids=overlapping_scenes,
+            new_source_map=sm,
+        )
 
     def undo(self) -> TimelineVersion:
         if self.current_index == 0:

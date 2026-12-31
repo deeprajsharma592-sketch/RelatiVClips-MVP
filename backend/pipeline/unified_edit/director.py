@@ -808,6 +808,21 @@ def _normalize_surface(val: Any) -> str:
     return _SURFACE_ALIASES.get(s, "paper")
 
 
+def _normalize_time_bounds(item: Dict[str, Any]) -> bool:
+    """Normalize common start/end key aliases emitted by LLMs (start_sec/end_sec/from/to)."""
+    if "start" not in item:
+        for alt in ("start_sec", "start_s", "t_start", "from", "begin"):
+            if alt in item and item[alt] is not None:
+                item["start"] = float(item.pop(alt))
+                break
+    if "end" not in item:
+        for alt in ("end_sec", "end_s", "t_end", "to", "stop"):
+            if alt in item and item[alt] is not None:
+                item["end"] = float(item.pop(alt))
+                break
+    return "start" in item and "end" in item
+
+
 def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, title: str) -> Dict[str, Any]:
     """Normalize benign live-LLM JSON aliases into strict UnifiedTimeline schema before QA/render."""
     # Unwrap accidental {"timeline": {...}} envelope if present
@@ -841,6 +856,8 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
         if not isinstance(raw_sc, Mapping):
             continue
         sc = dict(raw_sc)
+        if not _normalize_time_bounds(sc):
+            continue
         prim = sc.get("primitive") or sc.get("type") or sc.get("kind") or "speaker_camera"
         sc["primitive"] = str(prim).strip()
         sc.pop("type", None)
@@ -909,6 +926,8 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
         if not isinstance(raw_c, Mapping):
             continue
         c = dict(raw_c)
+        if not _normalize_time_bounds(c):
+            continue
         if c.get("hero_size") is not None:
             c["hero_size"] = _coerce_px_size(c["hero_size"], 120)
         lead = str(c.get("lead") or "").strip()
@@ -940,7 +959,7 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
         if not isinstance(raw_seg, Mapping):
             continue
         seg = dict(raw_seg)
-        if "start" in seg and "end" in seg:
+        if _normalize_time_bounds(seg):
             cy = float(seg.get("caption_y", 0.695))
             seg["caption_y"] = max(0.60, min(0.80, cy))
             if "motion" in seg:

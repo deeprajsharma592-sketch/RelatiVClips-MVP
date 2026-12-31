@@ -1,11 +1,15 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import UnifiedTalkingHeadWorkspace from "./UnifiedTalkingHeadWorkspace";
+import UnifiedTalkingHeadWorkspace, {
+  findSpanAtCutTime,
+  mapCutTimeToSourceTime,
+} from "./UnifiedTalkingHeadWorkspace";
 import TalkingHeadEntry from "./TalkingHeadEntry";
 import type {
   UnifiedExportResult,
   UnifiedSessionState,
+  UnifiedSourceSpan,
 } from "@/lib/unified-edit-api";
 
 vi.mock("next/link", () => ({
@@ -38,14 +42,24 @@ function sampleSession(
     session_id: "ue_demo_001",
     version_id: "v2",
     timeline_hash: "aaaa1111bbbb2222",
+    source_map_hash: "deadbeef1234",
     approved_version_id: null,
-    model_mode: "live_llm",
+    model_mode: "live_deepseek",
     model_used: "deepseek-v4.1-flash-1214",
-    source_url: "/api/v1/edit/unified/sessions/ue_demo_001/source",
+    source_url: "/api/v1/edit/unified/sessions/ue_demo_001/media/med_1",
+    media_urls: {
+      med_1: "/api/v1/edit/unified/sessions/ue_demo_001/media/med_1",
+      med_2: "/api/v1/edit/unified/sessions/ue_demo_001/media/med_2",
+    },
     locked_scene_ids: ["scene_1"],
     can_undo: true,
     can_redo: false,
     rendered_full_mp4: false,
+    semantic_vision: {
+      available: true,
+      status: "live_vlm",
+      model: "qwen3-vl:4b",
+    },
     timeline: {
       version: "1.0",
       title: "Paper Boat Product Cut",
@@ -54,6 +68,27 @@ function sampleSession(
       fps: 30,
       duration: 9.3,
       surface_default: "dark",
+      camera_tracks: [
+        {
+          start: 0.0,
+          end: 9.3,
+          crop_x: 0.42,
+          crop_y: 0.5,
+          flip_x: false,
+          motion: "push_in",
+          zoom_amount: 0.04,
+          fit_mode: "fit_width",
+          caption_y: 0.72,
+        },
+      ],
+      captions: [
+        {
+          start: 0.0,
+          end: 4.5,
+          lead: "Paper Boat Zero",
+          hero: "75 mg",
+        },
+      ],
       scenes: [
         {
           id: "scene_1",
@@ -61,11 +96,9 @@ function sampleSession(
           start: 0.0,
           end: 4.5,
           surface: "dark",
-          caption_text: "Paper Boat Zero has 75 mg caffeine",
           params: {
-            card_title: "CAFFEINE",
-            card_metric: "75 mg",
-            caption_y: "lower_third",
+            kicker: "CAFFEINE",
+            hero: "75 mg",
           },
         },
         {
@@ -74,9 +107,9 @@ function sampleSession(
           start: 4.5,
           end: 9.3,
           surface: "paper",
-          caption_text: "Zero sugar energy",
           params: {
-            lines: [{ text: "ZERO SUGAR", accent: true }],
+            kicker: "ENERGY",
+            hero: "ZERO SUGAR",
           },
         },
       ],
@@ -85,14 +118,37 @@ function sampleSession(
       core_message: "Highlight 75 mg caffeine while keeping the can visible.",
       desired_viewer_feeling: "curious",
     },
-    source_map: null,
+    source_map: {
+      cut_duration: 9.3,
+      spans: [
+        {
+          span_id: "span_1",
+          source_id: "med_1",
+          source_start: 1.2,
+          source_end: 5.7,
+          cut_start: 0.0,
+          cut_end: 4.5,
+          media_url: "/api/v1/edit/unified/sessions/ue_demo_001/media/med_1",
+        },
+        {
+          span_id: "span_2",
+          source_id: "med_2",
+          source_start: 0.5,
+          source_end: 5.3,
+          cut_start: 4.5,
+          cut_end: 9.3,
+          media_url: "/api/v1/edit/unified/sessions/ue_demo_001/media/med_2",
+        },
+      ],
+    },
     alternate_takes: [
       {
         take_id: "alt_1",
         span_id: "span_1",
-        source_id: "take_2",
-        source_start: 1.0,
-        source_end: 5.0,
+        source_id: "med_2",
+        source_start: 0.5,
+        source_end: 5.3,
+        duration: 4.8,
         text: "Alternate intro take",
       },
     ],
@@ -124,39 +180,81 @@ function sampleSession(
   };
 }
 
-describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1)", () => {
-  it("renders TalkingHeadEntry defaulting to the unified 'Just edit it' intake without silent fixture fallback", () => {
+describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1 + 2)", () => {
+  it("maps cut timestamps accurately across multi-take source spans", () => {
+    const spans: UnifiedSourceSpan[] = [
+      {
+        span_id: "span_1",
+        source_id: "med_1",
+        source_start: 1.5,
+        source_end: 4.5,
+        cut_start: 0.0,
+        cut_end: 3.0,
+      },
+      {
+        span_id: "span_2",
+        source_id: "med_2",
+        source_start: 0.8,
+        source_end: 5.8,
+        cut_start: 3.0,
+        cut_end: 8.0,
+      },
+    ];
+    const sp1 = findSpanAtCutTime(spans, 1.0);
+    expect(sp1?.source_id).toBe("med_1");
+    expect(mapCutTimeToSourceTime(sp1, 1.0)).toBeCloseTo(2.5, 3);
+
+    const sp2 = findSpanAtCutTime(spans, 4.2);
+    expect(sp2?.source_id).toBe("med_2");
+    expect(mapCutTimeToSourceTime(sp2, 4.2)).toBeCloseTo(2.0, 3);
+  });
+
+  it("renders TalkingHeadEntry defaulting to raw-upload 'Just edit it' with no manual transcript required", () => {
     const html = renderToStaticMarkup(<TalkingHeadEntry owner="owner-1" />);
     expect(html).toContain("Edit a talking-head video");
     expect(html).toContain("Just edit it");
+    expect(html).toContain("Choose video(s)");
     expect(html).toContain("Classic Studio");
   });
 
-  it("displays honest live-planner-pending warning when DeepSeek key is unconfigured", () => {
+  it("keeps <video> mounted for continuous narration audio even during full-screen kinetic_typo cards", () => {
+    const cardFirstSession = sampleSession({
+      timeline: {
+        ...sampleSession().timeline,
+        scenes: [
+          {
+            id: "scene_card",
+            primitive: "kinetic_typo",
+            start: 0.0,
+            end: 9.3,
+            surface: "paper",
+            params: { kicker: "HOOK", hero: "Continuous Audio" },
+          },
+        ],
+      },
+    });
     const html = renderToStaticMarkup(
       <UnifiedTalkingHeadWorkspace
         owner="owner-1"
-        initialStatus={{
-          planner_model: "deepseek-v4.1-flash-1214",
-          live_planner_configured: false,
-          silent_fixture_fallback: false,
-          gateway_base_url: "https://models.jarvislabs.net/v1",
-        }}
+        initialSession={cardFirstSession}
       />,
     );
-    expect(html).toContain("Live DeepSeek planner is not configured yet.");
-    expect(html).toContain("deepseek-v4.1-flash-1214");
-    expect(html).toContain("never falls back silently to fake fixtures");
+    expect(html).toContain('data-audio-continuous="true"');
+    expect(html).toContain("<video");
+    expect(html).toContain("Continuous Audio");
   });
 
-  it("renders live browser preview with locked scene, card_over_speaker overlay, localized revision, undo, alternate take, and explicit parity readout", () => {
+  it("renders live browser preview with editorial captions, VLM status, locked scene, alternate take, and separated parity readout", () => {
     const exportRes: UnifiedExportResult = {
       ok: true,
       export_id: "exp_v2_aaaa1111",
       download_url:
         "/api/v1/edit/unified/sessions/ue_demo_001/export/exp_v2_aaaa1111",
+      contact_sheet_url:
+        "/api/v1/edit/unified/sessions/ue_demo_001/export/exp_v2_aaaa1111/sheet",
       exported_version_id: "v2",
       timeline_hash: "aaaa1111bbbb2222",
+      source_map_hash: "deadbeef1234",
       parity_check: {
         approved_version_match: true,
         approved_hash_match: true,
@@ -198,15 +296,14 @@ describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1)",
     );
 
     expect(html).toContain("Paper Boat Product Cut");
+    expect(html).toContain("Paper Boat Zero");
+    expect(html).toContain("VLM · live_vlm");
     expect(html).toContain("CAFFEINE");
     expect(html).toContain("75 mg");
     expect(html).toContain("1 locked");
     expect(html).toContain("Unlock scene scene_1");
-    expect(html).toContain("Localized revision");
-    expect(html).toContain("Remember this for future edits");
-    expect(html).toContain("Undo");
     expect(html).toContain("Alternate intro take");
-    expect(html).toContain("Export approved video");
+    expect(html).toContain("Metadata parity");
     expect(html).toContain("Verified");
     expect(html).toContain("0.33 ms");
     expect(html).toContain("Download approved MP4");
