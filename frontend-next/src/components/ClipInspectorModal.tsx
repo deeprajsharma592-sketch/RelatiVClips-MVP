@@ -665,8 +665,7 @@ export default function ClipInspectorModal({
                       <p className="rounded-lg border border-rose-600/20 bg-rose-50 px-2.5 py-2 text-[10px] leading-relaxed text-rose-900">
                         Confirming uploads this one clip to{" "}
                         <strong>{youtubeChannel?.handle || "your channel"}</strong> with the title,
-                        description and visibility above. RelatiV will not post anything else and does
-                        not publish on a schedule.
+                        description and visibility above. This upload starts immediately. Use Calendar to schedule a public release.
                       </p>
 
                       {scheduleError && (

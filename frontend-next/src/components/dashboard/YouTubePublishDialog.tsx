@@ -37,12 +37,14 @@ const VISIBILITY_COPY: Record<YouTubeVisibility, string> = {
  */
 export default function YouTubePublishDialog({
   clip,
+  publishAt,
   channel,
   onClose,
   onQueued,
   onCopyUpdated,
 }: {
   clip: YouTubePublishClip;
+  publishAt?: string;
   channel: ConnectedAccount;
   onClose: () => void;
   onQueued: (post: ScheduledPost) => void;
@@ -75,6 +77,7 @@ export default function YouTubePublishDialog({
     return () => { active = false; };
   }, [clip.id, onCopyUpdated]);
 
+  const releaseLabel = publishAt && new Date(publishAt).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"long"});
   const channelName = channel.handle || channel.name || "your YouTube channel";
 
   async function confirmUpload() {
@@ -93,8 +96,12 @@ export default function YouTubePublishDialog({
         clip_id: clip.id,
         title: title.trim(),
         description: description.trim(),
-        privacy_status: visibility,
+        privacy_status: publishAt ? "private" : visibility,
+        publish_at: publishAt,
       });
+      if (publishAt && (!approval.publish_at || Date.parse(approval.publish_at) !== Date.parse(publishAt) || approval.privacy_status !== "private")) {
+        throw new Error("Could not confirm that release time. Nothing was submitted to YouTube.");
+      }
       const { post } = await publishYouTubeClip(approval.approval_token);
       setQueued(post);
       onQueued(post);
@@ -119,7 +126,7 @@ export default function YouTubePublishDialog({
         <div className="flex items-start justify-between gap-3 border-b border-[#141519]/10 pb-3">
           <div>
             <h2 id="youtube-publish-title" className="text-base font-semibold text-[#141519]">
-              Publish to YouTube
+              {publishAt ? "Schedule on YouTube" : "Upload to YouTube now"}
             </h2>
             <p className="mt-1 text-xs text-[#666E7D]">
               Check the clip and the exact text below. Only this video will be uploaded.
@@ -142,9 +149,9 @@ export default function YouTubePublishDialog({
               <CheckCircle2 size={18} /> Upload submitted
             </p>
             <p className="text-xs leading-relaxed text-[#4B5260]">
-              RelatiV is uploading this clip to <strong>{channelName}</strong> as{" "}
+              {publishAt ? <>Private upload submitted for public release on {releaseLabel}. Check the calendar for confirmation from YouTube.</> : <>RelatiV is uploading this clip to <strong>{channelName}</strong> as{" "}
               <strong>{VISIBILITY_COPY[visibility].split(" — ")[0].toLowerCase()}</strong>. Track it in
-              the calendar; YouTube processes new Shorts for a few minutes.
+              the calendar. YouTube processes new Shorts for a few minutes.</>}
             </p>
             {queued.publish_results?.youtube?.post_url && (
               <a
@@ -221,7 +228,7 @@ export default function YouTubePublishDialog({
                   {loadingCopy && <span className="mt-1 block text-[10px] text-[#8A919E]">Writing a description…</span>}
                 </label>
 
-                <label className="block text-[11px] font-medium text-[#4B5260]">
+                {publishAt ? <p className="text-sm font-semibold">Public release · {releaseLabel}</p> : <label className="block text-[11px] font-medium text-[#4B5260]">
                   Visibility
                   <select
                     value={visibility}
@@ -232,7 +239,7 @@ export default function YouTubePublishDialog({
                       <option key={value} value={value}>{VISIBILITY_COPY[value]}</option>
                     ))}
                   </select>
-                </label>
+                </label>}
               </div>
             </div>
 
@@ -240,8 +247,8 @@ export default function YouTubePublishDialog({
               <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#2546D8]" />
               <p>
                 By confirming, you ask RelatiV to upload this one clip to <strong>{channelName}</strong>{" "}
-                as <strong>{VISIBILITY_COPY[visibility]}</strong> with the title and description shown
-                above. RelatiV will not post anything else, and will not publish on a schedule.
+                {publishAt ? <>privately now and have YouTube make it <strong>public on {releaseLabel}</strong>. Manage changes in YouTube Studio.</> :
+                  <>immediately as <strong>{VISIBILITY_COPY[visibility]}</strong>. No calendar time applies.</>}
               </p>
             </div>
 
@@ -268,7 +275,7 @@ export default function YouTubePublishDialog({
                   className="flex h-9 items-center gap-2 rounded-md bg-[#141519] px-4 text-xs font-semibold text-[#FAF8F3] transition hover:bg-[#2546D8] disabled:opacity-60 cursor-pointer"
                 >
                   {busy && <Loader2 size={13} className="animate-spin" />}
-                  {busy ? "Submitting…" : "Confirm and publish"}
+                  {busy ? "Submitting…" : publishAt ? "Confirm public release" : "Confirm upload now"}
                 </button>
               </div>
             </div>

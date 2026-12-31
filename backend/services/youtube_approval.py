@@ -33,6 +33,17 @@ def hash_approval_token(token: str) -> str:
     return hashlib.sha256((token or "").encode("utf-8")).hexdigest()
 
 
+def publication_time(value: Optional[datetime], privacy: str) -> Optional[datetime]:
+    if value is None:
+        return None
+    if privacy != "private" or value.tzinfo is None:
+        raise YouTubeApprovalError("Scheduled videos must upload privately and include a time zone.")
+    when = value.astimezone(timezone.utc).replace(tzinfo=None, microsecond=0)
+    if when <= utc_now_naive() + timedelta(minutes=10):
+        raise YouTubeApprovalError("Choose a time more than 10 minutes ahead so YouTube can receive the upload.")
+    return when
+
+
 async def create_approval(
     session: Any,
     *,
@@ -42,6 +53,7 @@ async def create_approval(
     title: str,
     description: str,
     privacy_status: str,
+    publish_at: Optional[datetime] = None,
 ) -> tuple[str, YouTubeUploadApprovalModel]:
     """Record what the creator approved and return the one-time token."""
     privacy = (privacy_status or "private").strip().lower()
@@ -61,6 +73,7 @@ async def create_approval(
         title=approved_title,
         description=(description or "")[:5000],
         privacy_status=privacy,
+        youtube_publish_at=publication_time(publish_at, privacy),
         token_hash=hash_approval_token(token),
         expires_at=utc_now_naive() + timedelta(minutes=APPROVAL_TTL_MINUTES),
     )
@@ -77,7 +90,7 @@ async def find_approval_by_token(session: Any, user_id: str, token: str) -> Opti
         select(YouTubeUploadApprovalModel).where(
             YouTubeUploadApprovalModel.token_hash == hash_approval_token(token),
             YouTubeUploadApprovalModel.user_id == user_id,
-        )
+        ).with_for_update()
     )).scalar_one_or_none()
 
 

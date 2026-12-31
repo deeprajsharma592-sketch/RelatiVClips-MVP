@@ -790,6 +790,14 @@ async def publish_to_youtube(
         },
     }
 
+    release = getattr(approval, "youtube_publish_at", None)
+    if release:
+        if privacy_status != "private" or approval.privacy_status != "private":
+            raise YouTubeApprovalError("Scheduled uploads must start private.")
+        if release <= utc_now_naive() + timedelta(minutes=6):
+            raise YouTubeApprovalError("Too little time remains. Preview again and choose a later time.")
+        metadata["status"]["publishAt"] = release.isoformat() + "Z"
+
     async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=20.0)) as client:
         try:
             init_resp = await client.post(
@@ -813,6 +821,8 @@ async def publish_to_youtube(
         if not upload_url:
             raise ValueError("YouTube did not return a resumable upload Location header.")
 
+        if release and release <= utc_now_naive() + timedelta(minutes=5):
+            raise YouTubeApprovalError("The release time is too close. Choose a later time.")
         up_resp = await client.put(
             upload_url,
             headers={"Content-Type": "video/mp4", "Content-Length": str(len(video_bytes))},
@@ -820,9 +830,19 @@ async def publish_to_youtube(
         )
         if up_resp.status_code not in (200, 201):
             raise _youtube_upload_error(up_resp, "video upload")
-        video_id = up_resp.json().get("id")
+        video = up_resp.json()
+        video_id = video.get("id")
+        if release:
+            status = video.get("status") or {}
+            try:
+                accepted = datetime.fromisoformat(status["publishAt"].replace("Z", "+00:00"))
+            except (KeyError, AttributeError, ValueError):
+                accepted = None
+            if (not video_id or status.get("privacyStatus") != "private"
+                    or accepted != release.replace(tzinfo=timezone.utc)):
+                raise ValueError("YouTube did not confirm this release time. Check YouTube Studio before retrying.")
         return {
-            "status": "published",
+            "status": "scheduled" if release else "published",
             "post_id": video_id,
             "post_url": f"https://youtube.com/shorts/{video_id}",
         }
@@ -1004,6 +1024,7 @@ async def publish_next_due(session: Any) -> bool:
         if post.youtube_approval_id:
             approval = await session.get(YouTubeUploadApprovalModel, post.youtube_approval_id)
         if (approval_problem(approval) or approval.user_id != post.user_id
+                or approval.youtube_publish_at != post.youtube_publish_at
                 or approval.clip_id != post.clip_id
                 or approval.channel_id != (post.target_accounts or {}).get("youtube")):
             post.status = "cancelled"
@@ -1103,7 +1124,7 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
                 )
                 results["youtube"] = res
                 any_success = True
-                await _log_youtube_upload(session, post, status="published", result=res)
+                await _log_youtube_upload(session, post, status=res["status"], result=res)
             elif platform == "instagram":
                 res = await publish_to_instagram(acc, source, full_caption)
                 results["instagram"] = res
@@ -1176,7 +1197,11 @@ async def execute_scheduled_post(session: Any, post: Any, accounts_by_platform: 
         logger.warning("Publishing post %s failed: %s", getattr(post, "id", "?"), "; ".join(errors)[:500])
     post.publish_results = results
     post.error_message = "; ".join(errors) if errors else None
-    if any_success:
+    if any_success and results.get("youtube", {}).get("status") == "scheduled":
+        # Terminal for our worker. YouTube owns release, never upload twice.
+        post.status = "youtube_scheduled"
+        post.published_at = None
+    elif any_success:
         post.status = "partial" if errors else "published"
         post.published_at = utc_now_naive()
     else:
@@ -1197,6 +1222,7 @@ async def _log_youtube_upload(
         "approval_id": getattr(post, "youtube_approval_id", None),
         "privacy_status": getattr(post, "privacy_status", None),
         "video_url": (result or {}).get("post_url"),
+        "release_utc": post.youtube_publish_at.isoformat() if post.youtube_publish_at else None,
         "error": error,
     }
     session.add(AuditLogModel(
@@ -1204,7 +1230,7 @@ async def _log_youtube_upload(
         action=f"youtube.upload.{status}",
         resource_type="youtube_clip",
         resource_id=post.clip_id,
-        status="success" if status == "published" else "failed",
+        status="success" if status in {"published", "scheduled"} else "failed",
         details=json.dumps({key: value for key, value in details.items() if value}),
     ))
 

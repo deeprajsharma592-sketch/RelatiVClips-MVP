@@ -460,3 +460,45 @@ def test_youtube_metadata_is_made_acceptable():
 def test_quota_reset_follows_pacific_midnight(now, expected):
     from datetime import datetime
     assert worker.next_youtube_quota_reset(datetime.fromisoformat(now)) == datetime.fromisoformat(expected)
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_youtube_native_release(calendar, monkeypatch, confirmed):
+    import json
+    from datetime import timezone
+    release = (youtube_approval.utc_now_naive() + timedelta(hours=2)).replace(microsecond=0)
+    local = release.replace(tzinfo=timezone.utc).astimezone(timezone(timedelta(hours=5, minutes=30)))
+    req = api.YouTubeApprovalRequest(clip_id="cut", title="Highlight", publish_at=local)
+    consent = asyncio.run(api.create_youtube_approval(req, calendar.user, calendar.session))
+    assert consent["publish_at"] == release.isoformat() + "Z"
+    post = publish(calendar, consent["approval_token"])
+    assert post["scheduled_at"] == release.isoformat() + "+00:00"
+    uploads = []
+
+    def respond(request):
+        if request.method == "GET":
+            return httpx.Response(200, content=b"mp4", headers={"content-type": "video/mp4"})
+        if request.method == "POST":
+            uploads.append(json.loads(request.content)["status"])
+            return httpx.Response(200, headers={"Location": "https://example.com/upload"})
+        return httpx.Response(200, json={"id": "sample", "status": uploads[0] if confirmed else {}})
+
+    _youtube_through_network(calendar, monkeypatch, respond)
+    assert asyncio.run(worker.publish_next_due(calendar.session))
+    assert len(uploads) == 1
+    assert uploads[0]["privacyStatus"] == "private"
+    assert uploads[0]["publishAt"] == consent["publish_at"]
+    saved = calendar.db.get(ScheduledPostModel, post["id"])
+    assert saved.status == ("youtube_scheduled" if confirmed else "failed")
+    assert saved.published_at is None
+    assert not asyncio.run(worker.publish_next_due(calendar.session))
+
+
+def test_youtube_release_requires_private_future_and_zone():
+    from datetime import timezone
+    now = youtube_approval.utc_now_naive().replace(tzinfo=timezone.utc)
+    later = now + timedelta(hours=2)
+    for when, privacy in [(later, "public"), (later, "unlisted"), (now, "private"),
+                          (later.replace(tzinfo=None), "private")]:
+        with pytest.raises(youtube_approval.YouTubeApprovalError):
+            youtube_approval.publication_time(when, privacy)

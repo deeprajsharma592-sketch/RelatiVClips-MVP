@@ -490,6 +490,7 @@ class ScheduledPostModel(Base):
     platforms: Mapped[list] = mapped_column(JSON, default=list)  # ["youtube", "instagram"]
     # Retired auto-upload marker. Kept nullable for legacy rows only.
     auto_upload_grant: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    youtube_publish_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     youtube_approval_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     target_accounts: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     privacy_status: Mapped[str] = mapped_column(String(20), default="private")  # youtube: public, unlisted, private
@@ -523,6 +524,7 @@ class YouTubeUploadApprovalModel(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="")
     privacy_status: Mapped[str] = mapped_column(String(20), default="private")
+    youtube_publish_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

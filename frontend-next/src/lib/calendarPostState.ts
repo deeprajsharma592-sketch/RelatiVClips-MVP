@@ -5,6 +5,7 @@ export type ClipCopyrightCheck = NonNullable<Clip["copyright_check"]>;
 
 /** What the creator should understand about a calendar post at a glance. */
 export type PostState =
+  | "youtube_check"
   | "published"
   | "partial"
   | "failed"
@@ -27,6 +28,8 @@ const WAIT_MARGIN_MS = 30_000;
 
 export function postState(post: ScheduledPost, now = Date.now()): PostState {
   switch (post.status) {
+    case "youtube_scheduled":
+      return Date.parse(post.scheduled_at) > now ? "scheduled" : "youtube_check";
     case "published":
     case "partial":
     case "failed":
@@ -35,6 +38,7 @@ export function postState(post: ScheduledPost, now = Date.now()): PostState {
     case "cancelled":
       return post.error_message?.toLowerCase().includes("automatic upload held") ? "held" : "cancelled";
     case "queued":
+      if (post.youtube_publish_at) return "publishing";
       // The server pushes a queued post later when YouTube asks it to wait.
       return Date.parse(post.scheduled_at) > now + WAIT_MARGIN_MS ? "waiting" : "publishing";
     default:
@@ -43,6 +47,7 @@ export function postState(post: ScheduledPost, now = Date.now()): PostState {
 }
 
 export const POST_STATE_META: Record<PostState, { label: string; dot: string; badge: string }> = {
+  youtube_check: { label: "Check YouTube", dot: "bg-blue-500", badge: "bg-blue-50 text-blue-800 border-blue-600/20" },
   published: { label: "Published", dot: "bg-emerald-500", badge: "bg-emerald-50 text-emerald-800 border-emerald-600/20" },
   partial: { label: "Partly published", dot: "bg-amber-500", badge: "bg-amber-50 text-amber-900 border-amber-600/25" },
   failed: { label: "Failed", dot: "bg-red-500", badge: "bg-rose-50 text-rose-800 border-rose-600/25" },
@@ -106,7 +111,7 @@ export function isActivelyPublishing(post: ScheduledPost, now = Date.now()): boo
 
 export function summarizeDay(posts: ScheduledPost[], now = Date.now(), heldCount = 0): Record<PostState, number> {
   const counts: Record<PostState, number> = {
-    published: 0, partial: 0, failed: 0, held: heldCount, waiting: 0, publishing: 0, scheduled: 0, cancelled: 0,
+    youtube_check: 0, published: 0, partial: 0, failed: 0, held: heldCount, waiting: 0, publishing: 0, scheduled: 0, cancelled: 0,
   };
   for (const post of posts) counts[postState(post, now)] += 1;
   return counts;

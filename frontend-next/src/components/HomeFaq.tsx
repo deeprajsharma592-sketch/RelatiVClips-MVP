@@ -42,7 +42,7 @@ const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "Does RelatiV post to my social accounts automatically?",
-    a: "Not on YouTube. A YouTube upload happens only after you preview the clip, check the title, description and visibility, and press a confirm button that names the channel. That confirmation covers one clip, expires in ten minutes, and can be used once. RelatiV does not publish to YouTube on a schedule, does not comment or reply for you, and offers no API, MCP server, or agent connector that gives another app access to your YouTube data. Instagram, TikTok, LinkedIn and Facebook posts follow the schedule you set.",
+    a: "Not on YouTube. A YouTube upload happens only after you preview the clip, check the title, description and visibility, and press a confirm button that names the channel. That confirmation covers one clip, expires in ten minutes, and can be used once. For scheduled releases, YouTube makes your private upload public at the time you confirm. RelatiV does not comment or reply for you and offers no API, MCP server, or agent connector that gives another app access to your YouTube data. Instagram, TikTok, LinkedIn and Facebook posts follow the schedule you set.",
   },
   {
     q: "What YouTube data does RelatiV store, and how do I revoke access?",

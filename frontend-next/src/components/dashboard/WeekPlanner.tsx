@@ -41,7 +41,7 @@ export function unposted(clips: CalendarClipOption[], posts: ScheduledPost[]) {
       );
     const bucket = posted
       ? published
-      : ["scheduled", "queued", "publishing"].includes(p.status)
+      : ["youtube_scheduled", "scheduled", "queued", "publishing"].includes(p.status)
         ? scheduled
         : null;
     if (p.clip_id) bucket?.add(p.clip_id);
@@ -256,6 +256,7 @@ export default function WeekPlanner({
                               {new Date(post.scheduled_at)
                                 .toTimeString()
                                 .slice(0, 5)}
+                              {post.youtube_publish_at && " · " + meta.label}
                             </span>
                             {post.title}
                           </button>

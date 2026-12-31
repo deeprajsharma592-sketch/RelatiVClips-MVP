@@ -147,17 +147,25 @@ export default function CalendarView({
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // YouTube uploads: preview + one confirmation per clip, never a schedule.
+  const [youtubeRelease, setYoutubeRelease] = useState<string>();
+  const release = new Date(`${scheduleDate}T${scheduleTime}:00`);
+  const validSlot = Number.isFinite(release.getTime()) && toLocalDateInput(release) === scheduleDate &&
+    release.toTimeString().slice(0, 5) === scheduleTime;
   const [youtubeTarget, setYoutubeTarget] = useState<YouTubePublishClip | null>(null);
   const youtubeAccount = accounts.find(a => a.platform === "youtube" && a.can_publish);
-  const openYouTubePublish = (clip?: CalendarClipOption | null) => {
+  const openYouTubePublish = (clip?: CalendarClipOption | null, scheduleRelease = false) => {
+    if (scheduleRelease && (!validSlot || release.getTime() <= Date.now() + 600000)) {
+      setModalError("Choose a valid local time more than 10 minutes ahead for YouTube.");
+      return;
+    }
+    setYoutubeRelease(scheduleRelease ? release.toISOString() : undefined);
     const target = clip ?? availableClips.find(c => c.id === selectedClipId) ?? pendingClip;
     if (!target || !youtubeAccount) return;
     setYoutubeTarget({
       id: target.id,
-      title: target.title,
+      title: clip ? target.title : title.trim() || target.title,
       videoUrl: target.videoUrl,
-      description: target.description,
+      description: clip ? target.description : [caption, hashtags].filter(Boolean).join("\n\n"),
       hashtags: target.hashtags,
       thumb: target.thumb,
     });
@@ -591,8 +599,7 @@ export default function CalendarView({
             Publishing calendar
           </h1>
           <p className="mt-1 text-xs text-[#666E7D]">
-            Schedule posts for Instagram, TikTok, LinkedIn and Facebook. YouTube
-            uploads are previewed and confirmed one clip at a time.
+            Schedule posts for YouTube, Instagram, TikTok, LinkedIn and Facebook. Confirm each YouTube release separately.
           </p>
         </div>
 
@@ -1035,31 +1042,6 @@ export default function CalendarView({
                 </div>
               </div>
 
-              {/* YouTube is not part of a schedule. Each upload is previewed
-                  and confirmed individually so the creator controls what goes live. */}
-              {youtubeAccount && (
-                <div className="rounded-lg border border-red-600/15 bg-red-50/40 p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#141519]">YouTube Shorts</p>
-                      <p className="mt-0.5 text-[10px] leading-snug text-[#666E7D]">
-                        Preview the clip, check the title and description, then confirm this one
-                        upload to {youtubeAccount.handle || youtubeAccount.name}. Nothing is posted
-                        on a schedule.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openYouTubePublish()}
-                      disabled={!selectedClipId && !pendingClip}
-                      className="h-8 shrink-0 rounded-md bg-[#141519] px-3 text-[11px] font-semibold text-[#FAF8F3] hover:bg-[#2546D8] disabled:opacity-50 cursor-pointer"
-                    >
-                      Preview &amp; publish
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Selected clip preview (when publishing a chosen clip) or clip selector */}
               {placing && selectedClipId ? (() => {
                 const chosen = availableClips.find((c) => c.id === selectedClipId)
@@ -1224,13 +1206,27 @@ export default function CalendarView({
                 />
               </div>
 
+              {youtubeAccount && (
+                <div className="space-y-2 rounded-lg border border-neutral-500/30 p-3 text-xs">
+                  <p className="font-semibold">YouTube Shorts · {youtubeAccount.handle || youtubeAccount.name}</p>
+                  <p>Upload privately now. YouTube will make this video public {validSlot ? release.toLocaleString(undefined, {dateStyle:"medium",timeStyle:"long"}) : "at the selected time"}. Confirm this clip separately.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={!selectedClipId} onClick={() => openYouTubePublish(null, true)}
+                      className="rounded-md border border-neutral-500/50 bg-white px-3 py-2 font-semibold text-black disabled:opacity-50">Preview &amp; schedule on YouTube</button>
+                    <button type="button" disabled={!selectedClipId} onClick={() => openYouTubePublish()}
+                      className="rounded-md border border-neutral-500/50 px-3 py-2 disabled:opacity-50">Preview immediate upload</button>
+                  </div>
+                </div>
+              )}
+
               {modalError && (
                 <p className="rounded-md border border-rose-600/25 bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-800">
                   {modalError}
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              {(!youtubeAccount || allowed.length > 0) && <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                {youtubeAccount && <span className="text-xs">Other platforms only</span>}
                 <button
                   type="button"
                   disabled={saving || loading || !anyConnected}
@@ -1249,7 +1245,7 @@ export default function CalendarView({
                   {saving && <Loader2 size={13} className="animate-spin" />}
                   <span>Save to calendar</span>
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         </div>
@@ -1359,7 +1355,11 @@ export default function CalendarView({
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t border-[#141519]/10 pt-3">
+            {activePost.status === "youtube_scheduled" ? (
+              <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer" className="text-sm underline">
+                Check visibility, change the time or cancel in YouTube Studio
+              </a>
+            ) : <div className="flex items-center justify-between border-t border-[#141519]/10 pt-3">
               <button
                 type="button"
                 disabled={postBusy || activeState === "publishing"}
@@ -1391,7 +1391,7 @@ export default function CalendarView({
                   </button>
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         </div>
       )}
@@ -1399,11 +1399,15 @@ export default function CalendarView({
       {youtubeTarget && youtubeAccount && (
         <YouTubePublishDialog
           clip={youtubeTarget}
+          publishAt={youtubeRelease}
           channel={youtubeAccount}
           onClose={() => setYoutubeTarget(null)}
           onQueued={(post) => {
             updatePosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [...prev, post]));
-            setNotice("YouTube upload confirmed. RelatiV is publishing this clip now.");
+            setIsScheduleOpen(false);
+            if (placing) { setPlacing(false); onPlacementDone?.(); }
+            setCursor(new Date(post.scheduled_at));
+            setNotice(youtubeRelease ? "Private upload submitted. Check the calendar for YouTube’s confirmation." : "YouTube upload submitted for immediate processing.");
           }}
           onCopyUpdated={onClipCopyUpdated}
         />

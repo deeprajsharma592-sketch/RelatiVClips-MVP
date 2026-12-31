@@ -334,7 +334,7 @@ RelatiV (https://www.relativclips.com), operated by 80 Galaxy Media, is a browse
 
 The YouTube integration lets the creator connect their own channel, confirm which channel is connected, preview and confirm each upload of a reviewed clip as a YouTube Short, and view channel analytics inside RelatiV. We request only the three scopes needed for those features: youtube.upload to publish a Short the creator confirmed for that specific clip, youtube.readonly to read the connected channel and its video metadata, and yt-analytics.readonly to show views, watch time, average view duration/retention, likes, and comments for that channel.
 
-RelatiV does not upload, publish, comment, or reply on YouTube automatically or on a schedule, and it does not offer an API, MCP server, or agent connector that gives third parties access to YouTube data or actions. Every upload requires a preview and an explicit confirmation inside RelatiV's own web app; that confirmation is single use and expires in minutes.
+RelatiV requires individual approval for each immediate upload. When creators confirm a release time, YouTube schedules publication of the private upload. RelatiV does not comment or reply on YouTube and does not offer an API, MCP server, or agent connector that gives third parties access to YouTube data or actions. Every upload requires a preview and an explicit confirmation inside RelatiV's own web app; that confirmation is single use and expires in minutes.
 
 We do not request the broader youtube, youtube.force-ssl, or yt-analytics-monetary.readonly scopes. We do not sell YouTube data, serve ads, use it for creditworthiness, or use it to train general-purpose AI models. Users can disconnect the channel in RelatiV and revoke access through their Google Account at any time.
 ```
@@ -350,7 +350,7 @@ RelatiV uses https://www.googleapis.com/auth/youtube.upload only when a signed-i
 
 We need this write scope because youtube.readonly and yt-analytics.readonly cannot upload. The broader https://www.googleapis.com/auth/youtube scope would also allow managing other channel data we do not use, so we are not requesting it.
 
-Nothing is uploaded automatically and nothing is scheduled. The user reviews the clip and sets the title, description, and privacy status before upload. The approval expires in ten minutes, can be used once, and a failed upload is not retried without a new confirmation. The scope is used only for the user-initiated upload described above.
+A scheduled public release uses a private upload immediately after consent. YouTube handles the release at the approved time. No recurring or unattended upload is enabled. The user reviews the clip and sets the title, description, and privacy status before upload. The approval expires in ten minutes, can be used once, and a failed upload is not retried without a new confirmation. The scope is used only for the user-initiated upload described above.
 ```
 
 **`youtube.readonly`**
@@ -400,7 +400,7 @@ We do not access other channels, Gmail, Drive, Contacts, or any Google data outs
 ```text
 Connection data is stored in RelatiV's PostgreSQL database, in the social_accounts table. The fields are: the RelatiV user ID, platform ("youtube"), YouTube channel ID, channel name and handle, avatar URL, subscriber count text, OAuth access token, refresh token, token expiry, and a small JSON metadata field containing the uploads playlist ID and channel statistics.
 
-Upload records are stored in youtube_upload_approvals (user ID, clip ID, channel ID, approved title, description, visibility, confirmation time, expiry, use time) and linked to scheduled_posts, which holds the post title, caption, hashtags, video URL, target platforms, status, YouTube video ID/URL, and error text. OAuth access and refresh tokens are encrypted at rest.
+Upload records are stored in youtube_upload_approvals (user ID, clip ID, channel ID, approved title, description, visibility, optional UTC release time, confirmation time, expiry, use time) and linked to scheduled_posts, which holds the post title, caption, hashtags, video URL, target platforms, status, YouTube video ID/URL, and error text. OAuth access and refresh tokens are encrypted at rest.
 
 Tokens are stored server-side only. They are not sent to the browser, placed in URLs, or logged by the application code reviewed. Database and infrastructure access is restricted to the backend service and authorized operators.
 
@@ -1068,3 +1068,7 @@ All links accessed 14 December 2026.
 - [ ] Disconnect revokes the token and deletes stored data.
 - [ ] A 30-day revalidation/deletion job exists.
 - [ ] The privacy policy and homepage describe all of the above.
+
+## Calendar release check (31 December 2026)
+
+Deploy the API before the calendar. Confirm the nullable youtube_publish_at timestamp on both scheduled_posts and youtube_upload_approvals. The upload queue still uses the immediate scheduled_at. The calendar displays the public release time. Require a zoned time more than ten minutes ahead and compare the approval response before submitting. Confirm the returned private visibility and publishAt before recording youtube_scheduled. Never retry automatically or claim public visibility from elapsed time. Manage changes in YouTube Studio. Record this flow in verification materials before any resubmission. Roll back the UI first and drain approved transfers before rolling back the API.

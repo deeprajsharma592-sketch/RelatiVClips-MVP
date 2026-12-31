@@ -166,6 +166,9 @@ def _waiting_retry(post: ScheduledPostModel) -> bool:
 
 
 def _serialize_post(post: ScheduledPostModel) -> Dict[str, Any]:
+    # scheduled_at drives the immediate upload queue. The calendar shows public release.
+    release = getattr(post, "youtube_publish_at", None)
+    slot = release or post.scheduled_at
     return {
         "id": post.id,
         "clip_id": post.clip_id,
@@ -175,7 +178,8 @@ def _serialize_post(post: ScheduledPostModel) -> Dict[str, Any]:
         "hashtags": post.hashtags,
         "platforms": post.platforms or [],
         "privacy_status": getattr(post, "privacy_status", "public") or "public",
-        "scheduled_at": post.scheduled_at.replace(tzinfo=timezone.utc).isoformat() if post.scheduled_at else None,
+        "scheduled_at": slot.replace(tzinfo=timezone.utc).isoformat() if slot else None,
+        "youtube_publish_at": release.isoformat() + "Z" if release else None,
         "timezone_name": post.timezone_name,
         "status": post.status,
         "publish_results": post.publish_results or {},
@@ -238,6 +242,7 @@ class GenerateClipCopyRequest(BaseModel):
 
 
 class YouTubeApprovalRequest(BaseModel):
+    publish_at: Optional[datetime] = None
     clip_id: str = Field(..., min_length=1, max_length=64)
     title: str = Field(..., min_length=1, max_length=200)
     description: str = ""
@@ -773,6 +778,7 @@ async def create_youtube_approval(
             title=req.title,
             description=req.description,
             privacy_status=req.privacy_status,
+            publish_at=req.publish_at,
         )
     except YouTubeApprovalError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -793,6 +799,7 @@ async def create_youtube_approval(
     return {
         "success": True,
         "approval_token": token,
+        "publish_at": approval.youtube_publish_at.isoformat() + "Z" if approval.youtube_publish_at else None,
         "approval_id": approval.id,
         "expires_in_seconds": APPROVAL_TTL_MINUTES * 60,
         "expires_at": approval.expires_at.replace(tzinfo=timezone.utc).isoformat(),
@@ -857,6 +864,7 @@ async def publish_youtube_clip(
         platforms=["youtube"],
         target_accounts={"youtube": approval.channel_id},
         youtube_approval_id=approval.id,
+        youtube_publish_at=approval.youtube_publish_at,
         privacy_status=approval.privacy_status,
         scheduled_at=utc_now_naive(),
         status="queued",
@@ -983,6 +991,8 @@ async def delete_scheduled_post(
     ).scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Scheduled post not found")
+    if post.status == "youtube_scheduled":
+        raise HTTPException(409, "Manage this scheduled release in YouTube Studio.")
     if post.status in {"queued", "publishing"} and not _waiting_retry(post):
         raise HTTPException(409, "Publishing is already in progress.")
     await session.delete(post)

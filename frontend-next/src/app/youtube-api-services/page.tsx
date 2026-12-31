@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function YouTubeApiServicesPage() {
   return (
-    <LegalPage title="YouTube API Services" updated="December 16, 2026">
+    <LegalPage title="YouTube API Services" updated="December 31, 2026">
       <p>
         RelatiV uses <strong>YouTube API Services</strong> to connect a YouTube
         channel you choose, read channel and video information, show analytics,
@@ -105,9 +105,10 @@ export default function YouTubeApiServicesPage() {
           <li>Maintain, refresh, secure, and troubleshoot the connection.</li>
         </ul>
         <p>
-          RelatiV never uploads, posts, comments, or replies on YouTube
-          automatically, on a schedule, or from a background job that you did not
-          confirm. There is no auto-post setting for YouTube in RelatiV.
+          Each upload requires your confirmation. When you approve a scheduled
+          public release, RelatiV uploads the video privately right away and
+          YouTube makes it public at the time you chose. Manage or cancel that
+          release in YouTube Studio. There is no automatic upload setting.
         </p>
         <p>
           We do not sell YouTube data. We do not use it for advertising, ad
@@ -140,7 +141,7 @@ export default function YouTubeApiServicesPage() {
         </ol>
         <p>
           Each approval is stored in Postgres as the upload log: user ID, clip ID,
-          channel ID, approved title and description, visibility, confirmation
+          channel ID, approved title and description, visibility, optional public release time, confirmation
           time, and whether the upload was used. You can see the resulting post,
           its status, and the YouTube link in your publishing calendar.
         </p>

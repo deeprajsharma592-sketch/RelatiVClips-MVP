@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 16, 2026">
+    <LegalPage title="Privacy Policy" updated="December 31, 2026">
       <p>
         RelatiV is operated by <strong>80 Galaxy Media</strong> (&quot;RelatiV&quot;,
         &quot;we&quot;, &quot;us&quot;), Bengaluru, India. This policy explains what
@@ -100,7 +100,7 @@ export default function PrivacyPage() {
         <h2>YouTube uploads need your confirmation</h2>
         <p>
           RelatiV does not upload, post, comment, or reply on YouTube
-          automatically, and it does not publish to YouTube on a schedule. There
+          without your approval. For a scheduled release, YouTube makes the private upload public at the time you confirm. There
           is no auto-post or auto-upload setting for YouTube.
         </p>
         <p>

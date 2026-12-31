@@ -210,6 +210,8 @@ async def init_db():
         ))
         await conn.execute(text("ALTER TABLE social_accounts ADD COLUMN IF NOT EXISTS youtube_auto_upload JSONB"))
         await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS auto_upload_grant VARCHAR(36)"))
+        await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS youtube_publish_at TIMESTAMP"))
+        await conn.execute(text("ALTER TABLE youtube_upload_approvals ADD COLUMN IF NOT EXISTS youtube_publish_at TIMESTAMP"))
         # Per-upload YouTube approvals. create_all() makes the table; this keeps
         # existing databases in sync with the link column.
         await conn.execute(text("ALTER TABLE scheduled_posts ADD COLUMN IF NOT EXISTS youtube_approval_id VARCHAR(36)"))

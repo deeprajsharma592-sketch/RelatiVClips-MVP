@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of Service" updated="December 14, 2026">
+    <LegalPage title="Terms of Service" updated="December 31, 2026">
       <p>
         These Terms of Service (&quot;Terms&quot;) are an agreement between you
         and <strong>80 Galaxy Media</strong> (&quot;RelatiV&quot;, &quot;we&quot;,
@@ -72,8 +72,7 @@ export default function TermsPage() {
         </p>
         <p>
           YouTube uploads are different: each one requires you to preview the
-          clip and confirm that specific upload inside RelatiV. RelatiV does not
-          publish to YouTube automatically or on a schedule, and does not post
+          clip and confirm that specific upload inside RelatiV. When you confirm a scheduled release, RelatiV uploads privately and YouTube publishes at your chosen time. RelatiV does not post
           comments or replies on your behalf.
         </p>
         <p>

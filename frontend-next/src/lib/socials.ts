@@ -46,9 +46,10 @@ export interface ScheduledPost {
   hashtags?: string | null;
   platforms: SocialPlatform[];
   scheduled_at: string;
+  youtube_publish_at?: string | null;
   timezone_name?: string | null;
   privacy_status?: "public" | "unlisted" | "private";
-  status: "scheduled" | "queued" | "publishing" | "partial" | "published" | "failed" | "cancelled";
+  status: "youtube_scheduled" | "scheduled" | "queued" | "publishing" | "partial" | "published" | "failed" | "cancelled";
   publish_results?: Record<string, { status: string; post_url?: string; error?: string }>;
   error_message?: string | null;
   published_at?: string | null;
@@ -118,12 +119,14 @@ export interface YouTubeApproval {
   title: string;
   description: string;
   privacy_status: YouTubeVisibility;
+  publish_at?: string | null;
   channel: { id: string; name: string; handle: string };
 }
 
 // Every YouTube upload needs this two-step flow: the creator confirms one
 // clip, RelatiV records what was approved, then queues exactly that upload.
 export async function createYouTubeApproval(payload: {
+  publish_at?: string;
   clip_id: string;
   title: string;
   description: string;

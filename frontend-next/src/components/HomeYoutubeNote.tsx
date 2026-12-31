@@ -7,8 +7,8 @@ const YOUTUBE_ACCESS_RULES = [
     body: "You preview the clip, edit the title and description, pick the visibility, and press a confirm button that names the channel. That confirmation covers that one clip, expires in ten minutes, and can be used once.",
   },
   {
-    title: "There is no automatic posting.",
-    body: "RelatiV does not upload, publish, comment, or reply on YouTube automatically or on a schedule, and there is no YouTube auto-post setting.",
+    title: "Choose when your video goes public.",
+    body: "For a scheduled release, RelatiV uploads your clip privately after you confirm. YouTube makes it public at the time you chose.",
   },
   {
     title: "No API or agent connector.",

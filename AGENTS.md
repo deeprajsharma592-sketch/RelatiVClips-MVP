@@ -177,8 +177,10 @@ Notes:
   verified at checkout. Keep the hero sale link compact and show the copyable
   coupon only on pricing cards and in the upgrade dialog. Scale the pricing
   ornaments for phones and tablets. See `docs/POLAR-PRICING.md` for the XmasRelativ settings.
-- **YouTube uploads:** YouTube scope verification requires per-upload consent. Do not add a
-  schedule, auto-post toggle, webhook, MCP tool, agent, or public API that uploads or reads
+- **YouTube uploads:** YouTube scope verification requires per-upload consent. Calendar may request YouTube-native public release via
+  `status.publishAt` only after explicit approval for one private upload, channel and time.
+  Upload immediately and let YouTube control release. Do not add a deferred upload,
+  auto-post toggle, webhook, MCP tool, agent, or public API that uploads or reads
   YouTube data. Every upload goes through `YouTubePublishDialog` →
   `POST /api/v1/socials/youtube/approvals` → `POST /api/v1/socials/youtube/publish`, and the
   worker consumes a single-use `youtube_upload_approvals` row immediately before

@@ -68,3 +68,13 @@ describe("held copyright clips on calendar", () => {
     expect(items[0]).toMatchObject({ id: "clip-held", reasons: ["Music detected."] });
   });
 });
+
+it("distinguishes the immediate private transfer from a confirmed YouTube release", () => {
+  const slot = "2026-12-16T03:30:00Z";
+  const queued = post({status:"queued", scheduled_at:slot, youtube_publish_at:slot});
+  expect(postState(queued, NOW)).toBe("publishing");
+  const accepted = post({...queued, status:"youtube_scheduled"});
+  expect(postState(accepted, NOW)).toBe("scheduled");
+  expect(canRetry(accepted, true, NOW)).toBe(false);
+  expect(postState(accepted, Date.parse(slot))).toBe("youtube_check");
+});
