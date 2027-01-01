@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- **Desktop profile pairing** uses `/auth/desktop` after browser sign-in. Require explicit consent and matching code. Only send display profile fields and state to the fixed loopback host. Keep session credentials and publishing authority in the browser.
+
 - **Brand:** The red pixel ghost with play-button eyes lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.
