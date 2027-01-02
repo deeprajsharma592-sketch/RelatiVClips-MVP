@@ -74,6 +74,7 @@ from .routers import (
     # AGENT 3: additive SSE stage events; the polling /status route is untouched.
     events_router,
     edit_router,
+    unified_edit_router,
     faceless_router,
     format_router,
 )
@@ -323,6 +324,7 @@ app.include_router(cache_router, prefix="/api/v1")
 app.include_router(events_router.router)
 # AGENT 3: typed edit pipeline (analyze -> edit.json -> approve once -> render).
 app.include_router(edit_router.router)
+app.include_router(unified_edit_router.router)
 app.include_router(faceless_router.router)
 # T0: reference-format analysis + "Next Step: Copy Video Format" apply.
 app.include_router(format_router.router)

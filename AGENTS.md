@@ -593,7 +593,7 @@ starting **December 30, 2026**.
 
 - **Dec 31 product scope (strictly separated 2-mode architecture — no mixing in frontend or backend, no 3D in Faceless):**
   - Bare `/edit` redirects to the dashboard. Faceless documentary opens `/edit/faceless` directly for verified playground testers only. Other accounts see Very soon and direct links redirect to the dashboard.
-  1. **Talking Head Edits (`/edit/talking-head`):** local pause-trimmed base cut
+  1. **Talking Head Edits (`/edit/talking-head`):** The private integration opens the unified editor with owner-scoped jobs at `/api/v1/edit/unified`. Keep the existing founder gate, recording handoff and Classic Studio. See `docs/TALKING-HEAD-INTEGRATION.md` for staging and rollback. Classic Studio uses a local pause-trimmed base cut
      → 3 directions ranked by acquired user taste, niche and goal (backed by
      `TH1`/`TH2`/`TH3` + manual override) → 1 Remotion render. Frontend APIs:
      `/api/edit/director`, `/api/edit/reviews` (and future `/api/edit/talking-head/*`).

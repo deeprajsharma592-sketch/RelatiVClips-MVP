@@ -1,0 +1,24 @@
+{
+  "beats": [
+    {
+      "beat_id": "beat_dark_roast",
+      "spoken_text": "zero dark roast",
+      "concept": "dark roasted coffee beans",
+      "visual_role": "real_world",
+      "art_direction_preset": "warm_documentary",
+      "preferred_orientation": "portrait",
+      "allow_ai_fallback": true,
+      "avoid_terms": ["logo", "brand", "starbucks", "watermark"]
+    },
+    {
+      "beat_id": "beat_charge_up",
+      "spoken_text": "and it will charge you up",
+      "concept": "morning energy surge sunrise",
+      "visual_role": "metaphor",
+      "art_direction_preset": "warm_documentary",
+      "preferred_orientation": "portrait",
+      "allow_ai_fallback": true,
+      "avoid_terms": ["logo", "brand", "text", "watermark"]
+    }
+  ]
+}
