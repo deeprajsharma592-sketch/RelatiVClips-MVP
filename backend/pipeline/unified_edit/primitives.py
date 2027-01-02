@@ -20,8 +20,11 @@ from .surfaces import (
     draw_centered_text,
     draw_organic_stroke,
     ease_out_cubic,
+    fit_text_block,
+    has_devanagari,
     hex_to_rgb,
     make_textured_surface,
+    measure_text_width,
     surface_colors,
 )
 
@@ -139,7 +142,27 @@ def _draw_speaker_caption(
     hero_size = int(round(base_hero_size * typ.hero_scale))
 
     anchor_y = h * y_norm
-    lead_y = anchor_y - (108 * typ.caption_scale) if cap.hero else anchor_y
+    cap_max_w = w * 0.72
+    lead_plan = (
+        fit_text_block(fonts, cap.lead, lead_size, typ.sans_font, cap_max_w, max_lines=2)
+        if cap.lead
+        else None
+    )
+    hero_plan = (
+        fit_text_block(fonts, cap.hero, hero_size, typ.serif_italic_font, cap_max_w, max_lines=2)
+        if cap.hero
+        else None
+    )
+    base_lead_y = anchor_y - (108 * typ.caption_scale) if cap.hero else anchor_y
+    if lead_plan and hero_plan:
+        has_deva = has_devanagari(cap.lead) or has_devanagari(cap.hero)
+        if lead_plan.wrapped or hero_plan.wrapped or has_deva:
+            min_gap = max(18.0, 22.0 * typ.caption_scale)
+            lead_y = min(base_lead_y, anchor_y - hero_plan.total_height / 2.0 - min_gap - lead_plan.total_height / 2.0)
+        else:
+            lead_y = base_lead_y
+    else:
+        lead_y = base_lead_y
     hero_y = anchor_y
 
     if cap.lead:
@@ -152,8 +175,9 @@ def _draw_speaker_caption(
             font_name=typ.sans_font,
             color=pal.light_text,
             x=w * 0.48,
-            max_width=w * 0.72,
+            max_width=cap_max_w,
             shadow_alpha=175,
+            max_lines=2,
         )
 
     hero_box: Optional[Tuple[int, int, int, int]] = None
@@ -167,8 +191,9 @@ def _draw_speaker_caption(
             font_name=typ.serif_italic_font,
             color=pal.light_text,
             x=w * 0.48,
-            max_width=w * 0.72,
+            max_width=cap_max_w,
             shadow_alpha=190,
+            max_lines=2,
         )
 
     if (
@@ -341,6 +366,7 @@ def render_editorial_cutout(
             color=text_hex,
             x=tl.width * 0.49,
             max_width=tl.width * 0.80,
+            max_lines=2,
         )
 
     hero_box = None
@@ -355,6 +381,8 @@ def render_editorial_cutout(
             color=text_hex,
             x=tl.width * 0.49,
             max_width=tl.width * 0.82,
+            max_lines=2,
+            max_height=tl.height * 0.22,
         )
 
     underline_delay = p.get("underline_delay")
@@ -428,6 +456,7 @@ def render_kinetic_typo(
             color=k_col,
             x=tl.width * 0.49,
             max_width=tl.width * 0.80,
+            max_lines=2,
         )
 
     raw_lines = list(p.get("lines") or [])
@@ -475,11 +504,11 @@ def render_kinetic_typo(
         prefix = str(line.get("inline_prefix", ""))
         line_text = str(line.get("text", ""))
         if prefix:
-            # Measure actual widths so prefix + hero text lock together cleanly centered
+            # Measure script-aware widths (Devanagari fallback safe) so prefix + hero stay centered
             pref_sz = int(round(56 * typ.caption_scale))
-            d_meas = ImageDraw.Draw(im)
-            pw = d_meas.textlength(prefix, font=fonts.get(typ.sans_font, pref_sz))
-            tw = d_meas.textlength(line_text, font=fonts.get(font_name, size))
+            pw = min(tl.width * 0.25, measure_text_width(fonts, prefix, pref_sz, typ.sans_font))
+            hero_max_w = tl.width * float(line.get("max_w_norm", 0.72))
+            tw = min(hero_max_w, measure_text_width(fonts, line_text, size, font_name))
             gap_px = 32.0
             total_w = pw + gap_px + tw
             start_x = tl.width * 0.50 - total_w / 2.0
@@ -493,6 +522,7 @@ def render_kinetic_typo(
                 color=color,
                 x=start_x + pw / 2.0,
                 max_width=tl.width * 0.25,
+                max_lines=1,
             )
             box = draw_centered_text(
                 im,
@@ -503,7 +533,8 @@ def render_kinetic_typo(
                 font_name=font_name,
                 color=color,
                 x=start_x + pw + gap_px + tw / 2.0,
-                max_width=tl.width * float(line.get("max_w_norm", 0.72)),
+                max_width=hero_max_w,
+                max_lines=int(line.get("max_lines", 2)),
             )
         else:
             box = draw_centered_text(
@@ -516,6 +547,7 @@ def render_kinetic_typo(
                 color=color,
                 x=x_px,
                 max_width=tl.width * float(line.get("max_w_norm", 0.76)),
+                max_lines=int(line.get("max_lines", 3)),
             )
 
         stroke_kind = str(line.get("stroke_kind", "none"))
@@ -607,6 +639,8 @@ def _draw_arc_flow(
             color=text_hex if reached else muted_hex,
             x=label_x,
             max_width=tl.width * 0.28,
+            max_lines=2,
+            max_height=130,
         )
 
     cx, cy = pts[end_idx]
@@ -667,6 +701,8 @@ def _draw_comparison(
             color=sub_text,
             x=cx,
             max_width=card_w - 44,
+            max_lines=2,
+            max_height=card_h * 0.20,
         )
         draw_centered_text(
             im,
@@ -678,6 +714,8 @@ def _draw_comparison(
             color=card_text,
             x=cx,
             max_width=card_w - 48,
+            max_lines=3,
+            max_height=card_h * 0.42,
         )
         if card.get("detail"):
             draw_centered_text(
@@ -690,6 +728,8 @@ def _draw_comparison(
                 color=sub_text,
                 x=cx,
                 max_width=card_w - 52,
+                max_lines=2,
+                max_height=card_h * 0.20,
             )
 
 
@@ -746,6 +786,8 @@ def _draw_step_cards(
             color=pal.ink,
             x=bx,
             max_width=56,
+            max_lines=1,
+            wrap=False,
         )
         draw_centered_text(
             im,
@@ -757,6 +799,8 @@ def _draw_step_cards(
             color=fg,
             x=margin + card_w * 0.56,
             max_width=card_w - 170,
+            max_lines=2,
+            max_height=card_h - 32,
         )
 
 
@@ -787,6 +831,8 @@ def _draw_counter(
         color=accent_hex,
         x=tl.width * 0.50,
         max_width=tl.width * 0.84,
+        max_lines=1,
+        wrap=False,
     )
     if p.get("label"):
         draw_centered_text(
@@ -799,6 +845,7 @@ def _draw_counter(
             color=text_hex,
             x=tl.width * 0.50,
             max_width=tl.width * 0.80,
+            max_lines=2,
         )
 
 
@@ -848,6 +895,7 @@ def render_concept_diagram(
             color=text_hex,
             x=tl.width * 0.49,
             max_width=tl.width * 0.80,
+            max_lines=2,
         )
     if hero:
         draw_centered_text(
@@ -860,6 +908,8 @@ def render_concept_diagram(
             color=text_hex,
             x=tl.width * 0.49,
             max_width=tl.width * 0.82,
+            max_lines=2,
+            max_height=tl.height * 0.16,
         )
 
     dkind = str(p.get("diagram_kind", "arc_flow"))
@@ -947,6 +997,7 @@ def render_full_bleed_broll(
             x=tl.width * 0.48,
             max_width=tl.width * 0.72,
             shadow_alpha=185,
+            max_lines=2,
         )
 
     hero_box = None
@@ -962,6 +1013,8 @@ def render_full_bleed_broll(
             x=tl.width * 0.48,
             max_width=tl.width * 0.72,
             shadow_alpha=200,
+            max_lines=2,
+            max_height=tl.height * 0.18,
         )
 
     if hero_box is not None and p.get("underline_delay") is not None:
@@ -1050,6 +1103,8 @@ def render_split_overlay(
                 color=accent_hex,
                 x=cx,
                 max_width=card_w - 56,
+                max_lines=1,
+                max_height=card_h * 0.28,
             )
         if p.get("hero"):
             draw_centered_text(
@@ -1062,6 +1117,8 @@ def render_split_overlay(
                 color=text_hex,
                 x=cx,
                 max_width=card_w - 56,
+                max_lines=2,
+                max_height=card_h * 0.54,
             )
         cap = _active_caption(tl.captions, t)
         if cap is not None and not p.get("hide_captions", True):
@@ -1124,6 +1181,7 @@ def render_split_overlay(
             x=tl.width / 2.0,
             max_width=tl.width * 0.80,
             shadow_alpha=90,
+            max_lines=2,
         )
     if p.get("hero"):
         draw_centered_text(
@@ -1137,6 +1195,8 @@ def render_split_overlay(
             x=tl.width / 2.0,
             max_width=tl.width * 0.82,
             shadow_alpha=110,
+            max_lines=2,
+            max_height=vis_h * 0.26,
         )
 
     # Mini diagram nodes inside split panel if provided
@@ -1159,6 +1219,8 @@ def render_split_overlay(
                     color=text_hex,
                     x=nx,
                     max_width=tl.width * 0.28,
+                    max_lines=2,
+                    max_height=110,
                 )
 
     # Build speaker panel (face-safe crop matching panel aspect ratio!)

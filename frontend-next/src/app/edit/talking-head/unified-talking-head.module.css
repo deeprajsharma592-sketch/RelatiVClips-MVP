@@ -30,6 +30,14 @@
   font-display: swap;
 }
 
+@font-face {
+  font-family: "RelatiVDevanagariBold";
+  src: url("/fonts/NotoSansDevanagari-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 .shell {
   --bay-bg: #0e0f12;
   --bay-panel: #15171c;
@@ -586,7 +594,7 @@
 }
 
 .previewKicker {
-  font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", "Kohinoor Devanagari", var(--font-geist-sans, Inter, system-ui), sans-serif;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -594,7 +602,7 @@
 }
 
 .previewHeroSerif {
-  font-family: "RelatiVPlayfairItalic", Georgia, "Times New Roman", serif;
+  font-family: "RelatiVPlayfairItalic", "RelatiVDevanagariBold", "Noto Sans Devanagari", "Kohinoor Devanagari", Georgia, "Times New Roman", serif;
   font-style: italic;
   font-size: 44px;
   line-height: 1.08;
@@ -623,7 +631,7 @@
 
 .previewCaptionLead {
   display: block;
-  font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", "Kohinoor Devanagari", var(--font-geist-sans, Inter, system-ui), sans-serif;
   font-size: 14px;
   font-weight: 700;
   color: #f4f1ea;
@@ -633,7 +641,7 @@
 
 .previewCaptionHero {
   display: block;
-  font-family: "RelatiVPlayfairItalic", Georgia, "Times New Roman", serif;
+  font-family: "RelatiVPlayfairItalic", "RelatiVDevanagariBold", "Noto Sans Devanagari", "Kohinoor Devanagari", Georgia, "Times New Roman", serif;
   font-style: italic;
   font-size: 27px;
   font-weight: 400;
@@ -758,12 +766,15 @@
 
 .lineBox > span {
   flex: none;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .diagramValue {
   width: 100%;
-  font-family: "RelatiVInterExtraBold", "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-family: "RelatiVInterExtraBold", "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", var(--font-geist-sans, Inter, system-ui), sans-serif;
   font-size: 62px;
   line-height: 1;
   font-weight: 800;
@@ -771,7 +782,7 @@
 }
 
 .diagramCounterLabel {
-  font-family: "RelatiVInterBold", var(--font-geist-sans, Inter, system-ui), sans-serif;
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", var(--font-geist-sans, Inter, system-ui), sans-serif;
   font-size: 14px;
   font-weight: 700;
   position: absolute;
@@ -844,7 +855,7 @@
 }
 
 .stepCardLabel {
-  font-family: "RelatiVInterBold", sans-serif;
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", sans-serif;
   font-size: 13px;
   font-weight: 700;
   line-height: 1.2;
@@ -869,7 +880,7 @@
 }
 
 .comparisonLabel {
-  font-family: "RelatiVInterBold", sans-serif;
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", sans-serif;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -877,14 +888,14 @@
 }
 
 .comparisonTitle {
-  font-family: "RelatiVPlayfairItalic", Georgia, serif;
+  font-family: "RelatiVPlayfairItalic", "RelatiVDevanagariBold", "Noto Sans Devanagari", Georgia, serif;
   font-style: italic;
   font-size: 20px;
   line-height: 1.1;
 }
 
 .comparisonDetail {
-  font-family: "RelatiVInterBold", sans-serif;
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", sans-serif;
   font-size: 10px;
   opacity: 0.85;
 }
@@ -919,12 +930,14 @@
 }
 
 .splitCardTitle {
+  font-family: "RelatiVInterBold", "RelatiVDevanagariBold", "Noto Sans Devanagari", sans-serif;
   font-size: 12px;
   color: #c5cbe0;
   font-weight: 600;
 }
 
 .splitCardMetric {
+  font-family: "RelatiVPlayfairItalic", "RelatiVDevanagariBold", "Noto Sans Devanagari", Georgia, serif;
   font-size: 22px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;

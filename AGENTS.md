@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Keep unified typography and preview line fitting in sync. Hindi shaping requires Pillow with RAQM and the licensed Noto Sans Devanagari fonts.
+
 - Use scripts/benchmark_edit_evidence.py for offline comparisons. Keep evidence outside Git as described in docs/EDIT-BENCHMARK-EVIDENCE.md.
 
 - For auth changes run test_auth_role_admin_isolation.py and the proxy expired-session Vitest suite.

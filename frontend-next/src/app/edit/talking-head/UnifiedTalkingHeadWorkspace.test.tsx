@@ -191,7 +191,7 @@ describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1 + 
     const html = renderToStaticMarkup(
       <UnifiedTalkingHeadWorkspace owner="owner-1" initialSession={session} />,
     );
-    expect(html).toMatch(/top:30%[^>]*text-transform:none[^>]*><span[^>]*><span>Paper Boat Zero Dark Roast/);
+    expect(html).toMatch(/top:30%[^>]*text-transform:none[^>]*>(<span[^>]*>)+Paper Boat Zero Dark Roast/);
   });
 
   it("maps cut timestamps accurately across multi-take source spans", () => {

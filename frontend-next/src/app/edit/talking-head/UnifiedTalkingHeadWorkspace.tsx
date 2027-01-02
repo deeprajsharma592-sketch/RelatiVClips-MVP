@@ -73,6 +73,16 @@ import {
   resolvePaletteColor,
   resolveSurfaceColors,
 } from "@/lib/unified-preview-math";
+import {
+  buildPreviewFontStack,
+  computeCaptionVerticalOffsets,
+  fitTextBlock,
+  getLineHeightForText,
+  hasDevanagari,
+  previewTextStyle,
+  splitScriptRuns,
+  type PreviewFontRole,
+} from "@/lib/unified-typography";
 import styles from "./unified-talking-head.module.css";
 
 function formatTime(sec: number): string {
@@ -144,10 +154,46 @@ export function mapCutTimeToSourceTime(
 
 const surfaceColorsFor = resolveSurfaceColors;
 
-// Like draw_centered_text, shrink long lines to their allotted width. Observe
-// both boxes so the fit updates when bundled fonts finish loading or on resize.
-function FittedLine({ children, headline }: { children: React.ReactNode; headline?: string }) {
+// Mirror surfaces.py draw_centered_text: wrap long Latin, Hindi/Devanagari,
+// and Hinglish lines cleanly on word/cluster boundaries with per-script runs,
+// while keeping short single-line Latin headlines scaled and ink-centered.
+function FittedLine({
+  children,
+  headline,
+  text,
+  role = "sans",
+  baseSizePx,
+  maxWidthPx,
+  maxLines,
+  maxHeightPx,
+  frameWidth = 1080,
+}: {
+  children: React.ReactNode;
+  headline?: string;
+  text?: string;
+  role?: PreviewFontRole;
+  baseSizePx?: number;
+  maxWidthPx?: number;
+  maxLines?: number;
+  maxHeightPx?: number;
+  frameWidth?: number;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
+  const rawText = text ?? (typeof children === "string" ? children : undefined);
+  const multiPlan = useMemo(() => {
+    if (!rawText || !baseSizePx || (!hasDevanagari(rawText) && rawText.length < 22)) {
+      return null;
+    }
+    return fitTextBlock({
+      text: rawText,
+      baseSize: baseSizePx,
+      maxWidth: maxWidthPx ?? frameWidth * 0.78,
+      role,
+      maxLines,
+      maxHeight: maxHeightPx,
+    });
+  }, [rawText, baseSizePx, maxWidthPx, frameWidth, role, maxLines, maxHeightPx]);
+
   useLayoutEffect(() => {
     const box = ref.current;
     const line = box?.firstElementChild;
@@ -155,7 +201,7 @@ function FittedLine({ children, headline }: { children: React.ReactNode; headlin
     const fit = () => {
       const scale = Math.min(1, box.clientWidth / Math.max(1, line.offsetWidth));
       let offset = "";
-      if (headline) {
+      if (headline && !hasDevanagari(headline)) {
         const ctx = document.createElement("canvas").getContext("2d");
         if (ctx) {
           const style = getComputedStyle(line);
@@ -171,7 +217,33 @@ function FittedLine({ children, headline }: { children: React.ReactNode; headlin
     observer.observe(box);
     observer.observe(line);
     return () => observer.disconnect();
-  }, [headline]);
+  }, [headline, multiPlan]);
+
+  if (multiPlan && multiPlan.lines.length > 0) {
+    const textStyle = previewTextStyle(multiPlan, role, frameWidth);
+    return (
+      <span ref={ref} className={styles.lineBox}>
+        <span style={textStyle}>
+          {multiPlan.lines.map((ln, lineIdx) => (
+            <span key={lineIdx} style={{ display: "block" }}>
+              {splitScriptRuns(ln, role).map((run, runIdx) => (
+                <span
+                  key={runIdx}
+                  lang={run.lang}
+                  style={{
+                    fontFamily: buildPreviewFontStack(role, run.script),
+                    fontStyle: run.fontStyle,
+                  }}
+                >
+                  {run.text}
+                </span>
+              ))}
+            </span>
+          ))}
+        </span>
+      </span>
+    );
+  }
   return <span ref={ref} className={styles.lineBox}><span>{children}</span></span>;
 }
 
@@ -1188,7 +1260,20 @@ function TalkingHeadProject({
                   left: "9%", right: "11%", letterSpacing: "normal", textTransform: "none",
                 }) }}
             >
-              {useAnchoredLayout ? <FittedLine>{kicker}</FittedLine> : kicker}
+              {useAnchoredLayout ? (
+                <FittedLine
+                  text={kicker}
+                  role="sans"
+                  baseSizePx={56 * (typography?.caption_scale ?? 1)}
+                  maxWidthPx={frameWidth * 0.8}
+                  maxLines={2}
+                  frameWidth={frameWidth}
+                >
+                  {kicker}
+                </FittedLine>
+              ) : (
+                kicker
+              )}
             </span>
           ) : null}
           <div
@@ -1203,7 +1288,15 @@ function TalkingHeadProject({
                   translate: `-1cqw ${headline.offset / 10.8}cqw`,
                   fontSize: fontSize(Number(params.hero_size ?? 190)),
                 } : undefined}>
-                <FittedLine headline={useAnchoredLayout ? line.text : undefined}><span
+                <FittedLine
+                  headline={useAnchoredLayout ? line.text : undefined}
+                  text={line.text}
+                  role="serif_italic"
+                  baseSizePx={Number(params.hero_size ?? 190) * (typography?.hero_scale ?? 1)}
+                  maxWidthPx={frameWidth * 0.76}
+                  maxLines={useAnchoredLayout ? 2 : 3}
+                  frameWidth={frameWidth}
+                ><span
                   style={{
                     color:
                       line.accent && line.stroke !== "underline"
@@ -1442,16 +1535,37 @@ function TalkingHeadProject({
                     stroke={pal.ink}
                     strokeWidth="3"
                   />
-                  <text
-                    x={Math.max(172.8, Math.min(907.2, node.x))}
-                    y={node.y - 84}
-                    textAnchor="middle"
-                    dominantBaseline="central" fontFamily="RelatiVInterBold" fontSize={44 * (typography?.caption_scale ?? 1)}
-                    fontWeight="700"
-                    fill={node.reached ? colors.text : colors.muted}
-                  >
-                    {node.label}
-                  </text>
+                  {(() => {
+                    const nodeX = Math.max(172.8, Math.min(907.2, node.x));
+                    const nodePlan = fitTextBlock({
+                      text: node.label,
+                      baseSize: 44 * (typography?.caption_scale ?? 1),
+                      maxWidth: 1080 * 0.28,
+                      maxHeight: 130,
+                      maxLines: 2,
+                      role: "sans",
+                    });
+                    const step = nodePlan.fontSize * nodePlan.lineHeight;
+                    const startY = node.y - 84 - ((nodePlan.lines.length - 1) * step) / 2;
+                    return (
+                      <text
+                        x={nodeX}
+                        y={startY}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontFamily={buildPreviewFontStack("sans", nodePlan.scriptProfile)}
+                        fontSize={nodePlan.fontSize}
+                        fontWeight="700"
+                        fill={node.reached ? colors.text : colors.muted}
+                      >
+                        {nodePlan.lines.map((ln, idx) => (
+                          <tspan key={idx} x={nodeX} y={startY + idx * step}>
+                            {ln}
+                          </tspan>
+                        ))}
+                      </text>
+                    );
+                  })()}
                 </g>
               ))}
               <circle
@@ -1565,6 +1679,37 @@ function TalkingHeadProject({
     const anchor = Number(speakerParams.caption_y ?? 0.695);
     const entry = captionBeat ? easeOutCubic((speakerTime - captionBeat.start) * 6.5) : 1;
     const top = anchor + (24 * (1 - entry)) / frameHeight;
+    const capScale = typography?.caption_scale ?? 1;
+    const heroScale = typography?.hero_scale ?? 1;
+    const capMaxWidth = frameWidth * 0.72;
+    const leadPlan = lead
+      ? fitTextBlock({
+          text: lead,
+          baseSize: 56 * capScale,
+          maxWidth: capMaxWidth,
+          role: "sans",
+          maxLines: 2,
+        })
+      : null;
+    const heroPlan = hero
+      ? fitTextBlock({
+          text: hero,
+          baseSize: (captionBeat?.hero_size ?? 108) * heroScale,
+          maxWidth: capMaxWidth,
+          role: "serif_italic",
+          maxLines: 2,
+        })
+      : null;
+    const offsets = computeCaptionVerticalOffsets({
+      anchorY: anchor * frameHeight,
+      captionScale: capScale,
+      leadHeightPx: leadPlan?.totalHeight ?? 0,
+      heroHeightPx: heroPlan?.totalHeight ?? 0,
+      leadLines: leadPlan?.lines.length ?? 0,
+      heroLines: heroPlan?.lines.length ?? 0,
+      hasDevanagariScript: hasDevanagari(lead) || hasDevanagari(hero),
+    });
+    const leadOffsetCqw = `${(100 * (offsets.leadY - anchor * frameHeight)) / frameWidth}cqw`;
     return (
       <div
         className={styles.previewEditorialCaption}
@@ -1573,13 +1718,16 @@ function TalkingHeadProject({
       >
         {lead ? <span className={styles.previewCaptionLead} style={{
           fontSize: fontSize(56, false),
-          top: hero ? `-${fontSize(108, false)}` : 0,
-        }}><FittedLine>{lead}</FittedLine></span> : null}
+          lineHeight: getLineHeightForText(lead, "sans"),
+          top: hero ? leadOffsetCqw : 0,
+        }}><FittedLine text={lead} role="sans" baseSizePx={56 * capScale} maxWidthPx={capMaxWidth} maxLines={2} frameWidth={frameWidth}>{lead}</FittedLine></span> : null}
         {hero ? <span className={styles.previewCaptionHero} style={{
           fontSize: fontSize(captionBeat?.hero_size ?? 108),
-        }}><FittedLine>{hero}</FittedLine></span> : null}
+          lineHeight: getLineHeightForText(hero, "serif_italic"),
+          fontStyle: hasDevanagari(hero) ? "normal" : "italic",
+        }}><FittedLine text={hero} role="serif_italic" baseSizePx={(captionBeat?.hero_size ?? 108) * heroScale} maxWidthPx={capMaxWidth} maxLines={2} frameWidth={frameWidth}>{hero}</FittedLine></span> : null}
         {fallbackText ? (
-          <span className={styles.previewCaptionLead}>{fallbackText}</span>
+          <span className={styles.previewCaptionLead} style={{ lineHeight: getLineHeightForText(fallbackText, "sans") }}>{fallbackText}</span>
         ) : null}
       </div>
     );
