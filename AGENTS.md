@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Overlay QA uses normalized left, top, right, bottom bounds in final-frame coordinates. Missing face and product bounds are unknown.
+
 - Speaker caption swatches set both foreground and backing color. Kinetic titles use a minimum 4.5 to 1 contrast ratio.
 
 - Benchmark graphics require supplied values, workload, hardware, preset and an explicit measured or illustrative label.

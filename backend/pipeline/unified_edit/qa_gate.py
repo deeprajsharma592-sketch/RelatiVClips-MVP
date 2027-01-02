@@ -16,6 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
+from .readability import check_regions
 from .schema import UnifiedTimeline, validate_timeline
 
 MAX_CAPTION_CHARS_PER_LINE = 34
@@ -117,6 +118,35 @@ def run_deterministic_qa(
             )
 
     # 3. Caption safe-zone clearance & readability
+    for scene in scenes:
+        params = dict(scene.params)
+        issues = set(check_regions(params))
+        if scene.primitive == "kinetic_typo" and params.get("kicker"):
+            try:
+                if float(params.get("kicker_y_norm", .325)) < .085:
+                    issues.add("Title intrudes into the top margin")
+            except (ValueError, TypeError):
+                issues.add("Invalid title position")
+        if scene.primitive == "speaker_camera" and not params.get("hide_captions"):
+            for cap in timeline.captions:
+                if cap.start >= scene.end or cap.end <= scene.start:
+                    continue
+                camera = next((c for c in timeline.camera_tracks if c.start <= max(cap.start, scene.start) < c.end), None)
+                try:
+                    y = float(params.get("caption_y", camera.caption_y if camera else .695))
+                    size = float(cap.hero_size or 108) * timeline.art_direction.typography.hero_scale
+                except (TypeError, ValueError):
+                    issues.add("Invalid caption geometry")
+                    continue
+                if not CAPTION_SAFE_Y_MIN <= y <= CAPTION_SAFE_Y_MAX:
+                    issues.add("Caption outside safe band")
+                if timeline.height > 0 and (params.get("caption_swatch") or any(k.endswith("_bounds") for k in params)):
+                    top = y - max(150 if cap.lead and cap.hero else 0, size * .6) / timeline.height
+                    bottom = y + (size * .6 + 24) / timeline.height
+                    issues.update(check_regions({**params, "caption_bounds": [.10, top, .86, bottom]}))
+        for issue in sorted(issues):
+            errors.append(QAIssue("overlay_collision", "error", issue, scene.id))
+
     for idx, cap in enumerate(timeline.captions):
         if cap.end > timeline.duration + 0.08:
             errors.append(
