@@ -173,7 +173,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // The editor waits for transcription, visual analysis or rendering before
   // responding. Keep short timeouts on reads and on other session mutations.
   const editing = req.method === "POST" &&
-    /^api\/v1\/edit\/unified\/sessions(?:\/[^/]+\/(?:revise|export))?$/.test(pathStr);
+    /^api\/v1\/edit\/unified\/sessions(?:\/[^/]+\/(?:revise|restore-take|export))?$/.test(pathStr);
   const timeoutMs = editing ? 240_000 : publishing ? 120_000 : REQUEST_TIMEOUT_MS;
   const timeoutId = setTimeout(() => ac.abort(), timeoutMs);
   const startTime = Date.now();

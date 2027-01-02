@@ -163,6 +163,7 @@ describe("unified editing timeouts", () => {
     ["sessions", 240_000],
     ["sessions/ue_test/export", 240_000],
     ["sessions/ue_test/revise", 240_000],
+    ["sessions/ue_test/restore-take", 240_000],
     ["sessions/ue_test/undo", 25_000],
     ["sessions/ue_test/export/extra", 25_000],
   ])("applies the expected deadline to POST %s", async (route, deadline) => {

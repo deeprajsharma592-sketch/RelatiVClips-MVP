@@ -1591,14 +1591,14 @@ function TalkingHeadProject({
           {session?.semantic_vision ? (
             <span
               className={
-                session.semantic_vision.available
+                session.semantic_vision.available && !session.semantic_vision.partial
                   ? styles.statusPillOk
                   : styles.statusPillWarn
               }
               data-testid="vlm-status-pill"
             >
               {session.semantic_vision.available
-                ? `VLM · ${session.semantic_vision.status}`
+                ? `VLM · ${session.semantic_vision.status}${session.semantic_vision.partial ? " · partial analysis" : ""}`
                 : `VLM unavailable (${session.semantic_vision.unavailable_reason || "fallback"})`}
             </span>
           ) : null}

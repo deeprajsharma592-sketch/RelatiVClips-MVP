@@ -15,6 +15,10 @@
  *   # 2. Run live authenticated E2E on 1..N raw videos:
  *   BASE_URL=http://localhost:3127 node scripts/e2e-talking-head-live.mjs /path/to/clip.mp4
  */
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,7 +30,7 @@ const files = args.filter((a) => !a.startsWith("--"));
 
 let chromium;
 try {
-  ({ chromium } = await import("playwright"));
+  ({ chromium } = createRequire(new URL("../frontend-next/package.json", import.meta.url))("playwright"));
 } catch {
   console.error(
     "Playwright is not installed in this environment. Install it locally (`npm i -D playwright` in frontend-next) before running browser auth E2E.",
@@ -42,7 +46,7 @@ if (saveAuth) {
   await page.goto(`${BASE_URL}/login?next=/edit/talking-head`, { waitUntil: "networkidle" });
   console.log("Sign in with an authorized confirmed account in the opened browser window...");
   await page.waitForURL((u) => u.pathname.startsWith("/edit/talking-head"), { timeout: 180_000 });
-  await context.storageState({ path: AUTH_STATE });
+  fs.writeFileSync(AUTH_STATE, JSON.stringify(await context.storageState()), { mode: 0o600 });
   fs.chmodSync(AUTH_STATE, 0o600);
   console.log(`Saved private Playwright auth state to ${AUTH_STATE} (0600, gitignored).`);
   await browser.close();
@@ -53,8 +57,8 @@ if (!fs.existsSync(AUTH_STATE)) {
   console.error(`Missing private auth state file: ${AUTH_STATE}. Run with --save-auth first.`);
   process.exit(1);
 }
-if (!files.length) {
-  console.error("Pass one or more raw video paths to test.");
+if (files.length < 2) {
+  console.error("Pass multiple raw takes including alternates to test.");
   process.exit(1);
 }
 
@@ -65,7 +69,7 @@ const page = await context.newPage();
 try {
   await page.goto(`${BASE_URL}/edit/talking-head`, { waitUntil: "networkidle" });
   const plannerPill = await page.getByTestId("planner-status-pill").textContent();
-  if (!plannerPill || !plannerPill.includes("Live")) {
+  if (!plannerPill || !plannerPill.startsWith("Live ·")) {
     throw new Error(`Refusing non-live run: planner status pill is "${plannerPill}"`);
   }
 
@@ -74,28 +78,112 @@ try {
   await fileInput.setInputFiles(files.map((f) => path.resolve(f)));
   await page.getByTestId("uploaded-media-list").waitFor({ timeout: 30_000 });
 
-  // Trigger "Just edit it" (zero manual transcript)
-  await page.getByRole("button", { name: /Just edit it|Edit with direction/i }).click();
-  await page.getByTestId("live-preview-stage").waitFor({ timeout: 240_000 });
-
-  const modePill = await page.getByTestId("preview-mode-pill").textContent();
-  if (!modePill || !modePill.includes("live_deepseek")) {
-    throw new Error(`Expected live_deepseek planner mode, got "${modePill}"`);
+  const button = name => page.getByRole("button", { name, exact: true }).first();
+  const stage = page.getByTestId("live-preview-stage");
+  async function action(suffix, locator, method = "POST") {
+    const response = page.waitForResponse(r => r.request().method() === method &&
+      new URL(r.url()).pathname.endsWith("/" + suffix), { timeout: 240000 });
+    await locator.click();
+    const r = await response;
+    assert(r.ok(), suffix + " failed " + r.status());
+    return r.json();
   }
 
-  const versionBefore = await page.getByTestId("version-pill").textContent();
-  // Explicit export matching approved preview
-  await page.getByRole("button", { name: /Export approved video/i }).click();
-  await page.getByRole("link", { name: /Download approved MP4/i }).waitFor({ timeout: 240_000 });
+  const job = await action("jobs", page.getByRole("button", {name:/Just edit it|Edit with direction/i}));
+  const completed = await page.waitForResponse(async r => {
+    if (!r.url().endsWith("/jobs/" + job.job_id)) return false;
+    return ["completed","failed"].includes((await r.json()).status);
+  }, {timeout: 310000});
+  const session = (await completed.json()).result;
+  assert.equal(session?.model_mode, "live_deepseek");
+  assert.match(session.model_used, /deepseek-v4\.1-flash-(1214|1017)/);
+  const vision = session.semantic_vision;
+  assert(vision.available && !vision.partial && vision.status === "live_vlm" && !vision.cache_hit);
+  assert(vision.model.includes("qwen") && vision.observations.length > 0);
+  assert(session.transcription_meta.length === files.length && session.transcription_meta.every(t =>
+    t.word_count > 0 && /whisper/i.test(t.provider + t.model)));
+  await stage.waitFor({state:"visible"});
+  const [locked, target] = session.timeline.scenes;
+  assert(target && session.alternate_takes.length);
+  await action("lock", button("Lock scene " + locked.id));
+  await page.getByRole("complementary", {name:"Scenes and cut plan"}).getByRole("button", {name:/^2\./}).click();
+  await page.getByLabel("Revision instruction").fill("Change only this scene to a gentle speaker push-in with zoom_amount 0.035. Preserve timing.");
+  const revised = await action("revise", button("Apply to preview"));
+  assert.deepEqual(revised.changed_scene_ids, [target.id]);
+  assert.deepEqual(revised.timeline.scenes[0], locked);
+  assert.notDeepEqual(revised.timeline.scenes[1], target);
+  await action("lock", button("Unlock scene " + locked.id));
+  const restored = await action("restore-take", button("Restore take"));
+  assert.notEqual(restored.source_map_hash, revised.source_map_hash);
+  assert(restored.semantic_vision.refreshed_count > 0 && !restored.semantic_vision.partial);
+  const approved = await action("undo", button("Undo revision"));
+  assert.equal(approved.source_map_hash, revised.source_map_hash);
+  assert.deepEqual(approved.timeline.scenes, revised.timeline.scenes);
 
-  console.log(JSON.stringify({
-    ok: true,
-    base_url: BASE_URL,
-    files: files.map((f) => path.basename(f)),
-    planner_pill: plannerPill,
-    mode_pill: modePill,
-    version: versionBefore,
-  }, null, 2));
+  await page.getByRole("tab", { name: "Preferences" }).click();
+  await page.getByLabel("Memory scope").selectOption("creator_defaults");
+  await page.getByLabel("Preference key").fill("caption_y");
+  await page.getByLabel("Preference value").fill("0.76");
+  const saved = await action("memory", button("Save preference"), "PUT");
+  assert.equal(saved.creator_defaults.caption_y, 0.76);
+  await page.getByRole("tab", { name: "Director & Export" }).click();
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rv-live-"));
+  const duration = approved.timeline.duration;
+  const seek = async t => {
+    await page.getByLabel("Seek timeline").evaluate((el, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
+      el.dispatchEvent(new Event("input", {bubbles:true}));
+    }, t);
+    await page.waitForTimeout(400);
+  };
+  await seek(0);
+  await button("Play preview").click();
+  const samples = await stage.evaluate(async (el, seconds) => {
+    const videos = [...el.querySelectorAll("video")];
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const meters = videos.map(v => {
+      const analyser = ctx.createAnalyser();
+      const stream = v.captureStream();
+      if (!stream.getAudioTracks().length) return null;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      return analyser;
+    });
+    const out = [];
+    const start = performance.now();
+    while ((performance.now()-start)/1000 < seconds - 0.25) {
+      const active = videos.findIndex(v => !v.muted && !v.paused && v.readyState >= 2);
+      const buf = new Float32Array(2048);
+      meters[active]?.getFloatTimeDomainData(buf);
+      out.push({t:(performance.now()-start)/1000, active, rms:Math.sqrt(buf.reduce((a,x)=>a+x*x,0)/buf.length)});
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await ctx.close();
+    return out;
+  }, duration);
+  if (await button("Pause preview").isVisible()) await button("Pause preview").click();
+  const times = [0.15,0.5,0.85].map(f => Math.round(duration*f*100)/100);
+  for (const t of times) {
+    await seek(t);
+    await stage.screenshot({path:path.join(dir, t+".png")});
+  }
+  const exportJob = await action("export-jobs", button("Export approved video"));
+  assert(exportJob.job_id);
+  const link = page.getByRole("link", { name: /Download approved MP4/i });
+  await link.waitFor({timeout: 310000});
+  const download = page.waitForEvent("download");
+  await link.click();
+  await (await download).saveAs(path.join(dir, "export.mp4"));
+  fs.writeFileSync(path.join(dir, "preview.json"), JSON.stringify({duration, times, samples}));
+  const metrics = JSON.parse(execFileSync("python3", [path.resolve("scripts/verify-live-edit.py"), dir], {encoding:"utf8"}));
+  const retained = await action("memory", button("New edit"), "GET");
+  assert.equal(retained.creator_defaults.caption_y, 0.76);
+  await fileInput.waitFor({state:"attached"});
+  assert.equal(await fileInput.evaluate(el => el.files.length), 0);
+  assert.equal(await page.getByTestId("uploaded-media-list").count(), 0);
+  console.log(JSON.stringify({ok:true, dir, model:session.model_used, revision:revised.model_used,
+    vision:vision.status, observations:vision.observations.length, metrics}, null, 2));
 } finally {
   await browser.close();
 }
