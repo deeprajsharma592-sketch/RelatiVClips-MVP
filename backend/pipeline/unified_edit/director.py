@@ -22,7 +22,7 @@ Model policy:
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import json
 import math
 import os
@@ -222,6 +222,7 @@ class LLMCallResult:
     completion_tokens: int = 0
     elapsed_sec: float = 0.0
     provider: str = "deepseek_openai_compat"
+    transport_retries: int = 0
 
 
 @dataclass
@@ -413,7 +414,7 @@ def probe_planner_models(config: UnifiedDirectorConfig) -> Dict[str, Any]:
             "configured": True,
             "reachable": True,
             "target_model": config.model,
-            "model_available": config.model in model_ids if model_ids else True,
+            "model_available": config.model in model_ids,
             "available_models_count": len(model_ids),
         }
     except urllib.error.HTTPError as exc:
@@ -476,8 +477,7 @@ def _call_deepseek_openai_compat(
         with urllib.request.urlopen(req, timeout=config.timeout_sec) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"DeepSeek endpoint HTTP {exc.code}: {detail}") from exc
+        raise RuntimeError(f"DeepSeek endpoint HTTP {exc.code}") from exc
 
     choices = payload.get("choices") or []
     content = ""
@@ -495,6 +495,41 @@ def _call_deepseek_openai_compat(
         elapsed_sec=round(time.monotonic() - t0, 3),
         provider="jarvislabs_deepseek" if "jarvislabs" in config.base_url else "openai_compat",
     )
+
+
+class ProviderFailure(RuntimeError):
+    """A gateway error must never trigger a prompt repair."""
+
+
+def _call_flash(prompt, config, ledger):
+    current = config
+    for index in range(3):
+        started = time.monotonic()
+        try:
+            result = _call_deepseek_openai_compat(prompt, current)
+            return replace(result, transport_retries=index)
+        except DirectorAuthRequiredError:
+            raise
+        except (RuntimeError, OSError, ValueError) as exc:
+            cause = exc.__cause__ or exc
+            code = getattr(cause, "code", None)
+            transient = code in (502, 503, 504) or isinstance(cause, (ConnectionError, TimeoutError))
+            if isinstance(cause, urllib.error.URLError) and code is None:
+                transient = isinstance(cause.reason, (ConnectionError, TimeoutError))
+            ledger.record(
+                stage="failures_retries", provider="deepseek_openai_compat",
+                model_or_op=current.model, actual_spend_usd=0.0, commercial_cost_usd=None,
+                unknown_reason=f"gateway:{code or type(cause).__name__}",
+                elapsed_sec=time.monotonic() - started, success=False, is_retry=index > 0,
+            )
+            if not transient or index == 2 or not config.using_free_credits or config.model not in DEFAULT_AUTHORIZED_MODELS:
+                raise ProviderFailure(f"{current.model} failed ({code or type(cause).__name__})") from exc
+            if index == 1:
+                alternate, = DEFAULT_AUTHORIZED_MODELS - {config.model}
+                current = replace(config, model=alternate)
+                if not probe_planner_models(current)["model_available"]:
+                    raise ProviderFailure("Alternate Flash model unavailable") from exc
+            time.sleep(0.5 * (2 ** index))
 
 
 def _extract_json_object(raw: str) -> Dict[str, Any]:
@@ -1748,9 +1783,9 @@ def plan_unified_edit(
                         )
                     )
                 else:
-                    call_res = _call_deepseek_openai_compat(prompt, config)
+                    call_res = _call_flash(prompt, config, ledger)
                 model_used = call_res.model
-                comm_usd = estimate_llm_commercial_usd(config.model, call_res.prompt_tokens, call_res.completion_tokens)
+                comm_usd = estimate_llm_commercial_usd(call_res.model, call_res.prompt_tokens, call_res.completion_tokens)
                 actual_usd = 0.0 if config.using_free_credits else comm_usd
                 ledger.record(
                     stage="failures_retries" if attempt_idx > 1 else "planning",
@@ -1758,7 +1793,7 @@ def plan_unified_edit(
                     model_or_op=call_res.model,
                     actual_spend_usd=actual_usd,
                     commercial_cost_usd=comm_usd,
-                    is_retry=(attempt_idx > 1),
+                    is_retry=(attempt_idx > 1 or call_res.transport_retries > 0),
                     elapsed_sec=call_res.elapsed_sec,
                     units={"prompt_tokens": call_res.prompt_tokens, "completion_tokens": call_res.completion_tokens},
                 )
@@ -1828,8 +1863,10 @@ def plan_unified_edit(
                     "story_plan": final_story_plan.to_dict(),
                 })
                 tl_dict = parsed
+            except (DirectorAuthRequiredError, ProviderFailure):
+                raise
             except Exception as exc:
-                repair_errors = [f"JSON/Gateway error: {exc}"]
+                repair_errors = [f"JSON error: {exc}"]
                 repair_history.append(list(repair_errors))
                 ledger.record(
                     stage="failures_retries",
@@ -1959,12 +1996,13 @@ def plan_scene_revision(
             )
         )
     else:
-        call_res = _call_deepseek_openai_compat(prompt, config)
+        call_res = _call_flash(prompt, config, ledger)
 
-    comm_usd = estimate_llm_commercial_usd(config.model, call_res.prompt_tokens, call_res.completion_tokens)
+    comm_usd = estimate_llm_commercial_usd(call_res.model, call_res.prompt_tokens, call_res.completion_tokens)
     actual_usd = 0.0 if config.using_free_credits else comm_usd
     ledger.record(
         stage="chat_revisions",
+        is_retry=call_res.transport_retries > 0,
         provider=call_res.provider,
         model_or_op=call_res.model,
         actual_spend_usd=actual_usd,
@@ -2025,6 +2063,8 @@ def plan_scene_revision(
     return {
         "ok": qa.passed,
         "version_id": version.version_id,
+        "model_used": call_res.model,
+        "transport_retries": call_res.transport_retries,
         "changed_scene_ids": list(version.changed_scene_ids),
         "qa_report": qa.to_dict(),
         "memory_results": mem_results,

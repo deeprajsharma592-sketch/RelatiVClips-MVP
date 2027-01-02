@@ -58,6 +58,7 @@ from ..pipeline.unified_edit import (
     set_preference,
     set_private_signal_consent,
 )
+from ..pipeline.unified_edit.director import ProviderFailure
 from ..pipeline.unified_edit.compositor import render_unified_timeline
 from ..pipeline.unified_edit.semantic_vision import invalidate_and_refresh_span_observations
 from ..services.edit_access import is_edit_beta_user
@@ -688,6 +689,8 @@ async def create_session(
             cost_ledger=ledger,
             allow_offline_fixture=False,
         )
+    except ProviderFailure as exc:
+        raise HTTPException(503, detail={"code": "planner_gateway_failed", "message": str(exc)}) from None
     except DirectorAuthRequiredError as exc:
         raise HTTPException(
             status_code=503,
@@ -848,6 +851,7 @@ async def revise_session(
                 request_fn=_TEST_REVISION_FN or _TEST_PLANNER_FN,
                 cost_ledger=ledger,
             )
+            rec["model_used"] = rev_out["model_used"]
             changed_scene_ids = list(rev_out["changed_scene_ids"])
             mem_results.extend(rev_out.get("memory_results") or [])
         else:
@@ -872,6 +876,8 @@ async def revise_session(
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
+    except ProviderFailure as exc:
+        raise HTTPException(503, detail={"code": "planner_gateway_failed", "message": str(exc)}) from None
     except DirectorAuthRequiredError as exc:
         raise HTTPException(
             status_code=503,
