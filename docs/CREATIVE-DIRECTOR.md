@@ -185,3 +185,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Automatic captions now remove a repeated highlight when the transcript supports the phrase once and contains no matching repetition. The Paper Boat regression covered “Zero Dark Roast” and “of caffeine”. Source audio and previously approved edits remain unchanged.
 
 - Full verbatim caption tracks align to cut-relative word timings. The observed 75 mg caption moved from 3.25s to the spoken onset at 4.06s. Incomplete, paraphrased or overlapping tracks keep their original timings. Revert this independently of repeated-highlight cleanup.
+
+- When a verbatim caption ends with a standalone number and its unit opens the next caption, the two stay together from the spoken number. This depends on verbatim alignment. Explicitly underlined captions and long pauses are left intact.

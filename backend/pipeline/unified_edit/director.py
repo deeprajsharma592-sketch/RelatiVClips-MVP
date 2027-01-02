@@ -904,6 +904,7 @@ def _align_verbatim_captions(
     if not speech or not all(speech):
         return
     aligned = []
+    last_word_starts = []
     cursor = 0
     for cap in captions:
         tokens = [normalize(t) for k in ("lead", "hero") for t in str(cap.get(k) or "").split()]
@@ -922,8 +923,25 @@ def _align_verbatim_captions(
                 offset = float(cap[key]) - float(cap["start"])
                 item[key] = min(end, max(start, start + offset))
         aligned.append(item)
-    if cursor == len(words):
-        captions[:] = aligned
+        last_word_starts.append(words[cursor - 1]["start"])
+    if cursor != len(words):
+        return
+    # A detached unit changes how a measurement reads. Keep the value and unit
+    # together, with the second line appearing at the spoken number.
+    for left, right, boundary in zip(aligned, aligned[1:], last_word_starts):
+        number = str(left.get("hero") or "").strip()
+        lead = str(right.get("lead") or "").split()
+        if not left.get("lead") or not lead or not re.fullmatch(r"\d+(?:\.\d+)?", number):
+            continue
+        if not _NUMBER_UNIT_RE.fullmatch(f"{number} {lead[0]}"):
+            continue
+        if any(c.get("underline_start") is not None for c in (left, right)):
+            continue
+        if boundary <= left["start"] or right["start"] - left["end"] > 0.25:
+            continue
+        left.update(end=boundary, hero=left["lead"], lead="")
+        right.update(start=boundary, lead=" ".join([number, *lead]))
+    captions[:] = aligned
 
 
 def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, title: str) -> Dict[str, Any]:

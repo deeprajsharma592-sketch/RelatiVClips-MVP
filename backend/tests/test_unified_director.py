@@ -463,3 +463,17 @@ def test_verbatim_caption_alignment_is_all_or_nothing():
     _align_verbatim_captions(caps, words, 3)
     assert [(c["start"], c["end"]) for c in caps] == [(0, 1), (1, 3)]
     assert caps[1]["underline_start"] == pytest.approx(1.2)
+
+
+@pytest.mark.parametrize("value,unit", [("75", "mg"), ("1.5", "kg")])
+def test_split_measurement_stays_together_at_number_onset(value, unit):
+    from backend.pipeline.unified_edit.director import _align_verbatim_captions
+
+    words = [{"word": w, "start": i, "end": i + 1} for i, w in enumerate(["contains", value, unit, "of", "salt"])]
+    caps = [
+        {"start": 0, "end": 2, "lead": "contains", "hero": value},
+        {"start": 2, "end": 5, "lead": unit + " of", "hero": "salt"},
+    ]
+    _align_verbatim_captions(caps, words, 5)
+    assert caps[0] == {"start": 0, "end": 1, "lead": "", "hero": "contains"}
+    assert caps[1] == {"start": 1, "end": 5, "lead": f"{value} {unit} of", "hero": "salt"}
