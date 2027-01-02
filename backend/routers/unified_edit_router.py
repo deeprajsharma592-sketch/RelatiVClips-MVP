@@ -936,11 +936,26 @@ async def revise_session(
     return payload
 
 
+def _move_history(rec, *, redo: bool):
+    """Vision belongs to the selected footage, independently of scene-only edits."""
+    session = rec["session"]
+    extra = rec["extra"]
+    before = _source_map_hash(session.current_source_map)
+    history = extra.setdefault("vision_by_cut", {})
+    history[before] = extra.get("semantic_vision")
+    (session.redo if redo else session.undo)()
+    after = _source_map_hash(session.current_source_map)
+    extra["semantic_vision"] = history.get(after, {
+        "available": False, "status": "unavailable", "observations": [],
+        "unavailable_reason": "no_vision_for_historical_cut",
+    })
+
+
 @router.post("/sessions/{session_id}/undo")
 async def undo_session(session_id: str, user: UserModel = Depends(get_current_user)):
     _require_access(user)
     rec = _load_owned_session_or_404(user, session_id)
-    rec["session"].undo()
+    _move_history(rec, redo=False)
     save_session_record(
         user_id=str(user.id),
         session=rec["session"],
@@ -957,7 +972,7 @@ async def undo_session(session_id: str, user: UserModel = Depends(get_current_us
 async def redo_session(session_id: str, user: UserModel = Depends(get_current_user)):
     _require_access(user)
     rec = _load_owned_session_or_404(user, session_id)
-    rec["session"].redo()
+    _move_history(rec, redo=True)
     save_session_record(
         user_id=str(user.id),
         session=rec["session"],
@@ -1013,6 +1028,9 @@ async def restore_take(
     old_span = next(
         (sp for sp in (sess.current_source_map.get("spans") or []) if str(sp.get("span_id") or "") == request.span_id),
         None,
+    )
+    rec["extra"].setdefault("vision_by_cut", {})[_source_map_hash(sess.current_source_map)] = (
+        rec["extra"].get("semantic_vision")
     )
     old_c0 = float((old_span or {}).get("cut_start", 0.0))
     old_c1 = float((old_span or {}).get("cut_end", 0.0))

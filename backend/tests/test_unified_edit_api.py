@@ -489,6 +489,11 @@ def test_p0_raw_upload_take_restore_real_pixels_audio_and_realign(tmp_path: Path
         # 7. Undo back to v1 -> export v1 -> decode ACTUAL RGB pixels & audio Hz -> PROVE real revert!
         u = client.post(f"/api/v1/edit/unified/sessions/{sid}/undo")
         assert u.status_code == 200 and u.json()["version_id"] == "v1"
+        assert u.json()["semantic_vision"] == s1["semantic_vision"]
+        assert s2["semantic_vision"]["observations"][0]["source_id"] == alt_sid
+        redo = client.post(f"/api/v1/edit/unified/sessions/{sid}/redo")
+        assert redo.json()["semantic_vision"] == s2["semantic_vision"]
+        assert client.post(f"/api/v1/edit/unified/sessions/{sid}/undo").status_code == 200
         exp1 = client.post(
             f"/api/v1/edit/unified/sessions/{sid}/export",
             json={"explicit_export": True, "approved_version_id": "v1", "approved_timeline_hash": v1_hash, "polish_audio": False},
