@@ -68,6 +68,16 @@ from ..pipeline.unified_edit.memory import resolve_effective_preferences
 from ..pipeline.unified_edit.compositor import render_unified_timeline
 from ..pipeline.unified_edit.semantic_vision import invalidate_and_refresh_span_observations
 from ..services.edit_access import is_edit_beta_user
+from ..services.unified_reference import (
+    ReferenceVlmUnavailableError,
+    analyze_paired_reference,
+    build_approved_director_reference,
+    confirm_paired_reference,
+    delete_user_reference,
+    get_reference_frame_path,
+    get_user_reference,
+    list_user_references,
+)
 from ..services.unified_edit_store import (
     cut_cache_path,
     export_output_path,
@@ -120,6 +130,9 @@ _TEST_PLANNER_FN: Optional[Callable[[str], Any]] = None
 _TEST_REVISION_FN: Optional[Callable[[str], Any]] = None
 _TEST_TRANSCRIBER_FN: Optional[Callable[[Path], Dict[str, Any]]] = None
 _TEST_VLM_FN: Optional[Callable[[bytes, float, str], Dict[str, Any]]] = None
+_TEST_REFERENCE_VLM_FN: Optional[Callable[[List[bytes], float, float], Dict[str, Any]]] = None
+_TEST_REFERENCE_FRAME_FN: Optional[Callable[[Path, float], bytes]] = None
+_TEST_REFERENCE_DURATION_FN: Optional[Callable[[Path], float]] = None
 
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB per raw talking-head recording
 
@@ -322,6 +335,8 @@ def _session_payload(rec: Mapping[str, Any], *, rendered_full_mp4: bool = False)
         "timeline": _sanitize_public_timeline(sess.session_id, cur.timeline_dict),
         "story_plan": (cur.timeline_dict.get("metadata") or {}).get("story_plan"),
         "semantic_vision": extra.get("semantic_vision"),
+        "reference_id": extra.get("reference_id"),
+        "reference_analysis_status": extra.get("reference_analysis_status") or ("analyzed" if extra.get("reference_id") else "none"),
         "transcription_meta": extra.get("transcription_meta") or [],
         "source_map": _sanitize_public_source_map(sess.session_id, cur.source_map),
         "alternate_takes": _sanitize_public_alternate_takes(sess.session_id, sess.alternate_takes),
@@ -359,10 +374,49 @@ class CreateUnifiedSessionRequest(BaseModel):
     style_influence: Literal["auto", "th1", "th2", "th3"] = "auto"
     reference_url: str = Field(default="", max_length=500)
     reference_notes: str = Field(default="", max_length=600)
+    reference_id: Optional[str] = Field(default=None, max_length=80)
     project_only_prefs: Dict[str, Any] = Field(default_factory=dict)
     transcript: Optional[Dict[str, Any]] = None
     source_map: Optional[Dict[str, Any]] = None
     idempotency_key: Optional[str] = Field(default=None, max_length=120)
+
+
+class AnalyzeReferenceRequest(BaseModel):
+    raw_media_id: str = Field(min_length=1, max_length=80)
+    edited_media_id: str = Field(min_length=1, max_length=80)
+    rights_confirmed: bool = False
+    timing_pairs: Optional[List[List[float]]] = Field(default=None, max_length=12)
+    max_samples: int = Field(default=6, ge=1, le=12)
+
+
+class ConfirmReferenceRequest(BaseModel):
+    confirmed: bool = False
+    rights_confirmed: bool = False
+    approved_times: List[float] = Field(default_factory=list, max_length=12)
+    save_preference: bool = False
+    memory_scope: Literal["creator_defaults", "content_type_prefs"] = "creator_defaults"
+    content_type: Optional[Literal["educational", "personal_brand", "product_showcase"]] = None
+
+
+def _resolve_approved_reference_or_http(
+    user: UserModel,
+    reference_id: Optional[str],
+) -> tuple[Optional[str], Optional[Dict[str, Any]]]:
+    rid = (reference_id or "").strip()
+    if not rid:
+        return None, None
+    try:
+        guidance = build_approved_director_reference(str(user.id), rid)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Reference analysis not found.") from None
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "reference_not_approved", "message": str(exc)},
+        ) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return rid, guidance
 
 
 class LockSceneRequest(BaseModel):
@@ -521,7 +575,10 @@ async def create_session(
     session_id = f"ue_{uuid.uuid4().hex[:14]}"
     ledger = ExportCostLedger(job_id=session_id)
 
-    # 1. Strictly resolve server-validated user-owned media (NEVER trust client paths!)
+    # 1. Strictly resolve server-validated user-owned media & optional approved reference
+    approved_ref_id, approved_ref_guidance = _resolve_approved_reference_or_http(
+        user, request.reference_id
+    )
     media_entries: List[Dict[str, Any]] = []
     for mid in request.media_ids:
         rec = get_user_media_record(str(user.id), mid)
@@ -706,12 +763,15 @@ async def create_session(
             )
 
     _progress.get()("planning_edit")
+    # Never pass external reference URLs or raw notes into director prompts; only an
+    # explicitly human-confirmed `paired-reference-guidance/1` packet may enter DirectorBrief.
     brief = DirectorBrief(
         prompt=request.prompt,
         content_type=request.content_type,
         style_influence=request.style_influence,
-        reference_url=request.reference_url,
-        reference_notes=request.reference_notes,
+        reference_url="",
+        reference_notes="",
+        reference_analysis=approved_ref_guidance,
         project_only_prefs=dict(request.project_only_prefs),
     )
 
@@ -761,6 +821,11 @@ async def create_session(
         extra={
             "vision_options": vision_options,
             "semantic_vision": semantic_vision.to_dict() if semantic_vision else None,
+            "reference_id": approved_ref_id,
+            "reference_analysis_status": brief.reference_analysis_status,
+            "reference_metadata_omitted": bool(
+                (request.reference_url or "").strip() or (request.reference_notes or "").strip()
+            ),
             "transcription_meta": tx_meta,
             **({"idempotency_key": idem_key} if idem_key else {}),
         },
@@ -1524,10 +1589,11 @@ async def create_session_job(
 ):
     """Acknowledge a long-running talking-head edit immediately with HTTP 202 and durable stage progress."""
     _require_access(user)
-    # Synchronously validate owned media so auth/403 errors fail fast before queueing
+    # Synchronously validate owned media & optional approved reference before queueing
     for mid in request.media_ids:
         if get_user_media_record(str(user.id), mid) is None:
             raise HTTPException(status_code=403, detail=f"Media {mid!r} is not owned by your account.")
+    _resolve_approved_reference_or_http(user, request.reference_id)
 
     payload = request.model_dump(mode="json")
     key = (request.idempotency_key or "").strip() or hashlib.sha256(
@@ -1563,3 +1629,125 @@ async def create_export_job(
 
     idem_key = f"{session_id}:{cur.version_id}:{cur.timeline_hash}:{int(bool(request.polish_audio))}"
     return _submit(user, response, "export_session", idem_key, request.model_dump(mode="json"), session_id)
+
+
+# ---------------------------------------------------------------------------
+# Step 5 — Opt-In Paired Raw/Edited Reference Analysis (Owner-Isolated)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/references")
+async def list_paired_references(user: UserModel = Depends(get_current_user)):
+    _require_access(user)
+    return {"references": list_user_references(str(user.id))}
+
+
+@router.post("/references/analyze", status_code=201)
+async def analyze_reference_pair(
+    request: AnalyzeReferenceRequest,
+    user: UserModel = Depends(get_current_user),
+):
+    """Analyze a user-owned raw/edited video pair into a pending-review draft (never auto-applied)."""
+    _require_access(user)
+    if not request.rights_confirmed:
+        raise HTTPException(
+            status_code=400,
+            detail="Confirm ownership or permission for both reference recordings before analysis.",
+        )
+    try:
+        record = await asyncio.to_thread(
+            analyze_paired_reference,
+            str(user.id),
+            raw_media_id=request.raw_media_id,
+            edited_media_id=request.edited_media_id,
+            rights_confirmed=request.rights_confirmed,
+            timing_pairs=request.timing_pairs,
+            max_samples=request.max_samples,
+            vlm_fn=_TEST_REFERENCE_VLM_FN,
+            frame_fn=_TEST_REFERENCE_FRAME_FN,
+            duration_fn=_TEST_REFERENCE_DURATION_FN,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+    except ReferenceVlmUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "reference_vlm_unavailable", "message": str(exc)},
+        ) from None
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return record
+
+
+@router.get("/references/{reference_id}")
+async def get_paired_reference(
+    reference_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    _require_access(user)
+    try:
+        rec = get_user_reference(str(user.id), reference_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reference analysis not found.") from None
+    if rec is None:
+        raise HTTPException(status_code=404, detail="Reference analysis not found.")
+    return rec
+
+
+@router.get("/references/{reference_id}/frames/{sample_index}/{kind}")
+async def stream_reference_frame(
+    reference_id: str,
+    sample_index: int,
+    kind: Literal["raw", "edited"],
+    user: UserModel = Depends(get_current_user),
+):
+    _require_access(user)
+    try:
+        target = get_reference_frame_path(str(user.id), reference_id, sample_index, kind)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reference frame not found.") from None
+    if target is None:
+        raise HTTPException(status_code=404, detail="Reference frame not found.")
+    return FileResponse(str(target), media_type="image/jpeg")
+
+
+@router.post("/references/{reference_id}/confirm")
+async def confirm_reference_pair(
+    reference_id: str,
+    request: ConfirmReferenceRequest,
+    user: UserModel = Depends(get_current_user),
+):
+    """Explicit human confirmation producing prose-free guidance; preference storage is strictly opt-in."""
+    _require_access(user)
+    try:
+        return confirm_paired_reference(
+            str(user.id),
+            reference_id,
+            confirmed=request.confirmed,
+            rights_confirmed=request.rights_confirmed,
+            approved_times=request.approved_times,
+            save_preference=request.save_preference,
+            memory_scope=request.memory_scope,
+            content_type=request.content_type,
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Reference analysis not found.") from None
+    except PermissionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@router.delete("/references/{reference_id}")
+async def delete_paired_reference(
+    reference_id: str,
+    user: UserModel = Depends(get_current_user),
+):
+    _require_access(user)
+    try:
+        deleted = delete_user_reference(str(user.id), reference_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Reference analysis not found.") from None
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Reference analysis not found.")
+    return {"deleted": True, "reference_id": reference_id}

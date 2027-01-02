@@ -106,6 +106,108 @@ _STOPWORDS = frozenset({
 })
 
 
+_REF_GUIDANCE_SCHEMA = "paired-reference-guidance/1"
+_REF_HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
+_REF_ID_RE = re.compile(r"^ref_[a-f0-9]{12,24}$")
+_REF_PACING_PROFILES = frozenset({"tight_recut", "moderate_recut", "matched_length", "expanded"})
+_REF_ALIGNMENT_MODES = frozenset({"aligned_midpoints", "explicit_pairs"})
+_REF_TECHNIQUE_RULES: Dict[str, Tuple[str, str]] = {
+    "speaker": ("original", "Keep the presenter visible during personal delivery."),
+    "caption": ("quiet", "Use a short caption below the speaker, clear of the face."),
+    "diagram": ("illustrated", "Reveal a relationship on the words explaining it."),
+    "comparison": ("illustrated", "Place two supported alternatives side by side."),
+    "title": ("illustrated", "Hold a short title at a real change of topic."),
+    "cutaway": ("illustrated", "Use relevant supporting footage when the subject is named."),
+    "counter": ("illustrated", "Show a counter only for a quantity supported by the recording."),
+    "steps": ("illustrated", "Reveal the named steps in order and hold long enough to read."),
+}
+
+
+def _sanitize_reference_guidance_for_prompt(raw: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Allow ONLY explicitly human-confirmed `paired-reference-guidance/1` enums/rules in prompts.
+
+    Never forward raw model prose, machine evidence, OCR, URLs, or external notes.
+    """
+    if not isinstance(raw, Mapping):
+        return None
+    if raw.get("schema") != _REF_GUIDANCE_SCHEMA:
+        return None
+    if raw.get("human_confirmed") is not True or raw.get("rights_confirmed") is not True:
+        return None
+    raw_sha = raw.get("raw_sha256")
+    edited_sha = raw.get("edited_sha256")
+    if not (isinstance(raw_sha, str) and _REF_HEX64_RE.fullmatch(raw_sha)):
+        return None
+    if not (isinstance(edited_sha, str) and _REF_HEX64_RE.fullmatch(edited_sha)):
+        return None
+    if raw_sha == edited_sha:
+        return None
+    approved_count = raw.get("approved_sample_count")
+    if not isinstance(approved_count, int) or isinstance(approved_count, bool) or approved_count < 1:
+        return None
+    tech_counts_raw = raw.get("technique_counts")
+    clean_techs: Dict[str, int] = {}
+    if isinstance(tech_counts_raw, Mapping):
+        for tech, count in tech_counts_raw.items():
+            if tech in _REF_TECHNIQUE_RULES and isinstance(count, int) and not isinstance(count, bool) and 0 < count <= 12:
+                clean_techs[tech] = count
+    if not clean_techs:
+        return None
+    clean_looks: Dict[str, int] = {}
+    for tech, count in clean_techs.items():
+        look = _REF_TECHNIQUE_RULES[tech][0]
+        clean_looks[look] = clean_looks.get(look, 0) + count
+    recommended_look = sorted(clean_looks.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+    ordered_techs = sorted(clean_techs.keys(), key=lambda k: (-clean_techs[k], k))
+    fixed_guidance = [_REF_TECHNIQUE_RULES[k][1] for k in ordered_techs]
+    timing_summary: Dict[str, Any] = {}
+    ts_raw = raw.get("timing_summary")
+    if isinstance(ts_raw, Mapping):
+        def _fin(v: Any) -> bool:
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+        raw_d, ed_d, ratio, delta = (
+            ts_raw.get("raw_duration_sec"),
+            ts_raw.get("edited_duration_sec"),
+            ts_raw.get("duration_ratio"),
+            ts_raw.get("cut_delta_sec"),
+        )
+        pair_count = ts_raw.get("pair_count")
+        pacing = ts_raw.get("pacing_profile")
+        align = ts_raw.get("alignment_mode")
+        avg_gap = ts_raw.get("avg_sample_gap_sec")
+        if (
+            _fin(raw_d) and _fin(ed_d) and _fin(ratio) and _fin(delta)
+            and isinstance(pair_count, int) and not isinstance(pair_count, bool) and 1 <= pair_count <= 12
+            and pacing in _REF_PACING_PROFILES and align in _REF_ALIGNMENT_MODES
+        ):
+            timing_summary = {
+                "raw_duration_sec": round(float(raw_d), 3),
+                "edited_duration_sec": round(float(ed_d), 3),
+                "duration_ratio": round(float(ratio), 3),
+                "cut_delta_sec": round(float(delta), 3),
+                "pacing_profile": pacing,
+                "alignment_mode": align,
+                "pair_count": pair_count,
+                "avg_sample_gap_sec": round(float(avg_gap), 3) if _fin(avg_gap) else 0.0,
+            }
+    out: Dict[str, Any] = {
+        "schema": _REF_GUIDANCE_SCHEMA,
+        "human_confirmed": True,
+        "rights_confirmed": True,
+        "source_video_count": 1,
+        "approved_sample_count": min(approved_count, sum(clean_techs.values())),
+        "recommended_look": recommended_look,
+        "look_counts": clean_looks,
+        "technique_counts": clean_techs,
+        "timing_summary": timing_summary,
+        "fixed_guidance": fixed_guidance,
+    }
+    ref_id = raw.get("reference_id")
+    if isinstance(ref_id, str) and _REF_ID_RE.fullmatch(ref_id):
+        out["reference_id"] = ref_id
+    return out
+
+
 class DirectorAuthRequiredError(RuntimeError):
     """Raised when live inference is requested without authorized credentials or escalation approval."""
 
@@ -210,7 +312,7 @@ class DirectorBrief:
 
     @property
     def reference_analysis_status(self) -> str:
-        if self.reference_analysis:
+        if _sanitize_reference_guidance_for_prompt(self.reference_analysis) is not None:
             return "analyzed"
         if self.reference_url or self.reference_notes:
             return "metadata_only_unseen"
@@ -663,25 +765,26 @@ def build_director_prompt(
                 "full-screen cutaways during product/spec mentions."
             )
 
-    # Strict separation of unseen reference URL/notes vs analyzed reference content
+    # Strict separation of unseen reference metadata vs human-confirmed structured guidance.
+    # Never inject raw model prose, machine evidence, external URLs, or external notes into prompts.
+    sanitized_ref = _sanitize_reference_guidance_for_prompt(brief.reference_analysis)
     ref_status = brief.reference_analysis_status
-    if ref_status == "analyzed":
+    if ref_status == "analyzed" and sanitized_ref is not None:
         ref_payload: Dict[str, Any] = {
             "status": "analyzed",
-            "reference_url": brief.reference_url or None,
-            "reference_notes": brief.reference_notes or None,
-            "analyzed_reference": brief.reference_analysis,
+            "analyzed_reference": sanitized_ref,
         }
-        ref_guardrail = "Analyzed reference structure is provided; adapt principles selectively without copying."
+        ref_guardrail = (
+            "Approved paired reference guidance contains fixed reviewed techniques and objective timing counts only. "
+            "Current creator direction and saved preferences always take priority; adapt selectively without copying."
+        )
     elif ref_status == "metadata_only_unseen":
         ref_payload = {
             "status": "metadata_only_unseen",
-            "reference_url": brief.reference_url or None,
-            "reference_notes": brief.reference_notes or None,
             "analyzed_reference": None,
         }
         ref_guardrail = (
-            "Reference URL/notes are user-provided metadata ONLY — the reference video has NOT been visually inspected. "
+            "External reference URL/notes were omitted from this prompt — the reference video has NOT been visually inspected. "
             "Never claim to understand or copy unseen reference frames."
         )
     else:
@@ -1851,7 +1954,6 @@ def build_offline_structured_plan(
             "content_type": brief.content_type,
             "memory_provenance": pref_bundle["provenance"],
             "reference_analysis_status": brief.reference_analysis_status,
-            "reference_url": brief.reference_url or None,
             "semantic_vision_status": (semantic_vision.status if semantic_vision else "not_run"),
             "story_plan": story_plan.to_dict(),
         },

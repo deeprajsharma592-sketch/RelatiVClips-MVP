@@ -23,6 +23,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
+import ReferenceReview from "./ReferenceReview";
 import {
   createUnifiedSession,
   parsePreferenceValue,
@@ -228,7 +229,8 @@ function TalkingHeadProject({
     useState<UnifiedContentType>("educational");
   const [styleInfluence, setStyleInfluence] =
     useState<UnifiedStyleInfluence>("auto");
-  const [referenceNotes, setReferenceNotes] = useState("");
+  const [referenceMedia, setReferenceMedia] = useState<UploadedMediaItem[]>([]);
+  const [selectedReferenceId, setSelectedReferenceId] = useState<string | null>(null);
   const [transcriptJson, setTranscriptJson] = useState<Record<
     string,
     unknown
@@ -679,7 +681,7 @@ function TalkingHeadProject({
     setErrorBanner(null);
   }
 
-  async function handleUploadRecordings(fileList: FileList) {
+  async function handleUploadRecordings(fileList: FileList, referenceOnly = false) {
     const files = Array.from(fileList);
     if (!files.length) return;
     setUploadingMedia(true);
@@ -687,6 +689,10 @@ function TalkingHeadProject({
     setInfoBanner(null);
     try {
       const added = await uploadUnifiedMedia(files);
+      if (referenceOnly) {
+        setReferenceMedia((prev) => [...prev, ...added]);
+        return;
+      }
       setUploadedMedia((prev) => [...prev, ...added]);
       if (
         (!title || title === "Talking-Head Edit") &&
@@ -736,7 +742,7 @@ function TalkingHeadProject({
         prompt: prompt.trim(),
         content_type: contentType,
         style_influence: styleInfluence,
-        reference_notes: referenceNotes.trim(),
+        reference_id: selectedReferenceId ?? undefined,
         transcript: transcriptJson,
       };
       let created: UnifiedSessionState;
@@ -1899,17 +1905,26 @@ function TalkingHeadProject({
                 </div>
 
                 <div className={styles.field}>
-                  <label className={styles.label} htmlFor="th-ref-notes">
-                    Reference note (optional)
+                  <label className={styles.label} htmlFor="th-reference-files">
+                    Optional reference pair · excluded from the edit
                   </label>
                   <input
-                    id="th-ref-notes"
-                    className={styles.input}
-                    value={referenceNotes}
-                    onChange={(e) => setReferenceNotes(e.target.value)}
-                    placeholder="Optional pacing or tone note (metadata only until analyzed)"
+                    id="th-reference-files" type="file" accept="video/*" multiple
+                    disabled={busyAction !== null || uploadingMedia}
+                    onChange={(event) => {
+                      if (event.target.files) void handleUploadRecordings(event.target.files, true);
+                      event.target.value = "";
+                    }}
                   />
                 </div>
+
+                <ReferenceReview
+                  uploadedMedia={referenceMedia}
+                  contentType={contentType}
+                  selectedReferenceId={selectedReferenceId}
+                  onSelectReference={(id) => setSelectedReferenceId(id)}
+                  disabled={busyAction !== null || uploadingMedia}
+                />
 
                 <div className={styles.transportRow}>
                   <span className={styles.hint}>

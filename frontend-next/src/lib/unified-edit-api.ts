@@ -258,6 +258,8 @@ export interface UnifiedSessionState {
   timeline: UnifiedTimeline;
   story_plan: UnifiedStoryPlan | null;
   semantic_vision?: UnifiedSemanticVision | null;
+  reference_id?: string | null;
+  reference_analysis_status?: string;
   transcription_meta?: Array<{
     source_id: string;
     provider: string;
@@ -336,6 +338,7 @@ export interface CreateUnifiedSessionPayload {
   style_influence?: UnifiedStyleInfluence;
   reference_url?: string;
   reference_notes?: string;
+  reference_id?: string | null;
   project_only_prefs?: Record<string, unknown>;
   transcript?: Record<string, unknown> | null;
   source_map?: Record<string, unknown> | null;
@@ -699,4 +702,161 @@ export function resetCreatorMemory(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export type ReferenceTechnique =
+  | "speaker"
+  | "caption"
+  | "diagram"
+  | "comparison"
+  | "title"
+  | "cutaway"
+  | "counter"
+  | "steps"
+  | "other";
+
+export type ReferenceIssue =
+  | "clear"
+  | "face_obscured"
+  | "text_clipped"
+  | "poor_contrast"
+  | "crowded"
+  | "uncertain";
+
+export type ReferenceLook = "original" | "quiet" | "illustrated";
+
+export interface UnifiedReferenceObservation {
+  index: number;
+  at: number;
+  source_at: number;
+  technique: ReferenceTechnique;
+  look: ReferenceLook | null;
+  issue: ReferenceIssue;
+  evidence: string;
+  evidence_scope: "human_review_only" | string;
+  eligible_for_guidance: boolean;
+  fixed_guidance_preview: string | null;
+  approved: boolean;
+  raw_frame_url: string;
+  edited_frame_url: string;
+}
+
+export interface UnifiedReferenceTimingSummary {
+  raw_duration_sec: number;
+  edited_duration_sec: number;
+  duration_ratio: number;
+  cut_delta_sec: number;
+  pacing_profile: "tight_recut" | "moderate_recut" | "matched_length" | "expanded" | string;
+  alignment_mode: "aligned_midpoints" | "explicit_pairs" | string;
+  pair_count: number;
+  avg_sample_gap_sec: number;
+  time_offset_deltas_sec?: number[];
+}
+
+export interface UnifiedReferenceGuidancePacket {
+  schema: "paired-reference-guidance/1";
+  reference_id?: string;
+  human_confirmed: boolean;
+  rights_confirmed: boolean;
+  source_video_count: number;
+  raw_sha256: string;
+  edited_sha256: string;
+  approved_sample_count: number;
+  recommended_look: ReferenceLook;
+  look_counts: Partial<Record<ReferenceLook, number>>;
+  technique_counts: Partial<Record<ReferenceTechnique, number>>;
+  timing_summary: UnifiedReferenceTimingSummary;
+  fixed_guidance: string[];
+}
+
+export interface UnifiedReferenceRecord {
+  schema: "paired-reference-analysis/1";
+  reference_id: string;
+  status: "pending_review" | "approved" | string;
+  human_confirmed: boolean;
+  rights_confirmed: boolean;
+  raw_media_id: string;
+  edited_media_id: string;
+  raw_filename: string;
+  edited_filename: string;
+  raw_sha256: string;
+  edited_sha256: string;
+  model: string;
+  timing_summary: UnifiedReferenceTimingSummary;
+  observations: UnifiedReferenceObservation[];
+  approved_times: number[];
+  excluded_non_clear_times: number[];
+  excluded_issue_counts: Record<string, number>;
+  guidance_packet: UnifiedReferenceGuidancePacket | null;
+  derived_preferences_preview: Record<string, string>;
+  saved_preferences: Record<string, string>;
+  saved_memory_scope: "creator_defaults" | "content_type_prefs" | null;
+  created_at: string;
+  confirmed_at: string | null;
+}
+
+export interface AnalyzeUnifiedReferencePayload {
+  raw_media_id: string;
+  edited_media_id: string;
+  rights_confirmed: boolean;
+  timing_pairs?: Array<[number, number]>;
+  max_samples?: number;
+}
+
+export interface ConfirmUnifiedReferencePayload {
+  confirmed: boolean;
+  rights_confirmed: boolean;
+  approved_times: number[];
+  save_preference?: boolean;
+  memory_scope?: "creator_defaults" | "content_type_prefs";
+  content_type?: UnifiedContentType;
+}
+
+export async function listUnifiedReferences(): Promise<UnifiedReferenceRecord[]> {
+  const data = await requestJson<{ references?: UnifiedReferenceRecord[] }>(
+    "/api/v1/edit/unified/references",
+  );
+  return Array.isArray(data?.references) ? data.references : [];
+}
+
+export function analyzeUnifiedReference(
+  payload: AnalyzeUnifiedReferencePayload,
+): Promise<UnifiedReferenceRecord> {
+  return requestJson<UnifiedReferenceRecord>(
+    "/api/v1/edit/unified/references/analyze",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function getUnifiedReference(
+  referenceId: string,
+): Promise<UnifiedReferenceRecord> {
+  return requestJson<UnifiedReferenceRecord>(
+    `/api/v1/edit/unified/references/${encodeURIComponent(referenceId)}`,
+  );
+}
+
+export function confirmUnifiedReference(
+  referenceId: string,
+  payload: ConfirmUnifiedReferencePayload,
+): Promise<UnifiedReferenceRecord> {
+  return requestJson<UnifiedReferenceRecord>(
+    `/api/v1/edit/unified/references/${encodeURIComponent(referenceId)}/confirm`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deleteUnifiedReference(
+  referenceId: string,
+): Promise<{ deleted: boolean; reference_id: string }> {
+  return requestJson<{ deleted: boolean; reference_id: string }>(
+    `/api/v1/edit/unified/references/${encodeURIComponent(referenceId)}`,
+    { method: "DELETE" },
+  );
 }
