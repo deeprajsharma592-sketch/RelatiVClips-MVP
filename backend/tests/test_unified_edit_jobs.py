@@ -202,3 +202,55 @@ with job_lease("test", "job_crash") as acquired:
     assert len(calls) == 1
     assert store.load_edit_job(user.id, jid)["status"] == "completed"
     assert store.load_edit_job("other", jid) is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg required")
+def test_recover_persisted_session_and_render_after_abrupt_exit(tmp_path, monkeypatch):
+    """Lose the process between the durable side effect and job acknowledgement."""
+    import sys
+    from backend.services import unified_edit_store as store
+
+    monkeypatch.setenv("UNIFIED_EDIT_STORE_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("UNIFIED_VLM_ENABLED", "0")
+    monkeypatch.setattr(unified_edit_router, "_resume", lambda *_: None)
+    user = SimpleNamespace(id="crash-owner", email="test@example.org", is_admin=True)
+    client = _make_client({"user": user})
+    src = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=360x640:d=3",
+                    "-f", "lavfi", "-i", "sine=frequency=420:duration=3", str(src)], check=True)
+    base = "/api/v1/edit/unified"
+    up = client.post(base + "/media", files={"files": ("clip.mp4", src.read_bytes(), "video/mp4")})
+    mid = up.json()["media"][0]["media_id"]
+    crash = """
+import os, sys, runpy
+from types import SimpleNamespace
+from backend.routers import unified_edit_router as r
+r._TEST_PLANNER_FN = runpy.run_path("backend/tests/test_unified_edit_jobs.py")["_fake_plan"]
+update = r._update_job
+def fail_before_ack(*args, **kwargs):
+    if kwargs.get("status") == "completed":
+        os._exit(17)
+    return update(*args, **kwargs)
+r._update_job = fail_before_ack
+r._execute_job(SimpleNamespace(id="crash-owner", email="test@example.org", is_admin=True), sys.argv[1])
+"""
+    def recover(url, data):
+        response = client.post(base + url, json=data)
+        assert response.status_code == 202, response.text
+        jid = response.json()["job_id"]
+        assert subprocess.run([sys.executable, "-c", crash, jid], timeout=60).returncode == 17
+        assert store.load_edit_job(user.id, jid)["status"] == "running"
+        unified_edit_router._execute_job(user, jid)
+        job = store.load_edit_job(user.id, jid)
+        assert job["status"] == "completed", job["error"]
+        return job["result"]
+
+    session = recover("/jobs", {"media_ids": [mid], "transcript": _sample_tx()})
+    assert session["reused_existing_session"]
+    assert len(store.list_user_sessions(user.id)) == 1
+    exported = recover(f"/sessions/{session['session_id']}/export-jobs", {
+        "explicit_export": True, "approved_version_id": session["version_id"],
+        "approved_timeline_hash": session["timeline_hash"], "polish_audio": False,
+    })
+    assert exported["reused_existing_export"]
+    assert client.get(exported["download_url"]).status_code == 200
