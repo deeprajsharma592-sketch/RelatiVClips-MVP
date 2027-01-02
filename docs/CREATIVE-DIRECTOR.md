@@ -189,3 +189,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - When a verbatim caption ends with a standalone number and its unit opens the next caption, the two stay together from the spoken number. This depends on verbatim alignment. Explicitly underlined captions and long pauses are left intact.
 
 - The director checks generated paper, dark and primary surfaces against their default headline text before approval. A contrast ratio below 3 falls back to the selected preset palette. Saved timelines and explicit line colors are unchanged.
+
+- Anchored kinetic kickers use the same case, vertical position and single-line fit as the compositor. This only affects browser display. The mixed-case product title is covered by a render test.

@@ -181,6 +181,19 @@ function sampleSession(
 }
 
 describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1 + 2)", () => {
+  it("fits a mixed-case kinetic kicker at its exported vertical position", () => {
+    const session = sampleSession();
+    session.timeline.scenes[0] = {
+      ...session.timeline.scenes[0],
+      primitive: "kinetic_typo",
+      params: { kicker: "Paper Boat Zero Dark Roast", kicker_y_norm: 0.3, hero: "75 mg" },
+    };
+    const html = renderToStaticMarkup(
+      <UnifiedTalkingHeadWorkspace owner="owner-1" initialSession={session} />,
+    );
+    expect(html).toMatch(/top:30%[^>]*text-transform:none[^>]*><span[^>]*><span>Paper Boat Zero Dark Roast/);
+  });
+
   it("maps cut timestamps accurately across multi-take source spans", () => {
     const spans: UnifiedSourceSpan[] = [
       {

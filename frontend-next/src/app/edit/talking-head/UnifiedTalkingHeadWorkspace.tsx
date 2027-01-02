@@ -1169,9 +1169,12 @@ function TalkingHeadProject({
                 useAnchoredLayout ? styles.previewCardKickerAnchored : ""
               }`}
               style={{ color: colors.accent, fontSize: fontSize(56, false),
-                ...(useAnchoredLayout && { left: "9%", right: "11%", letterSpacing: "normal" }) }}
+                ...(useAnchoredLayout && {
+                  top: `${100 * Number(params.kicker_y_norm ?? .325)}%`,
+                  left: "9%", right: "11%", letterSpacing: "normal", textTransform: "none",
+                }) }}
             >
-              {kicker}
+              {useAnchoredLayout ? <FittedLine>{kicker}</FittedLine> : kicker}
             </span>
           ) : null}
           <div
