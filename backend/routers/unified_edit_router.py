@@ -724,7 +724,7 @@ async def create_session(
             allow_offline_fixture=False,
         )
     except ProviderFailure as exc:
-        raise HTTPException(503, detail={"code": "planner_gateway_failed", "message": str(exc)}) from None
+        raise HTTPException(503, detail={"code": "planner_gateway_failed", "message": str(exc), "cost_ledger": ledger.summary()}) from None
     except DirectorAuthRequiredError as exc:
         raise HTTPException(
             status_code=503,
@@ -912,7 +912,7 @@ async def revise_session(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from None
     except ProviderFailure as exc:
-        raise HTTPException(503, detail={"code": "planner_gateway_failed", "message": str(exc)}) from None
+        raise HTTPException(503, detail={"code": "planner_gateway_failed", "message": str(exc), "cost_ledger": ledger.summary()}) from None
     except DirectorAuthRequiredError as exc:
         raise HTTPException(
             status_code=503,

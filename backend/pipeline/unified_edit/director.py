@@ -477,6 +477,10 @@ def _call_deepseek_openai_compat(
         with urllib.request.urlopen(req, timeout=config.timeout_sec) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        # A gateway may wrap account errors in 503. Never log provider bodies.
+        reason = exc.read(4096).decode(errors="ignore").lower() if exc.fp else ""
+        if re.search(r"quota|budget|balance|credit|billing|payment|unauthori[sz]ed|invalid[_ ](?:api|request|input)", reason):
+            raise ProviderFailure("Provider rejected account or request") from None
         raise RuntimeError(f"DeepSeek endpoint HTTP {exc.code}") from exc
 
     choices = payload.get("choices") or []
@@ -503,10 +507,13 @@ class ProviderFailure(RuntimeError):
 
 def _call_flash(prompt, config, ledger):
     current = config
+    deadline = time.monotonic() + config.timeout_sec
     for index in range(3):
         started = time.monotonic()
         try:
-            result = _call_deepseek_openai_compat(prompt, current)
+            if started >= deadline:
+                raise ProviderFailure("Flash deadline exceeded")
+            result = _call_deepseek_openai_compat(prompt, replace(current, timeout_sec=deadline-started))
             return replace(result, transport_retries=index)
         except DirectorAuthRequiredError:
             raise
@@ -518,15 +525,18 @@ def _call_flash(prompt, config, ledger):
                 transient = isinstance(cause.reason, (ConnectionError, TimeoutError))
             ledger.record(
                 stage="failures_retries", provider="deepseek_openai_compat",
-                model_or_op=current.model, actual_spend_usd=0.0, commercial_cost_usd=None,
+                model_or_op=current.model, actual_spend_usd=0.0 if config.using_free_credits else None, commercial_cost_usd=None,
                 unknown_reason=f"gateway:{code or type(cause).__name__}",
                 elapsed_sec=time.monotonic() - started, success=False, is_retry=index > 0,
             )
-            if not transient or index == 2 or not config.using_free_credits or config.model not in DEFAULT_AUTHORIZED_MODELS:
+            if (not transient or index == 2 or not config.using_free_credits
+                    or config.model not in DEFAULT_AUTHORIZED_MODELS
+                    or config.base_url.rstrip("/") != DEFAULT_PLANNER_BASE_URL
+                    or time.monotonic() >= deadline):
                 raise ProviderFailure(f"{current.model} failed ({code or type(cause).__name__})") from exc
             if index == 1:
                 alternate, = DEFAULT_AUTHORIZED_MODELS - {config.model}
-                current = replace(config, model=alternate)
+                current = replace(config, model=alternate, timeout_sec=max(.01, deadline-time.monotonic()))
                 if not probe_planner_models(current)["model_available"]:
                     raise ProviderFailure("Alternate Flash model unavailable") from exc
             time.sleep(0.5 * (2 ** index))

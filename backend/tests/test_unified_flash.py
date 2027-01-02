@@ -35,3 +35,14 @@ def test_flash_gateway(monkeypatch, codes, expected):
         with pytest.raises(d.ProviderFailure):
             run()
     assert calls == ["1214", "1214", "1017"][:len(codes)]
+
+
+def test_budget_error_wrapped_as_service_outage(monkeypatch):
+    calls = []
+    def send(req, timeout):
+        calls.append(req)
+        raise urllib.error.HTTPError(req.full_url, 503, "", {}, io.BytesIO(b'{"error":"insufficient credits"}'))
+    monkeypatch.setattr(d.urllib.request, "urlopen", send)
+    with pytest.raises(d.ProviderFailure):
+        d._call_flash("test", d.UnifiedDirectorConfig(api_key="test"), d.ExportCostLedger(job_id="budget"))
+    assert len(calls) == 1
