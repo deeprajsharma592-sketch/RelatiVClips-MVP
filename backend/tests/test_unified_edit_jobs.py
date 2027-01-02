@@ -254,3 +254,31 @@ r._execute_job(SimpleNamespace(id="crash-owner", email="test@example.org", is_ad
     })
     assert exported["reused_existing_export"]
     assert client.get(exported["download_url"]).status_code == 200
+
+
+@pytest.mark.parametrize("stage", ["planning_edit", "preparing_preview"])
+def test_abandoned_plan_without_session_blocks_provider_replay(tmp_path, monkeypatch, stage):
+    from fastapi import HTTPException, Response
+    from backend.services import unified_edit_store as store
+
+    monkeypatch.setenv("UNIFIED_EDIT_STORE_DIR", str(tmp_path))
+    user = SimpleNamespace(id="test", email="test@example.org", is_admin=True)
+    payload = {"media_ids": ["media1"], "idempotency_key": "lost-ack"}
+    monkeypatch.setattr(unified_edit_router, "_resume", lambda *_: None)
+    monkeypatch.setattr(unified_edit_router, "_TEST_PLANNER_FN", lambda *_: pytest.fail("Duplicate planner call"))
+
+    def submit():
+        return unified_edit_router._submit(user, Response(), "create_session", "lost-ack", payload)
+
+    job = submit()
+    jid = job["job_id"]
+    store.save_edit_job(user.id, {**job, "status": "running", "stage": stage})
+    unified_edit_router._execute_job(user, jid)
+    failed = store.load_edit_job(user.id, jid)
+    assert failed["status"] == "failed"
+    assert failed["error"]["code"] == "planner_outcome_unknown"
+    assert failed["error"]["retryable"] is False
+    with pytest.raises(HTTPException) as blocked:
+        submit()
+    assert blocked.value.status_code == 409
+    assert blocked.value.detail == failed["error"]
