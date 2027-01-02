@@ -626,4 +626,4 @@ measure cloud narration before rendering and keep offline voice tests local.
 
 ## Talking Head reliability
 
-Use the isolated checks in docs/STAGING-DEPLOY-RUNBOOK.md for Unified Edit. Keep GPU locking and explicit degraded vision status. Only the two authorized Flash releases may fail over on existing credits.
+Use the isolated checks in docs/STAGING-DEPLOY-RUNBOOK.md for Unified Edit. Keep GPU locking and explicit degraded vision status. SEMANTIC_VLM_LOCK_WAIT_TIMEOUT_SEC bounds each lock wait (15s). SEMANTIC_VLM_TOTAL_DEADLINE_SEC bounds the analysis budget (170s). Only the two authorized Flash releases may fail over on existing credits.

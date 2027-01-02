@@ -45,36 +45,119 @@ SEMANTIC_VISION_VERSION = "1.4"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_VLM_MODEL = "qwen3-vl:4b"
 DEFAULT_OLLAMA_KEEP_ALIVE = "10m"
+DEFAULT_LOCK_WAIT_TIMEOUT_SEC = 15.0
+DEFAULT_TOTAL_DEADLINE_SEC = 170.0
 _OLLAMA_SEMANTIC_LOCK = threading.Lock()
 
 
+class GpuLockTimeoutError(TimeoutError):
+    """Raised when waiting for the serialized GPU lock exceeds the bounded wait budget."""
+
+
+class InferenceTimeoutError(TimeoutError):
+    """Raised when Ollama HTTP inference exceeds the remaining frame or analysis timeout."""
+
+
+class VisionDeadlineExceededError(TimeoutError):
+    """Raised when the per-frame or total semantic vision deadline is exhausted."""
+
+
+def _env_float(name: str, default: float, *, minimum: float = 0.0, maximum: float = 600.0) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        val = float(raw)
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, val))
+
+
+def _is_timeout_exception(exc: BaseException) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError):
+        return True
+    return "timed out" in str(exc).lower()
+
+
 @contextlib.contextmanager
-def _serialized_gpu_lock(deadline: float) -> Iterator[None]:
-    """Serialize GPU-heavy Ollama VLM calls across threads and processes (LOQ 8 GB VRAM safety)."""
+def _serialized_gpu_lock(
+    deadline: float,
+    stats: Optional[Dict[str, Any]] = None,
+) -> Iterator[Dict[str, Any]]:
+    """Serialize GPU-heavy Ollama VLM calls across threads and processes (LOQ 8 GB VRAM safety).
+
+    Measures thread-lock wait, cross-process file-lock wait, contention, and hold time separately
+    from inference so callers retain telemetry even when lock acquisition times out.
+    """
+    info: Dict[str, Any] = stats if stats is not None else {}
+    info.update(
+        lock_acquired=False,
+        contended=False,
+        lock_wait_ms=0.0,
+        thread_lock_wait_ms=0.0,
+        file_lock_wait_ms=0.0,
+        lock_hold_ms=0.0,
+        timed_out_lock=None,
+    )
     lock_file = os.getenv("RELATIV_GPU_LOCK_FILE", "").strip()
     if not lock_file and Path("/etc/os-release").is_file():
         lock_file = str(Path.home() / ".relativ-spare-gpu.lock")
-    if not _OLLAMA_SEMANTIC_LOCK.acquire(timeout=max(0, min(180, deadline - time.monotonic()))):
-        raise TimeoutError("GPU busy")
+
+    t_thread_start = time.monotonic()
+    acquired = _OLLAMA_SEMANTIC_LOCK.acquire(blocking=False)
+    if not acquired:
+        info["contended"] = True
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            acquired = _OLLAMA_SEMANTIC_LOCK.acquire(timeout=min(180.0, remaining))
+    t_thread_end = time.monotonic()
+    thread_wait_ms = max(0.0, (t_thread_end - t_thread_start) * 1000.0)
+    info["thread_lock_wait_ms"] = round(thread_wait_ms, 1)
+    info["lock_wait_ms"] = round(thread_wait_ms, 1)
+    if not acquired:
+        info["timed_out_lock"] = "thread"
+        raise GpuLockTimeoutError("GPU busy (thread lock)")
+
     try:
         if lock_file and fcntl is not None:
             lp = Path(lock_file)
             lp.parent.mkdir(parents=True, exist_ok=True)
             with lp.open("a+") as fh:
+                t_file_start = time.monotonic()
                 while True:
                     try:
                         fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                         break
                     except BlockingIOError:
-                        if time.monotonic() >= deadline:
-                            raise TimeoutError("GPU busy")
-                        time.sleep(0.05)
+                        info["contended"] = True
+                        now = time.monotonic()
+                        if now >= deadline:
+                            file_wait_ms = max(0.0, (now - t_file_start) * 1000.0)
+                            info["file_lock_wait_ms"] = round(file_wait_ms, 1)
+                            info["lock_wait_ms"] = round(thread_wait_ms + file_wait_ms, 1)
+                            info["timed_out_lock"] = "file"
+                            raise GpuLockTimeoutError("GPU busy (file lock)")
+                        time.sleep(min(0.02, max(0.0, deadline - now)))
+                t_file_end = time.monotonic()
+                file_wait_ms = max(0.0, (t_file_end - t_file_start) * 1000.0)
+                info["file_lock_wait_ms"] = round(file_wait_ms, 1)
+                info["lock_wait_ms"] = round(thread_wait_ms + file_wait_ms, 1)
+                info["lock_acquired"] = True
+                t_hold_start = time.monotonic()
                 try:
-                    yield
+                    yield info
                 finally:
+                    info["lock_hold_ms"] = round(max(0.0, (time.monotonic() - t_hold_start) * 1000.0), 1)
                     fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
         else:
-            yield
+            info["lock_acquired"] = True
+            t_hold_start = time.monotonic()
+            try:
+                yield info
+            finally:
+                info["lock_hold_ms"] = round(max(0.0, (time.monotonic() - t_hold_start) * 1000.0), 1)
     finally:
         _OLLAMA_SEMANTIC_LOCK.release()
 
@@ -114,12 +197,23 @@ class SemanticVisionSummary:
     partial: bool = False
     partial_notes: Tuple[str, ...] = ()
     perf_telemetry: Dict[str, Any] = field(default_factory=dict)
+    degraded: bool = False
+    degraded_reason: str = ""
+
+    def __post_init__(self) -> None:
+        if (not self.available or self.partial) and not self.degraded:
+            object.__setattr__(self, "degraded", True)
+        if self.degraded and not self.degraded_reason:
+            fallback_reason = self.unavailable_reason or ("partial_coverage" if self.partial else "unavailable")
+            object.__setattr__(self, "degraded_reason", fallback_reason)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "version": SEMANTIC_VISION_VERSION,
             "available": self.available,
             "status": self.status,
+            "degraded": self.degraded,
+            "degraded_reason": self.degraded_reason,
             "model": self.model,
             "unavailable_reason": self.unavailable_reason,
             "cache_hit": self.cache_hit,
@@ -287,12 +381,18 @@ def _default_ollama_frame_observer(
     timeout_sec: float = 80.0,
     product_mode: bool = False,
     deadline: float = float("inf"),
+    lock_wait_timeout_sec: Optional[float] = None,
     telemetry_sink: Optional[List[Dict[str, Any]]] = None,
 ) -> Callable[[bytes, float, str], Dict[str, Any]]:
     resolved_host = (host or os.getenv("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).strip().rstrip("/")
     resolved_model = (model or os.getenv("OLLAMA_VLM_MODEL") or DEFAULT_OLLAMA_VLM_MODEL).strip()
     keep_alive = os.getenv("SEMANTIC_VLM_KEEP_ALIVE", DEFAULT_OLLAMA_KEEP_ALIVE).strip() or DEFAULT_OLLAMA_KEEP_ALIVE
     num_predict = max(120, min(512, int(os.getenv("SEMANTIC_VLM_NUM_PREDICT", "220"))))
+    resolved_lock_wait = (
+        max(0.0, min(180.0, float(lock_wait_timeout_sec)))
+        if lock_wait_timeout_sec is not None
+        else _env_float("SEMANTIC_VLM_LOCK_WAIT_TIMEOUT_SEC", DEFAULT_LOCK_WAIT_TIMEOUT_SEC, minimum=0.0, maximum=180.0)
+    )
 
     schema = {
         "type": "object",
@@ -348,29 +448,144 @@ def _default_ollama_frame_observer(
                 "<|im_start|>assistant\n<think>\n\n</think>\n\n"
             ))
         endpoint = "generate" if generate else "chat"
-        stop = min(deadline, time.monotonic() + timeout_sec)
-        for budget in (num_predict, 1536):
+        stop = min(deadline, time.monotonic() + max(0.0, timeout_sec))
+
+        def _record_attempt(
+            *,
+            attempt: int,
+            is_retry: bool,
+            budget: int,
+            outcome: str,
+            timed_out_stage: Optional[str],
+            lock_stats: Mapping[str, Any],
+            inference_ms: float,
+            data: Optional[Mapping[str, Any]],
+            error: str = "",
+        ) -> None:
+            if telemetry_sink is None:
+                return
+            d = data or {}
+            telemetry_sink.append({
+                "t_cut": round(t_cut, 2),
+                "attempt": attempt,
+                "is_retry": is_retry,
+                "budget": budget,
+                "outcome": outcome,
+                "timed_out_stage": timed_out_stage,
+                "lock_acquired": bool(lock_stats.get("lock_acquired", False)),
+                "contended": bool(lock_stats.get("contended", False)),
+                "lock_wait_ms": round(float(lock_stats.get("lock_wait_ms", 0.0)), 1),
+                "thread_lock_wait_ms": round(float(lock_stats.get("thread_lock_wait_ms", 0.0)), 1),
+                "file_lock_wait_ms": round(float(lock_stats.get("file_lock_wait_ms", 0.0)), 1),
+                "lock_hold_ms": round(float(lock_stats.get("lock_hold_ms", 0.0)), 1),
+                "inference_ms": round(max(0.0, inference_ms), 1),
+                "finish": d.get("done_reason"),
+                **{k + "_ms": round(float(d.get(k + "_duration") or 0) / 1e6, 1)
+                   for k in ("load", "prompt_eval", "eval", "total")},
+                "prompt_tokens": int(d.get("prompt_eval_count") or 0),
+                "eval_tokens": int(d.get("eval_count") or 0),
+                "error": error[:120],
+            })
+
+        for attempt_idx, budget in enumerate((num_predict, 1536), start=1):
+            is_retry = attempt_idx > 1
+            if time.monotonic() >= stop:
+                err_msg = "total analysis deadline" if time.monotonic() >= deadline else "frame VLM deadline"
+                _record_attempt(
+                    attempt=attempt_idx,
+                    is_retry=is_retry,
+                    budget=budget,
+                    outcome="deadline_exceeded",
+                    timed_out_stage="deadline",
+                    lock_stats={},
+                    inference_ms=0.0,
+                    data=None,
+                    error=err_msg,
+                )
+                raise VisionDeadlineExceededError(err_msg)
+
             payload["options"]["num_predict"] = budget
             req = urllib.request.Request(
                 f"{resolved_host}/api/{endpoint}", data=json.dumps(payload).encode(),
                 headers={"Content-Type": "application/json"},
             )
-            with _serialized_gpu_lock(stop):
-                remaining = stop - time.monotonic()
-                if remaining <= 0:
-                    raise TimeoutError("VLM deadline")
-                with urllib.request.urlopen(req, timeout=remaining) as resp:
-                    data = json.loads(resp.read())
-            if telemetry_sink is not None:
-                telemetry_sink.append({
-                    "t_cut": round(t_cut, 2), "budget": budget,
-                    "finish": data.get("done_reason"),
-                    **{k + "_ms": round(float(data.get(k + "_duration") or 0) / 1e6, 1)
-                       for k in ("load", "prompt_eval", "eval", "total")},
-                    "prompt_tokens": int(data.get("prompt_eval_count") or 0),
-                    "eval_tokens": int(data.get("eval_count") or 0),
-                })
+            lock_stats: Dict[str, Any] = {}
+            inference_ms = 0.0
+            raw_body: bytes = b""
+            wait_deadline = min(stop, time.monotonic() + resolved_lock_wait)
             try:
+                with _serialized_gpu_lock(wait_deadline, lock_stats):
+                    now_after_lock = time.monotonic()
+                    remaining = stop - now_after_lock
+                    if remaining <= 0:
+                        err_msg = "total analysis deadline" if now_after_lock >= deadline else "frame VLM deadline"
+                        raise VisionDeadlineExceededError(err_msg)
+                    t_inf_start = time.monotonic()
+                    try:
+                        with urllib.request.urlopen(req, timeout=remaining) as resp:
+                            raw_body = resp.read()
+                    finally:
+                        inference_ms = max(0.0, (time.monotonic() - t_inf_start) * 1000.0)
+            except GpuLockTimeoutError as exc:
+                _record_attempt(
+                    attempt=attempt_idx,
+                    is_retry=is_retry,
+                    budget=budget,
+                    outcome="lock_timeout",
+                    timed_out_stage="lock",
+                    lock_stats=lock_stats,
+                    inference_ms=0.0,
+                    data=None,
+                    error=str(exc),
+                )
+                raise
+            except VisionDeadlineExceededError as exc:
+                _record_attempt(
+                    attempt=attempt_idx,
+                    is_retry=is_retry,
+                    budget=budget,
+                    outcome="deadline_exceeded",
+                    timed_out_stage="deadline",
+                    lock_stats=lock_stats,
+                    inference_ms=0.0,
+                    data=None,
+                    error=str(exc),
+                )
+                raise
+            except Exception as exc:
+                if _is_timeout_exception(exc):
+                    _record_attempt(
+                        attempt=attempt_idx,
+                        is_retry=is_retry,
+                        budget=budget,
+                        outcome="inference_timeout",
+                        timed_out_stage="inference",
+                        lock_stats=lock_stats,
+                        inference_ms=inference_ms,
+                        data=None,
+                        error=str(exc),
+                    )
+                    raise InferenceTimeoutError(f"Ollama inference timed out: {exc}") from exc
+                outcome = "http_error" if isinstance(exc, (urllib.error.URLError, ConnectionError, OSError)) else "error"
+                _record_attempt(
+                    attempt=attempt_idx,
+                    is_retry=is_retry,
+                    budget=budget,
+                    outcome=outcome,
+                    timed_out_stage=None,
+                    lock_stats=lock_stats,
+                    inference_ms=inference_ms,
+                    data=None,
+                    error=str(exc),
+                )
+                raise
+
+            data: Optional[Dict[str, Any]] = None
+            try:
+                parsed = json.loads(raw_body)
+                if not isinstance(parsed, dict):
+                    raise ValueError("VLM response envelope is not a JSON object")
+                data = parsed
                 if data.get("done_reason") == "length" or data.get("done") is False:
                     raise ValueError("truncated VLM response")
                 content = data.get("response") if generate else (data.get("message") or {}).get("content")
@@ -408,9 +623,32 @@ def _default_ollama_frame_observer(
                                        uncertainty_note="Packaging text not corroborated by nearby speech.")
                 elif not gestures and not obj.get("demonstration_active") and obj.get("visible_product"):
                     obj.update(visible_product=None, uncertainty_note="No interaction observed")
+                _record_attempt(
+                    attempt=attempt_idx,
+                    is_retry=is_retry,
+                    budget=budget,
+                    outcome="ok",
+                    timed_out_stage=None,
+                    lock_stats=lock_stats,
+                    inference_ms=inference_ms,
+                    data=data,
+                    error="",
+                )
                 return obj
-            except (ValueError, TypeError):
-                if budget != num_predict:
+            except (ValueError, TypeError) as exc:
+                will_retry = attempt_idx == 1
+                _record_attempt(
+                    attempt=attempt_idx,
+                    is_retry=is_retry,
+                    budget=budget,
+                    outcome="retry_invalid_response" if will_retry else "invalid_response",
+                    timed_out_stage=None,
+                    lock_stats=lock_stats,
+                    inference_ms=inference_ms,
+                    data=data,
+                    error=str(exc),
+                )
+                if not will_retry:
                     raise
 
     return _observe
@@ -453,6 +691,86 @@ def _parse_observation(raw: Mapping[str, Any], t_cut: float, source_id: str, sou
     )
 
 
+def _classify_degraded_reason(
+    *,
+    available: bool,
+    partial: bool,
+    lock_timeouts: int,
+    inference_timeouts: int,
+    deadline_timeouts: int,
+    total_deadline_exceeded: bool,
+    timed_out_frames: int,
+) -> str:
+    if available and not partial:
+        return ""
+    prefix = "partial_" if available else ""
+    if lock_timeouts > 0:
+        return f"{prefix}gpu_lock_timeout"
+    if deadline_timeouts > 0:
+        kind = "total_deadline_exceeded" if total_deadline_exceeded else "frame_deadline_exceeded"
+        return f"{prefix}{kind}"
+    if inference_timeouts > 0:
+        return f"{prefix}ollama_inference_timeout"
+    if timed_out_frames > 0:
+        return f"{prefix}vlm_timeout"
+    return "partial_frame_failures" if available else "vlm_unavailable"
+
+
+def _build_perf_telemetry(
+    frame_timings: Sequence[Mapping[str, Any]],
+    *,
+    cache_hit: bool,
+    frames_skipped_redundant: int,
+    frames_observed: int,
+    pre_frame_deadline_timeouts: int,
+    lock_wait_timeout_sec: float,
+    frame_timeout_sec: float,
+    total_deadline_sec: float,
+    degraded: bool,
+    degraded_reason: str,
+) -> Dict[str, Any]:
+    lock_waits = [float(x.get("lock_wait_ms", 0.0)) for x in frame_timings]
+    thread_waits = [float(x.get("thread_lock_wait_ms", 0.0)) for x in frame_timings]
+    file_waits = [float(x.get("file_lock_wait_ms", 0.0)) for x in frame_timings]
+    lock_holds = [float(x.get("lock_hold_ms", 0.0)) for x in frame_timings]
+    inferences = [float(x.get("inference_ms", 0.0)) for x in frame_timings]
+    lock_timeouts = sum(1 for x in frame_timings if x.get("timed_out_stage") == "lock")
+    inference_timeouts = sum(1 for x in frame_timings if x.get("timed_out_stage") == "inference")
+    attempt_deadline_timeouts = sum(1 for x in frame_timings if x.get("timed_out_stage") == "deadline")
+    contention_events = sum(1 for x in frame_timings if x.get("contended"))
+    retry_count = sum(1 for x in frame_timings if x.get("is_retry"))
+    lock_acquisitions = sum(1 for x in frame_timings if x.get("lock_acquired"))
+    return {
+        "cache_hit": cache_hit,
+        "frames_skipped_redundant": frames_skipped_redundant,
+        "frames_observed": frames_observed,
+        "attempts_total": len(frame_timings),
+        "retry_count": retry_count,
+        "lock_acquisitions": lock_acquisitions,
+        "contention_events": contention_events,
+        "contention_detected": contention_events > 0 or lock_timeouts > 0,
+        "lock_wait_ms_total": round(sum(lock_waits), 1),
+        "thread_lock_wait_ms_total": round(sum(thread_waits), 1),
+        "file_lock_wait_ms_total": round(sum(file_waits), 1),
+        "lock_wait_ms_max": round(max(lock_waits), 1) if lock_waits else 0.0,
+        "lock_hold_ms_total": round(sum(lock_holds), 1),
+        "inference_ms_total": round(sum(inferences), 1),
+        "inference_ms_max": round(max(inferences), 1) if inferences else 0.0,
+        "lock_timeouts": lock_timeouts,
+        "inference_timeouts": inference_timeouts,
+        "deadline_timeouts": attempt_deadline_timeouts + pre_frame_deadline_timeouts,
+        "lock_wait_timeout_sec": round(lock_wait_timeout_sec, 3),
+        "frame_timeout_sec": round(frame_timeout_sec, 3),
+        "total_deadline_sec": round(total_deadline_sec, 3),
+        "degraded": degraded,
+        "degraded_reason": degraded_reason,
+        "load_ms_total": round(sum(float(x.get("load_ms", 0.0)) for x in frame_timings), 1),
+        "prompt_eval_ms_total": round(sum(float(x.get("prompt_eval_ms", 0.0)) for x in frame_timings), 1),
+        "eval_ms_total": round(sum(float(x.get("eval_ms", 0.0)) for x in frame_timings), 1),
+        "per_frame": list(frame_timings),
+    }
+
+
 def extract_semantic_frame_observations(
     video_path: str | Path,
     *,
@@ -469,11 +787,26 @@ def extract_semantic_frame_observations(
     ollama_host: Optional[str] = None,
     ollama_model: Optional[str] = None,
     timeout_sec: float = 80.0,
+    lock_wait_timeout_sec: Optional[float] = None,
+    total_deadline_sec: Optional[float] = None,
     deduplicate_frames: Optional[bool] = None,
     cost_ledger: Optional[ExportCostLedger] = None,
 ) -> SemanticVisionSummary:
     """Extract bounded, cached, time-aligned semantic observations with honest unavailable fallback."""
     t0 = time.monotonic()
+    resolved_frame_timeout = max(0.0, float(timeout_sec))
+    resolved_lock_wait = (
+        max(0.0, min(180.0, float(lock_wait_timeout_sec)))
+        if lock_wait_timeout_sec is not None
+        else _env_float("SEMANTIC_VLM_LOCK_WAIT_TIMEOUT_SEC", DEFAULT_LOCK_WAIT_TIMEOUT_SEC, minimum=0.0, maximum=180.0)
+    )
+    resolved_total_deadline = (
+        max(0.0, float(total_deadline_sec))
+        if total_deadline_sec is not None
+        else _env_float("SEMANTIC_VLM_TOTAL_DEADLINE_SEC", DEFAULT_TOTAL_DEADLINE_SEC, minimum=0.0, maximum=600.0)
+    )
+    analysis_deadline = t0 + resolved_total_deadline
+
     vpath = Path(video_path).resolve()
     model_name = (
         "injected_vlm"
@@ -492,13 +825,31 @@ def extract_semantic_frame_observations(
         else:
             if not raw_sources.get(sid):
                 return SemanticVisionSummary(
-                    available=False, status="unavailable", model=model_name,
+                    available=False,
+                    status="unavailable",
+                    model=model_name,
                     unavailable_reason="unresolved_source_id",
+                    elapsed_sec=round(time.monotonic() - t0, 3),
+                    frames_requested=len(sample_times),
+                    degraded=True,
+                    degraded_reason="unresolved_source_id",
+                    perf_telemetry=_build_perf_telemetry(
+                        [],
+                        cache_hit=False,
+                        frames_skipped_redundant=0,
+                        frames_observed=0,
+                        pre_frame_deadline_timeouts=0,
+                        lock_wait_timeout_sec=resolved_lock_wait,
+                        frame_timeout_sec=resolved_frame_timeout,
+                        total_deadline_sec=resolved_total_deadline,
+                        degraded=True,
+                        degraded_reason="unresolved_source_id",
+                    ),
                 )
             path, seek = Path(raw_sources[sid]).resolve(), src_t
         samples[t_cut] = (path, seek, sid, src_t, _nearby_speech(words, t_cut))
 
-    # Check disk cache FIRST (zero repeat VLM compute on revisions / re-runs!)
+    # Check disk cache FIRST (zero repeat VLM compute and zero GPU lock wait on cache hits!)
     cache_path: Optional[Path] = None
     if cache_dir is not None and all(sample[0].is_file() for sample in samples.values()):
         cdir = Path(cache_dir).resolve()
@@ -532,7 +883,8 @@ def extract_semantic_frame_observations(
                     )
                     for o in (cached.get("observations") or [])
                 )
-                if obs:
+                if obs and cached.get("available", True) and not cached.get("partial", False):
+                    cached_perf = cached.get("perf_telemetry") or {}
                     return SemanticVisionSummary(
                         available=True,
                         status="cached_vlm",
@@ -541,11 +893,24 @@ def extract_semantic_frame_observations(
                         observations=obs,
                         elapsed_sec=round(time.monotonic() - t0, 3),
                         frames_requested=int(cached.get("frames_requested") or len(sample_times)),
-                        timed_out_frames=int(cached.get("timed_out_frames") or 0),
-                        failed_frames=int(cached.get("failed_frames") or 0),
-                        partial=bool(cached.get("partial", len(obs) < len(sample_times))),
-                        partial_notes=tuple(str(x) for x in (cached.get("partial_notes") or ())),
-                        perf_telemetry=dict(cached.get("perf_telemetry") or {}),
+                        timed_out_frames=0,
+                        failed_frames=0,
+                        partial=False,
+                        partial_notes=(),
+                        degraded=False,
+                        degraded_reason="",
+                        perf_telemetry=_build_perf_telemetry(
+                            [],
+                            cache_hit=True,
+                            frames_skipped_redundant=int(cached_perf.get("frames_skipped_redundant", 0)),
+                            frames_observed=len(obs),
+                            pre_frame_deadline_timeouts=0,
+                            lock_wait_timeout_sec=resolved_lock_wait,
+                            frame_timeout_sec=resolved_frame_timeout,
+                            total_deadline_sec=resolved_total_deadline,
+                            degraded=False,
+                            degraded_reason="",
+                        ),
                     )
             except Exception:
                 pass
@@ -560,12 +925,28 @@ def extract_semantic_frame_observations(
                 model=model_name,
                 unavailable_reason="vlm_disabled_by_caller",
                 elapsed_sec=round(time.monotonic() - t0, 3),
+                frames_requested=len(sample_times),
+                degraded=True,
+                degraded_reason="vlm_disabled_by_caller",
+                perf_telemetry=_build_perf_telemetry(
+                    [],
+                    cache_hit=False,
+                    frames_skipped_redundant=0,
+                    frames_observed=0,
+                    pre_frame_deadline_timeouts=0,
+                    lock_wait_timeout_sec=resolved_lock_wait,
+                    frame_timeout_sec=resolved_frame_timeout,
+                    total_deadline_sec=resolved_total_deadline,
+                    degraded=True,
+                    degraded_reason="vlm_disabled_by_caller",
+                ),
             )
         observer = _default_ollama_frame_observer(
             host=ollama_host,
             model=ollama_model,
-            timeout_sec=timeout_sec,
-            deadline=t0 + 170,
+            timeout_sec=resolved_frame_timeout,
+            deadline=analysis_deadline,
+            lock_wait_timeout_sec=resolved_lock_wait,
             product_mode=product_mode,
             telemetry_sink=frame_timings,
         )
@@ -576,6 +957,7 @@ def extract_semantic_frame_observations(
     failed_frames = 0
     consecutive_timeouts = 0
     skipped_redundant = 0
+    pre_frame_deadline_timeouts = 0
     prev_sig: Optional[List[float]] = None
     prev_src_id: Optional[str] = None
     sample_items = list(samples.items())
@@ -584,8 +966,9 @@ def extract_semantic_frame_observations(
 
     for idx, (t_cut, (path, seek, src_id, src_t, hint)) in enumerate(sample_items):
         try:
-            if time.monotonic() >= t0 + 170:
-                raise TimeoutError("analysis deadline")
+            if time.monotonic() >= analysis_deadline:
+                pre_frame_deadline_timeouts += 1
+                raise VisionDeadlineExceededError("analysis deadline")
             if path.is_file():
                 if product_mode:
                     jpeg = _extract_jpeg_frame(path, seek, max_edge=640, flip_x=flip_x)
@@ -611,32 +994,59 @@ def extract_semantic_frame_observations(
             prev_sig = cur_sig
             prev_src_id = src_id
 
+            if time.monotonic() >= analysis_deadline:
+                pre_frame_deadline_timeouts += 1
+                raise VisionDeadlineExceededError("analysis deadline")
+
             raw_obs = observer(jpeg, t_cut, hint)
             observations.append(_parse_observation(raw_obs, t_cut, src_id, src_t))
             consecutive_timeouts = 0
         except Exception as exc:
             failed_frames += 1
-            is_timeout = isinstance(exc, TimeoutError) or "timed out" in str(exc).lower()
+            is_timeout = _is_timeout_exception(exc)
             if is_timeout:
                 timed_out_frames += 1
                 consecutive_timeouts += 1
             else:
                 consecutive_timeouts = 0
             errors.append(f"t={t_cut:.2f}s:{type(exc).__name__}:{str(exc)[:80]}")
-            # Bail fast if endpoint is unreachable on first frame OR after 2 consecutive timeouts
-            if (not observations and isinstance(exc, (urllib.error.URLError, ConnectionError, TimeoutError))) or consecutive_timeouts >= 2:
+            # Bail fast if total deadline is exhausted, endpoint/lock fails on first frame, or after 2 consecutive timeouts
+            if (
+                time.monotonic() >= analysis_deadline
+                or (not observations and isinstance(exc, (urllib.error.URLError, ConnectionError, TimeoutError)))
+                or consecutive_timeouts >= 2
+            ):
                 break
 
     elapsed = round(time.monotonic() - t0, 3)
-    perf_telemetry = {
-        "frames_skipped_redundant": skipped_redundant,
-        "load_ms_total": round(sum(float(x.get("load_ms", 0.0)) for x in frame_timings), 1),
-        "prompt_eval_ms_total": round(sum(float(x.get("prompt_eval_ms", 0.0)) for x in frame_timings), 1),
-        "eval_ms_total": round(sum(float(x.get("eval_ms", 0.0)) for x in frame_timings), 1),
-        "per_frame": frame_timings,
-    }
+    lock_timeouts = sum(1 for x in frame_timings if x.get("timed_out_stage") == "lock")
+    inference_timeouts = sum(1 for x in frame_timings if x.get("timed_out_stage") == "inference")
+    deadline_timeouts = sum(1 for x in frame_timings if x.get("timed_out_stage") == "deadline") + pre_frame_deadline_timeouts
+    total_deadline_hit = pre_frame_deadline_timeouts > 0 or time.monotonic() >= analysis_deadline
+
     if not observations:
         reason = "; ".join(errors[:2]) or "vlm_returned_zero_observations"
+        degraded_reason = _classify_degraded_reason(
+            available=False,
+            partial=False,
+            lock_timeouts=lock_timeouts,
+            inference_timeouts=inference_timeouts,
+            deadline_timeouts=deadline_timeouts,
+            total_deadline_exceeded=total_deadline_hit,
+            timed_out_frames=timed_out_frames,
+        )
+        perf_telemetry = _build_perf_telemetry(
+            frame_timings,
+            cache_hit=False,
+            frames_skipped_redundant=skipped_redundant,
+            frames_observed=0,
+            pre_frame_deadline_timeouts=pre_frame_deadline_timeouts,
+            lock_wait_timeout_sec=resolved_lock_wait,
+            frame_timeout_sec=resolved_frame_timeout,
+            total_deadline_sec=resolved_total_deadline,
+            degraded=True,
+            degraded_reason=degraded_reason,
+        )
         if cost_ledger is not None:
             cost_ledger.record(
                 stage="visual_analysis",
@@ -648,8 +1058,14 @@ def extract_semantic_frame_observations(
                 elapsed_sec=elapsed,
                 units={
                     "status": "unavailable",
+                    "degraded": True,
+                    "degraded_reason": degraded_reason,
                     "frames_requested": len(sample_times),
                     "timed_out_frames": timed_out_frames,
+                    "lock_timeouts": lock_timeouts,
+                    "inference_timeouts": inference_timeouts,
+                    "lock_wait_ms_total": perf_telemetry["lock_wait_ms_total"],
+                    "inference_ms_total": perf_telemetry["inference_ms_total"],
                     "reason": reason[:140],
                 },
             )
@@ -664,12 +1080,36 @@ def extract_semantic_frame_observations(
             failed_frames=failed_frames,
             partial=False,
             partial_notes=tuple(errors[:3]),
+            degraded=True,
+            degraded_reason=degraded_reason,
             perf_telemetry=perf_telemetry,
         )
 
     if product_mode:
         observations = _check_product_evidence(observations)
     is_partial = (len(observations) + skipped_redundant < len(sample_times)) or (failed_frames > 0)
+    degraded = is_partial
+    degraded_reason = _classify_degraded_reason(
+        available=True,
+        partial=is_partial,
+        lock_timeouts=lock_timeouts,
+        inference_timeouts=inference_timeouts,
+        deadline_timeouts=deadline_timeouts,
+        total_deadline_exceeded=total_deadline_hit,
+        timed_out_frames=timed_out_frames,
+    )
+    perf_telemetry = _build_perf_telemetry(
+        frame_timings,
+        cache_hit=False,
+        frames_skipped_redundant=skipped_redundant,
+        frames_observed=len(observations),
+        pre_frame_deadline_timeouts=pre_frame_deadline_timeouts,
+        lock_wait_timeout_sec=resolved_lock_wait,
+        frame_timeout_sec=resolved_frame_timeout,
+        total_deadline_sec=resolved_total_deadline,
+        degraded=degraded,
+        degraded_reason=degraded_reason,
+    )
     status = "injected_vlm" if vlm_fn is not None else "live_vlm"
     summary = SemanticVisionSummary(
         available=True,
@@ -683,13 +1123,23 @@ def extract_semantic_frame_observations(
         failed_frames=failed_frames,
         partial=is_partial,
         partial_notes=tuple(errors[:3]),
+        degraded=degraded,
+        degraded_reason=degraded_reason,
         perf_telemetry=perf_telemetry,
     )
     if cache_path is not None and not is_partial:
+        tmp_cache: Optional[Path] = None
         try:
-            cache_path.write_text(json.dumps(summary.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp_cache = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp_cache.write_text(json.dumps(summary.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp_cache, cache_path)
+            tmp_cache = None
         except Exception:
-            pass
+            if tmp_cache is not None:
+                try:
+                    tmp_cache.unlink(missing_ok=True)
+                except Exception:
+                    pass
     if cost_ledger is not None:
         cost_ledger.record(
             stage="visual_analysis",
@@ -698,7 +1148,14 @@ def extract_semantic_frame_observations(
             actual_spend_usd=0.0,
             commercial_cost_usd=round(elapsed * 0.00035, 6),
             elapsed_sec=elapsed,
-            units={"frames_observed": len(observations), "cache_hit": False},
+            units={
+                "frames_observed": len(observations),
+                "cache_hit": False,
+                "degraded": degraded,
+                "degraded_reason": degraded_reason,
+                "lock_wait_ms_total": perf_telemetry["lock_wait_ms_total"],
+                "inference_ms_total": perf_telemetry["inference_ms_total"],
+            },
         )
     return summary
 
@@ -721,6 +1178,8 @@ def invalidate_and_refresh_span_observations(
     ollama_host: Optional[str] = None,
     ollama_model: Optional[str] = None,
     timeout_sec: float = 12.0,
+    lock_wait_timeout_sec: Optional[float] = None,
+    total_deadline_sec: Optional[float] = None,
     product_mode: bool = False,
     flip_x: bool = False,
     cost_ledger: Optional[ExportCostLedger] = None,
@@ -749,6 +1208,7 @@ def invalidate_and_refresh_span_observations(
     refreshed_obs: List[Dict[str, Any]] = []
     refresh_status = "invalidated_only"
     refresh_reason = ""
+    refreshed_summary: Optional[SemanticVisionSummary] = None
     src_path = raw_sources.get(new_source_id)
     if src_path and span_dur > 0.05 and (vlm_fn is not None or enable_ollama):
         span_map = {
@@ -774,7 +1234,7 @@ def invalidate_and_refresh_span_observations(
             and float(w.get("end", 0.0)) >= new_cut_start
             and float(w.get("start", 0.0)) <= new_cut_end
         ]
-        refreshed = extract_semantic_frame_observations(
+        refreshed_summary = extract_semantic_frame_observations(
             src_path,
             duration=span_dur,
             source_map=span_map,
@@ -789,18 +1249,20 @@ def invalidate_and_refresh_span_observations(
             ollama_host=ollama_host,
             ollama_model=ollama_model,
             timeout_sec=timeout_sec,
+            lock_wait_timeout_sec=lock_wait_timeout_sec,
+            total_deadline_sec=total_deadline_sec,
             cost_ledger=cost_ledger,
         )
-        if refreshed.available and refreshed.observations:
-            refresh_status = refreshed.status
-            for o in refreshed.observations:
+        if refreshed_summary.available and refreshed_summary.observations:
+            refresh_status = refreshed_summary.status
+            for o in refreshed_summary.observations:
                 od = asdict(o)
                 od["t_cut"] = round(new_cut_start + float(o.t_cut), 3)
                 od["gestures"] = list(o.gestures)
                 refreshed_obs.append(od)
         else:
             refresh_status = "unavailable"
-            refresh_reason = refreshed.unavailable_reason
+            refresh_reason = refreshed_summary.unavailable_reason
 
     merged = sorted(kept_obs + refreshed_obs, key=lambda o: float(o.get("t_cut", 0.0)))
     out = dict(prev_dict)
@@ -809,16 +1271,37 @@ def invalidate_and_refresh_span_observations(
     out["available"] = bool(merged)
     out["invalidated_count"] = invalidated_count
     out["refreshed_count"] = len(refreshed_obs)
+    if refreshed_summary is not None:
+        out["perf_telemetry"] = dict(refreshed_summary.perf_telemetry or {})
     if refreshed_obs:
         out["status"] = refresh_status
         out["unavailable_reason"] = ""
+        out["degraded"] = bool((refreshed_summary is not None and refreshed_summary.degraded) or out.get("partial", False))
+        out["degraded_reason"] = (
+            refreshed_summary.degraded_reason
+            if refreshed_summary is not None and refreshed_summary.degraded_reason
+            else (str(out.get("degraded_reason") or "") if out["degraded"] else "")
+        )
     elif not merged:
         out["status"] = "unavailable"
         out["unavailable_reason"] = refresh_reason or "span_observations_invalidated"
+        out["degraded"] = True
+        out["degraded_reason"] = (
+            refreshed_summary.degraded_reason
+            if refreshed_summary is not None and refreshed_summary.degraded_reason
+            else "span_observations_invalidated"
+        )
     else:
         out["status"] = str(prev_dict.get("status") or "partial_cached")
         if refresh_reason:
             out["partial"] = True
+            out["degraded"] = True
+            detail = (
+                refreshed_summary.degraded_reason
+                if refreshed_summary is not None and refreshed_summary.degraded_reason
+                else refresh_reason
+            )
+            out["degraded_reason"] = f"restored_span:{detail}"
             notes = list(prev_dict.get("partial_notes") or [])
             notes.append(f"restored_span:{refresh_reason}")
             out["partial_notes"] = notes[-4:]
@@ -826,11 +1309,16 @@ def invalidate_and_refresh_span_observations(
 
 
 __all__ = [
+    "DEFAULT_LOCK_WAIT_TIMEOUT_SEC",
     "DEFAULT_OLLAMA_HOST",
     "DEFAULT_OLLAMA_VLM_MODEL",
+    "DEFAULT_TOTAL_DEADLINE_SEC",
+    "GpuLockTimeoutError",
+    "InferenceTimeoutError",
     "SEMANTIC_VISION_VERSION",
     "SemanticFrameObservation",
     "SemanticVisionSummary",
+    "VisionDeadlineExceededError",
     "extract_semantic_frame_observations",
     "invalidate_and_refresh_span_observations",
 ]
