@@ -893,6 +893,39 @@ def _trim_unspoken_caption_echoes(
             caption["hero"] = " ".join(suffix)
 
 
+def _align_verbatim_captions(
+    captions: List[Dict[str, Any]], words: Sequence[Mapping[str, Any]], duration: float
+) -> None:
+    """Align full verbatim caption tracks to the cut, leaving paraphrases untouched."""
+    def normalize(token: str) -> str:
+        return token.casefold().strip(".,!?;:।")
+
+    speech = [normalize(w["word"].strip()) for w in words]
+    if not speech or not all(speech):
+        return
+    aligned = []
+    cursor = 0
+    for cap in captions:
+        tokens = [normalize(t) for k in ("lead", "hero") for t in str(cap.get(k) or "").split()]
+        if not tokens:
+            continue
+        if speech[cursor:cursor + len(tokens)] != tokens:
+            return
+        start = words[cursor]["start"]
+        cursor += len(tokens)
+        end = words[cursor - 1]["end"]
+        if not (0 <= start < end <= duration) or (aligned and aligned[-1]["end"] > start):
+            return
+        item = dict(cap, start=start, end=end)
+        for key in ("underline_start", "underline_end"):
+            if cap.get(key) is not None:
+                offset = float(cap[key]) - float(cap["start"])
+                item[key] = min(end, max(start, start + offset))
+        aligned.append(item)
+    if cursor == len(words):
+        captions[:] = aligned
+
+
 def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, title: str) -> Dict[str, Any]:
     """Normalize benign live-LLM JSON aliases into strict UnifiedTimeline schema before QA/render."""
     # Unwrap accidental {"timeline": {...}} envelope if present
@@ -1849,6 +1882,7 @@ def plan_unified_edit(
                     )
                 parsed = _normalize_llm_timeline_dict(parsed, duration=duration, title=title)
                 _trim_unspoken_caption_echoes(parsed["captions"], words)
+                _align_verbatim_captions(parsed["captions"], words, duration)
                 # Normalize camera_tracks safely (LLMs may emit a dict or stray strings)
                 raw_tracks = parsed.get("camera_tracks")
                 if isinstance(raw_tracks, Mapping):

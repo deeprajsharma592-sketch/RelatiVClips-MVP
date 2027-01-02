@@ -445,3 +445,21 @@ def test_caption_highlight_deduplication_requires_transcript_evidence():
     assert [c["lead"] for c in captions] == ["Zero Dark", "contains", "go", "move fast", "new car", "a cart"]
     assert captions[0]["hero"] == "Roast"
     assert captions[1]["hero"] == "75 mg"
+
+
+def test_verbatim_caption_alignment_is_all_or_nothing():
+    from backend.pipeline.unified_edit.director import _align_verbatim_captions
+
+    words = [{"word": text, "start": i, "end": i + 1} for i, text in enumerate(("has", "75", "mg"))]
+    caps = [
+        {"start": 0, "end": .4, "hero": "Has"},
+        {"start": .4, "end": 2, "lead": "75", "hero": "mg.", "underline_start": .6},
+        {"start": 2, "end": 3, "hero": ""},
+    ]
+    for invalid in (words[:-1], [*words[:2], dict(words[2], word="grams")], [*words, words[0]]):
+        unchanged = [dict(c) for c in caps]
+        _align_verbatim_captions(unchanged, invalid, 3)
+        assert unchanged == caps
+    _align_verbatim_captions(caps, words, 3)
+    assert [(c["start"], c["end"]) for c in caps] == [(0, 1), (1, 3)]
+    assert caps[1]["underline_start"] == pytest.approx(1.2)

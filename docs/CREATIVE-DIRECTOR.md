@@ -183,3 +183,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Kinetic headlines measure italic overhang with TextMetrics. At 15.3 seconds in the dark Distribution cut, browser to export correlation improved from 0.596 to 0.991. The paper variant and the other four sampled frames also passed.
 
 - Automatic captions now remove a repeated highlight when the transcript supports the phrase once and contains no matching repetition. The Paper Boat regression covered “Zero Dark Roast” and “of caffeine”. Source audio and previously approved edits remain unchanged.
+
+- Full verbatim caption tracks align to cut-relative word timings. The observed 75 mg caption moved from 3.25s to the spoken onset at 4.06s. Incomplete, paraphrased or overlapping tracks keep their original timings. Revert this independently of repeated-highlight cleanup.
