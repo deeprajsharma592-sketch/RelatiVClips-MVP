@@ -1359,26 +1359,26 @@ function TalkingHeadProject({
           {kicker ? (
             <span
               className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
-              style={{ color: colors.text }}
+              style={{ color: colors.text, left: "9%", right: "11%", letterSpacing: "normal", top: `${100 * Number(params.kicker_y_norm ?? .205)}%`, fontSize: fontSize(50, false) }}
             >
-              {kicker}
+              <FittedLine>{kicker}</FittedLine>
             </span>
           ) : null}
           {hero ? (
             <div
               className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
-              style={{ color: colors.text }}
+              style={{ color: colors.text, left: "8%", right: "10%", translate: "0 -0.055em", top: `${100 * Number(params.hero_y_norm ?? .29)}%`, fontSize: fontSize(Number(params.hero_size ?? 168)) }}
             >
-              {hero}
+              <FittedLine>{hero}</FittedLine>
             </div>
           ) : null}
-          <div className={styles.conceptCenterAnchor} style={{ width: "92%", left: "4%", right: "4%" }}>
-            <svg viewBox="0 0 280 96" width="100%" aria-hidden="true">
+          <div style={{ position: "absolute", inset: 0 }}>
+            <svg viewBox="0 0 1080 1920" width="100%" aria-hidden="true">
               <polyline
                 points={arc.svgPath}
                 fill="none"
                 stroke={colors.muted}
-                strokeWidth="2"
+                strokeWidth="3"
                 opacity="0.45"
               />
               {arc.activePolyline ? (
@@ -1386,7 +1386,7 @@ function TalkingHeadProject({
                   points={arc.activePolyline}
                   fill="none"
                   stroke={accentColor}
-                  strokeWidth="3.5"
+                  strokeWidth="7"
                 />
               ) : null}
               {arc.nodes.map((node) => (
@@ -1394,16 +1394,16 @@ function TalkingHeadProject({
                   <circle
                     cx={node.x}
                     cy={node.y}
-                    r={node.reached ? 5.5 : 4}
+                    r={node.reached ? 15 : 11}
                     fill={node.reached ? colors.text : colors.muted}
                     stroke={pal.ink}
-                    strokeWidth="1.2"
+                    strokeWidth="3"
                   />
                   <text
-                    x={Math.max(40, Math.min(240, node.x))}
-                    y={node.y - 16}
+                    x={Math.max(172.8, Math.min(907.2, node.x))}
+                    y={node.y - 84}
                     textAnchor="middle"
-                    fontSize="10"
+                    dominantBaseline="central" fontFamily="RelatiVInterBold" fontSize={44 * (typography?.caption_scale ?? 1)}
                     fontWeight="700"
                     fill={node.reached ? colors.text : colors.muted}
                   >
@@ -1414,10 +1414,10 @@ function TalkingHeadProject({
               <circle
                 cx={arc.cursorX}
                 cy={arc.cursorY}
-                r={7}
+                r={22}
                 fill={accentColor}
                 stroke={pal.ink}
-                strokeWidth="1.5"
+                strokeWidth="4"
               />
             </svg>
           </div>

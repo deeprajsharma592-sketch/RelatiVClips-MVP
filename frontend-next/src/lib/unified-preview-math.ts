@@ -198,20 +198,20 @@ export function computeArcFlowState(
       Math.max(0.1, Number.isFinite(travelDur) ? travelDur : 0.8),
   );
 
-  // Sample curve in 280x96 viewBox matching x_left=0.13..0.87, sine arch
-  const xLeft = 36;
-  const xRight = 244;
-  const baseY = 68;
-  const archH = 26;
-  const samples = 48;
+  // Match the compositor canvas, sample count and integer pixel positions.
+  const xLeft = 1080 * 0.13;
+  const xRight = 1080 * 0.87;
+  const baseY = 1920 * Number(params.diagram_y_norm ?? 0.535);
+  const archH = 1920 * Number(params.arc_height_norm ?? 0.055);
+  const samples = 200;
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < samples; i++) {
     const frac = i / (samples - 1);
     const x = xLeft + (xRight - xLeft) * frac;
     const y = baseY - archH * Math.sin(Math.PI * frac);
-    pts.push([x, y]);
+    pts.push([Math.floor(x), Math.floor(y)]);
   }
-  const endIdx = Math.round((samples - 1) * progress);
+  const endIdx = Math.floor((samples - 1) * progress);
   const [cursorX, cursorY] = pts[endIdx];
 
   const nodes: ArcFlowNodeState[] = rawNodes.map((label, k) => {

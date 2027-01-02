@@ -169,3 +169,5 @@ Every beat renders through one of 6 composable primitives governed by a single G
 See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#january-2-isolated-integration-evidence). Qwen returned 3/3 schema-valid observations with the short prompt. Object identification still needs review. Both Flash releases were listed. Failover tests used simulated provider failures. Process recovery reused persisted sessions and MP4s in isolated tests. The signed-in live browser run, two-account cloud staging, 19 fresh recordings and creator pilot remain open. The next acceptance run needs a private signed-in test session on isolated infrastructure.
 
 - Take history now restores visual observations by source map. Older histories without a snapshot disclose missing vision. The real-pixel restore test checks undo and redo. Reverting this change leaves stored snapshots unused.
+
+- Arc previews use the compositor canvas and fit headings on one line. The 11.3s Distribution frame reached 0.937 structural correlation. Revert the math and workspace together.

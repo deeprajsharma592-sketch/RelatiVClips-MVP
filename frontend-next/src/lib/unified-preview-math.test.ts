@@ -121,6 +121,9 @@ describe("unified-preview-math compositor parity", () => {
       nodes: ["Idea", "Build", "Ship", "Grow"],
     });
     expect(arc.nodes).toHaveLength(4);
+    expect(arc.nodes[0]).toMatchObject({ x: 140, y: 1027 });
+    expect(arc.nodes[3]).toMatchObject({ x: 939, y: 1027 });
+    expect(computeArcFlowState(0, 3, { diagram_y_norm: .5 }).cursorY).toBe(960);
     expect(arc.progress).toBeGreaterThan(0.5);
     expect(arc.nodes[0].reached).toBe(true);
 
