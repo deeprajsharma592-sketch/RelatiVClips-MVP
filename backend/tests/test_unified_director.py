@@ -468,6 +468,43 @@ def test_adjacent_highlight_echo_requires_an_exact_single_reading():
             assert caps[1]["hero"] == "with mint"
 
 
+def test_trim_rolling_captions_only_with_complete_timed_transcript_coverage():
+    from backend.pipeline.unified_edit.director import _align_verbatim_captions
+
+    words = [{"word": w, "start": i, "end": i + 1} for i, w in enumerate(
+        "try our cold brew with 40 mg of caffeine".split()
+    )]
+    caps = [
+        {"start": 0, "end": 2, "lead": "Try our", "hero": "cold brew"},
+        {"start": 2, "end": 5, "lead": "cold brew with", "hero": "40"},
+        {"start": 5, "end": 7, "lead": "40 mg of", "hero": "caffeine"},
+        {"start": 7, "end": 9, "lead": "mg of", "hero": "caffeine."},
+    ]
+    for change in ({"start": 7.5}, {"hero": "sugar"}, {"underline_start": 7.5}):
+        invalid = [*caps[:-1], dict(caps[-1], **change)]
+        candidate = [dict(c) for c in invalid]
+        _align_verbatim_captions(candidate, words, 9)
+        assert candidate == invalid
+    _align_verbatim_captions(caps, words, 9)
+    assert [" ".join((c["lead"], c["hero"])).strip() for c in caps] == [
+        "Try our", "cold brew with", "40 mg", "of caffeine.",
+    ]
+
+
+def test_rolling_caption_keeps_word_only_covered_by_previous_cue():
+    from backend.pipeline.unified_edit.director import _align_verbatim_captions
+
+    words = [{"word": w, "start": i, "end": i + 1} for i, w in enumerate("take the next train home".split())]
+    caps = [
+        {"start": 0, "end": 2, "lead": "Take the next", "hero": "train"},
+        {"start": 2, "end": 5, "lead": "train", "hero": "home."},
+    ]
+    _align_verbatim_captions(caps, words, 5)
+    assert caps[0]["hero"] == "Take the next"
+    assert caps[0]["end"] == caps[1]["start"] == 3
+    assert caps[1]["lead"] == "train"
+
+
 def test_verbatim_caption_alignment_is_all_or_nothing():
     from backend.pipeline.unified_edit.director import _align_verbatim_captions
 

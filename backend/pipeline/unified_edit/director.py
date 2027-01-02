@@ -904,10 +904,64 @@ def _align_verbatim_captions(
     speech = [normalize(w["word"].strip()) for w in words]
     if not speech or not all(speech):
         return
+    def trim_rolling_track() -> List[Dict[str, Any]]:
+        # Rolling captions include context from adjacent cues. Require unique,
+        # ordered speech windows with no omitted words before removing overlap.
+        windows = []
+        cursor = 0
+        for cap in captions:
+            if any(cap.get(key) is not None for key in ("underline_start", "underline_end")):
+                return captions
+            if not all(isinstance(cap.get(k), (int, float)) for k in ("start", "end")):
+                return captions
+            if cursor >= len(words) or abs(words[cursor]["start"] - cap["start"]) > .03:
+                return captions
+            end = cursor
+            while end < len(words) and words[end]["start"] < cap["end"] - .005:
+                end += 1
+            if end == cursor or words[end - 1]["end"] > cap["end"] + .03:
+                return captions
+            lead = str(cap.get("lead") or "").split()
+            text = lead + str(cap.get("hero") or "").split()
+            tokens = list(map(normalize, text))
+            matches = [j for j in range(max(0, cursor - len(tokens) + 1), end)
+                       if speech[j:j + len(tokens)] == tokens]
+            if len(matches) != 1:
+                return captions
+            start = matches[0]
+            stop = start + len(tokens)
+            if windows:
+                prev_start, prev_stop = windows[-1][:2]
+                if not prev_start < start <= prev_stop <= stop:
+                    return captions
+            windows.append((start, stop, cursor, text, len(lead)))
+            cursor = end
+        if not windows or windows[0][0] != 0 or windows[-1][1] != len(words):
+            return captions
+
+        # Prefer the timed boundary, but keep a word with the only cue that contains it.
+        trimmed = []
+        cursor = 0
+        for i, (start, stop, _, text, lead_len) in enumerate(windows):
+            boundary = stop
+            if i + 1 < len(windows):
+                next_start, _, timed_start = windows[i + 1][:3]
+                boundary = min(stop, max(next_start, timed_start))
+            if boundary <= cursor:
+                return captions
+            a, b = cursor - start, boundary - start
+            split = lead_len if a < lead_len < b else a
+            trimmed.append(dict(captions[i], lead=" ".join(text[a:split]), hero=" ".join(text[split:b])))
+            cursor = boundary
+        return trimmed
+
+    track = captions
+    if sum(len(str(c.get(k) or "").split()) for c in captions for k in ("lead", "hero")) > len(words):
+        track = trim_rolling_track()
     aligned = []
     last_word_starts = []
     cursor = 0
-    for cap in captions:
+    for cap in track:
         tokens = [normalize(t) for k in ("lead", "hero") for t in str(cap.get(k) or "").split()]
         if not tokens:
             continue

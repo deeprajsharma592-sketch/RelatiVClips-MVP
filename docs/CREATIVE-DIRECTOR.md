@@ -199,3 +199,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - The caption renderer shows both lines together. If an exact transcript match includes introductory words before a measurement, the intro gets a separate cue. On the saved Paper Boat input this moves the grouped “75 mg” from 3.25 to 4.06 seconds. Previously approved timelines and explicitly underlined cues stay unchanged.
 
 - When a new caption repeats the previous highlight as its opening line, omit that repeated line only if the full track then matches the transcript. Keep spoken repetitions and paraphrases. This addresses a repeated product name across two cues in an automatic January 2 edit.
+
+- Rolling captions can repeat context on both sides of the intended phrase. Trim those windows only when the timed cues map unambiguously to the complete spoken sequence in order. If only one cue contains a word, keep it with that cue. Preserve ambiguous, incomplete and explicitly underlined tracks.
