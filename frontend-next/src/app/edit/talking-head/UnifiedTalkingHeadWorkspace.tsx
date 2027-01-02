@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { PreviewAudio } from "@/lib/unified-preview-audio";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -264,6 +265,11 @@ function TalkingHeadProject({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+  const previewAudio = useRef<PreviewAudio | null>(null);
+  useEffect(() => () => {
+    previewAudio.current?.dispose();
+    previewAudio.current = null;
+  }, [session?.session_id]);
 
   useEffect(() => {
     currentTimeRef.current = currentTime;
@@ -2197,7 +2203,7 @@ function TalkingHeadProject({
                 const hideVisual = !isActiveTake || !showSpeakerVisual;
                 return (
                   <div
-                    key={sourceId}
+                    key={`${session?.session_id}:${sourceId}`}
                     className={styles.videoCrop}
                     style={{
                       top: `${frame.top * 100}%`,
@@ -2285,7 +2291,16 @@ function TalkingHeadProject({
                   <button
                     type="button"
                     className={styles.secondaryBtn}
-                    onClick={() => setIsPlaying((p) => !p)}
+                    onClick={() => {
+                      if (!isPlaying) {
+                        const ids = new Set(spans.map(span => span.source_id));
+                        const videos = Array.from(ids, id => videoRefs.current[id])
+                          .filter((v): v is HTMLVideoElement => !!v);
+                        previewAudio.current ??= new PreviewAudio();
+                        previewAudio.current.play(videos);
+                      }
+                      setIsPlaying((p) => !p);
+                    }}
                     aria-label={isPlaying ? "Pause preview" : "Play preview"}
                   >
                     {isPlaying ? (
