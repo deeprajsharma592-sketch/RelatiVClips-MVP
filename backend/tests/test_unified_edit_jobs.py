@@ -96,7 +96,12 @@ def test_http_202_session_and_export_jobs_dedupe_isolation_and_failure_preservat
 
     # 1. Start session job -> immediate HTTP 202 + Location header + stage checklist
     req = {"title": "Async Proof", "media_ids": [mid], "transcript": _sample_tx(), "idempotency_key": "job-k1"}
-    j1 = client.post("/api/v1/edit/unified/jobs", json=req)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as pool:
+        submissions = list(pool.map(lambda _: client.post("/api/v1/edit/unified/jobs", json=req), range(4)))
+    assert len({r.json()["job_id"] for r in submissions}) == 1
+    assert sum(not r.json()["reused_existing_job"] for r in submissions) == 1
+    j1 = submissions[0]
     assert j1.status_code == 202
     assert j1.headers.get("location", "").endswith(f"/jobs/{j1.json()['job_id']}")
     job_id = j1.json()["job_id"]
@@ -128,6 +133,8 @@ def test_http_202_session_and_export_jobs_dedupe_isolation_and_failure_preservat
         "approved_timeline_hash": sess["timeline_hash"],
         "polish_audio": False,
     }
+    assert client.post(f"/api/v1/edit/unified/sessions/{sid}/export-jobs",
+                       json={**exp_req, "approved_version_id": "stale"}).status_code == 409
     ej1 = client.post(f"/api/v1/edit/unified/sessions/{sid}/export-jobs", json=exp_req)
     assert ej1.status_code == 202
     ej_id = ej1.json()["job_id"]
@@ -154,3 +161,44 @@ def test_http_202_session_and_export_jobs_dedupe_isolation_and_failure_preservat
     assert jf_done["error"]["status_code"] == 503
     assert jf_done["error"]["retryable"] is True
     assert jf_done["last_completed_stage"] is not None
+    monkeypatch.setattr(unified_edit_router, "_TEST_PLANNER_FN", _fake_plan)
+    retry = client.post("/api/v1/edit/unified/jobs", json={**req, "idempotency_key": "job-fail-1"})
+    assert retry.json()["job_id"] == jf.json()["job_id"]
+    assert _poll_until_done(client, retry.json()["job_id"])["status"] == "completed"
+
+
+@pytest.mark.parametrize("kind", ["create_session", "export_session"])
+def test_process_death_releases_job_lease(tmp_path, monkeypatch, kind):
+    import os
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+    from backend.services import unified_edit_store as store
+
+    monkeypatch.setenv("UNIFIED_EDIT_STORE_DIR", str(tmp_path))
+    user = SimpleNamespace(id="test", email="test@example.org", is_admin=True)
+    jid = "job_crash"
+    payload = ({"title": "Recovery", "media_ids": ["media1"]} if kind == "create_session" else
+               {"explicit_export": True, "approved_version_id": "v1", "approved_timeline_hash": "a"*64})
+    store.job_input(user.id, jid, payload)
+    job = dict(job_id=jid, kind=kind, stage="transcribing" if kind == "create_session" else "assembling_cut",
+               status="running", session_id="session", progress_pct=25)
+    store.save_edit_job(user.id, job)
+    script = """
+import os
+from backend.services.unified_edit_store import job_lease
+with job_lease("test", "job_crash") as acquired:
+    assert acquired
+    os._exit(17)
+"""
+    assert subprocess.run([sys.executable, "-c", script], env=os.environ).returncode == 17
+    calls = []
+    async def recovered(*args, **kwargs):
+        calls.append(args[-1].model_dump())
+        time.sleep(.05)
+        return {"session_id": "session", "ok": True}
+    monkeypatch.setattr(unified_edit_router, "create_session" if kind == "create_session" else "export_approved_session", recovered)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda _: unified_edit_router._execute_job(user, jid), range(4)))
+    assert len(calls) == 1
+    assert store.load_edit_job(user.id, jid)["status"] == "completed"
+    assert store.load_edit_job("other", jid) is None

@@ -9,6 +9,9 @@ Guarantees:
 from __future__ import annotations
 
 from copy import deepcopy
+import fcntl
+import tempfile
+from contextlib import contextmanager
 from dataclasses import asdict
 import hashlib
 import json
@@ -55,9 +58,9 @@ def _safe_session_path(user_id: str, session_id: str) -> Path:
 
 def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    os.replace(tmp, path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as tmp:
+        json.dump(payload, tmp, ensure_ascii=False, default=str)
+    os.replace(tmp.name, path)
 
 
 # ---------------------------------------------------------------------------
@@ -373,6 +376,37 @@ def _safe_job_path(user_id: str, job_id: str) -> Path:
     if not target.is_relative_to(jdir):
         raise ValueError("Invalid job path")
     return target
+
+
+def unfinished_jobs():
+    for path in _store_root().glob("*/jobs/*.json"):
+        try:
+            data = json.loads(path.read_text())
+            uid, jid = data["owner_id"], data["job_id"]
+            if data["status"] in ("queued", "running") and path == _safe_job_path(uid, jid):
+                yield uid, data
+        except (ValueError, KeyError, OSError):
+            continue
+
+
+@contextmanager
+def job_lease(uid, key, *, wait=False):
+    """A POSIX lease expires at process exit, including SIGKILL."""
+    path = _jobs_dir(uid) / (hashlib.sha256(key.encode()).hexdigest() + ".lock")
+    with path.open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+
+
+def job_input(uid, jid, payload=None):
+    path = _safe_job_path(uid, jid).with_suffix(".input")
+    if payload is not None:
+        _atomic_write_json(path, payload)
+    return json.loads(path.read_text()) if path.exists() else None
 
 
 def save_edit_job(user_id: str, job: Mapping[str, Any]) -> Dict[str, Any]:

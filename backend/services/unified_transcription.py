@@ -381,6 +381,7 @@ def build_narrative_source_map_for_media(
     analyze_media: bool = True,
     cost_ledger: Optional[ExportCostLedger] = None,
     transcriber_fn: Optional[Callable[[Path], Dict[str, Any]]] = None,
+    on_select: Optional[Callable[[], None]] = None,
 ) -> Dict[str, Any]:
     """Run cached word-level transcription + Phase 2.5 narrative cut over 1+ owned media items.
 
@@ -442,6 +443,8 @@ def build_narrative_source_map_for_media(
             "word_count": len(words),
         })
 
+    if on_select:
+        on_select()
     if len(takes) == 1:
         cut_map = plan_single_take_cut(takes[0])
         scores = []

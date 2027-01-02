@@ -29,6 +29,11 @@ import json
 import os
 from pathlib import Path
 import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+import logging
+from contextvars import ContextVar
+from types import SimpleNamespace
 import threading
 import time
 from typing import Any, Callable, Dict, List, Literal, Mapping, Optional
@@ -65,7 +70,9 @@ from ..services.edit_access import is_edit_beta_user
 from ..services.unified_edit_store import (
     cut_cache_path,
     export_output_path,
-    find_edit_job_by_idempotency_key,
+    job_input,
+    unfinished_jobs,
+    job_lease,
     get_user_media_record,
     list_user_edit_jobs,
     list_user_media,
@@ -87,7 +94,25 @@ from ..services.unified_transcription import (
 from ..utils.config import TEMP_DIR
 from .auth_router import get_current_user
 
-router = APIRouter(prefix="/api/v1/edit/unified", tags=["Unified Edit"])
+async def _recover_pending():
+    from ..database.session import async_session
+    for uid, job in await asyncio.to_thread(lambda: list(unfinished_jobs())):
+        try:
+            async with async_session() as db:
+                user = await db.get(UserModel, uid)
+                if user and user.is_active and is_edit_beta_user(user.email, is_admin=bool(user.is_admin)):
+                    _resume(user, job)
+        except Exception:
+            logging.getLogger(__name__).warning("Edit recovery deferred to authenticated polling")
+
+
+@asynccontextmanager
+async def _lifespan(app):
+    await _recover_pending()
+    yield
+
+
+router = APIRouter(lifespan=_lifespan, prefix="/api/v1/edit/unified", tags=["Unified Edit"])
 
 # Injectable hooks strictly for automated tests (NEVER used silently in production!)
 _TEST_PLANNER_FN: Optional[Callable[[str], Any]] = None
@@ -98,8 +123,11 @@ _TEST_VLM_FN: Optional[Callable[[bytes, float, str], Dict[str, Any]]] = None
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024  # 500 MB per raw talking-head recording
 
 
-# Keep strong references to active background job threads until finished
-_ACTIVE_JOB_THREADS: Dict[str, threading.Thread] = {}
+_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="edit")
+_pending = set()
+_pending_lock = threading.Lock()
+_uncertain_plan = ContextVar("uncertain_plan", default=False)
+_progress = ContextVar("edit_progress", default=lambda stage: None)
 
 _SESSION_JOB_STAGES: List[tuple[str, str, int]] = [
     ("upload_complete", "Upload complete", 15),
@@ -482,6 +510,9 @@ async def create_session(
                 payload = _session_payload(existing, rendered_full_mp4=False)
                 payload["reused_existing_session"] = True
                 return payload
+    if _uncertain_plan.get():
+        raise HTTPException(409, detail={"code": "planner_outcome_unknown",
+            "message": "Worker stopped during planning. Reconcile provider usage before retrying."})
     session_id = f"ue_{uuid.uuid4().hex[:14]}"
     ledger = ExportCostLedger(job_id=session_id)
 
@@ -525,6 +556,7 @@ async def create_session(
                 analyze_media=True,
                 cost_ledger=ledger,
                 transcriber_fn=_TEST_TRANSCRIBER_FN,
+                on_select=lambda: _progress.get()("selecting_takes"),
             )
         except TranscriptionUnavailableError as exc:
             raise HTTPException(
@@ -622,6 +654,7 @@ async def create_session(
     lead_path = raw_sources.get(lead_sid) or (media_entries[0]["path"] if media_entries else "")
 
     frames_summary = None
+    _progress.get()("visual_analysis")
     semantic_vision: Optional[SemanticVisionSummary] = None
     if lead_path and Path(lead_path).is_file():
         try:
@@ -659,6 +692,7 @@ async def create_session(
                 unavailable_reason="disabled_by_env",
             )
 
+    _progress.get()("planning_edit")
     memory = load_creator_memory(str(user.id))
     brief = DirectorBrief(
         prompt=request.prompt,
@@ -704,6 +738,7 @@ async def create_session(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
+    _progress.get()("preparing_preview")
     save_session_record(
         user_id=str(user.id),
         session=plan_res.session,
@@ -1118,6 +1153,7 @@ async def export_approved_session(
         except Exception:
             pass
 
+    _progress.get()("rendering_export")
     sess.approve_current()
     t0 = time.monotonic()
     exported = await asyncio.to_thread(
@@ -1145,6 +1181,7 @@ async def export_approved_session(
         commercial_cost_usd=round(elapsed * 0.00012, 6),
         elapsed_sec=elapsed,
     )
+    _progress.get()("verifying_parity")
     qa = run_deterministic_qa(
         sess.current_timeline,
         source_map=sess.current_source_map,
@@ -1338,10 +1375,100 @@ def _update_job(
     return save_edit_job(user_id, job)
 
 
+def _execute_job(user, jid):
+    uid = str(user.id)
+    with job_lease(uid, jid) as claimed:
+        if not claimed:
+            return
+        job = load_edit_job(uid, jid)
+        if not job or job["status"] not in ("queued", "running"):
+            return
+
+        def progress(stage):
+            _update_job(uid, job, status="running", stage=stage, last_completed_stage=job["stage"])
+
+        uncertain = job["status"] == "running" and job["stage"] in ("planning_edit", "preparing_preview")
+        uncertain_token = _uncertain_plan.set(uncertain)
+        token = _progress.set(progress)
+        try:
+            payload = job_input(uid, jid)
+            if payload is None:
+                raise HTTPException(503, "Legacy job has no saved input. Please resubmit.")
+            if job["kind"] == "create_session":
+                if not uncertain:
+                    _update_job(uid, job, status="running", stage="transcribing", last_completed_stage="upload_complete")
+                result = asyncio.run(create_session(CreateUnifiedSessionRequest(**payload), user=user))
+                job["session_id"] = result["session_id"]
+                final = "preparing_preview"
+            else:
+                _update_job(uid, job, status="running", stage="assembling_cut")
+                result = asyncio.run(export_approved_session(
+                    job["session_id"], ExplicitExportRequest(**payload), user=user,
+                ))
+                final = "verifying_parity"
+            _update_job(uid, job, status="completed", stage=final, last_completed_stage=final, result=result)
+        except Exception as exc:
+            code = exc.status_code if isinstance(exc, HTTPException) else 500
+            detail = exc.detail if isinstance(exc, HTTPException) else "Editing failed. Retry this job."
+            _update_job(uid, job, status="failed", error={
+                "status_code": code, "retryable": code >= 500,
+                **(detail if isinstance(detail, dict) else {"message": detail}),
+            })
+        finally:
+            _progress.reset(token)
+            _uncertain_plan.reset(uncertain_token)
+
+
+def _resume(user, job):
+    if job["status"] not in ("queued", "running"):
+        return
+    key = (str(user.id), job["job_id"])
+    with _pending_lock:
+        if key in _pending:
+            return
+        _pending.add(key)
+    principal = SimpleNamespace(id=user.id, email=user.email, is_admin=user.is_admin)
+
+    def run():
+        try:
+            _execute_job(principal, job["job_id"])
+        finally:
+            with _pending_lock:
+                _pending.discard(key)
+    _pool.submit(run)
+
+
+def _submit(user, response, kind, key, payload, sid=None):
+    uid = str(user.id)
+    jid = "uej_" + hashlib.sha256(f"{kind}:{key}".encode()).hexdigest()[:32]
+    with job_lease(uid, "submit:" + jid, wait=True):
+        job = load_edit_job(uid, jid)
+        if job and (job.get("error") or {}).get("code") == "planner_outcome_unknown":
+            raise HTTPException(409, detail=job["error"])
+        reused = bool(job and job["status"] != "failed")
+        if not reused:
+            stage = "assembling_cut" if sid else "upload_complete"
+            now = time.time()
+            job_input(uid, jid, payload)
+            job = save_edit_job(uid, {
+                "job_id": jid, "kind": kind, "status": "queued", "stage": stage,
+                "progress_pct": _progress_for_stage(kind, stage),
+                "stages": _stage_checklist(kind, stage), "last_completed_stage": None if sid else stage,
+                "idempotency_key": key, "session_id": sid, "result": None, "error": None,
+                "created_at": now, "updated_at": now,
+            })
+    _resume(user, job)
+    response.headers["Location"] = f"/api/v1/edit/unified/jobs/{jid}"
+    return {**job, "reused_existing_job": reused}
+
+
 @router.get("/jobs")
 async def list_edit_jobs(user: UserModel = Depends(get_current_user)):
     _require_access(user)
-    return {"jobs": list_user_edit_jobs(str(user.id), limit=20)}
+    jobs = list_user_edit_jobs(str(user.id), limit=20)
+    for job in jobs:
+        _resume(user, job)
+    return {"jobs": jobs}
 
 
 @router.get("/jobs/{job_id}")
@@ -1353,6 +1480,7 @@ async def get_edit_job_status(job_id: str, user: UserModel = Depends(get_current
         raise HTTPException(status_code=404, detail="Edit job not found.") from None
     if job is None:
         raise HTTPException(status_code=404, detail="Edit job not found.")
+    _resume(user, job)
     return job
 
 
@@ -1369,97 +1497,12 @@ async def create_session_job(
         if get_user_media_record(str(user.id), mid) is None:
             raise HTTPException(status_code=403, detail=f"Media {mid!r} is not owned by your account.")
 
-    idem_key = (request.idempotency_key or "").strip() or hashlib.sha256(
-        json.dumps(
-            {
-                "title": request.title,
-                "media_ids": list(request.media_ids),
-                "prompt": request.prompt,
-                "content_type": request.content_type,
-                "style_influence": request.style_influence,
-                "has_tx": bool(request.transcript),
-            },
-            sort_keys=True,
-        ).encode("utf-8")
-    ).hexdigest()[:20]
-
-    existing = find_edit_job_by_idempotency_key(
-        str(user.id),
-        kind="create_session",
-        idempotency_key=idem_key,
-    )
-    if existing is not None:
-        response.headers["Location"] = f"/api/v1/edit/unified/jobs/{existing['job_id']}"
-        return {**existing, "reused_existing_job": True}
-
-    job_id = f"uej_{uuid.uuid4().hex[:14]}"
-    now = round(time.time(), 3)
-    job = save_edit_job(
-        str(user.id),
-        {
-            "job_id": job_id,
-            "kind": "create_session",
-            "status": "queued",
-            "stage": "upload_complete",
-            "progress_pct": 15,
-            "stages": _stage_checklist("create_session", "upload_complete"),
-            "last_completed_stage": "upload_complete",
-            "idempotency_key": idem_key,
-            "session_id": None,
-            "result": None,
-            "error": None,
-            "reused_existing_job": False,
-            "created_at": now,
-            "updated_at": now,
-        },
-    )
-
-    async def _worker() -> None:
-        uid = str(user.id)
-        try:
-            _update_job(uid, job, status="running", stage="transcribing", last_completed_stage="upload_complete")
-            # Yield briefly so HTTP 202 caller can observe running state cleanly
-            await asyncio.sleep(0)
-            _update_job(uid, job, status="running", stage="planning_edit", last_completed_stage="selecting_takes")
-            session_payload = await create_session(request, user=user)
-            _update_job(uid, job, status="running", stage="preparing_preview", last_completed_stage="planning_edit")
-            job["session_id"] = session_payload.get("session_id")
-            _update_job(
-                uid,
-                job,
-                status="completed",
-                stage="preparing_preview",
-                progress_pct=100,
-                last_completed_stage="preparing_preview",
-                result=session_payload,
-            )
-        except HTTPException as exc:
-            detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
-            _update_job(
-                uid,
-                job,
-                status="failed",
-                error={
-                    "status_code": exc.status_code,
-                    "retryable": exc.status_code >= 500,
-                    **detail,
-                },
-            )
-        except Exception as exc:
-            _update_job(
-                uid,
-                job,
-                status="failed",
-                error={"status_code": 500, "retryable": True, "message": str(exc)[:300]},
-            )
-        finally:
-            _ACTIVE_JOB_THREADS.pop(job_id, None)
-
-    t = threading.Thread(target=lambda: asyncio.run(_worker()), name=f"unified-job-{job_id}", daemon=True)
-    _ACTIVE_JOB_THREADS[job_id] = t
-    t.start()
-    response.headers["Location"] = f"/api/v1/edit/unified/jobs/{job_id}"
-    return job
+    payload = request.model_dump(mode="json")
+    key = (request.idempotency_key or "").strip() or hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode()
+    ).hexdigest()
+    payload["idempotency_key"] = key
+    return _submit(user, response, "create_session", key, payload)
 
 
 @router.post("/sessions/{session_id}/export-jobs", status_code=202)
@@ -1487,71 +1530,4 @@ async def create_export_job(
         )
 
     idem_key = f"{session_id}:{cur.version_id}:{cur.timeline_hash}:{int(bool(request.polish_audio))}"
-    existing = find_edit_job_by_idempotency_key(
-        str(user.id),
-        kind="export_session",
-        idempotency_key=idem_key,
-    )
-    if existing is not None:
-        response.headers["Location"] = f"/api/v1/edit/unified/jobs/{existing['job_id']}"
-        return {**existing, "reused_existing_job": True}
-
-    job_id = f"uej_{uuid.uuid4().hex[:14]}"
-    now = round(time.time(), 3)
-    job = save_edit_job(
-        str(user.id),
-        {
-            "job_id": job_id,
-            "kind": "export_session",
-            "status": "queued",
-            "stage": "assembling_cut",
-            "progress_pct": 15,
-            "stages": _stage_checklist("export_session", "assembling_cut"),
-            "last_completed_stage": None,
-            "idempotency_key": idem_key,
-            "session_id": session_id,
-            "result": None,
-            "error": None,
-            "reused_existing_job": False,
-            "created_at": now,
-            "updated_at": now,
-        },
-    )
-
-    async def _export_worker() -> None:
-        uid = str(user.id)
-        try:
-            _update_job(uid, job, status="running", stage="rendering_export", last_completed_stage="assembling_cut")
-            export_payload = await export_approved_session(session_id, request, user=user)
-            _update_job(
-                uid,
-                job,
-                status="completed",
-                stage="verifying_parity",
-                progress_pct=100,
-                last_completed_stage="verifying_parity",
-                result=export_payload,
-            )
-        except HTTPException as exc:
-            detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
-            _update_job(
-                uid,
-                job,
-                status="failed",
-                error={"status_code": exc.status_code, "retryable": exc.status_code >= 500, **detail},
-            )
-        except Exception as exc:
-            _update_job(
-                uid,
-                job,
-                status="failed",
-                error={"status_code": 500, "retryable": True, "message": str(exc)[:300]},
-            )
-        finally:
-            _ACTIVE_JOB_THREADS.pop(job_id, None)
-
-    t = threading.Thread(target=lambda: asyncio.run(_export_worker()), name=f"unified-export-{job_id}", daemon=True)
-    _ACTIVE_JOB_THREADS[job_id] = t
-    t.start()
-    response.headers["Location"] = f"/api/v1/edit/unified/jobs/{job_id}"
-    return job
+    return _submit(user, response, "export_session", idem_key, request.model_dump(mode="json"), session_id)

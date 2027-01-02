@@ -58,3 +58,9 @@ Keep these flags strictly scoped in staging and initial internal beta so any ins
    - Double-click *Just edit it* and *Export approved video* and confirm `reused_existing_job: true` / `reused_existing_export: true` (zero duplicate spend).
    - Test two simultaneous authenticated users to verify strict cross-user `404` isolation on sessions, media, jobs, and preferences.
 7. **Rollback:** Set `EDIT_PUBLIC_LAUNCH=0` and clear `EDIT_ALLOWED_EMAILS` (instant cut-off with zero impact on RelatiV Clips).
+
+## January 2 recovery checks
+
+Use a private persistent POSIX volume for UNIFIED_EDIT_STORE_DIR. All replicas must share working advisory locks and atomic rename semantics. Job inputs live beside the owner-scoped records. A process exit releases the execution lock. Startup checks active database principals and beta access before replay. Authenticated polling and duplicate submissions also resume abandoned jobs. Never replay a planning call with unknown provider outcome automatically. Check the provider ledger first. This worker does not support independent ephemeral API disks.
+
+Validate with the unified job tests, a process restart while rendering, and a stale approval attempt. Keep the previous image and the same persistent volume for rollback. Drain jobs before switching images. Preserve records and private media for reconciliation.
