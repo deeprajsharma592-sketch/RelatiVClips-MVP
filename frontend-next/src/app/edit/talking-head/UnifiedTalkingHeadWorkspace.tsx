@@ -23,6 +23,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
+import MetricCardPreview, { isMetricCardDiagramKind } from "./MetricCards";
 import MockUiPreview, { isMockUiDiagramKind } from "./MockUi";
 import HookTrialsPanel from "./HookTrialsPanel";
 import ReferenceReview from "./ReferenceReview";
@@ -1402,6 +1403,9 @@ function TalkingHeadProject({
         pal,
       );
 
+      if (isMetricCardDiagramKind(dkind)) {
+        return <MetricCardPreview rel={rel} dur={dur} params={params} palette={pal} surface={scSurface} includeSurface />;
+      }
       if (isMockUiDiagramKind(dkind)) {
         return (
           <div

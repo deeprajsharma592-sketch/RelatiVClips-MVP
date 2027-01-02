@@ -43,7 +43,7 @@ VALID_BROLL_MOTIONS = frozenset({
 })
 VALID_GRADES = frozenset({"clean", "moody", "bw", "warm", "cool"})
 VALID_CUTOUT_MODES = frozenset({"none", "edge_flood_etching", "white_to_alpha", "rgba"})
-VALID_DIAGRAM_KINDS = frozenset({"arc_flow", "step_cards", "comparison", "counter", "state_rollback", "setting_dialog"})
+VALID_DIAGRAM_KINDS = frozenset({"arc_flow", "step_cards", "comparison", "counter", "state_rollback", "setting_dialog", "scoped_comparison", "live_meter", "stacked_ab_payoff"})
 VALID_SPLIT_LAYOUTS = frozenset({
     "top_visual_bottom_speaker",
     "top_speaker_bottom_visual",
@@ -526,6 +526,9 @@ def validate_timeline(tl: UnifiedTimeline) -> List[str]:
                     errors.append(f"Scene {sc.id!r} invalid reveal timings")
             if dkind not in VALID_DIAGRAM_KINDS:
                 errors.append(f"Scene {sc.id!r} invalid diagram_kind: {dkind!r}")
+            elif dkind in ("scoped_comparison", "live_meter", "stacked_ab_payoff"):
+                from .metric_cards import validate_metric_card_params
+                errors.extend(f"Scene {sc.id!r} {err}" for err in validate_metric_card_params(dkind, p, sc.end - sc.start))
             elif dkind in ("state_rollback", "setting_dialog"):
                 from .mock_ui import validate_mock_ui_params
                 errors.extend(f"Scene {sc.id!r} {err}" for err in validate_mock_ui_params(dkind, p, sc.end - sc.start))
