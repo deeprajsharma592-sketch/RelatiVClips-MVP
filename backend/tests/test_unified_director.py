@@ -477,3 +477,16 @@ def test_split_measurement_stays_together_at_number_onset(value, unit):
     _align_verbatim_captions(caps, words, 5)
     assert caps[0] == {"start": 0, "end": 1, "lead": "", "hero": "contains"}
     assert caps[1] == {"start": 1, "end": 5, "lead": f"{value} {unit} of", "hero": "salt"}
+
+
+def test_invisible_planner_text_uses_preset_before_approval():
+    from backend.pipeline.unified_edit.director import _normalize_llm_timeline_dict
+
+    def palette(colors):
+        plan = {"art_direction": {"palette": colors}, "scenes": []}
+        return _normalize_llm_timeline_dict(plan, duration=3, title="contrast")["art_direction"]["palette"]
+
+    assert palette({"background": "#0E0E10", "ink": "#111111"}) == {}
+    assert palette({"dark": "#eeeeee", "light_text": "#ffffff"}) == {}
+    valid = {"paper": "#FFFFFF", "ink": "#242424", "primary": "#003388"}
+    assert palette(valid) == valid

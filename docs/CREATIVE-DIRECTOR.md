@@ -187,3 +187,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Full verbatim caption tracks align to cut-relative word timings. The observed 75 mg caption moved from 3.25s to the spoken onset at 4.06s. Incomplete, paraphrased or overlapping tracks keep their original timings. Revert this independently of repeated-highlight cleanup.
 
 - When a verbatim caption ends with a standalone number and its unit opens the next caption, the two stay together from the spoken number. This depends on verbatim alignment. Explicitly underlined captions and long pauses are left intact.
+
+- The director checks generated paper, dark and primary surfaces against their default headline text before approval. A contrast ratio below 3 falls back to the selected preset palette. Saved timelines and explicit line colors are unchanged.

@@ -52,6 +52,7 @@ from .qa_gate import QAReport, run_deterministic_qa
 from .revisions import EditSessionState
 from .schema import (
     ART_DIRECTION_PRESETS,
+    HEX_COLOR_RE,
     AssetRef,
     UnifiedTimeline,
     timeline_from_dict,
@@ -944,6 +945,24 @@ def _align_verbatim_captions(
     captions[:] = aligned
 
 
+def _legible_planner_palette(palette: Dict[str, Any], preset: str) -> Dict[str, Any]:
+    """Keep the preset when the planner pairs nearly invisible text and background."""
+    base = ART_DIRECTION_PRESETS.get(preset, ART_DIRECTION_PRESETS["minimal_editorial"]).palette
+
+    def luminance(hex_color: str) -> float:
+        rgb = [int(hex_color[i:i+2], 16) / 255 for i in (1, 3, 5)]
+        linear = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in rgb]
+        return sum(weight * c for weight, c in zip((.2126, .7152, .0722), linear))
+
+    for surface, text in (("paper", "ink"), ("dark", "light_text"), ("primary", "light_text")):
+        colors = [str(palette.get(k, getattr(base, k))) for k in (surface, text)]
+        if all(HEX_COLOR_RE.fullmatch(c) for c in colors):
+            low, high = sorted(map(luminance, colors))
+            if (high + .05) / (low + .05) < 3:
+                return {}
+    return palette
+
+
 def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, title: str) -> Dict[str, Any]:
     """Normalize benign live-LLM JSON aliases into strict UnifiedTimeline schema before QA/render."""
     # Unwrap accidental {"timeline": {...}} envelope if present
@@ -963,7 +982,7 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
                 pal_copy["paper"] = pal_copy["background"]
             if "muted" in pal_copy and "muted_text" not in pal_copy:
                 pal_copy["muted_text"] = pal_copy["muted"]
-            ad_copy["palette"] = pal_copy
+            ad_copy["palette"] = _legible_planner_palette(pal_copy, str(ad_copy.get("preset", "")))
         typ = ad_copy.get("typography")
         if isinstance(typ, Mapping):
             # Keep only known numeric/font keys; drop descriptive prose keys
