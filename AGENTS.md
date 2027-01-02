@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Use scripts/benchmark_edit_evidence.py for offline comparisons. Keep evidence outside Git as described in docs/EDIT-BENCHMARK-EVIDENCE.md.
+
 - For auth changes run test_auth_role_admin_isolation.py and the proxy expired-session Vitest suite.
 
 - Talking Head comparison uses the active source video and cut mapping. Keep the same audio output and timestamp when switching views.
