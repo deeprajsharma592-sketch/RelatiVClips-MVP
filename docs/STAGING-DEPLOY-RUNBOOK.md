@@ -25,7 +25,7 @@ Keep these flags strictly scoped in staging and initial internal beta so any ins
 |---|---|---|
 | `EDIT_PUBLIC_LAUNCH` | `0` | Locks `/edit/talking-head` strictly to confirmed founder/cohort emails |
 | `EDIT_ALLOWED_EMAILS` | *(empty or 5 pilot emails only)* | Adds invited pilot cohort alongside founders (`playgroundAccess`) |
-| `UNIFIED_VLM_ENABLED` | `1` (LOQ connected) / `0` (CPU-only staging) | Discloses `unavailable` cleanly when off; never fabricates observations |
+| `UNIFIED_VLM_ENABLED` | `1` (LOQ connected) / `0` (CPU-only staging) | Set to 0 to skip Qwen on both creation and take restoration. Restoring still removes obsolete observations and reports missing coverage. |
 | `SEMANTIC_VLM_KEEP_ALIVE` | `10m` | Keeps `qwen3-vl:4b` resident on LOQ between back-to-back clips |
 | `SEMANTIC_VLM_NUM_PREDICT` | `220` | First attempt. One invalid or truncated answer can retry with 1536 tokens within the 80s frame and 170s inference deadlines. |
 | `SEMANTIC_VLM_LOCK_WAIT_TIMEOUT_SEC` | `15` | Maximum queue wait per attempt in seconds, subject to the remaining frame and analysis budgets. |
