@@ -2,11 +2,11 @@
 """Repeatable 19-recording benchmark & speed/cost/QA runner for RelatiV Edit (Steps 8 & 9).
 
 Runs real local Whisper (-ml 1 -sow -ojf), optional LOQ Qwen VLM, live DeepSeek planning,
-localized revision, and explicit FFmpeg export on authorized recordings, keeping automated
+and explicit FFmpeg export on authorized recordings, keeping automated
 technical metrics strictly separate from human creative rubric ratings.
 
 Usage:
-  python scripts/benchmark-unified-edit.py --manifest benchmark_manifest.json --out benchmark_report.json
+  python scripts/benchmark-unified-edit.py --manifest benchmark_manifest.json --out benchmark-results
 """
 from __future__ import annotations
 
@@ -40,9 +40,6 @@ def run_benchmark(manifest: List[Dict[str, Any]], *, out_dir: Path, enable_vlm: 
     client = TestClient(app)
 
     records: List[Dict[str, Any]] = []
-    total_actual_usd = 0.0
-    total_commercial_usd = 0.0
-    successful_exports = 0
 
     for idx, item in enumerate(manifest, 1):
         name = str(item.get("name") or f"clip_{idx}")
@@ -70,12 +67,16 @@ def run_benchmark(manifest: List[Dict[str, Any]], *, out_dir: Path, enable_vlm: 
                 "reviewer_notes": "",
             },
         }
+        stage = "upload"
+        ledger = {}
+        technical = entry["technical"]
         try:
             upload_files = [("files", (p.name, p.read_bytes(), "video/mp4")) for p in paths]
             up = client.post("/api/v1/edit/unified/media", files=upload_files)
             up.raise_for_status()
             mids = [m["media_id"] for m in up.json()["media"]]
 
+            stage = "plan"
             t_plan = time.monotonic()
             s_resp = client.post(
                 "/api/v1/edit/unified/sessions",
@@ -90,6 +91,15 @@ def run_benchmark(manifest: List[Dict[str, Any]], *, out_dir: Path, enable_vlm: 
             s_resp.raise_for_status()
             sess = s_resp.json()
 
+            ledger = sess.get("cost_ledger") or {}
+            vision = sess.get("semantic_vision") or {}
+            technical.update(
+                model_mode=sess.get("model_mode"), model_used=sess.get("model_used"),
+                vlm_status=vision.get("status", "disabled"), vlm_sec=vision.get("elapsed_sec"),
+                vlm_cache_hit=vision.get("cache_hit"), plan_sec=plan_sec,
+                duration_sec=sess["timeline"]["duration"], scene_count=len(sess["timeline"]["scenes"]),
+            )
+            stage = "export"
             t_exp = time.monotonic()
             e_resp = client.post(
                 f"/api/v1/edit/unified/sessions/{sess['session_id']}/export",
@@ -105,48 +115,60 @@ def run_benchmark(manifest: List[Dict[str, Any]], *, out_dir: Path, enable_vlm: 
             exp = e_resp.json()
 
             ledger = exp.get("cost_ledger") or {}
-            act_usd = float(ledger.get("actual_spend_usd") or 0.0)
-            com_usd = float(ledger.get("commercial_cost_usd") or 0.0)
-            total_actual_usd += act_usd
-            total_commercial_usd += com_usd
-            ok = bool(exp.get("ok"))
-            if ok:
-                successful_exports += 1
-
-            entry["technical"] = {
-                "ok": ok,
-                "model_mode": sess.get("model_mode"),
-                "model_used": sess.get("model_used"),
-                "vlm_status": (sess.get("semantic_vision") or {}).get("status", "disabled"),
-                "plan_sec": plan_sec,
-                "export_sec": exp_sec,
-                "total_sec": round(time.monotonic() - t0, 2),
-                "duration_sec": sess["timeline"]["duration"],
-                "scene_count": len(sess["timeline"]["scenes"]),
-                "av_sync_delta_ms": (exp.get("parity_check") or {}).get("av_sync_delta_ms"),
-                "qa_passed": (exp.get("qa_report") or {}).get("passed"),
-                "actual_spend_usd": act_usd,
-                "commercial_cost_usd": com_usd,
-                "retries": ledger.get("retries", 0),
-            }
+            technical.update(
+                ok=bool(exp.get("ok")), export_sec=exp_sec,
+                av_sync_delta_ms=(exp.get("parity_check") or {}).get("av_sync_delta_ms"),
+                qa_passed=(exp.get("qa_report") or {}).get("passed"),
+            )
+            if not technical["ok"]:
+                technical["failure_stage"] = stage
         except Exception as exc:
-            entry["technical"] = {"ok": False, "error": str(exc)[:300], "total_sec": round(time.monotonic() - t0, 2)}
+            # A failed provider request can still consume credits. The final
+            # cumulative ledger supersedes any earlier session snapshot.
+            response = getattr(exc, "response", None)
+            detail = {}
+            if response is not None:
+                try:
+                    detail = response.json().get("detail", {})
+                except (AttributeError, ValueError):
+                    pass
+            detail = detail if isinstance(detail, dict) else {}
+            failure_ledger = detail.get("cost_ledger")
+            ledger = failure_ledger or ledger
+            technical.update(ok=False, failure_stage=stage, error=type(exc).__name__,
+                             failure_code=detail.get("code") or getattr(response, "status_code", None),
+                             missing_failure_ledger=not bool(failure_ledger))
+        technical.update(
+            total_sec=round(time.monotonic() - t0, 2),
+            actual_spend_usd=ledger.get("actual_spend_usd"),
+            commercial_cost_usd=ledger.get("commercial_cost_usd"),
+            retries=ledger.get("retries"), failed_attempts=ledger.get("failed_attempts"),
+            unknown_items=ledger.get("unknown_items", []), unmeasured_stages=ledger.get("unmeasured_stages", []),
+        )
         records.append(entry)
 
-    return {
-        "total_attempted": len(records),
-        "successful_exports": successful_exports,
-        "success_rate_pct": round((100.0 * successful_exports / max(1, len(records))), 1),
-        "total_actual_spend_usd": round(total_actual_usd, 6),
-        "total_commercial_cost_usd": round(total_commercial_usd, 6),
-        "actual_cost_per_successful_export_usd": (
-            round(total_actual_usd / successful_exports, 6) if successful_exports else None
-        ),
-        "commercial_cost_per_successful_export_usd": (
-            round(total_commercial_usd / successful_exports, 6) if successful_exports else None
-        ),
+    return summarize(records)
+
+
+def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    rows = [record["technical"] for record in records]
+    successes = sum(bool(row.get("ok")) for row in rows)
+    report = {
+        "total_attempted": len(rows), "successful_exports": successes,
+        "success_rate_pct": round(100 * successes / max(1, len(rows)), 1),
         "records": records,
     }
+    for key, label in (("actual_spend_usd", "actual"), ("commercial_cost_usd", "commercial")):
+        known = sum(r[key] for r in rows if r.get(key) is not None)
+        incomplete = sum(bool(r.get("missing_failure_ledger") or r.get("unknown_items") or
+                              r.get(key) is None) for r in rows)
+        report[f"known_{key}"] = round(known, 6)
+        report[f"incomplete_{label}_records"] = incomplete
+        report[f"total_{key}"] = round(known, 6) if rows and not incomplete else None
+        report[f"{label}_cost_per_successful_export_usd"] = (
+            round(known / successes, 6) if successes and not incomplete else None
+        )
+    return report
 
 
 def main() -> int:
@@ -161,7 +183,7 @@ def main() -> int:
     report = run_benchmark(manifest, out_dir=out_dir, enable_vlm=args.enable_vlm)
     (out_dir / "benchmark_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "records"}, indent=2))
-    return 0 if report["successful_exports"] == report["total_attempted"] else 1
+    return 0 if report["total_attempted"] and report["successful_exports"] == report["total_attempted"] else 1
 
 
 if __name__ == "__main__":

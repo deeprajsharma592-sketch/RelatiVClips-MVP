@@ -193,3 +193,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Anchored kinetic kickers use the same case, vertical position and single-line fit as the compositor. This only affects browser display. The mixed-case product title is covered by a render test.
 
 - Product-showcase planning keeps the source visible at protected demonstration samples, including uncertain objects. An overlapping full-screen graphic becomes a fit-width speaker shot with captions. This guard applies to the initial automatic plan only. Sparse sampling can still miss brief gestures.
+
+- Benchmark cost reporting includes the final cumulative ledger for failed plans and exports. A missing ledger or unknown item suppresses complete totals and per-success figures. Known subtotals and unmeasured stages remain visible. The harness uses an isolated test principal and cannot prove browser authentication.
