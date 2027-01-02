@@ -1,0 +1,27 @@
+diff --git a/backend/main.py b/backend/main.py
+index f4b72e37..af2ce77d 100644
+--- a/backend/main.py
++++ b/backend/main.py
+@@ -76,0 +77 @@ from .routers import (
++    unified_edit_router,
+@@ -325,0 +327 @@ app.include_router(edit_router.router)
++app.include_router(unified_edit_router.router)
+diff --git a/frontend-next/src/app/api/proxy/[...path]/route.ts b/frontend-next/src/app/api/proxy/[...path]/route.ts
+index 7f6b2765..7c5583cf 100644
+--- a/frontend-next/src/app/api/proxy/[...path]/route.ts
++++ b/frontend-next/src/app/api/proxy/[...path]/route.ts
+@@ -194 +194,3 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
+-  const timeoutMs = publishing ? 120_000 : REQUEST_TIMEOUT_MS;
++  const editing = req.method === "POST" &&
++    /^api\/v1\/edit\/unified\/sessions(?:\/[^/]+\/(?:revise|restore-take|export))?$/.test(pathStr);
++  const timeoutMs = editing ? 240_000 : publishing ? 120_000 : REQUEST_TIMEOUT_MS;
+diff --git a/frontend-next/src/app/edit/talking-head/TalkingHeadEntry.tsx b/frontend-next/src/app/edit/talking-head/TalkingHeadEntry.tsx
+index 4f36c4fb..9ad6680c 100644
+--- a/frontend-next/src/app/edit/talking-head/TalkingHeadEntry.tsx
++++ b/frontend-next/src/app/edit/talking-head/TalkingHeadEntry.tsx
+@@ -4,0 +5 @@ import EditWorkspace from "@/components/edit-workspace/EditWorkspace";
++import UnifiedTalkingHeadWorkspace from "./UnifiedTalkingHeadWorkspace";
+@@ -7,0 +9 @@ export default function TalkingHeadEntry({ owner }: { owner: string }) {
++  const [classic, setClassic] = useState(false);
+@@ -13,0 +16 @@ export default function TalkingHeadEntry({ owner }: { owner: string }) {
++  if (!classic) return <UnifiedTalkingHeadWorkspace owner={owner} onSwitchClassic={() => setClassic(true)} />;

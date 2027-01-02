@@ -47,7 +47,7 @@ Keep these flags strictly scoped in staging and initial internal beta so any ins
 4. **Run repeatable authenticated live-AI Playwright E2E:**
    ```bash
    BASE_URL=https://<staging-preview-url> node scripts/e2e-talking-head-live.mjs --save-auth
-   BASE_URL=https://<staging-preview-url> node scripts/e2e-talking-head-live.mjs /path/to/raw_take.mp4
+   BASE_URL=https://<staging-preview-url> node scripts/e2e-talking-head-live.mjs /path/to/take1.mp4 /path/to/take2.mp4 /path/to/take3.mp4
    ```
 5. **Run automated browser-vs-export visual parity check:**
    ```bash
@@ -64,3 +64,27 @@ Keep these flags strictly scoped in staging and initial internal beta so any ins
 Use a private persistent POSIX volume for UNIFIED_EDIT_STORE_DIR. All replicas must share working advisory locks and atomic rename semantics. Job inputs live beside the owner-scoped records. A process exit releases the execution lock. Startup checks active database principals and beta access before replay. Authenticated polling and duplicate submissions also resume abandoned jobs. Never replay a planning call with unknown provider outcome automatically. Check the provider ledger first. This worker does not support independent ephemeral API disks.
 
 Validate with the unified job tests, a process restart while rendering, and a stale approval attempt. Keep the previous image and the same persistent volume for rollback. Drain jobs before switching images. Preserve records and private media for reconciliation.
+
+## January 2 isolated integration evidence
+
+The tested candidate combines main at `7a3d7ec8` with the Talking Head files from `220337bf`. The branches have 35 merge conflicts. The candidate preserves main's invite checks, recording handoff, Clips proxy validation and dashboard. It adds the unified API router, editor entry, and extended mutation deadlines. Reproduce only in a clean disposable worktree on this exact base. The patch has zero context and is specific to this revision.
+
+```bash
+root=$(git rev-parse --show-toplevel)
+candidate=$(mktemp -d)
+git worktree add --detach "$candidate" 7a3d7ec8
+cd "$candidate"
+git restore --source=220337bf --staged --worktree --pathspec-from-file="$root/docs/unified-main-7a3d7ec8.paths"
+git apply --index --unidiff-zero "$root/docs/unified-main-7a3d7ec8.patch"
+test "$(git write-tree)" = e4e4b8f75f5c02fc3513db4e3bb0f435f5c9e850
+```
+
+The combined tree passed 92 focused backend tests, 666 frontend tests, TypeScript, scoped ESLint and Next production build. Two existing tests have trailing blank lines in the combined diff. A loopback Next build and isolated FastAPI router with SQLite showed the signed-out invite screen and four concurrent 401 responses through the proxy. No cloud deployment was performed.
+
+### Acceptance evidence and remaining gates
+
+- Qwen on LOQ sampled Distribution at 0.60, 9.01 and 17.42 seconds. With the model resident and an empty observation cache, all three answers validated in 7.525 seconds, using 86, 80 and 86 generated tokens. Warm reuse took 0.001 seconds. Switching the middle source to take 3 returned a new observation in 2.424 seconds. Forced timeout and unreachable endpoint both returned unavailable. Another run took 79.269 seconds with lock contention. A longer experimental prompt exhausted both budgets on all frames. Keep the short prompt. Object accuracy remains open. The coffee can was described as a glass container in a separate probe.
+- Both Flash releases appeared in the live catalogue. Gateway tests simulated success, 503 failover, both down, rejected input, authorization, quota and billing. Live inference failover during an outage remains unverified.
+- Local tests abruptly exited separate processes after saving a session and rendering a real MP4 before job acknowledgement. Recovery reused both artifacts. Planning used a test response. No claim of exactly-once provider charging is possible for a lost acknowledgement. An ambiguous planner interruption is held for reconciliation.
+- The live Playwright runner requires a private authorized test account, an empty VLM cache, two or more raw takes with a rejected alternate, and a multi-scene result. It writes caption_y 0.76 to that test account. Run from the feature checkout against the isolated candidate. The verifier needs FFmpeg, ffprobe, NumPy and Pillow. A control using matching decoded frames and simulated audio samples passed. The private sign-in state was missing. Real browser audio, visual parity, revision, restore, undo, download and new-project persistence remain unverified together.
+- Before rollout, use an isolated backend and private media volume with two authenticated test owners, confirm cross-owner denial during concurrent renders, repeat the signed-in run, and test rollback by draining the candidate and restoring the previous isolated images. Check pending jobs and approved hashes before resuming. Keep production unchanged. The fresh multilingual benchmark, human scoring and pilot remain separate gates.
