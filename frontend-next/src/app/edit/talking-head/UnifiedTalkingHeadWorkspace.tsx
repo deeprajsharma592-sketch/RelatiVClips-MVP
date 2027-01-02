@@ -23,7 +23,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
-import MetricCardPreview, { isMetricCardDiagramKind } from "./MetricCards";
+import MetricCardPreview, { contrastRatio, isMetricCardDiagramKind } from "./MetricCards";
 import MockUiPreview, { isMockUiDiagramKind } from "./MockUi";
 import HookTrialsPanel from "./HookTrialsPanel";
 import ReferenceReview from "./ReferenceReview";
@@ -163,6 +163,17 @@ const surfaceColorsFor = resolveSurfaceColors;
 // Mirror surfaces.py draw_centered_text: wrap long Latin, Hindi/Devanagari,
 // and Hinglish lines cleanly on word/cluster boundaries with per-script runs,
 // while keeping short single-line Latin headlines scaled and ink-centered.
+const swatches = [
+  ["ink", "#FAF8F3", "#141519"], ["paper", "#141519", "#FAF8F3"],
+  ["cobalt", "#FFFFFF", "#2546D8"], ["lemon", "#141519", "#FFDA68"],
+  ["mint", "#141519", "#9CE9CF"],
+] as const;
+
+function readable(fg: string, bg: string) {
+  if (contrastRatio(fg, bg) >= 4.5) return fg;
+  return contrastRatio("#000000", bg) >= 4.5 ? "#000000" : "#FFFFFF";
+}
+
 function FittedLine({
   children,
   headline,
@@ -1283,6 +1294,10 @@ function TalkingHeadProject({
       params.surface ?? scene.surface ?? session?.timeline.surface_default ?? "paper",
     );
     const colors = surfaceColorsFor(scSurface, palette);
+    if (scene.primitive === "kinetic_typo") {
+      colors.text = readable(colors.text, colors.bg);
+      colors.accent = readable(resolvePaletteColor(params.kicker_color, colors.accent, pal), colors.bg);
+    }
     const rel = Math.max(0, evalTime - scene.start);
     const dur = Math.max(0.1, scene.end - scene.start);
 
@@ -1784,6 +1799,9 @@ function TalkingHeadProject({
       !lead && !hero && activeIsSpeaker ? activeScene.caption_text?.trim() ?? "" : "";
     if (!lead && !hero && !fallbackText) return null;
 
+    const pair = swatches.find(([key]) => key === speakerScene?.params?.caption_swatch);
+    const band = pair ? { color: pair[1], background: pair[2], textShadow: "none",
+      boxShadow: `0 0 0 .9cqw ${pair[2]}, 1.1cqw 0 0 .9cqw ${pair[2]}, -1.1cqw 0 0 .9cqw ${pair[2]}` } : {};
     const anchor = Number(speakerParams.caption_y ?? 0.695);
     const entry = captionBeat ? easeOutCubic((speakerTime - captionBeat.start) * 6.5) : 1;
     const top = anchor + (24 * (1 - entry)) / frameHeight;
@@ -1825,11 +1843,13 @@ function TalkingHeadProject({
         data-testid="active-caption"
       >
         {lead ? <span className={styles.previewCaptionLead} style={{
+          ...band,
           fontSize: fontSize(56, false),
           lineHeight: getLineHeightForText(lead, "sans"),
           top: hero ? leadOffsetCqw : 0,
         }}><FittedLine text={lead} role="sans" baseSizePx={56 * capScale} maxWidthPx={capMaxWidth} maxLines={2} frameWidth={frameWidth}>{lead}</FittedLine></span> : null}
         {hero ? <span className={styles.previewCaptionHero} style={{
+          ...band,
           fontSize: fontSize(captionBeat?.hero_size ?? 108),
           lineHeight: getLineHeightForText(hero, "serif_italic"),
           fontStyle: hasDevanagari(hero) ? "normal" : "italic",
@@ -2788,6 +2808,20 @@ function TalkingHeadProject({
                         Dark surface
                       </button>
                     </div>
+                    {selectedScene.primitive === "speaker_camera" && (
+                      <div className={styles.transportRow} role="group" aria-label="Caption colors">
+                        {swatches.map(([key, color, background]) => (
+                          <button type="button" key={key} className={styles.secondaryBtn}
+                            aria-label={`Caption colors: ${key}`}
+                            aria-pressed={selectedScene.params?.caption_swatch === key}
+                            style={{ color, background, textTransform: "capitalize" }}
+                            disabled={selectedSceneLocked || busyAction !== null}
+                            onClick={() => void handleQuickScenePatch(
+                              { caption_swatch: selectedScene.params?.caption_swatch === key ? "" : key },
+                              "Change caption colors")}>{key}</button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ) : null}
 

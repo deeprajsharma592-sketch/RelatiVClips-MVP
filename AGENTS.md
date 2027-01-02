@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Speaker caption swatches set both foreground and backing color. Kinetic titles use a minimum 4.5 to 1 contrast ratio.
+
 - Benchmark graphics require supplied values, workload, hardware, preset and an explicit measured or illustrative label.
 
 - Mobile marketing pages limit continuous animation and compositor layers. Check scroll behavior after changing hero or showcase motion.

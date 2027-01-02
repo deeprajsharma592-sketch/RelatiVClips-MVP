@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image, ImageDraw, ImageOps
 
 from .metric_cards import draw_metric_card, is_metric_card_kind
+from .readability import SWATCHES, readable
 from .mock_ui import draw_mock_ui, is_mock_ui_kind
 from .schema import ArtDirectionLock, CameraSegment, CaptionBeat, Scene, UnifiedTimeline
 from .surfaces import (
@@ -132,6 +133,7 @@ def _draw_speaker_caption(
     art: ArtDirectionLock,
     fonts: FontBank,
     y_norm: float = 0.695,
+    swatch: str = "",
 ) -> None:
     w, h = im.size
     pal = art.palette
@@ -167,6 +169,16 @@ def _draw_speaker_caption(
         lead_y = base_lead_y
     hero_y = anchor_y
 
+    foreground = pal.light_text
+    if swatch in SWATCHES:
+        foreground, background = SWATCHES[swatch]
+        draw = ImageDraw.Draw(im)
+        for plan, center in ((lead_plan, lead_y), (hero_plan, hero_y)):
+            if plan:
+                mid = center + delta_y
+                extent = plan.total_height / 2 + w * .009
+                draw.rectangle((w * .10, mid - extent, w * .86, mid + extent), fill=background)
+
     if cap.lead:
         draw_centered_text(
             im,
@@ -175,10 +187,10 @@ def _draw_speaker_caption(
             y=lead_y + delta_y,
             size=lead_size,
             font_name=typ.sans_font,
-            color=pal.light_text,
+            color=foreground,
             x=w * 0.48,
             max_width=cap_max_w,
-            shadow_alpha=175,
+            shadow_alpha=0 if swatch in SWATCHES else 175,
             max_lines=2,
         )
 
@@ -191,10 +203,10 @@ def _draw_speaker_caption(
             y=hero_y + delta_y,
             size=hero_size,
             font_name=typ.serif_italic_font,
-            color=pal.light_text,
+            color=foreground,
             x=w * 0.48,
             max_width=cap_max_w,
-            shadow_alpha=190,
+            shadow_alpha=0 if swatch in SWATCHES else 190,
             max_lines=2,
         )
 
@@ -285,7 +297,7 @@ def render_speaker_camera(
         cap = _active_caption(tl.captions, t)
         if cap is not None:
             caption_y = float(p.get("caption_y", cam.caption_y if cam else 0.695))
-            _draw_speaker_caption(im, cap, t, art, fonts, y_norm=caption_y)
+            _draw_speaker_caption(im, cap, t, art, fonts, y_norm=caption_y, swatch=str(p.get("caption_swatch", "")))
 
     return im
 
@@ -447,7 +459,7 @@ def render_kinetic_typo(
 
     kicker = str(p.get("kicker", ""))
     if kicker:
-        k_col = pal.resolve(str(p.get("kicker_color", accent_hex)))
+        k_col = readable(pal.resolve(str(p.get("kicker_color", accent_hex))), bg_hex)
         draw_centered_text(
             im,
             fonts,
@@ -499,7 +511,7 @@ def render_kinetic_typo(
         if line.get("display"):
             font_name = typ.display_font
         size = int(round(_safe_px(line.get("size"), 180) * typ.hero_scale))
-        color = pal.resolve(str(line.get("color", text_hex)))
+        color = readable(pal.resolve(str(line.get("color", text_hex))), bg_hex)
         y_px = tl.height * float(line.get("y_norm", 0.435 + idx * 0.105))
         x_px = tl.width * float(line.get("x_norm", 0.49))
 
