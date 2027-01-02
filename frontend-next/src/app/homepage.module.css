@@ -103,6 +103,7 @@
   .stepMotion:nth-child(4) .stepCard,
   .stepMotion:hover .stepCard {
     transform: none;
+    will-change: auto;
   }
 
   .stepNumber,
@@ -116,5 +117,6 @@
 @media (prefers-reduced-motion: reduce) {
   .stepCard {
     transition: none;
+    will-change: auto;
   }
 }

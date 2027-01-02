@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Mobile marketing pages limit continuous animation and compositor layers. Check scroll behavior after changing hero or showcase motion.
+
 - Check Studio and Talking Head transport controls at narrow widths with keyboard focus visible.
 
 - Hook trials require the approved version and two or three eligible alternate takes. Check timing and audio correlation with test_hook_trials.py.

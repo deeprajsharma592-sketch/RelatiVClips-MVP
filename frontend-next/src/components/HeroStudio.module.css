@@ -160,5 +160,12 @@
 }
 
 @media (max-width: 48rem) {
-  .wheel { opacity: 0.24; }
+  .wheel {
+    opacity: 0.24;
+    animation: none;
+  }
+
+  .photo {
+    animation: none;
+  }
 }

@@ -4,7 +4,7 @@
   --blue: #2546d8;
   --yellow: #ffcc00;
   --muted: #4b5260;
-  --faint: #8a919e;
+  --faint: #5f6775;
   min-height: calc(100vh - 4rem);
   width: 100%;
   background: var(--paper);
@@ -97,7 +97,7 @@
 .filterCount {
   font-family: var(--font-mono);
   font-size: 11px;
-  opacity: 0.72;
+  opacity: 0.85;
 }
 
 .section {
@@ -106,7 +106,7 @@
   --blue: #2546d8;
   --yellow: #ffcc00;
   --muted: #4b5260;
-  --faint: #8a919e;
+  --faint: #5f6775;
   /* Helvetica-style display face for this section only (matches the
      "The clips, not the promise." reference). Arial is the closest
      metric-compatible fallback on systems without Helvetica. */

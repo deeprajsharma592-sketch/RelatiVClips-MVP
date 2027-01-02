@@ -15,7 +15,7 @@
   font-weight: 600;
   letter-spacing: 0.32em;
   text-transform: uppercase;
-  color: rgb(102 110 125 / 55%);
+  color: #5d6472;
 }
 
 .marquee {
@@ -137,6 +137,9 @@
   .pill {
     gap: 0.5rem;
     padding: 0.375rem 0.75rem 0.375rem 0.375rem;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(135deg, rgb(255 255 255 / 92%), rgb(250 248 243 / 88%));
   }
 
   .avatar {

@@ -449,6 +449,7 @@
 @media (prefers-reduced-motion: reduce) {
   .panel {
     transform: none !important;
+    will-change: auto;
   }
 
   .active {
