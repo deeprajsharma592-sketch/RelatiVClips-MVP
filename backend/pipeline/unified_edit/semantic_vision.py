@@ -11,7 +11,7 @@ AND original source_id/source_t (via Phase 2.5 source_map):
   - explicit confidence & uncertainty notes
 
 Strict guarantees:
-  - Bounded workload on LOQ (`max_frames <= 6`, resized to `<= 384px` JPEG, serialized Ollama lock).
+  - Bounded workload on LOQ (`max_frames <= 6`, resized to `<= 640px` JPEG, serialized Ollama lock).
   - Disk cache keyed by `(video_sha256, sample_times, model)` so repeat runs/revisions incur ZERO repeat VLM work.
   - Honest fallback when VLM is unavailable/times out (`available=False`, zero fabricated observations).
 """
@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .cost_ledger import ExportCostLedger
 
-SEMANTIC_VISION_VERSION = "1.2"
+SEMANTIC_VISION_VERSION = "1.3"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_VLM_MODEL = "qwen3-vl:4b"
 DEFAULT_OLLAMA_KEEP_ALIVE = "10m"
@@ -195,9 +195,11 @@ def _map_cut_to_source(cut_t: float, source_map: Optional[Mapping[str, Any]]) ->
     return ("primary", round(cut_t, 3))
 
 
-def _extract_jpeg_frame(video_path: Path, t_sec: float, *, max_edge: int = 320) -> bytes:
+def _extract_jpeg_frame(video_path: Path, t_sec: float, *, max_edge: int = 320, flip_x: bool = False) -> bytes:
     ffmpeg = _bin("ffmpeg", "FFMPEG_PATH")
     vf = f"scale='if(gte(iw,ih),min({max_edge},iw),-2)':'if(gte(iw,ih),-2,min({max_edge},ih))',format=yuvj420p"
+    if flip_x:
+        vf = "hflip," + vf
     return subprocess.check_output(
         [
             ffmpeg, "-nostdin", "-v", "error",
@@ -244,11 +246,31 @@ def _is_redundant_frame(
     return mae < threshold
 
 
+def _qualify_product(obj: Dict[str, Any]) -> None:
+    """Separate a physical demonstration from uncertain object and label claims."""
+    label = obj.pop("label_text").strip()
+    interaction = obj.pop("interaction")
+    category = obj["visible_product"]
+    if interaction == "none" or category in ("none", "other", "unclear") or obj["confidence"] < .65:
+        obj["visible_product"] = None
+        obj["uncertainty_note"] = "Object identity unconfirmed"
+        if interaction != "none" and category != "none":
+            obj["protected_moment_candidate"] = True
+        return
+    obj.update(demonstration_active=True, protected_moment_candidate=True)
+    if label.lower() in ("", "null", "none", "unknown", "unreadable") or obj["confidence"] < .85:
+        obj["uncertainty_note"] = "Object type only. Label and contents unconfirmed."
+    else:
+        obj["important_action"] = f"{interaction} {category}. Possible label: {label[:64]}"
+        obj["uncertainty_note"] = "Unverified packaging text. Use speech for factual claims."
+
+
 def _default_ollama_frame_observer(
     *,
     host: Optional[str] = None,
     model: Optional[str] = None,
     timeout_sec: float = 80.0,
+    product_mode: bool = False,
     deadline: float = float("inf"),
     telemetry_sink: Optional[List[Dict[str, Any]]] = None,
 ) -> Callable[[bytes, float, str], Dict[str, Any]]:
@@ -270,9 +292,22 @@ def _default_ollama_frame_observer(
         },
         "additionalProperties": False,
     }
+    if product_mode:
+        schema["properties"] = {
+            "expression": schema["properties"]["expression"],
+            "interaction": {"enum": ["none", "holding", "pointing at", "using"]},
+            "visible_product": {"enum": ["none", "can", "bottle", "box", "bag", "tube", "jar",
+                                        "device", "book", "tool", "other", "unclear"]},
+            "label_text": {"type": "string"},
+            **{k: v for k, v in schema["properties"].items() if k not in ("expression", "visible_product")},
+        }
     schema["required"] = list(schema["properties"])
     prompt = ("Describe only visible evidence in short phrases. No explanation. "
               "Protect gestures, smiles and products. Return JSON.")
+
+    if product_mode:
+        prompt = ("Identify type of object held up, and copy text on it if readable. "
+                  "Protect gestures, smiles and products. Return JSON.")
 
     def _observe(jpeg_bytes: bytes, t_cut: float, transcript_hint: str) -> Dict[str, Any]:
         b64 = base64.b64encode(jpeg_bytes).decode("ascii")
@@ -293,7 +328,8 @@ def _default_ollama_frame_observer(
             del payload["messages"], payload["think"]
             payload.update(raw=True, images=[b64], prompt=(
                 "<|im_start|>user\n[img-0]" + prompt +
-                " Ordinary clothing is not a product. <|im_end|>\n"
+                (" Use short nouns, no materials. No object: null." if product_mode
+                 else " Ordinary clothing is not a product.") + " <|im_end|>\n"
                 "<|im_start|>assistant\n<think>\n\n</think>\n\n"
             ))
         endpoint = "generate" if generate else "chat"
@@ -338,10 +374,16 @@ def _default_ollama_frame_observer(
                     raise ValueError("invalid product")
                 if generate and (set(obj) != set(schema["required"]) or not isinstance(obj["framing_note"], str)):
                     raise ValueError("incomplete observation")
-                if re.fullmatch(r"logo on shirt|necklace|t-shirt", obj.get("visible_product") or "", re.I) and not gestures:
-                    obj.update(visible_product=None, demonstration_active=False,
-                               protected_moment_candidate=obj["expression"] in ("smiling", "laughing"),
-                               uncertainty_note="Incidental clothing or accessory")
+                if product_mode:
+                    if obj["visible_product"] not in schema["properties"]["visible_product"]["enum"]:
+                        raise ValueError("invalid object category")
+                    if obj["interaction"] not in schema["properties"]["interaction"]["enum"]:
+                        raise ValueError("invalid object interaction")
+                    if not isinstance(obj["label_text"], str):
+                        raise ValueError("invalid label")
+                    _qualify_product(obj)
+                elif not gestures and not obj.get("demonstration_active") and obj.get("visible_product"):
+                    obj.update(visible_product=None, uncertainty_note="No interaction observed")
                 return obj
             except (ValueError, TypeError):
                 if budget != num_predict:
@@ -393,6 +435,8 @@ def extract_semantic_frame_observations(
     duration: float,
     source_map: Optional[Mapping[str, Any]] = None,
     raw_sources: Optional[Mapping[str, str]] = None,
+    product_mode: bool = False,
+    flip_x: bool = False,
     words: Sequence[Mapping[str, Any]] = (),
     max_frames: int = 5,
     cache_dir: Optional[str | Path] = None,
@@ -438,7 +482,7 @@ def extract_semantic_frame_observations(
         fingerprints = {path: _video_fingerprint(path) for path in {s[0] for s in samples.values()}}
         # Re-uploads may have new media IDs. Key by what the model sees and
         # rebind cached observations to this session's source IDs below.
-        key_raw = json.dumps([SEMANTIC_VISION_VERSION, model_name, [
+        key_raw = json.dumps([SEMANTIC_VISION_VERSION, model_name, product_mode, flip_x, [
             (t, fingerprints[path], seek, hint)
             for t, (path, seek, _, _, hint) in samples.items()
         ]])
@@ -498,6 +542,7 @@ def extract_semantic_frame_observations(
             model=ollama_model,
             timeout_sec=timeout_sec,
             deadline=t0 + 170,
+            product_mode=product_mode,
             telemetry_sink=frame_timings,
         )
 
@@ -518,7 +563,10 @@ def extract_semantic_frame_observations(
             if time.monotonic() >= t0 + 170:
                 raise TimeoutError("analysis deadline")
             if path.is_file():
-                jpeg = _extract_jpeg_frame(path, seek)
+                if product_mode:
+                    jpeg = _extract_jpeg_frame(path, seek, max_edge=640, flip_x=flip_x)
+                else:
+                    jpeg = _extract_jpeg_frame(path, seek)
             elif vlm_fn is not None:
                 # Allow unit tests with synthetic/non-existent paths to pass injected vlm_fn cleanly
                 jpeg = b"\xff\xd8\xff\xd9"
@@ -647,6 +695,8 @@ def invalidate_and_refresh_span_observations(
     ollama_host: Optional[str] = None,
     ollama_model: Optional[str] = None,
     timeout_sec: float = 12.0,
+    product_mode: bool = False,
+    flip_x: bool = False,
     cost_ledger: Optional[ExportCostLedger] = None,
 ) -> Dict[str, Any]:
     """Invalidate ONLY observations inside a replaced span, shift later observations by delta,
@@ -702,6 +752,8 @@ def invalidate_and_refresh_span_observations(
             src_path,
             duration=span_dur,
             source_map=span_map,
+            product_mode=product_mode,
+            flip_x=flip_x,
             raw_sources={new_source_id: src_path},
             words=span_words,
             max_frames=1,

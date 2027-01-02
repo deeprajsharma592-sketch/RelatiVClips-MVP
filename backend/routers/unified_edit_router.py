@@ -64,6 +64,7 @@ from ..pipeline.unified_edit import (
     set_private_signal_consent,
 )
 from ..pipeline.unified_edit.director import ProviderFailure
+from ..pipeline.unified_edit.memory import resolve_effective_preferences
 from ..pipeline.unified_edit.compositor import render_unified_timeline
 from ..pipeline.unified_edit.semantic_vision import invalidate_and_refresh_span_observations
 from ..services.edit_access import is_edit_beta_user
@@ -653,6 +654,14 @@ async def create_session(
     lead_sid = str(lead_span.get("source_id") or (media_entries[0]["source_id"] if media_entries else ""))
     lead_path = raw_sources.get(lead_sid) or (media_entries[0]["path"] if media_entries else "")
 
+    memory = load_creator_memory(str(user.id))
+    preferences = resolve_effective_preferences(
+        memory, content_type=request.content_type, project_only=request.project_only_prefs,
+    )["preferences"]
+    vision_options = {
+        "product_mode": request.content_type == "product_showcase",
+        "flip_x": preferences.get("default_flip_x") is True,
+    }
     frames_summary = None
     _progress.get()("visual_analysis")
     semantic_vision: Optional[SemanticVisionSummary] = None
@@ -672,6 +681,7 @@ async def create_session(
                     duration=float(source_map.get("cut_duration") or 0.0),
                     source_map=source_map,
                     raw_sources=raw_sources,
+                    **vision_options,
                     words=source_map.get("words") or [],
                     max_frames=int(os.getenv("SEMANTIC_VLM_MAX_FRAMES", "3")),
                     timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "80.0")),
@@ -693,7 +703,6 @@ async def create_session(
             )
 
     _progress.get()("planning_edit")
-    memory = load_creator_memory(str(user.id))
     brief = DirectorBrief(
         prompt=request.prompt,
         content_type=request.content_type,
@@ -747,6 +756,7 @@ async def create_session(
         model_mode=plan_res.planner_mode,
         model_used=plan_res.model_used,
         extra={
+            "vision_options": vision_options,
             "semantic_vision": semantic_vision.to_dict() if semantic_vision else None,
             "transcription_meta": tx_meta,
             **({"idempotency_key": idem_key} if idem_key else {}),
@@ -1060,6 +1070,7 @@ async def restore_take(
         rec["extra"]["semantic_vision"] = await asyncio.to_thread(
             invalidate_and_refresh_span_observations,
             rec["extra"]["semantic_vision"],
+            **rec["extra"].get("vision_options", {}),
             affected_cut_start=old_c0,
             affected_cut_end=old_c1,
             new_cut_start=float(new_span.get("cut_start", 0.0)),

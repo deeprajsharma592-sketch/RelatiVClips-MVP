@@ -175,3 +175,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Kinetic headline layout and stroke timing now follow the compositor. Fourteen focused tests passed. Distribution correlation reached 0.991 during entry and 0.981 after settling. Independent of the arc geometry change.
 
 - Speaker shading follows the timeline texture and gradient stops. The 2.7s caption region error dropped from 33.58 to 7.75. Fifteen focused checks passed. The optional texture field is backwards compatible.
+
+- Product showcase sampling uses 640px frames, project orientation and a distinct observation cache. Object type requires visual interaction. Treat packaging as unverified and use speech for claims. Paper Boat identified a can in two frames and misclassified the last frame. Label reading remains unreliable.

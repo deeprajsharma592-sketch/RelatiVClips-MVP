@@ -281,3 +281,24 @@ def test_incomplete_thinking_never_cached(monkeypatch, tmp_path):
     assert run().available
     assert run().cache_hit
     assert budgets == [220, 1536, 220, 1536]
+
+
+def test_product_identity_requires_contact_and_label_evidence():
+    from backend.pipeline.unified_edit.semantic_vision import _qualify_product
+
+    def evaluate(category, interaction, score, label):
+        answer = dict(visible_product=category, interaction=interaction, confidence=score,
+                      label_text=label, gestures=["pointing"])
+        _qualify_product(answer)
+        assert answer["gestures"] == ["pointing"]
+        assert "label_text" not in answer
+        return answer
+
+    assert evaluate("box", "none", .99, "BRAND")["visible_product"] is None
+    ambiguous = evaluate("device", "using", .42, "unknown")
+    assert ambiguous["visible_product"] is None and ambiguous["protected_moment_candidate"]
+    partial = evaluate("tube", "holding", .75, "SUNSCREEN")
+    assert partial["visible_product"] == "tube" and "important_action" not in partial
+    supported = evaluate("book", "holding", .95, "FIELD NOTES")
+    assert "FIELD NOTES" in supported["important_action"]
+    assert "Unverified" in supported["uncertainty_note"]
