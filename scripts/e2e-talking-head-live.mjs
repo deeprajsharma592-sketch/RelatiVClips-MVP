@@ -12,8 +12,8 @@
  *   # 1. Save authenticated session once (opens visible login page):
  *   BASE_URL=http://localhost:3127 node scripts/e2e-talking-head-live.mjs --save-auth
  *
- *   # 2. Run live authenticated E2E on 1..N raw videos:
- *   BASE_URL=http://localhost:3127 node scripts/e2e-talking-head-live.mjs /path/to/clip.mp4
+ *   # 2. Run live authenticated E2E on two or more raw takes including alternates:
+ *   BASE_URL=http://localhost:3127 node scripts/e2e-talking-head-live.mjs /path/to/first.mp4 /path/to/alternate.mp4
  */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -40,7 +40,7 @@ try {
 
 if (saveAuth) {
   fs.mkdirSync(path.dirname(AUTH_STATE), { recursive: true });
-  const browser = await chromium.launch({ headless: false });
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL, headless: false });
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(`${BASE_URL}/login?next=/edit/talking-head`, { waitUntil: "networkidle" });
@@ -62,8 +62,8 @@ if (files.length < 2) {
   process.exit(1);
 }
 
-const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ storageState: AUTH_STATE, acceptDownloads: true });
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL, headless: true });
+const context = await browser.newContext({ storageState: AUTH_STATE, acceptDownloads: true, viewport: { width: 1800, height: 1200 }, deviceScaleFactor: 3 });
 const page = await context.newPage();
 
 try {
@@ -119,6 +119,7 @@ try {
   const approved = await action("undo", button("Undo revision"));
   assert.equal(approved.source_map_hash, revised.source_map_hash);
   assert.deepEqual(approved.timeline.scenes, revised.timeline.scenes);
+  assert.deepEqual(approved.semantic_vision.observations, revised.semantic_vision.observations);
 
   await page.getByRole("tab", { name: "Preferences" }).click();
   await page.getByLabel("Memory scope").selectOption("creator_defaults");
@@ -163,10 +164,21 @@ try {
     return out;
   }, duration);
   if (await button("Pause preview").isVisible()) await button("Pause preview").click();
-  const times = [0.15,0.5,0.85].map(f => Math.round(duration*f*100)/100);
+  // Tenths are representable by both the 0.01s scrubber and the 30fps export.
+  const times = [...new Set([.15,.5,.85].map(f => Math.round(duration*f*10)/10))];
+  await page.evaluate(() => document.fonts.ready);
   for (const t of times) {
     await seek(t);
-    await stage.screenshot({path:path.join(dir, t+".png")});
+    await stage.evaluate(el => el.scrollIntoView({block:"center"}));
+    const visible = await stage.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 4));
+    });
+    assert(visible, "Toolbar obscures preview");
+    await stage.screenshot({
+      style:'[data-testid="live-preview-stage"]{position:fixed!important;top:80px!important;left:200px!important;z-index:9999!important;width:360px!important;height:640px!important;border:0!important;border-radius:0!important}',
+      path:path.join(dir, t+".png"),
+    });
   }
   const exportJob = await action("export-jobs", button("Export approved video"));
   assert(exportJob.job_id);
@@ -176,12 +188,13 @@ try {
   await link.click();
   await (await download).saveAs(path.join(dir, "export.mp4"));
   fs.writeFileSync(path.join(dir, "preview.json"), JSON.stringify({duration, times, samples}));
-  const metrics = JSON.parse(execFileSync("python3", [path.resolve("scripts/verify-live-edit.py"), dir], {encoding:"utf8"}));
   const retained = await action("memory", button("New edit"), "GET");
   assert.equal(retained.creator_defaults.caption_y, 0.76);
   await fileInput.waitFor({state:"attached"});
   assert.equal(await fileInput.evaluate(el => el.files.length), 0);
   assert.equal(await page.getByTestId("uploaded-media-list").count(), 0);
+  console.log("Private capture", dir);
+  const metrics = JSON.parse(execFileSync("python3", [path.resolve("scripts/verify-live-edit.py"), dir], {encoding:"utf8"}));
   console.log(JSON.stringify({ok:true, dir, model:session.model_used, revision:revised.model_used,
     vision:vision.status, observations:vision.observations.length, metrics}, null, 2));
 } finally {
