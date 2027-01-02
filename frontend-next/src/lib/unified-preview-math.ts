@@ -542,3 +542,12 @@ export function speakerShade(zone: unknown, strength = .7) {
   return `linear-gradient(to bottom, ${stops.map(([y,a]) =>
     `rgba(0,0,0,${Math.floor(peak*a)/255}) ${y}%`).join(", ")})`;
 }
+
+/** Match Pillow textbbox centering, including italic overhang outside the advance. */
+export function headlineInkOffset(m: TextMetrics) {
+  return {
+    x: (Math.max(0, m.actualBoundingBoxLeft) - Math.max(0, m.actualBoundingBoxRight - m.width)) / 2,
+    y: (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent -
+        m.fontBoundingBoxAscent + m.fontBoundingBoxDescent) / 2,
+  };
+}

@@ -179,3 +179,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Product showcase sampling uses 640px frames, project orientation and a distinct observation cache. Object type requires visual interaction. Treat packaging as unverified and use speech for claims. Paper Boat identified a can in two frames and misclassified the last frame. Label reading remains unreliable.
 
 - A singleton category conflicting with repeated observations in one take is withheld while preserving gestures. A real second product seen once can therefore require human review. Packaging text must also match nearby speech. Cache version 1.4.
+
+- Kinetic headlines measure italic overhang with TextMetrics. At 15.3 seconds in the dark Distribution cut, browser to export correlation improved from 0.596 to 0.991. The paper variant and the other four sampled frames also passed.

@@ -62,6 +62,7 @@ import {
   computeComparisonState,
   computeCounterDisplay,
   kineticHeadline,
+  headlineInkOffset,
   speakerShade,
   computeSceneTransitionState,
   computeStepCardsState,
@@ -143,7 +144,7 @@ const surfaceColorsFor = resolveSurfaceColors;
 
 // Like draw_centered_text, shrink long lines to their allotted width. Observe
 // both boxes so the fit updates when bundled fonts finish loading or on resize.
-function FittedLine({ children }: { children: React.ReactNode }) {
+function FittedLine({ children, headline }: { children: React.ReactNode; headline?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const box = ref.current;
@@ -151,14 +152,24 @@ function FittedLine({ children }: { children: React.ReactNode }) {
     if (!box || !(line instanceof HTMLElement)) return;
     const fit = () => {
       const scale = Math.min(1, box.clientWidth / Math.max(1, line.offsetWidth));
-      line.style.transform = `scale(${scale})`;
+      let offset = "";
+      if (headline) {
+        const ctx = document.createElement("canvas").getContext("2d");
+        if (ctx) {
+          const style = getComputedStyle(line);
+          ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const { x, y } = headlineInkOffset(ctx.measureText(headline));
+          offset = ` translate(${x}px, ${y}px)`;
+        }
+      }
+      line.style.transform = `scale(${scale})${offset}`;
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(box);
     observer.observe(line);
     return () => observer.disconnect();
-  }, []);
+  }, [headline]);
   return <span ref={ref} className={styles.lineBox}><span>{children}</span></span>;
 }
 
@@ -1172,10 +1183,10 @@ function TalkingHeadProject({
               <div key={idx} className={styles.previewHeroSerif}
                 style={useAnchoredLayout ? {
                   width: "76cqw", alignSelf: "center",
-                  translate: `calc(-1cqw - 0.04em) calc(-0.06em + ${headline.offset / 10.8}cqw)`,
+                  translate: `-1cqw ${headline.offset / 10.8}cqw`,
                   fontSize: fontSize(Number(params.hero_size ?? 190)),
                 } : undefined}>
-                <FittedLine><span
+                <FittedLine headline={useAnchoredLayout ? line.text : undefined}><span
                   style={{
                     color:
                       line.accent && line.stroke !== "underline"

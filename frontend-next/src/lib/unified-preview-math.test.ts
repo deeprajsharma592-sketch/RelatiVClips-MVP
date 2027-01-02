@@ -11,6 +11,7 @@ import {
   resolveConceptHeader,
   resolveSurfaceColors,
   kineticHeadline,
+  headlineInkOffset,
   speakerShade,
   speakerWindow,
 } from "./unified-preview-math";
@@ -233,4 +234,11 @@ it("matches the speaker shade mask and honors disabled shading", () => {
   expect(speakerShade("bottom", 0)).toBe("none");
   expect(speakerShade("bottom")).toContain(`${163 / 255}) 76%`);
   expect(speakerShade("both")).toContain("55%");
+});
+
+it("centers the visible headline when italic letters overhang the advance", () => {
+  const metrics = { width: 100, actualBoundingBoxLeft: 8, actualBoundingBoxRight: 102,
+    actualBoundingBoxAscent: 22, actualBoundingBoxDescent: 8,
+    fontBoundingBoxAscent: 30, fontBoundingBoxDescent: 10 } as TextMetrics;
+  expect(headlineInkOffset(metrics)).toEqual({ x: 3, y: -3 });
 });
