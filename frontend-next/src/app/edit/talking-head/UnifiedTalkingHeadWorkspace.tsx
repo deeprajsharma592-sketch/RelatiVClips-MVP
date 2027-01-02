@@ -35,6 +35,7 @@ import {
   listUnifiedSessions,
   pollUnifiedJob,
   renderUnifiedDraft,
+  renderUnifiedPickup,
   redoUnifiedSession,
   resetCreatorMemory,
   restoreUnifiedAlternateTake,
@@ -1162,6 +1163,45 @@ function TalkingHeadProject({
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : "Draft render failed.",
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handlePickupDraft() {
+    if (!session || !draftResult) return;
+    setBusyAction("pickup");
+    setErrorBanner(null);
+    try {
+      const result = await renderUnifiedPickup(session.session_id, {
+        mode: "draft",
+        version_id: session.version_id,
+        timeline_hash: session.timeline_hash,
+        base_artifact_id: draftResult.draft_id,
+        base_version_id: draftResult.version_id,
+        base_timeline_hash: draftResult.timeline_hash,
+        short_side: 480,
+      });
+      setDraftResult({
+        ...draftResult,
+        draft_id: result.artifact_id,
+        download_url: result.download_url,
+        version_id: result.version_id,
+        timeline_hash: result.timeline_hash,
+        source_map_hash: result.source_map_hash,
+        strategy: result.strategy,
+        fallback_reason: result.fallback_reason,
+        frames_rendered: result.frames_rendered,
+        frames_reused: result.frames_reused,
+        dirty_scene_id: result.dirty_scene_id,
+      });
+      setInfoBanner(
+        `Updated draft ${result.version_id} via ${result.strategy} (reused ${result.frames_reused}/${result.frames_written} frames).`,
+      );
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Pickup draft render failed.",
       );
     } finally {
       setBusyAction(null);
@@ -2781,6 +2821,16 @@ function TalkingHeadProject({
                     >
                       <span>Render 480p draft</span>
                     </button>
+                    {draftResult && draftResult.version_id !== session.version_id ? (
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        disabled={busyAction !== null}
+                        onClick={() => void handlePickupDraft()}
+                      >
+                        <span>Update draft (reuse segments)</span>
+                      </button>
+                    ) : null}
                     {draftResult ? (
                       <a
                         href={unifiedMediaUrl(draftResult.download_url) ?? "#"}

@@ -907,3 +907,54 @@ export function renderUnifiedDraft(
     },
   );
 }
+
+
+export interface UnifiedPickupResult {
+  ok: boolean;
+  mode: "draft" | "export";
+  artifact_id: string;
+  download_url: string;
+  version_id: string;
+  timeline_hash: string;
+  source_map_hash: string;
+  strategy: string;
+  fallback_reason: string | null;
+  dirty_scene_id: string | null;
+  dirty_frame_range: [number, number] | null;
+  splice_frame_range: [number, number] | null;
+  frames_written: number;
+  frames_rendered: number;
+  frames_reused: number;
+  width: number;
+  height: number;
+  av_sync_delta_ms: number;
+  elapsed_sec: number;
+  locked_version: boolean;
+  qa_report: UnifiedSessionState["qa_report"] | null;
+  cost_ledger: UnifiedSessionState["cost_ledger"];
+  issues: string[];
+}
+
+export function renderUnifiedPickup(
+  sessionId: string,
+  payload: {
+    mode: "draft" | "export";
+    version_id: string;
+    timeline_hash: string;
+    base_artifact_id: string;
+    base_version_id?: string;
+    base_timeline_hash?: string;
+    short_side?: number;
+    polish_audio?: boolean;
+    enable_bed?: boolean;
+    explicit_export?: boolean;
+  },
+): Promise<UnifiedPickupResult> {
+  return requestJson<UnifiedPickupResult>(
+    `/api/v1/edit/unified/sessions/${encodeURIComponent(sessionId)}/pickup`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}

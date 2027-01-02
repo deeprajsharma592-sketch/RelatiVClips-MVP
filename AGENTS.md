@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Update draft requests segment reuse from a previous version. Changed sources or multiple dirty scenes require a full render.
+
 - Draft renders use owner-local media, never approve an edit and retain independent artifacts. Run test_unified_draft.py for splice, lock and audio checks.
 
 - Mock UI diagrams use state_rollback or setting_dialog. Keep the illustrative label visible in both preview and export.
