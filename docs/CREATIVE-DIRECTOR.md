@@ -209,3 +209,7 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 ## Single-source take selection
 
 The offline detector treats repeated short, punctuated sentences with gaps below 350 ms as possible emphasis. Longer pauses and unfinished clauses remain restart candidates. On the 27-case evaluation it retained 469 of 469 protected words and cleaned 17 of 21 groups. Only 20 cases fully passed. Timing and punctuation remain imperfect signals of intent. Before and after cut maps matched on 12 cached Whisper transcripts from the authorized English examples.
+
+## Optional library matches
+
+The live director receives up to three keyword-matched intents from different families in shared/edit-library.json. A match suggests a supported comparison or sequence, with no obligation to use it. Ordered verbatim labels reveal at their first spoken word relative to the scene. Missing matches keep the prior animation timing. A protected expression or demonstration inside either diagram returns the scene to fit-width footage.

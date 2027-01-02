@@ -242,3 +242,14 @@ it("centers the visible headline when italic letters overhang the advance", () =
     fontBoundingBoxAscent: 30, fontBoundingBoxDescent: 10 } as TextMetrics;
   expect(headlineInkOffset(metrics)).toEqual({ x: 3, y: -3 });
 });
+
+it("reveals card labels at their spoken word boundaries", () => {
+  const params = { nodes: ["Record", "Publish"], reveal_sec: [.25, 1.5] };
+  for (const t of [0, .25, 1.49, 1.5, 2.99]) {
+    const expected = [t >= .25, t >= 1.5];
+    const steps = computeStepCardsState(t, 3, params);
+    expect(steps.map(c => c.visible)).toEqual(expected);
+    expect(steps[0].isLatest).toBe(t < 1.5);
+    expect(computeComparisonState(t, 3, params).map(c => c.visible)).toEqual(expected);
+  }
+});

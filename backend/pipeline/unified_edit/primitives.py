@@ -636,7 +636,7 @@ def _draw_comparison(
 
     draw = ImageDraw.Draw(im)
     for idx, (card, x0) in enumerate(((left_card, margin), (right_card, margin + card_w + gap))):
-        appear_at = 0.05 if idx == 0 else min(0.55, dur * 0.32)
+        appear_at = (p.get("reveal_sec") or [0.05, min(0.55, dur * 0.32)])[idx]
         if rel < appear_at:
             continue
         slide = int(34 * (1.0 - ease_out_cubic((rel - appear_at) * 5.0)))
@@ -715,14 +715,15 @@ def _draw_step_cards(
     start_y = int(tl.height * float(p.get("diagram_y_norm", 0.42)))
     step_interval = max(0.25, (dur * 0.65) / max(1, len(nodes)))
 
+    reveals = p.get("reveal_sec") or [i * step_interval for i in range(len(nodes))]
     for idx, label in enumerate(nodes):
-        appear_at = idx * step_interval
+        appear_at = reveals[idx]
         if rel < appear_at:
             continue
         slide = int(28 * (1.0 - ease_out_cubic((rel - appear_at) * 5.5)))
         y0 = start_y + idx * (card_h + gap) + slide
         y1 = y0 + card_h
-        is_latest = (idx == len(nodes) - 1) or (rel < (idx + 1) * step_interval)
+        is_latest = (idx == len(nodes) - 1) or (rel < reveals[idx + 1])
         bg = pal.paper if is_latest else pal.dark
         fg = pal.ink if is_latest else pal.light_text
         draw.rounded_rectangle(

@@ -517,6 +517,13 @@ def validate_timeline(tl: UnifiedTimeline) -> List[str]:
             if surface not in VALID_SURFACES:
                 errors.append(f"Scene {sc.id!r} invalid surface: {surface!r}")
             dkind = str(p.get("diagram_kind", "arc_flow"))
+            if "reveal_sec" in p:
+                times = p["reveal_sec"]
+                count = 2 if dkind == "comparison" else len(p.get("nodes") or [])
+                if (not isinstance(times, list) or not times or len(times) != count
+                        or not all(type(t) in (int, float) and 0 <= t < sc.end - sc.start for t in times)
+                        or sorted(times) != times):
+                    errors.append(f"Scene {sc.id!r} invalid reveal timings")
             if dkind not in VALID_DIAGRAM_KINDS:
                 errors.append(f"Scene {sc.id!r} invalid diagram_kind: {dkind!r}")
             aid = p.get("cutout_asset_id")

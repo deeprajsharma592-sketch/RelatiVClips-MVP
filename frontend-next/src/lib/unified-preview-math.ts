@@ -261,11 +261,12 @@ export function computeStepCardsState(
     ? params.nodes.map((n) => String(n))
     : ["Step 1", "Step 2", "Step 3"];
   const stepInterval = Math.max(0.25, (Math.max(0.1, dur) * 0.65) / nodes.length);
+  const reveals = Array.isArray(params.reveal_sec) ? params.reveal_sec : [];
   return nodes.map((label, idx) => {
-    const appearAt = idx * stepInterval;
+    const appearAt = reveals[idx] ?? idx * stepInterval;
     const visible = rel >= appearAt;
     const isLatest =
-      idx === nodes.length - 1 || rel < (idx + 1) * stepInterval;
+      idx === nodes.length - 1 || rel < (reveals[idx + 1] ?? (idx + 1) * stepInterval);
     const slidePx = visible
       ? Math.round(12 * (1 - easeOutCubic((rel - appearAt) * 5.5)))
       : 12;
@@ -328,9 +329,10 @@ export function computeComparisonState(
     };
   };
 
+  const reveals = Array.isArray(params.reveal_sec) ? params.reveal_sec : [];
   return [
-    makeCard("left", leftRaw, 0.05, false),
-    makeCard("right", rightRaw, Math.min(0.55, Math.max(0.1, dur) * 0.32), true),
+    makeCard("left", leftRaw, reveals[0] ?? 0.05, false),
+    makeCard("right", rightRaw, reveals[1] ?? Math.min(0.55, Math.max(0.1, dur) * 0.32), true),
   ];
 }
 

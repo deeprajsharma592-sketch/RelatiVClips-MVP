@@ -40,6 +40,7 @@ try:
 except ImportError:  # pragma: no cover
     _np = None  # type: ignore[assignment]
 
+from .card_library import shortlist, sync_cards
 from .cost_ledger import ExportCostLedger, estimate_llm_commercial_usd
 from .editorial_principles import format_principles_prompt_block, select_relevant_principles
 from .memory import (
@@ -714,6 +715,7 @@ def build_director_prompt(
             }
             for aid, ref in available_assets.items()
         ],
+        "optional_visual_ideas": shortlist(words),
         "transcript": transcript_ctx,
     }
 
@@ -728,6 +730,7 @@ def build_director_prompt(
         "opening_ending_relationship: {opening_hook, ending_payoff, callback_eligible, callback_motif}, "
         "intensity_curve: [{start, end, level: quiet|steady|rising|peak|reflective, rationale}], "
         "target_speaker_presence: float, editorial_principles_selected: [ids]}.",
+        "Optional visual ideas may be skipped. Prefer no graphic over a weak match. Use exact spoken phrases for step_cards nodes and comparison titles. Keep faces visible during protected moments.",
         "Step 2: Author `art_direction`, `camera_tracks`, `captions`, `scenes`, and optional `visual_requests` directly driven by `story_plan`.",
         "Output schema keys: title, duration, width (1080), height (1920), fps (30), story_plan, art_direction, camera_tracks, captions, scenes, visual_requests.",
         "Each scene object MUST use exact keys: {id, primitive, start, end, params} (use `primitive`, NOT `type`; put intensity, transition_in, callback_of inside `params`; hero_size and line.size must be integer pixels like 160 or 96; speaker motion: none|push_in|pull_out|punch_in|drift_left|drift_right; broll motion: ken_burns_in|ken_burns_out|pan_left|pan_right|static; surface: primary|paper|dark; fit_mode: cover|fit_width).",
@@ -2100,6 +2103,7 @@ def plan_unified_edit(
             try:
                 if brief.content_type == "product_showcase":
                     _protect_product_demonstrations(tl_dict, semantic_vision)
+                sync_cards(tl_dict, words, semantic_vision)
                 candidate_tl = timeline_from_dict(tl_dict)
                 qa_check = run_deterministic_qa(candidate_tl, source_map=source_map)
                 if qa_check.passed:
