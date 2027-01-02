@@ -265,6 +265,8 @@ function TalkingHeadProject({
   const [currentTime, setCurrentTime] = useState(0);
   const currentTimeRef = useRef(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [originalSession, setOriginalSession] = useState<string | null>(null);
+  const original = !!session && originalSession === session.session_id;
   const [isMuted, setIsMuted] = useState(false);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
   const previewAudio = useRef<PreviewAudio | null>(null);
@@ -2186,6 +2188,7 @@ function TalkingHeadProject({
             <div
               className={styles.previewFrame}
               data-testid="live-preview-stage"
+              data-view={original ? "original" : "edit"}
               data-active-scene={activeScene?.id ?? ""}
               data-active-primitive={activeScene?.primitive ?? ""}
               data-active-source-id={activeSourceId}
@@ -2197,7 +2200,7 @@ function TalkingHeadProject({
               data-transition-incoming-opacity={transitionState.incomingOpacity.toFixed(3)}
               data-transition-dip-opacity={transitionState.dipOpacity.toFixed(3)}
             >
-              {activeScene ? (
+              {!original && activeScene ? (
                 <span className={styles.sceneCornerBadge}>
                   {session.locked_scene_ids.includes(activeScene.id) ? (
                     <Lock size={11} aria-hidden="true" />
@@ -2208,21 +2211,21 @@ function TalkingHeadProject({
 
               {/* ALWAYS keep per-source <video> elements mounted so narration audio
                   NEVER drops out during kinetic_typo / concept_diagram / B-roll cards! */}
-              {showBackdrop ? (
+              {!original && showBackdrop ? (
                 <canvas ref={backdrop} width={120} height={Math.max(1, Math.round(120 / (aspects[activeSourceId] || 1)))}
                   className={styles.previewBackdrop} aria-hidden="true"
                   style={{ transform: frame.flip ? "scaleX(-1)" : undefined }} />
               ) : null}
               {mediaEntries.map(({ sourceId, url }) => {
                 const isActiveTake = sourceId === activeSourceId;
-                const hideVisual = !isActiveTake || !showSpeakerVisual;
+                const hideVisual = !isActiveTake || (!original && !showSpeakerVisual);
                 return (
                   <div
                     key={`${session?.session_id}:${sourceId}`}
                     className={styles.videoCrop}
                     style={{
-                      top: `${frame.top * 100}%`,
-                      height: `${frame.height * 100}%`,
+                      top: original ? 0 : `${frame.top * 100}%`,
+                      height: original ? "100%" : `${frame.height * 100}%`,
                       opacity: hideVisual ? 0 : 1,
                     }}
                   >
@@ -2241,7 +2244,9 @@ function TalkingHeadProject({
                         if (isActiveTake) seekVideoElement(video, activeSourceTime);
                       }}
                       className={styles.previewVideo}
-                      style={{
+                      style={original ? {
+                        inset: 0, width: "100%", height: "100%", objectFit: "contain", background: "#141519",
+                      } : {
                         width: `${100 / frame.w}%`, height: `${100 / frame.h}%`,
                         left: `${-100 * frame.x / frame.w}%`, top: `${-100 * frame.y / frame.h}%`,
                         transform: frame.flip ? "scaleX(-1)" : undefined,
@@ -2251,6 +2256,7 @@ function TalkingHeadProject({
                 );
               })}
 
+              {!original && <>
               {!mediaEntries.length && showSpeakerVisual ? (
                 <div className={styles.previewFallbackStage}>
                   <strong>Speaker frame</strong>
@@ -2298,6 +2304,7 @@ function TalkingHeadProject({
               ) : null}
               {renderEditorialCaption()}
               {renderTransitionDipOverlay()}
+              </>}
             </div>
 
             <div className={styles.transportBar}>
@@ -2337,6 +2344,14 @@ function TalkingHeadProject({
                       <Volume2 size={14} aria-hidden="true" />
                     )}
                   </button>
+                  {mediaEntries.length > 0 && (
+                    <button type="button" className={styles.ghostBtn}
+                      aria-pressed={original} aria-label="Show original footage"
+                      title="Compare the same moment before cropping and graphics"
+                      onClick={() => setOriginalSession(original ? null : session.session_id)}>
+                      {original ? "Show edit" : "Original"}
+                    </button>
+                  )}
                 </div>
                 <span className={styles.mono} data-testid="playhead-readout">
                   {formatTime(currentTime)} / {formatTime(totalDuration)}

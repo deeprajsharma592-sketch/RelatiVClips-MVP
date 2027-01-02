@@ -253,7 +253,9 @@ describe("UnifiedTalkingHeadWorkspace & TalkingHeadEntry (Phase 5 Milestone 1 + 
       />,
     );
     expect(html).toContain('data-audio-continuous="true"');
-    expect(html).toContain("<video");
+    expect(html).toContain('aria-label="Show original footage"');
+    expect(html).toContain('data-view="edit"');
+    expect(html.match(/<video /g)).toHaveLength(Object.keys(cardFirstSession.media_urls ?? {}).length);
     expect(html).toContain("Continuous Audio");
   });
 

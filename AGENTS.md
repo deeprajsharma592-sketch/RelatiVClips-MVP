@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Talking Head comparison uses the active source video and cut mapping. Keep the same audio output and timestamp when switching views.
+
 - **Brand:** The approved blue Split Frame mark with an emerald play triangle lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
   browser icons, Studio icons and press downloads in sync with this artwork.

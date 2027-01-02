@@ -143,6 +143,23 @@ try {
         Math.abs(Number(stage.dataset.cutTime) - target) < .02 &&
         Math.abs(active.currentTime - Number(stage.dataset.sourceTime)) < .05;
     }, t, { timeout: 10000 });
+    const original = page.getByRole("button", {name:"Show original footage"});
+    const before = await stage.evaluate(el => {
+      const video = el.querySelector(`video[data-source-id="${el.dataset.activeSourceId}"]`);
+      return {time: video.currentTime, count: el.querySelectorAll("video").length, id: video.dataset.sourceId};
+    });
+    for (const view of ["original", "edit"]) {
+      await original.click();
+      assert.equal(await stage.evaluate((el, {view, before}) => {
+        const videos = [...el.querySelectorAll("video")];
+        const active = videos.find(v => v.dataset.sourceId === before.id);
+        return el.dataset.view === view && active && !active.seeking &&
+          videos.length === before.count && videos.filter(v => !v.muted).length <= 1 &&
+          Math.abs(active.currentTime - before.time) < .02 &&
+          (view !== "original" || (getComputedStyle(active).objectFit === "contain" &&
+           !el.querySelector('[data-testid="preview-incoming-layer"]')));
+      }, {view, before}), true);
+    }
     // Allow Chrome to paint the newly decoded frame before taking a screenshot.
     await page.evaluate(() => new Promise(resolve =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
