@@ -205,3 +205,7 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Some phone recordings begin audio after video. Preserve that offset before trimming, and compensate for the splice limiter’s lookahead. New intermediate files use the cut_v2 cache prefix. Existing approved downloads remain unchanged. In a separate private store, re-exporting the original automatic Distribution plan reduced the middle take’s median speech offset from 67 ms early to 8 ms late relative to source timestamps.
 
 - Multi-take preview now connects selected same-origin recordings to one Web Audio output on Play. This prevents Chrome from restarting a high-latency output at each splice. Single-source projects and external media retain native playback. Verify mute, pause, replay, seeks across source boundaries and cleanup on project change. The MP4 renderer is independent of this change.
+
+## Single-source take selection
+
+The offline detector treats repeated short, punctuated sentences with gaps below 350 ms as possible emphasis. Longer pauses and unfinished clauses remain restart candidates. On the 27-case evaluation it retained 469 of 469 protected words and cleaned 17 of 21 groups. Only 20 cases fully passed. Timing and punctuation remain imperfect signals of intent. Before and after cut maps matched on 12 cached Whisper transcripts from the authorized English examples.

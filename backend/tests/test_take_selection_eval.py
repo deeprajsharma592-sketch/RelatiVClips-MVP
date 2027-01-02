@@ -285,6 +285,7 @@ def test_cli_scores_current_detector():
     summary = report["summary"]
     assert summary["total_cases"] == 27
     assert summary["protected_unique_words"] == 469
+    assert summary["dropped_unique_words"] == 0
     assert summary["retake_groups_total"] == 21
     assert summary["retake_groups_cleaned"] >= 17
 
@@ -295,8 +296,15 @@ def test_paused_short_hook_restart_keeps_only_the_second_hook():
     assert eval_mod.detect_kept(hook) == list(range(3, len(hook["words"])))
 
 
-@pytest.mark.xfail(strict=True, reason="Detector removes tightly spaced deliberate emphasis")
 def test_emphasis_keeps_both_complete_sentences():
     _, cases = eval_mod.load_corpus(MANIFEST_PATH)
     emphasis = next(c for c in cases if c["id"].startswith("18_"))
     assert eval_mod.detect_kept(emphasis) == list(range(len(emphasis["words"])))
+
+
+@pytest.mark.parametrize("pause,cut", [(0.18, False), (0.8, True)])
+def test_same_sentence_with_different_cadence(pause, cut):
+    words = _synthetic_words("Make it count! Make it count! Keep moving.".split())
+    for i, word in enumerate(words):
+        word.update(start=i * .3 + (pause if i >= 3 else 0), end=i * .3 + .27 + (pause if i >= 3 else 0))
+    assert eval_mod.detect_kept({"words": words}) == list(range(3 if cut else 0, len(words)))

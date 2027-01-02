@@ -1005,10 +1005,27 @@ def detect_single_take_drop_indices(words: Sequence[WordToken]) -> Tuple[set[int
             drop.update(range(k))
             notes.append(f"removed_mic_check:0..{k - 1}")
 
+    # Short, complete sentences repeated without a restart pause can be
+    # deliberate emphasis. Protect both readings from shifted fuzzy matches.
+    emphasis = set()
+    for i in range(n):
+        for length in range(3, min(6, (n - i) // 2) + 1):
+            j, end = i + length, i + 2 * length
+            if norms[i:j] != norms[j:end] or len(set(norms[i:j])) < 3:
+                continue
+            if not all(words[k].word.endswith((".", "!", "?", "।", "。")) for k in (j - 1, end - 1)):
+                continue
+            if any(w in _FILLER_TOKENS or w in {"sorry", "wait", "oops"} for w in norms[i:j]):
+                continue
+            if all(words[k].start - words[k - 1].end < 0.35 for k in range(i + 1, end)):
+                emphasis.update(range(i, end))
+
     # 2. Exact contiguous phrase repeats (keep the later take)
     for i in range(n):
         for length in range(min(32, (n - i) // 2), 2, -1):
             if len(set(norms[i : i + length])) >= 3 and norms[i : i + length] == norms[i + length : i + 2 * length]:
+                if not emphasis.isdisjoint(range(i, i + length)):
+                    continue
                 drop.update(range(i, i + length))
                 notes.append(f"removed_exact_repeat:{i}..{i + length - 1}")
                 break
@@ -1043,6 +1060,8 @@ def detect_single_take_drop_indices(words: Sequence[WordToken]) -> Tuple[set[int
                 )
                 # Preserve short intentional rhetorical repetition like "never give up, never give in"
                 if has_retake_signal and (sim >= 0.55 or (span_len >= 8 and content_overlap >= 0.75)) and len(seg_b) >= len(seg_a):
+                    if not emphasis.isdisjoint(range(i, j)):
+                        continue
                     drop.update(range(i, j))
                     notes.append(f"removed_abandoned_restart:{i}..{j - 1}")
                     break
