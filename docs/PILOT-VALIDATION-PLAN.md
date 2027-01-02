@@ -51,25 +51,21 @@ These five December 31 sessions used local Whisper, Flash 1214 and FFmpeg. The f
 | 4 | `1.src` (Dist Take 1) | `8.82` | `0.52` | `4.81` | `0.003` | `0.00` | `$0.0029` |
 | 5 | `3.src` (Dist Take 3) | `8.23` | `0.49` | `4.94` | `0.003` | `0.00` | `$0.0030` |
 
-## 2. Track B — 5-Creator Customer Validation Pilot (Preparation Only)
+## P2 — Five creators, two projects each
 
-> **Guardrail:** Preparation & measurement protocol ONLY. Do not send external outreach, invites, or billing links until explicitly authorized.
+Preparation only. The pilot needs separate approval for outreach, invitations and billing. Start after the 19 fresh projects have been attempted and reviewed, costs have been checked, and outstanding access, media and timing problems have been resolved on isolated staging.
 
-### Cohort Shape
-- **5 active recurring talking-head creators** across educational, personal-brand, and product niches.
-- **2 real posts per creator (10 total real posts)**, edited independently inside `/edit` without hands-on developer intervention.
-- **Workflow tested:** upload raw recording(s) → `"Just edit it"` first cut → browser preview → conversational corrections + optional `"remember this"` preference saves → explicit Export → repeat independently on Video 2.
+### Run the sessions
 
-### Human Outcome Metrics (Strictly Separate From Technical Metrics)
+1. Recruit five recurring talking-head creators across education, personal brands and product reviews once authorized. Record consent privately. Assign C01 through C05 and two intended posts per creator. In a private copy of the [creator sheet](pilot-p2-creator-template.csv), keep one row per creator and project number, including failed attempts. Use local references for publication evidence. Keep personal identifiers and media out of Git.
+2. Before each edit, ask how long a comparable post usually takes. Time active work separately from upload, planning and render waits. Have the creator upload raw takes, request the first edit, watch it with audio, make corrections, choose whether to save a preference and approve the export. Record any hands-on assistance and mark that session as assisted.
+3. Before corrections, ask “Would you publish this version?” and “What would you change first?” Capture a 1–5 publishability rating and record lost material with timestamps. Count each correction once by its primary cause. Separate repeated style requests from changes specific to the story.
+4. Allow a 14-day window for an independent second project. Record whether the creator returned unprompted, after a reminder, or with assistance. Leave unobserved outcomes blank. On project two, check which saved choices carried over and whether they reduced repeat corrections.
+5. Follow up on publication after seven days. Record actual posting separately from intent. Ask “What would you pay per month for this workflow, if anything?” Record conversion only after an authorized payment and repeat paid use only after a later paid project. Leave both unknown until observed.
 
-| Metric | Video 1 Baseline | Video 2 Follow-Up | Target Signal |
-|---|---|---|---|
-| **First-cut publishability** (creator-judged 1–5 + binary *would publish with minor/no tweaks*) | Recorded per creator | Compare delta vs. Video 1 | Upward shift on Video 2 via remembered preferences |
-| **Corrections per post** (count & kind: cut, visual swap, caption, pacing, tone) | Counted via `EditSessionState` | Expect fewer repetitive style fixes | Demonstrable drop on recurring style corrections |
-| **Important content mistakenly removed** (creator-flagged count) | Recorded per post | Recorded per post | Target `0` unrecoverable losses (1-click take restore) |
-| **Active editing time saved** (creator self-reported usual workflow min vs. RelatiV active min) | Baseline minutes | Video 2 minutes | Meaningful time savings on repeat posts |
-| **Actual publication** (did the creator post the exported video on Instagram/YouTube/LinkedIn?) | Binary + platform | Binary + platform | Real public posts, not just "looks nice" feedback |
-| **Willingness to pay & repeat paid use** | Post-pilot interview | Confirmed paid renewal | **Early signal: 3 of 5 paying & returning → next gate: 10–20 paying customers** |
+### Read the results
 
-### Mid-January Local CLI / Agent Harness Decision Gate
-- **Decision rule (not automatic):** Build/ship the local CLI/agent harness reusing the exact `UnifiedTimeline` JSON & skills **only if** web pilot evidence shows clear creator/power-editor demand (e.g., local raw-folder workflows, multi-GB multi-take batches, or agency scripting). Otherwise keep engineering 100% focused on the web `/edit` talking-head loop until 10–20 paying customers are retained.
+- Calculate active minutes saved as usual minutes minus active editing minutes. Keep negative values. Report waiting time separately. Compare paired changes in minutes, first-cut rating and correction counts for each returning creator. Include denominators and incomplete pairs.
+- Report independent completion, return within 14 days, publication, stated willingness, payment and repeat paid use separately. Count unique creators out of five for return and conversion. Count published projects out of ten. Report failed attempts, missing cost stages and support minutes alongside known spend.
+- Proposed expansion criteria are at least four creators completing both projects independently, zero unrecoverable losses, evidence of real publication and three of five paying and returning. Review the most common corrections and costs before expanding. This small cohort cannot establish a market-wide conversion rate.
+- After separate approval, add five to eight comparable creators per wave until 10–20 paying customers are active. Track second-project retention, paid usage, refunds, churn reasons, support minutes and cost per completed export including retries. Pause expansion if losses recur or support and rendering costs exceed revenue. Keep CLI work, advanced 3D, training and automated creative critique deferred.
