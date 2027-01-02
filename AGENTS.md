@@ -133,7 +133,7 @@ Notes:
 
 ## Current product facts
 
-- **Desktop profile pairing** uses `/auth/desktop` after browser sign-in. Require explicit consent and matching code. Only send display profile fields and state to the fixed loopback host. Keep session credentials and publishing authority in the browser.
+- **Desktop profile pairing & sync** uses `/auth/desktop` after browser sign-in. Require explicit consent and matching code. Profile-only requests send display profile fields and state to the fixed loopback host. Opt-in `mode=sync` requests may include a sanitized, read-only dashboard snapshot (analytics, active jobs, social account names, scheduled posts, Vault metadata — no tokens, cookies, signed download links, or publishing authority). Keep session credentials and publishing authority in the browser.
 
 - **Brand:** The red pixel ghost with play-button eyes lives in
   `frontend-next/public/brand/relativ-mark.svg`. Keep the light and dark wordmarks,
