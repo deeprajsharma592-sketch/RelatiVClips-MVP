@@ -61,6 +61,7 @@ import {
   computeArcFlowState,
   computeComparisonState,
   computeCounterDisplay,
+  kineticHeadline,
   computeSceneTransitionState,
   computeStepCardsState,
   DEFAULT_UNIFIED_PALETTE,
@@ -1139,6 +1140,7 @@ function TalkingHeadProject({
           ? [{ text: hero, stroke: "underline", accent: true, atRel: 0 }]
           : [{ text: scene.caption_text || "Headline beat", stroke: "", accent: false, atRel: 0 }];
 
+      const headline = kineticHeadline(rel);
       const useAnchoredLayout = !rawLines.length && Boolean(hero);
       return (
         <div
@@ -1150,7 +1152,8 @@ function TalkingHeadProject({
               className={`${styles.previewKicker} ${
                 useAnchoredLayout ? styles.previewCardKickerAnchored : ""
               }`}
-              style={{ color: colors.accent, fontSize: fontSize(56, false) }}
+              style={{ color: colors.accent, fontSize: fontSize(56, false),
+                ...(useAnchoredLayout && { left: "9%", right: "11%", letterSpacing: "normal" }) }}
             >
               {kicker}
             </span>
@@ -1162,7 +1165,11 @@ function TalkingHeadProject({
           >
             {lines.map((line, idx) => (
               <div key={idx} className={styles.previewHeroSerif}
-                style={useAnchoredLayout ? { fontSize: fontSize(Number(params.hero_size ?? 190)) } : undefined}>
+                style={useAnchoredLayout ? {
+                  width: "76cqw", alignSelf: "center",
+                  translate: `calc(-1cqw - 0.04em) calc(-0.06em + ${headline.offset / 10.8}cqw)`,
+                  fontSize: fontSize(Number(params.hero_size ?? 190)),
+                } : undefined}>
                 <FittedLine><span
                   style={{
                     color:
@@ -1171,11 +1178,14 @@ function TalkingHeadProject({
                         : colors.text,
                     textDecoration:
                       line.stroke === "strike" ? "line-through" : undefined,
+                    background: useAnchoredLayout
+                      ? `linear-gradient(${colors.accent} 0 0) left bottom / ${headline.stroke * 100}% 1cqw no-repeat`
+                      : undefined,
                     borderBottom:
-                      line.stroke === "underline"
+                      !useAnchoredLayout && line.stroke === "underline"
                         ? `2px solid ${colors.accent}`
                         : undefined,
-                    paddingBottom: line.stroke === "underline" ? 4 : undefined,
+                    paddingBottom: line.stroke === "underline" ? (useAnchoredLayout ? "2.5cqw" : 4) : undefined,
                   }}
                 >
                   {line.text}

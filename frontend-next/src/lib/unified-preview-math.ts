@@ -523,3 +523,11 @@ export function speakerWindow(
   const y = Math.min(1 - h, Math.max(0, Number(params.crop_y ?? 0.5) - h / 2));
   return { x, y, w, h, top, height, flip: Boolean(params.flip_x) };
 }
+
+/** Timings for the compositor's default single kinetic headline. */
+export function kineticHeadline(rel: number) {
+  return {
+    offset: Math.round(26 * (1 - easeOutCubic(rel * 6.5))),
+    stroke: clamp01((rel - 0.2) / 0.22),
+  };
+}

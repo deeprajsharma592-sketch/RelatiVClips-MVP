@@ -10,6 +10,7 @@ import {
   extractTranscriptNumbers,
   resolveConceptHeader,
   resolveSurfaceColors,
+  kineticHeadline,
   speakerWindow,
 } from "./unified-preview-math";
 import type { UnifiedScene } from "./unified-edit-api";
@@ -217,4 +218,11 @@ describe("speaker framing", () => {
     expect(end.w).toBeCloseTo(start.w / 1.25);
     expect(end.h).toBeCloseTo(0.8);
   });
+});
+
+it("delays the default kinetic underline until the headline settles", () => {
+  expect(kineticHeadline(0)).toEqual({ offset: 26, stroke: 0 });
+  expect(kineticHeadline(0.13).stroke).toBe(0);
+  expect(kineticHeadline(0.31).stroke).toBeCloseTo(0.5);
+  expect(kineticHeadline(0.5)).toEqual({ offset: 0, stroke: 1 });
 });

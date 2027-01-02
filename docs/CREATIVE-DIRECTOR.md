@@ -171,3 +171,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Take history now restores visual observations by source map. Older histories without a snapshot disclose missing vision. The real-pixel restore test checks undo and redo. Reverting this change leaves stored snapshots unused.
 
 - Arc previews use the compositor canvas and fit headings on one line. The 11.3s Distribution frame reached 0.937 structural correlation. Revert the math and workspace together.
+
+- Kinetic headline layout and stroke timing now follow the compositor. Fourteen focused tests passed. Distribution correlation reached 0.991 during entry and 0.981 after settling. Independent of the arc geometry change.
