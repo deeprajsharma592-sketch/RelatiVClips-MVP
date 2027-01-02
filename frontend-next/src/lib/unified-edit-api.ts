@@ -183,6 +183,8 @@ export interface UnifiedTimeline {
       asset_id?: string;
       kind?: string;
       asset_url?: string;
+      aspect?: number;
+      matte?: import("./speaker-layouts").MaskDescriptor;
       provider?: string;
       license?: string;
     }

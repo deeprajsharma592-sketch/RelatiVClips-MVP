@@ -179,6 +179,18 @@ def validate_trusted_source(
     return resolved
 
 
+def _scene_assets(params):
+    for key in ("asset_id", "cutout_asset_id", "pip_asset_id", "mask_asset_id", "visual_asset_id"):
+        if params.get(key):
+            yield str(params[key])
+    steps = params.get("screen_steps")
+    if isinstance(steps, list):
+        for step in steps:
+            aid = step.get("asset_id") if isinstance(step, dict) else step
+            if isinstance(aid, str) and aid.strip():
+                yield aid.strip()
+
+
 def validate_timeline_assets(
     timeline: UnifiedTimeline,
     *,
@@ -188,10 +200,7 @@ def validate_timeline_assets(
     """Validate referenced local asset files and return SHA-256 fingerprints per asset_id."""
     referenced: Set[str] = set()
     for sc in timeline.scenes:
-        for key in ("asset_id", "cutout_asset_id"):
-            aid = sc.params.get(key)
-            if aid:
-                referenced.add(str(aid))
+        referenced.update(_scene_assets(sc.params))
 
     roots = (
         [Path(r).resolve() for r in allowed_asset_roots if str(r).strip()]
@@ -1265,7 +1274,7 @@ def _scenes_referencing_asset(timeline: UnifiedTimeline, asset_id: str) -> Set[s
     out: Set[str] = set()
     for sc in timeline.scenes:
         p = sc.params or {}
-        if str(p.get("asset_id") or "") == asset_id or str(p.get("cutout_asset_id") or "") == asset_id:
+        if asset_id in _scene_assets(p):
             out.add(sc.id)
     return out
 

@@ -26,6 +26,8 @@ import BrandLogo from "@/components/BrandLogo";
 import MetricCardPreview, { contrastRatio, isMetricCardDiagramKind } from "./MetricCards";
 import MockUiPreview, { isMockUiDiagramKind } from "./MockUi";
 import HookTrialsPanel from "./HookTrialsPanel";
+import SpeakerOverlay from "./SpeakerOverlay";
+import { resolveSpeakerLayoutState, rectToPercentStyle } from "@/lib/speaker-layouts";
 import ReferenceReview from "./ReferenceReview";
 import {
   createUnifiedSession,
@@ -528,7 +530,15 @@ function TalkingHeadProject({
   const [aspects, setAspects] = useState<Record<string, number>>({});
   const frameWidth = session?.timeline.width || 1080;
   const frameHeight = session?.timeline.height || 1920;
-  const frame = speakerWindow(
+  const visuals = session?.timeline.assets ?? {};
+  const layout = session && speakerScene?.primitive === "speaker_camera" && speakerScene.params?.speaker_layout
+    ? resolveSpeakerLayoutState(session.timeline, speakerScene, speakerTime, {
+      sourceAspect: aspects[activeSourceId],
+      assetAvailability: Object.fromEntries(Object.entries(visuals).map(([id, a]) => [id, !!a.asset_url])),
+      assetAspects: Object.fromEntries(Object.entries(visuals).map(([id, a]) => [id, a.aspect ?? 16 / 9])),
+      maskDescriptor: visuals[String(speakerScene.params.mask_asset_id)]?.matte ?? {valid:false},
+    }) : null;
+  const frame = layout?.speaker_crop ?? speakerWindow(
     aspects[activeSourceId] || frameWidth / frameHeight,
     frameWidth / frameHeight,
     speakerParams,
@@ -1789,7 +1799,7 @@ function TalkingHeadProject({
         ? 1 - transitionState.incomingOpacity
         : 0;
     if (captionOpacity <= 0.001) return null;
-    if (speakerScene?.params?.hide_captions) return null;
+    if (layout?.hide_captions || speakerScene?.params?.hide_captions) return null;
     const captionBeat = captions.findLast(
       (c) => speakerTime >= c.start && speakerTime < c.end,
     );
@@ -1802,7 +1812,7 @@ function TalkingHeadProject({
     const pair = swatches.find(([key]) => key === speakerScene?.params?.caption_swatch);
     const band = pair ? { color: pair[1], background: pair[2], textShadow: "none",
       boxShadow: `0 0 0 .9cqw ${pair[2]}, 1.1cqw 0 0 .9cqw ${pair[2]}, -1.1cqw 0 0 .9cqw ${pair[2]}` } : {};
-    const anchor = Number(speakerParams.caption_y ?? 0.695);
+    const anchor = Number(layout?.caption_y_norm ?? speakerParams.caption_y ?? 0.695);
     const entry = captionBeat ? easeOutCubic((speakerTime - captionBeat.start) * 6.5) : 1;
     const top = anchor + (24 * (1 - entry)) / frameHeight;
     const capScale = typography?.caption_scale ?? 1;
@@ -2487,7 +2497,8 @@ function TalkingHeadProject({
 
               {/* ALWAYS keep per-source <video> elements mounted so narration audio
                   NEVER drops out during kinetic_typo / concept_diagram / B-roll cards! */}
-              {!original && showBackdrop ? (
+              {!original && layout && <SpeakerOverlay state={layout} timeline={session.timeline} />}
+              {!original && !layout && showBackdrop ? (
                 <canvas ref={backdrop} width={120} height={Math.max(1, Math.round(120 / (aspects[activeSourceId] || 1)))}
                   className={styles.previewBackdrop} aria-hidden="true"
                   style={{ transform: frame.flip ? "scaleX(-1)" : undefined }} />
@@ -2502,7 +2513,16 @@ function TalkingHeadProject({
                     style={{
                       top: original ? 0 : `${frame.top * 100}%`,
                       height: original ? "100%" : `${frame.height * 100}%`,
-                      opacity: hideVisual ? 0 : 1,
+                      opacity: hideVisual || (!original && layout && !layout.speaker_rect) ? 0 : 1,
+                      ...(!original && layout?.speaker_rect ? {
+                        ...rectToPercentStyle(layout.speaker_rect),
+                        top: `${100*(layout.speaker_rect.y_norm+frame.top*layout.speaker_rect.h_norm)}%`,
+                        height: `${100*layout.speaker_rect.h_norm*frame.height}%`,
+                        ...(layout.render_mode === "presenter_inset" && !hideVisual ? {
+                          opacity: layout.entry_opacity,
+                          translate: `0 ${layout.entry_slide_px*100/frameWidth}cqw`,
+                        } : {}),
+                      } : {}),
                     }}
                   >
                     <video
@@ -2542,7 +2562,7 @@ function TalkingHeadProject({
                 </div>
               ) : null}
 
-              {showSpeakerVisual ? (
+              {showSpeakerVisual && !layout ? (
                 <div className={styles.previewSpeakerScrim} aria-hidden="true"
                   style={{ background: shade === "none" ? "transparent" : session.timeline.art_direction?.palette.dark ?? DEFAULT_UNIFIED_PALETTE.dark, maskImage: shade }} />
               ) : null}

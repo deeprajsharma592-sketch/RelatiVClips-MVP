@@ -121,6 +121,12 @@ def run_deterministic_qa(
     for scene in scenes:
         params = dict(scene.params)
         issues = set(check_regions(params))
+        if params.get("speaker_layout") == "recap":
+            from .speaker_layouts import resolve_speaker_layout_state
+            recap = resolve_speaker_layout_state(timeline, scene, scene.start).recap_state
+            if recap and not recap.sufficient_reading_time:
+                warnings.append(QAIssue("recap_reading_time", "warning",
+                    f"Allow {recap.recommended_duration_sec:.1f}s to read the recap", scene.id))
         if scene.primitive == "kinetic_typo" and params.get("kicker"):
             try:
                 if float(params.get("kicker_y_norm", .325)) < .085:

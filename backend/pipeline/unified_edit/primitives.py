@@ -1290,6 +1290,9 @@ def render_scene_frame(
     fonts: FontBank,
     assets: AssetCache,
 ) -> Image.Image:
+    if scene and scene.primitive == "speaker_camera" and scene.params.get("speaker_layout"):
+        from .speaker_layouts import render_speaker_layout
+        return render_speaker_layout(raw_frame, tl, t, scene, fonts, assets)[0]
     if scene is None or scene.primitive == "speaker_camera":
         return render_speaker_camera(raw_frame, tl, t, scene, fonts)
     if scene.primitive == "editorial_cutout":

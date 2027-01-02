@@ -283,11 +283,26 @@ def _sanitize_public_timeline(session_id: str, tl_dict: Mapping[str, Any]) -> Di
     out = deepcopy(dict(tl_dict))
     assets = out.get("assets")
     if isinstance(assets, dict):
+        mask_ids = {str((s.get("params") or {}).get("mask_asset_id")) for s in out.get("scenes", [])
+                    if (s.get("params") or {}).get("speaker_layout") == "masked_keyword"}
         clean_assets: Dict[str, Any] = {}
         for aid, ref in assets.items():
             if isinstance(ref, Mapping):
                 c = {k: v for k, v in ref.items() if k != "path"}
                 c["asset_url"] = f"/api/v1/edit/unified/sessions/{session_id}/assets/{aid}"
+                if any((sc.get("params") or {}).get("speaker_layout") for sc in out.get("scenes", [])):
+                    from PIL import Image
+                    from ..pipeline.unified_edit.speaker_layouts import validate_supplied_mask
+                    try:
+                        with Image.open(str(ref.get("path", ""))) as image:
+                            c["aspect"] = image.width / image.height
+                            if aid in mask_ids:
+                                mask = validate_supplied_mask(image)
+                                c["matte"] = dict(valid=mask.valid, width=mask.width, height=mask.height,
+                                    has_alpha="A" in image.getbands(), is_grayscale="A" not in image.getbands(),
+                                    foreground_fraction=mask.foreground_fraction)
+                    except (OSError, ValueError, Image.DecompressionBombError):
+                        c.pop("asset_url", None)
                 clean_assets[str(aid)] = c
         out["assets"] = clean_assets
     return out

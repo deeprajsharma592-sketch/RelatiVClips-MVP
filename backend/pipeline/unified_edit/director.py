@@ -841,6 +841,8 @@ def build_director_prompt(
         "Each caption object MUST use exact keys: {start, end, lead, hero} (e.g. {\"start\": 0.0, \"end\": 1.8, \"lead\": \"You have a great\", \"hero\": \"idea.\"}).",
         "Valid art_direction.preset: minimal_editorial | high_energy_premium | educational_explainer | warm_documentary.",
         "Valid scene primitives (6) & exact param keys (every scene may also include intensity, transition_in: cut|crossfade|dip_dark|dip_paper, callback_of):",
+        "  - Optional speaker_camera speaker_layout: anchored_screen_steps (screen_steps of supplied asset_id, at_rel), presenter_inset, divider or pip (asset_id). Use only approved supplied assets. Keep the final payoff on the speaker with a separate push_in scene.",
+        "  - For a static shot with a supplied matte only, masked_keyword takes mask_asset_id and keyword. Optional chapter_tabs is a short list of labels. recap takes title and bullets and must allow reading time.",
         "  - speaker_camera: {motion, zoom_amount, crop_x, fit_mode, intensity, transition_in}",
         "  - editorial_cutout: {surface, asset_id, kicker, hero, underline_delay, intensity, transition_in, callback_of}",
         "  - kinetic_typo: {surface, kicker, hero, hero_size, intensity, transition_in, callback_of} (or lines: [{text, style, size, y_norm, at_rel}])",

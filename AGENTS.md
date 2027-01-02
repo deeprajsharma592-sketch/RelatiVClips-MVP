@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Set speaker_layout on speaker_camera scenes. Fingerprint all nested assets for draft reuse and warn on insufficient recap reading time.
+
 - Speaker layouts use supplied media and verified mattes. Missing visuals fall back to the speaker. Check paired speaker-layouts and test_speaker_layouts tests.
 
 - Overlay QA uses normalized left, top, right, bottom bounds in final-frame coordinates. Missing face and product bounds are unknown.
