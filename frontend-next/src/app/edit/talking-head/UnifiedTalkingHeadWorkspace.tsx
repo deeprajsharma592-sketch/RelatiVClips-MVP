@@ -23,6 +23,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
+import MockUiPreview, { isMockUiDiagramKind } from "./MockUi";
 import ReferenceReview from "./ReferenceReview";
 import {
   createUnifiedSession,
@@ -1332,6 +1333,41 @@ function TalkingHeadProject({
         colors.accent,
         pal,
       );
+
+      if (isMockUiDiagramKind(dkind)) {
+        return (
+          <div
+            className={styles.previewCardSurface}
+            style={{ background: colors.bg, color: colors.text }}
+          >
+            {kicker ? (
+              <span
+                className={`${styles.previewKicker} ${styles.conceptHeaderKicker}`}
+                style={{ color: colors.text, left: "9%", right: "11%", letterSpacing: "normal", top: `${100 * Number(params.kicker_y_norm ?? .205)}%`, fontSize: fontSize(50, false) }}
+              >
+                <FittedLine>{kicker}</FittedLine>
+              </span>
+            ) : null}
+            {hero ? (
+              <div
+                className={`${styles.previewHeroSerif} ${styles.conceptHeaderHero}`}
+                style={{ color: colors.text, left: "8%", right: "10%", top: `${100 * Number(params.hero_y_norm ?? .29)}%`, fontSize: fontSize(Number(params.hero_size ?? 168)) }}
+              >
+                <FittedLine>{hero}</FittedLine>
+              </div>
+            ) : null}
+            <div style={{ position: "absolute", inset: 0 }}>
+              <MockUiPreview
+                rel={rel}
+                dur={dur}
+                params={{ ...params, diagram_kind: dkind }}
+                palette={pal}
+                surface={scSurface}
+              />
+            </div>
+          </div>
+        );
+      }
 
       if (dkind === "counter") {
         const counter = computeCounterDisplay(rel, dur, params);

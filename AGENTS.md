@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Mock UI diagrams use state_rollback or setting_dialog. Keep the illustrative label visible in both preview and export.
+
 - Keep unified typography and preview line fitting in sync. Hindi shaping requires Pillow with RAQM and the licensed Noto Sans Devanagari fonts.
 
 - Use scripts/benchmark_edit_evidence.py for offline comparisons. Keep evidence outside Git as described in docs/EDIT-BENCHMARK-EVIDENCE.md.

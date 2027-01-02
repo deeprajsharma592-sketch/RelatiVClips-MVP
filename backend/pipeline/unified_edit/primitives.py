@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageOps
 
+from .mock_ui import draw_mock_ui, is_mock_ui_kind
 from .schema import ArtDirectionLock, CameraSegment, CaptionBeat, Scene, UnifiedTimeline
 from .surfaces import (
     AssetCache,
@@ -922,6 +923,8 @@ def render_concept_diagram(
         _draw_step_cards(im, tl, rel, dur, p, fonts, text_hex, accent_override)
     elif dkind == "counter":
         _draw_counter(im, tl, rel, dur, p, fonts, text_hex, accent_override)
+    elif is_mock_ui_kind(dkind):
+        draw_mock_ui(im, tl, rel, dur, p, fonts, text_hex, accent_override)
 
     # Optional composable cutout illustration below/alongside the diagram
     cutout_id = p.get("cutout_asset_id")

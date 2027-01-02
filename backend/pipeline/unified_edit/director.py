@@ -844,7 +844,7 @@ def build_director_prompt(
         "  - speaker_camera: {motion, zoom_amount, crop_x, fit_mode, intensity, transition_in}",
         "  - editorial_cutout: {surface, asset_id, kicker, hero, underline_delay, intensity, transition_in, callback_of}",
         "  - kinetic_typo: {surface, kicker, hero, hero_size, intensity, transition_in, callback_of} (or lines: [{text, style, size, y_norm, at_rel}])",
-        "  - concept_diagram: {surface, diagram_kind: arc_flow|step_cards|comparison|counter, kicker, hero, nodes, start_value, end_value, suffix, label, intensity, transition_in}",
+        "  - concept_diagram: {surface, diagram_kind: arc_flow|step_cards|comparison|counter|state_rollback|setting_dialog, kicker, hero, nodes, start_value, end_value, suffix, label, intensity, transition_in}",
         "  - full_bleed_broll: {asset_id, motion, grade, kicker, hero, text_zone: bottom|top, intensity, transition_in, callback_of}",
         "  - split_overlay: {layout: card_over_speaker|top_visual_bottom_speaker|top_speaker_bottom_visual, surface, asset_id, kicker, hero, motion, intensity, transition_in}",
         "Rules:",
@@ -1214,7 +1214,7 @@ def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, tit
                     params["layout"] = "card_over_speaker"
         if sc["primitive"] == "concept_diagram":
             dk = str(params.get("diagram_kind") or "arc_flow").strip().lower()
-            if dk not in {"arc_flow", "step_cards", "comparison", "counter"}:
+            if dk not in {"arc_flow", "step_cards", "comparison", "counter", "state_rollback", "setting_dialog"}:
                 if "count" in dk or "num" in dk or "meter" in dk or "stat" in dk:
                     params["diagram_kind"] = "counter"
                 elif "step" in dk or "card" in dk or "list" in dk:
