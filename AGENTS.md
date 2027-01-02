@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- For auth changes run test_auth_role_admin_isolation.py and the proxy expired-session Vitest suite.
+
 - Talking Head comparison uses the active source video and cut mapping. Keep the same audio output and timestamp when switching views.
 
 - **Brand:** The approved blue Split Frame mark with an emerald play triangle lives in
