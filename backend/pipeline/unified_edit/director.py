@@ -923,6 +923,25 @@ def _align_verbatim_captions(
             if cap.get(key) is not None:
                 offset = float(cap[key]) - float(cap["start"])
                 item[key] = min(end, max(start, start + offset))
+        # Both lines are visible for the entire caption. If a measurement
+        # follows an intro, give the intro its own cue until the number starts.
+        if item.get("underline_start") is None and item.get("underline_end") is None:
+            lead = str(item.get("lead") or "").split()
+            text = lead + str(item.get("hero") or "").split()
+            for i in range(1, len(tokens)):
+                if not _NUMBER_UNIT_RE.match(" ".join(tokens[i:])):
+                    continue
+                index = cursor - len(tokens) + i
+                onset = words[index]["start"]
+                if not start < onset < end or words[index - 1]["end"] > onset:
+                    break
+                aligned.append(dict(item, end=onset, lead="", hero=" ".join(text[:i])))
+                last_word_starts.append(words[index - 1]["start"])
+                if i < len(lead):
+                    item.update(start=onset, lead=" ".join(lead[i:]))
+                else:
+                    item.update(start=onset, lead="", hero=" ".join(text[i:]))
+                break
         aligned.append(item)
         last_word_starts.append(words[cursor - 1]["start"])
     if cursor != len(words):
