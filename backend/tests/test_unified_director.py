@@ -447,6 +447,27 @@ def test_caption_highlight_deduplication_requires_transcript_evidence():
     assert captions[1]["hero"] == "75 mg"
 
 
+def test_adjacent_highlight_echo_requires_an_exact_single_reading():
+    from backend.pipeline.unified_edit.director import _align_verbatim_captions
+
+    original = [
+        {"start": 0, "end": 1, "lead": "this is", "hero": "Green tea"},
+        {"start": 1, "end": 2, "lead": "green tea", "hero": "with mint"},
+    ]
+    for line, expected in [
+        ("this is green tea with mint", ""),
+        ("this is green tea green tea with mint", "green tea"),
+        ("this is green tea and mint", "green tea"),
+    ]:
+        caps = [dict(c) for c in original]
+        words = [{"word": w, "start": i, "end": i + 1} for i, w in enumerate(line.split())]
+        _align_verbatim_captions(caps, words, len(words))
+        assert caps[1]["lead"] == expected
+        if not expected:
+            assert caps[0]["end"] == caps[1]["start"] == 4
+            assert caps[1]["hero"] == "with mint"
+
+
 def test_verbatim_caption_alignment_is_all_or_nothing():
     from backend.pipeline.unified_edit.director import _align_verbatim_captions
 
