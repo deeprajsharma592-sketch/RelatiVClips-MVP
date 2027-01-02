@@ -136,8 +136,23 @@ try {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, value);
       el.dispatchEvent(new Event("input", {bubbles:true}));
     }, t);
-    await page.waitForTimeout(400);
+    await page.waitForFunction(target => {
+      const stage = document.querySelector('[data-testid="live-preview-stage"]');
+      const active = stage?.querySelector(`video[data-source-id="${stage.dataset.activeSourceId}"]`);
+      return active && !active.seeking && active.readyState >= 2 &&
+        Math.abs(Number(stage.dataset.cutTime) - target) < .02 &&
+        Math.abs(active.currentTime - Number(stage.dataset.sourceTime)) < .05;
+    }, t, { timeout: 10000 });
+    // Allow Chrome to paint the newly decoded frame before taking a screenshot.
+    await page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
   };
+  // captureStream cannot attach audio meters before a take has loaded.
+  await page.waitForFunction(ids => {
+    const videos = [...document.querySelectorAll('[data-testid="live-preview-stage"] video')];
+    return ids.every(id => videos.some(v => v.dataset.sourceId === id && v.readyState >= 2));
+  }, approved.source_map.spans.map(span => span.source_id), { timeout: 30000 });
   await seek(0);
   await button("Play preview").click();
   const samples = await stage.evaluate(async (el, seconds) => {
