@@ -381,6 +381,7 @@ Notes:
 
 ## Gotchas
 
+- For Unified Edit, `UNIFIED_VLM_ENABLED=0` disables visual inference for new edits and restored takes. Restores must still invalidate observations for the replaced footage.
 - Python pins matter: `numpy<2`, `av<18`, pinned `anthropic`, `yt-dlp` and the
   bgutil PO-token provider. Don't bump them casually.
 - DeepSeek V3 (`deepseek-chat` / `deepseek-reasoner`) is retired and rejected in

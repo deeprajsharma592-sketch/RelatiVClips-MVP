@@ -346,6 +346,10 @@ def _load_owned_session_or_404(user: UserModel, session_id: str) -> Dict[str, An
 # ---------------------------------------------------------------------------
 
 
+def _unified_vlm_enabled() -> bool:
+    return os.getenv("UNIFIED_VLM_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
+
+
 class CreateUnifiedSessionRequest(BaseModel):
     title: str = Field(default="Untitled Talking-Head Edit", max_length=140)
     media_ids: List[str] = Field(default_factory=list, max_length=12)
@@ -671,9 +675,8 @@ async def create_session(
         except Exception:
             frames_summary = None
 
-        vlm_enabled = os.getenv("UNIFIED_VLM_ENABLED", "1").strip().lower() not in {"0", "false", "no", "off"}
         vlm_cache_dir = Path(os.getenv("SEMANTIC_VLM_CACHE_DIR", str(TEMP_DIR / "unified_vlm_cache")))
-        if vlm_enabled or _TEST_VLM_FN is not None:
+        if _unified_vlm_enabled() or _TEST_VLM_FN is not None:
             try:
                 semantic_vision = await asyncio.to_thread(
                     extract_semantic_frame_observations,
@@ -1082,7 +1085,7 @@ async def restore_take(
             words=sess.current_source_map.get("words") or [],
             cache_dir=vlm_cache_dir,
             vlm_fn=_TEST_VLM_FN,
-            enable_ollama=(_TEST_VLM_FN is not None or os.getenv("ENABLE_LOQ_SEMANTIC_VLM", "1").strip() != "0"),
+            enable_ollama=_unified_vlm_enabled() and os.getenv("ENABLE_LOQ_SEMANTIC_VLM", "1").strip() != "0",
             timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "80.0")),
             cost_ledger=rec["cost_ledger"],
         )

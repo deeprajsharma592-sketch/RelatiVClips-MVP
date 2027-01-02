@@ -516,6 +516,27 @@ def test_p0_raw_upload_take_restore_real_pixels_audio_and_realign(tmp_path: Path
             assert abs(hz_v2 - 440.0) < 30.0, f"Expected ~440Hz on restored take, got {hz_v2}Hz"
             assert rgb_v1[0] > 160 and rgb_v1[2] < 80, f"Expected RED after undo, got RGB={rgb_v1}"
             assert abs(hz_v1 - 880.0) < 30.0, f"Expected ~880Hz after undo, got {hz_v1}Hz"
+
+        # Turning vision off between edits must prevent even a cached refresh.
+        from backend.pipeline.unified_edit import semantic_vision
+
+        monkeypatch.setenv("UNIFIED_VLM_ENABLED", "off")
+        monkeypatch.setenv("ENABLE_LOQ_SEMANTIC_VLM", "1")
+        monkeypatch.setattr(unified_edit_router, "_TEST_VLM_FN", None)
+        monkeypatch.setattr(
+            semantic_vision, "extract_semantic_frame_observations",
+            lambda *a, **kw: pytest.fail("disabled restore attempted vision analysis"),
+        )
+        disabled = client.post(
+            f"/api/v1/edit/unified/sessions/{sid}/restore-take",
+            json={"span_id": span_id, "alternate_source_id": alt_sid},
+        )
+        assert disabled.status_code == 200, disabled.text
+        vision = disabled.json()["semantic_vision"]
+        assert vision["invalidated_count"] > 0
+        assert vision["refreshed_count"] == 0
+        assert vision["observations"] == []
+        assert vision["degraded"] and vision["unavailable_reason"] == "disabled_by_env"
     finally:
         app.dependency_overrides.clear()
 

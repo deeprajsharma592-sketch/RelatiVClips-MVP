@@ -1207,7 +1207,7 @@ def invalidate_and_refresh_span_observations(
     span_dur = max(0.0, new_cut_end - new_cut_start)
     refreshed_obs: List[Dict[str, Any]] = []
     refresh_status = "invalidated_only"
-    refresh_reason = ""
+    refresh_reason = "disabled_by_env" if vlm_fn is None and not enable_ollama else ""
     refreshed_summary: Optional[SemanticVisionSummary] = None
     src_path = raw_sources.get(new_source_id)
     if src_path and span_dur > 0.05 and (vlm_fn is not None or enable_ollama):
@@ -1289,7 +1289,7 @@ def invalidate_and_refresh_span_observations(
         out["degraded_reason"] = (
             refreshed_summary.degraded_reason
             if refreshed_summary is not None and refreshed_summary.degraded_reason
-            else "span_observations_invalidated"
+            else refresh_reason or "span_observations_invalidated"
         )
     else:
         out["status"] = str(prev_dict.get("status") or "partial_cached")
