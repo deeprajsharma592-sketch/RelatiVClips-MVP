@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Speaker layouts use supplied media and verified mattes. Missing visuals fall back to the speaker. Check paired speaker-layouts and test_speaker_layouts tests.
+
 - Overlay QA uses normalized left, top, right, bottom bounds in final-frame coordinates. Missing face and product bounds are unknown.
 
 - Speaker caption swatches set both foreground and backing color. Kinetic titles use a minimum 4.5 to 1 contrast ratio.
