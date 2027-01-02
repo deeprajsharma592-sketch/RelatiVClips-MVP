@@ -912,7 +912,16 @@ def _align_verbatim_captions(
         if not tokens:
             continue
         if speech[cursor:cursor + len(tokens)] != tokens:
-            return
+            # A planner can repeat the previous highlight as the next lead.
+            # Drop it only if the complete track then matches the spoken words.
+            lead = str(cap.get("lead") or "").split()
+            previous = str(aligned[-1].get("hero") or "").split() if aligned else []
+            if not lead or list(map(normalize, previous)) != tokens[:len(lead)]:
+                return
+            tokens = tokens[len(lead):]
+            if not tokens or speech[cursor:cursor + len(tokens)] != tokens:
+                return
+            cap = dict(cap, lead="")
         start = words[cursor]["start"]
         cursor += len(tokens)
         end = words[cursor - 1]["end"]
