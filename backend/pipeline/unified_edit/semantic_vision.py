@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 import hashlib
 import io
 import json
@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .cost_ledger import ExportCostLedger
 
-SEMANTIC_VISION_VERSION = "1.3"
+SEMANTIC_VISION_VERSION = "1.4"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_VLM_MODEL = "qwen3-vl:4b"
 DEFAULT_OLLAMA_KEEP_ALIVE = "10m"
@@ -265,6 +265,21 @@ def _qualify_product(obj: Dict[str, Any]) -> None:
         obj["uncertainty_note"] = "Unverified packaging text. Use speech for factual claims."
 
 
+def _check_product_evidence(frames: List[SemanticFrameObservation]) -> List[SemanticFrameObservation]:
+    """A lone conflicting guess within a take is not proof of a product change."""
+    from collections import Counter
+
+    counts = Counter((o.source_id, o.visible_product) for o in frames if o.visible_product)
+    repeated = {sid for (sid, _), count in counts.items() if count >= 2}
+    checked = []
+    for o in frames:
+        if o.source_id in repeated and counts[o.source_id, o.visible_product] == 1:
+            o = replace(o, visible_product=None, important_action="", framing_note="",
+                        uncertainty_note="Conflicting object types in this take. Keep the demonstration.")
+        checked.append(o)
+    return checked
+
+
 def _default_ollama_frame_observer(
     *,
     host: Optional[str] = None,
@@ -382,6 +397,15 @@ def _default_ollama_frame_observer(
                     if not isinstance(obj["label_text"], str):
                         raise ValueError("invalid label")
                     _qualify_product(obj)
+                    # Free-form framing often repeats speculative packaging OCR.
+                    obj["framing_note"] = ""
+                    if "Possible label: " in obj.get("important_action", ""):
+                        action, label = obj["important_action"].split("Possible label: ", 1)
+                        tokens = re.findall(r"\w+", label.casefold())
+                        speech = re.findall(r"\w+", transcript_hint.casefold())
+                        if not tokens or not any(speech[i:i+len(tokens)] == tokens for i in range(len(speech))):
+                            obj.update(important_action=action.strip(),
+                                       uncertainty_note="Packaging text not corroborated by nearby speech.")
                 elif not gestures and not obj.get("demonstration_active") and obj.get("visible_product"):
                     obj.update(visible_product=None, uncertainty_note="No interaction observed")
                 return obj
@@ -643,6 +667,8 @@ def extract_semantic_frame_observations(
             perf_telemetry=perf_telemetry,
         )
 
+    if product_mode:
+        observations = _check_product_evidence(observations)
     is_partial = (len(observations) + skipped_redundant < len(sample_times)) or (failed_frames > 0)
     status = "injected_vlm" if vlm_fn is not None else "live_vlm"
     summary = SemanticVisionSummary(

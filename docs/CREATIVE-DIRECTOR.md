@@ -177,3 +177,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Speaker shading follows the timeline texture and gradient stops. The 2.7s caption region error dropped from 33.58 to 7.75. Fifteen focused checks passed. The optional texture field is backwards compatible.
 
 - Product showcase sampling uses 640px frames, project orientation and a distinct observation cache. Object type requires visual interaction. Treat packaging as unverified and use speech for claims. Paper Boat identified a can in two frames and misclassified the last frame. Label reading remains unreliable.
+
+- A singleton category conflicting with repeated observations in one take is withheld while preserving gestures. A real second product seen once can therefore require human review. Packaging text must also match nearby speech. Cache version 1.4.

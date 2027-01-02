@@ -302,3 +302,27 @@ def test_product_identity_requires_contact_and_label_evidence():
     supported = evaluate("book", "holding", .95, "FIELD NOTES")
     assert "FIELD NOTES" in supported["important_action"]
     assert "Unverified" in supported["uncertainty_note"]
+
+
+def test_product_conflict_is_local_to_take_and_retains_gestures(monkeypatch):
+    from backend.pipeline.unified_edit import semantic_vision as v
+    import io
+    import json
+
+    def respond(req, timeout):
+        obj = dict(visible_product="box", interaction="holding", label_text="UNRELATED LABEL",
+                   expression="neutral", gestures=["raising"], demonstration_active=True,
+                   protected_moment_candidate=True, framing_note="UNRELATED LABEL", confidence=.96)
+        return io.BytesIO(json.dumps({"response": json.dumps(obj)}).encode())
+
+    monkeypatch.setattr(v.urllib.request, "urlopen", respond)
+    observe = v._default_ollama_frame_observer(product_mode=True)
+    raw = observe(b"jpeg", 0, "this is a demo")
+    assert "UNRELATED" not in str(raw)
+    assert "UNRELATED LABEL" in observe(b"jpeg", 0, "unrelated label here")["important_action"]
+    frames = [v._parse_observation(dict(raw, visible_product=category), t, sid, t)
+              for t, (sid, category) in enumerate([("a", "box"), ("a", "box"), ("a", "jar"), ("b", "jar")])]
+    checked = v._check_product_evidence(frames)
+    assert [o.visible_product for o in checked] == ["box", "box", None, "jar"]
+    assert checked[2].protected_moment_candidate and checked[2].gestures == ("raising",)
+    assert "Conflicting" in checked[2].uncertainty_note
