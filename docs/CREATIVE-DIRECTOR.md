@@ -191,3 +191,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - The director checks generated paper, dark and primary surfaces against their default headline text before approval. A contrast ratio below 3 falls back to the selected preset palette. Saved timelines and explicit line colors are unchanged.
 
 - Anchored kinetic kickers use the same case, vertical position and single-line fit as the compositor. This only affects browser display. The mixed-case product title is covered by a render test.
+
+- Product-showcase planning keeps the source visible at protected demonstration samples, including uncertain objects. An overlapping full-screen graphic becomes a fit-width speaker shot with captions. This guard applies to the initial automatic plan only. Sparse sampling can still miss brief gestures.

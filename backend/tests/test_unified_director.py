@@ -490,3 +490,23 @@ def test_invisible_planner_text_uses_preset_before_approval():
     assert palette({"dark": "#eeeeee", "light_text": "#ffffff"}) == {}
     valid = {"paper": "#FFFFFF", "ink": "#242424", "primary": "#003388"}
     assert palette(valid) == valid
+
+
+def test_protected_demo_keeps_source_visible_even_when_product_type_is_uncertain():
+    from backend.pipeline.unified_edit.director import _protect_product_demonstrations
+    from backend.pipeline.unified_edit.semantic_vision import SemanticFrameObservation, SemanticVisionSummary
+
+    vision = SemanticVisionSummary(available=True, status="live_vlm", observations=(
+        SemanticFrameObservation(1, "a", 2, demonstration_active=True, protected_moment_candidate=True),
+        SemanticFrameObservation(2, "a", 3, expression="smiling", protected_moment_candidate=True),
+    ))
+    plan = {"scenes": [
+        {"id": str(i), "start": i, "end": i+1, "primitive": "kinetic_typo",
+         "params": {"hero": "75 mg", "intensity": "peak", "hide_captions": True}}
+        for i in range(3)
+    ]}
+    _protect_product_demonstrations(plan, vision)
+    assert [s["primitive"] for s in plan["scenes"]] == ["kinetic_typo", "speaker_camera", "kinetic_typo"]
+    assert plan["scenes"][1]["params"] == {
+        "transition_in": "cut", "intensity": "peak", "fit_mode": "fit_width", "motion": "none",
+    }

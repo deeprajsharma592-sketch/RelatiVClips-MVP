@@ -1406,6 +1406,22 @@ def _transition_for(t0: float, story_plan: StoryPlan, *, is_first: bool) -> str:
     return "crossfade"
 
 
+def _protect_product_demonstrations(plan: Dict[str, Any], vision: Optional[SemanticVisionSummary]) -> None:
+    """Keep the original gesture visible when a full-screen graphic would hide a demo."""
+    if not vision or not vision.available:
+        return
+    moments = [o.t_cut for o in vision.observations
+               if o.demonstration_active and o.protected_moment_candidate]
+    for scene in plan["scenes"]:
+        if scene["primitive"] not in {"kinetic_typo", "concept_diagram", "full_bleed_broll", "editorial_cutout"}:
+            continue
+        if any(float(scene["start"]) <= t < float(scene["end"]) for t in moments):
+            params = scene.get("params") or {}
+            scene["primitive"] = "speaker_camera"
+            scene["params"] = {k: params[k] for k in ("intensity", "callback_of") if k in params}
+            scene["params"].update(transition_in="cut", fit_mode="fit_width", motion="none")
+
+
 def _overlaps_protected(t0: float, t1: float, story_plan: StoryPlan) -> Optional[Dict[str, Any]]:
     for pm in story_plan.protected_moments:
         p0, p1 = float(pm.get("start", 0.0)), float(pm.get("end", 0.0))
@@ -2000,6 +2016,8 @@ def plan_unified_edit(
                 cost_ledger=ledger if attempt_idx == 1 else None,
             )
             try:
+                if brief.content_type == "product_showcase":
+                    _protect_product_demonstrations(tl_dict, semantic_vision)
                 candidate_tl = timeline_from_dict(tl_dict)
                 qa_check = run_deterministic_qa(candidate_tl, source_map=source_map)
                 if qa_check.passed:
