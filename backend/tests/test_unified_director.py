@@ -427,3 +427,21 @@ def test_camera_tracks_non_dict_coercion_with_remembered_prefs():
     assert res.timeline.camera_tracks[0].flip_x is False
     assert res.timeline.camera_tracks[0].caption_y == pytest.approx(0.72, abs=0.01)
     assert res.timeline.art_direction.palette.dark.upper() == "#0C101C"
+
+
+def test_caption_highlight_deduplication_requires_transcript_evidence():
+    from backend.pipeline.unified_edit.director import _trim_unspoken_caption_echoes
+
+    captions = [
+        {"lead": "Zero Dark Roast", "hero": "roast"},
+        {"lead": "contains 75 mg", "hero": "75 mg"},
+        {"lead": "go", "hero": "go"},
+        {"lead": "move fast", "hero": "fast"},
+        {"lead": "new car", "hero": "car"},
+        {"lead": "a cart", "hero": "art"},
+    ]
+    words = [{"word": w} for w in "Zero dark roast contains 75 mg go go move fast fast a cart".split()]
+    _trim_unspoken_caption_echoes(captions, words)
+    assert [c["lead"] for c in captions] == ["Zero Dark", "contains", "go", "move fast", "new car", "a cart"]
+    assert captions[0]["hero"] == "Roast"
+    assert captions[1]["hero"] == "75 mg"

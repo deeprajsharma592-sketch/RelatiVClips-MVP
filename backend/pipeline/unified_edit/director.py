@@ -870,6 +870,29 @@ def _normalize_time_bounds(item: Dict[str, Any]) -> bool:
     return "start" in item and "end" in item
 
 
+def _trim_unspoken_caption_echoes(
+    captions: Sequence[Dict[str, Any]], words: Sequence[Mapping[str, Any]]
+) -> None:
+    """Remove a duplicated highlight only when the cut supports a single reading."""
+    def tokens(text: str) -> List[str]:
+        return [t.strip(".,!?;:।") for t in text.casefold().split()]
+
+    speech = " " + " ".join(tokens(" ".join(w["word"] for w in words))) + " "
+    for caption in captions:
+        lead = str(caption.get("lead") or "").split()
+        hero = str(caption.get("hero") or "").split()
+        if not hero or len(lead) < len(hero):
+            continue
+        suffix = lead[-len(hero):]
+        emphasis = tokens(" ".join(hero))
+        if not emphasis or tokens(" ".join(suffix)) != emphasis:
+            continue
+        phrase = " " + " ".join(tokens(" ".join(lead))) + " "
+        if phrase in speech and phrase + " ".join(emphasis) + " " not in speech:
+            caption["lead"] = " ".join(lead[:-len(hero)])
+            caption["hero"] = " ".join(suffix)
+
+
 def _normalize_llm_timeline_dict(parsed: Dict[str, Any], *, duration: float, title: str) -> Dict[str, Any]:
     """Normalize benign live-LLM JSON aliases into strict UnifiedTimeline schema before QA/render."""
     # Unwrap accidental {"timeline": {...}} envelope if present
@@ -1825,6 +1848,7 @@ def plan_unified_edit(
                         approved_asset_count=len(brief.approved_assets),
                     )
                 parsed = _normalize_llm_timeline_dict(parsed, duration=duration, title=title)
+                _trim_unspoken_caption_echoes(parsed["captions"], words)
                 # Normalize camera_tracks safely (LLMs may emit a dict or stray strings)
                 raw_tracks = parsed.get("camera_tracks")
                 if isinstance(raw_tracks, Mapping):
