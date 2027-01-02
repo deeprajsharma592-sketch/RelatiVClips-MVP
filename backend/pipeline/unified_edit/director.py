@@ -40,6 +40,7 @@ try:
 except ImportError:  # pragma: no cover
     _np = None  # type: ignore[assignment]
 
+from .cutaway_pacing import pace_cutaways
 from .card_library import shortlist, sync_cards
 from .cost_ledger import ExportCostLedger, estimate_llm_commercial_usd
 from .editorial_principles import format_principles_prompt_block, select_relevant_principles
@@ -2103,6 +2104,7 @@ def plan_unified_edit(
             try:
                 if brief.content_type == "product_showcase":
                     _protect_product_demonstrations(tl_dict, semantic_vision)
+                sourcing_report["speaker_returns"] = pace_cutaways(tl_dict, brief)
                 sync_cards(tl_dict, words, semantic_vision)
                 candidate_tl = timeline_from_dict(tl_dict)
                 qa_check = run_deterministic_qa(candidate_tl, source_map=source_map)
@@ -2126,6 +2128,8 @@ def plan_unified_edit(
             avoid_motifs=avoid_motifs,
             cost_ledger=ledger,
         )
+
+        sourcing_report["speaker_returns"] = pace_cutaways(tl_dict, brief)
 
     timeline = timeline_from_dict(tl_dict)
     qa_report = run_deterministic_qa(timeline, source_map=source_map)
