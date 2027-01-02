@@ -479,6 +479,26 @@ def test_split_measurement_stays_together_at_number_onset(value, unit):
     assert caps[1] == {"start": 1, "end": 5, "lead": f"{value} {unit} of", "hero": "salt"}
 
 
+@pytest.mark.parametrize("lead,hero", [
+    ("and it has", "75 mg"),
+    ("and it has 75", "mg"),
+    ("and it has 75 mg", "of caffeine"),
+    ("it weighs", "1.5 kg."),
+])
+def test_grouped_measurement_waits_for_number_even_when_already_paired(lead, hero):
+    from backend.pipeline.unified_edit.director import _align_verbatim_captions
+
+    tokens = (lead + " " + hero).split()
+    words = [{"word": w, "start": i / 2, "end": (i + 1) / 2} for i, w in enumerate(tokens)]
+    caps = [{"start": 0, "end": 4, "lead": lead, "hero": hero}]
+    _align_verbatim_captions(caps, words, 5)
+    index = next(i for i, token in enumerate(tokens) if token[0].isdigit())
+    assert len(caps) == 2
+    assert caps[0]["end"] == caps[1]["start"] == words[index]["start"]
+    assert caps[0]["hero"].split() == tokens[:index]
+    assert (caps[1]["lead"] + " " + caps[1]["hero"]).split() == tokens[index:]
+
+
 def test_invisible_planner_text_uses_preset_before_approval():
     from backend.pipeline.unified_edit.director import _normalize_llm_timeline_dict
 

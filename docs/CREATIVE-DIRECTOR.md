@@ -195,3 +195,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Product-showcase planning keeps the source visible at protected demonstration samples, including uncertain objects. An overlapping full-screen graphic becomes a fit-width speaker shot with captions. This guard applies to the initial automatic plan only. Sparse sampling can still miss brief gestures.
 
 - Benchmark cost reporting includes the final cumulative ledger for failed plans and exports. A missing ledger or unknown item suppresses complete totals and per-success figures. Known subtotals and unmeasured stages remain visible. The harness uses an isolated test principal and cannot prove browser authentication.
+
+- The caption renderer shows both lines together. If an exact transcript match includes introductory words before a measurement, the intro gets a separate cue. On the saved Paper Boat input this moves the grouped “75 mg” from 3.25 to 4.06 seconds. Previously approved timelines and explicitly underlined cues stay unchanged.
