@@ -1,58 +1,55 @@
-# RelatiV Edit — Consistency Benchmark & Customer Validation Pilot Plan
+# Talking Head validation plan
 
-Status: **Preparation Only (No External Outreach or Billing Active)**  
-Updated: **2026-12-31**
+Updated January 2, 2027. The fresh benchmark and creator pilot have no participants or results yet. Keep footage, consent records, account identifiers and filled-in reports outside Git.
 
-This document defines two strictly separated evaluation tracks:
-1. **Verified Technical Consistency Track (15–20 genuinely unseen authorized recordings)** — measured automatically by deterministic QA & cut accuracy.
-2. **Human & Customer Validation Pilot Track (5 creators × 2 real posts each)** — measured from independent creator sessions, publication, and willingness to pay.
+## P1 — 19 fresh recordings
 
-> **Rule:** Never blend verified technical metrics with human outcome metrics in reports or dashboards.
+The January 2 Distribution and Paper Boat exports are regression examples. Exclude all previous recordings, including takes 1–11, their recombinations, Chirag and Paper Boat. Count a multi-take project once. A retry belongs to the same recording.
 
----
+### Proposed sample
 
-## 1. Track A — Unseen Footage Consistency Benchmark (Target: 15–20 Recordings)
+| Primary Bucket | Slot IDs | Count | Required Characteristics |
+|---|---|---:|---|
+| English talking head | `R01`–`R04` | 4 | Educational / personal brand. clean single & light-stumble takes |
+| Hindi talking head | `R05`–`R07` | 3 | Spoken Hindi. check Devanagari/Romanized transcript & caption rendering |
+| Hinglish talking head | `R08`–`R10` | 3 | Code-switched restarts (*"wait ek second..."*, fillers, natural pauses) |
+| Longer multi-take (2–5 min raw) | `R11`–`R13` | 3 | 5–8 retakes, mid-session silences, topic shifts (include ≥1 HI/Hinglish) |
+| Product / prop demos | `R14`–`R15` | 2 | Held product/label pointing, mirrored vs. un-mirrored camera |
+| Emotional / reflective | `R16`–`R17` | 2 | Quiet, personal, or high-energy peak moments. test restraint & pacing |
+| Low-light or outdoor handheld | `R18`–`R19` | 2 | Dim warm tungsten, backlit window, or walking outdoor noise/motion |
+| **Total Fresh Authorized** | **`R01`–`R19`** | **19** | **Zero overlap with prior demo cases** |
 
-### Current Available Inventory vs. Explicit Footage Gaps
+Vary speakers, speech rates, acoustics and camera orientation within these groups. Aim for at least eight distinct speakers, including a landscape webcam recording. Verify consent for each processing location and provider before uploading.
 
-| # | Recording / Set | Type | Language | Duration | Status |
-|---|---|---|---|---|---|
-| 1 | Distribution multi-take (`1.src`–`11.src`) | Educational / personal brand (11 raw takes) | English | 92.3s raw → 18.0s | ✅ Verified (Phase 2.5 & 3) |
-| 2 | Single-file rough take (`4+8+9+10`) | Educational (in-camera abandoned starts & stumbles) | English | 30.2s raw → 14.8s | ✅ Verified (Phase 2.5) |
-| 3 | Chirag Maru (`12.src`) | Handheld casual intro, clean single take, rotated 3:4 | English | 17.4s | ✅ Verified (Phase 2.5, 3, & Phase 5 uncached LOQ VLM cold `82.5s` / warm `0.000s` / unavailable `0.118s`, `1.66 ms` sync, + cross-clip memory transfer from `13.src`) |
-| 4 | Paper Boat Coffee (`13.src`) | Handheld product demo, mirrored 3:4, entry blur + tail lean-in | English | 10.4s → 9.3s | ✅ Verified (Phase 2.5 & 3) |
-| 5–20 | **11–16 Additional Unseen Authorized Recordings Needed** | See gap matrix below | Hindi, Hinglish, English | 30s–5m | ⚠️ **Gap — Needs Authorized Footage** |
+### Collect evidence
 
-### Explicit Footage Gaps to Fill Before Broad Launch
-- **Hindi & Hinglish talking-head takes (4–5 clips):** mixed Devanagari/Romanized transcripts, code-switched restarts (*"wait ek second..."*, *"haan toh basically..."*), natural filler pacing.
-- **Longer multi-take sessions (3–4 clips, 2–5 min raw):** multiple topic changes, mid-session silences, 5–8 retakes per paragraph.
-- **Diverse lighting & framing (3–4 clips):** dim indoor warm tungsten, bright backlit window, desk webcam landscape, walking handheld outdoor.
-- **Product & screen/prop demos (3–4 clips):** holding skincare/gadgets/books, pointing at physical labels, un-mirrored vs. mirrored phone camera.
-- **Different speakers & vocal cadences (2–3 clips):** fast talkers (>3.8 wps), slow reflective educators (<2.0 wps), soft-spoken voices with higher room noise.
+1. Assign a recording ID and enter one row in a private copy of the [benchmark sheet](pilot-p1-benchmark-template.csv). Record the manifest as a JSON list with `name`, `files`, `language` and `content_type`. Language is a reporting label. Confirm the speech model supports each input before running it.
+2. Check the [staging runbook](STAGING-DEPLOY-RUNBOOK.md). With approved footage and inference budget, use `python scripts/benchmark-unified-edit.py --manifest <manifest.json> --out <private-directory> --enable-vlm`. This local harness uses a test principal and a direct API client. Run account isolation and real revisions separately with signed-in users.
+3. Copy `technical.ok` into `export_ok` and `duration_sec` into `output_duration_sec`. Planning time includes transcription and visual analysis. Use the stored ledger entries for stage durations and retry costs. Count each failed or retried call once even when both flags apply. Record new attempts separately in a private log, then consolidate by recording ID. Leave missing costs and human ratings blank.
+4. Report successes out of 19, median and 90th percentile time by duration group, and measured spend across all attempts divided by successful exports. Report known subtotals and missing items whenever the full cost is unknown. Keep actual charges and commercial estimates separate.
+5. A reviewer should compare each cut with its source. Mark omissions with timestamps, check every product name and quantity, and explain whether each graphic or B-roll choice helps the story. Compare consecutive edits for variety. Record the corrections required before publication. Verify saved preferences on a different recording and check that a second owner never inherits them.
 
-### Verified 5-Consecutive Live-AI Baseline (2026-12-31, Zero Replays, Zero Manual Transcripts)
-Executed end-to-end via `unified_edit_router` using local `whisper-cli -ml 1 -sow -ojf` (`.words-v2.json` config-keyed cache) + live `deepseek-v4.1-flash-1214` (initial plan + localized revision + locked-scene `409` + undo) + explicit FFmpeg export + duplicate-retry reuse (`five_live_sessions_summary.json`):
+| Dimension | Fields in `pilot-p1-benchmark-template.csv` | Notes / Honest Caveats |
+|---|---|---|
+| **Actual latency** | `transcribe_sec`, `vlm_sec`, `plan_sec`, `revision_sec`, `export_sec`, `duplicate_retry_sec`, `total_sec` | Cold vs. warm VLM must be noted. include lock-contention wait if LOQ is busy |
+| **Retry & failure costs** | `failed_attempts`, `retries`, `failure_stage`, `failure_code`, `retry_actual_usd`, `retry_commercial_usd`, `actual_spend_usd`, `commercial_cost_usd`, `unknown_cost_stages`, `unmeasured_stages` | Always include aborted/failed attempts in the numerator for cost-per-successful-export. never substitute `$0` for unknown rates |
+| **Creative variety** | `art_direction_preset`, `scene_count`, `distinct_primitives_used`, `transitions_used`, `editorial_principles_used`, `creative_variety_note` | Check whether consecutive recordings receive distinct, story-fit pacing/layout instead of one repeating template |
+| **B-roll & visuals** | `broll_scene_count`, `visual_source_tiers`, `visual_license_issues`, `object_label_issue_flag` | Track `creator_asset` / `licensed_stock` / `generated` / `fallback`. flag any misleading stock or misread product label |
+| **Preferences & memory** | `pref_scope_tested`, `prefs_applied`, `pref_remember_flag`, `cross_clip_transfer_observed`, `pref_error_flag` | Verify `remember=false` stays one-off while `remember=true` transfers across distinct recordings without leaking between owners |
+| **Technical QA (auto)** | `av_sync_delta_ms` (`≤50 ms` target), `qa_passed`, `font_parity_locked`, `source_map_valid`, `mistake_removal_precision_note`, `important_content_auto_flag` | Deterministic Python/`ffprobe` checks only — strictly separate from human scores |
+| **Human ratings (separate)** | `reviewer_id`, `review_date_utc`, `story_clarity_1_to_5`, `pacing_1_to_5`, `visual_relevance_1_to_5`, `emotional_appropriateness_1_to_5`, `caption_quality_1_to_5`, `professional_appearance_1_to_5`, `publishability_1_to_5`, `would_publish_binary`, `important_content_lost`, `word_timing_issue_flag`, `object_label_issue_flag`, `reviewer_notes` | Rate *after* watching full exported MP4 with audio |
 
-| # | Session | Plan (`s`) | Live Revision (`s`) | Export (`s`) | Duplicate Export Retry (`s`) | A/V Sync (`ms`) | Commercial Equiv (`USD`) |
+### Earlier English baseline
+
+These five December 31 sessions used local Whisper, Flash 1214 and FFmpeg. The first reused an existing session. The measured total of $0.0171 commercial equivalent and $0 in additional charges excludes the new multilingual and longer recordings.
+
+| # | Prior Session | Plan (`s`) | Live Revision (`s`) | Export (`s`) | Dup Retry (`s`) | A/V Sync (`ms`) | Commercial Equiv (`USD`) |
 |---:|---|---:|---:|---:|---:|---:|---:|
 | 1 | `12.src` (Chirag Maru) | `0.00`* | `0.48` | `20.89` | `0.003` | `0.00` | `$0.0036` |
 | 2 | `13.src` (Paper Boat) | `8.22` | `0.38` | `12.44` | `0.003` | `0.00` | `$0.0034` |
 | 3 | `2+8+10.src` (Multi-take) | `14.06` | `0.46` | `10.37` | `0.004` | `33.33` | `$0.0042` |
 | 4 | `1.src` (Dist Take 1) | `8.82` | `0.52` | `4.81` | `0.003` | `0.00` | `$0.0029` |
 | 5 | `3.src` (Dist Take 3) | `8.23` | `0.49` | `4.94` | `0.003` | `0.00` | `$0.0030` |
-
-- **Result:** `5/5` consecutive passed (`100%` live DeepSeek), `max_av_sync_delta_ms = 33.33 ms` (`<= 50 ms` target), **total commercial-equivalent spend across all 5 edits + 5 revisions + 5 renders = `$0.0171` (`$0.0034 / successful export`)**, `$0.00` actual spend on existing credits. (`*` Session 1 hit idempotency reuse cleanly on re-run.)
-- **Repeatable benchmark runner:** `python scripts/benchmark-unified-edit.py --manifest <manifest.json> --out <out_dir>` (supports `--enable-vlm` when LOQ is online).
-
-### Verified Technical Metrics (Per Recording — Automated Only)
-- `av_sync_delta_ms` (target: `<= 50 ms`)
-- `qa_gate_passed` (schema, beat contiguity, caption safe-zone clearance, asset existence/license, source_map round-trip)
-- `font_parity_locked` (bundled OFL SHA-256 manifest present)
-- `mistake_removal_precision` (stumbles/restarts removed without clipping active syllables or meaningful pauses)
-- `important_content_removed_flag` (logged whenever a non-duplicate substantive phrase is dropped)
-- `cost_ledger` (`actual_spend_usd`, `commercial_cost_usd`, `unknown_stages`, `retries`, `render_elapsed_sec`)
-
----
 
 ## 2. Track B — 5-Creator Customer Validation Pilot (Preparation Only)
 
