@@ -268,7 +268,8 @@ def cut_cache_path(user_id: str, session_id: str, cut_hash: str) -> Path:
         raise ValueError("Invalid cut cache identifier")
     base = (_owner_dir(user_id) / "cuts" / session_id).resolve()
     base.mkdir(parents=True, exist_ok=True)
-    target = (base / f"cut_{cut_hash}.mp4").resolve()
+    # v2 preserves leading audio offsets. Leave previous downloads untouched.
+    target = (base / f"cut_v2_{cut_hash}.mp4").resolve()
     if not target.is_relative_to(base):
         raise ValueError("Invalid cut cache path")
     return target

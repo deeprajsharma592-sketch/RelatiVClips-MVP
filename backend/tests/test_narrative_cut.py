@@ -296,3 +296,28 @@ def test_build_narrative_cut_end_to_end_ffmpeg_assembly(tmp_path: Path):
     assert [sp["source_id"] for sp in report["source_map"]["spans"]] == ["take_good", "take_close"]
     assert report["render"]["av_sync_delta_ms"] <= 65.0
     assert any(r["source_id"] == "take_bad" for r in report["source_map"]["rejected_takes"])
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not in PATH")
+def test_cut_preserves_delayed_audio_start_and_trims_inside_the_delay(tmp_path: Path):
+    import numpy as np
+
+    raw = tmp_path / "offset.mov"
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=160x90:rate=30:duration=2",
+        "-itsoffset", "0.160", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1.8",
+        "-c:v", "libx264", "-c:a", "pcm_s16le", str(raw),
+    ], check=True)
+    starts = (0.0, 0.10, 0.30)
+    spans = tuple(CutSpan(str(i), "camera", str(raw), start, start + .5, i * .5, (i + 1) * .5)
+                  for i, start in enumerate(starts))
+    out = tmp_path / "cut.mp4"
+    info = assemble_narrative_cut(SourceCutMap(cut_duration=1.5, spans=spans), out, normalize_audio=False)
+    assert info["ok"]
+    pcm = np.frombuffer(subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(out), "-ac", "1", "-ar", "48000", "-f", "f32le", "-",
+    ]), dtype="<f4")
+    for i, start in enumerate(starts):
+        span = pcm[i * 24000:(i + 1) * 24000]
+        onset = np.flatnonzero(np.abs(span) > .025)[0] / 48000
+        assert onset == pytest.approx(max(0, .160 - start), abs=.020)

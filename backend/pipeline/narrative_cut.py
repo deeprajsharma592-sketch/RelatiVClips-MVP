@@ -1261,8 +1261,10 @@ def assemble_narrative_cut(
             f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,"
             f"tpad=stop_mode=clone:stop_duration=0.10,trim=duration={exact_dur:.6f},setpts=PTS-STARTPTS[v{idx}]"
         )
+        # Phone recordings can start audio after the first video frame.
+        # Pad on the container clock before trimming, or STARTPTS moves speech early.
         af = (
-            f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,"
+            f"[{idx}:a]aresample=48000:first_pts=0,aformat=channel_layouts=stereo,"
             f"atrim=start={s0:.6f}:end={s1:.6f},asetpts=PTS-STARTPTS,"
             f"apad=whole_dur={exact_dur:.6f},atrim=duration={exact_dur:.6f},asetpts=PTS-STARTPTS"
         )
@@ -1287,7 +1289,7 @@ def assemble_narrative_cut(
         filter_graph = ";".join(
             v_chains + a_chains + [
                 f"{v_inputs}concat=n={n}:v=1:a=0[vout]",
-                f"{a_inputs}concat=n={n}:v=0:a=1,alimiter=limit=0.96:level=false[aout]",
+                f"{a_inputs}concat=n={n}:v=0:a=1,alimiter=limit=0.96:level=false:latency=true[aout]",
             ]
         )
         v_map, a_map = "[vout]", "[aout]"

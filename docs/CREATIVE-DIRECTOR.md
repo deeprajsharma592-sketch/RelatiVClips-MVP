@@ -201,3 +201,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - When a new caption repeats the previous highlight as its opening line, omit that repeated line only if the full track then matches the transcript. Keep spoken repetitions and paraphrases. This addresses a repeated product name across two cues in an automatic January 2 edit.
 
 - Rolling captions can repeat context on both sides of the intended phrase. Trim those windows only when the timed cues map unambiguously to the complete spoken sequence in order. If only one cue contains a word, keep it with that cue. Preserve ambiguous, incomplete and explicitly underlined tracks.
+
+- Some phone recordings begin audio after video. Preserve that offset before trimming, and compensate for the splice limiter’s lookahead. New intermediate files use the cut_v2 cache prefix. Existing approved downloads remain unchanged. In a separate private store, re-exporting the original automatic Distribution plan reduced the middle take’s median speech offset from 67 ms early to 8 ms late relative to source timestamps.
