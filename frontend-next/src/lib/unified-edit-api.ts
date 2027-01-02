@@ -73,6 +73,7 @@ export interface UnifiedCameraSegment {
 }
 
 export interface UnifiedArtDirection {
+  texture?: { shade_strength?: number };
   typography?: { caption_scale?: number; hero_scale?: number; display_font?: string };
   preset: string;
   palette: {

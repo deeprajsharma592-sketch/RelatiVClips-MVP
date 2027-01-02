@@ -531,3 +531,14 @@ export function kineticHeadline(rel: number) {
     stroke: clamp01((rel - 0.2) / 0.22),
   };
 }
+
+/** Match surfaces.make_gradient_shade for the speaker layer. */
+export function speakerShade(zone: unknown, strength = .7) {
+  const peak = Math.round(225 * Math.min(.92, strength * 1.18));
+  if (zone === "none" || peak <= 2) return "none";
+  const stops = zone === "top" ? [[0,1],[24,.88],[40,.34],[58,0]]
+    : zone === "both" ? [[0,.82],[22,.45],[42,0],[55,0],[78,.85],[100,1]]
+    : [[46,0],[63,.36],[76,.88],[100,1]];
+  return `linear-gradient(to bottom, ${stops.map(([y,a]) =>
+    `rgba(0,0,0,${Math.floor(peak*a)/255}) ${y}%`).join(", ")})`;
+}

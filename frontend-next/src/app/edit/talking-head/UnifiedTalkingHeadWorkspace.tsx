@@ -62,6 +62,7 @@ import {
   computeComparisonState,
   computeCounterDisplay,
   kineticHeadline,
+  speakerShade,
   computeSceneTransitionState,
   computeStepCardsState,
   DEFAULT_UNIFIED_PALETTE,
@@ -401,6 +402,10 @@ function TalkingHeadProject({
   const outgoingIsSpeaker = transitionState.showOutgoing &&
     (prevScene?.primitive === "speaker_camera" || prevScene?.primitive === "split_overlay");
   const showSpeakerVisual = activeIsSpeaker || outgoingIsSpeaker;
+  const shade = speakerShade(
+    (activeIsSpeaker ? activeScene : prevScene)?.params?.shade,
+    session?.timeline.art_direction?.texture?.shade_strength,
+  );
   const speakerScene = !activeIsSpeaker && outgoingIsSpeaker ? prevScene : activeScene;
   const speakerTime = speakerScene && speakerScene !== activeScene
     ? Math.max(speakerScene.start, speakerScene.end - 1 / (session?.timeline.fps || 30))
@@ -2221,7 +2226,8 @@ function TalkingHeadProject({
               ) : null}
 
               {showSpeakerVisual ? (
-                <div className={styles.previewSpeakerScrim} aria-hidden="true" />
+                <div className={styles.previewSpeakerScrim} aria-hidden="true"
+                  style={{ background: shade === "none" ? "transparent" : session.timeline.art_direction?.palette.dark ?? DEFAULT_UNIFIED_PALETTE.dark, maskImage: shade }} />
               ) : null}
               {transitionState.showOutgoing && prevScene ? (
                 <div

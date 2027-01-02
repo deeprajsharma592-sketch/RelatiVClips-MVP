@@ -173,3 +173,5 @@ See [staging evidence and recovery instructions](STAGING-DEPLOY-RUNBOOK.md#janua
 - Arc previews use the compositor canvas and fit headings on one line. The 11.3s Distribution frame reached 0.937 structural correlation. Revert the math and workspace together.
 
 - Kinetic headline layout and stroke timing now follow the compositor. Fourteen focused tests passed. Distribution correlation reached 0.991 during entry and 0.981 after settling. Independent of the arc geometry change.
+
+- Speaker shading follows the timeline texture and gradient stops. The 2.7s caption region error dropped from 33.58 to 7.75. Fifteen focused checks passed. The optional texture field is backwards compatible.

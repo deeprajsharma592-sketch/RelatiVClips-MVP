@@ -11,6 +11,7 @@ import {
   resolveConceptHeader,
   resolveSurfaceColors,
   kineticHeadline,
+  speakerShade,
   speakerWindow,
 } from "./unified-preview-math";
 import type { UnifiedScene } from "./unified-edit-api";
@@ -225,4 +226,11 @@ it("delays the default kinetic underline until the headline settles", () => {
   expect(kineticHeadline(0.13).stroke).toBe(0);
   expect(kineticHeadline(0.31).stroke).toBeCloseTo(0.5);
   expect(kineticHeadline(0.5)).toEqual({ offset: 0, stroke: 1 });
+});
+
+it("matches the speaker shade mask and honors disabled shading", () => {
+  expect(speakerShade("none")).toBe("none");
+  expect(speakerShade("bottom", 0)).toBe("none");
+  expect(speakerShade("bottom")).toContain(`${163 / 255}) 76%`);
+  expect(speakerShade("both")).toContain("55%");
 });
