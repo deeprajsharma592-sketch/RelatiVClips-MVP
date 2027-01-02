@@ -44,9 +44,11 @@
   --bay-elevated: #1d2028;
   --bay-ink: #f2efe9;
   --bay-dim: #a3a7b3;
-  --bay-muted: #7c8291;
+  --bay-muted: #8a91a0;
   --bay-accent: #4d74ff;
   --bay-accent-hover: #6486ff;
+  --bay-accent-fill: #3555d4;
+  --bay-accent-fill-hover: #2f4dc7;
   --bay-accent-soft: rgba(77, 116, 255, 0.14);
   --bay-lock: #e8a849;
   --bay-lock-soft: rgba(232, 168, 73, 0.14);
@@ -143,27 +145,27 @@
 .primaryBtn {
   height: 38px;
   padding: 0 16px;
-  background: var(--bay-accent);
+  background: var(--bay-accent-fill);
   border: 1px solid transparent;
   color: #ffffff;
   font-weight: 600;
 }
 
 .primaryBtn:enabled:hover {
-  background: var(--bay-accent-hover);
+  background: var(--bay-accent-fill-hover);
 }
 
 .exportBtn {
   height: 36px;
   padding: 0 14px;
-  background: var(--bay-accent);
+  background: var(--bay-accent-fill);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
   font-weight: 600;
 }
 
 .exportBtn:enabled:hover {
-  background: var(--bay-accent-hover);
+  background: var(--bay-accent-fill-hover);
 }
 
 .shell button:disabled {
@@ -1004,9 +1006,10 @@
 
 .transportRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
 }
 
 .timelineTrack {
@@ -1042,7 +1045,7 @@
 }
 
 .trackSegmentActive {
-  background: var(--bay-accent);
+  background: var(--bay-accent-fill);
   color: #ffffff;
 }
 

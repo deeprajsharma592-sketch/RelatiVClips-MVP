@@ -205,7 +205,7 @@
 .cardShort {
   font-size: 11px;
   font-weight: 600;
-  color: #6486FF;
+  color: #7898FF;
 }
 
 .cardDesc {
@@ -255,8 +255,8 @@
 }
 
 .maker .chipBtn[aria-pressed="true"] {
-  background: #4D74FF;
-  border-color: #4D74FF;
+  background: #3657D6;
+  border-color: #3657D6;
   color: #F2EFE9;
 }
 
@@ -530,9 +530,9 @@
   justify-content: center;
   gap: 7px;
   padding: 10px 16px;
-  border: 1px solid #4D74FF;
+  border: 1px solid #3657D6;
   border-radius: 7px;
-  background: #4D74FF;
+  background: #3657D6;
   color: #F2EFE9;
   font-size: 13px;
   font-weight: 600;
@@ -541,8 +541,8 @@
 }
 
 .maker .primaryBtn:enabled:hover {
-  background: #6486FF;
-  border-color: #6486FF;
+  background: #2E4DC7;
+  border-color: #2E4DC7;
 }
 
 .cloudBar {
@@ -633,6 +633,10 @@
 }
 
 @media (max-width: 900px) {
+  .maker {
+    border-left: 0;
+    border-top: 1px solid #262A35;
+  }
   .styleGrid,
   .tierGrid,
   .keyframesGrid {
@@ -651,5 +655,15 @@
   .tierGrid,
   .keyframesGrid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maker .ghostBtn,
+  .maker .secondaryBtn,
+  .maker .cardBtn,
+  .maker .chipBtn,
+  .maker .primaryBtn {
+    transition: none;
   }
 }

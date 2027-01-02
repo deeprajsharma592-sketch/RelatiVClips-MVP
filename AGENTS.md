@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Check Studio and Talking Head transport controls at narrow widths with keyboard focus visible.
+
 - Hook trials require the approved version and two or three eligible alternate takes. Check timing and audio correlation with test_hook_trials.py.
 
 - Update draft requests segment reuse from a previous version. Changed sources or multiple dirty scenes require a full render.

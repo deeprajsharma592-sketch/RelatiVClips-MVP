@@ -8,7 +8,7 @@
   --ew-border-strong: rgba(255, 255, 255, 0.16);
   --ew-text: #f3f5f4;
   --ew-text-2: #a5aeaa;
-  --ew-muted: #6c7672;
+  --ew-muted: #828c88;
   --ew-mint: #34d399;
   --ew-mint-soft: rgba(52, 211, 153, 0.14);
   --ew-pro: #f97316;
@@ -274,6 +274,12 @@
 .searchInput:focus {
   border-color: var(--ew-border-strong);
   background: rgba(255, 255, 255, 0.05);
+}
+
+.searchInput:focus-visible {
+  outline: 2px solid var(--ew-mint);
+  outline-offset: -1px;
+  border-color: var(--ew-mint);
 }
 
 .kbdHint {
@@ -607,8 +613,10 @@
 }
 
 .composerCard:focus-within {
-  border-color: var(--ew-border-strong);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  border-color: rgba(52, 211, 153, 0.65);
+  box-shadow:
+    0 0 0 2px rgba(52, 211, 153, 0.2),
+    0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
 .composerCardDragging {
@@ -852,6 +860,12 @@
 
 .trayInput:focus {
   border-color: var(--ew-border-strong);
+}
+
+.trayInput:focus-visible {
+  outline: 2px solid var(--ew-mint);
+  outline-offset: 1px;
+  border-color: var(--ew-mint);
 }
 
 .trayBtn {
@@ -1157,6 +1171,30 @@
 }
 
 @media (max-width: 640px) {
+  .topBar {
+    height: auto;
+    min-height: 46px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    gap: 6px 8px;
+  }
+
+  .topBarLeft {
+    flex: 1 1 100%;
+  }
+
+  .topBarRight {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  .sidebar,
+  .mobileBackdrop {
+    top: 80px;
+  }
+
   .kpiGrid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1194,7 +1232,7 @@
   --cs-bg: #0a0c0c;
   --cs-text: #f3f5f4;
   --cs-text-2: #a5aeaa;
-  --cs-muted: #6c7672;
+  --cs-muted: #828c88;
   --cs-border: rgba(255, 255, 255, 0.1);
   --cs-mint: #34d399;
   --cs-mint-soft: rgba(52, 211, 153, 0.12);

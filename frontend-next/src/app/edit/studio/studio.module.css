@@ -21,6 +21,8 @@
   --muted: #8A8F9E;
   --accent: #4D74FF;
   --accent-hover: #6486FF;
+  --accent-fill: #3657D6;
+  --accent-fill-hover: #2E4DC7;
   --accent-soft: rgba(77, 116, 255, 0.14);
   --accent-border: rgba(77, 116, 255, 0.35);
   --amber: #E8A849;
@@ -98,13 +100,13 @@
   flex-shrink: 0;
 }
 .shell .primary {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: var(--ink);
   font-weight: 600;
   padding: 8px 13px;
 }
 .shell .primary:enabled:hover {
-  background: var(--accent-hover);
+  background: var(--accent-fill-hover);
 }
 .shell aside > .primary {
   width: 100%;
@@ -162,6 +164,7 @@
   color: var(--ink);
   font-size: 14px;
   flex: 1;
+  min-width: 0;
 }
 .empty,
 .edit,
@@ -390,6 +393,7 @@
   .shell aside > .secondary {
     width: auto;
     margin-top: 0;
+    flex-shrink: 0;
   }
   .item {
     margin: 0;
@@ -417,6 +421,15 @@
     display: block;
     overflow: auto;
   }
+  .shell nav {
+    flex-wrap: wrap;
+  }
+  .empty,
+  .edit,
+  .chat {
+    border-left: 0;
+    border-top: var(--edge);
+  }
   .stage {
     height: 44dvh;
     flex: none;
@@ -431,8 +444,11 @@
     padding: 40px 15px;
   }
   .shell header {
-    padding: 0 8px;
-    gap: 3px;
+    height: auto;
+    min-height: 54px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    gap: 6px;
   }
 }
 .taste {
@@ -497,8 +513,8 @@
   border: var(--edge);
 }
 .chat .review .primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
 }
 .feedback {
   margin: auto;
@@ -683,6 +699,8 @@
   .maker {
     grid-row: 3;
     grid-column: 1/-1;
+    border-left: 0;
+    border-top: var(--edge);
   }
 }
 .reason {

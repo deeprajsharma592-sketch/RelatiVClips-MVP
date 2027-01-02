@@ -927,7 +927,7 @@
 
 .ratingFieldset legend span {
   margin-left: 6px;
-  color: #6f747c;
+  color: #818791;
 }
 
 .ratingRow {
@@ -1504,6 +1504,7 @@
   }
 
   .headerActions {
+    flex-wrap: wrap;
     gap: 6px;
   }
 
@@ -1533,16 +1534,26 @@
     align-items: center;
   }
 
+  .queueHeader > div {
+    min-width: 0;
+  }
+
+  .queueProject {
+    max-width: 100%;
+  }
+
   .filters {
     flex-wrap: nowrap;
     margin: 8px 0;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
   }
 
   .clipList {
     flex-direction: row;
     gap: 6px;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     padding-bottom: 4px;
     scroll-snap-type: x mandatory;
   }
@@ -1602,7 +1613,13 @@
 
   .batchSummary {
     width: 100%;
+    flex-wrap: wrap;
+    gap: 6px 12px;
     justify-content: flex-start;
+  }
+
+  .batchSummary span {
+    white-space: normal;
   }
 
   .batchActions {

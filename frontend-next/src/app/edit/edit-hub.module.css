@@ -116,7 +116,7 @@
   gap: 8px;
   font-family: var(--font-mono);
   font-size: 11px;
-  color: rgba(242, 239, 233, 0.42);
+  color: rgba(242, 239, 233, 0.58);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.03em;
 }
@@ -280,7 +280,7 @@
 
 .dirChip {
   background: rgba(242, 239, 233, 0.05);
-  color: rgba(242, 239, 233, 0.48);
+  color: rgba(242, 239, 233, 0.58);
   border: 1px solid rgba(242, 239, 233, 0.06);
 }
 
@@ -468,7 +468,7 @@
   font-family: var(--font-mono);
   font-size: 9px;
   font-variant-numeric: tabular-nums;
-  color: rgba(242, 239, 233, 0.48);
+  color: rgba(242, 239, 233, 0.58);
   line-height: 1;
 }
 
@@ -625,15 +625,15 @@
 }
 
 .card:hover .cta {
-  background: #4d74ff;
-  border-color: #4d74ff;
+  background: #3656d4;
+  border-color: #3656d4;
   color: #ffffff;
   box-shadow: 0 6px 20px rgba(77, 116, 255, 0.28);
 }
 
 .card:active .cta {
-  background: #3d64f0;
-  border-color: #3d64f0;
+  background: #2e4dc7;
+  border-color: #2e4dc7;
 }
 
 .card:hover .ctaArrow {
