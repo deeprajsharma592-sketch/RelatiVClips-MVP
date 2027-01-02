@@ -133,6 +133,8 @@ Notes:
 
 ## Current product facts
 
+- Hook trials require the approved version and two or three eligible alternate takes. Check timing and audio correlation with test_hook_trials.py.
+
 - Update draft requests segment reuse from a previous version. Changed sources or multiple dirty scenes require a full render.
 
 - Draft renders use owner-local media, never approve an edit and retain independent artifacts. Run test_unified_draft.py for splice, lock and audio checks.

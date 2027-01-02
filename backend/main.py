@@ -77,6 +77,7 @@ from .routers import (
     edit_router,
     unified_edit_router,
     unified_draft,
+    unified_hook_trials,
     faceless_router,
     format_router,
 )
@@ -329,6 +330,7 @@ app.include_router(events_router.router)
 app.include_router(edit_router.router)
 app.include_router(unified_edit_router.router)
 app.include_router(unified_draft.router)
+app.include_router(unified_hook_trials.router)
 app.include_router(faceless_router.router)
 # T0: reference-format analysis + "Next Step: Copy Video Format" apply.
 app.include_router(format_router.router)

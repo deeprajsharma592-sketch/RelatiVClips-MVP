@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 import MockUiPreview, { isMockUiDiagramKind } from "./MockUi";
+import HookTrialsPanel from "./HookTrialsPanel";
 import ReferenceReview from "./ReferenceReview";
 import {
   createUnifiedSession,
@@ -2928,6 +2929,17 @@ function TalkingHeadProject({
                     </span>
                   )}
                 </div>
+
+                {session.approved_version_id === session.version_id && mediaEntries.length > 1 && (
+                  <HookTrialsPanel
+                    key={session.session_id + session.timeline_hash}
+                    sessionId={session.session_id}
+                    versionId={session.version_id}
+                    timelineHash={session.timeline_hash}
+                    approvedVersionId={session.approved_version_id}
+                    disabled={busyAction !== null}
+                  />
+                )}
 
                 {/* Version history */}
                 <div className={styles.panelBox}>
