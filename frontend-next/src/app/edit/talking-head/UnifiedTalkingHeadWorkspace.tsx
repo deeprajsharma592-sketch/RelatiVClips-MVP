@@ -34,6 +34,7 @@ import {
   getUnifiedSession,
   listUnifiedSessions,
   pollUnifiedJob,
+  renderUnifiedDraft,
   redoUnifiedSession,
   resetCreatorMemory,
   restoreUnifiedAlternateTake,
@@ -50,6 +51,7 @@ import {
   type UnifiedContentType,
   type UnifiedEditJob,
   type UnifiedEditStatus,
+  type UnifiedDraftResult,
   type UnifiedExportResult,
   type UnifiedScene,
   type UnifiedSessionState,
@@ -293,6 +295,7 @@ function TalkingHeadProject({
   const [exportResult, setExportResult] = useState<UnifiedExportResult | null>(
     initialExportResult,
   );
+  const [draftResult, setDraftResult] = useState<UnifiedDraftResult | null>(null);
   const [rightTab, setRightTab] = useState<"director" | "memory">("director");
 
   // Intake form state ("Just edit it" works with raw upload + ZERO manual transcript!)
@@ -734,6 +737,7 @@ function TalkingHeadProject({
   }, [isPlaying, activeSourceId, activeSpan, spans, totalDuration, session]);
 
   function applyUpdatedSession(next: UnifiedSessionState, notice?: string) {
+    if (next.session_id !== session?.session_id) setDraftResult(null);
     setSession(next);
     setExportResult((prev) =>
       prev &&
@@ -1135,6 +1139,29 @@ function TalkingHeadProject({
     } catch (err) {
       setErrorBanner(
         err instanceof Error ? err.message : "Final export failed.",
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleRenderDraft() {
+    if (!session) return;
+    setBusyAction("drafting");
+    setErrorBanner(null);
+    try {
+      const result = await renderUnifiedDraft(session.session_id, {
+        version_id: session.version_id,
+        timeline_hash: session.timeline_hash,
+        short_side: 480,
+      });
+      setDraftResult(result);
+      setInfoBanner(
+        `Rendered ${result.width}x${result.height} draft for ${result.version_id} (${result.strategy}).`,
+      );
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : "Draft render failed.",
       );
     } finally {
       setBusyAction(null);
@@ -2744,6 +2771,30 @@ function TalkingHeadProject({
                       ? ` · cut ${session.source_map_hash.slice(0, 8)}`
                       : ""}
                   </span>
+
+                  <div className={styles.transportRow}>
+                    <button
+                      type="button"
+                      className={styles.secondaryBtn}
+                      disabled={busyAction !== null}
+                      onClick={() => void handleRenderDraft()}
+                    >
+                      <span>Render 480p draft</span>
+                    </button>
+                    {draftResult ? (
+                      <a
+                        href={unifiedMediaUrl(draftResult.download_url) ?? "#"}
+                        download={`${draftResult.draft_id}.mp4`}
+                        className={styles.secondaryBtn}
+                      >
+                        <Download size={14} aria-hidden="true" />
+                        <span>
+                          Draft {draftResult.version_id} ({draftResult.width}x
+                          {draftResult.height})
+                        </span>
+                      </a>
+                    ) : null}
+                  </div>
 
                   {exportResult ? (
                     <>

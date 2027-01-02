@@ -860,3 +860,50 @@ export function deleteUnifiedReference(
     { method: "DELETE" },
   );
 }
+
+
+export interface UnifiedDraftResult {
+  ok: boolean;
+  draft_id: string;
+  download_url: string;
+  meta_url: string;
+  version_id: string;
+  timeline_hash: string;
+  source_map_hash: string;
+  strategy: string;
+  fallback_reason: string | null;
+  width: number;
+  height: number;
+  fps: number;
+  frames_written: number;
+  frames_rendered: number;
+  frames_reused: number;
+  dirty_scene_id: string | null;
+  dirty_frame_range: [number, number] | null;
+  splice_frame_range: [number, number] | null;
+  av_sync_delta_ms: number;
+  elapsed_sec: number;
+  rendered_full_mp4: boolean;
+  locked_version: boolean;
+  cost_ledger: UnifiedSessionState["cost_ledger"];
+  issues: string[];
+}
+
+export function renderUnifiedDraft(
+  sessionId: string,
+  payload: {
+    version_id: string;
+    timeline_hash: string;
+    short_side?: number;
+    polish_audio?: boolean;
+    enable_bed?: boolean;
+  },
+): Promise<UnifiedDraftResult> {
+  return requestJson<UnifiedDraftResult>(
+    `/api/v1/edit/unified/sessions/${encodeURIComponent(sessionId)}/draft`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
