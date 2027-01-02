@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from .cost_ledger import ExportCostLedger
 
-SEMANTIC_VISION_VERSION = "1.1"
+SEMANTIC_VISION_VERSION = "1.2"
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_VLM_MODEL = "qwen3-vl:4b"
 DEFAULT_OLLAMA_KEEP_ALIVE = "10m"
@@ -49,23 +49,34 @@ _OLLAMA_SEMANTIC_LOCK = threading.Lock()
 
 
 @contextlib.contextmanager
-def _serialized_gpu_lock() -> Iterator[None]:
+def _serialized_gpu_lock(deadline: float) -> Iterator[None]:
     """Serialize GPU-heavy Ollama VLM calls across threads and processes (LOQ 8 GB VRAM safety)."""
     lock_file = os.getenv("RELATIV_GPU_LOCK_FILE", "").strip()
     if not lock_file and Path("/etc/os-release").is_file():
         lock_file = str(Path.home() / ".relativ-spare-gpu.lock")
-    with _OLLAMA_SEMANTIC_LOCK:
+    if not _OLLAMA_SEMANTIC_LOCK.acquire(timeout=max(0, min(180, deadline - time.monotonic()))):
+        raise TimeoutError("GPU busy")
+    try:
         if lock_file and fcntl is not None:
             lp = Path(lock_file)
             lp.parent.mkdir(parents=True, exist_ok=True)
             with lp.open("a+") as fh:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                while True:
+                    try:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("GPU busy")
+                        time.sleep(0.05)
                 try:
                     yield
                 finally:
                     fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
         else:
             yield
+    finally:
+        _OLLAMA_SEMANTIC_LOCK.release()
 
 
 @dataclass(frozen=True)
@@ -237,7 +248,8 @@ def _default_ollama_frame_observer(
     *,
     host: Optional[str] = None,
     model: Optional[str] = None,
-    timeout_sec: float = 45.0,
+    timeout_sec: float = 80.0,
+    deadline: float = float("inf"),
     telemetry_sink: Optional[List[Dict[str, Any]]] = None,
 ) -> Callable[[bytes, float, str], Dict[str, Any]]:
     resolved_host = (host or os.getenv("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST).strip().rstrip("/")
@@ -245,13 +257,22 @@ def _default_ollama_frame_observer(
     keep_alive = os.getenv("SEMANTIC_VLM_KEEP_ALIVE", DEFAULT_OLLAMA_KEEP_ALIVE).strip() or DEFAULT_OLLAMA_KEEP_ALIVE
     num_predict = max(120, min(512, int(os.getenv("SEMANTIC_VLM_NUM_PREDICT", "220"))))
 
-    prompt = (
-        "Analyze this talking-head frame. Output ONLY minified JSON:\n"
-        '{"visible_product":string|null,"gestures":[string],"expression":"neutral"|"focused"|"smiling"|"laughing"|"serious"|"excited",'
-        '"demonstration_active":bool,"important_action":string,"framing_note":string,'
-        '"protected_moment_candidate":bool,"confidence":0.0-1.0,"uncertainty_note":string}.\n'
-        "Set protected_moment_candidate=true if a product is shown, person smiles/laughs, or makes a clear gesture. Be concise and factual."
-    )
+    schema = {
+        "type": "object",
+        "properties": {
+            "expression": {"enum": ["neutral", "focused", "smiling", "laughing", "serious", "excited"]},
+            "visible_product": {"type": ["string", "null"]},
+            "gestures": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+            "demonstration_active": {"type": "boolean"},
+            "protected_moment_candidate": {"type": "boolean"},
+            "framing_note": {"type": "string"},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        },
+        "additionalProperties": False,
+    }
+    schema["required"] = list(schema["properties"])
+    prompt = ("Describe only visible evidence in short phrases. No explanation. "
+              "Protect gestures, smiles and products. Return JSON.")
 
     def _observe(jpeg_bytes: bytes, t_cut: float, transcript_hint: str) -> Dict[str, Any]:
         b64 = base64.b64encode(jpeg_bytes).decode("ascii")
@@ -261,35 +282,70 @@ def _default_ollama_frame_observer(
             "stream": False,
             "think": False,
             "keep_alive": keep_alive,
-            "format": "json",
+            "format": schema,
             "options": {"temperature": 0.0, "num_predict": num_predict},
             "messages": [{"role": "user", "content": user_msg, "images": [b64]}],
         }
-        req = urllib.request.Request(
-            f"{resolved_host}/api/chat",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with _serialized_gpu_lock():
-            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        if telemetry_sink is not None:
-            ns_to_ms = lambda key: round(float(data.get(key) or 0) / 1_000_000.0, 1)
-            telemetry_sink.append({
-                "t_cut": round(t_cut, 2),
-                "load_ms": ns_to_ms("load_duration"),
-                "prompt_eval_ms": ns_to_ms("prompt_eval_duration"),
-                "eval_ms": ns_to_ms("eval_duration"),
-                "total_ms": ns_to_ms("total_duration"),
-                "prompt_tokens": int(data.get("prompt_eval_count") or 0),
-                "eval_tokens": int(data.get("eval_count") or 0),
-            })
-        msg = data.get("message") or {}
-        content = str(msg.get("content") or "").strip()
-        if not content:
-            raise RuntimeError("Ollama VLM returned empty content")
-        return _extract_json_obj(content)
+        # The LOQ thinking build exhausts chat budgets before emitting content.
+        # Supply a completed, empty thinking turn and constrain only the answer.
+        generate = resolved_model == DEFAULT_OLLAMA_VLM_MODEL
+        if generate:
+            del payload["messages"], payload["think"]
+            payload.update(raw=True, images=[b64], prompt=(
+                "<|im_start|>user\n[img-0]" + prompt +
+                " Ordinary clothing is not a product. <|im_end|>\n"
+                "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+            ))
+        endpoint = "generate" if generate else "chat"
+        stop = min(deadline, time.monotonic() + timeout_sec)
+        for budget in (num_predict, 1536):
+            payload["options"]["num_predict"] = budget
+            req = urllib.request.Request(
+                f"{resolved_host}/api/{endpoint}", data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with _serialized_gpu_lock(stop):
+                remaining = stop - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("VLM deadline")
+                with urllib.request.urlopen(req, timeout=remaining) as resp:
+                    data = json.loads(resp.read())
+            if telemetry_sink is not None:
+                telemetry_sink.append({
+                    "t_cut": round(t_cut, 2), "budget": budget,
+                    "finish": data.get("done_reason"),
+                    **{k + "_ms": round(float(data.get(k + "_duration") or 0) / 1e6, 1)
+                       for k in ("load", "prompt_eval", "eval", "total")},
+                    "prompt_tokens": int(data.get("prompt_eval_count") or 0),
+                    "eval_tokens": int(data.get("eval_count") or 0),
+                })
+            try:
+                if data.get("done_reason") == "length" or data.get("done") is False:
+                    raise ValueError("truncated VLM response")
+                content = data.get("response") if generate else (data.get("message") or {}).get("content")
+                obj = json.loads(content or "")
+                if not isinstance(obj, dict) or obj.get("expression") not in schema["properties"]["expression"]["enum"]:
+                    raise ValueError("invalid visual expression")
+                score = obj.get("confidence")
+                if type(score) not in (float, int) or not 0 <= score <= 1:
+                    raise ValueError("invalid confidence")
+                if any(type(obj.get(k, False)) is not bool for k in ("demonstration_active", "protected_moment_candidate")):
+                    raise ValueError("invalid visual flags")
+                gestures = obj.get("gestures", [])
+                if not isinstance(gestures, list) or not all(isinstance(g, str) for g in gestures):
+                    raise ValueError("invalid gestures")
+                if obj.get("visible_product") is not None and not isinstance(obj["visible_product"], str):
+                    raise ValueError("invalid product")
+                if generate and (set(obj) != set(schema["required"]) or not isinstance(obj["framing_note"], str)):
+                    raise ValueError("incomplete observation")
+                if re.fullmatch(r"logo on shirt|necklace|t-shirt", obj.get("visible_product") or "", re.I) and not gestures:
+                    obj.update(visible_product=None, demonstration_active=False,
+                               protected_moment_candidate=obj["expression"] in ("smiling", "laughing"),
+                               uncertainty_note="Incidental clothing or accessory")
+                return obj
+            except (ValueError, TypeError):
+                if budget != num_predict:
+                    raise
 
     return _observe
 
@@ -344,7 +400,7 @@ def extract_semantic_frame_observations(
     enable_ollama: bool = True,
     ollama_host: Optional[str] = None,
     ollama_model: Optional[str] = None,
-    timeout_sec: float = 45.0,
+    timeout_sec: float = 80.0,
     deduplicate_frames: Optional[bool] = None,
     cost_ledger: Optional[ExportCostLedger] = None,
 ) -> SemanticVisionSummary:
@@ -441,6 +497,7 @@ def extract_semantic_frame_observations(
             host=ollama_host,
             model=ollama_model,
             timeout_sec=timeout_sec,
+            deadline=t0 + 170,
             telemetry_sink=frame_timings,
         )
 
@@ -458,6 +515,8 @@ def extract_semantic_frame_observations(
 
     for idx, (t_cut, (path, seek, src_id, src_t, hint)) in enumerate(sample_items):
         try:
+            if time.monotonic() >= t0 + 170:
+                raise TimeoutError("analysis deadline")
             if path.is_file():
                 jpeg = _extract_jpeg_frame(path, seek)
             elif vlm_fn is not None:
@@ -552,7 +611,7 @@ def extract_semantic_frame_observations(
         partial_notes=tuple(errors[:3]),
         perf_telemetry=perf_telemetry,
     )
-    if cache_path is not None:
+    if cache_path is not None and not is_partial:
         try:
             cache_path.write_text(json.dumps(summary.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
         except Exception:

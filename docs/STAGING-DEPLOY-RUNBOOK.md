@@ -11,7 +11,7 @@
 | **Frontend Editor** | Vercel Preview / Staging (`feat/reels-first-cut`) | `/edit/talking-head`, `/api/proxy/*`, Supabase SSR auth | Separate route `/edit/talking-head`; Clips (`/dashboard`) untouched |
 | **API & Job Coordinator** | Azure staging container (`relativ-backend:<staging-tag>`) | `/api/v1/edit/unified/*`, HTTP `202` durable jobs, owner-isolated store | Mounted independently; gated by `is_edit_beta_user()` |
 | **Auth & Preferences** | Supabase Auth + PostgreSQL / isolated store | Verified JWTs (`/auth/v1/user`), confirmed email + cohort check | Reuses existing Supabase Auth; zero bypasses |
-| **Local Visual & Speech Inference** | LOQ homelab (`100.65.5.57`) | `faster-whisper` / `whisper-cli`, `qwen3-vl:4b` (`think=False`, `keep_alive=10m`), LOQ image gen | Serialized via `.relativ-spare-gpu.lock` (`concurrency=1` on 8 GB VRAM) |
+| **Local Visual & Speech Inference** | LOQ homelab (`100.65.5.57`) | `faster-whisper` / `whisper-cli`, `qwen3-vl:4b` (structured raw generation, `keep_alive=10m`), LOQ image gen | Serialized via `.relativ-spare-gpu.lock` (`concurrency=1` on 8 GB VRAM) |
 | **Creative Direction LLM** | JarvisLabs (`deepseek-v4.1-flash-1214`) | Story-first planning & localized conversational revisions | Strict `allow_offline_fixture=False`; no silent paid escalation |
 | **Storage & Exports** | Cloudflare R2 / owner-isolated store | Uploaded raw takes, versioned cut-masters, approved MP4s | Signed/authenticated downloads only; never expose filesystem paths |
 
@@ -27,7 +27,7 @@ Keep these flags strictly scoped in staging and initial internal beta so any ins
 | `EDIT_ALLOWED_EMAILS` | *(empty or 5 pilot emails only)* | Adds invited pilot cohort alongside founders (`playgroundAccess`) |
 | `UNIFIED_VLM_ENABLED` | `1` (LOQ connected) / `0` (CPU-only staging) | Discloses `unavailable` cleanly when off; never fabricates observations |
 | `SEMANTIC_VLM_KEEP_ALIVE` | `10m` | Keeps `qwen3-vl:4b` resident on LOQ between back-to-back clips |
-| `SEMANTIC_VLM_NUM_PREDICT` | `220` | Bounds VLM JSON output tokens (`think=False`) |
+| `SEMANTIC_VLM_NUM_PREDICT` | `220` | First attempt. One invalid or truncated answer can retry with 1536 tokens within the 80s frame and 170s inference deadlines. |
 | `RELATIV_GPU_LOCK_FILE` | `~/.relativ-spare-gpu.lock` | Serializes Whisper, Qwen VLM, and image gen on LOQ |
 
 ---

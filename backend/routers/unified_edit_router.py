@@ -640,7 +640,7 @@ async def create_session(
                     raw_sources=raw_sources,
                     words=source_map.get("words") or [],
                     max_frames=int(os.getenv("SEMANTIC_VLM_MAX_FRAMES", "3")),
-                    timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "12.0")),
+                    timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "80.0")),
                     cache_dir=vlm_cache_dir,
                     vlm_fn=_TEST_VLM_FN,
                     cost_ledger=ledger,
@@ -1013,7 +1013,7 @@ async def restore_take(
             cache_dir=vlm_cache_dir,
             vlm_fn=_TEST_VLM_FN,
             enable_ollama=(_TEST_VLM_FN is not None or os.getenv("ENABLE_LOQ_SEMANTIC_VLM", "1").strip() != "0"),
-            timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "12.0")),
+            timeout_sec=float(os.getenv("SEMANTIC_VLM_TIMEOUT_SEC", "80.0")),
             cost_ledger=rec["cost_ledger"],
         )
 

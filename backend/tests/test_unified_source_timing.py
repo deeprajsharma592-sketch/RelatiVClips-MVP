@@ -227,7 +227,7 @@ def test_selective_vlm_skips_redundant_frames_and_records_ollama_telemetry(tmp_p
                 "total_duration": 1_450_000_000,
                 "prompt_eval_count": 120,
                 "eval_count": 48,
-                "message": {"content": '{"expression":"smiling","confidence":0.9,"protected_moment_candidate":true}'},
+                "response": '{"expression":"smiling","confidence":0.9,"protected_moment_candidate":true,"visible_product":null,"gestures":[],"demonstration_active":false,"framing_note":"mid"}',
             }).encode("utf-8")
 
     def fake_urlopen(req, timeout=0):
@@ -251,7 +251,33 @@ def test_selective_vlm_skips_redundant_frames_and_records_ollama_telemetry(tmp_p
     assert summary.perf_telemetry["frames_skipped_redundant"] == 1
     assert summary.perf_telemetry["load_ms_total"] == 300.0
     assert summary.perf_telemetry["eval_ms_total"] == 1800.0
-    # Verify think=False, keep_alive, and bounded num_predict are sent to Ollama
-    assert observed_calls[0]["think"] is False
+    # Verify raw generation, keep_alive, and bounded num_predict are sent to Ollama
+    assert observed_calls[0]["raw"] is True
     assert observed_calls[0]["keep_alive"] == "10m"
     assert observed_calls[0]["options"]["num_predict"] <= 512
+
+
+def test_incomplete_thinking_never_cached(monkeypatch, tmp_path):
+    import io
+    import json
+    from backend.pipeline.unified_edit import semantic_vision as vision
+
+    src = tmp_path / "raw"
+    src.write_bytes(b"video")
+    monkeypatch.setattr(vision, "_extract_jpeg_frame", lambda *_: b"frame")
+    budgets = []
+    replies = iter(["", "{}", "garbage", '{"expression":"focused","confidence":0.8,"protected_moment_candidate":false,"visible_product":null,"gestures":[],"demonstration_active":false,"framing_note":"mid"}'])
+
+    def respond(req, timeout):
+        body = json.loads(req.data)
+        budgets.append(body["options"]["num_predict"])
+        assert body["format"]["type"] == "object"
+        return io.BytesIO(json.dumps({"thinking": "{}", "response": next(replies)}).encode())
+
+    monkeypatch.setattr(vision.urllib.request, "urlopen", respond)
+    def run():
+        return vision.extract_semantic_frame_observations(src, duration=2, max_frames=1, cache_dir=tmp_path)
+    assert not run().available
+    assert run().available
+    assert run().cache_hit
+    assert budgets == [220, 1536, 220, 1536]

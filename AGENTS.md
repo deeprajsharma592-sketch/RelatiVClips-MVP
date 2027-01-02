@@ -623,3 +623,7 @@ Keep Pro Director and alternate playground models private. See
 [rollout and tests](docs/REELS-FIRST-CUT.md) for the distinction between
 browser previews and metered cloud jobs. Preserve successful frames on retry,
 measure cloud narration before rendering and keep offline voice tests local.
+
+## Talking Head reliability
+
+Use the isolated checks in docs/STAGING-DEPLOY-RUNBOOK.md for Unified Edit. Keep GPU locking and explicit degraded vision status. Only the two authorized Flash releases may fail over on existing credits.
