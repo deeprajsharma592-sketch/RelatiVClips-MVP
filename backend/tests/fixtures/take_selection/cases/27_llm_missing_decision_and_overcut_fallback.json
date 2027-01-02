@@ -1,0 +1,308 @@
+{
+  "id": "27_llm_missing_decision_and_overcut_fallback",
+  "description": "LLM omits group decision (v2) or suggests an illegal >40% overcut (legacy); unique-word safety gate must hold.",
+  "tags": [
+    "fuzzy",
+    "llm_fallback",
+    "missing_decision",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "We",
+      "start": 0.15,
+      "end": 0.42,
+      "probability": 0.96
+    },
+    {
+      "word": "designed",
+      "start": 0.47,
+      "end": 0.83,
+      "probability": 0.96
+    },
+    {
+      "word": "this",
+      "start": 0.88,
+      "end": 1.18,
+      "probability": 0.96
+    },
+    {
+      "word": "workspace",
+      "start": 1.23,
+      "end": 1.605,
+      "probability": 0.96
+    },
+    {
+      "word": "for",
+      "start": 1.655,
+      "end": 1.94,
+      "probability": 0.96
+    },
+    {
+      "word": "long",
+      "start": 1.99,
+      "end": 2.29,
+      "probability": 0.96
+    },
+    {
+      "word": "talking",
+      "start": 2.34,
+      "end": 2.685,
+      "probability": 0.96
+    },
+    {
+      "word": "head",
+      "start": 2.735,
+      "end": 3.035,
+      "probability": 0.96
+    },
+    {
+      "word": "edits.",
+      "start": 3.085,
+      "end": 3.415,
+      "probability": 0.96
+    },
+    {
+      "word": "You",
+      "start": 3.815,
+      "end": 4.1,
+      "probability": 0.88
+    },
+    {
+      "word": "upload",
+      "start": 4.15,
+      "end": 4.48,
+      "probability": 0.88
+    },
+    {
+      "word": "one",
+      "start": 4.53,
+      "end": 4.815,
+      "probability": 0.88
+    },
+    {
+      "word": "file",
+      "start": 4.865,
+      "end": 5.165,
+      "probability": 0.88
+    },
+    {
+      "word": "and",
+      "start": 5.215,
+      "end": 5.5,
+      "probability": 0.88
+    },
+    {
+      "word": "You",
+      "start": 6.4,
+      "end": 6.685,
+      "probability": 0.98
+    },
+    {
+      "word": "upload",
+      "start": 6.735,
+      "end": 7.065,
+      "probability": 0.98
+    },
+    {
+      "word": "one",
+      "start": 7.115,
+      "end": 7.4,
+      "probability": 0.98
+    },
+    {
+      "word": "file",
+      "start": 7.45,
+      "end": 7.75,
+      "probability": 0.98
+    },
+    {
+      "word": "and",
+      "start": 7.8,
+      "end": 8.085,
+      "probability": 0.98
+    },
+    {
+      "word": "get",
+      "start": 8.135,
+      "end": 8.42,
+      "probability": 0.98
+    },
+    {
+      "word": "a",
+      "start": 8.47,
+      "end": 8.725,
+      "probability": 0.98
+    },
+    {
+      "word": "clean",
+      "start": 8.775,
+      "end": 9.09,
+      "probability": 0.98
+    },
+    {
+      "word": "timeline",
+      "start": 9.14,
+      "end": 9.5,
+      "probability": 0.98
+    },
+    {
+      "word": "in",
+      "start": 9.55,
+      "end": 9.82,
+      "probability": 0.98
+    },
+    {
+      "word": "minutes.",
+      "start": 9.87,
+      "end": 10.23,
+      "probability": 0.98
+    },
+    {
+      "word": "No",
+      "start": 10.58,
+      "end": 10.85,
+      "probability": 0.96
+    },
+    {
+      "word": "highlight",
+      "start": 10.9,
+      "end": 11.275,
+      "probability": 0.96
+    },
+    {
+      "word": "slicing",
+      "start": 11.325,
+      "end": 11.67,
+      "probability": 0.96
+    },
+    {
+      "word": "and",
+      "start": 11.72,
+      "end": 12.005,
+      "probability": 0.96
+    },
+    {
+      "word": "no",
+      "start": 12.055,
+      "end": 12.325,
+      "probability": 0.96
+    },
+    {
+      "word": "lost",
+      "start": 12.375,
+      "end": 12.675,
+      "probability": 0.96
+    },
+    {
+      "word": "conclusions.",
+      "start": 12.725,
+      "end": 13.115,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "dropped_indices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "rejectable_indices": [
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              9,
+              10,
+              11,
+              12,
+              13
+            ],
+            "role": "false_start"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": []
+    },
+    "legacy_remove": [
+      [
+        0,
+        20
+      ]
+    ]
+  }
+}

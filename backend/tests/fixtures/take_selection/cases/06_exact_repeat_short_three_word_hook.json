@@ -1,0 +1,182 @@
+{
+  "id": "06_exact_repeat_short_three_word_hook",
+  "description": "Adjacent 3-word exact repeat separated by a clear retake pause; legacy's >=4 word floor misses this.",
+  "tags": [
+    "exact",
+    "short_repeat",
+    "adjacent_repeat",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Let's",
+      "start": 0.15,
+      "end": 0.465,
+      "probability": 0.9
+    },
+    {
+      "word": "dive",
+      "start": 0.515,
+      "end": 0.815,
+      "probability": 0.9
+    },
+    {
+      "word": "in.",
+      "start": 0.865,
+      "end": 1.15,
+      "probability": 0.9
+    },
+    {
+      "word": "Let's",
+      "start": 2.3,
+      "end": 2.615,
+      "probability": 0.98
+    },
+    {
+      "word": "dive",
+      "start": 2.665,
+      "end": 2.965,
+      "probability": 0.98
+    },
+    {
+      "word": "in.",
+      "start": 3.015,
+      "end": 3.3,
+      "probability": 0.98
+    },
+    {
+      "word": "Today",
+      "start": 3.6,
+      "end": 3.915,
+      "probability": 0.96
+    },
+    {
+      "word": "we",
+      "start": 3.965,
+      "end": 4.235,
+      "probability": 0.96
+    },
+    {
+      "word": "are",
+      "start": 4.285,
+      "end": 4.57,
+      "probability": 0.96
+    },
+    {
+      "word": "walking",
+      "start": 4.62,
+      "end": 4.965,
+      "probability": 0.96
+    },
+    {
+      "word": "through",
+      "start": 5.015,
+      "end": 5.36,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 5.41,
+      "end": 5.695,
+      "probability": 0.96
+    },
+    {
+      "word": "studio",
+      "start": 5.745,
+      "end": 6.075,
+      "probability": 0.96
+    },
+    {
+      "word": "keyboard",
+      "start": 6.125,
+      "end": 6.485,
+      "probability": 0.96
+    },
+    {
+      "word": "shortcuts.",
+      "start": 6.535,
+      "end": 6.925,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "dropped_indices": [
+      0,
+      1,
+      2
+    ],
+    "rejectable_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "exact",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2",
+          "t1"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              0,
+              1,
+              2
+            ],
+            "role": "retake"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              3,
+              4,
+              5
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "retake after 1.1s pause"
+        }
+      ]
+    }
+  }
+}

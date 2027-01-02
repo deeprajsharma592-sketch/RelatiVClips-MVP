@@ -1,0 +1,157 @@
+{
+  "id": "02_no_retake_short_with_dramatic_pauses",
+  "description": "Short clean recording with intentional dramatic pauses between sentences; must keep every word.",
+  "tags": [
+    "no_retake",
+    "pauses",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Most",
+      "start": 0.15,
+      "end": 0.45,
+      "probability": 0.96
+    },
+    {
+      "word": "creators",
+      "start": 0.5,
+      "end": 0.86,
+      "probability": 0.96
+    },
+    {
+      "word": "think",
+      "start": 0.91,
+      "end": 1.225,
+      "probability": 0.96
+    },
+    {
+      "word": "pacing",
+      "start": 1.275,
+      "end": 1.605,
+      "probability": 0.96
+    },
+    {
+      "word": "means",
+      "start": 1.655,
+      "end": 1.97,
+      "probability": 0.96
+    },
+    {
+      "word": "talking",
+      "start": 2.02,
+      "end": 2.365,
+      "probability": 0.96
+    },
+    {
+      "word": "faster.",
+      "start": 2.415,
+      "end": 2.76,
+      "probability": 0.96
+    },
+    {
+      "word": "It",
+      "start": 3.96,
+      "end": 4.23,
+      "probability": 0.96
+    },
+    {
+      "word": "does",
+      "start": 4.28,
+      "end": 4.58,
+      "probability": 0.96
+    },
+    {
+      "word": "not.",
+      "start": 4.63,
+      "end": 4.93,
+      "probability": 0.96
+    },
+    {
+      "word": "Pacing",
+      "start": 6.23,
+      "end": 6.56,
+      "probability": 0.96
+    },
+    {
+      "word": "means",
+      "start": 6.61,
+      "end": 6.925,
+      "probability": 0.96
+    },
+    {
+      "word": "every",
+      "start": 6.975,
+      "end": 7.29,
+      "probability": 0.96
+    },
+    {
+      "word": "single",
+      "start": 7.34,
+      "end": 7.67,
+      "probability": 0.96
+    },
+    {
+      "word": "sentence",
+      "start": 7.72,
+      "end": 8.08,
+      "probability": 0.96
+    },
+    {
+      "word": "earns",
+      "start": 8.13,
+      "end": 8.445,
+      "probability": 0.96
+    },
+    {
+      "word": "its",
+      "start": 8.495,
+      "end": 8.78,
+      "probability": 0.96
+    },
+    {
+      "word": "place.",
+      "start": 8.83,
+      "end": 9.16,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": true,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "dropped_indices": [],
+    "rejectable_indices": [],
+    "boilerplate_indices": [],
+    "take_groups": []
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": []
+    }
+  }
+}

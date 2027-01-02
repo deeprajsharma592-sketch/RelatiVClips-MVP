@@ -1,0 +1,278 @@
+{
+  "id": "09_self_correction_explicit_cue",
+  "description": "Speaker catches a factual slip ('Tuesday, sorry') and immediately restarts with the corrected day.",
+  "tags": [
+    "fuzzy",
+    "self_correction",
+    "reworded_retake",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "We",
+      "start": 0.15,
+      "end": 0.42,
+      "probability": 0.96
+    },
+    {
+      "word": "shipped",
+      "start": 0.47,
+      "end": 0.815,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 0.865,
+      "end": 1.15,
+      "probability": 0.96
+    },
+    {
+      "word": "new",
+      "start": 1.2,
+      "end": 1.485,
+      "probability": 0.96
+    },
+    {
+      "word": "pricing",
+      "start": 1.535,
+      "end": 1.88,
+      "probability": 0.96
+    },
+    {
+      "word": "page",
+      "start": 1.93,
+      "end": 2.23,
+      "probability": 0.96
+    },
+    {
+      "word": "yesterday.",
+      "start": 2.28,
+      "end": 2.67,
+      "probability": 0.96
+    },
+    {
+      "word": "We",
+      "start": 3.02,
+      "end": 3.29,
+      "probability": 0.91
+    },
+    {
+      "word": "launched",
+      "start": 3.34,
+      "end": 3.7,
+      "probability": 0.91
+    },
+    {
+      "word": "on",
+      "start": 3.75,
+      "end": 4.02,
+      "probability": 0.91
+    },
+    {
+      "word": "Tuesday,",
+      "start": 4.07,
+      "end": 4.43,
+      "probability": 0.91
+    },
+    {
+      "word": "sorry,",
+      "start": 4.48,
+      "end": 4.81,
+      "probability": 0.91
+    },
+    {
+      "word": "we",
+      "start": 5.41,
+      "end": 5.68,
+      "probability": 0.97
+    },
+    {
+      "word": "launched",
+      "start": 5.73,
+      "end": 6.09,
+      "probability": 0.97
+    },
+    {
+      "word": "on",
+      "start": 6.14,
+      "end": 6.41,
+      "probability": 0.97
+    },
+    {
+      "word": "Thursday",
+      "start": 6.46,
+      "end": 6.82,
+      "probability": 0.97
+    },
+    {
+      "word": "morning",
+      "start": 6.87,
+      "end": 7.215,
+      "probability": 0.97
+    },
+    {
+      "word": "with",
+      "start": 7.265,
+      "end": 7.565,
+      "probability": 0.97
+    },
+    {
+      "word": "zero",
+      "start": 7.615,
+      "end": 7.915,
+      "probability": 0.97
+    },
+    {
+      "word": "downtime.",
+      "start": 7.965,
+      "end": 8.34,
+      "probability": 0.97
+    },
+    {
+      "word": "Every",
+      "start": 8.74,
+      "end": 9.055,
+      "probability": 0.96
+    },
+    {
+      "word": "checkout",
+      "start": 9.105,
+      "end": 9.465,
+      "probability": 0.96
+    },
+    {
+      "word": "link",
+      "start": 9.515,
+      "end": 9.815,
+      "probability": 0.96
+    },
+    {
+      "word": "worked",
+      "start": 9.865,
+      "end": 10.195,
+      "probability": 0.96
+    },
+    {
+      "word": "on",
+      "start": 10.245,
+      "end": 10.515,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 10.565,
+      "end": 10.85,
+      "probability": 0.96
+    },
+    {
+      "word": "first",
+      "start": 10.9,
+      "end": 11.215,
+      "probability": 0.96
+    },
+    {
+      "word": "try.",
+      "start": 11.265,
+      "end": 11.565,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27
+    ],
+    "dropped_indices": [
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "rejectable_indices": [
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              7,
+              8,
+              9,
+              10,
+              11
+            ],
+            "role": "false_start"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "explicit self-correction"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,269 @@
+{
+  "id": "24_mic_check_intro_plus_exact_retake",
+  "description": "Opening 'hello mic test one two three' boilerplate followed by an adjacent exact sentence retake and unique outro.",
+  "tags": [
+    "exact",
+    "mic_check",
+    "adjacent_repeat",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Hello",
+      "start": 0.15,
+      "end": 0.465,
+      "probability": 0.95
+    },
+    {
+      "word": "mic",
+      "start": 0.515,
+      "end": 0.8,
+      "probability": 0.95
+    },
+    {
+      "word": "test",
+      "start": 0.85,
+      "end": 1.15,
+      "probability": 0.95
+    },
+    {
+      "word": "one",
+      "start": 1.2,
+      "end": 1.485,
+      "probability": 0.95
+    },
+    {
+      "word": "two",
+      "start": 1.535,
+      "end": 1.82,
+      "probability": 0.95
+    },
+    {
+      "word": "three",
+      "start": 1.87,
+      "end": 2.185,
+      "probability": 0.95
+    },
+    {
+      "word": "Here",
+      "start": 3.485,
+      "end": 3.785,
+      "probability": 0.93
+    },
+    {
+      "word": "is",
+      "start": 3.835,
+      "end": 4.105,
+      "probability": 0.93
+    },
+    {
+      "word": "the",
+      "start": 4.155,
+      "end": 4.44,
+      "probability": 0.93
+    },
+    {
+      "word": "complete",
+      "start": 4.49,
+      "end": 4.85,
+      "probability": 0.93
+    },
+    {
+      "word": "release",
+      "start": 4.9,
+      "end": 5.245,
+      "probability": 0.93
+    },
+    {
+      "word": "walkthrough.",
+      "start": 5.295,
+      "end": 5.685,
+      "probability": 0.93
+    },
+    {
+      "word": "Here",
+      "start": 6.635,
+      "end": 6.935,
+      "probability": 0.98
+    },
+    {
+      "word": "is",
+      "start": 6.985,
+      "end": 7.255,
+      "probability": 0.98
+    },
+    {
+      "word": "the",
+      "start": 7.305,
+      "end": 7.59,
+      "probability": 0.98
+    },
+    {
+      "word": "complete",
+      "start": 7.64,
+      "end": 8.0,
+      "probability": 0.98
+    },
+    {
+      "word": "release",
+      "start": 8.05,
+      "end": 8.395,
+      "probability": 0.98
+    },
+    {
+      "word": "walkthrough.",
+      "start": 8.445,
+      "end": 8.835,
+      "probability": 0.98
+    },
+    {
+      "word": "Everything",
+      "start": 9.185,
+      "end": 9.575,
+      "probability": 0.97
+    },
+    {
+      "word": "ships",
+      "start": 9.625,
+      "end": 9.94,
+      "probability": 0.97
+    },
+    {
+      "word": "to",
+      "start": 9.99,
+      "end": 10.26,
+      "probability": 0.97
+    },
+    {
+      "word": "beta",
+      "start": 10.31,
+      "end": 10.61,
+      "probability": 0.97
+    },
+    {
+      "word": "accounts",
+      "start": 10.66,
+      "end": 11.02,
+      "probability": 0.97
+    },
+    {
+      "word": "tonight.",
+      "start": 11.07,
+      "end": 11.43,
+      "probability": 0.97
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "dropped_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "rejectable_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "boilerplate_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "exact",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2",
+          "t1"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              6,
+              7,
+              8,
+              9,
+              10,
+              11
+            ],
+            "role": "retake"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2"
+        }
+      ]
+    }
+  }
+}

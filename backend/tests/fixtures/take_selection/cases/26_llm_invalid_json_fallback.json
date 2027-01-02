@@ -1,0 +1,267 @@
+{
+  "id": "26_llm_invalid_json_fallback",
+  "description": "LLM returns malformed/truncated JSON; planner must fall back cleanly without crashing or dropping unique words.",
+  "tags": [
+    "exact",
+    "llm_fallback",
+    "invalid_json",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Quick",
+      "start": 0.15,
+      "end": 0.465,
+      "probability": 0.96
+    },
+    {
+      "word": "reminder",
+      "start": 0.515,
+      "end": 0.875,
+      "probability": 0.96
+    },
+    {
+      "word": "before",
+      "start": 0.925,
+      "end": 1.255,
+      "probability": 0.96
+    },
+    {
+      "word": "you",
+      "start": 1.305,
+      "end": 1.59,
+      "probability": 0.96
+    },
+    {
+      "word": "publish.",
+      "start": 1.64,
+      "end": 2.0,
+      "probability": 0.96
+    },
+    {
+      "word": "Check",
+      "start": 2.4,
+      "end": 2.715,
+      "probability": 0.94
+    },
+    {
+      "word": "the",
+      "start": 2.765,
+      "end": 3.05,
+      "probability": 0.94
+    },
+    {
+      "word": "captions",
+      "start": 3.1,
+      "end": 3.46,
+      "probability": 0.94
+    },
+    {
+      "word": "on",
+      "start": 3.51,
+      "end": 3.78,
+      "probability": 0.94
+    },
+    {
+      "word": "a",
+      "start": 3.83,
+      "end": 4.085,
+      "probability": 0.94
+    },
+    {
+      "word": "phone",
+      "start": 4.135,
+      "end": 4.45,
+      "probability": 0.94
+    },
+    {
+      "word": "screen.",
+      "start": 4.5,
+      "end": 4.845,
+      "probability": 0.94
+    },
+    {
+      "word": "Check",
+      "start": 5.845,
+      "end": 6.16,
+      "probability": 0.98
+    },
+    {
+      "word": "the",
+      "start": 6.21,
+      "end": 6.495,
+      "probability": 0.98
+    },
+    {
+      "word": "captions",
+      "start": 6.545,
+      "end": 6.905,
+      "probability": 0.98
+    },
+    {
+      "word": "on",
+      "start": 6.955,
+      "end": 7.225,
+      "probability": 0.98
+    },
+    {
+      "word": "a",
+      "start": 7.275,
+      "end": 7.53,
+      "probability": 0.98
+    },
+    {
+      "word": "phone",
+      "start": 7.58,
+      "end": 7.895,
+      "probability": 0.98
+    },
+    {
+      "word": "screen.",
+      "start": 7.945,
+      "end": 8.29,
+      "probability": 0.98
+    },
+    {
+      "word": "Small",
+      "start": 8.64,
+      "end": 8.955,
+      "probability": 0.96
+    },
+    {
+      "word": "text",
+      "start": 9.005,
+      "end": 9.305,
+      "probability": 0.96
+    },
+    {
+      "word": "gets",
+      "start": 9.355,
+      "end": 9.655,
+      "probability": 0.96
+    },
+    {
+      "word": "hidden",
+      "start": 9.705,
+      "end": 10.035,
+      "probability": 0.96
+    },
+    {
+      "word": "behind",
+      "start": 10.085,
+      "end": 10.415,
+      "probability": 0.96
+    },
+    {
+      "word": "bottom",
+      "start": 10.465,
+      "end": 10.795,
+      "probability": 0.96
+    },
+    {
+      "word": "buttons.",
+      "start": 10.845,
+      "end": 11.205,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25
+    ],
+    "dropped_indices": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11
+    ],
+    "rejectable_indices": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "exact",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2",
+          "t1"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11
+            ],
+            "role": "retake"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "raw_response": "{\"decisions\": [{\"group_id\": \"g1\", \"keep_take_id\": ",
+    "legacy_raw_response": "{\"remove\": [[0, "
+  }
+}

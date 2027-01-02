@@ -1,0 +1,476 @@
+{
+  "id": "15_paragraph_retake_two_sentences_exact",
+  "description": "Two-sentence paragraph (18 words) repeated cleanly as a single TakeBlock; both sentences must move together.",
+  "tags": [
+    "exact",
+    "paragraph_retake",
+    "take_block",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Welcome",
+      "start": 0.15,
+      "end": 0.495,
+      "probability": 0.96
+    },
+    {
+      "word": "back",
+      "start": 0.545,
+      "end": 0.845,
+      "probability": 0.96
+    },
+    {
+      "word": "to",
+      "start": 0.895,
+      "end": 1.165,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 1.215,
+      "end": 1.5,
+      "probability": 0.96
+    },
+    {
+      "word": "channel.",
+      "start": 1.55,
+      "end": 1.91,
+      "probability": 0.96
+    },
+    {
+      "word": "Today",
+      "start": 2.36,
+      "end": 2.675,
+      "probability": 0.91
+    },
+    {
+      "word": "we",
+      "start": 2.725,
+      "end": 2.995,
+      "probability": 0.91
+    },
+    {
+      "word": "are",
+      "start": 3.045,
+      "end": 3.33,
+      "probability": 0.91
+    },
+    {
+      "word": "testing",
+      "start": 3.38,
+      "end": 3.725,
+      "probability": 0.91
+    },
+    {
+      "word": "our",
+      "start": 3.775,
+      "end": 4.06,
+      "probability": 0.91
+    },
+    {
+      "word": "new",
+      "start": 4.11,
+      "end": 4.395,
+      "probability": 0.91
+    },
+    {
+      "word": "camera",
+      "start": 4.445,
+      "end": 4.775,
+      "probability": 0.91
+    },
+    {
+      "word": "setup.",
+      "start": 4.825,
+      "end": 5.155,
+      "probability": 0.91
+    },
+    {
+      "word": "The",
+      "start": 5.205,
+      "end": 5.49,
+      "probability": 0.91
+    },
+    {
+      "word": "colors",
+      "start": 5.54,
+      "end": 5.87,
+      "probability": 0.91
+    },
+    {
+      "word": "look",
+      "start": 5.92,
+      "end": 6.22,
+      "probability": 0.91
+    },
+    {
+      "word": "crisp",
+      "start": 6.27,
+      "end": 6.585,
+      "probability": 0.91
+    },
+    {
+      "word": "even",
+      "start": 6.635,
+      "end": 6.935,
+      "probability": 0.91
+    },
+    {
+      "word": "under",
+      "start": 6.985,
+      "end": 7.3,
+      "probability": 0.91
+    },
+    {
+      "word": "cheap",
+      "start": 7.35,
+      "end": 7.665,
+      "probability": 0.91
+    },
+    {
+      "word": "office",
+      "start": 7.715,
+      "end": 8.045,
+      "probability": 0.91
+    },
+    {
+      "word": "lights.",
+      "start": 8.095,
+      "end": 8.44,
+      "probability": 0.91
+    },
+    {
+      "word": "Today",
+      "start": 9.84,
+      "end": 10.155,
+      "probability": 0.98
+    },
+    {
+      "word": "we",
+      "start": 10.205,
+      "end": 10.475,
+      "probability": 0.98
+    },
+    {
+      "word": "are",
+      "start": 10.525,
+      "end": 10.81,
+      "probability": 0.98
+    },
+    {
+      "word": "testing",
+      "start": 10.86,
+      "end": 11.205,
+      "probability": 0.98
+    },
+    {
+      "word": "our",
+      "start": 11.255,
+      "end": 11.54,
+      "probability": 0.98
+    },
+    {
+      "word": "new",
+      "start": 11.59,
+      "end": 11.875,
+      "probability": 0.98
+    },
+    {
+      "word": "camera",
+      "start": 11.925,
+      "end": 12.255,
+      "probability": 0.98
+    },
+    {
+      "word": "setup.",
+      "start": 12.305,
+      "end": 12.635,
+      "probability": 0.98
+    },
+    {
+      "word": "The",
+      "start": 12.685,
+      "end": 12.97,
+      "probability": 0.98
+    },
+    {
+      "word": "colors",
+      "start": 13.02,
+      "end": 13.35,
+      "probability": 0.98
+    },
+    {
+      "word": "look",
+      "start": 13.4,
+      "end": 13.7,
+      "probability": 0.98
+    },
+    {
+      "word": "crisp",
+      "start": 13.75,
+      "end": 14.065,
+      "probability": 0.98
+    },
+    {
+      "word": "even",
+      "start": 14.115,
+      "end": 14.415,
+      "probability": 0.98
+    },
+    {
+      "word": "under",
+      "start": 14.465,
+      "end": 14.78,
+      "probability": 0.98
+    },
+    {
+      "word": "cheap",
+      "start": 14.83,
+      "end": 15.145,
+      "probability": 0.98
+    },
+    {
+      "word": "office",
+      "start": 15.195,
+      "end": 15.525,
+      "probability": 0.98
+    },
+    {
+      "word": "lights.",
+      "start": 15.575,
+      "end": 15.92,
+      "probability": 0.98
+    },
+    {
+      "word": "Drop",
+      "start": 16.37,
+      "end": 16.67,
+      "probability": 0.96
+    },
+    {
+      "word": "a",
+      "start": 16.72,
+      "end": 16.975,
+      "probability": 0.96
+    },
+    {
+      "word": "comment",
+      "start": 17.025,
+      "end": 17.37,
+      "probability": 0.96
+    },
+    {
+      "word": "if",
+      "start": 17.42,
+      "end": 17.69,
+      "probability": 0.96
+    },
+    {
+      "word": "you",
+      "start": 17.74,
+      "end": 18.025,
+      "probability": 0.96
+    },
+    {
+      "word": "want",
+      "start": 18.075,
+      "end": 18.375,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 18.425,
+      "end": 18.71,
+      "probability": 0.96
+    },
+    {
+      "word": "full",
+      "start": 18.76,
+      "end": 19.06,
+      "probability": 0.96
+    },
+    {
+      "word": "gear",
+      "start": 19.11,
+      "end": 19.41,
+      "probability": 0.96
+    },
+    {
+      "word": "list.",
+      "start": 19.46,
+      "end": 19.775,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48
+    ],
+    "dropped_indices": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+    ],
+    "rejectable_indices": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "exact",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2",
+          "t1"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21
+            ],
+            "role": "paragraph"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32,
+              33,
+              34,
+              35,
+              36,
+              37,
+              38
+            ],
+            "role": "paragraph"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "coherent second paragraph take"
+        }
+      ]
+    }
+  }
+}

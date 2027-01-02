@@ -1,0 +1,277 @@
+{
+  "id": "20_noisy_clipped_audio_retake_text_only",
+  "description": "Noisy/clipped first take yields garbled low-confidence ASR tokens; clean second take succeeds (text-only fixture).",
+  "tags": [
+    "fuzzy",
+    "noisy_audio",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Alright",
+      "start": 0.15,
+      "end": 0.495,
+      "probability": 0.96
+    },
+    {
+      "word": "next",
+      "start": 0.545,
+      "end": 0.845,
+      "probability": 0.96
+    },
+    {
+      "word": "tip.",
+      "start": 0.895,
+      "end": 1.195,
+      "probability": 0.96
+    },
+    {
+      "word": "Keep",
+      "start": 1.645,
+      "end": 1.895,
+      "probability": 0.42
+    },
+    {
+      "word": "your",
+      "start": 1.945,
+      "end": 2.195,
+      "probability": 0.38
+    },
+    {
+      "word": "mic",
+      "start": 2.245,
+      "end": 2.48,
+      "probability": 0.51
+    },
+    {
+      "word": "six",
+      "start": 2.53,
+      "end": 2.765,
+      "probability": 0.31
+    },
+    {
+      "word": "inch",
+      "start": 2.815,
+      "end": 3.065,
+      "probability": 0.29
+    },
+    {
+      "word": "from",
+      "start": 3.115,
+      "end": 3.365,
+      "probability": 0.34
+    },
+    {
+      "word": "mouth",
+      "start": 3.415,
+      "end": 3.68,
+      "probability": 0.41
+    },
+    {
+      "word": "Keep",
+      "start": 4.83,
+      "end": 5.13,
+      "probability": 0.97
+    },
+    {
+      "word": "your",
+      "start": 5.18,
+      "end": 5.48,
+      "probability": 0.97
+    },
+    {
+      "word": "microphone",
+      "start": 5.53,
+      "end": 5.92,
+      "probability": 0.97
+    },
+    {
+      "word": "six",
+      "start": 5.97,
+      "end": 6.255,
+      "probability": 0.97
+    },
+    {
+      "word": "inches",
+      "start": 6.305,
+      "end": 6.635,
+      "probability": 0.97
+    },
+    {
+      "word": "from",
+      "start": 6.685,
+      "end": 6.985,
+      "probability": 0.97
+    },
+    {
+      "word": "your",
+      "start": 7.035,
+      "end": 7.335,
+      "probability": 0.97
+    },
+    {
+      "word": "mouth",
+      "start": 7.385,
+      "end": 7.7,
+      "probability": 0.97
+    },
+    {
+      "word": "for",
+      "start": 7.75,
+      "end": 8.035,
+      "probability": 0.97
+    },
+    {
+      "word": "warm",
+      "start": 8.085,
+      "end": 8.385,
+      "probability": 0.97
+    },
+    {
+      "word": "clarity.",
+      "start": 8.435,
+      "end": 8.795,
+      "probability": 0.97
+    },
+    {
+      "word": "That",
+      "start": 9.145,
+      "end": 9.445,
+      "probability": 0.96
+    },
+    {
+      "word": "cuts",
+      "start": 9.495,
+      "end": 9.795,
+      "probability": 0.96
+    },
+    {
+      "word": "room",
+      "start": 9.845,
+      "end": 10.145,
+      "probability": 0.96
+    },
+    {
+      "word": "echo",
+      "start": 10.195,
+      "end": 10.495,
+      "probability": 0.96
+    },
+    {
+      "word": "right",
+      "start": 10.545,
+      "end": 10.86,
+      "probability": 0.96
+    },
+    {
+      "word": "away.",
+      "start": 10.91,
+      "end": 11.225,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "dropped_indices": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "rejectable_indices": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            "role": "stumble"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "t1 has clipped low-confidence ASR"
+        }
+      ]
+    }
+  }
+}

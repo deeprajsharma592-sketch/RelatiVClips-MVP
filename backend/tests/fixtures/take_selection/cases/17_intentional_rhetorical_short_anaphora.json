@@ -1,0 +1,130 @@
+{
+  "id": "17_intentional_rhetorical_short_anaphora",
+  "description": "Intentional emphatic 2-word rhetorical triple ('Ship fast'); must keep all three.",
+  "tags": [
+    "no_retake",
+    "intentional_repeat",
+    "rhetorical",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Ship",
+      "start": 0.15,
+      "end": 0.45,
+      "probability": 0.96
+    },
+    {
+      "word": "fast.",
+      "start": 0.5,
+      "end": 0.815,
+      "probability": 0.96
+    },
+    {
+      "word": "Ship",
+      "start": 1.085,
+      "end": 1.385,
+      "probability": 0.96
+    },
+    {
+      "word": "fast.",
+      "start": 1.435,
+      "end": 1.75,
+      "probability": 0.96
+    },
+    {
+      "word": "Ship",
+      "start": 2.02,
+      "end": 2.32,
+      "probability": 0.96
+    },
+    {
+      "word": "fast.",
+      "start": 2.37,
+      "end": 2.685,
+      "probability": 0.96
+    },
+    {
+      "word": "That",
+      "start": 3.035,
+      "end": 3.335,
+      "probability": 0.96
+    },
+    {
+      "word": "is",
+      "start": 3.385,
+      "end": 3.655,
+      "probability": 0.96
+    },
+    {
+      "word": "how",
+      "start": 3.705,
+      "end": 3.99,
+      "probability": 0.96
+    },
+    {
+      "word": "tiny",
+      "start": 4.04,
+      "end": 4.34,
+      "probability": 0.96
+    },
+    {
+      "word": "teams",
+      "start": 4.39,
+      "end": 4.705,
+      "probability": 0.96
+    },
+    {
+      "word": "beat",
+      "start": 4.755,
+      "end": 5.055,
+      "probability": 0.96
+    },
+    {
+      "word": "giant",
+      "start": 5.105,
+      "end": 5.42,
+      "probability": 0.96
+    },
+    {
+      "word": "incumbents.",
+      "start": 5.47,
+      "end": 5.86,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": true,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "dropped_indices": [],
+    "rejectable_indices": [],
+    "boilerplate_indices": [],
+    "take_groups": []
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": []
+    }
+  }
+}

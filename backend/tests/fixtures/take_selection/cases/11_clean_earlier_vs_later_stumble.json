@@ -1,0 +1,346 @@
+{
+  "id": "11_clean_earlier_vs_later_stumble",
+  "description": "First take is clean and fluent; second take repeats the sentence with stumbles and fillers. Earlier take must win.",
+  "tags": [
+    "fuzzy",
+    "clean_earlier",
+    "later_stumble",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Let's",
+      "start": 0.15,
+      "end": 0.465,
+      "probability": 0.96
+    },
+    {
+      "word": "look",
+      "start": 0.515,
+      "end": 0.815,
+      "probability": 0.96
+    },
+    {
+      "word": "at",
+      "start": 0.865,
+      "end": 1.135,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 1.185,
+      "end": 1.47,
+      "probability": 0.96
+    },
+    {
+      "word": "numbers.",
+      "start": 1.52,
+      "end": 1.88,
+      "probability": 0.96
+    },
+    {
+      "word": "Retention",
+      "start": 2.28,
+      "end": 2.655,
+      "probability": 0.98
+    },
+    {
+      "word": "jumped",
+      "start": 2.695,
+      "end": 3.025,
+      "probability": 0.98
+    },
+    {
+      "word": "fourteen",
+      "start": 3.065,
+      "end": 3.425,
+      "probability": 0.98
+    },
+    {
+      "word": "percent",
+      "start": 3.465,
+      "end": 3.81,
+      "probability": 0.98
+    },
+    {
+      "word": "after",
+      "start": 3.85,
+      "end": 4.165,
+      "probability": 0.98
+    },
+    {
+      "word": "we",
+      "start": 4.205,
+      "end": 4.475,
+      "probability": 0.98
+    },
+    {
+      "word": "tightened",
+      "start": 4.515,
+      "end": 4.89,
+      "probability": 0.98
+    },
+    {
+      "word": "the",
+      "start": 4.93,
+      "end": 5.215,
+      "probability": 0.98
+    },
+    {
+      "word": "opening",
+      "start": 5.255,
+      "end": 5.6,
+      "probability": 0.98
+    },
+    {
+      "word": "hook.",
+      "start": 5.64,
+      "end": 5.955,
+      "probability": 0.98
+    },
+    {
+      "word": "Retention",
+      "start": 7.145,
+      "end": 7.52,
+      "probability": 0.91
+    },
+    {
+      "word": "jumped",
+      "start": 7.68,
+      "end": 8.01,
+      "probability": 0.88
+    },
+    {
+      "word": "uh",
+      "start": 8.17,
+      "end": 8.44,
+      "probability": 0.55
+    },
+    {
+      "word": "fourteen",
+      "start": 8.6,
+      "end": 8.96,
+      "probability": 0.72
+    },
+    {
+      "word": "per-",
+      "start": 9.12,
+      "end": 9.42,
+      "probability": 0.48
+    },
+    {
+      "word": "percent",
+      "start": 9.58,
+      "end": 9.925,
+      "probability": 0.69
+    },
+    {
+      "word": "after",
+      "start": 10.085,
+      "end": 10.4,
+      "probability": 0.85
+    },
+    {
+      "word": "we",
+      "start": 10.56,
+      "end": 10.83,
+      "probability": 0.86
+    },
+    {
+      "word": "tightened",
+      "start": 10.99,
+      "end": 11.365,
+      "probability": 0.88
+    },
+    {
+      "word": "the",
+      "start": 11.525,
+      "end": 11.81,
+      "probability": 0.9
+    },
+    {
+      "word": "opening",
+      "start": 11.97,
+      "end": 12.315,
+      "probability": 0.89
+    },
+    {
+      "word": "hook.",
+      "start": 12.475,
+      "end": 12.79,
+      "probability": 0.9
+    },
+    {
+      "word": "That",
+      "start": 13.45,
+      "end": 13.75,
+      "probability": 0.96
+    },
+    {
+      "word": "held",
+      "start": 13.8,
+      "end": 14.1,
+      "probability": 0.96
+    },
+    {
+      "word": "across",
+      "start": 14.15,
+      "end": 14.48,
+      "probability": 0.96
+    },
+    {
+      "word": "all",
+      "start": 14.53,
+      "end": 14.815,
+      "probability": 0.96
+    },
+    {
+      "word": "five",
+      "start": 14.865,
+      "end": 15.165,
+      "probability": 0.96
+    },
+    {
+      "word": "creator",
+      "start": 15.215,
+      "end": 15.56,
+      "probability": 0.96
+    },
+    {
+      "word": "channels.",
+      "start": 15.61,
+      "end": 15.985,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33
+    ],
+    "dropped_indices": [
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "rejectable_indices": [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t1",
+        "acceptable_take_ids": [
+          "t1"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14
+            ],
+            "role": "clean"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26
+            ],
+            "role": "stumble"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t1",
+          "reason": "t1 is fluent while t2 stumbles"
+        }
+      ]
+    }
+  }
+}

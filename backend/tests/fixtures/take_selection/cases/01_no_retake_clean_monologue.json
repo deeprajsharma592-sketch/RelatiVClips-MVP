@@ -1,0 +1,262 @@
+{
+  "id": "01_no_retake_clean_monologue",
+  "description": "Clean single-take product update monologue with zero retakes; planner must no-op.",
+  "tags": [
+    "no_retake",
+    "clean",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Last",
+      "start": 0.15,
+      "end": 0.45,
+      "probability": 0.96
+    },
+    {
+      "word": "week",
+      "start": 0.5,
+      "end": 0.8,
+      "probability": 0.96
+    },
+    {
+      "word": "we",
+      "start": 0.85,
+      "end": 1.12,
+      "probability": 0.96
+    },
+    {
+      "word": "rebuilt",
+      "start": 1.17,
+      "end": 1.515,
+      "probability": 0.96
+    },
+    {
+      "word": "our",
+      "start": 1.565,
+      "end": 1.85,
+      "probability": 0.96
+    },
+    {
+      "word": "export",
+      "start": 1.9,
+      "end": 2.23,
+      "probability": 0.96
+    },
+    {
+      "word": "queue",
+      "start": 2.28,
+      "end": 2.595,
+      "probability": 0.96
+    },
+    {
+      "word": "from",
+      "start": 2.645,
+      "end": 2.945,
+      "probability": 0.96
+    },
+    {
+      "word": "scratch.",
+      "start": 2.995,
+      "end": 3.355,
+      "probability": 0.96
+    },
+    {
+      "word": "Jobs",
+      "start": 3.855,
+      "end": 4.155,
+      "probability": 0.96
+    },
+    {
+      "word": "now",
+      "start": 4.205,
+      "end": 4.49,
+      "probability": 0.96
+    },
+    {
+      "word": "start",
+      "start": 4.54,
+      "end": 4.855,
+      "probability": 0.96
+    },
+    {
+      "word": "in",
+      "start": 4.905,
+      "end": 5.175,
+      "probability": 0.96
+    },
+    {
+      "word": "under",
+      "start": 5.225,
+      "end": 5.54,
+      "probability": 0.96
+    },
+    {
+      "word": "three",
+      "start": 5.59,
+      "end": 5.905,
+      "probability": 0.96
+    },
+    {
+      "word": "seconds",
+      "start": 5.955,
+      "end": 6.3,
+      "probability": 0.96
+    },
+    {
+      "word": "and",
+      "start": 6.35,
+      "end": 6.635,
+      "probability": 0.96
+    },
+    {
+      "word": "finish",
+      "start": 6.685,
+      "end": 7.015,
+      "probability": 0.96
+    },
+    {
+      "word": "without",
+      "start": 7.065,
+      "end": 7.41,
+      "probability": 0.96
+    },
+    {
+      "word": "dropping",
+      "start": 7.46,
+      "end": 7.82,
+      "probability": 0.96
+    },
+    {
+      "word": "frames.",
+      "start": 7.87,
+      "end": 8.215,
+      "probability": 0.96
+    },
+    {
+      "word": "Try",
+      "start": 8.765,
+      "end": 9.05,
+      "probability": 0.96
+    },
+    {
+      "word": "it",
+      "start": 9.1,
+      "end": 9.37,
+      "probability": 0.96
+    },
+    {
+      "word": "on",
+      "start": 9.42,
+      "end": 9.69,
+      "probability": 0.96
+    },
+    {
+      "word": "your",
+      "start": 9.74,
+      "end": 10.04,
+      "probability": 0.96
+    },
+    {
+      "word": "next",
+      "start": 10.09,
+      "end": 10.39,
+      "probability": 0.96
+    },
+    {
+      "word": "upload",
+      "start": 10.44,
+      "end": 10.77,
+      "probability": 0.96
+    },
+    {
+      "word": "and",
+      "start": 10.82,
+      "end": 11.105,
+      "probability": 0.96
+    },
+    {
+      "word": "tell",
+      "start": 11.155,
+      "end": 11.455,
+      "probability": 0.96
+    },
+    {
+      "word": "us",
+      "start": 11.505,
+      "end": 11.775,
+      "probability": 0.96
+    },
+    {
+      "word": "how",
+      "start": 11.825,
+      "end": 12.11,
+      "probability": 0.96
+    },
+    {
+      "word": "it",
+      "start": 12.16,
+      "end": 12.43,
+      "probability": 0.96
+    },
+    {
+      "word": "feels.",
+      "start": 12.48,
+      "end": 12.81,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": true,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32
+    ],
+    "dropped_indices": [],
+    "rejectable_indices": [],
+    "boilerplate_indices": [],
+    "take_groups": []
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": []
+    }
+  }
+}

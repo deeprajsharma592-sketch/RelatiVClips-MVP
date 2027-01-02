@@ -1,0 +1,830 @@
+{
+  "id": "16_paragraph_retake_three_sentences_fuzzy_long",
+  "description": "Three-sentence paragraph (~38 words, exceeding legacy 32-word window) with a mid-paragraph slip in t1 and clean reworded t2.",
+  "tags": [
+    "fuzzy",
+    "paragraph_retake",
+    "take_block",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Before",
+      "start": 0.15,
+      "end": 0.48,
+      "probability": 0.96
+    },
+    {
+      "word": "we",
+      "start": 0.53,
+      "end": 0.8,
+      "probability": 0.96
+    },
+    {
+      "word": "wrap",
+      "start": 0.85,
+      "end": 1.15,
+      "probability": 0.96
+    },
+    {
+      "word": "up,",
+      "start": 1.2,
+      "end": 1.485,
+      "probability": 0.96
+    },
+    {
+      "word": "remember",
+      "start": 1.535,
+      "end": 1.895,
+      "probability": 0.96
+    },
+    {
+      "word": "one",
+      "start": 1.945,
+      "end": 2.23,
+      "probability": 0.96
+    },
+    {
+      "word": "rule.",
+      "start": 2.28,
+      "end": 2.595,
+      "probability": 0.96
+    },
+    {
+      "word": "Always",
+      "start": 3.045,
+      "end": 3.375,
+      "probability": 0.89
+    },
+    {
+      "word": "record",
+      "start": 3.425,
+      "end": 3.755,
+      "probability": 0.89
+    },
+    {
+      "word": "a",
+      "start": 3.805,
+      "end": 4.06,
+      "probability": 0.89
+    },
+    {
+      "word": "clean",
+      "start": 4.11,
+      "end": 4.425,
+      "probability": 0.89
+    },
+    {
+      "word": "room",
+      "start": 4.475,
+      "end": 4.775,
+      "probability": 0.89
+    },
+    {
+      "word": "tone",
+      "start": 4.825,
+      "end": 5.125,
+      "probability": 0.89
+    },
+    {
+      "word": "for",
+      "start": 5.175,
+      "end": 5.46,
+      "probability": 0.89
+    },
+    {
+      "word": "five",
+      "start": 5.51,
+      "end": 5.81,
+      "probability": 0.89
+    },
+    {
+      "word": "seconds",
+      "start": 5.86,
+      "end": 6.205,
+      "probability": 0.89
+    },
+    {
+      "word": "before",
+      "start": 6.255,
+      "end": 6.585,
+      "probability": 0.89
+    },
+    {
+      "word": "you",
+      "start": 6.635,
+      "end": 6.92,
+      "probability": 0.89
+    },
+    {
+      "word": "start",
+      "start": 6.97,
+      "end": 7.285,
+      "probability": 0.89
+    },
+    {
+      "word": "speaking.",
+      "start": 7.335,
+      "end": 7.71,
+      "probability": 0.89
+    },
+    {
+      "word": "That",
+      "start": 7.76,
+      "end": 8.06,
+      "probability": 0.89
+    },
+    {
+      "word": "lets",
+      "start": 8.11,
+      "end": 8.41,
+      "probability": 0.89
+    },
+    {
+      "word": "your",
+      "start": 8.46,
+      "end": 8.76,
+      "probability": 0.89
+    },
+    {
+      "word": "denoiser",
+      "start": 8.81,
+      "end": 9.17,
+      "probability": 0.89
+    },
+    {
+      "word": "profile",
+      "start": 9.22,
+      "end": 9.565,
+      "probability": 0.89
+    },
+    {
+      "word": "the",
+      "start": 9.615,
+      "end": 9.9,
+      "probability": 0.89
+    },
+    {
+      "word": "uh",
+      "start": 9.95,
+      "end": 10.22,
+      "probability": 0.89
+    },
+    {
+      "word": "background",
+      "start": 10.27,
+      "end": 10.66,
+      "probability": 0.89
+    },
+    {
+      "word": "hiss",
+      "start": 10.71,
+      "end": 11.01,
+      "probability": 0.89
+    },
+    {
+      "word": "without",
+      "start": 11.06,
+      "end": 11.405,
+      "probability": 0.89
+    },
+    {
+      "word": "touching",
+      "start": 11.455,
+      "end": 11.815,
+      "probability": 0.89
+    },
+    {
+      "word": "your",
+      "start": 11.865,
+      "end": 12.165,
+      "probability": 0.89
+    },
+    {
+      "word": "voice.",
+      "start": 12.215,
+      "end": 12.545,
+      "probability": 0.89
+    },
+    {
+      "word": "Once",
+      "start": 12.595,
+      "end": 12.895,
+      "probability": 0.89
+    },
+    {
+      "word": "you",
+      "start": 12.945,
+      "end": 13.23,
+      "probability": 0.89
+    },
+    {
+      "word": "hear",
+      "start": 13.28,
+      "end": 13.58,
+      "probability": 0.89
+    },
+    {
+      "word": "the",
+      "start": 13.63,
+      "end": 13.915,
+      "probability": 0.89
+    },
+    {
+      "word": "difference",
+      "start": 13.965,
+      "end": 14.355,
+      "probability": 0.89
+    },
+    {
+      "word": "on",
+      "start": 14.405,
+      "end": 14.675,
+      "probability": 0.89
+    },
+    {
+      "word": "headphones",
+      "start": 14.725,
+      "end": 15.115,
+      "probability": 0.89
+    },
+    {
+      "word": "you",
+      "start": 15.165,
+      "end": 15.45,
+      "probability": 0.89
+    },
+    {
+      "word": "will",
+      "start": 15.5,
+      "end": 15.8,
+      "probability": 0.89
+    },
+    {
+      "word": "never",
+      "start": 15.85,
+      "end": 16.165,
+      "probability": 0.89
+    },
+    {
+      "word": "skip",
+      "start": 16.215,
+      "end": 16.515,
+      "probability": 0.89
+    },
+    {
+      "word": "it",
+      "start": 16.565,
+      "end": 16.835,
+      "probability": 0.89
+    },
+    {
+      "word": "again.",
+      "start": 16.885,
+      "end": 17.215,
+      "probability": 0.89
+    },
+    {
+      "word": "Always",
+      "start": 18.715,
+      "end": 19.045,
+      "probability": 0.98
+    },
+    {
+      "word": "record",
+      "start": 19.095,
+      "end": 19.425,
+      "probability": 0.98
+    },
+    {
+      "word": "clean",
+      "start": 19.475,
+      "end": 19.79,
+      "probability": 0.98
+    },
+    {
+      "word": "room",
+      "start": 19.84,
+      "end": 20.14,
+      "probability": 0.98
+    },
+    {
+      "word": "tone",
+      "start": 20.19,
+      "end": 20.49,
+      "probability": 0.98
+    },
+    {
+      "word": "for",
+      "start": 20.54,
+      "end": 20.825,
+      "probability": 0.98
+    },
+    {
+      "word": "five",
+      "start": 20.875,
+      "end": 21.175,
+      "probability": 0.98
+    },
+    {
+      "word": "seconds",
+      "start": 21.225,
+      "end": 21.57,
+      "probability": 0.98
+    },
+    {
+      "word": "before",
+      "start": 21.62,
+      "end": 21.95,
+      "probability": 0.98
+    },
+    {
+      "word": "you",
+      "start": 22.0,
+      "end": 22.285,
+      "probability": 0.98
+    },
+    {
+      "word": "begin",
+      "start": 22.335,
+      "end": 22.65,
+      "probability": 0.98
+    },
+    {
+      "word": "speaking.",
+      "start": 22.7,
+      "end": 23.075,
+      "probability": 0.98
+    },
+    {
+      "word": "That",
+      "start": 23.125,
+      "end": 23.425,
+      "probability": 0.98
+    },
+    {
+      "word": "lets",
+      "start": 23.475,
+      "end": 23.775,
+      "probability": 0.98
+    },
+    {
+      "word": "your",
+      "start": 23.825,
+      "end": 24.125,
+      "probability": 0.98
+    },
+    {
+      "word": "denoiser",
+      "start": 24.175,
+      "end": 24.535,
+      "probability": 0.98
+    },
+    {
+      "word": "profile",
+      "start": 24.585,
+      "end": 24.93,
+      "probability": 0.98
+    },
+    {
+      "word": "the",
+      "start": 24.98,
+      "end": 25.265,
+      "probability": 0.98
+    },
+    {
+      "word": "background",
+      "start": 25.315,
+      "end": 25.705,
+      "probability": 0.98
+    },
+    {
+      "word": "hiss",
+      "start": 25.755,
+      "end": 26.055,
+      "probability": 0.98
+    },
+    {
+      "word": "without",
+      "start": 26.105,
+      "end": 26.45,
+      "probability": 0.98
+    },
+    {
+      "word": "touching",
+      "start": 26.5,
+      "end": 26.86,
+      "probability": 0.98
+    },
+    {
+      "word": "your",
+      "start": 26.91,
+      "end": 27.21,
+      "probability": 0.98
+    },
+    {
+      "word": "voice.",
+      "start": 27.26,
+      "end": 27.59,
+      "probability": 0.98
+    },
+    {
+      "word": "Once",
+      "start": 27.64,
+      "end": 27.94,
+      "probability": 0.98
+    },
+    {
+      "word": "you",
+      "start": 27.99,
+      "end": 28.275,
+      "probability": 0.98
+    },
+    {
+      "word": "hear",
+      "start": 28.325,
+      "end": 28.625,
+      "probability": 0.98
+    },
+    {
+      "word": "the",
+      "start": 28.675,
+      "end": 28.96,
+      "probability": 0.98
+    },
+    {
+      "word": "difference",
+      "start": 29.01,
+      "end": 29.4,
+      "probability": 0.98
+    },
+    {
+      "word": "on",
+      "start": 29.45,
+      "end": 29.72,
+      "probability": 0.98
+    },
+    {
+      "word": "headphones",
+      "start": 29.77,
+      "end": 30.16,
+      "probability": 0.98
+    },
+    {
+      "word": "you",
+      "start": 30.21,
+      "end": 30.495,
+      "probability": 0.98
+    },
+    {
+      "word": "will",
+      "start": 30.545,
+      "end": 30.845,
+      "probability": 0.98
+    },
+    {
+      "word": "never",
+      "start": 30.895,
+      "end": 31.21,
+      "probability": 0.98
+    },
+    {
+      "word": "skip",
+      "start": 31.26,
+      "end": 31.56,
+      "probability": 0.98
+    },
+    {
+      "word": "it.",
+      "start": 31.61,
+      "end": 31.895,
+      "probability": 0.98
+    },
+    {
+      "word": "See",
+      "start": 32.395,
+      "end": 32.68,
+      "probability": 0.96
+    },
+    {
+      "word": "you",
+      "start": 32.73,
+      "end": 33.015,
+      "probability": 0.96
+    },
+    {
+      "word": "in",
+      "start": 33.065,
+      "end": 33.335,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 33.385,
+      "end": 33.67,
+      "probability": 0.96
+    },
+    {
+      "word": "next",
+      "start": 33.72,
+      "end": 34.02,
+      "probability": 0.96
+    },
+    {
+      "word": "episode.",
+      "start": 34.07,
+      "end": 34.43,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87
+    ],
+    "dropped_indices": [
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45
+    ],
+    "rejectable_indices": [
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32,
+              33,
+              34,
+              35,
+              36,
+              37,
+              38,
+              39,
+              40,
+              41,
+              42,
+              43,
+              44,
+              45
+            ],
+            "role": "paragraph"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              46,
+              47,
+              48,
+              49,
+              50,
+              51,
+              52,
+              53,
+              54,
+              55,
+              56,
+              57,
+              58,
+              59,
+              60,
+              61,
+              62,
+              63,
+              64,
+              65,
+              66,
+              67,
+              68,
+              69,
+              70,
+              71,
+              72,
+              73,
+              74,
+              75,
+              76,
+              77,
+              78,
+              79,
+              80,
+              81
+            ],
+            "role": "paragraph"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "t2 removes hesitation and keeps block coherent"
+        }
+      ]
+    }
+  }
+}

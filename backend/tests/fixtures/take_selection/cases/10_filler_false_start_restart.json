@@ -1,0 +1,277 @@
+{
+  "id": "10_filler_false_start_restart",
+  "description": "Hesitant filler-heavy false start followed by a crisp full delivery.",
+  "tags": [
+    "fuzzy",
+    "false_start",
+    "filler",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Um",
+      "start": 0.15,
+      "end": 0.42,
+      "probability": 0.78
+    },
+    {
+      "word": "so",
+      "start": 0.56,
+      "end": 0.83,
+      "probability": 0.78
+    },
+    {
+      "word": "basically",
+      "start": 0.97,
+      "end": 1.345,
+      "probability": 0.78
+    },
+    {
+      "word": "when",
+      "start": 1.485,
+      "end": 1.785,
+      "probability": 0.78
+    },
+    {
+      "word": "you",
+      "start": 1.925,
+      "end": 2.21,
+      "probability": 0.78
+    },
+    {
+      "word": "uh",
+      "start": 2.35,
+      "end": 2.62,
+      "probability": 0.78
+    },
+    {
+      "word": "When",
+      "start": 3.66,
+      "end": 3.96,
+      "probability": 0.98
+    },
+    {
+      "word": "you",
+      "start": 4.01,
+      "end": 4.295,
+      "probability": 0.98
+    },
+    {
+      "word": "upload",
+      "start": 4.345,
+      "end": 4.675,
+      "probability": 0.98
+    },
+    {
+      "word": "a",
+      "start": 4.725,
+      "end": 4.98,
+      "probability": 0.98
+    },
+    {
+      "word": "twenty",
+      "start": 5.03,
+      "end": 5.36,
+      "probability": 0.98
+    },
+    {
+      "word": "minute",
+      "start": 5.41,
+      "end": 5.74,
+      "probability": 0.98
+    },
+    {
+      "word": "talk,",
+      "start": 5.79,
+      "end": 6.105,
+      "probability": 0.98
+    },
+    {
+      "word": "we",
+      "start": 6.155,
+      "end": 6.425,
+      "probability": 0.98
+    },
+    {
+      "word": "transcribe",
+      "start": 6.475,
+      "end": 6.865,
+      "probability": 0.98
+    },
+    {
+      "word": "every",
+      "start": 6.915,
+      "end": 7.23,
+      "probability": 0.98
+    },
+    {
+      "word": "word",
+      "start": 7.28,
+      "end": 7.58,
+      "probability": 0.98
+    },
+    {
+      "word": "automatically.",
+      "start": 7.63,
+      "end": 8.02,
+      "probability": 0.98
+    },
+    {
+      "word": "Then",
+      "start": 8.37,
+      "end": 8.67,
+      "probability": 0.96
+    },
+    {
+      "word": "you",
+      "start": 8.72,
+      "end": 9.005,
+      "probability": 0.96
+    },
+    {
+      "word": "can",
+      "start": 9.055,
+      "end": 9.34,
+      "probability": 0.96
+    },
+    {
+      "word": "jump",
+      "start": 9.39,
+      "end": 9.69,
+      "probability": 0.96
+    },
+    {
+      "word": "straight",
+      "start": 9.74,
+      "end": 10.1,
+      "probability": 0.96
+    },
+    {
+      "word": "to",
+      "start": 10.15,
+      "end": 10.42,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 10.47,
+      "end": 10.755,
+      "probability": 0.96
+    },
+    {
+      "word": "rough",
+      "start": 10.805,
+      "end": 11.12,
+      "probability": 0.96
+    },
+    {
+      "word": "cut.",
+      "start": 11.17,
+      "end": 11.47,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ],
+    "dropped_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "rejectable_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "role": "false_start"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "abandoned filler start"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic and anonymized take-selection evaluation corpus for RelatiV Edit v2 (covers plan section 8.2 scenarios; text-only word timings, no user media).",
+  "cases": [
+    {
+      "id": "01_no_retake_clean_monologue",
+      "path": "cases/01_no_retake_clean_monologue.json",
+      "tags": [
+        "no_retake",
+        "clean",
+        "text_only"
+      ]
+    },
+    {
+      "id": "02_no_retake_short_with_dramatic_pauses",
+      "path": "cases/02_no_retake_short_with_dramatic_pauses.json",
+      "tags": [
+        "no_retake",
+        "pauses",
+        "text_only"
+      ]
+    },
+    {
+      "id": "03_no_retake_enumerated_parallel_steps",
+      "path": "cases/03_no_retake_enumerated_parallel_steps.json",
+      "tags": [
+        "no_retake",
+        "parallel_structure",
+        "text_only"
+      ]
+    },
+    {
+      "id": "04_exact_repeat_single_sentence",
+      "path": "cases/04_exact_repeat_single_sentence.json",
+      "tags": [
+        "exact",
+        "adjacent_repeat",
+        "text_only"
+      ]
+    },
+    {
+      "id": "05_exact_repeat_two_separate_groups",
+      "path": "cases/05_exact_repeat_two_separate_groups.json",
+      "tags": [
+        "exact",
+        "adjacent_repeat",
+        "multi_group",
+        "text_only"
+      ]
+    },
+    {
+      "id": "06_exact_repeat_short_three_word_hook",
+      "path": "cases/06_exact_repeat_short_three_word_hook.json",
+      "tags": [
+        "exact",
+        "short_repeat",
+        "adjacent_repeat",
+        "text_only"
+      ]
+    },
+    {
+      "id": "07_false_start_abandoned_clause",
+      "path": "cases/07_false_start_abandoned_clause.json",
+      "tags": [
+        "fuzzy",
+        "false_start",
+        "text_only"
+      ]
+    },
+    {
+      "id": "08_reworded_retake_synonym_swap",
+      "path": "cases/08_reworded_retake_synonym_swap.json",
+      "tags": [
+        "fuzzy",
+        "reworded_retake",
+        "text_only"
+      ]
+    },
+    {
+      "id": "09_self_correction_explicit_cue",
+      "path": "cases/09_self_correction_explicit_cue.json",
+      "tags": [
+        "fuzzy",
+        "self_correction",
+        "reworded_retake",
+        "text_only"
+      ]
+    },
+    {
+      "id": "10_filler_false_start_restart",
+      "path": "cases/10_filler_false_start_restart.json",
+      "tags": [
+        "fuzzy",
+        "false_start",
+        "filler",
+        "text_only"
+      ]
+    },
+    {
+      "id": "11_clean_earlier_vs_later_stumble",
+      "path": "cases/11_clean_earlier_vs_later_stumble.json",
+      "tags": [
+        "fuzzy",
+        "clean_earlier",
+        "later_stumble",
+        "text_only"
+      ]
+    },
+    {
+      "id": "12_clean_earlier_exact_text_hesitant_later",
+      "path": "cases/12_clean_earlier_exact_text_hesitant_later.json",
+      "tags": [
+        "exact",
+        "clean_earlier",
+        "later_stumble",
+        "text_only"
+      ]
+    },
+    {
+      "id": "13_three_takes_exact_progression",
+      "path": "cases/13_three_takes_exact_progression.json",
+      "tags": [
+        "exact",
+        "multi_take",
+        "three_plus_takes",
+        "text_only"
+      ]
+    },
+    {
+      "id": "14_four_takes_middle_winner",
+      "path": "cases/14_four_takes_middle_winner.json",
+      "tags": [
+        "fuzzy",
+        "multi_take",
+        "three_plus_takes",
+        "clean_earlier",
+        "text_only"
+      ]
+    },
+    {
+      "id": "15_paragraph_retake_two_sentences_exact",
+      "path": "cases/15_paragraph_retake_two_sentences_exact.json",
+      "tags": [
+        "exact",
+        "paragraph_retake",
+        "take_block",
+        "text_only"
+      ]
+    },
+    {
+      "id": "16_paragraph_retake_three_sentences_fuzzy_long",
+      "path": "cases/16_paragraph_retake_three_sentences_fuzzy_long.json",
+      "tags": [
+        "fuzzy",
+        "paragraph_retake",
+        "take_block",
+        "text_only"
+      ]
+    },
+    {
+      "id": "17_intentional_rhetorical_short_anaphora",
+      "path": "cases/17_intentional_rhetorical_short_anaphora.json",
+      "tags": [
+        "no_retake",
+        "intentional_repeat",
+        "rhetorical",
+        "text_only"
+      ]
+    },
+    {
+      "id": "18_intentional_rhetorical_four_word_emphasis",
+      "path": "cases/18_intentional_rhetorical_four_word_emphasis.json",
+      "tags": [
+        "no_retake",
+        "intentional_repeat",
+        "rhetorical",
+        "text_only"
+      ]
+    },
+    {
+      "id": "19_intentional_rule_of_three_anaphora",
+      "path": "cases/19_intentional_rule_of_three_anaphora.json",
+      "tags": [
+        "no_retake",
+        "intentional_repeat",
+        "rhetorical",
+        "text_only"
+      ]
+    },
+    {
+      "id": "20_noisy_clipped_audio_retake_text_only",
+      "path": "cases/20_noisy_clipped_audio_retake_text_only.json",
+      "tags": [
+        "fuzzy",
+        "noisy_audio",
+        "text_only"
+      ]
+    },
+    {
+      "id": "21_noisy_audio_no_retake_preserve_unique",
+      "path": "cases/21_noisy_audio_no_retake_preserve_unique.json",
+      "tags": [
+        "no_retake",
+        "noisy_audio",
+        "text_only"
+      ]
+    },
+    {
+      "id": "22_unicode_hindi_devanagari_exact_retake",
+      "path": "cases/22_unicode_hindi_devanagari_exact_retake.json",
+      "tags": [
+        "exact",
+        "unicode",
+        "non_english",
+        "text_only"
+      ]
+    },
+    {
+      "id": "23_unicode_spanish_accented_fuzzy_retake",
+      "path": "cases/23_unicode_spanish_accented_fuzzy_retake.json",
+      "tags": [
+        "fuzzy",
+        "unicode",
+        "non_english",
+        "reworded_retake",
+        "text_only"
+      ]
+    },
+    {
+      "id": "24_mic_check_intro_plus_exact_retake",
+      "path": "cases/24_mic_check_intro_plus_exact_retake.json",
+      "tags": [
+        "exact",
+        "mic_check",
+        "adjacent_repeat",
+        "text_only"
+      ]
+    },
+    {
+      "id": "25_mid_recording_mic_check_and_fuzzy_retake",
+      "path": "cases/25_mid_recording_mic_check_and_fuzzy_retake.json",
+      "tags": [
+        "fuzzy",
+        "mic_check",
+        "false_start",
+        "text_only"
+      ]
+    },
+    {
+      "id": "26_llm_invalid_json_fallback",
+      "path": "cases/26_llm_invalid_json_fallback.json",
+      "tags": [
+        "exact",
+        "llm_fallback",
+        "invalid_json",
+        "text_only"
+      ]
+    },
+    {
+      "id": "27_llm_missing_decision_and_overcut_fallback",
+      "path": "cases/27_llm_missing_decision_and_overcut_fallback.json",
+      "tags": [
+        "fuzzy",
+        "llm_fallback",
+        "missing_decision",
+        "text_only"
+      ]
+    }
+  ]
+}

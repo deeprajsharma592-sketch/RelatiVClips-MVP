@@ -1,0 +1,336 @@
+{
+  "id": "13_three_takes_exact_progression",
+  "description": "Three consecutive exact takes of an opening hook; only the crisp third take should remain.",
+  "tags": [
+    "exact",
+    "multi_take",
+    "three_plus_takes",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Stop",
+      "start": 0.15,
+      "end": 0.45,
+      "probability": 0.87
+    },
+    {
+      "word": "editing",
+      "start": 0.57,
+      "end": 0.915,
+      "probability": 0.87
+    },
+    {
+      "word": "your",
+      "start": 1.035,
+      "end": 1.335,
+      "probability": 0.87
+    },
+    {
+      "word": "talking",
+      "start": 1.455,
+      "end": 1.8,
+      "probability": 0.87
+    },
+    {
+      "word": "head",
+      "start": 1.92,
+      "end": 2.22,
+      "probability": 0.87
+    },
+    {
+      "word": "videos",
+      "start": 2.34,
+      "end": 2.67,
+      "probability": 0.87
+    },
+    {
+      "word": "manually.",
+      "start": 2.79,
+      "end": 3.165,
+      "probability": 0.87
+    },
+    {
+      "word": "Stop",
+      "start": 4.185,
+      "end": 4.485,
+      "probability": 0.92
+    },
+    {
+      "word": "editing",
+      "start": 4.575,
+      "end": 4.92,
+      "probability": 0.92
+    },
+    {
+      "word": "your",
+      "start": 5.01,
+      "end": 5.31,
+      "probability": 0.92
+    },
+    {
+      "word": "talking",
+      "start": 5.4,
+      "end": 5.745,
+      "probability": 0.92
+    },
+    {
+      "word": "head",
+      "start": 5.835,
+      "end": 6.135,
+      "probability": 0.92
+    },
+    {
+      "word": "videos",
+      "start": 6.225,
+      "end": 6.555,
+      "probability": 0.92
+    },
+    {
+      "word": "manually.",
+      "start": 6.645,
+      "end": 7.02,
+      "probability": 0.92
+    },
+    {
+      "word": "Stop",
+      "start": 8.06,
+      "end": 8.36,
+      "probability": 0.99
+    },
+    {
+      "word": "editing",
+      "start": 8.4,
+      "end": 8.745,
+      "probability": 0.99
+    },
+    {
+      "word": "your",
+      "start": 8.785,
+      "end": 9.085,
+      "probability": 0.99
+    },
+    {
+      "word": "talking",
+      "start": 9.125,
+      "end": 9.47,
+      "probability": 0.99
+    },
+    {
+      "word": "head",
+      "start": 9.51,
+      "end": 9.81,
+      "probability": 0.99
+    },
+    {
+      "word": "videos",
+      "start": 9.85,
+      "end": 10.18,
+      "probability": 0.99
+    },
+    {
+      "word": "manually.",
+      "start": 10.22,
+      "end": 10.595,
+      "probability": 0.99
+    },
+    {
+      "word": "Let",
+      "start": 10.935,
+      "end": 11.22,
+      "probability": 0.96
+    },
+    {
+      "word": "the",
+      "start": 11.27,
+      "end": 11.555,
+      "probability": 0.96
+    },
+    {
+      "word": "pipeline",
+      "start": 11.605,
+      "end": 11.965,
+      "probability": 0.96
+    },
+    {
+      "word": "cut",
+      "start": 12.015,
+      "end": 12.3,
+      "probability": 0.96
+    },
+    {
+      "word": "dead",
+      "start": 12.35,
+      "end": 12.65,
+      "probability": 0.96
+    },
+    {
+      "word": "air",
+      "start": 12.7,
+      "end": 12.985,
+      "probability": 0.96
+    },
+    {
+      "word": "and",
+      "start": 13.035,
+      "end": 13.32,
+      "probability": 0.96
+    },
+    {
+      "word": "retakes",
+      "start": 13.37,
+      "end": 13.715,
+      "probability": 0.96
+    },
+    {
+      "word": "in",
+      "start": 13.765,
+      "end": 14.035,
+      "probability": 0.96
+    },
+    {
+      "word": "one",
+      "start": 14.085,
+      "end": 14.37,
+      "probability": 0.96
+    },
+    {
+      "word": "pass.",
+      "start": 14.42,
+      "end": 14.735,
+      "probability": 0.96
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31
+    ],
+    "dropped_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ],
+    "rejectable_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "exact",
+        "preferred_take_id": "t3",
+        "acceptable_take_ids": [
+          "t3"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "role": "retake"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13
+            ],
+            "role": "retake"
+          },
+          {
+            "take_id": "t3",
+            "word_indices": [
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t3",
+          "reason": "final take is cleanest"
+        }
+      ]
+    }
+  }
+}

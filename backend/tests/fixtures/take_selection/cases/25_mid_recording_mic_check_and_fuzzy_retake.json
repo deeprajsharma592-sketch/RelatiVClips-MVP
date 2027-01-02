@@ -1,0 +1,385 @@
+{
+  "id": "25_mid_recording_mic_check_and_fuzzy_retake",
+  "description": "Unique intro, then a mid-recording mic check, then a false-start + clean take and unique outro.",
+  "tags": [
+    "fuzzy",
+    "mic_check",
+    "false_start",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "Step",
+      "start": 0.15,
+      "end": 0.45,
+      "probability": 0.97
+    },
+    {
+      "word": "one",
+      "start": 0.5,
+      "end": 0.785,
+      "probability": 0.97
+    },
+    {
+      "word": "is",
+      "start": 0.835,
+      "end": 1.105,
+      "probability": 0.97
+    },
+    {
+      "word": "setting",
+      "start": 1.155,
+      "end": 1.5,
+      "probability": 0.97
+    },
+    {
+      "word": "up",
+      "start": 1.55,
+      "end": 1.82,
+      "probability": 0.97
+    },
+    {
+      "word": "your",
+      "start": 1.87,
+      "end": 2.17,
+      "probability": 0.97
+    },
+    {
+      "word": "studio",
+      "start": 2.22,
+      "end": 2.55,
+      "probability": 0.97
+    },
+    {
+      "word": "profile.",
+      "start": 2.6,
+      "end": 2.96,
+      "probability": 0.97
+    },
+    {
+      "word": "Wait",
+      "start": 4.41,
+      "end": 4.71,
+      "probability": 0.91
+    },
+    {
+      "word": "mic",
+      "start": 4.76,
+      "end": 5.045,
+      "probability": 0.91
+    },
+    {
+      "word": "check",
+      "start": 5.095,
+      "end": 5.41,
+      "probability": 0.91
+    },
+    {
+      "word": "one",
+      "start": 5.46,
+      "end": 5.745,
+      "probability": 0.91
+    },
+    {
+      "word": "two",
+      "start": 5.795,
+      "end": 6.08,
+      "probability": 0.91
+    },
+    {
+      "word": "testing",
+      "start": 6.13,
+      "end": 6.475,
+      "probability": 0.91
+    },
+    {
+      "word": "okay",
+      "start": 6.525,
+      "end": 6.825,
+      "probability": 0.91
+    },
+    {
+      "word": "we",
+      "start": 6.875,
+      "end": 7.145,
+      "probability": 0.91
+    },
+    {
+      "word": "are",
+      "start": 7.195,
+      "end": 7.48,
+      "probability": 0.91
+    },
+    {
+      "word": "back.",
+      "start": 7.53,
+      "end": 7.845,
+      "probability": 0.91
+    },
+    {
+      "word": "Step",
+      "start": 8.995,
+      "end": 9.295,
+      "probability": 0.89
+    },
+    {
+      "word": "two",
+      "start": 9.345,
+      "end": 9.63,
+      "probability": 0.89
+    },
+    {
+      "word": "is",
+      "start": 9.68,
+      "end": 9.95,
+      "probability": 0.89
+    },
+    {
+      "word": "connecting",
+      "start": 10.0,
+      "end": 10.39,
+      "probability": 0.89
+    },
+    {
+      "word": "your",
+      "start": 10.44,
+      "end": 10.74,
+      "probability": 0.89
+    },
+    {
+      "word": "Step",
+      "start": 11.64,
+      "end": 11.94,
+      "probability": 0.98
+    },
+    {
+      "word": "two",
+      "start": 11.99,
+      "end": 12.275,
+      "probability": 0.98
+    },
+    {
+      "word": "is",
+      "start": 12.325,
+      "end": 12.595,
+      "probability": 0.98
+    },
+    {
+      "word": "connecting",
+      "start": 12.645,
+      "end": 13.035,
+      "probability": 0.98
+    },
+    {
+      "word": "your",
+      "start": 13.085,
+      "end": 13.385,
+      "probability": 0.98
+    },
+    {
+      "word": "brand",
+      "start": 13.435,
+      "end": 13.75,
+      "probability": 0.98
+    },
+    {
+      "word": "kit",
+      "start": 13.8,
+      "end": 14.085,
+      "probability": 0.98
+    },
+    {
+      "word": "so",
+      "start": 14.135,
+      "end": 14.405,
+      "probability": 0.98
+    },
+    {
+      "word": "every",
+      "start": 14.455,
+      "end": 14.77,
+      "probability": 0.98
+    },
+    {
+      "word": "caption",
+      "start": 14.82,
+      "end": 15.165,
+      "probability": 0.98
+    },
+    {
+      "word": "matches.",
+      "start": 15.215,
+      "end": 15.575,
+      "probability": 0.98
+    },
+    {
+      "word": "That",
+      "start": 15.925,
+      "end": 16.225,
+      "probability": 0.97
+    },
+    {
+      "word": "takes",
+      "start": 16.275,
+      "end": 16.59,
+      "probability": 0.97
+    },
+    {
+      "word": "less",
+      "start": 16.64,
+      "end": 16.94,
+      "probability": 0.97
+    },
+    {
+      "word": "than",
+      "start": 16.99,
+      "end": 17.29,
+      "probability": 0.97
+    },
+    {
+      "word": "thirty",
+      "start": 17.34,
+      "end": 17.67,
+      "probability": 0.97
+    },
+    {
+      "word": "seconds.",
+      "start": 17.72,
+      "end": 18.08,
+      "probability": 0.97
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39
+    ],
+    "dropped_indices": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "rejectable_indices": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "boilerplate_indices": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17
+    ],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "fuzzy",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              18,
+              19,
+              20,
+              21,
+              22
+            ],
+            "role": "false_start"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30,
+              31,
+              32,
+              33
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2"
+        }
+      ]
+    }
+  }
+}

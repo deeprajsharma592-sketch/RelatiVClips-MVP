@@ -1,0 +1,171 @@
+{
+  "id": "18_intentional_rhetorical_four_word_emphasis",
+  "description": "Intentional 4-word rhetorical repetition with fast emphatic cadence; legacy's naive exact-repeat loop false-positives here.",
+  "tags": [
+    "no_retake",
+    "intentional_repeat",
+    "rhetorical",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "en",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove mistakes and retakes, but preserve intentional rhetorical repetition for emphasis."
+  },
+  "words": [
+    {
+      "word": "Listen",
+      "start": 0.15,
+      "end": 0.48,
+      "probability": 0.96
+    },
+    {
+      "word": "closely",
+      "start": 0.53,
+      "end": 0.875,
+      "probability": 0.96
+    },
+    {
+      "word": "to",
+      "start": 0.925,
+      "end": 1.195,
+      "probability": 0.96
+    },
+    {
+      "word": "this.",
+      "start": 1.245,
+      "end": 1.56,
+      "probability": 0.96
+    },
+    {
+      "word": "Never",
+      "start": 1.86,
+      "end": 2.135,
+      "probability": 0.99
+    },
+    {
+      "word": "ship",
+      "start": 2.175,
+      "end": 2.435,
+      "probability": 0.99
+    },
+    {
+      "word": "broken",
+      "start": 2.475,
+      "end": 2.765,
+      "probability": 0.99
+    },
+    {
+      "word": "audio.",
+      "start": 2.805,
+      "end": 3.095,
+      "probability": 0.99
+    },
+    {
+      "word": "Never",
+      "start": 3.335,
+      "end": 3.63,
+      "probability": 0.99
+    },
+    {
+      "word": "ship",
+      "start": 3.67,
+      "end": 3.95,
+      "probability": 0.99
+    },
+    {
+      "word": "broken",
+      "start": 3.99,
+      "end": 4.3,
+      "probability": 0.99
+    },
+    {
+      "word": "audio.",
+      "start": 4.34,
+      "end": 4.65,
+      "probability": 0.99
+    },
+    {
+      "word": "Viewers",
+      "start": 4.99,
+      "end": 5.335,
+      "probability": 0.98
+    },
+    {
+      "word": "forgive",
+      "start": 5.385,
+      "end": 5.73,
+      "probability": 0.98
+    },
+    {
+      "word": "grainy",
+      "start": 5.78,
+      "end": 6.11,
+      "probability": 0.98
+    },
+    {
+      "word": "video,",
+      "start": 6.16,
+      "end": 6.49,
+      "probability": 0.98
+    },
+    {
+      "word": "never",
+      "start": 6.54,
+      "end": 6.855,
+      "probability": 0.98
+    },
+    {
+      "word": "bad",
+      "start": 6.905,
+      "end": 7.19,
+      "probability": 0.98
+    },
+    {
+      "word": "sound.",
+      "start": 7.24,
+      "end": 7.57,
+      "probability": 0.98
+    }
+  ],
+  "golden": {
+    "no_op": true,
+    "kept_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+    ],
+    "dropped_indices": [],
+    "rejectable_indices": [],
+    "boilerplate_indices": [],
+    "take_groups": []
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_all",
+          "reason": "intentional rhetorical emphasis"
+        }
+      ]
+    }
+  }
+}

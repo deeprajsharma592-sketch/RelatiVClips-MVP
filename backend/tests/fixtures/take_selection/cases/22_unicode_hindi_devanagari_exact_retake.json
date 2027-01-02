@@ -1,0 +1,261 @@
+{
+  "id": "22_unicode_hindi_devanagari_exact_retake",
+  "description": "Hindi Devanagari transcript with exact retake and unique closing; tests Unicode tokenization and danda punctuation.",
+  "tags": [
+    "exact",
+    "unicode",
+    "non_english",
+    "text_only"
+  ],
+  "audio_mode": "text_only",
+  "language": "hi",
+  "brief": {
+    "tier": "go",
+    "prompt": "Remove retakes and recording checks while keeping the complete story."
+  },
+  "words": [
+    {
+      "word": "नमस्ते",
+      "start": 0.15,
+      "end": 0.48,
+      "probability": 0.96
+    },
+    {
+      "word": "दोस्तों।",
+      "start": 0.53,
+      "end": 0.89,
+      "probability": 0.96
+    },
+    {
+      "word": "आज",
+      "start": 1.29,
+      "end": 1.56,
+      "probability": 0.92
+    },
+    {
+      "word": "हम",
+      "start": 1.61,
+      "end": 1.88,
+      "probability": 0.92
+    },
+    {
+      "word": "नया",
+      "start": 1.93,
+      "end": 2.215,
+      "probability": 0.92
+    },
+    {
+      "word": "एडिट",
+      "start": 2.265,
+      "end": 2.565,
+      "probability": 0.92
+    },
+    {
+      "word": "फ्लो",
+      "start": 2.615,
+      "end": 2.915,
+      "probability": 0.92
+    },
+    {
+      "word": "टेस्ट",
+      "start": 2.965,
+      "end": 3.28,
+      "probability": 0.92
+    },
+    {
+      "word": "करेंगे।",
+      "start": 3.33,
+      "end": 3.675,
+      "probability": 0.92
+    },
+    {
+      "word": "आज",
+      "start": 4.725,
+      "end": 4.995,
+      "probability": 0.98
+    },
+    {
+      "word": "हम",
+      "start": 5.045,
+      "end": 5.315,
+      "probability": 0.98
+    },
+    {
+      "word": "नया",
+      "start": 5.365,
+      "end": 5.65,
+      "probability": 0.98
+    },
+    {
+      "word": "एडिट",
+      "start": 5.7,
+      "end": 6.0,
+      "probability": 0.98
+    },
+    {
+      "word": "फ्लो",
+      "start": 6.05,
+      "end": 6.35,
+      "probability": 0.98
+    },
+    {
+      "word": "टेस्ट",
+      "start": 6.4,
+      "end": 6.715,
+      "probability": 0.98
+    },
+    {
+      "word": "करेंगे।",
+      "start": 6.765,
+      "end": 7.11,
+      "probability": 0.98
+    },
+    {
+      "word": "चलिए",
+      "start": 7.51,
+      "end": 7.81,
+      "probability": 0.97
+    },
+    {
+      "word": "शुरू",
+      "start": 7.86,
+      "end": 8.16,
+      "probability": 0.97
+    },
+    {
+      "word": "करते",
+      "start": 8.21,
+      "end": 8.51,
+      "probability": 0.97
+    },
+    {
+      "word": "हैं",
+      "start": 8.56,
+      "end": 8.845,
+      "probability": 0.97
+    },
+    {
+      "word": "और",
+      "start": 8.895,
+      "end": 9.165,
+      "probability": 0.97
+    },
+    {
+      "word": "रिजल्ट",
+      "start": 9.215,
+      "end": 9.545,
+      "probability": 0.97
+    },
+    {
+      "word": "देखते",
+      "start": 9.595,
+      "end": 9.91,
+      "probability": 0.97
+    },
+    {
+      "word": "हैं।",
+      "start": 9.96,
+      "end": 10.26,
+      "probability": 0.97
+    }
+  ],
+  "golden": {
+    "no_op": false,
+    "kept_indices": [
+      0,
+      1,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23
+    ],
+    "dropped_indices": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "rejectable_indices": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "boilerplate_indices": [],
+    "take_groups": [
+      {
+        "group_id": "g1",
+        "match_type": "exact",
+        "preferred_take_id": "t2",
+        "acceptable_take_ids": [
+          "t2",
+          "t1"
+        ],
+        "takes": [
+          {
+            "take_id": "t1",
+            "word_indices": [
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "role": "retake"
+          },
+          {
+            "take_id": "t2",
+            "word_indices": [
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15
+            ],
+            "role": "clean"
+          }
+        ]
+      }
+    ]
+  },
+  "replay_llm_decisions": {
+    "v2_response": {
+      "decisions": [
+        {
+          "group_id": "g1",
+          "action": "keep_one",
+          "keep_take_id": "t2",
+          "reason": "cleaner second Hindi read"
+        }
+      ]
+    }
+  }
+}
